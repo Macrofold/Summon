@@ -73,7 +73,44 @@ public final class KeychainSessionStore: SessionTokenStoring, @unchecked Sendabl
     }
 
     public func loadSession() -> StoredAuthSession? {
-        var query = baseQuery()
+        if let data = readItem(useAccessGroup: resolvedAccessGroup != nil) {
+            return try? SummonJSONCoding.makeDecoder().decode(StoredAuthSession.self, from: data)
+        }
+        // Fallback for unsigned / restricted local dev environments where Data Protection Keychain is unavailable.
+        if resolvedAccessGroup != nil, let data = readItem(useAccessGroup: false) {
+            return try? SummonJSONCoding.makeDecoder().decode(StoredAuthSession.self, from: data)
+        }
+        return nil
+    }
+
+    public func saveSession(_ session: StoredAuthSession) throws {
+        guard let data = try? SummonJSONCoding.makeEncoder().encode(session) else {
+            throw KeychainStoreError.encodingFailed
+        }
+
+        let primaryStatus = upsertItem(data: data, useAccessGroup: resolvedAccessGroup != nil)
+        if primaryStatus == errSecSuccess {
+            return
+        }
+        if resolvedAccessGroup != nil && primaryStatus == errSecMissingEntitlement {
+            let fallbackStatus = upsertItem(data: data, useAccessGroup: false)
+            if fallbackStatus == errSecSuccess {
+                return
+            }
+            throw KeychainStoreError.osStatus(fallbackStatus)
+        }
+        throw KeychainStoreError.osStatus(primaryStatus)
+    }
+
+    public func clearSession() {
+        if resolvedAccessGroup != nil {
+            SecItemDelete(baseQuery(useAccessGroup: true) as CFDictionary)
+        }
+        SecItemDelete(baseQuery(useAccessGroup: false) as CFDictionary)
+    }
+
+    private func readItem(useAccessGroup: Bool) -> Data? {
+        var query = baseQuery(useAccessGroup: useAccessGroup)
         query[kSecReturnData as String] = kCFBooleanTrue
         query[kSecMatchLimit as String] = kSecMatchLimitOne
 
@@ -82,40 +119,39 @@ public final class KeychainSessionStore: SessionTokenStoring, @unchecked Sendabl
         guard status == errSecSuccess, let data = item as? Data else {
             return nil
         }
-        return try? SummonJSONCoding.makeDecoder().decode(StoredAuthSession.self, from: data)
+        return data
     }
 
-    public func saveSession(_ session: StoredAuthSession) throws {
-        guard let data = try? SummonJSONCoding.makeEncoder().encode(session) else {
-            throw KeychainStoreError.encodingFailed
+    private func upsertItem(data: Data, useAccessGroup: Bool) -> OSStatus {
+        let query = baseQuery(useAccessGroup: useAccessGroup)
+        let updateAttributes: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        ]
+        let updateStatus = SecItemUpdate(query as CFDictionary, updateAttributes as CFDictionary)
+        if updateStatus == errSecSuccess {
+            return errSecSuccess
         }
-
-        let deleteQuery = baseQuery()
-        SecItemDelete(deleteQuery as CFDictionary)
-
-        var addQuery = baseQuery()
+        if updateStatus != errSecItemNotFound {
+            // If update failed for another reason besides not-found, return that status (e.g. errSecMissingEntitlement).
+            return updateStatus
+        }
+        var addQuery = query
         addQuery[kSecValueData as String] = data
         addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-
-        let status = SecItemAdd(addQuery as CFDictionary, nil)
-        guard status == errSecSuccess else {
-            throw KeychainStoreError.osStatus(status)
-        }
+        return SecItemAdd(addQuery as CFDictionary, nil)
     }
 
-    public func clearSession() {
-        let query = baseQuery()
-        SecItemDelete(query as CFDictionary)
-    }
-
-    private func baseQuery() -> [String: Any] {
+    private func baseQuery(useAccessGroup: Bool) -> [String: Any] {
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
             kSecAttrSynchronizable as String: kCFBooleanFalse as Any
         ]
-        if let group = resolvedAccessGroup {
+        if useAccessGroup, let group = resolvedAccessGroup {
+            // Data Protection Keychain is required on macOS for cross-app shared Keychain Access Groups.
+            query[kSecUseDataProtectionKeychain as String] = kCFBooleanTrue
             query[kSecAttrAccessGroup as String] = group
         }
         return query

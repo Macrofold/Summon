@@ -82,6 +82,7 @@ struct VersionHistoryModalView: View {
             reloadRevisions()
         }
         .onChange(of: selectedRevisionId) { _, _ in
+            copyFeedback = nil
             recomputeDiffAsync()
         }
         .onDisappear {
@@ -485,7 +486,15 @@ struct VersionHistoryModalView: View {
         HStack(spacing: 10) {
             Button("Copy Version Text") {
                 if let rev = selectedRevision {
-                    let text = plainTextRepresentation(of: rev.snapshot.segments)
+                    let text: String
+                    switch rev.snapshot.cardType {
+                    case .snippet:
+                        text = plainTextRepresentation(of: rev.snapshot.segments)
+                    case .terminal:
+                        text = rev.snapshot.terminalCommand
+                    case .browser:
+                        text = rev.snapshot.browserURL
+                    }
                     _ = store.clipboard.publishPlainText(text)
                     copyFeedback = "Copied version text"
                 }
@@ -560,7 +569,14 @@ struct VersionHistoryModalView: View {
             return
         }
         let currentSnapshot = CardRevisionSnapshot(card: card)
-        let titleLookup = Dictionary(uniqueKeysWithValues: store.cardsById.map { ($0.key, $0.value.title) })
+        // Build O(referenced chips) title lookup instead of copying all 3,000+ cards on every keypress.
+        var titleLookup: [UUID: String] = [:]
+        for seg in selected.snapshot.segments + currentSnapshot.segments {
+            if case .reference(let ref) = seg, titleLookup[ref.targetCardId] == nil,
+               let target = store.cardsById[ref.targetCardId] {
+                titleLookup[ref.targetCardId] = target.title
+            }
+        }
         diffTask = Task {
             let computed = await SnippetDiffEngine.diffAsync(
                 older: selected.snapshot,

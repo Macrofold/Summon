@@ -183,12 +183,22 @@ public final class SQLiteDatabase {
     public func query<T>(
         _ sql: String,
         bindings: [SQLiteValue] = [],
+        cacheStatement: Bool = true,
         mapRow: (OpaquePointer) throws -> T
     ) throws -> [T] {
-        let stmt = try cachedStatement(for: sql)
+        let stmt: OpaquePointer
+        if cacheStatement {
+            stmt = try cachedStatement(for: sql)
+        } else {
+            stmt = try prepareTransientStatement(for: sql)
+        }
         defer {
-            sqlite3_reset(stmt)
-            sqlite3_clear_bindings(stmt)
+            if cacheStatement {
+                sqlite3_reset(stmt)
+                sqlite3_clear_bindings(stmt)
+            } else {
+                sqlite3_finalize(stmt)
+            }
         }
         try bind(bindings, to: stmt)
 
@@ -228,6 +238,18 @@ public final class SQLiteDatabase {
     }
 
     // MARK: - Prepared Statement & Column Helpers
+
+    private func prepareTransientStatement(for sql: String) throws -> OpaquePointer {
+        guard let db else {
+            throw SQLiteError.prepareFailed(code: SQLITE_MISUSE, sql: sql, message: "Database closed")
+        }
+        var stmt: OpaquePointer?
+        let rc = sqlite3_prepare_v2(db, sql, -1, &stmt, nil)
+        guard rc == SQLITE_OK, let prepared = stmt else {
+            throw SQLiteError.prepareFailed(code: rc, sql: sql, message: currentErrorMessage())
+        }
+        return prepared
+    }
 
     private func cachedStatement(for sql: String) throws -> OpaquePointer {
         guard let db else {

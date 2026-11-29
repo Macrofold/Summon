@@ -21,8 +21,10 @@ public final class SyncCoordinator {
     private var isNetworkReachable: Bool = true
     private var consecutiveFailures: Int = 0
     private var isSyncLoopRunning: Bool = false
+    private var pendingResyncRequested: Bool = false
     /// In-memory set of SHA-256 asset IDs already confirmed present in cloud S3 for the current session.
     private var knownUploadedAssetIds: Set<String> = []
+    private static let isoFormatter = ISO8601DateFormatter()
 
     private var debouncedPushTask: Task<Void, Never>?
     private var heartbeatTask: Task<Void, Never>?
@@ -182,7 +184,8 @@ public final class SyncCoordinator {
             signedTransactionJWS: jws
         )
         store.applyUpdatedEntitlement(updatedEntitlement)
-        if updatedEntitlement.isProOrTrial {
+        // Only trigger an immediate sync when this device is already bound to the account and not awaiting Scenario C/D.
+        if updatedEntitlement.isProOrTrial && store.syncMetadata.ownerUserId != nil && store.pendingFirstSignIn == nil {
             await syncNow()
         }
     }
@@ -309,7 +312,10 @@ public final class SyncCoordinator {
         guard let store else { return }
         guard store.canRunCloudSync else { return }
         guard store.pendingFirstSignIn == nil else { return }
-        guard !isSyncLoopRunning else { return }
+        if isSyncLoopRunning {
+            pendingResyncRequested = true
+            return
+        }
 
         if !isNetworkReachable {
             let queued = await store.persistence.pendingOutboxCountAsync()
@@ -318,7 +324,15 @@ public final class SyncCoordinator {
         }
 
         isSyncLoopRunning = true
-        defer { isSyncLoopRunning = false }
+        defer {
+            isSyncLoopRunning = false
+            if pendingResyncRequested {
+                pendingResyncRequested = false
+                Task { @MainActor [weak self] in
+                    await self?.syncNow()
+                }
+            }
+        }
 
         let queuedBefore = await store.persistence.pendingOutboxCountAsync()
         store.syncStatus = .syncing(pendingCount: queuedBefore)
@@ -329,12 +343,14 @@ public final class SyncCoordinator {
             try await uploadReferencedLocalAssetsIfNeeded(accessToken: token, store: store)
             _ = try await pushPendingOutboxThrowing(accessToken: token, store: store)
 
-            // 2. Pull monotonic cursor deltas in pages of up to 500 entities
+            // 2. Pull monotonic cursor deltas in pages of up to 500 entities (bounded against non-advancing cursors)
             var cursor = store.syncMetadata.syncCursor
             var hasMore = true
-            var missingDownloadAssets = Set<String>()
+            var pageCount = 0
+            var candidateDownloadAssets = Set<String>()
 
-            while hasMore {
+            while hasMore && pageCount < 100 {
+                pageCount += 1
                 let pulled = try await apiClient.pullChanges(
                     accessToken: token,
                     deviceId: store.syncMetadata.deviceId,
@@ -342,14 +358,15 @@ public final class SyncCoordinator {
                     limit: 500
                 )
                 let neededAssets = store.applyRemotePullChanges(pulled.changes, nextCursor: pulled.nextCursor)
-                missingDownloadAssets.formUnion(neededAssets)
-                cursor = pulled.nextCursor
-                hasMore = pulled.hasMore && !Task.isCancelled
+                candidateDownloadAssets.formUnion(neededAssets)
+                let advanced = pulled.nextCursor > cursor
+                cursor = max(cursor, pulled.nextCursor)
+                hasMore = pulled.hasMore && advanced && !Task.isCancelled
             }
 
-            // 3. Lazy-download any newly referenced PNG assets missing on local disk (SHA-256 verified off-main-actor)
-            if !missingDownloadAssets.isEmpty {
-                try? await downloadMissingAssets(Array(missingDownloadAssets), accessToken: token, store: store)
+            // 3. Lazy-download any newly referenced PNG assets missing on local disk (checked & SHA-256 verified off-main-actor)
+            if !candidateDownloadAssets.isEmpty {
+                try? await downloadMissingAssets(Array(candidateDownloadAssets), accessToken: token, store: store)
             }
 
             consecutiveFailures = 0
@@ -376,7 +393,7 @@ public final class SyncCoordinator {
 
     @discardableResult
     private func pushPendingOutboxThrowing(accessToken: String, store: CanvasStore) async throws -> Bool {
-        let iso = ISO8601DateFormatter()
+        let iso = Self.isoFormatter
         while !Task.isCancelled {
             let batch = await store.persistence.fetchReadyOutboxRecordsAsync(limit: 100)
             guard !batch.isEmpty else { return true }
@@ -464,7 +481,9 @@ public final class SyncCoordinator {
 
     private func downloadMissingAssets(_ sha256s: [String], accessToken: String, store: CanvasStore) async throws {
         let imageStore = store.imageStore
-        let missing = sha256s.filter { ImageAssetStore.isValidAssetId($0) && !imageStore.assetExists($0) }
+        let missing: [String] = await Task.detached(priority: .utility) {
+            sha256s.filter { ImageAssetStore.isValidAssetId($0) && !imageStore.assetExists($0) }
+        }.value
         guard !missing.isEmpty else { return }
 
         for start in stride(from: 0, to: missing.count, by: 200) {

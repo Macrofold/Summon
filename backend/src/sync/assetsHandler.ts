@@ -196,21 +196,28 @@ export async function handlePresignUpload(params: {
         );
       }
 
+      let insertedBytes = 0;
       for (const item of toUpload) {
-        await tx.query(
+        const ins = await tx.query<{ byte_size: number }>(
           `/* query:assets.insert */
            INSERT INTO assets (owner_user_id, sha256, byte_size, s3_key, uploaded_at)
            VALUES ($1, $2, $3, $4, $5)
-           ON CONFLICT (owner_user_id, sha256) DO NOTHING`,
+           ON CONFLICT (owner_user_id, sha256) DO NOTHING
+           RETURNING byte_size`,
           [params.ctx.userId, item.sha256, item.byteSize, item.s3Key, now.toISOString()]
         );
+        if (ins.rows[0]) {
+          insertedBytes += Number(ins.rows[0].byte_size);
+        }
       }
 
-      await tx.query(
-        `/* query:users.incrementStorageBytes */
-         UPDATE users SET storage_bytes_used = GREATEST(0, storage_bytes_used + $2), updated_at = $3 WHERE id = $1`,
-        [params.ctx.userId, additionalBytes, now.toISOString()]
-      );
+      if (insertedBytes > 0) {
+        await tx.query(
+          `/* query:users.incrementStorageBytes */
+           UPDATE users SET storage_bytes_used = GREATEST(0, storage_bytes_used + $2), updated_at = $3 WHERE id = $1`,
+          [params.ctx.userId, insertedBytes, now.toISOString()]
+        );
+      }
     });
   }
 

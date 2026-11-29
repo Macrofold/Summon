@@ -185,6 +185,10 @@ extension CanvasStore {
             deletedDraftCardIds.removeAll()
         }
 
+        if !pendingDeletedOutboxEntities.isEmpty {
+            batch.deleteOutboxEntities = pendingDeletedOutboxEntities
+            pendingDeletedOutboxEntities.removeAll()
+        }
         if !pendingOutboxRecords.isEmpty {
             batch.enqueueOutbox = pendingOutboxRecords
             pendingOutboxRecords.removeAll()
@@ -218,6 +222,9 @@ extension CanvasStore {
 
     /// Re-prepends cold/outbox queues from a failed SQLite write batch so retries never lose history, trash, or sync items.
     internal func requeueFailedBatchQueues(_ batch: SQLiteWriteBatch) {
+        if !batch.deleteOutboxEntities.isEmpty {
+            pendingDeletedOutboxEntities.insert(contentsOf: batch.deleteOutboxEntities, at: 0)
+        }
         if !batch.enqueueOutbox.isEmpty {
             pendingOutboxRecords.insert(contentsOf: batch.enqueueOutbox, at: 0)
         }
@@ -699,6 +706,32 @@ extension CanvasStore {
         pruneUnreferencedImageAssets()
     }
 
+    /// Permanently removes the displayed Trash items locally, enqueues cloud Trash purges when signed in,
+    /// and prunes any newly orphaned label-image PNGs off `@MainActor`.
+    public func emptyWorkspaceTrash(items: [TrashItemRecord]) {
+        guard !items.isEmpty else { return }
+        var hadImageRef = false
+        for item in items {
+            pendingDeletedTrashIds.append(item.id)
+            if item.snapshotJSON.contains("imageAssetId") {
+                hadImageRef = true
+            }
+            if canRunCloudSync {
+                pendingOutboxRecords.append(SyncOutboxRecord(
+                    entityType: .trash,
+                    entityId: item.id.uuidString,
+                    operation: .delete,
+                    changedFields: ["deleted"],
+                    payloadJSON: "{}"
+                ))
+            }
+        }
+        markDirtyAndCommitAsync(portable: true, local: false)
+        if hadImageRef {
+            pruneUnreferencedImageAssets()
+        }
+    }
+
     // MARK: - Granular Sync ON/OFF & Option-B Dialog
 
     public func requestToggleCardSync(cardId: UUID, enabled: Bool) {
@@ -723,6 +756,9 @@ extension CanvasStore {
             meta.syncEnabled = false
             cardSyncMeta[cardId] = meta
             dirtyCardIds.insert(cardId)
+            // Cancel any unpushed offline upsert so this Local-Only card never uploads on reconnect.
+            pendingOutboxRecords.removeAll { $0.entityType == .card && $0.entityId == cardId.uuidString }
+            pendingDeletedOutboxEntities.append((.card, cardId.uuidString))
             markDirtyAndCommitAsync(portable: true, local: false)
         }
     }
@@ -752,6 +788,12 @@ extension CanvasStore {
             meta.syncEnabled = false
             profileSyncMeta[profileId] = meta
             dirtyProfileIds.insert(profileId)
+            pendingOutboxRecords.removeAll { $0.entityType == .workspace && $0.entityId == profileId.uuidString }
+            pendingDeletedOutboxEntities.append((.workspace, profileId.uuidString))
+            for cid in cardIdsByProfile[profileId] ?? [] {
+                pendingOutboxRecords.removeAll { $0.entityType == .card && $0.entityId == cid.uuidString }
+                pendingDeletedOutboxEntities.append((.card, cid.uuidString))
+            }
             markDirtyAndCommitAsync(portable: true, local: false)
         }
     }
@@ -1014,13 +1056,28 @@ extension CanvasStore {
 
     public func handleCompletedAccountDeletion(wipeLocalData: Bool) {
         persistence.clearAllOutbox()
+        pendingOutboxRecords.removeAll()
         syncMetadata.ownerUserId = nil
         syncMetadata.syncCursor = 0
         syncMetadata.lastSyncedAtMs = nil
         syncMetadata.entitlement = EntitlementState()
         dirtySyncMetaOnlyFlag = true
         clearSignedInSessionUIState(keepLocalData: !wipeLocalData)
-        markDirtyAndCommitAsync(portable: wipeLocalData, local: true)
+        if !wipeLocalData {
+            // Reset stale cloud serverRevs & field timestamps so kept local data behaves cleanly if the user creates a new account later.
+            for pid in profileSyncMeta.keys {
+                profileSyncMeta[pid] = SyncEntityMeta(syncEnabled: profileSyncMeta[pid]?.syncEnabled ?? true, serverRev: 0)
+            }
+            for cid in cardSyncMeta.keys {
+                cardSyncMeta[cid] = SyncEntityMeta(syncEnabled: cardSyncMeta[cid]?.syncEnabled ?? true, serverRev: 0)
+            }
+            for tid in customThemeSyncMeta.keys {
+                customThemeSyncMeta[tid] = SyncEntityMeta(syncEnabled: true, serverRev: 0)
+            }
+            portableSettingsSyncMeta = SyncEntityMeta(syncEnabled: true, serverRev: 0)
+            needsFullPortableReplace = true
+        }
+        markDirtyAndCommitAsync(portable: true, local: true)
     }
 
     public func resetLocalSyncCacheAndResync() async {
@@ -1187,6 +1244,24 @@ extension CanvasStore {
         var missingAssetIds = Set<String>()
         var didMutatePortable = false
 
+        // If this machine only holds the untouched default "Personal" placeholder (e.g. fresh install or
+        // after "Replace with Cloud" / "Start Clean") and live cloud workspaces arrive, drop the placeholder
+        // first so the user's real cloud workspaces keep their exact original names and active selection.
+        let hasLiveIncomingWorkspaces = changes.workspaces.contains { $0.deletedAtMs == nil }
+        var droppedPlaceholderActiveProfile = false
+        if hasLiveIncomingWorkspaces && isUntouchedDefaultWorkspace {
+            let placeholderId = profiles[0].id
+            let incomingIds = Set(changes.workspaces.filter { $0.deletedAtMs == nil }.map(\.profile.id))
+            if !incomingIds.contains(placeholderId) {
+                profiles.removeAll()
+                cardIdsByProfile.removeValue(forKey: placeholderId)
+                profileSyncMeta.removeValue(forKey: placeholderId)
+                deletedProfileIds.insert(placeholderId)
+                droppedPlaceholderActiveProfile = true
+                didMutatePortable = true
+            }
+        }
+
         // 1. Workspaces (including remote-workspace-delete vs local_only card protection + name disambiguation!)
         for wsDelta in changes.workspaces {
             let pid = wsDelta.profile.id
@@ -1255,10 +1330,16 @@ extension CanvasStore {
             }
         }
 
+        if droppedPlaceholderActiveProfile, let firstLive = profiles.sorted(by: { $0.creationOrder < $1.creationOrder }).first {
+            activeProfileId = firstLive.id
+            settings.lastSelectedProfileId = firstLive.id
+            dirtyLocalDeviceStateFlag = true
+        }
+
         // 2. Cards (with open-editor live cursor protection!)
         for cardDelta in changes.cards {
             let card = cardDelta.card
-            if let assetId = card.imageAssetId, ImageAssetStore.isValidAssetId(assetId), !imageStore.assetExists(assetId) {
+            if let assetId = card.imageAssetId, ImageAssetStore.isValidAssetId(assetId) {
                 missingAssetIds.insert(assetId)
             }
 
@@ -1283,6 +1364,9 @@ extension CanvasStore {
                 }
                 continue
             }
+
+            // Guard against FK constraint failures if a card references a workspace not present locally.
+            guard cardIdsByProfile[card.profileId] != nil else { continue }
 
             if let hints = cardDelta.referenceHints, !hints.isEmpty {
                 crossBoundaryHintsByCardId[card.id] = hints
@@ -1359,6 +1443,7 @@ extension CanvasStore {
         // 5. Conflict backups & pinned Named Versions streamed in pull
         for revision in changes.revisions {
             pendingRevisions.append(revision)
+            latestRevisionCacheByCardId.removeValue(forKey: revision.cardId)
             if revision.revisionKind == .conflictBackup && !revision.conflictDismissed {
                 unreviewedConflictCardIds.insert(revision.cardId)
                 conflictDeviceNameByCardId[revision.cardId] = revision.actorDeviceName

@@ -1395,6 +1395,54 @@ describe('Summon Personal Cloud Sync Backend API', () => {
     expect(pulledTrash[0].deletedByDevice).toBe('Mac 1');
     expect(typeof pulledTrash[0].expiresAt).toBe('string');
     expect((pulledTrash[0].snapshot as Record<string, unknown>).title).toBe('Prompt');
+
+    // Pushing a permanent Trash delete via outbox reclaims storage bytes and removes card revisions.
+    const storageBeforeTrashPurge = Number(h.db.state.users.find((u) => u.email === 'iso1@example.com')!.storage_bytes_used);
+    const purgePush = await h.request({
+      method: 'POST',
+      path: '/v1/sync/push',
+      token: 'tok-u1-fresh',
+      deviceId: dev1,
+      body: {
+        mutations: [
+          {
+            mutationId: 'A3000000-0000-4000-8000-000000000005',
+            entityType: 'trash',
+            entityId: card1,
+            operation: 'delete',
+            baseRev: 0,
+            clientTimestamp: now.toISOString(),
+            changedFields: ['deleted'],
+            payload: {}
+          }
+        ]
+      }
+    });
+    expect(purgePush.status).toBe(200);
+    const storageAfterTrashPurge = Number(h.db.state.users.find((u) => u.email === 'iso1@example.com')!.storage_bytes_used);
+    expect(storageAfterTrashPurge).toBeLessThan(storageBeforeTrashPurge);
+
+    // Cross-account Apple StoreKit receipt replay is rejected with 409 TRANSACTION_ALREADY_LINKED.
+    h.appleTransactions.set('jws-shared-tx', {
+      bundleId: 'com.summon.app',
+      originalTransactionId: '1000000777',
+      expiresDate: now.getTime() + 30 * 24 * 60 * 60 * 1000
+    });
+    const firstClaim = await h.request({
+      method: 'POST',
+      path: '/v1/billing/apple/verify',
+      token: 'tok-u1-fresh',
+      body: { signedTransactionInfo: 'jws-shared-tx' }
+    });
+    expect(firstClaim.status).toBe(200);
+    const replayAttempt = await h.request({
+      method: 'POST',
+      path: '/v1/billing/apple/verify',
+      token: 'tok-u2',
+      body: { signedTransactionInfo: 'jws-shared-tx' }
+    });
+    expect(replayAttempt.status).toBe(409);
+    expect((replayAttempt.json.error as Record<string, unknown>).code).toBe('TRANSACTION_ALREADY_LINKED');
   });
 
   it('validates Auth0 HIBP k-anonymity helper and pre-hijacking policy', async () => {

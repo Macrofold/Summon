@@ -42,6 +42,12 @@ export async function handleLinkIdentity(params: {
       'provider must be auth0, google-oauth2, or apple, and providerSub is required.'
     );
   }
+  if (providerSub.includes('|') && providerSub.slice(0, providerSub.indexOf('|')) !== provider) {
+    throw Errors.badRequest(
+      'PROVIDER_SUB_MISMATCH',
+      'providerSub prefix does not match provider.'
+    );
+  }
 
   const existing = await params.db.query<AuthIdentityRow>(
     `/* query:auth_identities.findByProviderSub */
@@ -49,7 +55,7 @@ export async function handleLinkIdentity(params: {
     [provider, providerSub]
   );
   if (existing.rows[0]) {
-    if (existing.rows[0].user_id !== params.ctx.userId) {
+    if (existing.rows[0].user_id.toUpperCase() !== params.ctx.userId.toUpperCase()) {
       throw Errors.conflict(
         'IDENTITY_ALREADY_LINKED',
         'That sign-in method is already linked to another Summon account.'

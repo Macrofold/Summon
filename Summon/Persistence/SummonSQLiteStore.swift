@@ -25,6 +25,7 @@ public struct SQLiteWriteBatch: Sendable {
     public var upsertDrafts: [CardDraft] = []
     public var deleteDraftCardIds: [UUID] = []
     public var enqueueOutbox: [SyncOutboxRecord] = []
+    public var deleteOutboxEntities: [(entityType: SyncEntityType, entityId: String)] = []
     public var upsertRevisions: [CardRevisionRecord] = []
     public var pruneUnpinnedRevisionsForCardIds: [(cardId: UUID, keepCount: Int, maxAgeMs: Int64?)] = []
     public var upsertTrashItems: [TrashItemRecord] = []
@@ -50,6 +51,7 @@ public struct SQLiteWriteBatch: Sendable {
         upsertDrafts.isEmpty &&
         deleteDraftCardIds.isEmpty &&
         enqueueOutbox.isEmpty &&
+        deleteOutboxEntities.isEmpty &&
         upsertRevisions.isEmpty &&
         pruneUnpinnedRevisionsForCardIds.isEmpty &&
         upsertTrashItems.isEmpty &&
@@ -307,7 +309,9 @@ public final class SummonSQLiteStore {
 
             let frame = (try? decodeJSON(StoredRect.self, from: frameJSON))
                 ?? StoredRect(x: 920, y: 48, width: 320, height: 520)
-            let fieldTs = (try? decodeJSON([String: Int64].self, from: fieldTsJSON)) ?? [:]
+            let fieldTs: [String: Int64] = (fieldTsJSON == "{}" || fieldTsJSON.isEmpty)
+                ? [:]
+                : ((try? decodeJSON([String: Int64].self, from: fieldTsJSON)) ?? [:])
             profileSyncMeta[id] = SyncEntityMeta(syncEnabled: syncEnabled, serverRev: serverRev, fieldTimestampsMs: fieldTs)
 
             return Profile(
@@ -337,7 +341,9 @@ public final class SummonSQLiteStore {
             let title = SQLiteDatabase.columnString(stmt, index: 3) ?? cardType.defaultTitle
             let desc = SQLiteDatabase.columnString(stmt, index: 4) ?? ""
             let segJSON = SQLiteDatabase.columnString(stmt, index: 5) ?? "[]"
-            let segments = (try? decodeJSON([ContentSegment].self, from: segJSON)) ?? []
+            let segments: [ContentSegment] = (segJSON == "[]" || segJSON.isEmpty)
+                ? []
+                : ((try? decodeJSON([ContentSegment].self, from: segJSON)) ?? [])
             let labelMode = LabelMode(rawValue: SQLiteDatabase.columnString(stmt, index: 6) ?? "text") ?? .text
             let showTitle = SQLiteDatabase.columnBool(stmt, index: 7)
             let symbolName = SQLiteDatabase.columnString(stmt, index: 8)
@@ -359,7 +365,10 @@ public final class SummonSQLiteStore {
             let zIndex = Int(SQLiteDatabase.columnInt64(stmt, index: 22) ?? 0)
             let syncModeStr = SQLiteDatabase.columnString(stmt, index: 23) ?? CardSyncMode.synced.rawValue
             let serverRev = SQLiteDatabase.columnInt64(stmt, index: 24) ?? 0
-            let fieldTs = SQLiteDatabase.columnString(stmt, index: 25).flatMap { try? decodeJSON([String: Int64].self, from: $0) } ?? [:]
+            let rawFieldTs = SQLiteDatabase.columnString(stmt, index: 25)
+            let fieldTs: [String: Int64] = (rawFieldTs == nil || rawFieldTs == "{}")
+                ? [:]
+                : (rawFieldTs.flatMap { try? decodeJSON([String: Int64].self, from: $0) } ?? [:])
             let createdMs = SQLiteDatabase.columnInt64(stmt, index: 26) ?? Self.nowMs()
             let updatedMs = SQLiteDatabase.columnInt64(stmt, index: 27) ?? createdMs
 
@@ -403,14 +412,20 @@ public final class SummonSQLiteStore {
             SELECT id, payload_json, server_rev, field_timestamps_json
             FROM custom_themes
             ORDER BY created_at_ms ASC;
-            """) { stmt in
+            """) { stmt -> CustomTheme? in
             let id = SQLiteDatabase.columnString(stmt, index: 0) ?? ""
             let payloadJSON = SQLiteDatabase.columnString(stmt, index: 1) ?? "{}"
             let serverRev = SQLiteDatabase.columnInt64(stmt, index: 2) ?? 0
-            let fieldTs = SQLiteDatabase.columnString(stmt, index: 3).flatMap { try? decodeJSON([String: Int64].self, from: $0) } ?? [:]
+            let rawFieldTs = SQLiteDatabase.columnString(stmt, index: 3)
+            let fieldTs: [String: Int64] = (rawFieldTs == nil || rawFieldTs == "{}")
+                ? [:]
+                : (rawFieldTs.flatMap { try? decodeJSON([String: Int64].self, from: $0) } ?? [:])
+            guard let decoded = try? decodeJSON(CustomTheme.self, from: payloadJSON) else {
+                return nil
+            }
             customThemeSyncMeta[id] = SyncEntityMeta(syncEnabled: true, serverRev: serverRev, fieldTimestampsMs: fieldTs)
-            return try decodeJSON(CustomTheme.self, from: payloadJSON)
-        }
+            return decoded
+        }.compactMap { $0 }
 
         var portableSettings = PortableSettings()
         var syncActiveAppearance = false
@@ -642,6 +657,12 @@ public final class SummonSQLiteStore {
                 try db.execute("DELETE FROM card_drafts WHERE card_id = ?;", bindings: [.text(cardId.uuidString)])
             }
 
+            for target in batch.deleteOutboxEntities {
+                try db.execute(
+                    "DELETE FROM sync_outbox WHERE entity_type = ? AND entity_id = ?;",
+                    bindings: [.text(target.entityType.rawValue), .text(target.entityId)]
+                )
+            }
             for record in batch.enqueueOutbox {
                 try enqueueOutboxRecord(record)
             }
@@ -686,9 +707,9 @@ public final class SummonSQLiteStore {
               ORDER BY created_at_ms DESC
               LIMIT ?;
               """
-        return try db.query(sql, bindings: [.text(cardId.uuidString), .integer(Int64(limit))]) { stmt in
-            try decodeRevisionRow(stmt)
-        }
+        return try db.query(sql, bindings: [.text(cardId.uuidString), .integer(Int64(limit))]) { stmt -> CardRevisionRecord? in
+            try? decodeRevisionRow(stmt)
+        }.compactMap { $0 }
     }
 
     public func fetchLatestRevision(for cardId: UUID) throws -> CardRevisionRecord? {
@@ -785,15 +806,21 @@ public final class SummonSQLiteStore {
 
     public func fetchTrashItems(ids: [UUID]) throws -> [TrashItemRecord] {
         guard !ids.isEmpty else { return [] }
-        let placeholders = Array(repeating: "?", count: ids.count).joined(separator: ", ")
-        let bindings = ids.map { SQLiteValue.text($0.uuidString) }
-        return try db.query("""
-            SELECT id, item_type, profile_id, title, card_type, snapshot_json,
-                   deleted_by_device, deleted_at_ms, expires_at_ms, synced_to_cloud
-            FROM trash_items WHERE id IN (\(placeholders));
-            """, bindings: bindings) { stmt in
-            decodeTrashRow(stmt)
+        var results: [TrashItemRecord] = []
+        for start in stride(from: 0, to: ids.count, by: 500) {
+            let chunk = Array(ids[start..<min(start + 500, ids.count)])
+            let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ", ")
+            let bindings = chunk.map { SQLiteValue.text($0.uuidString) }
+            let rows = try db.query("""
+                SELECT id, item_type, profile_id, title, card_type, snapshot_json,
+                       deleted_by_device, deleted_at_ms, expires_at_ms, synced_to_cloud
+                FROM trash_items WHERE id IN (\(placeholders));
+                """, bindings: bindings, cacheStatement: false) { stmt in
+                decodeTrashRow(stmt)
+            }
+            results.append(contentsOf: rows)
         }
+        return results
     }
 
     public func emptyTrash(for profileId: UUID?) throws {
@@ -1290,12 +1317,14 @@ public final class SummonSQLiteStore {
                 let mergedFields = Array(Set(prevFields).union(record.changedFields)).sorted()
                 try db.execute("""
                     UPDATE sync_outbox
-                    SET mutation_id = ?, changed_fields_json = ?, payload_json = ?, client_ts_ms = ?, next_retry_at_ms = 0
+                    SET mutation_id = ?, changed_fields_json = ?, payload_json = ?,
+                        base_rev = MAX(base_rev, ?), client_ts_ms = ?, retry_count = 0, next_retry_at_ms = 0
                     WHERE seq = ?;
                     """, bindings: [
                     .text(record.mutationId),
                     .text(try encodeJSONString(mergedFields)),
                     .text(record.payloadJSON),
+                    .integer(record.baseRev),
                     .integer(record.clientTimestampMs),
                     .integer(latest.seq)
                 ])
@@ -1424,6 +1453,16 @@ public final class SummonSQLiteStore {
             .text(act.targetTitle),
             .integer(act.createdAtMs)
         ])
+        // Cap per-workspace local activity history to the newest 500 entries to prevent unbounded growth.
+        try db.execute("""
+            DELETE FROM workspace_activity
+            WHERE profile_id = ? AND id NOT IN (
+                SELECT id FROM workspace_activity
+                WHERE profile_id = ?
+                ORDER BY created_at_ms DESC
+                LIMIT 500
+            );
+            """, bindings: [.text(act.profileId.uuidString), .text(act.profileId.uuidString)])
     }
 
     // MARK: - Row Decoders & Helpers
@@ -1487,7 +1526,7 @@ public final class SummonSQLiteStore {
         try decoder.decode(type, from: Data(string.utf8))
     }
 
-    private static func extractValidAssetIds(fromJSONString json: String, into output: inout Set<String>) {
+    public static func extractValidAssetIds(fromJSONString json: String, into output: inout Set<String>) {
         // Fast scan for `"imageAssetId":"<64-char-hex>"` without full Codable round-tripping across hundreds of snapshots.
         guard let data = json.data(using: .utf8),
               let obj = try? JSONSerialization.jsonObject(with: data) else {

@@ -993,6 +993,17 @@ export class SummonSqliteStore {
         VALUES (?, ?, ?, ?, ?, ?, ?);
       `)
       .run(entry.id, entry.profileId, entry.actorDeviceName, entry.eventType, entry.targetCardId, entry.targetTitle, entry.createdAtMs);
+    this.db
+      .prepare(`
+        DELETE FROM workspace_activity
+        WHERE profile_id = ? AND id NOT IN (
+          SELECT id FROM workspace_activity
+          WHERE profile_id = ?
+          ORDER BY created_at_ms DESC
+          LIMIT 500
+        );
+      `)
+      .run(entry.profileId, entry.profileId);
   }
 
   public fetchActivity(profileId: string, limit = 100): WorkspaceActivityRecord[] {
@@ -1032,13 +1043,15 @@ export class SummonSqliteStore {
         this.db
           .prepare(`
             UPDATE sync_outbox
-            SET mutation_id = ?, changed_fields_json = ?, payload_json = ?, client_ts_ms = ?, retry_count = 0, next_retry_at_ms = 0
+            SET mutation_id = ?, changed_fields_json = ?, payload_json = ?,
+                base_rev = MAX(base_rev, ?), client_ts_ms = ?, retry_count = 0, next_retry_at_ms = 0
             WHERE seq = ?;
           `)
           .run(
             rec.mutationId,
             JSON.stringify(mergedFields),
             rec.payloadJSON,
+            rec.baseRev,
             rec.clientTimestampMs,
             latest.seq
           );

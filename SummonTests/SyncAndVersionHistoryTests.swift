@@ -574,18 +574,73 @@ final class SyncAndVersionHistoryTests: XCTestCase {
         XCTAssertTrue(secondStore.assetExists(importedId))
         XCTAssertThrowsError(try secondStore.storeDownloadedAsset(data: exactBytes, expectedAssetId: String(repeating: "f", count: 64)))
 
-        // 5. Verify account deletion clears owner_user_id to NULL in SQLite (not preserved via COALESCE).
+        // 5. Verify account deletion clears owner_user_id to NULL and resets stale serverRev on kept local cards.
         let delDir = tempDir.appendingPathComponent("delete_owner_reset", isDirectory: true)
         let delPersistence = CanvasStorePersistence(baseDirectory: delDir)
         let delStore = CanvasStore(persistence: delPersistence, clipboard: MockClipboard(), enforcePlanLimits: false, startSyncObservers: false)
+        delStore.autosaveDebounceNanoseconds = 0
         delStore.bindOwnerUserId("USER-TO-DELETE")
+        let keptCard = delStore.createCard(ofType: .snippet, openInEditor: false)
+        let ackMutation = SyncOutboxRecord(entityType: .card, entityId: keptCard.id.uuidString, operation: .upsert, changedFields: ["title"], payloadJSON: "{}", baseRev: 0)
+        delStore.applyPushAcknowledgments(
+            batch: [ackMutation],
+            results: [SyncPushResultItem(mutationId: ackMutation.mutationId, status: .applied, serverRev: 5)]
+        )
+        XCTAssertEqual(delStore.cardSyncMeta[keptCard.id]?.serverRev, 5)
         XCTAssertTrue(delStore.flushPendingSave())
         delStore.handleCompletedAccountDeletion(wipeLocalData: false)
+        XCTAssertEqual(delStore.cardSyncMeta[keptCard.id]?.serverRev, 0, "Kept cards must reset serverRev to 0 on account deletion")
         XCTAssertTrue(delStore.flushPendingSave(checkpointForQuit: true))
         delPersistence.closeForQuit()
 
         let reloaded = CanvasStorePersistence(baseDirectory: delDir).loadWorkspace()
         XCTAssertNil(reloaded.syncMetadata.ownerUserId, "owner_user_id must clear to NULL after account deletion")
+
+        // 6. Verify fresh cloud pull replaces untouched default "Personal" placeholder without "(Cloud)" suffix.
+        let hydrateDir = tempDir.appendingPathComponent("clean_hydrate", isDirectory: true)
+        let hydratePersistence = CanvasStorePersistence(baseDirectory: hydrateDir)
+        let hydrateStore = CanvasStore(persistence: hydratePersistence, clipboard: MockClipboard(), enforcePlanLimits: false, startSyncObservers: false)
+        hydrateStore.autosaveDebounceNanoseconds = 0
+        let cloudWs = Profile(id: UUID(), name: "Personal", creationOrder: 0)
+        let cloudCard = Card(profileId: cloudWs.id, title: "Cloud Note", segments: [.text("from cloud")])
+        hydrateStore.applyRemotePullChanges(
+            SyncPullChanges(
+                workspaces: [PulledWorkspaceDelta(profile: cloudWs, serverRev: 1)],
+                cards: [PulledCardDelta(card: cloudCard, serverRev: 1)],
+                customThemes: [],
+                preferences: nil,
+                revisions: [],
+                trash: []
+            ),
+            nextCursor: 10
+        )
+        XCTAssertEqual(hydrateStore.profiles.map(\.name), ["Personal"], "Untouched placeholder should be replaced cleanly without '(Cloud)' suffix")
+        XCTAssertEqual(hydrateStore.activeProfileId, cloudWs.id)
+        XCTAssertEqual(hydrateStore.cardsById[cloudCard.id]?.title, "Cloud Note")
+
+        // 7. Verify turning Sync OFF on an offline unpushed card cancels its queued outbox mutation.
+        let offlineDir = tempDir.appendingPathComponent("offline_sync_off", isDirectory: true)
+        let offlinePersistence = CanvasStorePersistence(baseDirectory: offlineDir)
+        let offlineStore = CanvasStore(persistence: offlinePersistence, clipboard: MockClipboard(), enforcePlanLimits: false, startSyncObservers: false)
+        offlineStore.autosaveDebounceNanoseconds = 0
+        offlineStore.signedInUser = AccountUserProfile(
+            id: "USER-OFFLINE",
+            email: "offline@example.com",
+            emailVerified: true,
+            displayName: "Offline"
+        )
+        offlineStore.syncMetadata.entitlement = EntitlementState(plan: .pro, source: .stripe, status: .active)
+        offlineStore.accountUIState = .activePro
+        offlineStore.bindOwnerUserId("USER-OFFLINE")
+        let offlineCard = offlineStore.createCard(ofType: .snippet, openInEditor: false)
+        XCTAssertTrue(offlineStore.flushPendingSave())
+        XCTAssertFalse(offlinePersistence.fetchReadyOutboxRecords().isEmpty)
+        offlineStore.requestToggleCardSync(cardId: offlineCard.id, enabled: false)
+        XCTAssertTrue(offlineStore.flushPendingSave())
+        let remainingCardOutbox = offlinePersistence.fetchReadyOutboxRecords().filter {
+            $0.entityType == .card && $0.entityId == offlineCard.id.uuidString
+        }
+        XCTAssertTrue(remainingCardOutbox.isEmpty, "Unpushed card outbox mutation must be deleted when toggled to Local Only")
     }
 
     // MARK: - 5. Isolated Performance Experiments (EXP-SYNC-SQLITE-PERF & EXP-SYNC-DIFF-SCALE)

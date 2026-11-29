@@ -67,12 +67,12 @@ struct WorkspaceTrashModalView: View {
         .onDisappear { reloadTask?.cancel() }
         .alert("Empty Recently Deleted?", isPresented: $isConfirmingEmptyTrash) {
             Button("Empty Trash", role: .destructive) {
-                store.emptyWorkspaceTrash(profileId: profileId)
+                store.emptyWorkspaceTrash(items: trashItems)
                 reload()
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Permanently removes all deleted cards in this workspace and frees cloud storage quota immediately.")
+            Text("Permanently removes all deleted items shown here and frees cloud storage quota immediately.")
         }
     }
 

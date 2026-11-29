@@ -1470,25 +1470,52 @@ export async function handleSyncPush(params: {
           outcome = await applyRevisionMutation(tx, params.ctx, mutation, now);
           break;
         case 'trash': {
-          // Trash entity mutations map to permanent purge when operation === 'delete'.
+          // Trash entity mutations map to permanent purge when operation === 'delete',
+          // reclaiming card/workspace and revision storage bytes identically to `DELETE /v1/trash/:id`.
           const targetId = normalizeUuid(mutation.entityId);
+          let freedBytes = 0;
           if (mutation.operation === 'delete') {
-            await tx.query(
+            const delCard = await tx.query<CardRow>(
               `/* query:cards.hardDeleteById */
-               DELETE FROM cards WHERE id = $1 AND owner_user_id = $2 AND deleted_at IS NOT NULL`,
+               DELETE FROM cards WHERE id = $1 AND owner_user_id = $2 AND deleted_at IS NOT NULL RETURNING *`,
               [targetId, params.ctx.userId]
             );
-            await tx.query(
-              `/* query:workspaces.hardDeleteById */
-               DELETE FROM workspaces WHERE id = $1 AND owner_user_id = $2 AND deleted_at IS NOT NULL`,
-              [targetId, params.ctx.userId]
-            );
+            if (delCard.rows[0]) {
+              freedBytes += Buffer.byteLength(JSON.stringify(delCard.rows[0]), 'utf8');
+              const revFreed = await tx.query<{ total_bytes: number | string }>(
+                `/* query:card_revisions.deleteByCardId */
+                 WITH deleted AS (
+                   DELETE FROM card_revisions WHERE owner_user_id = $1 AND card_id = $2 RETURNING byte_size
+                 )
+                 SELECT COALESCE(SUM(byte_size), 0)::bigint AS total_bytes FROM deleted`,
+                [params.ctx.userId, targetId]
+              );
+              freedBytes += Number(revFreed.rows[0]?.total_bytes ?? 0);
+            } else {
+              const delWs = await tx.query<WorkspaceRow>(
+                `/* query:workspaces.hardDeleteById */
+                 DELETE FROM workspaces WHERE id = $1 AND owner_user_id = $2 AND deleted_at IS NOT NULL RETURNING *`,
+                [targetId, params.ctx.userId]
+              );
+              if (delWs.rows[0]) {
+                freedBytes += Buffer.byteLength(JSON.stringify(delWs.rows[0]), 'utf8');
+                const revFreed = await tx.query<{ total_bytes: number | string }>(
+                  `/* query:card_revisions.deleteByWorkspaceId */
+                   WITH deleted AS (
+                     DELETE FROM card_revisions WHERE owner_user_id = $1 AND workspace_id = $2 RETURNING byte_size
+                   )
+                   SELECT COALESCE(SUM(byte_size), 0)::bigint AS total_bytes FROM deleted`,
+                  [params.ctx.userId, targetId]
+                );
+                freedBytes += Number(revFreed.rows[0]?.total_bytes ?? 0);
+              }
+            }
           }
           const seq = await logSyncChange(tx, params.ctx.userId, 'trash', targetId, 1, now);
           outcome = {
             result: { mutationId: mutation.mutationId, status: 'applied', serverRev: 1, conflictRevisionId: null },
             seq,
-            storageDelta: 0
+            storageDelta: -freedBytes
           };
           break;
         }

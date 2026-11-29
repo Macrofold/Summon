@@ -126,6 +126,20 @@ export async function handleAppleVerifyTransaction(params: {
     throw Errors.badRequest('MISSING_TRANSACTION_ID', 'Transaction is missing originalTransactionId.');
   }
 
+  // Prevent cross-account receipt replay when an Apple transaction is already bound to another active Summon account.
+  const boundRes = await params.db.query<EntitlementRow>(
+    `/* query:entitlements.findByAppleOriginalTxId */
+     SELECT * FROM entitlements WHERE apple_original_transaction_id = $1`,
+    [originalTransactionId]
+  );
+  const bound = boundRes.rows[0];
+  if (bound && bound.user_id.toUpperCase() !== params.ctx.userId.toUpperCase()) {
+    throw Errors.conflict(
+      'TRANSACTION_ALREADY_LINKED',
+      'This App Store subscription is already linked to another Summon account.'
+    );
+  }
+
   const now = params.now ?? new Date();
   const state = deriveAppleEntitlementState(decoded, undefined, now);
 

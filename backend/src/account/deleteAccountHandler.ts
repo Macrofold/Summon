@@ -112,26 +112,34 @@ export async function handleDeleteAccount(params: {
   for (const identity of identitiesRes.rows) {
     auth0Subs.add(identity.provider_sub);
     if (identity.apple_refresh_token_enc) {
-      const decrypted = await params.auth0.decryptToken(identity.apple_refresh_token_enc);
-      if (identity.provider === 'apple') {
-        await params.auth0.revokeAppleRefreshToken(decrypted);
-        revokedAppleToken = true;
-      } else if (identity.provider === 'google-oauth2') {
-        await params.auth0.revokeGoogleRefreshToken(decrypted);
-        revokedGoogleToken = true;
+      try {
+        const decrypted = await params.auth0.decryptToken(identity.apple_refresh_token_enc);
+        if (identity.provider === 'apple') {
+          await params.auth0.revokeAppleRefreshToken(decrypted);
+          revokedAppleToken = true;
+        } else if (identity.provider === 'google-oauth2') {
+          await params.auth0.revokeGoogleRefreshToken(decrypted);
+          revokedGoogleToken = true;
+        }
+      } catch {
+        // An already-expired or remotely revoked IdP refresh token must never block Guideline 5.1.1(v) deletion.
       }
     }
   }
 
   for (const sub of auth0Subs) {
-    const idpTokens = await params.auth0.getUserIdpRefreshTokens(sub);
-    if (idpTokens.appleRefreshToken && !revokedAppleToken) {
-      await params.auth0.revokeAppleRefreshToken(idpTokens.appleRefreshToken);
-      revokedAppleToken = true;
-    }
-    if (idpTokens.googleRefreshToken && !revokedGoogleToken) {
-      await params.auth0.revokeGoogleRefreshToken(idpTokens.googleRefreshToken);
-      revokedGoogleToken = true;
+    try {
+      const idpTokens = await params.auth0.getUserIdpRefreshTokens(sub);
+      if (idpTokens.appleRefreshToken && !revokedAppleToken) {
+        await params.auth0.revokeAppleRefreshToken(idpTokens.appleRefreshToken);
+        revokedAppleToken = true;
+      }
+      if (idpTokens.googleRefreshToken && !revokedGoogleToken) {
+        await params.auth0.revokeGoogleRefreshToken(idpTokens.googleRefreshToken);
+        revokedGoogleToken = true;
+      }
+    } catch {
+      // Best-effort secondary IdP revocation; continue deleting user data and Auth0 profile.
     }
   }
 
@@ -154,11 +162,15 @@ export async function handleDeleteAccount(params: {
     deletedAuth0Users += 1;
   }
 
-  // 6. Send final SES confirmation email.
+  // 6. Send final SES confirmation email (best-effort after irreversible data deletion succeeds).
   let confirmationEmailSent = false;
   if (params.ctx.email) {
-    await params.email.sendAccountDeletedConfirmation(params.ctx.email, params.ctx.displayName);
-    confirmationEmailSent = true;
+    try {
+      await params.email.sendAccountDeletedConfirmation(params.ctx.email, params.ctx.displayName);
+      confirmationEmailSent = true;
+    } catch {
+      confirmationEmailSent = false;
+    }
   }
 
   return {

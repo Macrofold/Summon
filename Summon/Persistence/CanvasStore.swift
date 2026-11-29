@@ -147,6 +147,7 @@ public final class CanvasStore {
     @ObservationIgnored internal var needsFullPortableReplace: Bool = false
     @ObservationIgnored internal var needsFullLocalReplace: Bool = false
     @ObservationIgnored internal var pendingOutboxRecords: [SyncOutboxRecord] = []
+    @ObservationIgnored internal var pendingDeletedOutboxEntities: [(entityType: SyncEntityType, entityId: String)] = []
     @ObservationIgnored internal var pendingRevisions: [CardRevisionRecord] = []
     @ObservationIgnored internal var pendingRevisionPruneCardIds: Set<UUID> = []
     @ObservationIgnored internal var pendingTrashItems: [TrashItemRecord] = []
@@ -2349,19 +2350,7 @@ public final class CanvasStore {
             }
         }
         for trash in pendingTrashItems where trash.snapshotJSON.contains("imageAssetId") {
-            if let data = trash.snapshotJSON.data(using: .utf8),
-               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                if let assetId = obj["imageAssetId"] as? String {
-                    protectedIds.insert(assetId)
-                }
-                if let nestedCards = obj["cards"] as? [[String: Any]] {
-                    for cardObj in nestedCards {
-                        if let assetId = cardObj["imageAssetId"] as? String {
-                            protectedIds.insert(assetId)
-                        }
-                    }
-                }
-            }
+            SummonSQLiteStore.extractValidAssetIds(fromJSONString: trash.snapshotJSON, into: &protectedIds)
         }
         persistence.pruneUnreferencedAssetsAsync(in: imageStore, extraProtectedIds: protectedIds)
     }

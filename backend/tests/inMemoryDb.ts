@@ -1014,13 +1014,15 @@ export class InMemoryDbPool implements DbPool {
             (a) => eqId(a.owner_user_id, ownerId) && a.sha256.trim().toLowerCase() === sha
           )
         ) {
+          const byteSize = Number(p[2]);
           this.state.assets.push({
             owner_user_id: ownerId,
             sha256: sha,
-            byte_size: Number(p[2]),
+            byte_size: byteSize,
             s3_key: String(p[3]),
             uploaded_at: String(p[4])
           });
+          return [{ byte_size: byteSize }];
         }
         return [];
       }

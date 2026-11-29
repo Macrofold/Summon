@@ -1,0 +1,291 @@
+import XCTest
+import AppKit
+@testable import Summon
+
+final class PersistenceAndSecurityTests: XCTestCase {
+    private var tempDir: URL!
+
+    override func setUpWithError() throws {
+        tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Summon_SecTests_\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws {
+        if let tempDir {
+            try? FileManager.default.removeItem(at: tempDir)
+        }
+    }
+
+    // §13.1: Atomic write, backup recovery, and strict 0700/0600 file permissions
+    func testAtomicPersistenceBackupRecoveryAndPermissions() throws {
+        let persistence = CanvasStorePersistence(baseDirectory: tempDir.appendingPathComponent("store", isDirectory: true))
+
+        var snap1 = CanvasStoreSnapshot.makeFirstLaunchSnapshot()
+        let pId = snap1.profiles[0].id
+        snap1.cards.append(Card(profileId: pId, title: "Surviving Card", segments: [.text("Safe payload")]))
+        try persistence.saveSnapshot(snap1)
+
+        // Verify directory permissions (0700) and file permissions (0600)
+        let dirAttrs = try FileManager.default.attributesOfItem(atPath: persistence.baseDirectory.path)
+        let fileAttrs = try FileManager.default.attributesOfItem(atPath: persistence.storeFileURL.path)
+        XCTAssertEqual((dirAttrs[.posixPermissions] as? NSNumber)?.intValue, 0o700)
+        XCTAssertEqual((fileAttrs[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+
+        // Write a second snapshot so store.json.bak gets populated with snap1
+        var snap2 = snap1
+        snap2.cards.append(Card(profileId: pId, title: "Card Two"))
+        try persistence.saveSnapshot(snap2)
+
+        // Corrupt primary store.json and verify clean recovery from backup
+        try Data("{ corrupted json".utf8).write(to: persistence.storeFileURL)
+        let loaded = persistence.loadSnapshot()
+        XCTAssertTrue(loaded.recoveredFromBackup)
+        XCTAssertEqual(loaded.snapshot.cards.first?.title, "Surviving Card")
+    }
+
+    // Security & A39: ImageAssetStore validates formats, strips metadata, deduplicates, blocks traversal, survives source deletion
+    func testHardenedImageAssetStore() throws {
+        let imageStore = ImageAssetStore(baseDirectory: tempDir)
+
+        // Create a real valid PNG file externally
+        let sourceFile = tempDir.appendingPathComponent("external_logo.png")
+        let pngData = makeSolidPNGData(width: 64, height: 48)
+        try pngData.write(to: sourceFile)
+
+        let assetId1 = try imageStore.importImage(from: sourceFile)
+        XCTAssertTrue(ImageAssetStore.isValidAssetId(assetId1))
+
+        // Importing identical content deduplicates to same SHA-256 asset ID
+        let assetId2 = try imageStore.importImage(data: pngData)
+        XCTAssertEqual(assetId1, assetId2)
+
+        // Delete original source file -> owned copy still renders cleanly (A39)
+        try FileManager.default.removeItem(at: sourceFile)
+        XCTAssertNotNil(imageStore.thumbnail(for: assetId1, maxPixelSize: 256))
+
+        // Path traversal / malformed IDs strictly rejected
+        XCTAssertFalse(ImageAssetStore.isValidAssetId("../store.json"))
+        XCTAssertNil(imageStore.assetURL(for: "../store.json"))
+        XCTAssertNil(imageStore.thumbnail(for: "../../etc/passwd"))
+
+        // Non-image garbage data strictly rejected
+        XCTAssertThrowsError(try imageStore.importImage(data: Data("<svg><script>alert(1)</script></svg>".utf8)))
+
+        // Corrupt owned asset file -> graceful nil fallback without crash (A39)
+        let assetPath = imageStore.assetURL(for: assetId1)!
+        imageStore.evictFromCache(assetId: assetId1)
+        try Data("corrupted bytes".utf8).write(to: assetPath)
+        XCTAssertNil(imageStore.thumbnail(for: assetId1, maxPixelSize: 256))
+    }
+
+    // §13.2 & A40: Pruning unused assets never removes a deduplicated asset still used by another surviving card
+    func testAssetPruningPreservesSharedAssets() throws {
+        let imageStore = ImageAssetStore(baseDirectory: tempDir)
+        let idKeep = try imageStore.importImage(data: makeSolidPNGData(width: 32, height: 32, red: 0.2))
+        let idDrop = try imageStore.importImage(data: makeSolidPNGData(width: 32, height: 32, red: 0.8))
+
+        XCTAssertTrue(imageStore.assetExists(idKeep))
+        XCTAssertTrue(imageStore.assetExists(idDrop))
+
+        imageStore.pruneUnusedAssets(keeping: [idKeep])
+        XCTAssertTrue(imageStore.assetExists(idKeep))
+        XCTAssertFalse(imageStore.assetExists(idDrop))
+    }
+
+    // Security & A35 & A43: Clipboard HMAC rejects forged internal fragments & handles publication failure honestly
+    @MainActor
+    func testClipboardHMACIntegrityAndFailureHook() {
+        let pb = NSPasteboard(name: NSPasteboard.Name("Summon_TestPB_\(UUID().uuidString)"))
+        let service = SystemClipboardService(pasteboard: pb)
+
+        let profileId = UUID()
+        let fragment = InternalSnippetFragment(
+            profileId: profileId,
+            segments: [.text("Hello "), .reference(CardReference(targetCardId: UUID()))]
+        )
+
+        XCTAssertTrue(service.publishEditorSelection(plainText: "Hello World", internalFragment: fragment))
+        XCTAssertEqual(service.readPlainText(), "Hello World")
+        XCTAssertEqual(service.readInternalFragment(), fragment)
+
+        // Forge an unsigned/tampered payload directly onto pasteboard -> must be rejected!
+        pb.clearContents()
+        let forgedJSON = Data(#"{"payloadBase64":"e30=","macHex":"0000000000000000000000000000000000000000000000000000000000000000"}"#.utf8)
+        pb.setData(forgedJSON, forType: SystemClipboardService.internalPasteboardType)
+        XCTAssertNil(service.readInternalFragment())
+
+        // Simulated clipboard refusal (A43)
+        service.simulatePublicationFailure = true
+        XCTAssertFalse(service.publishPlainText("Should not publish"))
+    }
+
+    // Unified Storage Plan: Strict 10-char Apple Team ID prefix validation for macOS App Groups
+    func testAppGroupIdentifierValidation() {
+        XCTAssertTrue(StorageLocationResolver.isValidMacOSAppGroupIdentifier("ABCDE12345.com.summon.shared"))
+        XCTAssertTrue(StorageLocationResolver.isValidMacOSAppGroupIdentifier("1234567890.com.summon.shared"))
+
+        // Unsigned / empty prefix / malformed / lowercase must all be rejected cleanly
+        XCTAssertFalse(StorageLocationResolver.isValidMacOSAppGroupIdentifier("com.summon.shared"))
+        XCTAssertFalse(StorageLocationResolver.isValidMacOSAppGroupIdentifier(".com.summon.shared"))
+        XCTAssertFalse(StorageLocationResolver.isValidMacOSAppGroupIdentifier("ABC.com.summon.shared"))
+        XCTAssertFalse(StorageLocationResolver.isValidMacOSAppGroupIdentifier("abcde12345.com.summon.shared"))
+        XCTAssertFalse(StorageLocationResolver.isValidMacOSAppGroupIdentifier("ABCDE12345."))
+        XCTAssertFalse(StorageLocationResolver.isValidMacOSAppGroupIdentifier(nil))
+        XCTAssertFalse(StorageLocationResolver.isValidMacOSAppGroupIdentifier(""))
+    }
+
+    // Unified Storage Plan: Safe fallback to Local App Container when unsigned or container is unwritable
+    func testResolverFallsBackToLocalWhenUnsignedOrUnwritable() throws {
+        let legacyDir = tempDir.appendingPathComponent("legacy", isDirectory: true)
+        try FileManager.default.createDirectory(at: legacyDir, withIntermediateDirectories: true)
+
+        // 1. Container URL provider returns nil -> clean fallback
+        let nilContainerResolved = StorageLocationResolver.resolve(
+            appGroupIdentifierOverride: "ABCDE12345.com.summon.shared",
+            containerURLProvider: { _ in nil },
+            legacyDirectoryOverride: legacyDir
+        )
+        XCTAssertEqual(nilContainerResolved.backingKind, .localApplicationSupport)
+        XCTAssertEqual(nilContainerResolved.baseDirectory, legacyDir)
+        XCTAssertNil(nilContainerResolved.migratedFromLegacyPath)
+
+        // 2. Un-prefixed (unsigned) App Group ID -> clean fallback without even calling containerURLProvider
+        let unsignedResolved = StorageLocationResolver.resolve(
+            appGroupIdentifierOverride: "com.summon.shared",
+            containerURLProvider: { _ in
+                XCTFail("Should not query containerURL for un-prefixed App Group ID")
+                return nil
+            },
+            legacyDirectoryOverride: legacyDir
+        )
+        XCTAssertEqual(unsignedResolved.backingKind, .localApplicationSupport)
+
+        // 3. Container URL points to read-only (0500) directory -> write-probe fails -> clean fallback
+        let readOnlyRoot = tempDir.appendingPathComponent("readonly_group", isDirectory: true)
+        let readOnlySubdir = readOnlyRoot.appendingPathComponent("Summon", isDirectory: true)
+        try FileManager.default.createDirectory(at: readOnlySubdir, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: readOnlySubdir.path)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: readOnlySubdir.path)
+        }
+
+        let unwritableResolved = StorageLocationResolver.resolve(
+            appGroupIdentifierOverride: "ABCDE12345.com.summon.shared",
+            containerURLProvider: { _ in readOnlyRoot },
+            legacyDirectoryOverride: legacyDir
+        )
+        XCTAssertEqual(unwritableResolved.backingKind, .localApplicationSupport)
+        XCTAssertEqual(unwritableResolved.baseDirectory, legacyDir)
+    }
+
+    // Unified Storage Plan: Crash-safe one-time migration of store.json, store.json.bak, and SHA-256 assets
+    func testOneTimeLegacyMigrationCopiesStoreBackupAndAssetsWithoutDataLoss() throws {
+        let fm = FileManager.default
+        let legacyDir = tempDir.appendingPathComponent("legacy_summon", isDirectory: true)
+        let groupRoot = tempDir.appendingPathComponent("mock_group_container", isDirectory: true)
+        try fm.createDirectory(at: legacyDir, withIntermediateDirectories: true)
+        try fm.createDirectory(at: groupRoot, withIntermediateDirectories: true)
+
+        // Seed legacy workspace with an imported PNG asset + two cards + backup file
+        let legacyImages = ImageAssetStore(baseDirectory: legacyDir)
+        let assetId = try legacyImages.importImage(data: makeSolidPNGData(width: 40, height: 40, red: 0.35))
+
+        let legacyPersistence = CanvasStorePersistence(baseDirectory: legacyDir)
+        var snap1 = CanvasStoreSnapshot.makeFirstLaunchSnapshot()
+        let profileId = snap1.profiles[0].id
+        snap1.cards.append(Card(profileId: profileId, title: "First Card", segments: [.text("Alpha")]))
+        try legacyPersistence.saveSnapshot(snap1)
+
+        var snap2 = snap1
+        snap2.cards.append(Card(
+            profileId: profileId,
+            title: "Image Card",
+            segments: [.text("Beta")],
+            labelMode: .image,
+            imageAssetId: assetId
+        ))
+        try legacyPersistence.saveSnapshot(snap2)
+
+        // First resolution into fresh App Group performs one-time migration
+        let resolved1 = StorageLocationResolver.resolve(
+            appGroupIdentifierOverride: "ABCDE12345.com.summon.shared",
+            containerURLProvider: { _ in groupRoot },
+            legacyDirectoryOverride: legacyDir
+        )
+        XCTAssertEqual(resolved1.backingKind, .sharedAppGroup(groupId: "ABCDE12345.com.summon.shared"))
+        XCTAssertEqual(resolved1.migratedFromLegacyPath, legacyDir.path)
+
+        let sharedBase = groupRoot.appendingPathComponent("Summon", isDirectory: true)
+        let sharedStoreURL = sharedBase.appendingPathComponent("store.json")
+        let sharedBackupURL = sharedBase.appendingPathComponent("store.json.bak")
+        let sharedAssetURL = sharedBase.appendingPathComponent("assets/\(assetId).png")
+        let markerURL = legacyDir.appendingPathComponent(StorageLocationResolver.migrationMarkerFilename)
+
+        XCTAssertTrue(fm.fileExists(atPath: sharedStoreURL.path))
+        XCTAssertTrue(fm.fileExists(atPath: sharedBackupURL.path))
+        XCTAssertTrue(fm.fileExists(atPath: sharedAssetURL.path))
+        XCTAssertTrue(fm.fileExists(atPath: markerURL.path))
+        XCTAssertTrue(fm.fileExists(atPath: legacyDir.appendingPathComponent("store.json").path))
+
+        // Verify strict 0600 permissions on migrated files
+        XCTAssertEqual((try fm.attributesOfItem(atPath: sharedStoreURL.path)[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+        XCTAssertEqual((try fm.attributesOfItem(atPath: sharedBackupURL.path)[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+        XCTAssertEqual((try fm.attributesOfItem(atPath: sharedAssetURL.path)[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+
+        // Verify migrated store decodes cleanly and includes both cards + image
+        let sharedPersistence = CanvasStorePersistence(baseDirectory: sharedBase)
+        let loaded = sharedPersistence.loadSnapshot()
+        XCTAssertEqual(loaded.snapshot.cards.count, 2)
+        XCTAssertTrue(ImageAssetStore(baseDirectory: sharedBase).assetExists(assetId))
+
+        // Mutate shared store and re-resolve -> must NOT overwrite newer shared data!
+        var snap3 = loaded.snapshot
+        snap3.cards.append(Card(profileId: profileId, title: "Post-Migration Card"))
+        try sharedPersistence.saveSnapshot(snap3)
+
+        let resolved2 = StorageLocationResolver.resolve(
+            appGroupIdentifierOverride: "ABCDE12345.com.summon.shared",
+            containerURLProvider: { _ in groupRoot },
+            legacyDirectoryOverride: legacyDir
+        )
+        XCTAssertNil(resolved2.migratedFromLegacyPath)
+        XCTAssertEqual(sharedPersistence.loadSnapshot().snapshot.cards.count, 3)
+    }
+
+    // Unified Storage Plan: Advisory flock prevents simultaneous App Store + Direct dual writes
+    func testSingleInstanceLockBlocksSecondConcurrentHolderAndReleasesCleanly() {
+        let lockDir = tempDir.appendingPathComponent("lock_test", isDirectory: true)
+        let lock1 = SingleInstanceLock(baseDirectory: lockDir)
+        let lock2 = SingleInstanceLock(baseDirectory: lockDir)
+
+        XCTAssertTrue(lock1.tryAcquire())
+        XCTAssertTrue(lock1.tryAcquire(), "Re-acquiring an already held lock on the same instance is idempotent")
+        XCTAssertFalse(lock2.tryAcquire(), "Second concurrent holder must be blocked while lock1 is active")
+
+        lock1.release()
+        XCTAssertTrue(lock2.tryAcquire(), "Lock must become available immediately after first holder releases")
+        lock2.release()
+    }
+
+    private func makeSolidPNGData(width: Int, height: Int, red: CGFloat = 0.5) -> Data {
+        let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: width,
+            pixelsHigh: height,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .calibratedRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        )!
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        NSColor(srgbRed: red, green: 0.4, blue: 0.7, alpha: 0.9).setFill()
+        NSBezierPath.fill(NSRect(x: 0, y: 0, width: width, height: height))
+        NSGraphicsContext.restoreGraphicsState()
+        return rep.representation(using: .png, properties: [:])!
+    }
+}

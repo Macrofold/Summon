@@ -1,0 +1,319 @@
+import Foundation
+import AppKit
+import ImageIO
+import CryptoKit
+import UniformTypeIdentifiers
+
+public enum ImageImportError: Equatable, Sendable, LocalizedError {
+    case fileTooLarge(maxMegabytes: Int)
+    case unreadableFile
+    case unsupportedFormat
+    case imageDimensionsTooLarge(width: Int, height: Int)
+    case decodingFailed
+    case persistenceFailed(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .fileTooLarge(let maxMB):
+            return "Image exceeds the \(maxMB) MB size limit."
+        case .unreadableFile:
+            return "The selected file could not be read as a regular image file."
+        case .unsupportedFormat:
+            return "Unsupported image format. Choose a PNG, JPEG, HEIC, WebP, TIFF, or GIF still image."
+        case .imageDimensionsTooLarge(let w, let h):
+            return "Image dimensions (\(w) × \(h)) exceed safe decoding limits."
+        case .decodingFailed:
+            return "The image could not be decoded. The file may be corrupted."
+        case .persistenceFailed(let detail):
+            return "Could not save the imported image: \(detail)"
+        }
+    }
+}
+
+/// Hardened local label-image asset manager (§6.5, §13.2, §14.2, A39):
+/// - Validates file size, regular file status, still-image UTType, and pixel-bomb bounds BEFORE decoding.
+/// - Re-encodes to sanitized sRGB PNG (strips EXIF/GPS/XMP metadata while preserving alpha transparency).
+/// - Deduplicates via SHA-256 content addressing with strict hex-ID path validation.
+/// - Serves bounded thumbnail caches so 3,000+ cards never cause unbounded memory use.
+/// - Never touched during text copying.
+public final class ImageAssetStore: @unchecked Sendable {
+    public static let maxInputBytes = 25 * 1024 * 1024 // 25 MB
+    public static let maxSourceDimension = 16_384
+    public static let maxSourcePixels = 64_000_000
+    public static let maxStoredPixelDimension = 1024
+
+    public static let allowedImageUTTypes: Set<UTType> = {
+        var types: Set<UTType> = [.png, .jpeg, .tiff, .gif, .bmp, .heic, .heif, .webP]
+        if let icns = UTType("com.apple.icns") { types.insert(icns) }
+        return types
+    }()
+
+    public let assetsDirectory: URL
+    private let fileManager = FileManager.default
+    private let thumbnailCache: NSCache<NSString, NSImage>
+    private let lock = NSLock()
+
+    public init(baseDirectory: URL) {
+        self.assetsDirectory = baseDirectory.appendingPathComponent("assets", isDirectory: true)
+        self.thumbnailCache = NSCache<NSString, NSImage>()
+        self.thumbnailCache.countLimit = 256
+        self.thumbnailCache.totalCostLimit = 48 * 1024 * 1024 // 48 MB cap
+        try? ensureAssetsDirectory()
+    }
+
+    public static func isValidAssetId(_ id: String) -> Bool {
+        guard id.count == 64 else { return false }
+        for scalar in id.unicodeScalars {
+            let v = scalar.value
+            let isDigit = (v >= 48 && v <= 57) // 0-9
+            let isLowerHex = (v >= 97 && v <= 102) // a-f
+            if !isDigit && !isLowerHex {
+                return false
+            }
+        }
+        return true
+    }
+
+    public func assetURL(for assetId: String) -> URL? {
+        guard Self.isValidAssetId(assetId) else { return nil }
+        return assetsDirectory.appendingPathComponent("\(assetId).png", isDirectory: false)
+    }
+
+    public func assetExists(_ assetId: String) -> Bool {
+        guard let url = assetURL(for: assetId) else { return false }
+        return fileManager.fileExists(atPath: url.path)
+    }
+
+    /// Safely imports a still image from an external file URL into the app's owned local store.
+    public func importImage(from url: URL) throws -> String {
+        let didAccess = url.startAccessingSecurityScopedResource()
+        defer {
+            if didAccess { url.stopAccessingSecurityScopedResource() }
+        }
+
+        let resolved = url.resolvingSymlinksInPath()
+        let values = try? resolved.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        guard values?.isRegularFile == true else {
+            throw ImageImportError.unreadableFile
+        }
+        if let fileSize = values?.fileSize, fileSize > Self.maxInputBytes {
+            throw ImageImportError.fileTooLarge(maxMegabytes: Self.maxInputBytes / (1024 * 1024))
+        }
+
+        guard let data = try? Data(contentsOf: resolved, options: [.mappedIfSafe]) else {
+            throw ImageImportError.unreadableFile
+        }
+        return try importImage(data: data)
+    }
+
+    /// Safely validates, decodes, sanitizes (metadata-stripped PNG), deduplicates, and persists image bytes.
+    public func importImage(data: Data) throws -> String {
+        guard !data.isEmpty else {
+            throw ImageImportError.unreadableFile
+        }
+        guard data.count <= Self.maxInputBytes else {
+            throw ImageImportError.fileTooLarge(maxMegabytes: Self.maxInputBytes / (1024 * 1024))
+        }
+
+        let sourceOptions: [CFString: Any] = [
+            kCGImageSourceShouldCache: false,
+            kCGImageSourceShouldAllowFloat: false
+        ]
+        guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions as CFDictionary) else {
+            throw ImageImportError.decodingFailed
+        }
+
+        // Strict still-image format verification (rejects PDF, SVG, arbitrary non-image payloads)
+        guard let typeIdentifier = CGImageSourceGetType(source) as String?,
+              let utType = UTType(typeIdentifier),
+              Self.allowedImageUTTypes.contains(where: { utType.conforms(to: $0) }) else {
+            throw ImageImportError.unsupportedFormat
+        }
+
+        guard CGImageSourceGetCount(source) > 0 else {
+            throw ImageImportError.decodingFailed
+        }
+
+        // Pixel-bomb protection: validate dimensions BEFORE allocating pixel buffers
+        if let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] {
+            let w = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? 0
+            let h = (props[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? 0
+            if w <= 0 || h <= 0 {
+                throw ImageImportError.decodingFailed
+            }
+            if w > Self.maxSourceDimension || h > Self.maxSourceDimension || Int64(w) * Int64(h) > Int64(Self.maxSourcePixels) {
+                throw ImageImportError.imageDimensionsTooLarge(width: w, height: h)
+            }
+        }
+
+        // Decode bounded thumbnail with orientation applied and float decoding disabled
+        let decodeOptions: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: Self.maxStoredPixelDimension,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceShouldAllowFloat: false
+        ]
+
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, decodeOptions as CFDictionary) else {
+            throw ImageImportError.decodingFailed
+        }
+
+        // Re-encode to sanitized PNG (preserves alpha transparency, strips EXIF/GPS/XMP/comment chunks)
+        let mutableData = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(
+            mutableData as CFMutableData,
+            UTType.png.identifier as CFString,
+            1,
+            nil
+        ) else {
+            throw ImageImportError.decodingFailed
+        }
+        CGImageDestinationAddImage(destination, cgImage, nil)
+        guard CGImageDestinationFinalize(destination) else {
+            throw ImageImportError.decodingFailed
+        }
+
+        let sanitizedPNG = mutableData as Data
+        let digest = SHA256.hash(data: sanitizedPNG)
+        let assetId = digest.map { String(format: "%02x", $0) }.joined()
+
+        guard let destURL = assetURL(for: assetId) else {
+            throw ImageImportError.persistenceFailed("Invalid asset identifier.")
+        }
+
+        do {
+            try ensureAssetsDirectory()
+            if !fileManager.fileExists(atPath: destURL.path) {
+                try atomicWritePrivate(data: sanitizedPNG, to: destURL)
+            }
+            return assetId
+        } catch {
+            throw ImageImportError.persistenceFailed(error.localizedDescription)
+        }
+    }
+
+    /// Imports an image explicitly from pasteboard when user invokes Paste Image in Appearance (§6.5).
+    public func importImage(from pasteboard: NSPasteboard) throws -> String {
+        // Prefer PNG or TIFF raw image data on pasteboard
+        for type in [NSPasteboard.PasteboardType.png, .tiff] {
+            if let data = pasteboard.data(forType: type) {
+                return try importImage(data: data)
+            }
+        }
+        // Fallback: file URL pasted into the label-image field
+        if let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [
+            .urlReadingFileURLsOnly: true
+        ]) as? [URL], let first = urls.first {
+            return try importImage(from: first)
+        }
+        throw ImageImportError.unsupportedFormat
+    }
+
+    /// Loads a bounded thumbnail for UI rendering, returning `nil` if the owned asset is missing or corrupt (§6.5, A39).
+    public func thumbnail(for assetId: String, maxPixelSize: Int = 512) -> NSImage? {
+        guard Self.isValidAssetId(assetId),
+              let url = assetURL(for: assetId) else {
+            return nil
+        }
+
+        // Bucket pixel size to avoid redundant cache entries during smooth card resizing
+        let bucket: Int
+        if maxPixelSize <= 64 {
+            bucket = 64
+        } else if maxPixelSize <= 256 {
+            bucket = 256
+        } else {
+            bucket = 512
+        }
+
+        let cacheKey = "\(assetId)_\(bucket)" as NSString
+        lock.lock()
+        if let cached = thumbnailCache.object(forKey: cacheKey) {
+            lock.unlock()
+            return cached
+        }
+        lock.unlock()
+
+        guard let data = try? Data(contentsOf: url, options: [.mappedIfSafe]),
+              let source = CGImageSourceCreateWithData(data as CFData, [
+                kCGImageSourceShouldCache: false,
+                kCGImageSourceShouldAllowFloat: false
+              ] as CFDictionary) else {
+            return nil
+        }
+
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: bucket,
+            kCGImageSourceShouldCacheImmediately: true
+        ]
+
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            return nil
+        }
+
+        let image = NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+        let cost = cgImage.bytesPerRow * cgImage.height
+
+        lock.lock()
+        thumbnailCache.setObject(image, forKey: cacheKey, cost: cost)
+        lock.unlock()
+        return image
+    }
+
+    /// Removes owned image asset files no longer referenced by ANY surviving card across ALL profiles (§13.2, A40).
+    public func pruneUnusedAssets(keeping referencedAssetIds: Set<String>) {
+        guard let entries = try? fileManager.contentsOfDirectory(
+            at: assetsDirectory,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        ) else { return }
+
+        for url in entries where url.pathExtension.lowercased() == "png" {
+            let assetId = url.deletingPathExtension().lastPathComponent
+            guard Self.isValidAssetId(assetId) else { continue }
+            if !referencedAssetIds.contains(assetId) {
+                try? fileManager.removeItem(at: url)
+                evictFromCache(assetId: assetId)
+            }
+        }
+    }
+
+    public func evictFromCache(assetId: String) {
+        lock.lock()
+        for bucket in [64, 256, 512] {
+            thumbnailCache.removeObject(forKey: "\(assetId)_\(bucket)" as NSString)
+        }
+        lock.unlock()
+    }
+
+    private func ensureAssetsDirectory() throws {
+        if !fileManager.fileExists(atPath: assetsDirectory.path) {
+            try fileManager.createDirectory(
+                at: assetsDirectory,
+                withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700]
+            )
+        }
+    }
+
+    private func atomicWritePrivate(data: Data, to destinationURL: URL) throws {
+        let tempURL = assetsDirectory.appendingPathComponent(".asset.\(UUID().uuidString).tmp")
+        defer {
+            if fileManager.fileExists(atPath: tempURL.path) {
+                try? fileManager.removeItem(at: tempURL)
+            }
+        }
+        fileManager.createFile(
+            atPath: tempURL.path,
+            contents: data,
+            attributes: [.posixPermissions: 0o600]
+        )
+        let handle = try FileHandle(forWritingTo: tempURL)
+        try handle.synchronize()
+        try handle.close()
+        _ = try fileManager.replaceItemAt(destinationURL, withItemAt: tempURL, backupItemName: nil, options: .usingNewMetadataOnly)
+    }
+}

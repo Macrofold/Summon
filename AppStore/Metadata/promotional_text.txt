@@ -1,0 +1,1 @@
+Summon reusable text snippets on a freeform floating canvas above any app. Click once to copy resolved text with live embedded references—100% local and private.

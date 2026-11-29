@@ -1,0 +1,1080 @@
+import Foundation
+import CoreGraphics
+
+// MARK: - Geometry
+
+public struct StoredRect: Codable, Equatable, Hashable, Sendable {
+    public var x: Double
+    public var y: Double
+    public var width: Double
+    public var height: Double
+
+    public init(x: Double, y: Double, width: Double, height: Double) {
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+    }
+
+    public init(_ rect: CGRect) {
+        self.x = Double(rect.origin.x)
+        self.y = Double(rect.origin.y)
+        self.width = Double(rect.size.width)
+        self.height = Double(rect.size.height)
+    }
+
+    public var cgRect: CGRect {
+        CGRect(x: x, y: y, width: width, height: height)
+    }
+
+    public var origin: CGPoint {
+        get { CGPoint(x: x, y: y) }
+        set {
+            x = Double(newValue.x)
+            y = Double(newValue.y)
+        }
+    }
+
+    public var size: CGSize {
+        get { CGSize(width: width, height: height) }
+        set {
+            width = Double(newValue.width)
+            height = Double(newValue.height)
+        }
+    }
+}
+
+// MARK: - Content & References
+
+public struct CardReference: Codable, Equatable, Hashable, Sendable {
+    public var occurrenceId: UUID
+    public var targetCardId: UUID
+
+    public init(occurrenceId: UUID = UUID(), targetCardId: UUID) {
+        self.occurrenceId = occurrenceId
+        self.targetCardId = targetCardId
+    }
+}
+
+public enum ContentSegment: Codable, Equatable, Hashable, Sendable {
+    case text(String)
+    case reference(CardReference)
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+        case text
+        case reference
+    }
+
+    private enum SegmentType: String, Codable {
+        case text
+        case reference
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let type = try container.decode(SegmentType.self, forKey: .type)
+        switch type {
+        case .text:
+            let value = try container.decode(String.self, forKey: .text)
+            self = .text(value)
+        case .reference:
+            let ref = try container.decode(CardReference.self, forKey: .reference)
+            self = .reference(ref)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .text(let value):
+            try container.encode(SegmentType.text, forKey: .type)
+            try container.encode(value, forKey: .text)
+        case .reference(let ref):
+            try container.encode(SegmentType.reference, forKey: .type)
+            try container.encode(ref, forKey: .reference)
+        }
+    }
+
+    /// Coalesces adjacent text segments and strips empty text segments while preserving exact character sequences.
+    public static func normalized(_ segments: [ContentSegment]) -> [ContentSegment] {
+        var result: [ContentSegment] = []
+        result.reserveCapacity(segments.count)
+        for segment in segments {
+            switch segment {
+            case .text(let value):
+                guard !value.isEmpty else { continue }
+                if case .text(let previous) = result.last {
+                    result[result.count - 1] = .text(previous + value)
+                } else {
+                    result.append(.text(value))
+                }
+            case .reference(let ref):
+                result.append(.reference(ref))
+            }
+        }
+        return result
+    }
+}
+
+// MARK: - Card Type, Label Mode & Card
+
+/// Immutable card type chosen at creation time (cannot be changed afterward).
+public enum CardType: String, Codable, CaseIterable, Identifiable, Hashable, Sendable {
+    case snippet
+    case terminal
+    case browser
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .snippet: return "Snippet"
+        case .terminal: return "Terminal"
+        case .browser: return "Browser"
+        }
+    }
+
+    public var subtitle: String {
+        switch self {
+        case .snippet: return "Composable text snippet with live @ references and 1-click copy/paste"
+        case .terminal: return "Embedded interactive shell & 1-click command runner (servers, Claude, CLIs)"
+        case .browser: return "Expandable persistent-cookie web browser card with saved home URL"
+        }
+    }
+
+    public var badgeIconName: String {
+        switch self {
+        case .snippet: return "doc.on.doc"
+        case .terminal: return "terminal"
+        case .browser: return "globe"
+        }
+    }
+
+    public var defaultTitle: String {
+        switch self {
+        case .snippet: return "Untitled Snippet"
+        case .terminal: return "Terminal Action"
+        case .browser: return "Web Page"
+        }
+    }
+
+    public var searchKeywords: String {
+        switch self {
+        case .snippet: return "snippet copy paste text prompt template note"
+        case .terminal: return "terminal shell command cli bash zsh server npm python claude script run"
+        case .browser: return "browser web url chrome safari site page localhost docs"
+        }
+    }
+}
+
+public enum LabelMode: String, Codable, CaseIterable, Hashable, Sendable {
+    case text
+    case icon
+    case image
+
+    public var displayName: String {
+        switch self {
+        case .text: return "Text"
+        case .icon: return "Icon"
+        case .image: return "Image"
+        }
+    }
+}
+
+public struct Card: Identifiable, Codable, Equatable, Hashable, Sendable {
+    public static let defaultSize = CGSize(width: 240, height: 144)
+    public static let minimumSize = CGSize(width: 64, height: 48)
+    public static let defaultBrowserExpandedSize = CGSize(width: 860, height: 620)
+    public static let minimumBrowserExpandedSize = CGSize(width: 440, height: 340)
+
+    public var id: UUID
+    public var profileId: UUID
+    public var cardType: CardType
+    public var title: String
+    public var cardDescription: String
+    public var segments: [ContentSegment]
+
+    public var labelMode: LabelMode
+    public var showTitleOnCard: Bool
+    public var symbolName: String?
+    public var imageAssetId: String?
+
+    // Terminal card configuration
+    public var terminalDirectory: String
+    public var terminalCommand: String
+    /// Optional portable cross-OS shell hint (`nil` / `"default"`, `"powershell"`, `"wsl"`, `"wsl:<distro>"`, `"git-bash"`, `"cmd"`, `"zsh"`, `"bash"`, `"fish"`).
+    /// Preserved losslessly on macOS while execution uses the macOS login shell.
+    public var terminalShell: String?
+    public var showMiniTerminalOnCard: Bool
+
+    // Browser card configuration
+    public var browserURL: String
+    public var browserExpandedFrame: StoredRect?
+
+    public var backgroundColorHex: String
+    public var foregroundColorHex: String
+    public var colorPresetId: String?
+
+    public var isDedicatedVisible: Bool
+    public var hasBeenDisplayedOnCanvas: Bool
+    public var frame: StoredRect
+    public var zIndex: Int
+
+    public var createdAt: Date
+    public var updatedAt: Date
+
+    public init(
+        id: UUID = UUID(),
+        profileId: UUID,
+        cardType: CardType = .snippet,
+        title: String,
+        cardDescription: String = "",
+        segments: [ContentSegment] = [],
+        labelMode: LabelMode = .text,
+        showTitleOnCard: Bool = true,
+        symbolName: String? = nil,
+        imageAssetId: String? = nil,
+        terminalDirectory: String = "",
+        terminalCommand: String = "",
+        terminalShell: String? = nil,
+        showMiniTerminalOnCard: Bool = false,
+        browserURL: String = "https://google.com",
+        browserExpandedFrame: StoredRect? = nil,
+        backgroundColorHex: String = ColorPalette.porcelain.backgroundHex,
+        foregroundColorHex: String = ColorPalette.porcelain.foregroundHex,
+        colorPresetId: String? = ColorPalette.porcelain.id,
+        isDedicatedVisible: Bool = true,
+        hasBeenDisplayedOnCanvas: Bool = true,
+        frame: StoredRect = StoredRect(x: 48, y: 48, width: 240, height: 144),
+        zIndex: Int = 0,
+        createdAt: Date = Date(),
+        updatedAt: Date = Date()
+    ) {
+        self.id = id
+        self.profileId = profileId
+        self.cardType = cardType
+        self.title = title
+        self.cardDescription = cardDescription
+        self.segments = ContentSegment.normalized(segments)
+        self.labelMode = labelMode
+        self.showTitleOnCard = showTitleOnCard
+        self.symbolName = symbolName
+        self.imageAssetId = imageAssetId
+        self.terminalDirectory = terminalDirectory
+        self.terminalCommand = terminalCommand
+        self.terminalShell = terminalShell
+        self.showMiniTerminalOnCard = showMiniTerminalOnCard
+        self.browserURL = browserURL
+        self.browserExpandedFrame = browserExpandedFrame
+        self.backgroundColorHex = backgroundColorHex
+        self.foregroundColorHex = foregroundColorHex
+        self.colorPresetId = colorPresetId
+        self.isDedicatedVisible = isDedicatedVisible
+        self.hasBeenDisplayedOnCanvas = hasBeenDisplayedOnCanvas
+        self.frame = frame
+        self.zIndex = zIndex
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, profileId, cardType, title, cardDescription, segments
+        case labelMode, showTitleOnCard, symbolName, imageAssetId
+        case terminalDirectory, terminalCommand, terminalShell, showMiniTerminalOnCard
+        case browserURL, browserExpandedFrame
+        case backgroundColorHex, foregroundColorHex, colorPresetId
+        case isDedicatedVisible, hasBeenDisplayedOnCanvas, frame, zIndex
+        case createdAt, updatedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decode(UUID.self, forKey: .id)
+        self.profileId = try c.decode(UUID.self, forKey: .profileId)
+        self.cardType = try c.decodeIfPresent(CardType.self, forKey: .cardType) ?? .snippet
+        self.title = try c.decode(String.self, forKey: .title)
+        self.cardDescription = try c.decodeIfPresent(String.self, forKey: .cardDescription) ?? ""
+        self.segments = ContentSegment.normalized(try c.decodeIfPresent([ContentSegment].self, forKey: .segments) ?? [])
+        self.labelMode = try c.decodeIfPresent(LabelMode.self, forKey: .labelMode) ?? .text
+        self.showTitleOnCard = try c.decodeIfPresent(Bool.self, forKey: .showTitleOnCard) ?? true
+        self.symbolName = try c.decodeIfPresent(String.self, forKey: .symbolName)
+        self.imageAssetId = try c.decodeIfPresent(String.self, forKey: .imageAssetId)
+        self.terminalDirectory = try c.decodeIfPresent(String.self, forKey: .terminalDirectory) ?? ""
+        self.terminalCommand = try c.decodeIfPresent(String.self, forKey: .terminalCommand) ?? ""
+        self.terminalShell = try c.decodeIfPresent(String.self, forKey: .terminalShell)
+        self.showMiniTerminalOnCard = try c.decodeIfPresent(Bool.self, forKey: .showMiniTerminalOnCard) ?? false
+        self.browserURL = try c.decodeIfPresent(String.self, forKey: .browserURL) ?? "https://google.com"
+        self.browserExpandedFrame = try c.decodeIfPresent(StoredRect.self, forKey: .browserExpandedFrame)
+        self.backgroundColorHex = try c.decodeIfPresent(String.self, forKey: .backgroundColorHex) ?? ColorPalette.porcelain.backgroundHex
+        self.foregroundColorHex = try c.decodeIfPresent(String.self, forKey: .foregroundColorHex) ?? ColorPalette.porcelain.foregroundHex
+        self.colorPresetId = try c.decodeIfPresent(String.self, forKey: .colorPresetId)
+        self.isDedicatedVisible = try c.decodeIfPresent(Bool.self, forKey: .isDedicatedVisible) ?? true
+        self.hasBeenDisplayedOnCanvas = try c.decodeIfPresent(Bool.self, forKey: .hasBeenDisplayedOnCanvas) ?? true
+        self.frame = try c.decode(StoredRect.self, forKey: .frame)
+        self.zIndex = try c.decodeIfPresent(Int.self, forKey: .zIndex) ?? 0
+        self.createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
+        self.updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()
+    }
+
+    public var literalTextRuns: [String] {
+        segments.compactMap { segment in
+            if case .text(let value) = segment { return value }
+            return nil
+        }
+    }
+
+    public var referencedCardIds: [UUID] {
+        segments.compactMap { segment in
+            if case .reference(let ref) = segment { return ref.targetCardId }
+            return nil
+        }
+    }
+
+    public var hasDescription: Bool {
+        !cardDescription.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Short display title truncated to 32 grapheme clusters without altering canonical title.
+    public var displayShortTitle: String {
+        UnicodeDisplayLimiter.truncate(title, maxGraphemes: 32)
+    }
+
+    /// Fallback description text for embedded reference presentation (§9.1).
+    public var embeddedReferenceSubtitle: String {
+        let trimmed = cardDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? title : cardDescription
+    }
+
+    /// Canonical case-insensitive title comparator with stable UUID tie-breaker (§8.2, §10, §11).
+    public static func compareByTitleAndID(_ lhs: Card, _ rhs: Card) -> Bool {
+        let cmp = lhs.title.localizedCaseInsensitiveCompare(rhs.title)
+        if cmp != .orderedSame {
+            return cmp == .orderedAscending
+        }
+        return lhs.id.uuidString < rhs.id.uuidString
+    }
+}
+
+// MARK: - Profile
+
+public struct Profile: Identifiable, Codable, Equatable, Hashable, Sendable {
+    public static let defaultMasterListSize = CGSize(width: 320, height: 520)
+    public static let minimumMasterListSize = CGSize(width: 260, height: 200)
+
+    public var id: UUID
+    public var name: String
+    public var createdAt: Date
+    public var creationOrder: Int
+    public var masterListFrame: StoredRect
+    public var masterListScrollOffset: Double
+
+    public init(
+        id: UUID = UUID(),
+        name: String,
+        createdAt: Date = Date(),
+        creationOrder: Int = 0,
+        masterListFrame: StoredRect = StoredRect(x: 920, y: 48, width: 320, height: 520),
+        masterListScrollOffset: Double = 0
+    ) {
+        self.id = id
+        self.name = name
+        self.createdAt = createdAt
+        self.creationOrder = creationOrder
+        self.masterListFrame = masterListFrame
+        self.masterListScrollOffset = masterListScrollOffset
+    }
+}
+
+// MARK: - Recoverable Editing Drafts
+
+public struct CardDraft: Codable, Equatable, Hashable, Sendable {
+    public var cardId: UUID
+    public var profileId: UUID
+    /// Stores an unfinished / invalid title draft (e.g. empty or whitespace-only) without corrupting Card.title.
+    public var unfinishedTitle: String?
+    public var updatedAt: Date
+
+    public init(
+        cardId: UUID,
+        profileId: UUID,
+        unfinishedTitle: String? = nil,
+        updatedAt: Date = Date()
+    ) {
+        self.cardId = cardId
+        self.profileId = profileId
+        self.unfinishedTitle = unfinishedTitle
+        self.updatedAt = updatedAt
+    }
+
+    public var isEmpty: Bool {
+        unfinishedTitle == nil
+    }
+}
+
+// MARK: - Global Shortcut & App Settings
+
+public struct GlobalShortcut: Codable, Equatable, Hashable, Sendable {
+    /// Virtual key code (Carbon/CGKeyCode), e.g., 49 = Space.
+    public var keyCode: UInt32
+    /// Carbon modifier mask (controlKey=4096, optionKey=2048, shiftKey=512, cmdKey=256).
+    public var carbonModifiers: UInt32
+
+    public static let controlMask: UInt32 = 1 << 12 // Carbon controlKey (0x1000 = 4096)
+    public static let optionMask: UInt32  = 1 << 11 // Carbon optionKey  (0x0800 = 2048)
+    public static let shiftMask: UInt32   = 1 << 9  // Carbon shiftKey   (0x0200 = 512)
+    public static let commandMask: UInt32 = 1 << 8  // Carbon cmdKey     (0x0100 = 256)
+
+    /// Default Control–Space (suggested in spec §4.1).
+    public static let defaultShortcut = GlobalShortcut(
+        keyCode: 49,
+        carbonModifiers: controlMask
+    )
+
+    public init(keyCode: UInt32, carbonModifiers: UInt32) {
+        self.keyCode = keyCode
+        self.carbonModifiers = carbonModifiers
+    }
+
+    public var hasControl: Bool { (carbonModifiers & Self.controlMask) != 0 }
+    public var hasOption: Bool  { (carbonModifiers & Self.optionMask) != 0 }
+    public var hasShift: Bool   { (carbonModifiers & Self.shiftMask) != 0 }
+    public var hasCommand: Bool { (carbonModifiers & Self.commandMask) != 0 }
+
+    public var isDefaultControlSpace: Bool {
+        keyCode == 49 && carbonModifiers == Self.controlMask
+    }
+
+    public var isCommandSpace: Bool {
+        keyCode == 49 && carbonModifiers == Self.commandMask
+    }
+}
+
+public enum AppearancePreference: String, Codable, CaseIterable, Hashable, Sendable {
+    case system
+    case light
+    case dark
+
+    public var displayName: String {
+        switch self {
+        case .system: return "System"
+        case .light: return "Light"
+        case .dark: return "Dark"
+        }
+    }
+}
+
+public enum BackdropBlurStyle: String, Codable, CaseIterable, Identifiable, Hashable, Sendable {
+    case none
+    case clearFrost
+    case appleVibrancy
+    case softMist
+    case cinemaBokeh
+    case etchedGlass
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .none: return "None"
+        case .clearFrost: return "Clear Frost"
+        case .appleVibrancy: return "Vibrant Glass"
+        case .softMist: return "Soft Mist"
+        case .cinemaBokeh: return "Cinema Bokeh"
+        case .etchedGlass: return "Etched Glass"
+        }
+    }
+
+    public var shortDescription: String {
+        switch self {
+        case .none: return "Crisp unblurred desktop with tint only"
+        case .clearFrost: return "Pure tint-free optical frosted glass blur"
+        case .appleVibrancy: return "Silky frosted glass with vivid color vibrancy"
+        case .softMist: return "Delicate low-radius photographic soft focus"
+        case .cinemaBokeh: return "Wide painterly bokeh melting background text"
+        case .etchedGlass: return "Frosted glass with subtle sandblasted grain"
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = (try? container.decode(String.self)) ?? "clearFrost"
+        switch raw {
+        case "none": self = .none
+        case "clearFrost", "frostedGlass": self = .clearFrost
+        case "appleVibrancy", "liquidGlass": self = .appleVibrancy
+        case "softMist": self = .softMist
+        case "cinemaBokeh", "cinemaGlass": self = .cinemaBokeh
+        case "etchedGlass": self = .etchedGlass
+        default: self = .clearFrost
+        }
+    }
+}
+
+/// Optional live or saved per-theme visual overrides layered cleanly over a base `AppTheme`.
+public struct ThemeOverrides: Codable, Equatable, Hashable, Sendable {
+    public var lightAccentHex: String?
+    public var darkAccentHex: String?
+    public var lightPanelSurfaceHex: String?
+    public var darkPanelSurfaceHex: String?
+    public var lightBackdropScrimHex: String?
+    public var darkBackdropScrimHex: String?
+    public var cardCornerRadius: Double?
+    public var titleFontStyle: ThemeFontStyle?
+
+    public init(
+        lightAccentHex: String? = nil,
+        darkAccentHex: String? = nil,
+        lightPanelSurfaceHex: String? = nil,
+        darkPanelSurfaceHex: String? = nil,
+        lightBackdropScrimHex: String? = nil,
+        darkBackdropScrimHex: String? = nil,
+        cardCornerRadius: Double? = nil,
+        titleFontStyle: ThemeFontStyle? = nil
+    ) {
+        self.lightAccentHex = lightAccentHex
+        self.darkAccentHex = darkAccentHex
+        self.lightPanelSurfaceHex = lightPanelSurfaceHex
+        self.darkPanelSurfaceHex = darkPanelSurfaceHex
+        self.lightBackdropScrimHex = lightBackdropScrimHex
+        self.darkBackdropScrimHex = darkBackdropScrimHex
+        self.cardCornerRadius = cardCornerRadius
+        self.titleFontStyle = titleFontStyle
+    }
+
+    public var isEmpty: Bool {
+        lightAccentHex == nil &&
+        darkAccentHex == nil &&
+        lightPanelSurfaceHex == nil &&
+        darkPanelSurfaceHex == nil &&
+        lightBackdropScrimHex == nil &&
+        darkBackdropScrimHex == nil &&
+        cardCornerRadius == nil &&
+        titleFontStyle == nil
+    }
+}
+
+/// User-authored saved theme stored in "My Themes" (`AppSettings.customThemes`).
+public struct CustomTheme: Codable, Identifiable, Equatable, Hashable, Sendable {
+    public let id: String
+    public var name: String
+    public var baseThemeId: String
+    public var surfaceEffect: SurfaceEffectPreference
+    public var backdropBlurStyle: BackdropBlurStyle
+    public var backdropBlurIntensity: Double
+    public var backdropTintLight: Double
+    public var backdropTintDark: Double
+    public var runningGlowColorHex: String
+    public var overrides: ThemeOverrides
+    public var createdAt: Date
+    public var updatedAt: Date
+
+    public init(
+        id: String = "custom-\(UUID().uuidString)",
+        name: String,
+        baseThemeId: String,
+        surfaceEffect: SurfaceEffectPreference = .themeDefault,
+        backdropBlurStyle: BackdropBlurStyle = AppSettings.defaultBackdropBlurStyle,
+        backdropBlurIntensity: Double = AppSettings.defaultBackdropBlurIntensity,
+        backdropTintLight: Double = AppSettings.defaultBackdropTintLight,
+        backdropTintDark: Double = AppSettings.defaultBackdropTintDark,
+        runningGlowColorHex: String = "#3B82F6",
+        overrides: ThemeOverrides = ThemeOverrides(),
+        createdAt: Date = Date(),
+        updatedAt: Date = Date()
+    ) {
+        self.id = id
+        self.name = name
+        self.baseThemeId = baseThemeId
+        self.surfaceEffect = surfaceEffect
+        self.backdropBlurStyle = backdropBlurStyle
+        self.backdropBlurIntensity = max(0.0, min(1.0, backdropBlurIntensity))
+        self.backdropTintLight = max(0.0, min(0.60, backdropTintLight))
+        self.backdropTintDark = max(0.0, min(0.60, backdropTintDark))
+        self.runningGlowColorHex = ColorPalette.normalizeHex(runningGlowColorHex)
+        self.overrides = overrides
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+}
+
+public enum ReadingTextScale: String, Codable, CaseIterable, Hashable, Sendable {
+    case standard
+    case large
+    case extraLarge
+
+    public var displayName: String {
+        switch self {
+        case .standard: return "Standard"
+        case .large: return "Large"
+        case .extraLarge: return "Extra Large"
+        }
+    }
+
+    public var multiplier: Double {
+        switch self {
+        case .standard: return 1.0
+        case .large: return 1.18
+        case .extraLarge: return 1.36
+        }
+    }
+}
+
+public struct AppSettings: Codable, Equatable, Hashable, Sendable {
+    public var lastSelectedProfileId: UUID?
+    public var shortcut: GlobalShortcut
+    public var launchAtLogin: Bool
+    public var showInDock: Bool
+    public var autoPasteEnabled: Bool
+    public var appearancePreference: AppearancePreference
+    public var themeId: String
+    public var surfaceEffect: SurfaceEffectPreference
+    public var backdropTintLight: Double
+    public var backdropTintDark: Double
+    public var backdropBlurStyle: BackdropBlurStyle
+    public var backdropBlurIntensity: Double
+    public var runningGlowColorHex: String
+    public var themeOverrides: ThemeOverrides
+    public var customThemes: [CustomTheme]
+    public var hasUnsavedThemeEdits: Bool
+    public var recentCardTypes: [CardType]
+    public var readingTextScale: ReadingTextScale
+    public var editorFrame: StoredRect?
+
+    public static let defaultBackdropTintLight: Double = 0.20
+    public static let defaultBackdropTintDark: Double = 0.25
+    public static let defaultBackdropBlurStyle: BackdropBlurStyle = .clearFrost
+    public static let defaultBackdropBlurIntensity: Double = 0.50
+
+    public init(
+        lastSelectedProfileId: UUID? = nil,
+        shortcut: GlobalShortcut = .defaultShortcut,
+        launchAtLogin: Bool = false,
+        showInDock: Bool = false,
+        autoPasteEnabled: Bool = true,
+        appearancePreference: AppearancePreference = .system,
+        themeId: String = ThemeCatalog.defaultThemeId,
+        surfaceEffect: SurfaceEffectPreference = .themeDefault,
+        backdropTintLight: Double = AppSettings.defaultBackdropTintLight,
+        backdropTintDark: Double = AppSettings.defaultBackdropTintDark,
+        backdropBlurStyle: BackdropBlurStyle = AppSettings.defaultBackdropBlurStyle,
+        backdropBlurIntensity: Double = AppSettings.defaultBackdropBlurIntensity,
+        runningGlowColorHex: String = "#3B82F6",
+        themeOverrides: ThemeOverrides = ThemeOverrides(),
+        customThemes: [CustomTheme] = [],
+        hasUnsavedThemeEdits: Bool = false,
+        recentCardTypes: [CardType] = CardType.allCases,
+        readingTextScale: ReadingTextScale = .standard,
+        editorFrame: StoredRect? = nil
+    ) {
+        self.lastSelectedProfileId = lastSelectedProfileId
+        self.shortcut = shortcut
+        self.launchAtLogin = launchAtLogin
+        self.showInDock = showInDock
+        self.autoPasteEnabled = autoPasteEnabled
+        self.appearancePreference = appearancePreference
+        self.themeId = themeId
+        self.surfaceEffect = surfaceEffect
+        self.backdropTintLight = max(0.0, min(0.60, backdropTintLight))
+        self.backdropTintDark = max(0.0, min(0.60, backdropTintDark))
+        self.backdropBlurStyle = backdropBlurStyle
+        self.backdropBlurIntensity = max(0.0, min(1.0, backdropBlurIntensity))
+        self.runningGlowColorHex = runningGlowColorHex
+        self.themeOverrides = themeOverrides
+        self.customThemes = customThemes
+        self.hasUnsavedThemeEdits = hasUnsavedThemeEdits
+        self.recentCardTypes = recentCardTypes
+        self.readingTextScale = readingTextScale
+        self.editorFrame = editorFrame
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case lastSelectedProfileId, shortcut, launchAtLogin, showInDock, autoPasteEnabled
+        case appearancePreference, themeId, surfaceEffect
+        case backdropTintLight, backdropTintDark, backdropBlurStyle, backdropBlurIntensity
+        case runningGlowColorHex, themeOverrides, customThemes, hasUnsavedThemeEdits
+        case recentCardTypes, readingTextScale, editorFrame
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.lastSelectedProfileId = try c.decodeIfPresent(UUID.self, forKey: .lastSelectedProfileId)
+        self.shortcut = try c.decodeIfPresent(GlobalShortcut.self, forKey: .shortcut) ?? .defaultShortcut
+        self.launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? false
+        self.showInDock = try c.decodeIfPresent(Bool.self, forKey: .showInDock) ?? false
+        self.autoPasteEnabled = try c.decodeIfPresent(Bool.self, forKey: .autoPasteEnabled) ?? true
+        self.appearancePreference = try c.decodeIfPresent(AppearancePreference.self, forKey: .appearancePreference) ?? .system
+        self.themeId = try c.decodeIfPresent(String.self, forKey: .themeId) ?? ThemeCatalog.defaultThemeId
+        self.surfaceEffect = try c.decodeIfPresent(SurfaceEffectPreference.self, forKey: .surfaceEffect) ?? .themeDefault
+        let decodedLight = try c.decodeIfPresent(Double.self, forKey: .backdropTintLight) ?? AppSettings.defaultBackdropTintLight
+        let decodedDark = try c.decodeIfPresent(Double.self, forKey: .backdropTintDark) ?? AppSettings.defaultBackdropTintDark
+        let decodedBlurStyle = try c.decodeIfPresent(BackdropBlurStyle.self, forKey: .backdropBlurStyle) ?? AppSettings.defaultBackdropBlurStyle
+        let decodedBlur = try c.decodeIfPresent(Double.self, forKey: .backdropBlurIntensity) ?? AppSettings.defaultBackdropBlurIntensity
+        self.backdropTintLight = max(0.0, min(0.60, decodedLight))
+        self.backdropTintDark = max(0.0, min(0.60, decodedDark))
+        self.backdropBlurStyle = decodedBlurStyle
+        self.backdropBlurIntensity = max(0.0, min(1.0, decodedBlur))
+        self.runningGlowColorHex = try c.decodeIfPresent(String.self, forKey: .runningGlowColorHex) ?? "#3B82F6"
+        self.themeOverrides = try c.decodeIfPresent(ThemeOverrides.self, forKey: .themeOverrides) ?? ThemeOverrides()
+        self.customThemes = try c.decodeIfPresent([CustomTheme].self, forKey: .customThemes) ?? []
+        self.hasUnsavedThemeEdits = try c.decodeIfPresent(Bool.self, forKey: .hasUnsavedThemeEdits) ?? false
+        let decodedRecents = try c.decodeIfPresent([CardType].self, forKey: .recentCardTypes) ?? CardType.allCases
+        self.recentCardTypes = decodedRecents.isEmpty ? CardType.allCases : decodedRecents
+        self.readingTextScale = try c.decodeIfPresent(ReadingTextScale.self, forKey: .readingTextScale) ?? .standard
+        self.editorFrame = try c.decodeIfPresent(StoredRect.self, forKey: .editorFrame)
+    }
+}
+
+// MARK: - Root Store Snapshot & Portable / Machine-Local Split (STO03)
+
+/// Portable visual & workspace preferences persisted inside `store.json` and `.summon.json` exports.
+/// Excludes strictly machine-local settings (`shortcut`, `launchAtLogin`, `showInDock`, `autoPasteEnabled`, `lastSelectedProfileId`).
+public struct PortableSettings: Codable, Equatable, Hashable, Sendable {
+    public var appearancePreference: AppearancePreference
+    public var themeId: String
+    public var surfaceEffect: SurfaceEffectPreference
+    public var backdropTintLight: Double
+    public var backdropTintDark: Double
+    public var backdropBlurStyle: BackdropBlurStyle
+    public var backdropBlurIntensity: Double
+    public var runningGlowColorHex: String
+    public var themeOverrides: ThemeOverrides
+    public var customThemes: [CustomTheme]
+    public var hasUnsavedThemeEdits: Bool
+    public var recentCardTypes: [CardType]
+    public var readingTextScale: ReadingTextScale
+    public var editorFrame: StoredRect?
+
+    public init(
+        appearancePreference: AppearancePreference = .system,
+        themeId: String = ThemeCatalog.defaultThemeId,
+        surfaceEffect: SurfaceEffectPreference = .themeDefault,
+        backdropTintLight: Double = AppSettings.defaultBackdropTintLight,
+        backdropTintDark: Double = AppSettings.defaultBackdropTintDark,
+        backdropBlurStyle: BackdropBlurStyle = AppSettings.defaultBackdropBlurStyle,
+        backdropBlurIntensity: Double = AppSettings.defaultBackdropBlurIntensity,
+        runningGlowColorHex: String = "#3B82F6",
+        themeOverrides: ThemeOverrides = ThemeOverrides(),
+        customThemes: [CustomTheme] = [],
+        hasUnsavedThemeEdits: Bool = false,
+        recentCardTypes: [CardType] = CardType.allCases,
+        readingTextScale: ReadingTextScale = .standard,
+        editorFrame: StoredRect? = nil
+    ) {
+        self.appearancePreference = appearancePreference
+        self.themeId = themeId
+        self.surfaceEffect = surfaceEffect
+        self.backdropTintLight = max(0.0, min(0.60, backdropTintLight))
+        self.backdropTintDark = max(0.0, min(0.60, backdropTintDark))
+        self.backdropBlurStyle = backdropBlurStyle
+        self.backdropBlurIntensity = max(0.0, min(1.0, backdropBlurIntensity))
+        self.runningGlowColorHex = runningGlowColorHex
+        self.themeOverrides = themeOverrides
+        self.customThemes = customThemes
+        self.hasUnsavedThemeEdits = hasUnsavedThemeEdits
+        self.recentCardTypes = recentCardTypes.isEmpty ? CardType.allCases : recentCardTypes
+        self.readingTextScale = readingTextScale
+        self.editorFrame = editorFrame
+    }
+
+    public init(from settings: AppSettings) {
+        self.init(
+            appearancePreference: settings.appearancePreference,
+            themeId: settings.themeId,
+            surfaceEffect: settings.surfaceEffect,
+            backdropTintLight: settings.backdropTintLight,
+            backdropTintDark: settings.backdropTintDark,
+            backdropBlurStyle: settings.backdropBlurStyle,
+            backdropBlurIntensity: settings.backdropBlurIntensity,
+            runningGlowColorHex: settings.runningGlowColorHex,
+            themeOverrides: settings.themeOverrides,
+            customThemes: settings.customThemes,
+            hasUnsavedThemeEdits: settings.hasUnsavedThemeEdits,
+            recentCardTypes: settings.recentCardTypes,
+            readingTextScale: settings.readingTextScale,
+            editorFrame: settings.editorFrame
+        )
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let appearancePreference = try c.decodeIfPresent(AppearancePreference.self, forKey: .appearancePreference) ?? .system
+        let themeId = try c.decodeIfPresent(String.self, forKey: .themeId) ?? ThemeCatalog.defaultThemeId
+        let surfaceEffect = try c.decodeIfPresent(SurfaceEffectPreference.self, forKey: .surfaceEffect) ?? .themeDefault
+        let backdropTintLight = try c.decodeIfPresent(Double.self, forKey: .backdropTintLight) ?? AppSettings.defaultBackdropTintLight
+        let backdropTintDark = try c.decodeIfPresent(Double.self, forKey: .backdropTintDark) ?? AppSettings.defaultBackdropTintDark
+        let backdropBlurStyle = try c.decodeIfPresent(BackdropBlurStyle.self, forKey: .backdropBlurStyle) ?? AppSettings.defaultBackdropBlurStyle
+        let backdropBlurIntensity = try c.decodeIfPresent(Double.self, forKey: .backdropBlurIntensity) ?? AppSettings.defaultBackdropBlurIntensity
+        let runningGlowColorHex = try c.decodeIfPresent(String.self, forKey: .runningGlowColorHex) ?? "#3B82F6"
+        let themeOverrides = try c.decodeIfPresent(ThemeOverrides.self, forKey: .themeOverrides) ?? ThemeOverrides()
+        let customThemes = try c.decodeIfPresent([CustomTheme].self, forKey: .customThemes) ?? []
+        let hasUnsavedThemeEdits = try c.decodeIfPresent(Bool.self, forKey: .hasUnsavedThemeEdits) ?? false
+        let recentCardTypes = try c.decodeIfPresent([CardType].self, forKey: .recentCardTypes) ?? CardType.allCases
+        let readingTextScale = try c.decodeIfPresent(ReadingTextScale.self, forKey: .readingTextScale) ?? .standard
+        let editorFrame = try c.decodeIfPresent(StoredRect.self, forKey: .editorFrame)
+        self.init(
+            appearancePreference: appearancePreference,
+            themeId: themeId,
+            surfaceEffect: surfaceEffect,
+            backdropTintLight: backdropTintLight,
+            backdropTintDark: backdropTintDark,
+            backdropBlurStyle: backdropBlurStyle,
+            backdropBlurIntensity: backdropBlurIntensity,
+            runningGlowColorHex: runningGlowColorHex,
+            themeOverrides: themeOverrides,
+            customThemes: customThemes,
+            hasUnsavedThemeEdits: hasUnsavedThemeEdits,
+            recentCardTypes: recentCardTypes,
+            readingTextScale: readingTextScale,
+            editorFrame: editorFrame
+        )
+    }
+
+    public func applying(to base: AppSettings) -> AppSettings {
+        var copy = base
+        copy.appearancePreference = appearancePreference
+        copy.themeId = themeId
+        copy.surfaceEffect = surfaceEffect
+        copy.backdropTintLight = backdropTintLight
+        copy.backdropTintDark = backdropTintDark
+        copy.backdropBlurStyle = backdropBlurStyle
+        copy.backdropBlurIntensity = backdropBlurIntensity
+        copy.runningGlowColorHex = runningGlowColorHex
+        copy.themeOverrides = themeOverrides
+        copy.customThemes = customThemes
+        copy.hasUnsavedThemeEdits = hasUnsavedThemeEdits
+        copy.recentCardTypes = recentCardTypes
+        copy.readingTextScale = readingTextScale
+        copy.editorFrame = editorFrame
+        return copy
+    }
+}
+
+/// Portable workspace payload written to `store.json` (omits strictly machine-local settings and drafts).
+public struct PortableStoreSnapshot: Codable, Equatable, Sendable {
+    public var schemaVersion: Int
+    public var profiles: [Profile]
+    public var cards: [Card]
+    public var settings: PortableSettings
+
+    public init(
+        schemaVersion: Int = CanvasStoreSnapshot.currentSchemaVersion,
+        profiles: [Profile],
+        cards: [Card],
+        settings: PortableSettings = PortableSettings()
+    ) {
+        self.schemaVersion = schemaVersion
+        self.profiles = profiles
+        self.cards = cards
+        self.settings = settings
+    }
+}
+
+public struct WindowsShortcut: Codable, Equatable, Hashable, Sendable {
+    public var accelerator: String
+
+    public init(accelerator: String = "Control+Space") {
+        self.accelerator = accelerator
+    }
+}
+
+public struct ShortcutsByOS: Codable, Equatable, Hashable, Sendable {
+    public var macos: GlobalShortcut?
+    public var windows: WindowsShortcut?
+
+    public init(macos: GlobalShortcut? = .defaultShortcut, windows: WindowsShortcut? = nil) {
+        self.macos = macos
+        self.windows = windows
+    }
+}
+
+/// Per-device local overrides for an individual Terminal card, persisted strictly in `local.json`.
+public struct CardLocalOverride: Codable, Equatable, Hashable, Sendable {
+    public var terminalDirectoryOverride: String?
+    public var terminalShellOverride: String?
+
+    public init(terminalDirectoryOverride: String? = nil, terminalShellOverride: String? = nil) {
+        self.terminalDirectoryOverride = terminalDirectoryOverride
+        self.terminalShellOverride = terminalShellOverride
+    }
+
+    public var isEmpty: Bool {
+        let dirEmpty = terminalDirectoryOverride?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true
+        let shellEmpty = terminalShellOverride?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true
+        return dirEmpty && shellEmpty
+    }
+}
+
+/// Strictly machine-local preferences, per-device card overrides, and unfinished drafts persisted in `local.json`.
+/// Never exported in `.summon.json` and written independently from `store.json` so profile switches never re-encode large workspaces.
+public struct LocalDeviceSettings: Codable, Equatable, Sendable {
+    public static let currentSchemaVersion = 1
+
+    public var schemaVersion: Int
+    public var shortcutsByOS: ShortcutsByOS
+    public var launchAtLogin: Bool
+    public var showInDockOrTaskbar: Bool
+    public var autoPasteEnabled: Bool
+    public var defaultTerminalShell: String?
+    public var terminalCtrlCCopiesWhenSelected: Bool
+    public var lastSelectedProfileId: UUID?
+    /// Keyed by canonical uppercase `Card.id.uuidString` for 1:1 Swift ↔ TypeScript JSON compatibility.
+    public var cardLocalOverrides: [String: CardLocalOverride]
+    public var drafts: [CardDraft]
+
+    public init(
+        schemaVersion: Int = LocalDeviceSettings.currentSchemaVersion,
+        shortcutsByOS: ShortcutsByOS = ShortcutsByOS(macos: .defaultShortcut, windows: nil),
+        launchAtLogin: Bool = false,
+        showInDockOrTaskbar: Bool = false,
+        autoPasteEnabled: Bool = true,
+        defaultTerminalShell: String? = nil,
+        terminalCtrlCCopiesWhenSelected: Bool = true,
+        lastSelectedProfileId: UUID? = nil,
+        cardLocalOverrides: [String: CardLocalOverride] = [:],
+        drafts: [CardDraft] = []
+    ) {
+        self.schemaVersion = schemaVersion
+        self.shortcutsByOS = shortcutsByOS
+        self.launchAtLogin = launchAtLogin
+        self.showInDockOrTaskbar = showInDockOrTaskbar
+        self.autoPasteEnabled = autoPasteEnabled
+        self.defaultTerminalShell = defaultTerminalShell
+        self.terminalCtrlCCopiesWhenSelected = terminalCtrlCCopiesWhenSelected
+        self.lastSelectedProfileId = lastSelectedProfileId
+        self.cardLocalOverrides = cardLocalOverrides
+        self.drafts = drafts
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.schemaVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? Self.currentSchemaVersion
+        self.shortcutsByOS = try c.decodeIfPresent(ShortcutsByOS.self, forKey: .shortcutsByOS) ?? ShortcutsByOS(macos: .defaultShortcut, windows: nil)
+        self.launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? false
+        self.showInDockOrTaskbar = try c.decodeIfPresent(Bool.self, forKey: .showInDockOrTaskbar) ?? false
+        self.autoPasteEnabled = try c.decodeIfPresent(Bool.self, forKey: .autoPasteEnabled) ?? true
+        self.defaultTerminalShell = try c.decodeIfPresent(String.self, forKey: .defaultTerminalShell)
+        self.terminalCtrlCCopiesWhenSelected = try c.decodeIfPresent(Bool.self, forKey: .terminalCtrlCCopiesWhenSelected) ?? true
+        self.lastSelectedProfileId = try c.decodeIfPresent(UUID.self, forKey: .lastSelectedProfileId)
+        self.cardLocalOverrides = try c.decodeIfPresent([String: CardLocalOverride].self, forKey: .cardLocalOverrides) ?? [:]
+        self.drafts = try c.decodeIfPresent([CardDraft].self, forKey: .drafts) ?? []
+    }
+
+    /// Seeds `LocalDeviceSettings` from a pre-split legacy `store.json` snapshot without losing any existing macOS preference.
+    public static func seeded(from legacy: CanvasStoreSnapshot) -> LocalDeviceSettings {
+        LocalDeviceSettings(
+            schemaVersion: currentSchemaVersion,
+            shortcutsByOS: ShortcutsByOS(macos: legacy.settings.shortcut, windows: nil),
+            launchAtLogin: legacy.settings.launchAtLogin,
+            showInDockOrTaskbar: legacy.settings.showInDock,
+            autoPasteEnabled: legacy.settings.autoPasteEnabled,
+            defaultTerminalShell: nil,
+            terminalCtrlCCopiesWhenSelected: true,
+            lastSelectedProfileId: legacy.settings.lastSelectedProfileId,
+            cardLocalOverrides: [:],
+            drafts: legacy.drafts
+        )
+    }
+
+    public func parsedCardOverrides() -> [UUID: CardLocalOverride] {
+        var result: [UUID: CardLocalOverride] = [:]
+        result.reserveCapacity(cardLocalOverrides.count)
+        for (key, value) in cardLocalOverrides where !value.isEmpty {
+            if let uuid = UUID(uuidString: key) {
+                result[uuid] = value
+            }
+        }
+        return result
+    }
+
+    public static func encodedCardOverrides(_ map: [UUID: CardLocalOverride]) -> [String: CardLocalOverride] {
+        var result: [String: CardLocalOverride] = [:]
+        result.reserveCapacity(map.count)
+        for (id, value) in map where !value.isEmpty {
+            result[id.uuidString] = value
+        }
+        return result
+    }
+}
+
+/// Shared cross-OS JSON encoder/decoder factory enforcing whole-second UTC ISO-8601 on write
+/// and accepting both whole-second and fractional-second ISO-8601 dates (e.g., JS `Date.toISOString()`) on read.
+public enum SummonJSONCoding {
+    public static func makeEncoder(prettyPrinted: Bool = false) -> JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        if prettyPrinted {
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        }
+        return encoder
+    }
+
+    public static func makeDecoder() -> JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let container = try decoder.singleValueContainer()
+            let raw = try container.decode(String.self)
+            if let parsed = try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(raw) {
+                return parsed
+            }
+            if let parsed = try? Date.ISO8601FormatStyle(includingFractionalSeconds: false).parse(raw) {
+                return parsed
+            }
+            throw DecodingError.dataCorruptedError(
+                in: container,
+                debugDescription: "Invalid ISO-8601 date string: \(raw)"
+            )
+        }
+        return decoder
+    }
+}
+
+public struct CanvasStoreSnapshot: Codable, Equatable, Sendable {
+    public static let currentSchemaVersion = 1
+
+    public var schemaVersion: Int
+    public var profiles: [Profile]
+    public var cards: [Card]
+    public var drafts: [CardDraft]
+    public var settings: AppSettings
+
+    public init(
+        schemaVersion: Int = CanvasStoreSnapshot.currentSchemaVersion,
+        profiles: [Profile],
+        cards: [Card],
+        drafts: [CardDraft] = [],
+        settings: AppSettings = AppSettings()
+    ) {
+        self.schemaVersion = schemaVersion
+        self.profiles = profiles
+        self.cards = cards
+        self.drafts = drafts
+        self.settings = settings
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.schemaVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? Self.currentSchemaVersion
+        self.profiles = try c.decode([Profile].self, forKey: .profiles)
+        self.cards = try c.decode([Card].self, forKey: .cards)
+        self.drafts = try c.decodeIfPresent([CardDraft].self, forKey: .drafts) ?? []
+        self.settings = try c.decodeIfPresent(AppSettings.self, forKey: .settings) ?? AppSettings()
+    }
+
+    public static func makeFirstLaunchSnapshot() -> CanvasStoreSnapshot {
+        let personal = Profile(
+            id: UUID(),
+            name: "Personal",
+            createdAt: Date(),
+            creationOrder: 0
+        )
+        let settings = AppSettings(lastSelectedProfileId: personal.id)
+        return CanvasStoreSnapshot(
+            schemaVersion: currentSchemaVersion,
+            profiles: [personal],
+            cards: [],
+            drafts: [],
+            settings: settings
+        )
+    }
+}

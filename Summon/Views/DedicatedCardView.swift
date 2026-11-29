@@ -1,0 +1,601 @@
+import SwiftUI
+import AppKit
+
+/// Freeform movable, 8-edge Shift-snappable dedicated canvas card supporting Snippet, Terminal, and Browser card types.
+/// Displays a clean header (Title + optional Icon/Image, with hero-scaled Icon/Image when title is hidden),
+/// top-left Card Type badge (with pulsating running glow for active Terminal / Browser cards),
+/// optional live mini terminal window on Terminal cards, and Open-in-Browser (↗) on Browser cards.
+struct DedicatedCardView: View {
+    let card: Card
+    let displayFrame: CGRect
+    let store: CanvasStore
+    let onHoverCardChanged: (UUID, Bool) -> Void
+    let onFocusCardChanged: (UUID, Bool) -> Void
+
+    @State private var isHovering = false
+    @State private var isDragging = false
+    @State private var dragStartOrigin: CGPoint?
+    @State private var rawDragOrigin: CGPoint?
+    @State private var liveOrigin: CGPoint?
+
+    @State private var isResizing = false
+    @State private var resizeStartFrame: CGRect?
+    @State private var activeResizeEdge: ResizeEdge?
+    @State private var lastResizeDelta: CGSize = .zero
+    @State private var liveFrame: CGRect?
+
+    @FocusState private var isCardFocused: Bool
+    @Environment(\.resolvedTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var currentFrame: CGRect {
+        if let liveFrame { return liveFrame }
+        return CGRect(origin: liveOrigin ?? displayFrame.origin, size: displayFrame.size)
+    }
+
+    private var fgColor: Color { ColorPalette.color(fromHex: card.foregroundColorHex) }
+    private var bgColor: Color { ColorPalette.color(fromHex: card.backgroundColorHex) }
+
+    var body: some View {
+        let frame = currentFrame
+        let cornerRadius = min(theme.traits.cardCornerRadius, min(frame.width, frame.height) * 0.28)
+        let isCompact = frame.width < 118 || frame.height < 78
+        let showEditControl = (isHovering || isCardFocused) && !isDragging && !isResizing
+        let isJustCopied = store.copiedToast?.cardId == card.id
+        let isRunning = store.isCardRunning(card)
+        let showMiniTerm = card.cardType == .terminal && card.showMiniTerminalOnCard && frame.height >= 100 && frame.width >= 150
+
+        ZStack(alignment: .topLeading) {
+            // 1. Tactile card surface + header (or interactive live mini terminal when enabled on Terminal cards)
+            Group {
+                if showMiniTerm {
+                    miniTerminalCardBody(
+                        size: frame.size,
+                        displayFrame: frame,
+                        isCompact: isCompact,
+                        isRunning: isRunning
+                    )
+                } else {
+                    cardHeaderSurface(size: frame.size, isCompact: isCompact)
+                        .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                        .gesture(cardDragAndClickGesture(currentDisplayFrame: frame))
+                }
+            }
+            .frame(width: frame.width, height: frame.height)
+            .themedCardSurface(
+                backgroundHex: card.backgroundColorHex,
+                cornerRadius: cornerRadius,
+                isHovered: isHovering,
+                isDragging: isDragging,
+                isFocused: isCardFocused,
+                isJustCopied: isJustCopied
+            )
+
+            // 2. Native macOS 8-edge & corner invisible resize perimeter (WindowServer cursor rects + Shift-to-grid snap)
+            EdgeResizeOverlay(
+                onResizeChanged: { edge, delta in
+                    if !isResizing {
+                        isResizing = true
+                        resizeStartFrame = frame
+                        activeResizeEdge = edge
+                        store.activeDescriptionCardId = nil
+                        store.bringCardToFront(cardId: card.id)
+                    }
+                    lastResizeDelta = delta
+                    applyResize(edge: edge, delta: delta, shiftHeld: NSEvent.modifierFlags.contains(.shift))
+                },
+                onResizeEnded: { _ in
+                    if let finalFrame = liveFrame {
+                        store.commitCardFrame(cardId: card.id, frame: finalFrame)
+                    }
+                    isResizing = false
+                    resizeStartFrame = nil
+                    activeResizeEdge = nil
+                    liveFrame = nil
+                    store.activeSnapPoint = nil
+                    store.isShiftSnappingActive = false
+                }
+            )
+
+            // 3. Top-left Card Type corner badge (with configurable soft pulsating glow when Terminal/Browser is running)
+            CardTypeCornerBadgeView(
+                cardType: card.cardType,
+                foregroundColor: fgColor,
+                isRunning: isRunning,
+                runningGlowHex: store.settings.runningGlowColorHex,
+                compact: isCompact
+            )
+            .padding(isCompact ? 5 : 8)
+
+            // 4. Top-right controls: Browser "Open in System Browser" (↗) always accessible + hover Edit pencil
+            HStack(spacing: 5) {
+                Spacer()
+                if card.cardType == .browser && !isDragging && !isResizing {
+                    openInSystemBrowserButton(isCompact: isCompact)
+                }
+                if showEditControl {
+                    editButton(isCompact: isCompact)
+                        .transition(.opacity.combined(with: .scale(scale: 0.92)))
+                }
+            }
+            .padding(isCompact ? 5 : 8)
+
+            // 5. Copied/Pasting confirmation badge during brief dismissal fade (§12.2)
+            if isJustCopied {
+                HStack(spacing: 5) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                    Text("Copied")
+                        .font(.system(size: 12, weight: .semibold))
+                }
+                .foregroundStyle(theme.accentText)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 5)
+                .background(Capsule().fill(theme.accent))
+                .shadow(color: Color.black.opacity(0.24), radius: 8, y: 2)
+                .frame(width: frame.width, height: frame.height, alignment: .center)
+                .allowsHitTesting(false)
+            }
+        }
+        // Strictly bound size, focus, and hover BEFORE offsetting so hit-testing & focus NEVER leak onto the canvas!
+        // Keep hover scale at 1.0 (use shadow elevation instead) so WindowServer edge resize cursors stay rock-solid.
+        .frame(width: frame.width, height: frame.height)
+        .scaleEffect(reduceMotion ? 1.0 : (isDragging ? 1.018 : 1.0))
+        .animation(reduceMotion ? nil : .spring(response: 0.20, dampingFraction: 0.82), value: isDragging)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isHovering)
+        .onHover { hovering in
+            isHovering = hovering
+            if !isDragging && !isResizing {
+                onHoverCardChanged(card.id, hovering)
+            }
+        }
+        .focusable(true)
+        .focusEffectDisabled()
+        .focused($isCardFocused)
+        .onChange(of: isCardFocused) { _, focused in
+            onFocusCardChanged(card.id, focused)
+        }
+        .onChange(of: store.isShiftSnappingActive) { _, shiftHeld in
+            if isDragging, let raw = rawDragOrigin {
+                let positioned = shiftHeld ? GeometryAdapter.snapToGrid(raw) : raw
+                let clamped = GeometryAdapter.clampedDragOrigin(
+                    positioned,
+                    size: displayFrame.size,
+                    usableSize: store.usableCanvasSize
+                )
+                liveOrigin = clamped
+                store.activeSnapPoint = shiftHeld ? clamped : nil
+            } else if isResizing, let edge = activeResizeEdge {
+                applyResize(edge: edge, delta: lastResizeDelta, shiftHeld: shiftHeld)
+            }
+        }
+        .onKeyPress(.return) {
+            if TerminalSession.isAnyTerminalFocused { return .ignored }
+            store.activateCard(cardId: card.id)
+            return .handled
+        }
+        .onKeyPress(.space) {
+            if TerminalSession.isAnyTerminalFocused { return .ignored }
+            store.activateCard(cardId: card.id)
+            return .handled
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(accessibleCardLabel)
+        .accessibilityHint(accessibleHint)
+        .accessibilityAction(named: card.cardType == .snippet ? "Copy card" : (card.cardType == .terminal ? "Run terminal command" : "Open browser")) {
+            store.activateCard(cardId: card.id)
+        }
+        .accessibilityAction(named: "Edit card") {
+            store.openEditor(for: card.id, pushCurrentToBackStack: false)
+        }
+        .accessibilityAction(named: "Hide dedicated card") {
+            store.setDedicatedVisibility(cardId: card.id, isVisible: false)
+        }
+        .offset(x: frame.minX, y: frame.minY)
+    }
+
+    // MARK: - Top-Right Action Controls
+
+    @ViewBuilder
+    private func openInSystemBrowserButton(isCompact: Bool) -> some View {
+        let size: CGFloat = isCompact ? 21 : 25
+        Button {
+            store.browserManager.openInSystemBrowser(card: card)
+        } label: {
+            Image(systemName: "arrow.up.right")
+                .font(.system(size: isCompact ? 9.5 : 11, weight: .semibold))
+                .foregroundStyle(fgColor.opacity(0.85))
+                .frame(width: size, height: size)
+                .background(Circle().fill(bgColor.opacity(0.86)))
+                .overlay(Circle().strokeBorder(fgColor.opacity(0.20), lineWidth: 0.9))
+                .shadow(color: Color.black.opacity(0.10), radius: 3, y: 1)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .highPriorityGesture(TapGesture().onEnded {
+            store.browserManager.openInSystemBrowser(card: card)
+        })
+        .help("Open URL in default system browser")
+        .accessibilityLabel("Open \(card.title) in default system browser")
+    }
+
+    @ViewBuilder
+    private func editButton(isCompact: Bool) -> some View {
+        let size: CGFloat = isCompact ? 21 : 25
+        Button {
+            store.openEditor(for: card.id, pushCurrentToBackStack: false)
+        } label: {
+            Image(systemName: "pencil")
+                .font(.system(size: isCompact ? 9.5 : 11, weight: .semibold))
+                .foregroundStyle(fgColor.opacity(0.92))
+                .frame(width: size, height: size)
+                .background(Circle().fill(bgColor.opacity(0.88)))
+                .overlay(Circle().strokeBorder(fgColor.opacity(0.22), lineWidth: 1))
+                .shadow(color: Color.black.opacity(0.14), radius: 4, y: 1.5)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .highPriorityGesture(TapGesture().onEnded {
+            store.openEditor(for: card.id, pushCurrentToBackStack: false)
+        })
+        .help("Edit “\(card.title)”")
+        .accessibilityLabel("Edit \(card.title)")
+    }
+
+    // MARK: - Live Interactive Mini Terminal Card Layout
+
+    @ViewBuilder
+    private func miniTerminalCardBody(
+        size: CGSize,
+        displayFrame: CGRect,
+        isCompact: Bool,
+        isRunning: Bool
+    ) -> some View {
+        let effectiveDir = store.effectiveTerminalConfig(for: card).effectiveDirectory
+        let session = store.terminalManager.getOrCreateSession(for: card, workingDirectoryOverride: effectiveDir)
+        let isEditingThisCard = (store.editingCardId == card.id)
+        let glowColor = ColorPalette.color(fromHex: store.settings.runningGlowColorHex)
+
+        VStack(alignment: .leading, spacing: 6) {
+            // Draggable & clickable top header strip (click header runs configured command if idle; drag moves card)
+            HStack(spacing: 6) {
+                Spacer().frame(width: isCompact ? 22 : 28)
+                Text(card.displayShortTitle)
+                    .font(.system(size: 12.5, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
+                    .foregroundStyle(fgColor)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+
+                if isRunning, let proc = session.runningProcessName {
+                    Text(proc)
+                        .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(glowColor)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1.5)
+                        .background(Capsule().fill(glowColor.opacity(0.16)))
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 28)
+            }
+            .frame(height: 26)
+            .contentShape(Rectangle())
+            .gesture(cardDragAndClickGesture(currentDisplayFrame: displayFrame))
+
+            // Real interactive SwiftTerm PTY directly inside the card (transfers cleanly to editor when editing)
+            if isEditingThisCard || session.sandboxBlockedMessage != nil {
+                MiniTerminalPreviewView(
+                    session: session,
+                    commandHint: card.terminalCommand,
+                    isRunning: isRunning,
+                    runningGlowHex: store.settings.runningGlowColorHex,
+                    hostedInEditor: isEditingThisCard
+                )
+            } else {
+                EmbeddedTerminalView(
+                    session: session,
+                    workingDirectory: effectiveDir,
+                    isDark: true,
+                    insetX: 8,
+                    insetY: 6
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(
+                            isRunning ? glowColor.opacity(0.60) : Color.white.opacity(0.14),
+                            lineWidth: isRunning ? 1.15 : 0.75
+                        )
+                )
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+    }
+
+    // MARK: - Pure Header-Only Card Layout (Title + Optional Icon/Image; Hero Icon/Image When Title Hidden)
+
+    @ViewBuilder
+    private func cardHeaderSurface(size: CGSize, isCompact: Bool) -> some View {
+        let padding: CGFloat = isCompact ? 10 : 18
+        let innerW = max(24, size.width - padding * 2)
+        let innerH = max(24, size.height - padding * 2)
+        let isWideStrip = size.width > size.height * 1.65 || size.height < 86
+        let hasValidSymbol = card.labelMode == .icon && card.symbolName.map(SymbolCatalog.isSymbolAvailable) == true
+        let resolvedImage: NSImage? = (card.labelMode == .image)
+            ? card.imageAssetId.flatMap { store.imageStore.thumbnail(for: $0, maxPixelSize: 512) }
+            : nil
+        let showTitle = card.showTitleOnCard || (!hasValidSymbol && resolvedImage == nil)
+
+        Group {
+            if hasValidSymbol, let sym = card.symbolName {
+                if showTitle {
+                    if isWideStrip {
+                        HStack(spacing: isCompact ? 7 : 11) {
+                            iconGlyph(sym, size: min(26, max(16, innerH * 0.48)), withBadge: !isCompact)
+                            titleText(innerW: innerW - 36, innerH: innerH, isCompact: isCompact, alignment: .leading)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                    } else {
+                        let iconSize = min(36, max(20, innerH * 0.30))
+                        VStack(spacing: isCompact ? 5 : 9) {
+                            iconGlyph(sym, size: iconSize, withBadge: innerH >= 100)
+                            titleText(innerW: innerW, innerH: innerH * 0.45, isCompact: isCompact, alignment: .center)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                    }
+                } else {
+                    let heroSize = min(78, max(26, min(innerW, innerH) * 0.56))
+                    Image(systemName: sym)
+                        .font(.system(size: heroSize, weight: .regular))
+                        .symbolRenderingMode(.hierarchical)
+                        .foregroundStyle(fgColor)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                }
+            } else if let nsImg = resolvedImage {
+                if showTitle {
+                    if isWideStrip {
+                        let thumbSide = min(48, max(22, innerH * 0.78))
+                        HStack(spacing: 10) {
+                            Image(nsImage: nsImg)
+                                .resizable()
+                                .aspectRatio(contentMode: .fit)
+                                .frame(width: thumbSide, height: thumbSide)
+                                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            titleText(innerW: innerW - thumbSide - 10, innerH: innerH, isCompact: isCompact, alignment: .leading)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                    } else {
+                        let maxImgH = max(28, innerH * 0.56)
+                        VStack(spacing: isCompact ? 5 : 8) {
+                            Image(nsImage: nsImg)
+                                .resizable()
+                                .aspectRatio(contentMode: .fit)
+                                .frame(maxWidth: innerW * 0.85, maxHeight: maxImgH)
+                                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            titleText(innerW: innerW, innerH: innerH * 0.36, isCompact: isCompact, alignment: .center)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                    }
+                } else {
+                    Image(nsImage: nsImg)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .frame(maxWidth: innerW * 0.90, maxHeight: innerH * 0.88)
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                }
+            } else {
+                titleText(
+                    innerW: innerW,
+                    innerH: innerH,
+                    isCompact: isCompact,
+                    alignment: .center,
+                    emphasized: true
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+            }
+        }
+        .padding(padding)
+    }
+
+    @ViewBuilder
+    private func iconGlyph(_ symbolName: String, size: CGFloat, withBadge: Bool) -> some View {
+        if withBadge {
+            let boxSize = size + 16
+            Image(systemName: symbolName)
+                .font(.system(size: size, weight: .medium))
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(fgColor)
+                .frame(width: boxSize, height: boxSize)
+                .background(
+                    RoundedRectangle(cornerRadius: min(12, boxSize * 0.28), style: .continuous)
+                        .fill(fgColor.opacity(0.09))
+                )
+        } else {
+            Image(systemName: symbolName)
+                .font(.system(size: size, weight: .medium))
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(fgColor)
+        }
+    }
+
+    @ViewBuilder
+    private func titleText(
+        innerW: CGFloat,
+        innerH: CGFloat,
+        isCompact: Bool,
+        alignment: TextAlignment,
+        emphasized: Bool = false
+    ) -> some View {
+        let baseSize: CGFloat = {
+            if isCompact { return 12.5 }
+            if emphasized { return min(18, max(14.5, innerW * 0.072)) }
+            return min(15.5, max(13, innerW * 0.065))
+        }()
+
+        Text(card.displayShortTitle)
+            .font(.system(size: baseSize, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
+            .foregroundStyle(fgColor)
+            .multilineTextAlignment(alignment)
+            .lineLimit(innerH < 44 ? 1 : (emphasized ? 3 : 2))
+            .truncationMode(.tail)
+            .minimumScaleFactor(0.85)
+    }
+
+    // MARK: - Shift-Snap Resize & Drag/Click Gestures
+
+    private func applyResize(edge: ResizeEdge, delta: CGSize, shiftHeld: Bool) {
+        guard let start = resizeStartFrame else { return }
+        if store.isShiftSnappingActive != shiftHeld {
+            store.isShiftSnappingActive = shiftHeld
+        }
+        let resized = GeometryAdapter.resizedRect(
+            from: start,
+            edge: edge,
+            delta: delta,
+            minSize: Card.minimumSize,
+            usableSize: store.usableCanvasSize,
+            snapToGrid: shiftHeld
+        )
+        liveFrame = resized
+        store.activeSnapPoint = shiftHeld ? GeometryAdapter.activeSnapGuidePoint(for: resized, edge: edge) : nil
+    }
+
+    private func cardDragAndClickGesture(currentDisplayFrame: CGRect) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .named("canvasSpace"))
+            .onChanged { value in
+                let distance = hypot(value.translation.width, value.translation.height)
+                if !isDragging && distance >= GeometryAdapter.dragThreshold {
+                    isDragging = true
+                    dragStartOrigin = currentDisplayFrame.origin
+                    store.activeDescriptionCardId = nil
+                    store.bringCardToFront(cardId: card.id)
+                }
+
+                if isDragging, let start = dragStartOrigin {
+                    let rawOrigin = CGPoint(
+                        x: start.x + value.translation.width,
+                        y: start.y + value.translation.height
+                    )
+                    rawDragOrigin = rawOrigin
+                    let shiftHeld = NSEvent.modifierFlags.contains(.shift)
+                    if store.isShiftSnappingActive != shiftHeld {
+                        store.isShiftSnappingActive = shiftHeld
+                    }
+                    let positioned = shiftHeld ? GeometryAdapter.snapToGrid(rawOrigin) : rawOrigin
+                    let clamped = GeometryAdapter.clampedDragOrigin(
+                        positioned,
+                        size: currentDisplayFrame.size,
+                        usableSize: store.usableCanvasSize
+                    )
+                    liveOrigin = clamped
+                    store.activeSnapPoint = shiftHeld ? clamped : nil
+                }
+            }
+            .onEnded { _ in
+                if isDragging {
+                    if let finalOrigin = liveOrigin {
+                        let finalFrame = CGRect(origin: finalOrigin, size: currentDisplayFrame.size)
+                        store.commitCardFrame(cardId: card.id, frame: finalFrame)
+                    }
+                    isDragging = false
+                    dragStartOrigin = nil
+                    rawDragOrigin = nil
+                    liveOrigin = nil
+                    store.activeSnapPoint = nil
+                    store.isShiftSnappingActive = false
+                } else {
+                    store.activateCard(cardId: card.id)
+                }
+            }
+    }
+
+    private var accessibleCardLabel: String {
+        if card.hasDescription {
+            return "\(card.title) (\(card.cardType.displayName)). \(card.cardDescription)"
+        }
+        return "\(card.title) (\(card.cardType.displayName))"
+    }
+
+    private var accessibleHint: String {
+        switch card.cardType {
+        case .snippet: return "Click or press Return to copy full resolved text"
+        case .terminal: return "Click or press Return to run configured terminal command"
+        case .browser: return "Click or press Return to expand web browser"
+        }
+    }
+}
+
+/// Floating hover description popover placed cleanly below (or above near bottom screen edge) a hovered card.
+/// Non-interactive for compact descriptions so it NEVER steals hover or blocks the card's Edit button!
+struct FloatingCardDescriptionView: View {
+    let card: Card
+    let cardFrame: CGRect
+    let store: CanvasStore
+    let onHoverPopoverChanged: (Bool) -> Void
+
+    @Environment(\.resolvedTheme) private var theme
+
+    var body: some View {
+        let scale = store.settings.readingTextScale
+        let showTitleHeader = !card.showTitleOnCard && card.labelMode != .text
+        let hasDesc = card.hasDescription
+        let isLongScrollable = card.cardDescription.count > 220
+
+        let preferredWidth = min(max(cardFrame.width, 200), 320)
+        let approxLines = hasDesc
+            ? max(1, Int(ceil(Double(card.cardDescription.count) / 36.0)) + card.cardDescription.filter(\.isNewline).count)
+            : 0
+        let headerH: CGFloat = showTitleHeader ? 20 * CGFloat(scale.multiplier) : 0
+        let descH: CGFloat = hasDesc ? CGFloat(approxLines) * 18 * CGFloat(scale.multiplier) : 0
+        let preferredHeight = min(180, max(38, headerH + descH + (showTitleHeader && hasDesc ? 26 : 20)))
+
+        let popoverRect = GeometryAdapter.floatingDescriptionFrame(
+            cardFrame: cardFrame,
+            preferredSize: CGSize(width: preferredWidth, height: preferredHeight),
+            usableSize: store.usableCanvasSize,
+            gap: 10
+        )
+
+        VStack(alignment: .leading, spacing: 4) {
+            if showTitleHeader {
+                Text(card.title)
+                    .font(.system(size: 12 * scale.multiplier, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
+                    .foregroundStyle(theme.textPrimary)
+                    .lineLimit(1)
+            }
+            if hasDesc {
+                if isLongScrollable {
+                    ScrollView {
+                        descriptionText(scale: scale)
+                    }
+                } else {
+                    descriptionText(scale: scale)
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .frame(width: popoverRect.width, height: popoverRect.height, alignment: .topLeading)
+        .contentPanelSurface(cornerRadius: max(10, theme.traits.controlCornerRadius + 2), elevation: 14)
+        .allowsHitTesting(isLongScrollable)
+        .onHover { hovering in
+            if isLongScrollable {
+                onHoverPopoverChanged(hovering)
+            }
+        }
+        .offset(x: popoverRect.minX, y: popoverRect.minY)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Description for \(card.title): \(card.cardDescription)")
+    }
+
+    @ViewBuilder
+    private func descriptionText(scale: ReadingTextScale) -> some View {
+        Text(card.cardDescription)
+            .font(AppTypography.secondary(scale, traits: theme.traits))
+            .foregroundStyle(theme.textSecondary)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}

@@ -1,0 +1,842 @@
+// Shared movable & 8-edge-resizable Card Editor Modal supporting Snippet (TipTap @ pills + backlinks),
+// Terminal (dynamic shell selector, missing-path amber local override, live ConPTY embed), and Browser cards.
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CARD_COLOR_PRESETS, isLowContrast } from '../../shared/colorPalette';
+import { adaptedBrowserExpandedFrame, adaptedEditorFrame, clampedDragOrigin } from '../../shared/geometryAdapter';
+import { ResolvedTerminalConfigResponse } from '../../shared/ipcContract';
+import { directParentsOf } from '../../shared/referenceGraph';
+import { AvailableShellInfo, normalizeForStorage } from '../../shared/terminalPathNormalizer';
+import { CARD_TYPE_META, LabelMode, StoredRect } from '../../shared/types';
+import { IconGlyph, SymbolPicker } from '../components/IconGlyph';
+import { useCanvasStore } from '../store/useCanvasStore';
+import { EdgeResizeOverlay } from './EdgeResizeOverlay';
+import { EmbeddedTerminal } from './EmbeddedTerminal';
+import { SnippetEditor } from './SnippetEditor';
+
+export const CardEditorModal: React.FC = () => {
+  const editingCardId = useCanvasStore((s) => s.editingCardId);
+  const card = useCanvasStore((s) => (s.editingCardId ? s.cardsById[s.editingCardId] : undefined));
+  const cardsById = useCanvasStore((s) => s.cardsById);
+  const usableSize = useCanvasStore((s) => s.usableSize);
+  const storedEditorFrame = useCanvasStore((s) => s.settings.editorFrame);
+  const drafts = useCanvasStore((s) => s.local.drafts);
+  const localOverride = useCanvasStore((s) =>
+    s.editingCardId ? s.local.cardLocalOverrides[s.editingCardId] : undefined
+  );
+  const editorBackStack = useCanvasStore((s) => s.editorBackStack);
+  const restoreCaretPos = useCanvasStore((s) => s.editorRestoreCaretPos);
+  const termState = useCanvasStore((s) => (s.editingCardId ? s.terminalStatesByCardId[s.editingCardId] : undefined));
+
+  const mutate = useCanvasStore((s) => s.mutate);
+  const closeCardEditor = useCanvasStore((s) => s.closeCardEditor);
+  const navigateEditorBack = useCanvasStore((s) => s.navigateEditorBack);
+  const openCardEditor = useCanvasStore((s) => s.openCardEditor);
+  const setHighlightedCardId = useCanvasStore((s) => s.setHighlightedCardId);
+  const setDeleteConfirmCardId = useCanvasStore((s) => s.setDeleteConfirmCardId);
+  const showToast = useCanvasStore((s) => s.showToast);
+
+  const [liveFrame, setLiveFrame] = useState<StoredRect | null>(null);
+  const [titleInput, setTitleInput] = useState('');
+  const [symbolPickerOpen, setSymbolPickerOpen] = useState(false);
+  const [availableShells, setAvailableShells] = useState<AvailableShellInfo[]>([]);
+  const [termResolution, setTermResolution] = useState<ResolvedTerminalConfigResponse | null>(null);
+
+  const dragRef = useRef<{ startX: number; startY: number; originX: number; originY: number } | null>(null);
+
+  const refreshTerminalMeta = useCallback(async (cardId: string) => {
+    const [shells, res] = await Promise.all([
+      window.summon.termListShells(),
+      window.summon.termResolveConfig(cardId),
+    ]);
+    setAvailableShells(shells);
+    setTermResolution(res);
+  }, []);
+
+  useEffect(() => {
+    if (!card) return;
+    const draft = drafts.find((d) => d.cardId === card.id);
+    setTitleInput(draft?.unfinishedTitle ?? card.title);
+    setSymbolPickerOpen(false);
+    if (card.cardType === 'terminal') {
+      void refreshTerminalMeta(card.id);
+    }
+  }, [card?.id]);
+
+  useEffect(() => {
+    if (card?.cardType === 'terminal') {
+      void refreshTerminalMeta(card.id);
+    }
+  }, [
+    card?.id,
+    card?.cardType,
+    card?.terminalDirectory,
+    card?.terminalShell,
+    localOverride?.terminalDirectoryOverride,
+    localOverride?.terminalShellOverride,
+    refreshTerminalMeta,
+  ]);
+
+  const backlinks = useMemo(() => {
+    if (!card || card.cardType !== 'snippet') return [];
+    return directParentsOf(card.id, card.profileId, Object.values(cardsById));
+  }, [card, cardsById]);
+
+  if (!editingCardId || !card) return null;
+
+  const adapted = adaptedEditorFrame(storedEditorFrame, usableSize);
+  const activeFrame = liveFrame ?? adapted;
+  const lowContrast = isLowContrast(card.foregroundColorHex, card.backgroundColorHex);
+  const titleInvalid = titleInput.trim().length === 0;
+
+  const handleTitleChange = (val: string) => {
+    setTitleInput(val);
+    if (val.trim().length === 0) {
+      void mutate({
+        type: 'setDraft',
+        draft: {
+          cardId: card.id,
+          profileId: card.profileId,
+          unfinishedTitle: val,
+          updatedAt: new Date().toISOString(),
+        },
+      });
+    } else {
+      void mutate({ type: 'clearDraft', cardId: card.id });
+      void mutate({ type: 'updateCard', cardId: card.id, patch: { title: val } });
+    }
+  };
+
+  const handlePickImage = async () => {
+    const res = await window.summon.pickAndImportImage();
+    if (res.cancelled) return;
+    if (!res.ok || !res.assetId) {
+      showToast(res.error ?? 'Could not import image.', 'error');
+      return;
+    }
+    await mutate({
+      type: 'updateCard',
+      cardId: card.id,
+      patch: { labelMode: 'image', imageAssetId: res.assetId },
+    });
+  };
+
+  const handlePickPortableDirectory = async () => {
+    const picked = await window.summon.pickDirectory(termResolution?.effectiveDirectory);
+    if (!picked) return;
+    const home = termResolution?.homeDirectory ?? '';
+    const normalized = home ? normalizeForStorage(picked, home) : picked;
+    await mutate({
+      type: 'updateCard',
+      cardId: card.id,
+      patch: { terminalDirectory: normalized },
+    });
+  };
+
+  const handlePickLocalDirectoryOverride = async () => {
+    const picked = await window.summon.pickDirectory(termResolution?.homeDirectory);
+    if (!picked) return;
+    await mutate({
+      type: 'setCardLocalOverride',
+      cardId: card.id,
+      override: {
+        terminalDirectoryOverride: picked,
+        terminalShellOverride: localOverride?.terminalShellOverride ?? null,
+      },
+    });
+  };
+
+  const startDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || (e.target as HTMLElement).closest('button')) return;
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragRef.current = {
+      startX: e.clientX,
+      startY: e.clientY,
+      originX: activeFrame.x,
+      originY: activeFrame.y,
+    };
+  };
+
+  const moveDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    const clamped = clampedDragOrigin(
+      {
+        x: drag.originX + (e.clientX - drag.startX),
+        y: drag.originY + (e.clientY - drag.startY),
+      },
+      { width: activeFrame.width, height: activeFrame.height },
+      usableSize
+    );
+    setLiveFrame({ ...activeFrame, x: clamped.x, y: clamped.y });
+  };
+
+  const endDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current) return;
+    dragRef.current = null;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore
+    }
+    if (liveFrame) {
+      const committed = liveFrame;
+      setLiveFrame(null);
+      void mutate({ type: 'updatePortableSettings', patch: { editorFrame: committed } });
+    }
+  };
+
+  return (
+    <div
+      className="summon-panel"
+      style={{
+        position: 'absolute',
+        left: 0,
+        top: 0,
+        transform: `translate3d(${activeFrame.x}px, ${activeFrame.y}px, 0)`,
+        width: activeFrame.width,
+        height: activeFrame.height,
+        zIndex: 620,
+        display: 'flex',
+        flexDirection: 'column',
+        overflow: 'hidden',
+      }}
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      {/* Draggable Header */}
+      <div
+        style={{
+          height: 44,
+          padding: '0 12px',
+          background: 'var(--bg-header)',
+          borderBottom: '1px solid var(--border)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 8,
+          cursor: 'grab',
+          flexShrink: 0,
+        }}
+        onPointerDown={startDrag}
+        onPointerMove={moveDrag}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          {editorBackStack.length > 0 && (
+            <button
+              type="button"
+              className="summon-btn"
+              onClick={navigateEditorBack}
+              style={{ padding: '3px 8px', fontSize: 12 }}
+            >
+              <IconGlyph lucideName="ChevronLeft" size={14} />
+              Back
+            </button>
+          )}
+          <IconGlyph
+            symbolName={CARD_TYPE_META[card.cardType].badgeIconName}
+            fallbackCardType={card.cardType}
+            size={15}
+            style={{ color: 'var(--accent)' }}
+          />
+          <strong style={{ fontSize: 13.5, fontFamily: 'var(--font-title)' }}>
+            Edit {CARD_TYPE_META[card.cardType].displayName} Card
+          </strong>
+        </div>
+
+        <button
+          type="button"
+          className="summon-icon-btn"
+          title="Close editor (Esc)"
+          onClick={closeCardEditor}
+        >
+          <IconGlyph lucideName="X" size={16} />
+        </button>
+      </div>
+
+      {/* Scrollable Editor Body */}
+      <div
+        style={{
+          flex: 1,
+          overflowY: 'auto',
+          padding: 14,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 14,
+        }}
+      >
+        {/* Title & Description */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)' }}>Title</span>
+            <input
+              className="summon-input"
+              value={titleInput}
+              onChange={(e) => handleTitleChange(e.target.value)}
+              placeholder="Required card title…"
+              style={{ borderColor: titleInvalid ? '#ef4444' : undefined }}
+            />
+            {titleInvalid && (
+              <span style={{ fontSize: 11, color: '#f87171' }}>
+                Title cannot be empty — saved draft preserved locally until you enter a title.
+              </span>
+            )}
+          </label>
+
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
+              Description (optional hover preview &amp; search)
+            </span>
+            <input
+              className="summon-input"
+              value={card.cardDescription}
+              onChange={(e) =>
+                void mutate({
+                  type: 'updateCard',
+                  cardId: card.id,
+                  patch: { cardDescription: e.target.value },
+                })
+              }
+              placeholder="Short explanation shown on hover and inside @ references…"
+            />
+          </label>
+        </div>
+
+        {/* Type-Specific Content Section */}
+        {card.cardType === 'snippet' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
+              Snippet Body
+            </div>
+            <SnippetEditor
+              cardId={card.id}
+              profileId={card.profileId}
+              cardTitle={card.title}
+              segments={card.segments}
+              restoreCaretPos={restoreCaretPos}
+              onChangeSegments={(next) =>
+                void mutate({ type: 'updateCard', cardId: card.id, patch: { segments: next } })
+              }
+            />
+
+            {backlinks.length > 0 && (
+              <div
+                style={{
+                  padding: 10,
+                  borderRadius: 9,
+                  background: 'var(--bg-subtle)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6,
+                }}
+              >
+                <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
+                  Used by ({backlinks.length})
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                  {backlinks.map((entry) => (
+                    <button
+                      key={entry.parentCard.id}
+                      type="button"
+                      className="summon-btn"
+                      style={{ padding: '4px 8px', fontSize: 12 }}
+                      onMouseEnter={() => setHighlightedCardId(entry.parentCard.id)}
+                      onMouseLeave={() => setHighlightedCardId(null)}
+                      onClick={() => openCardEditor(entry.parentCard.id, { caretPos: 1 })}
+                    >
+                      {entry.parentCard.title}
+                      {entry.occurrenceCount > 1 ? ` ×${entry.occurrenceCount}` : ''}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {card.cardType === 'terminal' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
+                Working Directory (stored portably as ~/… when inside Home)
+              </span>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <input
+                  className="summon-input"
+                  value={card.terminalDirectory}
+                  onChange={(e) =>
+                    void mutate({
+                      type: 'updateCard',
+                      cardId: card.id,
+                      patch: { terminalDirectory: e.target.value },
+                    })
+                  }
+                  placeholder="~/Projects/my-app"
+                />
+                <button type="button" className="summon-btn" onClick={() => void handlePickPortableDirectory()}>
+                  Browse…
+                </button>
+              </div>
+            </div>
+
+            {termResolution?.isFallbackToHome && (
+              <div
+                style={{
+                  padding: '8px 10px',
+                  borderRadius: 8,
+                  border: '1px solid rgba(245, 158, 11, 0.5)',
+                  background: 'rgba(245, 158, 11, 0.12)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  fontSize: 12,
+                }}
+              >
+                <span style={{ color: '#fbbf24' }}>
+                  Path not found on this PC ({termResolution.missingConfiguredPath}) — using Home folder.
+                </span>
+                <button
+                  type="button"
+                  className="summon-btn"
+                  onClick={() => void handlePickLocalDirectoryOverride()}
+                  style={{ flexShrink: 0 }}
+                >
+                  Choose local folder…
+                </button>
+              </div>
+            )}
+
+            {termResolution?.hasLocalDirectoryOverride && (
+              <div
+                style={{
+                  padding: '6px 10px',
+                  borderRadius: 8,
+                  background: 'var(--bg-subtle)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  fontSize: 11.5,
+                }}
+              >
+                <span>
+                  This PC override: <code>{localOverride?.terminalDirectoryOverride}</code>
+                </span>
+                <button
+                  type="button"
+                  className="summon-btn"
+                  style={{ padding: '2px 7px', fontSize: 11 }}
+                  onClick={() =>
+                    void mutate({
+                      type: 'setCardLocalOverride',
+                      cardId: card.id,
+                      override: localOverride?.terminalShellOverride
+                        ? { terminalShellOverride: localOverride.terminalShellOverride }
+                        : null,
+                    })
+                  }
+                >
+                  Clear override
+                </button>
+              </div>
+            )}
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
+                  Shell
+                </span>
+                <select
+                  className="summon-input"
+                  value={card.terminalShell ?? ''}
+                  onChange={(e) =>
+                    void mutate({
+                      type: 'updateCard',
+                      cardId: card.id,
+                      patch: { terminalShell: e.target.value || null },
+                    })
+                  }
+                >
+                  <option value="">Default (Settings / PowerShell)</option>
+                  {availableShells.map((sh) => (
+                    <option key={sh.id} value={sh.id}>
+                      {sh.label}
+                    </option>
+                  ))}
+                  {card.terminalShell && !availableShells.some((s) => s.id === card.terminalShell) && (
+                    <option value={card.terminalShell}>{card.terminalShell} (Not installed on this PC)</option>
+                  )}
+                </select>
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
+                  1-Click Command
+                </span>
+                <input
+                  className="summon-input"
+                  value={card.terminalCommand}
+                  onChange={(e) =>
+                    void mutate({
+                      type: 'updateCard',
+                      cardId: card.id,
+                      patch: { terminalCommand: e.target.value },
+                    })
+                  }
+                  placeholder="npm run dev"
+                />
+              </label>
+            </div>
+
+            {termResolution?.shellFallbackNotice && (
+              <div style={{ fontSize: 11.5, color: '#fbbf24' }}>{termResolution.shellFallbackNotice}</div>
+            )}
+
+            <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12.5, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={card.showMiniTerminalOnCard}
+                onChange={(e) =>
+                  void mutate({
+                    type: 'updateCard',
+                    cardId: card.id,
+                    patch: { showMiniTerminalOnCard: e.target.checked },
+                  })
+                }
+              />
+              Show interactive mini-terminal directly on canvas card
+            </label>
+
+            {/* Live Interactive Terminal inside Editor */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
+                Live Terminal {termState?.running ? `· Running: ${termState.processName ?? 'busy'}` : '· Idle'}
+              </span>
+              <div style={{ display: 'flex', gap: 5 }}>
+                <button
+                  type="button"
+                  className="summon-btn primary"
+                  style={{ padding: '3px 8px', fontSize: 11.5 }}
+                  onClick={async () => {
+                    const cfg = await window.summon.termResolveConfig(card.id);
+                    const res = await window.summon.termRunIfIdle({
+                      cardId: card.id,
+                      effectiveDirectory: cfg.effectiveDirectory,
+                      effectiveShell: cfg.effectiveShell,
+                      command: card.terminalCommand,
+                    });
+                    if (res.busy) showToast('Terminal is currently running a command.', 'info');
+                  }}
+                >
+                  Run
+                </button>
+                <button
+                  type="button"
+                  className="summon-btn"
+                  style={{ padding: '3px 8px', fontSize: 11.5 }}
+                  onClick={() => void window.summon.termInterrupt(card.id)}
+                >
+                  Ctrl+C
+                </button>
+                <button
+                  type="button"
+                  className="summon-btn"
+                  style={{ padding: '3px 8px', fontSize: 11.5 }}
+                  onClick={() => void window.summon.termClear(card.id)}
+                >
+                  Clear
+                </button>
+                <button
+                  type="button"
+                  className="summon-btn"
+                  style={{ padding: '3px 8px', fontSize: 11.5 }}
+                  onClick={async () => {
+                    const cfg = await window.summon.termResolveConfig(card.id);
+                    await window.summon.termRestart({
+                      cardId: card.id,
+                      effectiveDirectory: cfg.effectiveDirectory,
+                      effectiveShell: cfg.effectiveShell,
+                      cols: 80,
+                      rows: 16,
+                    });
+                  }}
+                >
+                  Restart
+                </button>
+              </div>
+            </div>
+            <div style={{ height: 210 }}>
+              <EmbeddedTerminal cardId={card.id} />
+            </div>
+          </div>
+        )}
+
+        {card.cardType === 'browser' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
+                Home URL
+              </span>
+              <input
+                className="summon-input"
+                value={card.browserURL}
+                onChange={(e) =>
+                  void mutate({
+                    type: 'updateCard',
+                    cardId: card.id,
+                    patch: { browserURL: e.target.value },
+                  })
+                }
+                placeholder="https://example.com or localhost:3000"
+              />
+            </label>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                type="button"
+                className="summon-btn primary"
+                onClick={async () => {
+                  const exp = adaptedBrowserExpandedFrame(card.browserExpandedFrame, usableSize);
+                  closeCardEditor();
+                  await window.summon.browserExpand(card.id, card.browserURL, {
+                    x: Math.round(exp.x),
+                    y: Math.round(exp.y + 44),
+                    width: Math.round(exp.width),
+                    height: Math.round(Math.max(120, exp.height - 44)),
+                  });
+                }}
+              >
+                Open Expanded Browser
+              </button>
+              <button
+                type="button"
+                className="summon-btn"
+                onClick={() => void window.summon.browserOpenExternal(card.browserURL)}
+              >
+                Open in System Browser ↗
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Visual Label & Colors Section */}
+        <div
+          style={{
+            borderTop: '1px solid var(--border)',
+            paddingTop: 12,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 10,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <div style={{ display: 'flex', gap: 5 }}>
+              {(['text', 'icon', 'image'] as LabelMode[]).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  className={`summon-btn${card.labelMode === mode ? ' primary' : ''}`}
+                  style={{ padding: '4px 9px', fontSize: 12, textTransform: 'capitalize' }}
+                  onClick={() => {
+                    if (mode === 'image' && !card.imageAssetId) {
+                      void handlePickImage();
+                    } else {
+                      void mutate({ type: 'updateCard', cardId: card.id, patch: { labelMode: mode } });
+                    }
+                  }}
+                >
+                  {mode}
+                </button>
+              ))}
+            </div>
+
+            {card.labelMode !== 'text' && (
+              <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={card.showTitleOnCard}
+                  onChange={(e) =>
+                    void mutate({
+                      type: 'updateCard',
+                      cardId: card.id,
+                      patch: { showTitleOnCard: e.target.checked },
+                    })
+                  }
+                />
+                Show title
+              </label>
+            )}
+          </div>
+
+          {card.labelMode === 'icon' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <button
+                type="button"
+                className="summon-btn"
+                onClick={() => setSymbolPickerOpen((o) => !o)}
+                style={{ alignSelf: 'flex-start' }}
+              >
+                <IconGlyph symbolName={card.symbolName} fallbackCardType={card.cardType} size={15} />
+                {symbolPickerOpen ? 'Hide Icon Picker' : 'Choose Icon (142 curated)…'}
+              </button>
+              {symbolPickerOpen && (
+                <SymbolPicker
+                  selectedSymbol={card.symbolName}
+                  onSelect={(symbolName) => {
+                    void mutate({ type: 'updateCard', cardId: card.id, patch: { symbolName } });
+                    setSymbolPickerOpen(false);
+                  }}
+                  onClose={() => setSymbolPickerOpen(false)}
+                />
+              )}
+            </div>
+          )}
+
+          {card.labelMode === 'image' && (
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button type="button" className="summon-btn" onClick={() => void handlePickImage()}>
+                Choose Label Image…
+              </button>
+              {card.imageAssetId && (
+                <button
+                  type="button"
+                  className="summon-btn"
+                  onClick={() =>
+                    void mutate({
+                      type: 'updateCard',
+                      cardId: card.id,
+                      patch: { labelMode: 'text', imageAssetId: null },
+                    })
+                  }
+                >
+                  Remove Image
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* 10 Curated Card Color Presets */}
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+            {CARD_COLOR_PRESETS.map((preset) => {
+              const selected = card.colorPresetId === preset.id;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  title={preset.name}
+                  onClick={() =>
+                    void mutate({
+                      type: 'updateCard',
+                      cardId: card.id,
+                      patch: {
+                        backgroundColorHex: preset.backgroundHex,
+                        foregroundColorHex: preset.foregroundHex,
+                        colorPresetId: preset.id,
+                      },
+                    })
+                  }
+                  style={{
+                    width: 24,
+                    height: 24,
+                    borderRadius: 7,
+                    background: preset.backgroundHex,
+                    border: selected ? '2px solid var(--accent)' : '1px solid var(--border-strong)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    color: preset.foregroundHex,
+                    fontSize: 10,
+                    fontWeight: 700,
+                  }}
+                >
+                  A
+                </button>
+              );
+            })}
+
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, marginLeft: 4 }}>
+              BG
+              <input
+                type="color"
+                value={card.backgroundColorHex}
+                onChange={(e) =>
+                  void mutate({
+                    type: 'updateCard',
+                    cardId: card.id,
+                    patch: { backgroundColorHex: e.target.value, colorPresetId: null },
+                  })
+                }
+                style={{ width: 22, height: 22, border: 'none', background: 'transparent', padding: 0 }}
+              />
+            </label>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11 }}>
+              Text
+              <input
+                type="color"
+                value={card.foregroundColorHex}
+                onChange={(e) =>
+                  void mutate({
+                    type: 'updateCard',
+                    cardId: card.id,
+                    patch: { foregroundColorHex: e.target.value, colorPresetId: null },
+                  })
+                }
+                style={{ width: 22, height: 22, border: 'none', background: 'transparent', padding: 0 }}
+              />
+            </label>
+          </div>
+
+          {lowContrast && (
+            <div style={{ fontSize: 11.5, color: '#fbbf24' }}>
+              Low text contrast (&lt; 4.5:1 WCAG AA). Consider choosing a darker ink or lighter background.
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Footer Bar */}
+      <div
+        style={{
+          padding: '10px 14px',
+          background: 'var(--bg-header)',
+          borderTop: '1px solid var(--border)',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexShrink: 0,
+        }}
+      >
+        <button
+          type="button"
+          className="summon-btn danger"
+          onClick={() => {
+            if (backlinks.length > 0) {
+              setDeleteConfirmCardId(card.id);
+            } else {
+              void mutate({ type: 'deleteCard', cardId: card.id, forceRemoveReferences: false });
+              closeCardEditor();
+            }
+          }}
+        >
+          Delete Card
+        </button>
+
+        <button type="button" className="summon-btn primary" onClick={closeCardEditor}>
+          Done
+        </button>
+      </div>
+
+      <EdgeResizeOverlay
+        frame={activeFrame}
+        minSize={{ width: 420, height: 440 }}
+        usableSize={usableSize}
+        onResizePreview={(next) => setLiveFrame(next)}
+        onResizeCommit={(final) => {
+          setLiveFrame(null);
+          void mutate({ type: 'updatePortableSettings', patch: { editorFrame: final } });
+        }}
+      />
+    </div>
+  );
+};

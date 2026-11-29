@@ -1,0 +1,14 @@
+Summon is a menu-bar utility (LSUIElement = true) that invokes a floating spatial canvas over the user's current workspace.
+
+How to test:
+1. Launch the app. Its icon appears in the macOS menu bar (two overlapping squares).
+2. Click the menu bar icon and choose "Show Canvas" (or press the default global shortcut Control–Space).
+   Note: If Control–Space is assigned to macOS Input Source switching on the review machine, open "Settings…" from the menu bar to record any alternate shortcut, or use "Show Canvas" from the menu bar.
+3. Click "New" in the floating Master List to create snippet cards, customize colors/icons/images, type "@" inside Content to embed a live reference to another card, drag cards freely (hold Shift to snap to 16pt grid), and click any card to copy its full resolved text to the clipboard.
+4. Click the theme pill in the top-left overlay HUD (or open Settings → Themes & Appearance) to test System/Light/Dark appearance and all 18 themes.
+
+Privacy & Security notes:
+• No login, demo account, analytics, telemetry, or background network activity occurs. Outbound network access (com.apple.security.network.client) is used solely when the user explicitly opens a web URL inside an embedded Browser card.
+• All user profiles, cards, custom themes, and label images stay local on-device inside the App Sandbox container (or the signed same-team App Group container when sharing local data with a signed sibling build). User-selected file read/write access (com.apple.security.files.user-selected.read-write) is used solely for explicit label-image import and portable .summon.json workspace export/import via native macOS Open/Save panels.
+• Global shortcuts use Carbon RegisterEventHotKey inside the App Sandbox—no Accessibility or Input Monitoring permission is requested.
+• Pasting remains a separate user action (Command–V); the app never simulates keystrokes or scans other applications.

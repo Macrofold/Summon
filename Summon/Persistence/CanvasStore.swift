@@ -1,0 +1,2060 @@
+import Foundation
+import CoreGraphics
+import Observation
+import AppKit
+
+public struct EditorHistoryEntry: Equatable, Sendable {
+    public let cardId: UUID
+    public let profileId: UUID
+    public var caretLocation: Int
+
+    public init(cardId: UUID, profileId: UUID, caretLocation: Int = 0) {
+        self.cardId = cardId
+        self.profileId = profileId
+        self.caretLocation = caretLocation
+    }
+}
+
+public struct CopyToastState: Equatable, Sendable {
+    public let id: UUID
+    public let cardId: UUID
+    public let cardTitle: String
+    public let invocationToken: UUID
+    public let profileId: UUID
+
+    public init(id: UUID = UUID(), cardId: UUID, cardTitle: String, invocationToken: UUID, profileId: UUID) {
+        self.id = id
+        self.cardId = cardId
+        self.cardTitle = cardTitle
+        self.invocationToken = invocationToken
+        self.profileId = profileId
+    }
+}
+
+public struct CardDeletionBlockedError: Error, Equatable, Sendable {
+    public let blockingParents: [BacklinkEntry]
+
+    public init(blockingParents: [BacklinkEntry]) {
+        self.blockingParents = blockingParents
+    }
+}
+
+public enum ProfileValidationError: Equatable, Sendable, LocalizedError {
+    case blankName
+    case duplicateName(String)
+    case cannotDeleteLastProfile
+    case profileNotFound
+
+    public var errorDescription: String? {
+        switch self {
+        case .blankName:
+            return "Profile name cannot be blank."
+        case .duplicateName(let name):
+            return "A profile named “\(name)” already exists."
+        case .cannotDeleteLastProfile:
+            return "The last remaining profile cannot be deleted."
+        case .profileNotFound:
+            return "Profile could not be found."
+        }
+    }
+}
+
+/// Central @MainActor source of truth for profiles, cards, drafts, settings, editing navigation,
+/// non-blocking crash-safe persistence, O(1) derived indexes, and generation-guarded clipboard publishing.
+@MainActor
+@Observable
+public final class CanvasStore {
+    // MARK: - Dependencies
+
+    public let persistence: CanvasStorePersistence
+    public let imageStore: ImageAssetStore
+    public let clipboard: ClipboardPublishing
+    public let terminalManager: TerminalSessionManager
+    public let browserManager: BrowserSessionManager
+
+    // MARK: - Persistent Data (Single O(1) Source of Truth)
+
+    public private(set) var profiles: [Profile] = []
+    public private(set) var cardsById: [UUID: Card] = [:]
+    public private(set) var draftsByCardId: [UUID: CardDraft] = [:]
+    public var settings: AppSettings = AppSettings()
+
+    /// Convenience snapshot of all cards across profiles (prefer `cardsById` or `totalCardCount` on hot paths).
+    public var cards: [Card] { Array(cardsById.values) }
+    public var totalCardCount: Int { cardsById.count }
+
+    // MARK: - Derived O(1) Indexes & Cached Projections (§14.2)
+
+    public private(set) var activeProfileId: UUID
+    public private(set) var activeProfileCardsSorted: [Card] = []
+    public private(set) var activeDedicatedCardsOrdered: [Card] = []
+
+    /// O(1) membership index: profileId -> set of owned card IDs.
+    @ObservationIgnored private var cardIdsByProfile: [UUID: Set<UUID>] = [:]
+    /// O(1) derived reverse-reference index: targetCardId -> [parentCardId: occurrenceCount] (same-profile only, §13.1).
+    @ObservationIgnored private var backlinksByTarget: [UUID: [UUID: Int]] = [:]
+    /// Monotonic token bumped whenever backlinks change so SwiftUI editors observe live backlink updates cheaply.
+    public private(set) var backlinkVersion: Int = 0
+    /// O(1) max z-index for the active profile so drag-start z-ordering never allocates or scans.
+    @ObservationIgnored private var activeMaxZIndex: Int = 0
+    /// Lazily cached pre-folded search indexes per profile; stays warm across profile switches!
+    @ObservationIgnored private var searchIndexByProfile: [UUID: [IndexedCardSearchEntry]] = [:]
+
+    // MARK: - Persistence Health & Background Save Coordination (§7.2)
+
+    public private(set) var hasUnsavedChanges: Bool = false
+    public private(set) var persistenceError: String?
+    public private(set) var isSaving: Bool = false
+
+    // Local per-device overrides & persistence tracking (`STO03` independent dirty flags)
+    public private(set) var localCardOverrides: [UUID: CardLocalOverride] = [:]
+    @ObservationIgnored private var preservedWindowsShortcut: WindowsShortcut?
+    @ObservationIgnored private var preservedDefaultTerminalShell: String?
+    @ObservationIgnored private var preservedTerminalCtrlCCopiesWhenSelected: Bool = true
+    /// Short-TTL directory existence cache preventing repeated synchronous `stat()` syscalls inside SwiftUI `body`.
+    @ObservationIgnored private var directoryExistsCache: [String: (exists: Bool, checkedAt: ContinuousClock.Instant)] = [:]
+
+    @ObservationIgnored private var pendingSaveTask: Task<Void, Never>?
+    @ObservationIgnored private var latestPortableGeneration: UInt64 = 0
+    @ObservationIgnored private var persistedPortableGeneration: UInt64 = 0
+    @ObservationIgnored private var latestLocalGeneration: UInt64 = 0
+    @ObservationIgnored private var persistedLocalGeneration: UInt64 = 0
+    @ObservationIgnored public var autosaveDebounceNanoseconds: UInt64 = 250_000_000 // 250 ms (<= 300 ms §7.2)
+
+    // MARK: - Overlay Session & Transient UI State
+
+    public var isOverlayVisible: Bool = false
+    public private(set) var currentInvocationToken: UUID = UUID()
+    public var usableCanvasSize: CGSize = CGSize(width: 1440, height: 900)
+    public var isPresentingAuxiliaryModal: Bool = false
+
+    // Editor & Back Stack (§7.1, §7.2)
+    public var editingCardId: UUID?
+    public var editorBackStack: [EditorHistoryEntry] = []
+    public var currentEditorCaretLocation: Int = 0
+    public var editorReloadVersion: Int = 0
+
+    // Transient Picker States (for innermost Escape dismissal §4.2)
+    public var isNewCardTypePickerOpen: Bool = false
+    public var isAtPickerOpen: Bool = false
+    public var isIconPickerOpen: Bool = false
+    public var isThemePickerOpen: Bool = false
+    public var isProfileSwitcherOpen: Bool = false
+    public var isProfileManagementOpen: Bool = false
+    public var isNewProfilePromptOpen: Bool = false
+    public var deleteBlockedParents: [BacklinkEntry]?
+    public var deleteConfirmationCardId: UUID?
+
+    // Hover & Highlight State (§6.2, §10, §11)
+    public var highlightedCardId: UUID?
+    public var activeDescriptionCardId: UUID?
+    public var isShiftSnappingActive: Bool = false
+    public var activeSnapPoint: CGPoint?
+
+    // Whole-Card Copy State & Cancellation (§12.2, A41, A43)
+    public private(set) var isResolvingCopy: Bool = false
+    public var copiedToast: CopyToastState?
+    public var errorBanner: String?
+    @ObservationIgnored private var latestCopyRequestId: UUID?
+    @ObservationIgnored private var activeCopyTask: Task<Void, Never>?
+    @ObservationIgnored private var toastDismissTask: Task<Void, Never>?
+    @ObservationIgnored private var creationCounterByProfile: [UUID: Int] = [:]
+
+    /// Optional test hook for simulating slow large-card copy resolution (A41).
+    @ObservationIgnored public var simulatedCopyDelayNanoseconds: UInt64 = 0
+
+    /// Callbacks bridging store state transitions to AppKit controllers.
+    @ObservationIgnored public var onCopyConfirmedShouldDismiss: ((UUID, UUID) -> Void)?
+    @ObservationIgnored public var onPersistenceHealthChanged: ((Bool) -> Void)?
+    @ObservationIgnored public var onShortcutChanged: ((GlobalShortcut) -> Void)?
+    @ObservationIgnored public var onAppearanceChanged: ((AppearancePreference) -> Void)?
+    @ObservationIgnored public var onShowInDockChanged: ((Bool) -> Void)?
+
+    // MARK: - Initialization
+
+    public init(
+        persistence: CanvasStorePersistence = CanvasStorePersistence(),
+        imageStore: ImageAssetStore? = nil,
+        clipboard: ClipboardPublishing? = nil,
+        terminalManager: TerminalSessionManager? = nil,
+        browserManager: BrowserSessionManager? = nil
+    ) {
+        self.persistence = persistence
+        self.imageStore = imageStore ?? ImageAssetStore(baseDirectory: persistence.baseDirectory)
+        self.clipboard = clipboard ?? SystemClipboardService()
+        self.terminalManager = terminalManager ?? TerminalSessionManager()
+        self.browserManager = browserManager ?? BrowserSessionManager()
+
+        let loaded = persistence.loadWorkspace()
+        let snapshot = loaded.snapshot
+        let sortedProfiles = snapshot.profiles.sorted { $0.creationOrder < $1.creationOrder }
+        self.activeProfileId = snapshot.settings.lastSelectedProfileId
+            ?? sortedProfiles.first?.id
+            ?? UUID()
+        self.profiles = sortedProfiles
+        self.cardsById = Dictionary(uniqueKeysWithValues: snapshot.cards.map { ($0.id, $0) })
+        self.draftsByCardId = Dictionary(uniqueKeysWithValues: snapshot.drafts.map { ($0.cardId, $0) })
+        self.settings = snapshot.settings
+        self.localCardOverrides = loaded.localSettings.parsedCardOverrides()
+        self.preservedWindowsShortcut = loaded.localSettings.shortcutsByOS.windows
+        self.preservedDefaultTerminalShell = loaded.localSettings.defaultTerminalShell
+        self.preservedTerminalCtrlCCopiesWhenSelected = loaded.localSettings.terminalCtrlCCopiesWhenSelected
+
+        if let loadErr = loaded.loadError {
+            self.errorBanner = loadErr
+        }
+
+        rebuildAllDerivedIndexes()
+        rebuildActiveProfileCaches()
+    }
+
+    // MARK: - Computed Helpers
+
+    public var activeProfile: Profile {
+        if let found = profiles.first(where: { $0.id == activeProfileId }) {
+            return found
+        }
+        return profiles[0]
+    }
+
+    public var activeSavedCustomTheme: CustomTheme? {
+        settings.customThemes.first(where: { $0.id == settings.themeId })
+    }
+
+    public var activeBaseBuiltInTheme: AppTheme {
+        if let saved = activeSavedCustomTheme {
+            return ThemeCatalog.theme(id: saved.baseThemeId)
+        }
+        return ThemeCatalog.theme(id: settings.themeId)
+    }
+
+    public var activeTheme: AppTheme {
+        let base = activeBaseBuiltInTheme
+        if let saved = activeSavedCustomTheme {
+            return base.applying(
+                overrides: settings.themeOverrides,
+                nameOverride: saved.name,
+                idOverride: saved.id,
+                taglineOverride: "Custom theme based on \(base.name) · \(settings.backdropBlurStyle.displayName)"
+            )
+        }
+        if settings.themeOverrides.isEmpty {
+            return base
+        }
+        return base.applying(overrides: settings.themeOverrides)
+    }
+
+    public var activeThemeDisplayName: String {
+        if let saved = activeSavedCustomTheme {
+            return saved.name
+        }
+        if settings.hasUnsavedThemeEdits {
+            return "Custom (\(activeBaseBuiltInTheme.name))"
+        }
+        return activeBaseBuiltInTheme.name
+    }
+
+    public var editingCard: Card? {
+        guard let editingCardId else { return nil }
+        return cardsById[editingCardId]
+    }
+
+    public var isPersistenceHealthy: Bool {
+        persistenceError == nil && !hasUnsavedChanges
+    }
+
+    public func card(by id: UUID) -> Card? {
+        cardsById[id]
+    }
+
+    /// O(1) card count for any profile.
+    public func cardCount(for profileId: UUID) -> Int {
+        cardIdsByProfile[profileId]?.count ?? 0
+    }
+
+    /// O(direct parents) live derived backlinks for `cardId` (§10, §13.1).
+    public func directParents(of cardId: UUID) -> [BacklinkEntry] {
+        _ = backlinkVersion // Establish fine-grained Observation dependency
+        guard let target = cardsById[cardId],
+              let parentCounts = backlinksByTarget[cardId],
+              !parentCounts.isEmpty else {
+            return []
+        }
+        var entries: [BacklinkEntry] = []
+        entries.reserveCapacity(parentCounts.count)
+        for (parentId, count) in parentCounts {
+            if let parent = cardsById[parentId], parent.profileId == target.profileId, count > 0 {
+                entries.append(BacklinkEntry(parentCard: parent, occurrenceCount: count))
+            }
+        }
+        return entries.sorted { Card.compareByTitleAndID($0.parentCard, $1.parentCard) }
+    }
+
+    /// High-throughput search operating on a lazily cached per-profile folded index (§8.2, §14.2).
+    public func searchActiveProfile(query: String, sourceCardId: UUID?) -> [CardSearchResult] {
+        let index: [IndexedCardSearchEntry]
+        if let cached = searchIndexByProfile[activeProfileId] {
+            index = cached
+        } else {
+            let built = activeProfileCardsSorted.map(IndexedCardSearchEntry.init(card:))
+            searchIndexByProfile[activeProfileId] = built
+            index = built
+        }
+        return SearchEngine.search(
+            query: query,
+            in: activeProfileId,
+            indexedEntries: index,
+            sourceCardId: sourceCardId
+        )
+    }
+
+    /// Returns the draft title text to display in the editor Title field (preserving unfinished empty/whitespace drafts §7.2).
+    public func editorTitleInput(for cardId: UUID) -> String {
+        if let unfinished = draftsByCardId[cardId]?.unfinishedTitle {
+            return unfinished
+        }
+        return cardsById[cardId]?.title ?? ""
+    }
+
+    public func hasUnfinishedTitleDraft(for cardId: UUID) -> Bool {
+        draftsByCardId[cardId]?.unfinishedTitle != nil
+    }
+
+    // MARK: - Overlay Lifecycle
+
+    public func beginOverlayInvocation(usableSize: CGSize) {
+        currentInvocationToken = UUID()
+        usableCanvasSize = usableSize
+        isOverlayVisible = true
+        clearTransientStateForOverview()
+        if let persistenceError {
+            errorBanner = "Unsaved changes: \(persistenceError)"
+        }
+    }
+
+    public func endOverlayInvocation() {
+        cancelPendingCopy()
+        commitPendingSaveAsyncIfDirty()
+        isOverlayVisible = false
+        clearTransientStateForOverview()
+        currentInvocationToken = UUID()
+    }
+
+    private func clearTransientStateForOverview() {
+        editingCardId = nil
+        editorBackStack.removeAll()
+        currentEditorCaretLocation = 0
+        isNewCardTypePickerOpen = false
+        isAtPickerOpen = false
+        isIconPickerOpen = false
+        isThemePickerOpen = false
+        isProfileSwitcherOpen = false
+        isProfileManagementOpen = false
+        isNewProfilePromptOpen = false
+        deleteBlockedParents = nil
+        deleteConfirmationCardId = nil
+        highlightedCardId = nil
+        activeDescriptionCardId = nil
+        isShiftSnappingActive = false
+        activeSnapPoint = nil
+        copiedToast = nil
+        toastDismissTask?.cancel()
+        toastDismissTask = nil
+    }
+
+    /// Handles Escape key strictly in innermost-first order (§4.2).
+    /// Returns `true` if Escape was consumed internally (overlay stays open); `false` if overlay should hide.
+    public func handleEscapeKey() -> Bool {
+        if isAtPickerOpen { isAtPickerOpen = false; return true }
+        if isIconPickerOpen { isIconPickerOpen = false; return true }
+        if isThemePickerOpen { isThemePickerOpen = false; return true }
+        if isNewCardTypePickerOpen { isNewCardTypePickerOpen = false; return true }
+        if deleteBlockedParents != nil { deleteBlockedParents = nil; return true }
+        if deleteConfirmationCardId != nil { deleteConfirmationCardId = nil; return true }
+        if isNewProfilePromptOpen { isNewProfilePromptOpen = false; return true }
+        if isProfileManagementOpen { isProfileManagementOpen = false; return true }
+        if isProfileSwitcherOpen { isProfileSwitcherOpen = false; return true }
+        if editingCardId != nil { closeEditor(); return true }
+        // Minimize any expanded browser card before dismissing the whole overlay
+        for card in activeProfileCardsSorted where card.cardType == .browser && browserManager.isExpanded(for: card.id) {
+            browserManager.minimize(cardId: card.id)
+            return true
+        }
+        return false
+    }
+
+    // MARK: - Profiles (§2.2, §2.3, §2.4)
+
+    public func validateProfileName(_ rawName: String, excluding excludedProfileId: UUID? = nil) -> Result<String, ProfileValidationError> {
+        let trimmed = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            return .failure(.blankName)
+        }
+        let lower = trimmed.lowercased()
+        let duplicate = profiles.first { profile in
+            profile.id != excludedProfileId &&
+            profile.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == lower
+        }
+        if duplicate != nil {
+            return .failure(.duplicateName(trimmed))
+        }
+        return .success(trimmed)
+    }
+
+    @discardableResult
+    public func createProfile(named rawName: String) -> Result<Profile, ProfileValidationError> {
+        switch validateProfileName(rawName) {
+        case .failure(let err):
+            return .failure(err)
+        case .success(let validName):
+            let nextOrder = (profiles.map(\.creationOrder).max() ?? -1) + 1
+            let defaultMasterFrame = GeometryAdapter.defaultMasterListFrame(usableSize: usableCanvasSize)
+            let newProfile = Profile(
+                id: UUID(),
+                name: validName,
+                createdAt: Date(),
+                creationOrder: nextOrder,
+                masterListFrame: StoredRect(defaultMasterFrame),
+                masterListScrollOffset: 0
+            )
+            profiles.append(newProfile)
+            cardIdsByProfile[newProfile.id] = []
+            markPortableDirtyOnly()
+            switchProfile(to: newProfile.id)
+            return .success(newProfile)
+        }
+    }
+
+    @discardableResult
+    public func renameProfile(id: UUID, to rawName: String) -> Result<Profile, ProfileValidationError> {
+        guard let idx = profiles.firstIndex(where: { $0.id == id }) else {
+            return .failure(.profileNotFound)
+        }
+        switch validateProfileName(rawName, excluding: id) {
+        case .failure(let err):
+            return .failure(err)
+        case .success(let validName):
+            profiles[idx].name = validName
+            markDirtyAndCommitAsync()
+            return .success(profiles[idx])
+        }
+    }
+
+    @discardableResult
+    public func deleteProfile(id: UUID) -> Result<Void, ProfileValidationError> {
+        guard profiles.count > 1 else {
+            return .failure(.cannotDeleteLastProfile)
+        }
+        guard let idx = profiles.firstIndex(where: { $0.id == id }) else {
+            return .failure(.profileNotFound)
+        }
+
+        let wasActive = (id == activeProfileId)
+        if wasActive {
+            cancelPendingCopy()
+            clearTransientStateForOverview()
+        }
+
+        profiles.remove(at: idx)
+        let removedCardIds = cardIdsByProfile.removeValue(forKey: id) ?? []
+        searchIndexByProfile.removeValue(forKey: id)
+        creationCounterByProfile.removeValue(forKey: id)
+
+        var touchedLocal = wasActive
+        for cardId in removedCardIds {
+            if let removedCard = cardsById.removeValue(forKey: cardId) {
+                removeBacklinks(from: removedCard)
+            }
+            backlinksByTarget.removeValue(forKey: cardId)
+            if draftsByCardId.removeValue(forKey: cardId) != nil {
+                touchedLocal = true
+            }
+            if localCardOverrides.removeValue(forKey: cardId) != nil {
+                touchedLocal = true
+            }
+            terminalManager.terminateSession(for: cardId)
+            browserManager.close(cardId: cardId)
+        }
+        backlinkVersion += 1
+
+        pruneUnreferencedImageAssets()
+
+        if wasActive {
+            let oldest = profiles.sorted { $0.creationOrder < $1.creationOrder }.first!
+            activeProfileId = oldest.id
+            settings.lastSelectedProfileId = oldest.id
+            rebuildActiveProfileCaches()
+        }
+
+        if touchedLocal {
+            markDirtyAndCommitAsync(portable: true, local: true)
+        } else {
+            markDirtyAndCommitAsync()
+        }
+        return .success(())
+    }
+
+    /// Switches to another profile following the exact 5-step contract in §2.3 without blocking MainActor on disk I/O.
+    /// Writes only `< 1 KB` `local.json` without re-encoding `store.json`.
+    public func switchProfile(to targetProfileId: UUID) {
+        guard targetProfileId != activeProfileId,
+              profiles.contains(where: { $0.id == targetProfileId }) else {
+            isProfileSwitcherOpen = false
+            return
+        }
+
+        // 1. Cancel any copy request that has not yet published its output.
+        cancelPendingCopy()
+
+        // 2. Close editor, pickers, hover surfaces, and editor Back history so nothing leaks into destination profile.
+        clearTransientStateForOverview()
+
+        // 3. Show destination profile's saved canvas & master list (preserves per-profile search index cache!).
+        activeProfileId = targetProfileId
+        settings.lastSelectedProfileId = targetProfileId
+        rebuildActiveProfileCaches()
+
+        // 4. Persist last selected profile asynchronously to local.json (plus any already-dirty portable state).
+        markDirtyAndCommitAsync(portable: false, local: true)
+    }
+
+    // MARK: - Card Lifecycle & Editing
+
+    @discardableResult
+    public func createCard(ofType cardType: CardType = .snippet, openInEditor: Bool = true) -> Card {
+        let count = creationCounterByProfile[activeProfileId, default: activeProfileCardsSorted.count]
+        creationCounterByProfile[activeProfileId] = count + 1
+
+        // Record card type as most recently used
+        var updatedRecents = settings.recentCardTypes.filter { $0 != cardType }
+        updatedRecents.insert(cardType, at: 0)
+        settings.recentCardTypes = updatedRecents
+
+        let masterFrame = GeometryAdapter.adaptedMasterListFrame(
+            stored: activeProfile.masterListFrame.cgRect,
+            usableSize: usableCanvasSize
+        )
+        let initialFrame = GeometryAdapter.nextNewCardFrame(
+            creationIndex: count,
+            usableSize: usableCanvasSize,
+            masterListFrame: masterFrame
+        )
+        activeMaxZIndex += 1
+
+        let defaultPreset: CardColorPreset = {
+            switch cardType {
+            case .snippet: return ColorPalette.porcelain
+            case .terminal: return ColorPalette.midnight
+            case .browser: return ColorPalette.slate
+            }
+        }()
+
+        let card = Card(
+            id: UUID(),
+            profileId: activeProfileId,
+            cardType: cardType,
+            title: cardType.defaultTitle,
+            cardDescription: "",
+            segments: [],
+            labelMode: .text,
+            showTitleOnCard: true,
+            symbolName: nil,
+            imageAssetId: nil,
+            terminalDirectory: cardType == .terminal ? "~" : "",
+            terminalCommand: "",
+            showMiniTerminalOnCard: false,
+            browserURL: "https://google.com",
+            browserExpandedFrame: nil,
+            backgroundColorHex: defaultPreset.backgroundHex,
+            foregroundColorHex: defaultPreset.foregroundHex,
+            colorPresetId: defaultPreset.id,
+            isDedicatedVisible: true,
+            hasBeenDisplayedOnCanvas: true,
+            frame: StoredRect(initialFrame),
+            zIndex: activeMaxZIndex
+        )
+
+        cardsById[card.id] = card
+        cardIdsByProfile[card.profileId, default: []].insert(card.id)
+        searchIndexByProfile.removeValue(forKey: card.profileId)
+        rebuildActiveProfileCaches()
+        markDirtyAndScheduleSave()
+
+        if openInEditor {
+            openEditor(for: card.id, pushCurrentToBackStack: false)
+        }
+        return card
+    }
+
+    /// Primary click action on any card (canvas or master list), dispatched by immutable `CardType`.
+    public func activateCard(cardId: UUID) {
+        guard let card = cardsById[cardId], card.profileId == activeProfileId else { return }
+        switch card.cardType {
+        case .snippet:
+            copyWholeCard(cardId: cardId)
+        case .terminal:
+            let effectiveDir = effectiveTerminalConfig(for: card).effectiveDirectory
+            terminalManager.runConfiguredCommandIfIdle(for: card, workingDirectoryOverride: effectiveDir)
+        case .browser:
+            browserManager.expand(card: card)
+        }
+    }
+
+    public func isCardRunning(_ card: Card) -> Bool {
+        switch card.cardType {
+        case .snippet:
+            return false
+        case .terminal:
+            return terminalManager.isProcessRunning(for: card.id)
+        case .browser:
+            return browserManager.isSessionRunning(for: card.id)
+        }
+    }
+
+    /// Resolves a Terminal card's effective directory and shell on this Mac.
+    /// Uses a 5-second TTL `directoryExistsCache` when `directoryExists` is `nil` so SwiftUI `View.body`
+    /// evaluations during hover/drag/typing never repeat synchronous `stat()` syscalls on `@MainActor`.
+    public func effectiveTerminalConfig(
+        for card: Card,
+        homeDirectory: String = NSHomeDirectory(),
+        directoryExists: ((String) -> Bool)? = nil
+    ) -> EffectiveTerminalResolution {
+        if let directoryExists {
+            return TerminalPathNormalizer.resolveEffectiveConfig(
+                for: card,
+                localOverride: localCardOverrides[card.id],
+                homeDirectory: homeDirectory,
+                directoryExists: directoryExists
+            )
+        }
+        return TerminalPathNormalizer.resolveEffectiveConfig(
+            for: card,
+            localOverride: localCardOverrides[card.id],
+            homeDirectory: homeDirectory,
+            directoryExists: { path in
+                cachedDirectoryExists(path)
+            }
+        )
+    }
+
+    private func cachedDirectoryExists(_ path: String) -> Bool {
+        let now = ContinuousClock.now
+        if let cached = directoryExistsCache[path],
+           cached.checkedAt.duration(to: now) < .seconds(5) {
+            return cached.exists
+        }
+        let exists = TerminalPathNormalizer.defaultDirectoryExists(path)
+        if directoryExistsCache.count > 128 {
+            directoryExistsCache.removeAll(keepingCapacity: true)
+        }
+        directoryExistsCache[path] = (exists, now)
+        return exists
+    }
+
+    public func updateTerminalDirectory(cardId: UUID, directory: String) {
+        let normalized = TerminalPathNormalizer.normalizeForStorage(directory)
+        guard let existing = cardsById[cardId], existing.cardType == .terminal, existing.terminalDirectory != normalized else { return }
+        directoryExistsCache.removeAll(keepingCapacity: true)
+        mutateCard(cardId) { card in
+            card.terminalDirectory = normalized
+        }
+    }
+
+    /// Sets or clears a device-local working directory override for `cardId` in `local.json`
+    /// without altering the portable `Card.terminalDirectory`.
+    public func setLocalTerminalDirectoryOverride(cardId: UUID, directory: String?) {
+        guard let existing = cardsById[cardId], existing.cardType == .terminal else { return }
+        let trimmed = directory?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        var current = localCardOverrides[cardId] ?? CardLocalOverride()
+        let nextValue: String? = trimmed.isEmpty ? nil : trimmed
+        guard current.terminalDirectoryOverride != nextValue else { return }
+        directoryExistsCache.removeAll(keepingCapacity: true)
+        current.terminalDirectoryOverride = nextValue
+        if current.isEmpty {
+            localCardOverrides.removeValue(forKey: cardId)
+        } else {
+            localCardOverrides[cardId] = current
+        }
+        markDirtyAndCommitAsync(portable: false, local: true)
+    }
+
+    public func updateTerminalCommand(cardId: UUID, command: String) {
+        guard let existing = cardsById[cardId], existing.cardType == .terminal, existing.terminalCommand != command else { return }
+        mutateCard(cardId) { card in
+            card.terminalCommand = command
+        }
+    }
+
+    public func setShowMiniTerminalOnCard(cardId: UUID, show: Bool) {
+        guard let existing = cardsById[cardId], existing.cardType == .terminal, existing.showMiniTerminalOnCard != show else { return }
+        mutateCard(cardId) { card in
+            card.showMiniTerminalOnCard = show
+        }
+    }
+
+    public func updateBrowserURL(cardId: UUID, url: String) {
+        guard let existing = cardsById[cardId], existing.cardType == .browser, existing.browserURL != url else { return }
+        mutateCard(cardId) { card in
+            card.browserURL = url
+        }
+    }
+
+    public func commitBrowserExpandedFrame(cardId: UUID, frame: CGRect) {
+        guard let existing = cardsById[cardId], existing.cardType == .browser else { return }
+        mutateCard(cardId) { card in
+            card.browserExpandedFrame = StoredRect(frame)
+        }
+        commitPendingSaveAsyncIfDirty()
+    }
+
+    public func updateBackdropTintLight(_ value: Double) {
+        let clamped = max(0.0, min(0.60, (value * 1000).rounded() / 1000))
+        guard abs(settings.backdropTintLight - clamped) > 0.0005 else { return }
+        settings.backdropTintLight = clamped
+        settings.hasUnsavedThemeEdits = true
+        markDirtyAndCommitAsync()
+    }
+
+    public func updateBackdropTintDark(_ value: Double) {
+        let clamped = max(0.0, min(0.60, (value * 1000).rounded() / 1000))
+        guard abs(settings.backdropTintDark - clamped) > 0.0005 else { return }
+        settings.backdropTintDark = clamped
+        settings.hasUnsavedThemeEdits = true
+        markDirtyAndCommitAsync()
+    }
+
+    public func updateBackdropBlurStyle(_ style: BackdropBlurStyle) {
+        guard settings.backdropBlurStyle != style else { return }
+        settings.backdropBlurStyle = style
+        settings.hasUnsavedThemeEdits = true
+        markDirtyAndCommitAsync()
+    }
+
+    public func updateBackdropBlurIntensity(_ value: Double) {
+        let clamped = max(0.0, min(1.0, (value * 1000).rounded() / 1000))
+        guard abs(settings.backdropBlurIntensity - clamped) > 0.0005 else { return }
+        settings.backdropBlurIntensity = clamped
+        settings.hasUnsavedThemeEdits = true
+        markDirtyAndCommitAsync()
+    }
+
+    public func updateRunningGlowColor(hex: String) {
+        let normalized = ColorPalette.normalizeHex(hex)
+        guard settings.runningGlowColorHex != normalized else { return }
+        settings.runningGlowColorHex = normalized
+        settings.hasUnsavedThemeEdits = true
+        markDirtyAndCommitAsync()
+    }
+
+    public func updateThemeOverrides(_ mutate: (inout ThemeOverrides) -> Void) {
+        var copy = settings.themeOverrides
+        mutate(&copy)
+        guard copy != settings.themeOverrides else { return }
+        settings.themeOverrides = copy
+        settings.hasUnsavedThemeEdits = true
+        markDirtyAndCommitAsync()
+    }
+
+    /// Saves the current edited theme configuration either back into the active "My Themes" entry
+    /// (when `saveAsNewName == nil` and a custom theme is active) or as a brand-new saved theme in "My Themes".
+    @discardableResult
+    public func saveCurrentTheme(asNewName saveAsNewName: String? = nil) -> CustomTheme {
+        let now = Date()
+        if let newName = saveAsNewName?.trimmingCharacters(in: .whitespacesAndNewlines), !newName.isEmpty {
+            let created = CustomTheme(
+                name: newName,
+                baseThemeId: activeBaseBuiltInTheme.id,
+                surfaceEffect: settings.surfaceEffect,
+                backdropBlurStyle: settings.backdropBlurStyle,
+                backdropBlurIntensity: settings.backdropBlurIntensity,
+                backdropTintLight: settings.backdropTintLight,
+                backdropTintDark: settings.backdropTintDark,
+                runningGlowColorHex: settings.runningGlowColorHex,
+                overrides: settings.themeOverrides,
+                createdAt: now,
+                updatedAt: now
+            )
+            settings.customThemes.insert(created, at: 0)
+            settings.themeId = created.id
+            settings.hasUnsavedThemeEdits = false
+            markDirtyAndCommitAsync()
+            return created
+        }
+
+        if let idx = settings.customThemes.firstIndex(where: { $0.id == settings.themeId }) {
+            var existing = settings.customThemes[idx]
+            existing.surfaceEffect = settings.surfaceEffect
+            existing.backdropBlurStyle = settings.backdropBlurStyle
+            existing.backdropBlurIntensity = settings.backdropBlurIntensity
+            existing.backdropTintLight = settings.backdropTintLight
+            existing.backdropTintDark = settings.backdropTintDark
+            existing.runningGlowColorHex = settings.runningGlowColorHex
+            existing.overrides = settings.themeOverrides
+            existing.updatedAt = now
+            settings.customThemes[idx] = existing
+            settings.hasUnsavedThemeEdits = false
+            markDirtyAndCommitAsync()
+            return existing
+        }
+
+        // Fallback if called without a name on a built-in theme
+        let fallbackName = "My \(activeBaseBuiltInTheme.name)"
+        return saveCurrentTheme(asNewName: fallbackName)
+    }
+
+    public func renameCustomTheme(id: String, to newName: String) {
+        let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let idx = settings.customThemes.firstIndex(where: { $0.id == id }) else { return }
+        settings.customThemes[idx].name = trimmed
+        settings.customThemes[idx].updatedAt = Date()
+        markDirtyAndCommitAsync()
+    }
+
+    public func deleteCustomTheme(id: String) {
+        guard let idx = settings.customThemes.firstIndex(where: { $0.id == id }) else { return }
+        let removed = settings.customThemes.remove(at: idx)
+        if settings.themeId == removed.id {
+            updateTheme(id: removed.baseThemeId)
+        } else {
+            markDirtyAndCommitAsync()
+        }
+    }
+
+    public func revertUnsavedThemeEdits() {
+        if let saved = activeSavedCustomTheme {
+            applySavedCustomTheme(saved)
+        } else {
+            let baseId = activeBaseBuiltInTheme.id
+            settings.themeId = baseId
+            settings.surfaceEffect = .themeDefault
+            settings.themeOverrides = ThemeOverrides()
+            settings.backdropBlurStyle = AppSettings.defaultBackdropBlurStyle
+            settings.backdropBlurIntensity = AppSettings.defaultBackdropBlurIntensity
+            settings.backdropTintLight = AppSettings.defaultBackdropTintLight
+            settings.backdropTintDark = AppSettings.defaultBackdropTintDark
+            settings.runningGlowColorHex = "#3B82F6"
+            settings.hasUnsavedThemeEdits = false
+            markDirtyAndCommitAsync()
+        }
+    }
+
+    private func applyCustomThemeFields(_ custom: CustomTheme) {
+        settings.themeId = custom.id
+        settings.surfaceEffect = custom.surfaceEffect
+        settings.backdropBlurStyle = custom.backdropBlurStyle
+        settings.backdropBlurIntensity = custom.backdropBlurIntensity
+        settings.backdropTintLight = custom.backdropTintLight
+        settings.backdropTintDark = custom.backdropTintDark
+        settings.runningGlowColorHex = custom.runningGlowColorHex
+        settings.themeOverrides = custom.overrides
+        settings.hasUnsavedThemeEdits = false
+    }
+
+    private func applySavedCustomTheme(_ custom: CustomTheme) {
+        applyCustomThemeFields(custom)
+        markDirtyAndCommitAsync()
+    }
+
+    /// Inserts a pre-constructed card (used for tests / benchmarks).
+    public func insertCard(_ card: Card) {
+        cardsById[card.id] = card
+        cardIdsByProfile[card.profileId, default: []].insert(card.id)
+        addBacklinks(from: card)
+        backlinkVersion += 1
+        searchIndexByProfile.removeValue(forKey: card.profileId)
+        if card.profileId == activeProfileId {
+            rebuildActiveProfileCaches()
+        }
+        markDirtyAndScheduleSave()
+    }
+
+    /// Bulk-inserts cards efficiently without repeated sorting/saving (used for 3,000+ card benchmarks).
+    public func insertCardsBulk(_ newCards: [Card]) {
+        var affectedProfiles = Set<UUID>()
+        for card in newCards {
+            cardsById[card.id] = card
+            cardIdsByProfile[card.profileId, default: []].insert(card.id)
+            addBacklinks(from: card)
+            affectedProfiles.insert(card.profileId)
+        }
+        backlinkVersion += 1
+        for pid in affectedProfiles {
+            searchIndexByProfile.removeValue(forKey: pid)
+        }
+        if affectedProfiles.contains(activeProfileId) {
+            rebuildActiveProfileCaches()
+        }
+        markDirtyAndScheduleSave()
+    }
+
+    public func openEditor(for cardId: UUID, pushCurrentToBackStack: Bool = false) {
+        guard let target = cardsById[cardId], target.profileId == activeProfileId else { return }
+        commitPendingSaveAsyncIfDirty()
+        isNewCardTypePickerOpen = false
+        isAtPickerOpen = false
+        isIconPickerOpen = false
+        deleteBlockedParents = nil
+        deleteConfirmationCardId = nil
+
+        if pushCurrentToBackStack, let currentId = editingCardId, currentId != cardId {
+            editorBackStack.append(EditorHistoryEntry(
+                cardId: currentId,
+                profileId: activeProfileId,
+                caretLocation: currentEditorCaretLocation
+            ))
+        } else if !pushCurrentToBackStack {
+            editorBackStack.removeAll()
+        }
+
+        editingCardId = cardId
+        currentEditorCaretLocation = 0
+        editorReloadVersion += 1
+    }
+
+    public func navigateEditorBack() {
+        guard let previous = editorBackStack.popLast() else { return }
+        guard previous.profileId == activeProfileId, cardsById[previous.cardId] != nil else {
+            editorBackStack.removeAll()
+            return
+        }
+        commitPendingSaveAsyncIfDirty()
+        isNewCardTypePickerOpen = false
+        isAtPickerOpen = false
+        isIconPickerOpen = false
+        editingCardId = previous.cardId
+        currentEditorCaretLocation = previous.caretLocation
+        editorReloadVersion += 1
+    }
+
+    public func closeEditor() {
+        commitPendingSaveAsyncIfDirty()
+        editingCardId = nil
+        editorBackStack.removeAll()
+        currentEditorCaretLocation = 0
+        isNewCardTypePickerOpen = false
+        isAtPickerOpen = false
+        isIconPickerOpen = false
+        deleteBlockedParents = nil
+        deleteConfirmationCardId = nil
+        highlightedCardId = nil
+    }
+
+    /// Updates card title; an empty/blank input is stored as a recoverable draft without corrupting canonical `Card.title` (§7.2, A30, A36).
+    public func updateCardTitle(cardId: UUID, rawInput: String) {
+        guard let existing = cardsById[cardId] else { return }
+        let trimmed = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if trimmed.isEmpty {
+            if draftsByCardId[cardId]?.unfinishedTitle == rawInput { return }
+            draftsByCardId[cardId] = CardDraft(
+                cardId: cardId,
+                profileId: existing.profileId,
+                unfinishedTitle: rawInput,
+                updatedAt: Date()
+            )
+            markDirtyAndScheduleSave(portable: false, local: true)
+            return
+        }
+
+        let hadDraft = draftsByCardId.removeValue(forKey: cardId) != nil
+        if hadDraft {
+            markLocalDirtyOnly()
+        }
+        if existing.title == rawInput {
+            if hadDraft {
+                markDirtyAndScheduleSave(portable: false, local: true)
+            }
+            return
+        }
+        mutateCard(cardId) { card in
+            card.title = rawInput
+        }
+    }
+
+    public func updateCardDescription(cardId: UUID, description: String) {
+        guard let existing = cardsById[cardId], existing.cardDescription != description else { return }
+        mutateCard(cardId) { card in
+            card.cardDescription = description
+        }
+    }
+
+    /// Validates and updates card segments (rejects invalid self-reference, cycle, missing target, or cross-profile link §8.3).
+    @discardableResult
+    public func updateCardSegments(cardId: UUID, segments: [ContentSegment]) -> ReferenceRejectionReason? {
+        guard let existing = cardsById[cardId] else { return .sourceCardMissing }
+        let normalized = ContentSegment.normalized(segments)
+        if existing.segments == normalized { return nil }
+        if let rejection = ReferenceGraph.validateSegments(
+            normalized,
+            for: cardId,
+            in: existing.profileId,
+            cardsById: cardsById
+        ) {
+            errorBanner = rejection.detailedMessage
+            return rejection
+        }
+        mutateCard(cardId) { card in
+            card.segments = normalized
+        }
+        return nil
+    }
+
+    public func setCardLabelMode(cardId: UUID, mode: LabelMode) {
+        mutateCard(cardId) { card in
+            card.labelMode = mode
+            if mode == .icon && (card.symbolName == nil || card.symbolName?.isEmpty == true) {
+                card.symbolName = SymbolCatalog.preferredDefaultSymbol()
+            }
+            if mode == .text {
+                card.showTitleOnCard = true
+            }
+        }
+    }
+
+    public func setCardShowTitleOnCard(cardId: UUID, showTitle: Bool) {
+        mutateCard(cardId) { card in
+            card.showTitleOnCard = showTitle
+        }
+    }
+
+    public func setCardSymbol(cardId: UUID, symbolName: String) {
+        mutateCard(cardId) { card in
+            card.symbolName = symbolName
+            card.labelMode = .icon
+        }
+    }
+
+    public func setCardImageAsset(cardId: UUID, assetId: String) {
+        mutateCard(cardId) { card in
+            card.imageAssetId = assetId
+            card.labelMode = .image
+        }
+        pruneUnreferencedImageAssets()
+    }
+
+    /// Removes label image and returns label mode to Text (§6.5).
+    public func removeCardImageAsset(cardId: UUID) {
+        mutateCard(cardId) { card in
+            card.imageAssetId = nil
+            card.labelMode = .text
+        }
+        pruneUnreferencedImageAssets()
+    }
+
+    public func applyColorPreset(cardId: UUID, preset: CardColorPreset) {
+        mutateCard(cardId) { card in
+            card.backgroundColorHex = preset.backgroundHex
+            card.foregroundColorHex = preset.foregroundHex
+            card.colorPresetId = preset.id
+        }
+    }
+
+    public func setCardBackgroundColor(cardId: UUID, hex: String) {
+        let normalized = ColorPalette.normalizeHex(hex)
+        mutateCard(cardId) { card in
+            card.backgroundColorHex = normalized
+            card.colorPresetId = ColorPalette.matchingPreset(
+                backgroundHex: normalized,
+                foregroundHex: card.foregroundColorHex
+            )?.id
+        }
+    }
+
+    public func setCardForegroundColor(cardId: UUID, hex: String) {
+        let normalized = ColorPalette.normalizeHex(hex)
+        mutateCard(cardId) { card in
+            card.foregroundColorHex = normalized
+            card.colorPresetId = ColorPalette.matchingPreset(
+                backgroundHex: card.backgroundColorHex,
+                foregroundHex: normalized
+            )?.id
+        }
+    }
+
+    /// Directly toggles dedicated canvas visibility without copying, deleting, or opening Edit (§11, A25).
+    public func toggleDedicatedVisibility(cardId: UUID) {
+        guard let current = cardsById[cardId] else { return }
+        setDedicatedVisibility(cardId: cardId, isVisible: !current.isDedicatedVisible)
+    }
+
+    public func setDedicatedVisibility(cardId: UUID, isVisible: Bool) {
+        guard cardsById[cardId] != nil else { return }
+        mutateCard(cardId) { card in
+            card.isDedicatedVisible = isVisible
+            if isVisible {
+                if !card.hasBeenDisplayedOnCanvas {
+                    let masterFrame = GeometryAdapter.adaptedMasterListFrame(
+                        stored: activeProfile.masterListFrame.cgRect,
+                        usableSize: usableCanvasSize
+                    )
+                    let idx = creationCounterByProfile[card.profileId, default: 0]
+                    creationCounterByProfile[card.profileId] = idx + 1
+                    card.frame = StoredRect(GeometryAdapter.nextNewCardFrame(
+                        creationIndex: idx,
+                        usableSize: usableCanvasSize,
+                        masterListFrame: masterFrame
+                    ))
+                    card.hasBeenDisplayedOnCanvas = true
+                }
+                activeMaxZIndex += 1
+                card.zIndex = activeMaxZIndex
+            }
+        }
+        if !isVisible && highlightedCardId == cardId {
+            highlightedCardId = nil
+        }
+        if !isVisible && activeDescriptionCardId == cardId {
+            activeDescriptionCardId = nil
+        }
+        commitPendingSaveAsyncIfDirty()
+    }
+
+    public func bringCardToFront(cardId: UUID) {
+        guard let current = cardsById[cardId], current.profileId == activeProfileId else { return }
+        guard current.zIndex < activeMaxZIndex || activeMaxZIndex == 0 else { return }
+        activeMaxZIndex += 1
+        let nextZ = activeMaxZIndex
+        mutateCard(cardId) { card in
+            card.zIndex = nextZ
+        }
+    }
+
+    public func commitCardFrame(cardId: UUID, frame: CGRect) {
+        mutateCard(cardId) { card in
+            card.frame = StoredRect(frame)
+            card.hasBeenDisplayedOnCanvas = true
+        }
+        commitPendingSaveAsyncIfDirty()
+    }
+
+    public func commitMasterListFrame(_ frame: CGRect) {
+        guard let idx = profiles.firstIndex(where: { $0.id == activeProfileId }) else { return }
+        profiles[idx].masterListFrame = StoredRect(frame)
+        markDirtyAndCommitAsync()
+    }
+
+    public func commitMasterListScrollOffset(_ offset: Double) {
+        guard let idx = profiles.firstIndex(where: { $0.id == activeProfileId }) else { return }
+        if abs(profiles[idx].masterListScrollOffset - offset) > 1.0 {
+            profiles[idx].masterListScrollOffset = max(0, offset)
+            markDirtyAndScheduleSave()
+        }
+    }
+
+    public func commitEditorFrame(_ frame: CGRect) {
+        settings.editorFrame = StoredRect(frame)
+        markDirtyAndScheduleSave()
+    }
+
+    // MARK: - Deletion (§13.2, A28)
+
+    public func requestDeleteCard(cardId: UUID) {
+        let parents = directParents(of: cardId)
+        if !parents.isEmpty {
+            deleteBlockedParents = parents
+            deleteConfirmationCardId = nil
+        } else {
+            deleteBlockedParents = nil
+            deleteConfirmationCardId = cardId
+        }
+    }
+
+    @discardableResult
+    public func deleteCard(cardId: UUID) -> Result<Void, CardDeletionBlockedError> {
+        guard let target = cardsById[cardId] else { return .success(()) }
+        let parents = directParents(of: cardId)
+        if !parents.isEmpty {
+            deleteBlockedParents = parents
+            return .failure(CardDeletionBlockedError(blockingParents: parents))
+        }
+
+        terminalManager.terminateSession(for: cardId)
+        browserManager.close(cardId: cardId)
+
+        cardsById.removeValue(forKey: cardId)
+        cardIdsByProfile[target.profileId]?.remove(cardId)
+        removeBacklinks(from: target)
+        backlinksByTarget.removeValue(forKey: cardId)
+        backlinkVersion += 1
+        let removedDraft = draftsByCardId.removeValue(forKey: cardId) != nil
+        let removedOverride = localCardOverrides.removeValue(forKey: cardId) != nil
+        searchIndexByProfile.removeValue(forKey: target.profileId)
+
+        if editingCardId == cardId {
+            editingCardId = nil
+        }
+        editorBackStack.removeAll { $0.cardId == cardId }
+        if highlightedCardId == cardId { highlightedCardId = nil }
+        if activeDescriptionCardId == cardId { activeDescriptionCardId = nil }
+        deleteConfirmationCardId = nil
+        deleteBlockedParents = nil
+
+        pruneUnreferencedImageAssets()
+        if target.profileId == activeProfileId {
+            rebuildActiveProfileCaches()
+        }
+        markDirtyAndCommitAsync(portable: true, local: removedDraft || removedOverride)
+        return .success(())
+    }
+
+    // MARK: - Whole-Card Copy with Coherent Snapshot, Async Resolution & Cancellation (§12, A41, A43)
+
+    public func cancelPendingCopy() {
+        activeCopyTask?.cancel()
+        activeCopyTask = nil
+        latestCopyRequestId = nil
+        isResolvingCopy = false
+    }
+
+    /// Initiates a whole-card copy from a dedicated card, master-list row, or editor Copy card button.
+    public func copyWholeCard(cardId: UUID) {
+        // Trigger non-blocking persistence if dirty; copy always resolves from validated coherent in-memory snapshot (§7.2, §9.2)
+        commitPendingSaveAsyncIfDirty()
+
+        guard let targetCard = cardsById[cardId], targetCard.profileId == activeProfileId else {
+            errorBanner = "That card is not available in the active profile."
+            return
+        }
+
+        cancelPendingCopy()
+
+        let requestId = UUID()
+        let originatingInvocation = currentInvocationToken
+        let originatingProfileId = activeProfileId
+        let cardTitle = targetCard.title
+        let snapshotCards = cardsById
+        let delayNanos = simulatedCopyDelayNanoseconds
+
+        latestCopyRequestId = requestId
+        errorBanner = nil
+
+        let hasReferences = targetCard.segments.contains {
+            if case .reference = $0 { return true }
+            return false
+        }
+
+        if !hasReferences && delayNanos == 0 {
+            let result = ReferenceResolver.resolveCard(
+                cardId: cardId,
+                ownerProfileId: originatingProfileId,
+                snapshot: snapshotCards
+            )
+            finalizeCopyRequest(
+                requestId: requestId,
+                originatingInvocation: originatingInvocation,
+                originatingProfileId: originatingProfileId,
+                cardId: cardId,
+                cardTitle: cardTitle,
+                result: result
+            )
+            return
+        }
+
+        isResolvingCopy = true
+        let task = Task.detached(priority: .userInitiated) { [snapshotCards, cardId, originatingProfileId, delayNanos] in
+            if delayNanos > 0 {
+                try? await Task.sleep(nanoseconds: delayNanos)
+            }
+            if Task.isCancelled {
+                return
+            }
+            let result = ReferenceResolver.resolveCard(
+                cardId: cardId,
+                ownerProfileId: originatingProfileId,
+                snapshot: snapshotCards
+            )
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.finalizeCopyRequest(
+                    requestId: requestId,
+                    originatingInvocation: originatingInvocation,
+                    originatingProfileId: originatingProfileId,
+                    cardId: cardId,
+                    cardTitle: cardTitle,
+                    result: result
+                )
+            }
+        }
+        activeCopyTask = task
+    }
+
+    private func finalizeCopyRequest(
+        requestId: UUID,
+        originatingInvocation: UUID,
+        originatingProfileId: UUID,
+        cardId: UUID,
+        cardTitle: String,
+        result: Result<String, ResolutionError>
+    ) {
+        guard latestCopyRequestId == requestId,
+              currentInvocationToken == originatingInvocation,
+              activeProfileId == originatingProfileId else {
+            return
+        }
+
+        isResolvingCopy = false
+        activeCopyTask = nil
+        latestCopyRequestId = nil
+
+        switch result {
+        case .failure(let error):
+            if error == .cancelled { return }
+            errorBanner = error.errorDescription
+
+        case .success(let resolvedText):
+            let published = clipboard.publishPlainText(resolvedText)
+            guard published else {
+                errorBanner = "Could not copy to the macOS clipboard. Please try again."
+                return
+            }
+
+            // Confirmed success! Note: NEVER clear persistenceError / hasUnsavedChanges here (§7.2)!
+            copiedToast = CopyToastState(
+                cardId: cardId,
+                cardTitle: cardTitle,
+                invocationToken: originatingInvocation,
+                profileId: originatingProfileId
+            )
+
+            let dismissCallback = onCopyConfirmedShouldDismiss
+            toastDismissTask?.cancel()
+            toastDismissTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 140_000_000)
+                guard let self else { return }
+                guard self.currentInvocationToken == originatingInvocation,
+                      self.activeProfileId == originatingProfileId,
+                      self.isOverlayVisible else {
+                    return
+                }
+                dismissCallback?(originatingInvocation, originatingProfileId)
+            }
+        }
+    }
+
+    // MARK: - Settings
+
+    public func updateShortcut(_ shortcut: GlobalShortcut) {
+        settings.shortcut = shortcut
+        markDirtyAndCommitAsync(portable: false, local: true)
+        onShortcutChanged?(shortcut)
+    }
+
+    public func updateAppearance(_ preference: AppearancePreference) {
+        settings.appearancePreference = preference
+        markDirtyAndCommitAsync()
+        onAppearanceChanged?(preference)
+    }
+
+    public func updateTheme(id: String) {
+        if let saved = settings.customThemes.first(where: { $0.id == id }) {
+            applySavedCustomTheme(saved)
+            return
+        }
+        let validId = ThemeCatalog.theme(id: id).id
+        // Preset-Sync: choosing a built-in theme applies its palette, signature surface finish,
+        // and clears any unsaved per-theme custom overrides.
+        guard settings.themeId != validId || settings.surfaceEffect != .themeDefault || !settings.themeOverrides.isEmpty || settings.hasUnsavedThemeEdits else { return }
+        settings.themeId = validId
+        settings.surfaceEffect = .themeDefault
+        settings.themeOverrides = ThemeOverrides()
+        settings.hasUnsavedThemeEdits = false
+        markDirtyAndCommitAsync()
+    }
+
+    public func updateSurfaceEffect(_ effect: SurfaceEffectPreference) {
+        let baseMaterial = activeBaseBuiltInTheme.traits.materialStyle
+        let resolved = effect.resolvedMaterial(for: activeBaseBuiltInTheme)
+        // Store `.themeDefault` when the chosen material matches the base theme's native finish
+        // so Preset-Sync stays canonical.
+        let canonical: SurfaceEffectPreference = (resolved == baseMaterial)
+            ? .themeDefault
+            : SurfaceEffectPreference.from(material: resolved)
+        guard settings.surfaceEffect != canonical else { return }
+        settings.surfaceEffect = canonical
+        settings.hasUnsavedThemeEdits = true
+        markDirtyAndCommitAsync()
+    }
+
+    public func updateSurfaceMaterial(_ material: ThemeMaterialStyle) {
+        updateSurfaceEffect(SurfaceEffectPreference.from(material: material))
+    }
+
+    public func updateReadingTextScale(_ scale: ReadingTextScale) {
+        settings.readingTextScale = scale
+        markDirtyAndCommitAsync()
+    }
+
+    public func updateLaunchAtLogin(_ enabled: Bool) {
+        settings.launchAtLogin = enabled
+        markDirtyAndCommitAsync(portable: false, local: true)
+    }
+
+    public func updateShowInDock(_ show: Bool) {
+        settings.showInDock = show
+        markDirtyAndCommitAsync(portable: false, local: true)
+        onShowInDockChanged?(show)
+    }
+
+    public func updateAutoPasteEnabled(_ enabled: Bool) {
+        settings.autoPasteEnabled = enabled
+        markDirtyAndCommitAsync(portable: false, local: true)
+    }
+
+    // MARK: - Portable Export Snapshot & Atomic Import Commit (STO04)
+
+    public struct ExportSnapshot: Sendable {
+        public let profiles: [Profile]
+        public let cards: [Card]
+        public let portableSettings: PortableSettings
+    }
+
+    /// Captures an immutable snapshot of portable state synchronously on `@MainActor` (`< 1 ms`)
+    /// so `WorkspaceExchangeService.buildExportData(...)` can encode JSON & Base64 images off the UI thread.
+    public func makeExportSnapshot() -> ExportSnapshot {
+        ExportSnapshot(
+            profiles: profiles,
+            cards: Array(cardsById.values),
+            portableSettings: PortableSettings(from: settings)
+        )
+    }
+
+    /// Stage 3 atomic import commit on `@MainActor` after Stage 1 validation and Stage 3A off-main-actor image staging.
+    /// For `.replaceWorkspace`, saves `store.pre-import.bak` first and aborts with zero state change if backup fails.
+    @discardableResult
+    public func commitValidatedImport(
+        _ payload: ValidatedImportPayload,
+        options: ImportOptions,
+        stagedAssets: StagedImportAssets = .empty
+    ) throws -> ImportCommitResult {
+        let envelope = payload.envelope
+        guard !envelope.profiles.isEmpty else {
+            throw WorkspaceExchangeError.emptyProfiles
+        }
+
+        switch options.mode {
+        case .importAsNewProfiles:
+            return commitImportAsNewProfiles(
+                envelope: envelope,
+                skippedInvalidAssetCount: payload.summary.skippedInvalidAssetCount,
+                options: options,
+                stagedAssets: stagedAssets
+            )
+        case .addIntoActiveProfile:
+            return commitAddIntoActiveProfile(
+                envelope: envelope,
+                skippedInvalidAssetCount: payload.summary.skippedInvalidAssetCount,
+                options: options,
+                stagedAssets: stagedAssets
+            )
+        case .replaceWorkspace:
+            return try commitReplaceWorkspace(
+                envelope: envelope,
+                skippedInvalidAssetCount: payload.summary.skippedInvalidAssetCount,
+                options: options,
+                stagedAssets: stagedAssets
+            )
+        }
+    }
+
+    private func commitImportAsNewProfiles(
+        envelope: SummonExportEnvelope,
+        skippedInvalidAssetCount: Int,
+        options: ImportOptions,
+        stagedAssets: StagedImportAssets
+    ) -> ImportCommitResult {
+        var existingNamesLower = Set(profiles.map { $0.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() })
+        var nextOrder = (profiles.map(\.creationOrder).max() ?? -1) + 1
+        var profileIdMap: [UUID: UUID] = [:]
+        var newProfiles: [Profile] = []
+
+        for imported in envelope.profiles.sorted(by: { $0.creationOrder < $1.creationOrder }) {
+            let newId = UUID()
+            profileIdMap[imported.id] = newId
+            let finalName = Self.uniqueDisambiguatedName(imported.name, existingLowercased: &existingNamesLower)
+            var copy = imported
+            copy.id = newId
+            copy.name = finalName
+            copy.creationOrder = nextOrder
+            nextOrder += 1
+            newProfiles.append(copy)
+        }
+
+        let cardIdMap = Dictionary(envelope.cards.map { ($0.id, UUID()) }, uniquingKeysWith: { first, _ in first })
+        var importedCards: [Card] = []
+        importedCards.reserveCapacity(envelope.cards.count)
+
+        for imported in envelope.cards {
+            guard let mappedProfileId = profileIdMap[imported.profileId],
+                  let mappedCardId = cardIdMap[imported.id] else { continue }
+            var copy = imported
+            copy.id = mappedCardId
+            copy.profileId = mappedProfileId
+            copy.imageAssetId = resolvedImportedAssetId(copy.imageAssetId, remap: stagedAssets.assetIdRemap)
+            if copy.labelMode == .image && copy.imageAssetId == nil {
+                copy.labelMode = .text
+            }
+            copy.segments = remapCardReferences(copy.segments, cardIdMap: cardIdMap)
+            importedCards.append(copy)
+        }
+
+        profiles.append(contentsOf: newProfiles)
+        for profile in newProfiles {
+            cardIdsByProfile[profile.id] = []
+        }
+        for card in importedCards {
+            cardsById[card.id] = card
+            cardIdsByProfile[card.profileId, default: []].insert(card.id)
+            addBacklinks(from: card)
+        }
+        backlinkVersion += 1
+
+        let themeMerge = mergeImportedThemesIfRequested(envelope: envelope, options: options)
+
+        // Incrementally indexed above: existing profiles keep their warm searchIndexByProfile caches intact!
+        let firstImportedProfileId = newProfiles.first?.id
+        if let firstId = firstImportedProfileId {
+            cancelPendingCopy()
+            clearTransientStateForOverview()
+            activeProfileId = firstId
+            settings.lastSelectedProfileId = firstId
+        }
+        rebuildActiveProfileCaches()
+        markDirtyAndCommitAsync(portable: true, local: true)
+
+        return ImportCommitResult(
+            importedProfileCount: newProfiles.count,
+            importedCardCount: importedCards.count,
+            importedImageCount: stagedAssets.importedCount,
+            skippedImageCount: stagedAssets.skippedCount + skippedInvalidAssetCount,
+            importedThemeCount: themeMerge.importedCount,
+            firstImportedProfileId: firstImportedProfileId
+        )
+    }
+
+    private func commitAddIntoActiveProfile(
+        envelope: SummonExportEnvelope,
+        skippedInvalidAssetCount: Int,
+        options: ImportOptions,
+        stagedAssets: StagedImportAssets
+    ) -> ImportCommitResult {
+        let cardIdMap = Dictionary(envelope.cards.map { ($0.id, UUID()) }, uniquingKeysWith: { first, _ in first })
+        let baseZ = activeMaxZIndex
+        var importedCards: [Card] = []
+        importedCards.reserveCapacity(envelope.cards.count)
+
+        let sortedSourceCards = envelope.cards.sorted { $0.zIndex < $1.zIndex }
+        for (offset, imported) in sortedSourceCards.enumerated() {
+            guard let mappedCardId = cardIdMap[imported.id] else { continue }
+            var copy = imported
+            copy.id = mappedCardId
+            copy.profileId = activeProfileId
+            copy.zIndex = baseZ + offset + 1
+            copy.imageAssetId = resolvedImportedAssetId(copy.imageAssetId, remap: stagedAssets.assetIdRemap)
+            if copy.labelMode == .image && copy.imageAssetId == nil {
+                copy.labelMode = .text
+            }
+            copy.segments = remapCardReferences(copy.segments, cardIdMap: cardIdMap)
+            importedCards.append(copy)
+        }
+
+        for card in importedCards {
+            cardsById[card.id] = card
+            cardIdsByProfile[activeProfileId, default: []].insert(card.id)
+            addBacklinks(from: card)
+        }
+        backlinkVersion += 1
+        searchIndexByProfile.removeValue(forKey: activeProfileId)
+
+        let themeMerge = mergeImportedThemesIfRequested(envelope: envelope, options: options)
+        rebuildActiveProfileCaches()
+        markDirtyAndCommitAsync(portable: true, local: false)
+
+        return ImportCommitResult(
+            importedProfileCount: 0,
+            importedCardCount: importedCards.count,
+            importedImageCount: stagedAssets.importedCount,
+            skippedImageCount: stagedAssets.skippedCount + skippedInvalidAssetCount,
+            importedThemeCount: themeMerge.importedCount,
+            firstImportedProfileId: activeProfileId
+        )
+    }
+
+    private func commitReplaceWorkspace(
+        envelope: SummonExportEnvelope,
+        skippedInvalidAssetCount: Int,
+        options: ImportOptions,
+        stagedAssets: StagedImportAssets
+    ) throws -> ImportCommitResult {
+        // Safety gate: write store.pre-import.bak BEFORE mutating any live workspace state.
+        do {
+            try persistence.writePreImportBackup()
+        } catch {
+            throw WorkspaceExchangeError.preImportBackupFailed(error.localizedDescription)
+        }
+
+        cancelPendingCopy()
+        clearTransientStateForOverview()
+        terminalManager.terminateAllSessions()
+        browserManager.closeAllSessions()
+
+        let sortedProfiles = envelope.profiles.sorted { $0.creationOrder < $1.creationOrder }
+        var replacedCardsById: [UUID: Card] = [:]
+        replacedCardsById.reserveCapacity(envelope.cards.count)
+        let validProfileIds = Set(sortedProfiles.map(\.id))
+
+        for imported in envelope.cards where validProfileIds.contains(imported.profileId) {
+            var copy = imported
+            copy.imageAssetId = resolvedImportedAssetId(copy.imageAssetId, remap: stagedAssets.assetIdRemap)
+            if copy.labelMode == .image && copy.imageAssetId == nil {
+                copy.labelMode = .text
+            }
+            replacedCardsById[copy.id] = copy
+        }
+
+        profiles = sortedProfiles
+        cardsById = replacedCardsById
+
+        // Apply portable appearance settings while strictly preserving machine-local preferences in local.json
+        var importedThemeCount = 0
+        if let appearance = envelope.appearance {
+            var updatedAppearance = appearance
+            if options.importCustomThemes {
+                let mergedCustomThemes = envelope.customThemes.isEmpty ? appearance.customThemes : envelope.customThemes
+                updatedAppearance.customThemes = mergedCustomThemes
+                importedThemeCount = mergedCustomThemes.count
+            } else {
+                updatedAppearance.customThemes = settings.customThemes
+            }
+            if !options.applyImportedActiveTheme {
+                updatedAppearance.themeId = settings.themeId
+                updatedAppearance.appearancePreference = settings.appearancePreference
+                updatedAppearance.surfaceEffect = settings.surfaceEffect
+                updatedAppearance.backdropTintLight = settings.backdropTintLight
+                updatedAppearance.backdropTintDark = settings.backdropTintDark
+                updatedAppearance.backdropBlurStyle = settings.backdropBlurStyle
+                updatedAppearance.backdropBlurIntensity = settings.backdropBlurIntensity
+                updatedAppearance.runningGlowColorHex = settings.runningGlowColorHex
+                updatedAppearance.themeOverrides = settings.themeOverrides
+                updatedAppearance.hasUnsavedThemeEdits = settings.hasUnsavedThemeEdits
+            } else if !updatedAppearance.customThemes.contains(where: { $0.id == updatedAppearance.themeId }) {
+                updatedAppearance.themeId = ThemeCatalog.theme(id: updatedAppearance.themeId).id
+            }
+            settings = updatedAppearance.applying(to: settings)
+        } else if options.importCustomThemes && !envelope.customThemes.isEmpty {
+            settings.customThemes = envelope.customThemes
+            importedThemeCount = envelope.customThemes.count
+        }
+
+        // Preserve machine-local preferences, pruning only card overrides & drafts for removed cards
+        let survivingCardIds = Set(cardsById.keys)
+        localCardOverrides = localCardOverrides.filter { survivingCardIds.contains($0.key) }
+        draftsByCardId = draftsByCardId.filter { survivingCardIds.contains($0.key) }
+
+        let oldestProfileId = sortedProfiles[0].id
+        activeProfileId = oldestProfileId
+        settings.lastSelectedProfileId = oldestProfileId
+
+        searchIndexByProfile.removeAll(keepingCapacity: true)
+        creationCounterByProfile.removeAll(keepingCapacity: true)
+        pruneUnreferencedImageAssets()
+        rebuildAllDerivedIndexes()
+        rebuildActiveProfileCaches()
+
+        markPortableDirtyOnly()
+        markLocalDirtyOnly()
+        _ = flushPendingSave()
+        onAppearanceChanged?(settings.appearancePreference)
+
+        return ImportCommitResult(
+            importedProfileCount: sortedProfiles.count,
+            importedCardCount: cardsById.count,
+            importedImageCount: stagedAssets.importedCount,
+            skippedImageCount: stagedAssets.skippedCount + skippedInvalidAssetCount,
+            importedThemeCount: importedThemeCount,
+            firstImportedProfileId: oldestProfileId
+        )
+    }
+
+    private func mergeImportedThemesIfRequested(
+        envelope: SummonExportEnvelope,
+        options: ImportOptions
+    ) -> (themeIdRemap: [String: String], importedCount: Int) {
+        var themeIdRemap: [String: String] = [:]
+        var importedCount = 0
+
+        if options.importCustomThemes && !envelope.customThemes.isEmpty {
+            var existingNamesLower = Set(settings.customThemes.map {
+                $0.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            })
+            for theme in envelope.customThemes {
+                let newId = "custom-\(UUID().uuidString)"
+                themeIdRemap[theme.id] = newId
+                let finalName = Self.uniqueDisambiguatedName(theme.name, existingLowercased: &existingNamesLower)
+                let copy = CustomTheme(
+                    id: newId,
+                    name: finalName,
+                    baseThemeId: theme.baseThemeId,
+                    surfaceEffect: theme.surfaceEffect,
+                    backdropBlurStyle: theme.backdropBlurStyle,
+                    backdropBlurIntensity: theme.backdropBlurIntensity,
+                    backdropTintLight: theme.backdropTintLight,
+                    backdropTintDark: theme.backdropTintDark,
+                    runningGlowColorHex: theme.runningGlowColorHex,
+                    overrides: theme.overrides,
+                    createdAt: theme.createdAt,
+                    updatedAt: Date()
+                )
+                settings.customThemes.append(copy)
+                importedCount += 1
+            }
+        }
+
+        if options.applyImportedActiveTheme {
+            if let appearance = envelope.appearance {
+                let targetThemeId = themeIdRemap[appearance.themeId] ?? appearance.themeId
+                if let matchedCustom = settings.customThemes.first(where: { $0.id == targetThemeId }) {
+                    applyCustomThemeFields(matchedCustom)
+                    settings.appearancePreference = appearance.appearancePreference
+                    onAppearanceChanged?(settings.appearancePreference)
+                } else {
+                    settings.appearancePreference = appearance.appearancePreference
+                    settings.themeId = ThemeCatalog.theme(id: targetThemeId).id
+                    settings.surfaceEffect = appearance.surfaceEffect
+                    settings.backdropTintLight = appearance.backdropTintLight
+                    settings.backdropTintDark = appearance.backdropTintDark
+                    settings.backdropBlurStyle = appearance.backdropBlurStyle
+                    settings.backdropBlurIntensity = appearance.backdropBlurIntensity
+                    settings.runningGlowColorHex = appearance.runningGlowColorHex
+                    settings.themeOverrides = appearance.themeOverrides
+                    settings.hasUnsavedThemeEdits = appearance.hasUnsavedThemeEdits
+                    onAppearanceChanged?(settings.appearancePreference)
+                }
+            } else if importedCount == 1, let onlyImportedId = themeIdRemap.values.first,
+                      let matchedCustom = settings.customThemes.first(where: { $0.id == onlyImportedId }) {
+                applyCustomThemeFields(matchedCustom)
+            }
+        }
+
+        return (themeIdRemap, importedCount)
+    }
+
+    private func remapCardReferences(_ segments: [ContentSegment], cardIdMap: [UUID: UUID]) -> [ContentSegment] {
+        segments.map { segment in
+            switch segment {
+            case .text(let value):
+                return .text(value)
+            case .reference(let ref):
+                return .reference(CardReference(
+                    occurrenceId: UUID(),
+                    targetCardId: cardIdMap[ref.targetCardId] ?? ref.targetCardId
+                ))
+            }
+        }
+    }
+
+    private func resolvedImportedAssetId(_ original: String?, remap: [String: String]) -> String? {
+        guard let original, ImageAssetStore.isValidAssetId(original) else { return nil }
+        if let mapped = remap[original] {
+            return mapped
+        }
+        return imageStore.assetExists(original) ? original : nil
+    }
+
+    private static func uniqueDisambiguatedName(_ base: String, existingLowercased: inout Set<String>) -> String {
+        let trimmed = base.trimmingCharacters(in: .whitespacesAndNewlines)
+        let candidateBase = trimmed.isEmpty ? "Imported" : trimmed
+        if existingLowercased.insert(candidateBase.lowercased()).inserted {
+            return candidateBase
+        }
+        let firstImported = "\(candidateBase) (Imported)"
+        if existingLowercased.insert(firstImported.lowercased()).inserted {
+            return firstImported
+        }
+        var n = 2
+        while true {
+            let numbered = "\(candidateBase) (Imported \(n))"
+            if existingLowercased.insert(numbered.lowercased()).inserted {
+                return numbered
+            }
+            n += 1
+        }
+    }
+
+    // MARK: - Persistence Scheduling (Independent Portable/Local Dirty Flags + Synchronous Quit Flush §7.2, STO03)
+
+    public func retrySave() {
+        flushPendingSave()
+    }
+
+    private func markPortableDirtyOnly() {
+        hasUnsavedChanges = true
+        latestPortableGeneration &+= 1
+    }
+
+    private func markLocalDirtyOnly() {
+        hasUnsavedChanges = true
+        latestLocalGeneration &+= 1
+    }
+
+    public func markDirtyAndScheduleSave(portable: Bool = true, local: Bool = false) {
+        if portable { latestPortableGeneration &+= 1 }
+        if local { latestLocalGeneration &+= 1 }
+        guard portable || local else { return }
+        hasUnsavedChanges = true
+        pendingSaveTask?.cancel()
+        let debounce = autosaveDebounceNanoseconds
+        pendingSaveTask = Task { @MainActor [weak self] in
+            if debounce > 0 {
+                try? await Task.sleep(nanoseconds: debounce)
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.enqueueBackgroundSave()
+        }
+    }
+
+    private func markDirtyAndCommitAsync(portable: Bool = true, local: Bool = false) {
+        if portable { latestPortableGeneration &+= 1 }
+        if local { latestLocalGeneration &+= 1 }
+        guard portable || local else { return }
+        hasUnsavedChanges = true
+        pendingSaveTask?.cancel()
+        pendingSaveTask = nil
+        enqueueBackgroundSave()
+    }
+
+    private func commitPendingSaveAsyncIfDirty() {
+        guard hasUnsavedChanges || persistenceError != nil else { return }
+        pendingSaveTask?.cancel()
+        pendingSaveTask = nil
+        enqueueBackgroundSave()
+    }
+
+    private func makeCurrentPortableSnapshot() -> PortableStoreSnapshot {
+        PortableStoreSnapshot(
+            schemaVersion: CanvasStoreSnapshot.currentSchemaVersion,
+            profiles: profiles,
+            cards: Array(cardsById.values),
+            settings: PortableSettings(from: settings)
+        )
+    }
+
+    private func makeCurrentLocalSettings() -> LocalDeviceSettings {
+        LocalDeviceSettings(
+            schemaVersion: LocalDeviceSettings.currentSchemaVersion,
+            shortcutsByOS: ShortcutsByOS(
+                macos: settings.shortcut,
+                windows: preservedWindowsShortcut
+            ),
+            launchAtLogin: settings.launchAtLogin,
+            showInDockOrTaskbar: settings.showInDock,
+            autoPasteEnabled: settings.autoPasteEnabled,
+            defaultTerminalShell: preservedDefaultTerminalShell,
+            terminalCtrlCCopiesWhenSelected: preservedTerminalCtrlCCopiesWhenSelected,
+            lastSelectedProfileId: settings.lastSelectedProfileId ?? activeProfileId,
+            cardLocalOverrides: LocalDeviceSettings.encodedCardOverrides(localCardOverrides),
+            drafts: Array(draftsByCardId.values)
+        )
+    }
+
+    private func enqueueBackgroundSave() {
+        let targetPortableGen = latestPortableGeneration
+        let targetLocalGen = latestLocalGeneration
+        let needPortable = targetPortableGen > persistedPortableGeneration
+        let needLocal = targetLocalGen > persistedLocalGeneration
+        guard needPortable || needLocal else {
+            hasUnsavedChanges = false
+            isSaving = false
+            return
+        }
+
+        let portablePayload: PortableStoreSnapshot? = needPortable ? makeCurrentPortableSnapshot() : nil
+        let localPayload: LocalDeviceSettings? = needLocal ? makeCurrentLocalSettings() : nil
+        isSaving = true
+
+        persistence.saveWorkspaceAsync(portable: portablePayload, local: localPayload) { [weak self] result in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                switch result {
+                case .success:
+                    if needPortable && targetPortableGen > self.persistedPortableGeneration {
+                        self.persistedPortableGeneration = targetPortableGen
+                    }
+                    if needLocal && targetLocalGen > self.persistedLocalGeneration {
+                        self.persistedLocalGeneration = targetLocalGen
+                    }
+                    let allCaughtUp = self.persistedPortableGeneration >= self.latestPortableGeneration
+                        && self.persistedLocalGeneration >= self.latestLocalGeneration
+                    if allCaughtUp {
+                        self.hasUnsavedChanges = false
+                        self.persistenceError = nil
+                        self.isSaving = false
+                        self.onPersistenceHealthChanged?(true)
+                    }
+                case .failure(let error):
+                    self.isSaving = false
+                    self.hasUnsavedChanges = true
+                    self.persistenceError = error.localizedDescription
+                    self.errorBanner = "Unsaved changes: \(error.localizedDescription)"
+                    self.onPersistenceHealthChanged?(false)
+                }
+            }
+        }
+    }
+
+    /// Synchronous blocking save flush used on orderly Quit, Retry Save, Replace Workspace import, and persistence tests.
+    @discardableResult
+    public func flushPendingSave() -> Bool {
+        pendingSaveTask?.cancel()
+        pendingSaveTask = nil
+
+        let targetPortableGen = latestPortableGeneration
+        let targetLocalGen = latestLocalGeneration
+        let needPortable = targetPortableGen > persistedPortableGeneration
+        let needLocal = targetLocalGen > persistedLocalGeneration
+
+        guard needPortable || needLocal || persistenceError != nil else {
+            persistence.drainPendingWrites()
+            return true
+        }
+
+        let portablePayload: PortableStoreSnapshot? = needPortable ? makeCurrentPortableSnapshot() : nil
+        let localPayload: LocalDeviceSettings? = needLocal ? makeCurrentLocalSettings() : nil
+
+        isSaving = true
+        defer { isSaving = false }
+
+        do {
+            try persistence.saveWorkspace(portable: portablePayload, local: localPayload)
+            if needPortable { persistedPortableGeneration = targetPortableGen }
+            if needLocal { persistedLocalGeneration = targetLocalGen }
+            hasUnsavedChanges = false
+            persistenceError = nil
+            onPersistenceHealthChanged?(true)
+            return true
+        } catch {
+            hasUnsavedChanges = true
+            persistenceError = error.localizedDescription
+            errorBanner = "Unsaved changes: \(error.localizedDescription)"
+            onPersistenceHealthChanged?(false)
+            return false
+        }
+    }
+
+    // MARK: - Private O(1) Mutation & Index Maintenance
+
+    private func mutateCard(_ cardId: UUID, _ mutation: (inout Card) -> Void) {
+        guard let previous = cardsById[cardId] else { return }
+        var updated = previous
+        mutation(&updated)
+        updated.updatedAt = Date()
+        cardsById[cardId] = updated
+
+        // Incrementally maintain derived backlink index if segments changed
+        if previous.segments != updated.segments {
+            removeBacklinks(from: previous)
+            addBacklinks(from: updated)
+            backlinkVersion += 1
+        }
+
+        let titleChanged = previous.title != updated.title
+        let visibilityChanged = previous.isDedicatedVisible != updated.isDedicatedVisible
+        let zChanged = previous.zIndex != updated.zIndex
+        let searchFieldsChanged = titleChanged
+            || previous.cardDescription != updated.cardDescription
+            || previous.segments != updated.segments
+
+        if updated.profileId == activeProfileId {
+            if titleChanged || visibilityChanged || zChanged {
+                rebuildActiveProfileCaches()
+                if titleChanged {
+                    searchIndexByProfile.removeValue(forKey: activeProfileId)
+                }
+            } else {
+                // O(1)/in-place cache update keeps typing & appearance edits instant at 3,000+ cards
+                if let sortedIdx = activeProfileCardsSorted.firstIndex(where: { $0.id == cardId }) {
+                    activeProfileCardsSorted[sortedIdx] = updated
+                    if searchFieldsChanged, var cached = searchIndexByProfile[activeProfileId],
+                       sortedIdx < cached.count, cached[sortedIdx].card.id == cardId {
+                        cached[sortedIdx] = IndexedCardSearchEntry(card: updated)
+                        searchIndexByProfile[activeProfileId] = cached
+                    } else if searchFieldsChanged {
+                        searchIndexByProfile.removeValue(forKey: activeProfileId)
+                    }
+                }
+                if let dedIdx = activeDedicatedCardsOrdered.firstIndex(where: { $0.id == cardId }) {
+                    activeDedicatedCardsOrdered[dedIdx] = updated
+                }
+            }
+        } else if searchFieldsChanged {
+            searchIndexByProfile.removeValue(forKey: updated.profileId)
+        }
+
+        markDirtyAndScheduleSave()
+    }
+
+    private func rebuildAllDerivedIndexes() {
+        cardIdsByProfile.removeAll(keepingCapacity: true)
+        for profile in profiles {
+            cardIdsByProfile[profile.id] = []
+        }
+        backlinksByTarget.removeAll(keepingCapacity: true)
+        for card in cardsById.values {
+            cardIdsByProfile[card.profileId, default: []].insert(card.id)
+            addBacklinks(from: card)
+        }
+        backlinkVersion += 1
+    }
+
+    private func addBacklinks(from parent: Card) {
+        var counts: [UUID: Int] = [:]
+        for segment in parent.segments {
+            if case .reference(let ref) = segment {
+                counts[ref.targetCardId, default: 0] += 1
+            }
+        }
+        for (targetId, count) in counts {
+            backlinksByTarget[targetId, default: [:]][parent.id] = count
+        }
+    }
+
+    private func removeBacklinks(from parent: Card) {
+        var seen = Set<UUID>()
+        for segment in parent.segments {
+            if case .reference(let ref) = segment, seen.insert(ref.targetCardId).inserted {
+                backlinksByTarget[ref.targetCardId]?.removeValue(forKey: parent.id)
+                if backlinksByTarget[ref.targetCardId]?.isEmpty == true {
+                    backlinksByTarget.removeValue(forKey: ref.targetCardId)
+                }
+            }
+        }
+    }
+
+    private func rebuildActiveProfileCaches() {
+        let ids = cardIdsByProfile[activeProfileId] ?? []
+        var profileCards: [Card] = []
+        profileCards.reserveCapacity(ids.count)
+        var maxZ = 0
+        for id in ids {
+            if let card = cardsById[id] {
+                profileCards.append(card)
+                if card.zIndex > maxZ { maxZ = card.zIndex }
+            }
+        }
+        activeMaxZIndex = maxZ
+        activeProfileCardsSorted = profileCards.sorted(by: Card.compareByTitleAndID)
+        activeDedicatedCardsOrdered = profileCards
+            .filter(\.isDedicatedVisible)
+            .sorted { lhs, rhs in
+                if lhs.zIndex != rhs.zIndex {
+                    return lhs.zIndex < rhs.zIndex
+                }
+                return lhs.id.uuidString < rhs.id.uuidString
+            }
+    }
+
+    private func pruneUnreferencedImageAssets() {
+        let referenced = Set(cardsById.values.compactMap(\.imageAssetId))
+        imageStore.pruneUnusedAssets(keeping: referenced)
+    }
+}

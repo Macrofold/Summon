@@ -1,0 +1,92 @@
+{
+  "cards": [
+    {
+      "backgroundColorHex": "#F5F2EB",
+      "browserExpandedFrame": null,
+      "browserURL": "https://google.com",
+      "cardDescription": "Pre-split macOS card",
+      "cardType": "snippet",
+      "colorPresetId": "porcelain",
+      "createdAt": "2026-11-10T09:05:00Z",
+      "foregroundColorHex": "#1F1D1A",
+      "frame": {
+        "height": 144,
+        "width": 240,
+        "x": 48,
+        "y": 48
+      },
+      "hasBeenDisplayedOnCanvas": true,
+      "id": "EEEEEEEE-EEEE-4EEE-8EEE-EEEEEEEEEEE1",
+      "imageAssetId": null,
+      "isDedicatedVisible": true,
+      "labelMode": "text",
+      "profileId": "44444444-4444-4444-8444-444444444444",
+      "segments": [
+        {
+          "text": "Preserved safely",
+          "type": "text"
+        }
+      ],
+      "showMiniTerminalOnCard": false,
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "terminalCommand": "",
+      "terminalDirectory": "",
+      "title": "Legacy Card",
+      "updatedAt": "2026-11-10T09:05:00Z",
+      "zIndex": 1
+    }
+  ],
+  "drafts": [
+    {
+      "cardId": "EEEEEEEE-EEEE-4EEE-8EEE-EEEEEEEEEEE1",
+      "profileId": "44444444-4444-4444-8444-444444444444",
+      "unfinishedTitle": "   ",
+      "updatedAt": "2026-11-10T09:10:00Z"
+    }
+  ],
+  "profiles": [
+    {
+      "createdAt": "2026-11-10T09:00:00Z",
+      "creationOrder": 0,
+      "id": "44444444-4444-4444-8444-444444444444",
+      "masterListFrame": {
+        "height": 520,
+        "width": 320,
+        "x": 920,
+        "y": 48
+      },
+      "masterListScrollOffset": 0,
+      "name": "Legacy Personal"
+    }
+  ],
+  "schemaVersion": 1,
+  "settings": {
+    "appearancePreference": "dark",
+    "autoPasteEnabled": false,
+    "backdropBlurIntensity": 0.6,
+    "backdropBlurStyle": "clearFrost",
+    "backdropTintDark": 0.28,
+    "backdropTintLight": 0.18,
+    "customThemes": [],
+    "editorFrame": null,
+    "hasUnsavedThemeEdits": false,
+    "lastSelectedProfileId": "44444444-4444-4444-8444-444444444444",
+    "launchAtLogin": true,
+    "readingTextScale": "large",
+    "recentCardTypes": [
+      "snippet",
+      "terminal",
+      "browser"
+    ],
+    "runningGlowColorHex": "#3B82F6",
+    "shortcut": {
+      "carbonModifiers": 2048,
+      "keyCode": 49
+    },
+    "showInDock": true,
+    "surfaceEffect": "themeDefault",
+    "themeId": "kyoto-washi",
+    "themeOverrides": {}
+  }
+}

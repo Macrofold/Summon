@@ -1,0 +1,6 @@
+Initial release of Summon for macOS:
+• Freeform floating overlay canvas summoned via configurable global shortcut (default Control–Space) or the menu bar.
+• Text, searchable SF Symbol, and imported image visual labels with clean verbatim plain-text copying.
+• Live composable @ references with strict Title → Description → Body ranking, recursive expansion, and Used By backlinks.
+• Independent named profiles and movable, virtualized master list with in-row visibility toggles.
+• System/Light/Dark mode and 18 curated dual-mode aesthetic themes.

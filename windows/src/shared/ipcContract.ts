@@ -1,0 +1,427 @@
+// Typed Electron IPC channel contract shared by Main, Preload, and both Renderers (Overlay + Settings).
+
+import { AvailableShellInfo } from './terminalPathNormalizer';
+import {
+  Card,
+  CardDraft,
+  CardLocalOverride,
+  CardType,
+  ContentSegment,
+  CustomTheme,
+  ExportOptions,
+  ExportScope,
+  ImportCommitResult,
+  ImportOptions,
+  LocalDeviceSettings,
+  PortableSettings,
+  Profile,
+  StoredRect,
+  ValidatedImportPayload,
+} from './types';
+
+// MARK: - Workspace State & Semantic Mutations (Main Process = Single Mutation Owner)
+
+export interface StoreHealthState {
+  status: 'healthy' | 'recoveredFromBackup' | 'saveError';
+  message: string | null;
+  storagePath: string;
+}
+
+export interface WorkspaceBootstrapState {
+  profiles: Profile[];
+  cards: Card[];
+  settings: PortableSettings;
+  local: LocalDeviceSettings;
+  activeProfileId: string;
+  health: StoreHealthState;
+  systemColorScheme: 'light' | 'dark';
+  reducedMotion: boolean;
+  highContrast: boolean;
+  hotkeyStatus: HotkeyRegistrationStatus;
+}
+
+export type WorkspaceMutation =
+  | { type: 'switchProfile'; profileId: string }
+  | { type: 'createProfile'; name: string; usableSize: { width: number; height: number } }
+  | { type: 'renameProfile'; profileId: string; name: string }
+  | { type: 'deleteProfile'; profileId: string }
+  | { type: 'updateProfileMasterListFrame'; profileId: string; frame: StoredRect }
+  | { type: 'updateProfileMasterListScroll'; profileId: string; scrollOffset: number }
+  | {
+      type: 'createCard';
+      cardType: CardType;
+      usableSize: { width: number; height: number };
+      initialTitle?: string;
+    }
+  | {
+      type: 'updateCard';
+      cardId: string;
+      patch: Partial<
+        Pick<
+          Card,
+          | 'title'
+          | 'cardDescription'
+          | 'segments'
+          | 'labelMode'
+          | 'showTitleOnCard'
+          | 'symbolName'
+          | 'imageAssetId'
+          | 'terminalDirectory'
+          | 'terminalCommand'
+          | 'terminalShell'
+          | 'showMiniTerminalOnCard'
+          | 'browserURL'
+          | 'browserExpandedFrame'
+          | 'backgroundColorHex'
+          | 'foregroundColorHex'
+          | 'colorPresetId'
+          | 'isDedicatedVisible'
+          | 'hasBeenDisplayedOnCanvas'
+          | 'frame'
+          | 'zIndex'
+        >
+      >;
+    }
+  | { type: 'bringCardToFront'; cardId: string }
+  | { type: 'toggleCardVisibility'; cardId: string; usableSize: { width: number; height: number } }
+  | { type: 'deleteCard'; cardId: string; forceRemoveReferences?: boolean }
+  | { type: 'updatePortableSettings'; patch: Partial<PortableSettings> }
+  | { type: 'saveCustomTheme'; theme: CustomTheme }
+  | { type: 'deleteCustomTheme'; themeId: string }
+  | { type: 'updateLocalSettings'; patch: Partial<LocalDeviceSettings> }
+  | { type: 'setCardLocalOverride'; cardId: string; override: CardLocalOverride | null }
+  | { type: 'setDraft'; draft: CardDraft }
+  | { type: 'clearDraft'; cardId: string };
+
+export interface WorkspaceMutationResult {
+  ok: boolean;
+  error?: string;
+  createdCardId?: string;
+  createdProfileId?: string;
+}
+
+export type WorkspaceDeltaEvent =
+  | { kind: 'fullReset'; state: WorkspaceBootstrapState }
+  | { kind: 'cardUpserted'; card: Card }
+  | { kind: 'cardDeleted'; cardId: string }
+  | { kind: 'profileUpserted'; profile: Profile }
+  | { kind: 'profileDeleted'; profileId: string; nextActiveProfileId: string }
+  | { kind: 'activeProfileChanged'; profileId: string }
+  | { kind: 'portableSettingsUpdated'; settings: PortableSettings }
+  | { kind: 'localSettingsUpdated'; local: LocalDeviceSettings }
+  | { kind: 'draftUpdated'; drafts: CardDraft[] };
+
+// MARK: - Overlay, Hotkey & Appearance
+
+export interface OverlayShownPayload {
+  workArea: StoredRect;
+  invocationToken: number;
+  scaleFactor: number;
+}
+
+export interface SystemAppearancePayload {
+  colorScheme: 'light' | 'dark';
+  reducedMotion: boolean;
+  highContrast: boolean;
+}
+
+export interface HotkeyRegistrationStatus {
+  accelerator: string;
+  registered: boolean;
+  conflictMessage: string | null;
+  suggestedAlternates: string[];
+}
+
+// MARK: - Clipboard & Auto-Paste
+
+export interface CopySnippetAndDismissRequest {
+  cardId: string;
+  profileId: string;
+  skipAutoPaste: boolean; // true when Alt+Click is held
+}
+
+export interface CopySnippetAndDismissResponse {
+  ok: boolean;
+  errorMessage?: string;
+  didAutoPaste: boolean;
+  elevatedTargetFallback: boolean;
+}
+
+export interface WriteEditorSelectionRequest {
+  plainText: string;
+  profileId: string;
+  segments: ContentSegment[];
+}
+
+export interface ReadPastePayloadResponse {
+  mode: 'segments' | 'plainText' | 'empty';
+  segments?: ContentSegment[];
+  plainText?: string;
+  rejectedReason?: string;
+}
+
+// MARK: - Terminal PTY
+
+export interface TerminalStartConfig {
+  cardId: string;
+  effectiveDirectory: string;
+  effectiveShell: string | null;
+  cols: number;
+  rows: number;
+}
+
+export interface TerminalRunRequest {
+  cardId: string;
+  effectiveDirectory: string;
+  effectiveShell: string | null;
+  command: string;
+  cols?: number;
+  rows?: number;
+}
+
+export interface TerminalProcessStateEvent {
+  cardId: string;
+  started: boolean;
+  running: boolean;
+  processName: string | null;
+  shellLabel: string | null;
+  available: boolean;
+  errorMessage?: string;
+}
+
+export interface TerminalStartResponse {
+  ok: boolean;
+  replayBuffer: string;
+  state: TerminalProcessStateEvent;
+}
+
+export interface TerminalDataEvent {
+  cardId: string;
+  chunk: string;
+}
+
+// MARK: - Browser Cards (WebContentsView)
+
+export interface BrowserHistoryEntry {
+  url: string;
+  title: string;
+}
+
+export interface BrowserStateEvent {
+  cardId: string;
+  isAlive: boolean;
+  isExpanded: boolean;
+  url: string;
+  title: string;
+  isLoading: boolean;
+  progress: number;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  zoomFactor: number;
+  isMobileMode: boolean;
+  history: BrowserHistoryEntry[];
+  findMatchCount: number;
+  findActiveOrdinal: number;
+}
+
+export interface BrowserToastEvent {
+  cardId: string;
+  message: string;
+}
+
+export interface BrowserMenuActionEvent {
+  cardId: string;
+  action: 'toggleFind' | 'toggleHistory' | 'requestClearData' | 'toggleMobile' | 'openExternal';
+}
+
+// MARK: - Exchange & Images
+
+export interface ImageImportResponse {
+  ok: boolean;
+  cancelled?: boolean;
+  assetId?: string;
+  error?: string;
+}
+
+export interface ExportResponse {
+  ok: boolean;
+  cancelled?: boolean;
+  filePath?: string;
+  error?: string;
+}
+
+export interface InspectImportResponse {
+  ok: boolean;
+  cancelled?: boolean;
+  filePath?: string;
+  payload?: ValidatedImportPayload;
+  error?: string;
+}
+
+export interface CommitImportResponse {
+  ok: boolean;
+  result?: ImportCommitResult;
+  error?: string;
+}
+
+// MARK: - Channel Names
+
+export const IPC_CHANNELS = {
+  // Workspace
+  STORE_GET_SNAPSHOT: 'store:getSnapshot',
+  STORE_MUTATE: 'store:mutate',
+  STORE_REVEAL_FOLDER: 'store:revealFolder',
+  STORE_DELTA: 'store:delta',
+  STORE_HEALTH_CHANGED: 'store:healthChanged',
+
+  // Overlay & Hotkey
+  OVERLAY_HIDE: 'overlay:hide',
+  OVERLAY_OPEN_SETTINGS: 'overlay:openSettings',
+  OVERLAY_SET_AUXILIARY_MODAL: 'overlay:setAuxiliaryModal',
+  HOTKEY_REGISTER: 'hotkey:register',
+  OVERLAY_SHOWN: 'overlay:shown',
+  OVERLAY_HIDDEN: 'overlay:hidden',
+  SYSTEM_APPEARANCE_CHANGED: 'system:appearanceChanged',
+
+  // Clipboard & Auto-Paste
+  CLIPBOARD_COPY_SNIPPET_AND_DISMISS: 'clipboard:copySnippetAndDismiss',
+  CLIPBOARD_WRITE_EDITOR_SELECTION: 'clipboard:writeEditorSelection',
+  CLIPBOARD_READ_PASTE_PAYLOAD: 'clipboard:readPastePayload',
+  CLIPBOARD_WRITE_PLAIN: 'clipboard:writePlain',
+  CLIPBOARD_READ_PLAIN: 'clipboard:readPlain',
+
+  // Terminal PTY
+  TERM_ENSURE_STARTED: 'term:ensureStarted',
+  TERM_RUN_IF_IDLE: 'term:runIfIdle',
+  TERM_WRITE: 'term:write',
+  TERM_RESIZE: 'term:resize',
+  TERM_INTERRUPT: 'term:interrupt',
+  TERM_CLEAR: 'term:clear',
+  TERM_RESTART: 'term:restart',
+  TERM_TERMINATE: 'term:terminate',
+  TERM_LIST_SHELLS: 'term:listAvailableShells',
+  TERM_RESOLVE_CONFIG: 'term:resolveConfig',
+  TERM_DATA: 'term:data',
+  TERM_PROCESS_STATE: 'term:processState',
+  TERM_EXITED: 'term:exited',
+
+  // Browser Cards
+  BROWSER_EXPAND: 'browser:expand',
+  BROWSER_UPDATE_BOUNDS: 'browser:updateBounds',
+  BROWSER_MINIMIZE: 'browser:minimize',
+  BROWSER_CLOSE: 'browser:close',
+  BROWSER_NAVIGATE: 'browser:navigate',
+  BROWSER_NAV_ACTION: 'browser:navAction',
+  BROWSER_FIND: 'browser:find',
+  BROWSER_STOP_FIND: 'browser:stopFind',
+  BROWSER_SET_ZOOM: 'browser:setZoom',
+  BROWSER_SET_MOBILE: 'browser:setMobile',
+  BROWSER_PRINT: 'browser:print',
+  BROWSER_SCREENSHOT: 'browser:screenshot',
+  BROWSER_CLEAR_DATA: 'browser:clearData',
+  BROWSER_OPEN_EXTERNAL: 'browser:openExternal',
+  BROWSER_SET_OCCLUDED: 'browser:setOccluded',
+  BROWSER_POPUP_MENU: 'browser:popupMenu',
+  BROWSER_GET_ALL_STATES: 'browser:getAllStates',
+  BROWSER_STATE: 'browser:state',
+  BROWSER_TOAST: 'browser:toast',
+  BROWSER_MENU_ACTION: 'browser:menuAction',
+
+  // Images, Exchange & Native Dialogs
+  IMAGES_PICK_AND_IMPORT: 'images:pickAndImport',
+  IMAGES_GET_DATA_URL: 'images:getDataUrl',
+  EXCHANGE_EXPORT: 'exchange:export',
+  EXCHANGE_PICK_AND_INSPECT: 'exchange:pickAndInspectImport',
+  EXCHANGE_COMMIT_IMPORT: 'exchange:commitImport',
+  DIALOG_PICK_DIRECTORY: 'dialog:pickDirectory',
+} as const;
+
+// MARK: - Preload API Exposed on window.summon
+
+export interface ResolvedTerminalConfigResponse {
+  effectiveDirectory: string;
+  configuredPath: string;
+  isFallbackToHome: boolean;
+  missingConfiguredPath: string | null;
+  hasLocalDirectoryOverride: boolean;
+  effectiveShell: string | null;
+  isUnsupportedOnCurrentOS: boolean;
+  shellFallbackNotice: string | null;
+  homeDirectory: string;
+}
+
+export interface SummonPreloadAPI {
+  // Workspace
+  getSnapshot(): Promise<WorkspaceBootstrapState>;
+  mutate(cmd: WorkspaceMutation): Promise<WorkspaceMutationResult>;
+  revealStorageFolder(): Promise<void>;
+  onStoreDelta(listener: (delta: WorkspaceDeltaEvent) => void): () => void;
+  onHealthChanged(listener: (health: StoreHealthState) => void): () => void;
+
+  // Overlay & Hotkey
+  hideOverlay(opts?: { restoreFocus?: boolean; fastFade?: boolean }): Promise<void>;
+  openSettings(): Promise<void>;
+  setAuxiliaryModal(open: boolean): Promise<void>;
+  registerHotkey(accelerator: string): Promise<HotkeyRegistrationStatus>;
+  onOverlayShown(listener: (payload: OverlayShownPayload) => void): () => void;
+  onOverlayHidden(listener: () => void): () => void;
+  onSystemAppearanceChanged(listener: (payload: SystemAppearancePayload) => void): () => void;
+
+  // Clipboard & Auto-Paste
+  copySnippetAndDismiss(req: CopySnippetAndDismissRequest): Promise<CopySnippetAndDismissResponse>;
+  writeEditorSelection(req: WriteEditorSelectionRequest): Promise<void>;
+  readPastePayload(targetProfileId: string, sourceCardId: string): Promise<ReadPastePayloadResponse>;
+  writePlainClipboard(text: string): Promise<void>;
+  readPlainClipboard(): Promise<string>;
+
+  // Terminal PTY
+  termEnsureStarted(cfg: TerminalStartConfig): Promise<TerminalStartResponse>;
+  termRunIfIdle(req: TerminalRunRequest): Promise<{ ok: boolean; busy?: boolean; error?: string }>;
+  termWrite(cardId: string, data: string): Promise<void>;
+  termResize(cardId: string, cols: number, rows: number): Promise<void>;
+  termInterrupt(cardId: string): Promise<void>;
+  termClear(cardId: string): Promise<void>;
+  termRestart(cfg: TerminalStartConfig): Promise<TerminalStartResponse>;
+  termTerminate(cardId: string): Promise<void>;
+  termListShells(): Promise<AvailableShellInfo[]>;
+  termResolveConfig(cardId: string): Promise<ResolvedTerminalConfigResponse>;
+  onTermData(listener: (event: TerminalDataEvent) => void): () => void;
+  onTermProcessState(listener: (event: TerminalProcessStateEvent) => void): () => void;
+  onTermExited(listener: (event: { cardId: string }) => void): () => void;
+
+  // Browser Cards
+  browserExpand(cardId: string, url: string, viewportRect: StoredRect): Promise<BrowserStateEvent>;
+  browserUpdateBounds(cardId: string, viewportRect: StoredRect): Promise<void>;
+  browserMinimize(cardId: string): Promise<void>;
+  browserClose(cardId: string): Promise<void>;
+  browserNavigate(cardId: string, input: string): Promise<void>;
+  browserNavAction(cardId: string, action: 'back' | 'forward' | 'reload' | 'stop'): Promise<void>;
+  browserFind(cardId: string, query: string, opts?: { forward?: boolean; findNext?: boolean }): Promise<void>;
+  browserStopFind(cardId: string): Promise<void>;
+  browserSetZoom(cardId: string, zoomFactor: number): Promise<void>;
+  browserSetMobile(cardId: string, mobile: boolean): Promise<void>;
+  browserPrint(cardId: string): Promise<void>;
+  browserScreenshot(cardId: string): Promise<{ ok: boolean }>;
+  browserClearData(): Promise<void>;
+  browserOpenExternal(url: string): Promise<void>;
+  browserSetOccluded(occluded: boolean): Promise<Record<string, string | null>>;
+  browserPopupMenu(cardId: string, anchor: { x: number; y: number }): Promise<void>;
+  browserGetAllStates(): Promise<BrowserStateEvent[]>;
+  onBrowserState(listener: (event: BrowserStateEvent) => void): () => void;
+  onBrowserToast(listener: (event: BrowserToastEvent) => void): () => void;
+  onBrowserMenuAction(listener: (event: BrowserMenuActionEvent) => void): () => void;
+
+  // Images, Exchange & Native Dialogs
+  pickAndImportImage(): Promise<ImageImportResponse>;
+  getImageDataUrl(assetId: string): Promise<string | null>;
+  exportWorkspace(scope: ExportScope, options: ExportOptions): Promise<ExportResponse>;
+  pickAndInspectImport(): Promise<InspectImportResponse>;
+  commitImport(payload: ValidatedImportPayload, options: ImportOptions): Promise<CommitImportResponse>;
+  pickDirectory(defaultPath?: string): Promise<string | null>;
+}
+
+declare global {
+  interface Window {
+    summon: SummonPreloadAPI;
+  }
+}

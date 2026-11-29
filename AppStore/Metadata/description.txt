@@ -1,0 +1,35 @@
+Summon puts your reusable prompts, templates, and text blocks exactly where your muscle memory expects them—on a calm, freeform floating canvas invoked right above your work.
+
+Press a single global shortcut from any app to reveal your spatial arrangement of snippet cards, click once to copy the complete resolved text, and paste normally. No switching windows, no digging through nested folders, and no background spying.
+
+FREEFORM SPATIAL CANVAS
+• Drag cards freely anywhere on screen and resize width and height independently.
+• Hold Shift while dragging for optional 16-point grid snapping with subtle alignment guides.
+• Cards can overlap naturally without forced auto-packing or shifting neighbors.
+• Non-destructive display adaptation keeps every card reachable when moving between monitors.
+
+VISUAL LABELS, PURE TEXT PAYLOAD
+• Identify cards at a glance with a crisp text title, a searchable monochrome SF Symbol, or an imported label image.
+• Style cards with 10 curated high-contrast palettes, theme-matched presets, or custom colors with WCAG contrast feedback.
+• Hover or focus any card to read its longer description without cluttering your board.
+• Every label mode copies clean, verbatim plain text—icons, images, titles, and colors never leak into your clipboard.
+
+LIVE COMPOSABLE SNIPPETS (@ REFERENCES)
+• Type @ inside any card to open a fast, field-prioritized search picker ranked strictly by Title, Description, then Body.
+• Embed live references to other cards as interactive inline cards.
+• Edit a shared clause once and every parent card automatically copies the updated text in exact authored order.
+• Inspect “Used by” backlinks to highlight parent cards on your canvas and jump directly to them with Back history.
+
+INDEPENDENT PROFILES & MOVABLE MASTER LIST
+• Keep separate collections and layouts for distinct projects, campaigns, or personal workflows.
+• Every profile preserves its own cards, card arrangement, master-list placement, and scroll position.
+• Toggle any card between dedicated canvas visibility and list-only storage with one click.
+
+18 DUAL-MODE AESTHETIC THEMES
+• Automatically adjusts between Light and Dark mode with macOS—or choose Light or Dark explicitly.
+• Choose from 18 handcrafted themes including Studio, Braun Swiss, Kyoto Washi, Monograph, Catppuccin, Rosé Pine, Nord, Tokyo Night, Kanagawa, Gruvbox, Solarized, Dracula, Everforest, Ayu Mirage, Coastal Mist, Monokai Pro, Synthwave ’84, and Amber Terminal.
+• Supports native macOS materials, Reduce Transparency, Reduce Motion, Increase Contrast, and enlarged Reading Text Size.
+
+100% LOCAL & PRIVATE BY DESIGN
+• No accounts, no cloud servers, no telemetry, and no network access.
+• Sandboxed storage with atomic crash-safe saving and zero Accessibility or Input Monitoring permissions required.

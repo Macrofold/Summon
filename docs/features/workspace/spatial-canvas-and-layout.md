@@ -1,0 +1,147 @@
+# Feature Spec: Spatial Canvas, Freeform Layout & Card Geometry
+
+- **Applies To:** macOS (App Store & Direct), Windows (Direct — Phase W1)
+- **Status:** Canonical Specification
+- **Related Specs:** [Overlay Lifecycle & Focus](../platform/overlay-lifecycle-and-focus.md), [Profiles & Master List](./profiles-and-master-list.md), [Card Creation & Type System](./card-creation-and-type-system.md), [Terminal Cards](../cards/terminal-cards.md), [Browser Cards](../cards/browser-cards.md)
+
+---
+
+## 1. Purpose & Motivation
+
+Summon's defining advantage over linear command launchers is **spatial muscle memory**. Users arrange cards freely on a 2D surface—making frequent prompts big and bold in one corner, grouping dev terminals along an edge, and keeping reference browsers neatly stacked—so their hand knows where to click before they even read a label.
+
+---
+
+## 2. Coordinate Space & Freeform Placement
+
+### 2.1 Per-Card Geometry
+Every card stores its own independent geometry relative to the canvas's usable top-left origin (`(0, 0)`):
+- `x`, `y` — top-left corner position in DPI-independent logical points/pixels.
+- `width`, `height` — card dimensions.
+- `zIndex` — integer stacking order within the card's profile.
+- **Default Size (New Card):** `240 × 144`.
+- **Minimum Size:** `64 × 48`.
+- **Usable Margin:** `8` logical points inset from all four usable display edges so cards can never be pushed out of reach.
+
+### 2.2 New-Card Cascading Placement (Non-Disruptive)
+When a new card is created in the active profile:
+- It NEVER moves or reflows existing cards.
+- It is placed at a reachable default location (preferring the left/center area away from the Master List when space allows, e.g., starting near `(56, 56)`), cascading diagonally by `24` logical points per creation step (wrapping across 10 vertical slots and 3 staggered column offsets of `64` points) and clamping within usable display bounds.
+- It receives the highest `zIndex` in the active profile so it appears clearly on top.
+
+### 2.3 Stacking Order (`zIndex`)
+- Starting a drag or resize on a dedicated card brings that card to the front of all dedicated cards in the active profile (`zIndex = maxZIndex + 1`) and persists the updated stacking order.
+- Canvas layering strictly separates functional tiers (bottom to top):
+  1. Backdrop blur & subtle tint veil
+  2. Shift-to-grid visual dot grid & alignment crosshairs (visible only while Shift-snapping)
+  3. Dedicated Canvas Cards (ordered by `zIndex`)
+  4. Soft ambient target highlight glow (non-interactive, radiates around highlighted card)
+  5. Floating hover description popover
+  6. Floating Master List panel
+  7. Expanded Browser Card windows
+  8. Shared Floating Card Editor
+  9. Top HUD pill & status/error banners
+  10. Floating modals (Card Type Picker, Profile modals, Delete confirmation/blocked alerts)
+
+---
+
+## 3. Dragging, 8-Edge Resizing & Live Shift-to-Grid Snapping
+
+### 3.1 Drag vs. Click Disambiguation
+- **Drag Threshold:** `4` logical points of pointer travel from pointer-down.
+- Moving **less than 4 points** before pointer-up is interpreted strictly as a **Click** (invoking the card's primary action: copy/auto-paste Snippet, run Terminal command if idle, or expand Browser).
+- Moving **4 points or more** transitions cleanly into a **Drag**:
+  - Cancels any hover description popover immediately.
+  - Brings the card to the front.
+  - Gives subtle visual lift (gentle elevation/scale, disabled under Reduce Motion).
+  - Constrains the card origin within `[8, usableWidth - cardWidth - 8]` and `[8, usableHeight - cardHeight - 8]` so a card can never be stranded off-screen.
+  - Commits the final frame asynchronously to storage on pointer-up.
+- **Interactive Mini-Terminal Exception:** When a Terminal card displays a live interactive mini-terminal on the canvas, dragging and click-to-run apply to the card's **top header strip**, while the interior terminal viewport passes clicks, typing, text selection, and scrolling straight to the embedded shell.
+
+### 3.2 Native 8-Edge & Corner Window-Style Resizing
+Every dedicated card, the Master List panel, the Shared Card Editor, and every Expanded Browser Card support continuous resizing from **all 8 perimeter zones**:
+- **4 Edges:** Top, Bottom, Left, Right (invisible hit strip along the outer `8` logical points).
+- **4 Corners:** Top-Left, Top-Right, Bottom-Left, Bottom-Right (invisible `14 × 14` hit zones layered above edges so corners always win cleanly at intersections).
+- **Anchoring Behavior:** Dragging any edge or corner moves *only* the dragged edge(s) while anchoring the opposite edge(s) firmly in place—matching native OS window resizing.
+- **Rock-Solid Resize Cursors:** Hovering over any edge or corner displays the appropriate directional resize cursor (`↔`, `↕`, `⤡`, `⤢`) **steadily without flickering or disappearing**. Hovering a card MUST NOT scale or shift the card's geometry in a way that fights the perimeter resize cursor.
+- **Minimum & Maximum Enforcement:**
+  - Dedicated card: minimum `64 × 48`, clamped inside usable display bounds (`8` pt margin).
+  - Master List panel: minimum `260 × 200` (gracefully shrunk on ultra-small screens).
+  - Shared Card Editor: minimum `420 × 440` (default `520 × 610`).
+  - Expanded Browser Card: minimum `440 × 340` (default `860 × 620`).
+
+### 3.3 Live `Shift`-to-Grid Snapping (Both Drag & Resize)
+- **Grid Spacing:** `16` logical points relative to the usable canvas top-left origin `(0, 0)`.
+- **Live Mid-Interaction Activation & Release:**
+  - Holding `Shift` **at any moment** during a drag or resize immediately snaps the active origin (on drag) or active moving edge(s) (on resize) to the nearest `16`-point grid line—**even if the mouse pointer is completely stationary when `Shift` is pressed or released**.
+  - Releasing `Shift` mid-drag or mid-resize immediately returns to smooth freeform tracking from the pointer's current position.
+- **Visual Grid Guides:** While `Shift` snapping is active, the canvas displays a subtle, non-interactive `16`-point dot matrix and dashed horizontal/vertical alignment crosshairs intersecting the active snapped corner/edge. Guides vanish cleanly when `Shift` is released or the gesture ends.
+- **Applies Universally:** Works identically when dragging or resizing Dedicated Cards, the Master List panel, the Shared Card Editor, and Expanded Browser Cards.
+
+---
+
+## 4. Non-Destructive Multi-Display Clamping
+
+A user frequently creates a layout on a large external monitor (e.g., `2560 × 1440` or `3840 × 2160` @ 150%) and later summons Summon on a smaller laptop display (e.g., `1280 × 800`), or transfers a workspace between macOS and Windows machines with different screen sizes.
+
+### Required Invariants
+1. **Stored Coordinates Are Sacred:** Merely summoning Summon on a smaller display MUST **NEVER overwrite** the card's stored `(x, y, width, height)` in persistence.
+2. **Temporary Display Adaptation:**
+   - If a card's stored width or height exceeds the smaller display's usable bounds (minus `8` pt margins), it is temporarily shrunk to fit while respecting the `64 × 48` minimum.
+   - If a card's stored `(x, y)` would place any part of the card off-screen or strand its top-right Edit button, it is temporarily shifted inside `[8, usableWidth - width - 8]` and `[8, usableHeight - height - 8]`.
+3. **Full Restoration on Larger Display:** Returning to the larger display restores every unedited card to its exact original stored position and size.
+4. **Intentional Edit Commits:** Only when the user *intentionally* drags or resizes a card does the new frame overwrite stored geometry.
+
+---
+
+## 5. Clean Header-Only Card Presentation
+
+To keep the canvas serene, scannable, and free of visual clutter, dedicated cards on the canvas display a clean header surface (except Terminal cards that explicitly toggle on the interactive mini-terminal):
+
+### 5.1 Visual Modes on Canvas
+- **No Body-Text Clutter:** Snippet cards NEVER dump raw multiline snippet body text onto the canvas tile.
+- **Title Display:** Displayed in the active theme's title typeface, truncated cleanly to a maximum of **32 grapheme clusters** (`displayShortTitle`) on the canvas without altering the card's full stored canonical title.
+- **Label Modes (`Text`, `Icon`, `Image`):**
+  - **Text Mode:** Centered emphasized title.
+  - **Icon Mode with Title Shown:** Displays the icon (inside a soft subtle badge when room permits) paired with the title (horizontal layout on wide/short strips where `width > height × 1.65` or `height < 86`; vertical centered stack on square/tall tiles).
+  - **Icon Mode with Title Hidden (`showTitleOnCard = false`):** Displays a **hero-scaled icon** filling the card cleanly (`~56%` of the card's shorter inner dimension, clamped to `26–78` pt).
+  - **Image Mode with Title Shown:** Displays the sanitized label image alongside or above the title (aspect-fit, rounded corners).
+  - **Image Mode with Title Hidden:** Displays a **hero-scaled image** filling up to `~90% × 88%` of the inner card area.
+  - **Fallback Safety:** If `showTitleOnCard` is off, yet the card has no valid icon or image, the title is shown automatically so a card is never blank.
+
+### 5.2 Top-Left & Top-Right Card Controls
+- **Top-Left Corner:** Always displays the **Card Type Corner Badge** (Snippet copy icon, Terminal icon, or Browser globe icon), glowing with a soft pulsating halo whenever a Terminal or Browser card has an active running process/session. (See [Card Creation & Type System](./card-creation-and-type-system.md).)
+- **Top-Right Corner:**
+  - **Browser Cards:** Always display the **Open in System Browser (`↗`)** circular button (when not dragging/resizing).
+  - **All Cards (On Hover or Keyboard Focus):** Reveal a crisp circular **Edit (`✎`)** button in the top-right corner. Clicking it opens the Shared Card Editor for that card without triggering the card's primary click action.
+- **Copy Confirmation Badge:** When a Snippet card is clicked, a centered accent-colored pill (`✓ Copied`) appears briefly over the card during dismissal.
+
+### 5.3 Floating Hover Description Popover
+- **When Shown:** Appears if a card has a non-empty Description, **OR** if the card hides its title (`showTitleOnCard = false`) so the user can still inspect the full title on hover/focus.
+- **Timing:**
+  - Hovering a card starts a brief **180–250 ms** delay before showing the popover (preventing flicker as the pointer sweeps across the board).
+  - Focusing a card via keyboard shows the popover immediately.
+  - Moving off the card starts a **100 ms** dismissal grace delay.
+- **Positioning & Screen-Edge Flipping:** Positioned directly below the card (`6–10` pt gap), aligned with its left edge; automatically flips **above** the card when near the bottom display edge and shifts horizontally to stay completely within usable bounds.
+- **Non-Blocking Rule:**
+  - For compact descriptions (`≤ 220` characters), the popover is **non-hit-testing** so it NEVER steals hover state or blocks clicking adjacent cards or the card's own Edit button.
+  - For long descriptions (`> 220` characters), the popover becomes a bounded scrollable surface (max height `180` pt) that stays open while the pointer bridges into it to scroll.
+- Automatically hides whenever a drag, resize, or Card Editor opens.
+
+---
+
+## 6. Concrete Examples & Edge Cases
+
+- **Example 1 (Mid-Drag Shift Snap):** User starts dragging a card smoothly to `(137, 83)`. Without moving the mouse, user presses and holds `Shift` → card snaps immediately to `(144, 80)` and the 16-pt dot grid + dashed crosshairs appear. User releases `Shift` while still holding mouse button → card returns immediately to `(137, 83)` and guides disappear.
+- **Example 2 (Corner Resize Near Screen Edge):** User drags the top-left corner of a `240 × 144` card at `(100, 100)` up-left past `(0, 0)`. The top-left corner clamps cleanly at `(8, 8)` while the bottom-right corner remains rigidly anchored at `(340, 244)`.
+- **Example 3 (Laptop vs. 5K Display):** User places a card at `(2100, 1100)` on a 2560×1440 monitor. Next day on a 1280×800 laptop, summoning Summon renders the card cleanly at `(1032, 648)` so it is clickable and editable. User clicks the card to copy its snippet without dragging it. Back on the 2560×1440 monitor, the card reappears at `(2100, 1100)`.
+- **Example 4 (Hidden-Title Icon Card):** User sets a Terminal card to Icon Mode with a bolt icon and turns off "Show title on card". The bolt scales up as a bold centered hero icon; hovering the card reveals the floating popover showing the card's title (and description if set).
+
+---
+
+## 7. Resolved Design Decisions
+
+| ID | Topic | Status | Decision |
+| --- | --- | --- | --- |
+| `OQ-SCL-01` | Shift-to-grid snap spacing (`16` pt) | Resolved | Keep fixed at `16` logical points for clean consistency across presets, default card dimensions (`240 × 144` = `15 × 9` grid units), and cross-device layouts. |
+| `OQ-SCL-02` | Multi-DPI coordinate storage on Windows | Resolved | **Always store and calculate in DPI-independent logical coordinates** (never raw physical pixels) so layouts stay consistent across Retina macOS and scaled Windows monitors. |

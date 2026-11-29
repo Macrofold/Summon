@@ -1,0 +1,105 @@
+// Minimal sandboxed preload bridge exposing strictly typed IPC calls on window.summon.
+
+import { contextBridge, ipcRenderer, IpcRendererEvent } from 'electron';
+import {
+  BrowserMenuActionEvent,
+  BrowserStateEvent,
+  BrowserToastEvent,
+  IPC_CHANNELS,
+  OverlayShownPayload,
+  StoreHealthState,
+  SummonPreloadAPI,
+  SystemAppearancePayload,
+  TerminalDataEvent,
+  TerminalProcessStateEvent,
+  WorkspaceDeltaEvent,
+} from '../shared/ipcContract';
+
+function subscribe<T>(channel: string, listener: (payload: T) => void): () => void {
+  const handler = (_event: IpcRendererEvent, payload: T) => listener(payload);
+  ipcRenderer.on(channel, handler);
+  return () => {
+    ipcRenderer.removeListener(channel, handler);
+  };
+}
+
+const api: SummonPreloadAPI = {
+  // Workspace
+  getSnapshot: () => ipcRenderer.invoke(IPC_CHANNELS.STORE_GET_SNAPSHOT),
+  mutate: (cmd) => ipcRenderer.invoke(IPC_CHANNELS.STORE_MUTATE, cmd),
+  revealStorageFolder: () => ipcRenderer.invoke(IPC_CHANNELS.STORE_REVEAL_FOLDER),
+  onStoreDelta: (listener) => subscribe<WorkspaceDeltaEvent>(IPC_CHANNELS.STORE_DELTA, listener),
+  onHealthChanged: (listener) => subscribe<StoreHealthState>(IPC_CHANNELS.STORE_HEALTH_CHANGED, listener),
+
+  // Overlay & Hotkey
+  hideOverlay: (opts) => ipcRenderer.invoke(IPC_CHANNELS.OVERLAY_HIDE, opts ?? {}),
+  openSettings: () => ipcRenderer.invoke(IPC_CHANNELS.OVERLAY_OPEN_SETTINGS),
+  setAuxiliaryModal: (open) => ipcRenderer.invoke(IPC_CHANNELS.OVERLAY_SET_AUXILIARY_MODAL, open),
+  registerHotkey: (accelerator) => ipcRenderer.invoke(IPC_CHANNELS.HOTKEY_REGISTER, accelerator),
+  onOverlayShown: (listener) => subscribe<OverlayShownPayload>(IPC_CHANNELS.OVERLAY_SHOWN, listener),
+  onOverlayHidden: (listener) => {
+    const handler = () => listener();
+    ipcRenderer.on(IPC_CHANNELS.OVERLAY_HIDDEN, handler);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.OVERLAY_HIDDEN, handler);
+  },
+  onSystemAppearanceChanged: (listener) =>
+    subscribe<SystemAppearancePayload>(IPC_CHANNELS.SYSTEM_APPEARANCE_CHANGED, listener),
+
+  // Clipboard & Auto-Paste
+  copySnippetAndDismiss: (req) => ipcRenderer.invoke(IPC_CHANNELS.CLIPBOARD_COPY_SNIPPET_AND_DISMISS, req),
+  writeEditorSelection: (req) => ipcRenderer.invoke(IPC_CHANNELS.CLIPBOARD_WRITE_EDITOR_SELECTION, req),
+  readPastePayload: (targetProfileId, sourceCardId) =>
+    ipcRenderer.invoke(IPC_CHANNELS.CLIPBOARD_READ_PASTE_PAYLOAD, targetProfileId, sourceCardId),
+  writePlainClipboard: (text) => ipcRenderer.invoke(IPC_CHANNELS.CLIPBOARD_WRITE_PLAIN, text),
+  readPlainClipboard: () => ipcRenderer.invoke(IPC_CHANNELS.CLIPBOARD_READ_PLAIN),
+
+  // Terminal PTY
+  termEnsureStarted: (cfg) => ipcRenderer.invoke(IPC_CHANNELS.TERM_ENSURE_STARTED, cfg),
+  termRunIfIdle: (req) => ipcRenderer.invoke(IPC_CHANNELS.TERM_RUN_IF_IDLE, req),
+  termWrite: (cardId, data) => ipcRenderer.invoke(IPC_CHANNELS.TERM_WRITE, cardId, data),
+  termResize: (cardId, cols, rows) => ipcRenderer.invoke(IPC_CHANNELS.TERM_RESIZE, cardId, cols, rows),
+  termInterrupt: (cardId) => ipcRenderer.invoke(IPC_CHANNELS.TERM_INTERRUPT, cardId),
+  termClear: (cardId) => ipcRenderer.invoke(IPC_CHANNELS.TERM_CLEAR, cardId),
+  termRestart: (cfg) => ipcRenderer.invoke(IPC_CHANNELS.TERM_RESTART, cfg),
+  termTerminate: (cardId) => ipcRenderer.invoke(IPC_CHANNELS.TERM_TERMINATE, cardId),
+  termListShells: () => ipcRenderer.invoke(IPC_CHANNELS.TERM_LIST_SHELLS),
+  termResolveConfig: (cardId) => ipcRenderer.invoke(IPC_CHANNELS.TERM_RESOLVE_CONFIG, cardId),
+  onTermData: (listener) => subscribe<TerminalDataEvent>(IPC_CHANNELS.TERM_DATA, listener),
+  onTermProcessState: (listener) =>
+    subscribe<TerminalProcessStateEvent>(IPC_CHANNELS.TERM_PROCESS_STATE, listener),
+  onTermExited: (listener) => subscribe<{ cardId: string }>(IPC_CHANNELS.TERM_EXITED, listener),
+
+  // Browser Cards
+  browserExpand: (cardId, url, viewportRect) =>
+    ipcRenderer.invoke(IPC_CHANNELS.BROWSER_EXPAND, cardId, url, viewportRect),
+  browserUpdateBounds: (cardId, viewportRect) =>
+    ipcRenderer.invoke(IPC_CHANNELS.BROWSER_UPDATE_BOUNDS, cardId, viewportRect),
+  browserMinimize: (cardId) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_MINIMIZE, cardId),
+  browserClose: (cardId) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_CLOSE, cardId),
+  browserNavigate: (cardId, input) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_NAVIGATE, cardId, input),
+  browserNavAction: (cardId, action) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_NAV_ACTION, cardId, action),
+  browserFind: (cardId, query, opts) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_FIND, cardId, query, opts ?? {}),
+  browserStopFind: (cardId) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_STOP_FIND, cardId),
+  browserSetZoom: (cardId, zoomFactor) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_SET_ZOOM, cardId, zoomFactor),
+  browserSetMobile: (cardId, mobile) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_SET_MOBILE, cardId, mobile),
+  browserPrint: (cardId) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_PRINT, cardId),
+  browserScreenshot: (cardId) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_SCREENSHOT, cardId),
+  browserClearData: () => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_CLEAR_DATA),
+  browserOpenExternal: (url) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_OPEN_EXTERNAL, url),
+  browserSetOccluded: (occluded) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_SET_OCCLUDED, occluded),
+  browserPopupMenu: (cardId, anchor) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_POPUP_MENU, cardId, anchor),
+  browserGetAllStates: () => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_GET_ALL_STATES),
+  onBrowserState: (listener) => subscribe<BrowserStateEvent>(IPC_CHANNELS.BROWSER_STATE, listener),
+  onBrowserToast: (listener) => subscribe<BrowserToastEvent>(IPC_CHANNELS.BROWSER_TOAST, listener),
+  onBrowserMenuAction: (listener) => subscribe<BrowserMenuActionEvent>(IPC_CHANNELS.BROWSER_MENU_ACTION, listener),
+
+  // Images, Exchange & Native Dialogs
+  pickAndImportImage: () => ipcRenderer.invoke(IPC_CHANNELS.IMAGES_PICK_AND_IMPORT),
+  getImageDataUrl: (assetId) => ipcRenderer.invoke(IPC_CHANNELS.IMAGES_GET_DATA_URL, assetId),
+  exportWorkspace: (scope, options) => ipcRenderer.invoke(IPC_CHANNELS.EXCHANGE_EXPORT, scope, options),
+  pickAndInspectImport: () => ipcRenderer.invoke(IPC_CHANNELS.EXCHANGE_PICK_AND_INSPECT),
+  commitImport: (payload, options) => ipcRenderer.invoke(IPC_CHANNELS.EXCHANGE_COMMIT_IMPORT, payload, options),
+  pickDirectory: (defaultPath) => ipcRenderer.invoke(IPC_CHANNELS.DIALOG_PICK_DIRECTORY, defaultPath),
+};
+
+contextBridge.exposeInMainWorld('summon', api);

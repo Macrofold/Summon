@@ -1,0 +1,142 @@
+# Feature Spec: Generalized Card Creation, Type System & Visual Labels
+
+- **Applies To:** macOS (App Store & Direct), Windows (Direct — Phase W1)
+- **Status:** Canonical Specification
+- **Related Specs:** [Spatial Canvas & Layout](./spatial-canvas-and-layout.md), [Snippet Cards & Composition](../cards/snippet-cards-and-composition.md), [Terminal Cards](../cards/terminal-cards.md), [Browser Cards](../cards/browser-cards.md), [Themes & Theme Studio](../appearance/themes-and-theme-studio.md), [JSON Import & Export](../storage/json-import-export.md)
+
+---
+
+## 1. Purpose & Motivation
+
+Summon is designed as an extensible **composable card platform** rather than a single-purpose clipboard box. Starting with three foundational card types—**Snippet**, **Terminal**, and **Browser**—the card creation, identity, labeling, and visual badge system is generalized so additional card types from [`PRODUCT_IDEAS.md`](../../../PRODUCT_IDEAS.md) (such as checklists, timers, scratchpads, or AI transform nodes) can plug into the exact same creation flow, canvas chrome, and persistence contract seamlessly.
+
+---
+
+## 2. Generalized Immutable Card Type System
+
+### 2.1 Core Card Types
+Every card has an **immutable `cardType`** selected at creation time:
+
+| Type ID | Display Name | Top-Left Badge Icon | Primary Activation Action | Running-State Eligible | Default Title |
+| --- | --- | --- | --- | --- | --- |
+| `snippet` | **Snippet** | Copy / Duplicate (`doc.on.doc` / copy icon) | Resolves `@` references and copies (or auto-pastes) plain text | No | `Untitled Snippet` |
+| `terminal` | **Terminal** | Terminal (`terminal`) | Runs configured `cd <dir> && <cmd>` when idle (no-op if any process is running) | **Yes** — detects any live child/foreground process | `Terminal Action` |
+| `browser` | **Browser** | Web Globe (`globe`) | Expands into saved browser window size & loads configured Home URL (or restores live session) | **Yes** — active whenever web session is alive (expanded or minimized) | `Web Page` |
+
+### 2.2 Immutability Contract
+- **Locked After Creation:** Once a card is created with a `cardType`, its type **cannot be changed**.
+- **Clear Communication:**
+  - The New Card Type Picker footer states: **`"Card type is permanent"`**.
+  - Inside the Card Editor header, the card's type is shown as a read-only pill badge with tooltip `"Card type is locked after creation"`.
+- **Rationale:** Each card type has fundamentally different lifecycle semantics (e.g., snippet `@` reference targets, running OS PTY processes, persistent browser sessions). Immutability eliminates broken references, orphaned processes, and ambiguous state migrations.
+
+---
+
+## 3. New Card Type Picker Modal
+
+Triggered whenever the user clicks **`+ New`** (from the Master List or HUD).
+
+### 3.1 Layout & Ordering
+- Compact floating modal centered over the overlay showing:
+  - Header: **`New Card`** + subtitle `"Choose a card type for <Active Profile Name>"`.
+  - **Typeahead Search Input:** Focused immediately on open (`"Filter…"`), matching against each type's display name, subtitle, and rich search keywords (e.g., typing `"shell"`, `"zsh"`, `"claude"`, `"pwsh"`, `"npm"` matches **Terminal**; typing `"url"`, `"chrome"`, `"localhost"`, `"web"` matches **Browser**; typing `"prompt"`, `"copy"`, `"text"` matches **Snippet**).
+  - **Option Cards Ordered by Most Recent:**
+    - Card types are arranged horizontally as clean visual cards ordered by `recentCardTypes` (most recently created type first).
+    - The top-ranked recently used type displays a subtle **`Recent`** pill badge.
+    - Selecting a type moves it to index `0` of `recentCardTypes` and persists that preference.
+  - **Empty Search State:** If the filter matches zero card types, displays `"No card types match ‘<query>’"` cleanly without collapsing modal height.
+
+### 3.2 Keyboard & Mouse Interaction
+- `←` / `→` (and `↑` / `↓`) cycles through visible card type options cleanly (wrapping around).
+- Hovering a card highlights it and updates selection seamlessly.
+- `Enter` (or clicking a type card) immediately:
+  1. Closes the picker.
+  2. Creates the new card in the active profile at the next non-disruptive cascading canvas frame.
+  3. Opens the **Shared Card Editor** focused on the new card so the user can configure its title, content/command/URL, and appearance immediately.
+- `Esc` (or clicking the modal scrim / `×`) cancels creation cleanly without creating an orphan card.
+
+---
+
+## 4. Top-Left Card Type Badge & Configurable Running Glow
+
+Every card on the canvas displays its **Card Type Corner Badge** in the top-left corner (`5–8` pt inset):
+- **Idle State:** Crisp, subtle type icon tinted harmonically with the card's foreground color so it signals card type at a glance without overpowering the title or hero visual.
+- **Active / Running State (Terminal & Browser cards):**
+  - The top-left type icon transitions to the user's configured **Running Glow Color** (default `#3B82F6` soft electric blue) and emits a **soft, smooth pulsating glow** (gentle breathing radius/opacity loop).
+  - Under OS **Reduce Motion**, the glow renders as a crisp, steady static halo (zero pulsing animation).
+  - The glow color is customizable in **Theme Studio → Card Surface & Glow** via 6 curated presets (`#3B82F6` Blue, `#06B6D4` Cyan, `#10B981` Emerald, `#8B5CF6` Violet, `#F43F5E` Rose, `#F59E0B` Amber) or any custom hex color from the color picker, and is saved per custom theme as well.
+
+---
+
+## 5. Card Visual Labels (`Text`, `Icon`, `Image`) & Cross-OS Icon Portability
+
+Every card (regardless of `cardType`) shares the same Appearance section inside the Card Editor:
+
+### 5.1 Label Modes
+1. **Text Only (`text`):** Shows the card's title cleanly centered on the tile.
+2. **Icon (`icon`):**
+   - Searchable, categorized icon picker popover across 9 categories (**Writing, Code, Research, Planning, People, Personal, Communication, Media, Tools** — 126 curated icons) with a toggle for **"Show title on card"** (default `true`; turning `false` turns the icon into a large hero visual).
+   - **Cross-OS Icon Resolution (macOS SF Symbols ↔ Windows Lucide Icons):**
+     - **Canonical Identifier:** Existing curated catalog keys (e.g., `doc.text`, `terminal`, `globe`, `sparkles`, `arrow.triangle.branch`, `ladybug`, `dice`, `lock.shield`) serve as the **stable cross-OS icon ID** stored in workspaces, exports, and Cloud Sync—requiring zero migration of existing macOS cards.
+     - **macOS Rendering:** Resolves directly to native **SF Symbols** (runtime OS-availability filtered so symbols introduced in newer macOS versions never render blank on older releases).
+     - **Windows Rendering:** Maps every curated catalog key and UI badge 1:1 to a crisp uniform-stroke **Lucide** vector icon (MIT-licensed). Core badges and representative mappings:
+
+       | Canonical ID | Role / Category | macOS (SF Symbol) | Windows (Lucide) |
+       | --- | --- | --- | --- |
+       | `doc.on.doc` | Snippet Card Badge | `doc.on.doc` | `copy` |
+       | `terminal` | Terminal Card Badge / Code | `terminal` | `terminal` |
+       | `globe` | Browser Card Badge / Research | `globe` | `globe` |
+       | `doc.text` | Default Icon / Writing | `doc.text` | `file-text` |
+       | `chevron.left.forwardslash.chevron.right` | Code | `chevron.left.forwardslash.chevron.right` | `code-2` |
+       | `arrow.triangle.branch` / `arrow.triangle.pull` | Git Branch / PR | `arrow.triangle.branch` / `arrow.triangle.pull` | `git-branch` / `git-pull-request` |
+       | `ladybug` / `lock.shield` / `bolt` | Bug / Security / Performance | `ladybug` / `lock.shield` / `bolt` | `bug` / `shield-check` / `zap` |
+       | `sparkles` / `lightbulb` / `brain` | Polish / Idea / Thinking | `sparkles` / `lightbulb` / `brain` | `sparkles` / `lightbulb` / `brain` |
+       | `checklist` / `target` / `dice` | Checklist / Goal / RPG Dice | `checklist` / `target` / `dice` | `list-checks` / `target` / `dices` |
+
+     - **Unknown / Unavailable Icon Fallback:** If a card carries an icon identifier unavailable on the current OS or OS version, Summon NEVER renders an empty broken box—it falls back gracefully to the card type's default icon (or shows the card title cleanly) while **preserving the original stored `symbolName` untouched** so re-opening the workspace on the originating OS restores the exact original symbol.
+3. **Image (`image`):**
+   - User picks a still image file via the native OS file picker (which MUST always activate cleanly in front of the floating overlay—never grayed out or hidden behind it).
+   - Optional **"Show title on card"** toggle (default `true`; turning `false` turns the image into a full hero visual).
+   - **Strict Security & Sanitization Pipeline (Both macOS & Windows):**
+     - **Allowed Formats:** Still raster images only (`PNG`, `JPEG`, `WebP`, `TIFF`, `GIF`, `BMP`, `HEIC`/`HEIF`, `ICNS`/`ICO`). Rejects `SVG`, `PDF`, executables, and non-image files with a clear inline error banner.
+     - **Pre-Decode Bounds:** Rejects files larger than **25 MB**, or images whose dimensions exceed **16,384 px** on any edge or **64,000,000 total pixels** (pixel-bomb protection before allocating pixel buffers).
+     - **Sanitization & Normalization:** Decodes with EXIF orientation applied, downsamples proportionally to a maximum dimension of **1,024 px**, and re-encodes to clean sRGB **PNG** (preserving alpha transparency while stripping all EXIF/GPS/XMP/comment metadata).
+     - **Content-Addressed Deduplication:** Stored locally as `assets/<sha256-hex>.png` (`64` lowercase hex characters). Deleting the last card referencing an asset automatically prunes the unreferenced PNG file.
+     - **Zero Copy Overhead:** Label images are purely visual and are NEVER touched when copying snippet text.
+
+### 5.2 Card Colors & Contrast
+- **10 Curated Card Color Presets** (WCAG AA validated):
+  `Porcelain`, `Slate`, `Mist`, `Sage`, `Sand`, `Peach`, `Rose`, `Lavender`, `Midnight`, `Forest`.
+- **Independent Foreground & Background Customization:** 12 curated swatches each + native OS Color Picker.
+- **Honest Contrast Feedback:** Displays a live WCAG 2.1 contrast warning badge whenever foreground/background contrast drops below `4.5:1`.
+
+---
+
+## 6. Shared Card Editor Lifecycle
+
+All card types share one movable, 8-edge-resizable **Shared Card Editor** (`default 520 × 610`, `min 420 × 440`, remembered across sessions):
+- **Header:** Optional **Back** button (when navigated via an inline `@` chip or backlink), `"Edit Card"`, immutable Card Type pill, honest persistence indicator (`Saved` / `Saving…` / `Unsaved — Retry`), quick primary action button (`Copy` / `Run` / `Open Browser`), and Close (`×`).
+- **Common Top Fields:** Canonical **Title** (non-empty required; clearing it stores a recoverable `CardDraft` without corrupting the last valid stored title, and displays an inline prompt `"Title cannot be empty"`), plus optional **Description**.
+- **Type-Specific Configuration Section:**
+  - `snippet`: Rich `@` composable editor + live **Used by** backlinks.
+  - `terminal`: Working directory + Choose… folder picker, Windows/per-card Shell selector, Command on Card Click, Show interactive terminal on canvas card toggle, and full embedded live terminal toolbar + PTY view.
+  - `browser`: Home URL field, session status, Open/Minimize/Close controls, Open in System Browser (`↗`), and remember-window-size reset.
+- **Collapsible Appearance Section:** Label mode (`Text` / `Icon` / `Image`), Show Title toggle, live mini-card preview, Color Presets, custom swatches/pickers, Dedicated Canvas Visibility toggle, and **Delete Card** button. Defaults collapsed on Terminal and Browser cards (keeping live terminal and URL controls above the fold) and accessible below the body on Snippet cards.
+- **Debounced Non-Blocking Autosave:** Edits autosave automatically (~250 ms debounce) without blocking typing; closing the editor or quitting flushes immediately.
+
+---
+
+## 7. Concrete Examples & Edge Cases
+
+- **Example 1 (Typeahead Card Creation):** User presses `⌃Space`, clicks `+ New`, types `term`, and presses `Enter`. The picker filters to **Terminal** immediately, creates `"Terminal Action"` on the canvas, moves `Terminal` to the first (`Recent`) slot for next time, and opens the Card Editor ready for directory and command input.
+- **Example 2 (Cross-OS Icon Round-Trip):** User creates a card on macOS using a macOS-specific SF Symbol not in the shared Windows icon pack, then exports and imports the workspace onto Windows. On Windows, the card cleanly falls back to a crisp default icon (no broken box), and the original `symbolName` remains intact in the card data if exported back to macOS.
+- **Example 3 (Blank Title Recovery):** User opens a card titled `"PR Review"`, accidentally clears the entire Title field, and presses `Esc` or quits Summon. The canonical card title remains `"PR Review"` (so backlinks and `@` chips never show blank labels), while the unfinished empty draft is tracked cleanly; reopening the editor lets the user fix or keep `"PR Review"`.
+- **Example 4 (Invalid Image Upload):** User attempts to pick a 40 MB PSD or an SVG file as a card label image. Summon rejects it before decoding and shows an inline error message in the Appearance section without crashing or corrupting the card.
+
+---
+
+## 8. Resolved Design Decisions
+
+| ID | Topic | Status | Decision |
+| --- | --- | --- | --- |
+| `OQ-CCT-01` | Default Appearance section expansion state in Card Editor | Resolved | Defaults collapsed on Terminal and Browser cards (prioritizing live terminal/URL controls above the fold) and accessible below the body on Snippet cards. |

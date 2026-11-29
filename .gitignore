@@ -1,0 +1,112 @@
+# ============================================================================
+# macOS & Windows OS Artifacts
+# ============================================================================
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# ============================================================================
+# Xcode, Swift, SwiftPM & macOS App Packaging
+# ============================================================================
+build/
+DerivedData/
+.build/
+.swiftpm/
+*.xcarchive
+*.ipa
+*.pkg
+*.dmg
+*.dSYM
+*.dSYM.zip
+*.xcuserstate
+xcuserdata/
+*.xccheckout
+*.moved-aside
+*.pbxuser
+*.mode1v3
+*.mode2v3
+*.perspectivev3
+*.hmap
+*.xcconfig.local
+timeline.xctimeline
+playground.xcworkspace
+Pods/
+Carthage/Build/
+fastlane/report.xml
+fastlane/Preview.html
+fastlane/test_output
+
+# ============================================================================
+# Node.js, TypeScript, Vite, Vitest & Electron
+# ============================================================================
+node_modules/
+dist/
+dist-electron/
+out/
+release/
+.vite/
+.vitest/
+coverage/
+*.tsbuildinfo
+.eslintcache
+.turbo/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# ============================================================================
+# Windows Native Tooling, Visual Studio & Installers
+# ============================================================================
+*.exe
+*.msi
+*.msix
+*.appx
+*.nupkg
+*.blockmap
+*.pdb
+*.obj
+*.lib
+*.exp
+*.ilk
+*.suo
+*.user
+*.sln.docstates
+.vs/
+x64/
+x86/
+ARM64/
+
+# ============================================================================
+# Signing Secrets, Local Environment & Live User Data
+# ============================================================================
+AppStore/ExportOptions.local.plist
+*.p12
+*.cer
+*.pfx
+*.mobileprovision
+*.provisionprofile
+.env
+.env.local
+.env.*.local
+store.json
+store.json.bak
+local.json
+.summon.lock
+
+# ============================================================================
+# Logs, Temporary Files & Editor Swap Files
+# ============================================================================
+*.log
+*.tmp
+*.swp
+*.swo
+*~
+.idea/

@@ -1,0 +1,15 @@
+# Maintainer TODO — Cross-Cutting Work
+
+Use a [focused tracker](README.md) whenever work belongs to a specific subsystem (Storage, App Store Release, Appearance/Themes, Windows Parity, or Cloud Sync). Use [Needs Design](needs-design.md) for unresolved product/design questions (`OQ-*`, `SYNC-OQ-*`). This file tracks only cross-cutting or miscellaneous items without a dedicated subsystem owner.
+
+## Open Cross-Cutting TODOs
+
+- [ ] **GEN02 — UI test automation (`XCUITest`) for overlay drag/resize and keyboard traversal:** Add automated macOS UI tests covering multi-window drag/resize, Shift-to-grid snapping, Escape layering and focus restoration once signed with an Apple Developer Team profile (depends on Apple Developer Team setup tracked in [`REL02`](app-store-release.md#rel02--apple-developer-signing-privacy-policy-hosting-and-upload)).
+- [ ] **GEN03 — Optional docs/guidance link checker script:** Consider adding a lightweight `scripts/check_docs_links.py` (or adding a link check into `./scripts/verify_app_store_ready.sh`) to verify all relative Markdown links across `AGENTS.md`, `.agents/`, and `docs/` automatically if the doc set continues growing.
+- [ ] **GEN04 — macOS Browser OAuth linked popup sheet & Clear browsing data confirmation:** Upgrade `BrowserSessionManager.swift` so JavaScript `window.open()` OAuth popups open in a linked modal child `WKWebView` sheet preserving `window.opener` (instead of flattening into the same webview, which can break Google/SSO flows), and add a confirmation prompt before **Clear browsing data** in `SettingsView.swift`. ([Browser Cards Spec](../features/cards/browser-cards.md) · [Windows Parity Design §8](../projects/windows-direct-parity-design.md#8-companion-macos-parity-follow-ups-tracked-without-bloat))
+- [ ] **GEN05 — macOS `Option+Click` Copy-Without-Auto-Paste on Snippet cards:** Support `Option+Click` (`⌥+Click`) on Snippet cards in `DedicatedCardView.swift` / `MasterListView.swift` to copy resolved text to the clipboard without firing `⌘V` Auto-Paste even when Auto-Paste is enabled globally (parity with Windows `Alt+Click`). ([Snippet Cards Spec](../features/cards/snippet-cards-and-composition.md) · [Windows Parity Design §8](../projects/windows-direct-parity-design.md#8-companion-macos-parity-follow-ups-tracked-without-bloat))
+
+## Recently Closed Cross-Cutting Items
+
+- [x] **GEN01 — Initial Summon repository commit on local `main` (November 28, 2026):** Added cross-platform `.gitignore` (macOS/Xcode/Swift/SwiftPM, Windows, Node/TypeScript/Vite/Vitest/Electron, signing secrets & user stores), Apache 2.0 `LICENSE`, restored OpenLegend's automatic local-commit rule in `AGENTS.md`, and created the initial local baseline commit on `main`.
+- Completed foundation work delivered in November 2026 (interactive SwiftTerm mini-terminals, full rename to Summon, Theme Studio & optical blur, hardcoded green accent removal, unified storage code) is archived in [completed/2026/summon-v1-mac-foundation.md](completed/2026/summon-v1-mac-foundation.md) and its respective focused trackers.

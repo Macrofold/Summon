@@ -1,0 +1,109 @@
+{
+  "appearance": null,
+  "cards": [
+    {
+      "backgroundColorHex": "#F5F2EB",
+      "browserExpandedFrame": null,
+      "browserURL": "https://google.com",
+      "cardDescription": "Core tone rules",
+      "cardType": "snippet",
+      "colorPresetId": "porcelain",
+      "createdAt": "2026-11-20T12:05:00Z",
+      "foregroundColorHex": "#1F1D1A",
+      "frame": {
+        "height": 144,
+        "width": 240,
+        "x": 48,
+        "y": 48
+      },
+      "hasBeenDisplayedOnCanvas": true,
+      "id": "FFFFFFFF-FFFF-4FFF-8FFF-FFFFFFFFFFF1",
+      "imageAssetId": null,
+      "isDedicatedVisible": true,
+      "labelMode": "text",
+      "profileId": "11111111-1111-4111-8111-111111111111",
+      "segments": [
+        {
+          "reference": {
+            "occurrenceId": "FFFFFFFF-FFFF-4FFF-8FFF-FFFFFFFFFF11",
+            "targetCardId": "FFFFFFFF-FFFF-4FFF-8FFF-FFFFFFFFFFF2"
+          },
+          "type": "reference"
+        }
+      ],
+      "showMiniTerminalOnCard": false,
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "terminalCommand": "",
+      "terminalDirectory": "",
+      "terminalShell": null,
+      "title": "Cycle A",
+      "updatedAt": "2026-11-20T12:05:00Z",
+      "zIndex": 1
+    },
+    {
+      "backgroundColorHex": "#F5F2EB",
+      "browserExpandedFrame": null,
+      "browserURL": "https://google.com",
+      "cardDescription": "Core tone rules",
+      "cardType": "snippet",
+      "colorPresetId": "porcelain",
+      "createdAt": "2026-11-20T12:05:00Z",
+      "foregroundColorHex": "#1F1D1A",
+      "frame": {
+        "height": 144,
+        "width": 240,
+        "x": 48,
+        "y": 48
+      },
+      "hasBeenDisplayedOnCanvas": true,
+      "id": "FFFFFFFF-FFFF-4FFF-8FFF-FFFFFFFFFFF2",
+      "imageAssetId": null,
+      "isDedicatedVisible": true,
+      "labelMode": "text",
+      "profileId": "11111111-1111-4111-8111-111111111111",
+      "segments": [
+        {
+          "reference": {
+            "occurrenceId": "FFFFFFFF-FFFF-4FFF-8FFF-FFFFFFFFFF12",
+            "targetCardId": "FFFFFFFF-FFFF-4FFF-8FFF-FFFFFFFFFFF1"
+          },
+          "type": "reference"
+        }
+      ],
+      "showMiniTerminalOnCard": false,
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "terminalCommand": "",
+      "terminalDirectory": "",
+      "terminalShell": null,
+      "title": "Cycle B",
+      "updatedAt": "2026-11-20T12:05:00Z",
+      "zIndex": 1
+    }
+  ],
+  "customThemes": [],
+  "embeddedAssets": {},
+  "exportScope": "profile",
+  "exportVersion": 1,
+  "exportedAt": "2026-11-28T19:00:00Z",
+  "format": "summon-export",
+  "profiles": [
+    {
+      "createdAt": "2026-11-20T12:00:00Z",
+      "creationOrder": 0,
+      "id": "11111111-1111-4111-8111-111111111111",
+      "masterListFrame": {
+        "height": 520,
+        "width": 320,
+        "x": 920,
+        "y": 48
+      },
+      "masterListScrollOffset": 0,
+      "name": "Work"
+    }
+  ],
+  "sanitized": false,
+  "schemaVersion": 1,
+  "sourcePlatform": "macos"
+}

@@ -1,0 +1,508 @@
+import SwiftUI
+import AppKit
+import UniformTypeIdentifiers
+
+/// Single shared AppKit modal-panel presenter used by every `NSOpenPanel` and `NSSavePanel` across Summon
+/// (directory chooser, label-image picker, `.summon.json` export & import).
+/// Guards `store.isPresentingAuxiliaryModal`, activates macOS so panel chrome/buttons render active,
+/// and restores key focus to `OverlayPanel` when invoked from inside the floating overlay.
+@MainActor
+enum NativePanelPresenter {
+    static func runModal(_ panel: NSSavePanel, store: CanvasStore) -> NSApplication.ModalResponse {
+        panel.level = .modalPanel
+        let overlayWasVisible = store.isOverlayVisible
+        store.isPresentingAuxiliaryModal = true
+        NSApp.activate(ignoringOtherApps: true)
+        panel.makeKeyAndOrderFront(nil)
+        let response = panel.runModal()
+        store.isPresentingAuxiliaryModal = false
+        if overlayWasVisible {
+            NSApp.windows.first(where: { $0 is OverlayPanel })?.makeKey()
+        }
+        return response
+    }
+}
+
+/// Shared native open/save panel builders for `.summon.json` export & import (`STO04`).
+@MainActor
+enum WorkspaceExchangePanelHelper {
+    static func presentExportSavePanel(
+        store: CanvasStore,
+        suggestedFilename: String
+    ) -> URL? {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.allowsOtherFileTypes = true
+        panel.canCreateDirectories = true
+        panel.nameFieldStringValue = suggestedFilename
+        panel.prompt = "Export"
+        panel.message = "Save portable Summon workspace export (.summon.json)."
+        return NativePanelPresenter.runModal(panel, store: store) == .OK ? panel.url : nil
+    }
+
+    static func presentImportOpenPanel(store: CanvasStore) -> URL? {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.json]
+        panel.prompt = "Inspect…"
+        panel.message = "Select a Summon export (.summon.json) or local store.json backup."
+        return NativePanelPresenter.runModal(panel, store: store) == .OK ? panel.url : nil
+    }
+}
+
+/// Compact themed export options sheet shared between Settings (Full Workspace) and Manage Profiles (Single Profile).
+struct ExportWorkspaceSheet: View {
+    let store: CanvasStore
+    let scope: ExportScope
+    let profileName: String?
+    let onCompleted: (String) -> Void
+    let onDismiss: () -> Void
+
+    @State private var options = ExportOptions()
+    @State private var isExporting = false
+    @State private var errorMessage: String?
+    @Environment(\.resolvedTheme) private var theme
+
+    private var scopeTitle: String {
+        switch scope {
+        case .workspace:
+            return "Export Full Workspace"
+        case .profile:
+            return "Export Profile “\(profileName ?? "Profile")”"
+        }
+    }
+
+    private var scopeSummaryText: String {
+        switch scope {
+        case .workspace:
+            let pCount = store.profiles.count
+            let cCount = store.totalCardCount
+            let tCount = store.settings.customThemes.count
+            return "\(pCount) \(pCount == 1 ? "profile" : "profiles"), \(cCount) \(cCount == 1 ? "card" : "cards"), and \(tCount) custom \(tCount == 1 ? "theme" : "themes"). Machine-local settings, browser cookies, and terminal history are never exported."
+        case .profile(let id):
+            let cCount = store.cardCount(for: id)
+            return "\(cCount) \(cCount == 1 ? "card" : "cards") in this profile (self-contained, including internal @ references and referenced label images)."
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Label(scopeTitle, systemImage: "square.and.arrow.up")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(theme.textPrimary)
+                Spacer()
+                Button {
+                    onDismiss()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 24, height: 24)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close Export Options")
+            }
+
+            Text(scopeSummaryText)
+                .font(.system(size: 12))
+                .foregroundStyle(theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            VStack(alignment: .leading, spacing: 9) {
+                Toggle("Sanitize personal paths for sharing", isOn: $options.sanitizeForSharing)
+                    .font(.system(size: 12.5, weight: .medium))
+
+                Text("Clears local Terminal working directories before exporting. Without this option, home-folder paths export cleanly as ~/… for Mac ↔ Windows portability.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(theme.textSecondary)
+                    .padding(.leading, 20)
+
+                if options.sanitizeForSharing {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Toggle("Also clear Terminal commands", isOn: $options.clearTerminalCommands)
+                            .font(.system(size: 12))
+                        Toggle("Also clear localhost & private network Browser URLs", isOn: $options.clearPrivateBrowserURLs)
+                            .font(.system(size: 12))
+                    }
+                    .padding(.leading, 20)
+                    .padding(.top, 2)
+                }
+
+                Divider().opacity(0.5)
+
+                Toggle("Omit label images (text-only JSON)", isOn: $options.omitImages)
+                    .font(.system(size: 12.5, weight: .medium))
+                Text("Useful for compact Git diffs. Leave off to bundle custom card PNGs inside one portable .summon.json file.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(theme.textSecondary)
+                    .padding(.leading, 20)
+            }
+            .padding(12)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(theme.subtleFill)
+            )
+
+            if let errorMessage {
+                Text(errorMessage)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            HStack {
+                if isExporting {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("Preparing export…")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(theme.textSecondary)
+                }
+                Spacer()
+                Button("Cancel") {
+                    onDismiss()
+                }
+                .disabled(isExporting)
+
+                Button("Export…") {
+                    performExport()
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(isExporting)
+            }
+        }
+        .padding(18)
+        .frame(width: 440)
+        .background(theme.panelSurface)
+    }
+
+    private func performExport() {
+        errorMessage = nil
+        let suggested = WorkspaceExchangeService.suggestedFilename(for: scope, profileName: profileName)
+        guard let destinationURL = WorkspaceExchangePanelHelper.presentExportSavePanel(
+            store: store,
+            suggestedFilename: suggested
+        ) else {
+            return
+        }
+
+        let snapshot = store.makeExportSnapshot()
+        let imageStore = store.imageStore
+        let chosenOptions = options
+        let chosenScope = scope
+        isExporting = true
+
+        Task.detached(priority: .userInitiated) {
+            do {
+                let data = try WorkspaceExchangeService.buildExportData(
+                    scope: chosenScope,
+                    profiles: snapshot.profiles,
+                    cards: snapshot.cards,
+                    portableSettings: snapshot.portableSettings,
+                    imageStore: imageStore,
+                    options: chosenOptions
+                )
+                try WorkspaceExchangeService.writeExportData(data, to: destinationURL)
+                let filename = destinationURL.lastPathComponent
+                await MainActor.run {
+                    isExporting = false
+                    onCompleted("Exported to \(filename)")
+                    onDismiss()
+                }
+            } catch {
+                await MainActor.run {
+                    isExporting = false
+                    errorMessage = error.localizedDescription
+                }
+            }
+        }
+    }
+}
+
+/// Stage 2 interactive preview & confirmation modal before mutating any live workspace state (`STO04`).
+struct ImportPreviewSheet: View {
+    let store: CanvasStore
+    let payload: ValidatedImportPayload
+    let onCompleted: (ImportCommitResult) -> Void
+    let onDismiss: () -> Void
+
+    @State private var mode: ImportMode = .importAsNewProfiles
+    @State private var importCustomThemes: Bool
+    @State private var applyImportedActiveTheme: Bool = false
+    @State private var isImporting = false
+    @State private var errorMessage: String?
+    @Environment(\.resolvedTheme) private var theme
+
+    init(
+        store: CanvasStore,
+        payload: ValidatedImportPayload,
+        onCompleted: @escaping (ImportCommitResult) -> Void,
+        onDismiss: @escaping () -> Void
+    ) {
+        self.store = store
+        self.payload = payload
+        self.onCompleted = onCompleted
+        self.onDismiss = onDismiss
+        _importCustomThemes = State(initialValue: payload.summary.customThemeCount > 0)
+    }
+
+    private var availableModes: [ImportMode] {
+        var modes: [ImportMode] = [.importAsNewProfiles]
+        if payload.summary.canAddIntoActiveProfile {
+            modes.append(.addIntoActiveProfile)
+        }
+        if payload.summary.canReplaceWorkspace {
+            modes.append(.replaceWorkspace)
+        }
+        return modes
+    }
+
+    private var sourcePlatformDisplay: String {
+        switch payload.summary.sourcePlatform.lowercased() {
+        case "macos": return "macOS"
+        case "windows": return "Windows"
+        case "recovery-backup": return "Local Backup (store.json)"
+        default: return payload.summary.sourcePlatform.capitalized
+        }
+    }
+
+    var body: some View {
+        let summary = payload.summary
+
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Label("Import Workspace Preview", systemImage: "square.and.arrow.down")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(theme.textPrimary)
+                Spacer()
+                Button {
+                    onDismiss()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 24, height: 24)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close Import Preview")
+            }
+
+            // Scrollable body keeps header & Cancel/Import actions reachable at large Reading Text Scale
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    // Stage 2 Summary Card
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text(summary.isWorkspaceScope
+                                 ? "Full Workspace Export"
+                                 : "Single Profile: “\(summary.singleProfileName ?? "Profile")”")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(theme.textPrimary)
+                            Spacer()
+                            Text(sourcePlatformDisplay)
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(theme.textSecondary)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(theme.subtleFill))
+                        }
+
+                        Text("Exported \(summary.exportedAt.formatted(date: .abbreviated, time: .shortened))")
+                            .font(.system(size: 11))
+                            .foregroundStyle(theme.textSecondary)
+
+                        HStack(spacing: 14) {
+                            countBadge("\(summary.profileCount)", label: summary.profileCount == 1 ? "Profile" : "Profiles")
+                            countBadge("\(summary.snippetCount)", label: "Snippets")
+                            countBadge("\(summary.terminalCount)", label: "Terminals")
+                            countBadge("\(summary.browserCount)", label: "Browsers")
+                            countBadge("\(summary.embeddedImageCount)", label: "Images")
+                            countBadge("\(summary.customThemeCount)", label: "Themes")
+                        }
+                        .padding(.top, 2)
+                    }
+                    .padding(12)
+                    .background(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(theme.subtleFill)
+                    )
+
+                    // Cross-OS / Structural Advisories
+                    if !payload.advisories.isEmpty {
+                        VStack(alignment: .leading, spacing: 5) {
+                            ForEach(payload.advisories, id: \.self) { advisory in
+                                HStack(alignment: .top, spacing: 6) {
+                                    Image(systemName: "info.circle.fill")
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(.orange)
+                                        .padding(.top, 2)
+                                    Text(advisory)
+                                        .font(.system(size: 11.5))
+                                        .foregroundStyle(theme.textPrimary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                        }
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .fill(Color.orange.opacity(0.10))
+                        )
+                    }
+
+                    // Mode Picker
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Import Mode")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(theme.textSecondary)
+
+                        ForEach(availableModes) { candidate in
+                            Button {
+                                mode = candidate
+                                applyImportedActiveTheme = (candidate == .replaceWorkspace)
+                            } label: {
+                                HStack(alignment: .top, spacing: 8) {
+                                    Image(systemName: mode == candidate ? "largecircle.fill.circle" : "circle")
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(mode == candidate ? theme.accent : theme.textSecondary)
+                                        .padding(.top, 1)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(candidate.title)
+                                            .font(.system(size: 12.5, weight: .semibold))
+                                            .foregroundStyle(candidate == .replaceWorkspace ? Color.red : theme.textPrimary)
+                                        Text(candidate.subtitle)
+                                            .font(.system(size: 11))
+                                            .foregroundStyle(theme.textSecondary)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
+                                    Spacer()
+                                }
+                                .padding(9)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .fill(mode == candidate ? theme.accent.opacity(0.10) : theme.subtleFill.opacity(0.6))
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .strokeBorder(mode == candidate ? theme.accent : theme.border.opacity(0.6), lineWidth: 1)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    if mode == .replaceWorkspace {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.red)
+                                .padding(.top, 1)
+                            Text("This will replace your current \(store.profiles.count) \(store.profiles.count == 1 ? "profile" : "profiles") and \(store.totalCardCount) \(store.totalCardCount == 1 ? "card" : "cards"), closing any running terminals and browsers. A recovery backup (store.pre-import.bak) will be saved first, and your Mac shortcut and local settings will be preserved.")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(theme.textPrimary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(10)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(Color.red.opacity(0.09))
+                        )
+                    }
+
+                    // Theme Import Checkboxes
+                    if summary.customThemeCount > 0 || payload.envelope.appearance != nil {
+                        VStack(alignment: .leading, spacing: 6) {
+                            if summary.customThemeCount > 0 {
+                                Toggle("Import Custom Themes into My Themes (\(summary.customThemeCount))", isOn: $importCustomThemes)
+                                    .font(.system(size: 12))
+                            }
+                            Toggle("Apply imported active theme", isOn: $applyImportedActiveTheme)
+                                .font(.system(size: 12))
+                        }
+                        .padding(.top, 2)
+                    }
+                }
+            }
+            .frame(maxHeight: 460)
+
+            if let errorMessage {
+                Text(errorMessage)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            HStack {
+                if isImporting {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("Sanitizing images & importing…")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(theme.textSecondary)
+                }
+                Spacer()
+                Button("Cancel") {
+                    onDismiss()
+                }
+                .disabled(isImporting)
+
+                Button(mode == .replaceWorkspace ? "Replace Workspace" : "Import") {
+                    performCommit()
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(mode == .replaceWorkspace ? .red : theme.accent)
+                .disabled(isImporting)
+            }
+        }
+        .padding(18)
+        .frame(width: 500)
+        .background(theme.panelSurface)
+    }
+
+    @ViewBuilder
+    private func countBadge(_ value: String, label: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(value)
+                .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                .foregroundStyle(theme.textPrimary)
+            Text(label)
+                .font(.system(size: 10.5))
+                .foregroundStyle(theme.textSecondary)
+        }
+    }
+
+    private func performCommit() {
+        errorMessage = nil
+        isImporting = true
+
+        let embeddedAssets = payload.envelope.embeddedAssets
+        let imageStore = store.imageStore
+        let chosenOptions = ImportOptions(
+            mode: mode,
+            importCustomThemes: importCustomThemes,
+            applyImportedActiveTheme: applyImportedActiveTheme
+        )
+
+        Task.detached(priority: .userInitiated) {
+            let staged = WorkspaceExchangeService.stageEmbeddedImages(embeddedAssets, into: imageStore)
+            await MainActor.run {
+                do {
+                    let result = try store.commitValidatedImport(
+                        payload,
+                        options: chosenOptions,
+                        stagedAssets: staged
+                    )
+                    isImporting = false
+                    onCompleted(result)
+                    onDismiss()
+                } catch {
+                    isImporting = false
+                    errorMessage = error.localizedDescription
+                }
+            }
+        }
+    }
+}

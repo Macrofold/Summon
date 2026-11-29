@@ -1,0 +1,367 @@
+// Dedicated floating Canvas Card with atomic per-card Zustand selector, 4px drag threshold,
+// live 16-pt Shift snapping (even while stationary), 8-edge resize, label modes (text/icon/image),
+// interactive mini-terminal, live running/browser status glow, and Alt+Click copy-without-auto-paste.
+
+import React, { useEffect, useRef, useState } from 'react';
+import { subtleBorderCss } from '../../shared/colorPalette';
+import {
+  DRAG_THRESHOLD,
+  adaptedBrowserExpandedFrame,
+  adaptedCardFrame,
+  clampedDragOrigin,
+  snapToGrid,
+} from '../../shared/geometryAdapter';
+import { CARD_TYPE_META, MIN_CARD_SIZE, StoredRect, truncateGraphemes } from '../../shared/types';
+import { IconGlyph } from '../components/IconGlyph';
+import { useCanvasStore } from '../store/useCanvasStore';
+import { EdgeResizeOverlay } from './EdgeResizeOverlay';
+import { EmbeddedTerminal } from './EmbeddedTerminal';
+
+export interface DedicatedCardProps {
+  cardId: string;
+}
+
+export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId }) => {
+  const card = useCanvasStore((s) => s.cardsById[cardId]);
+  const usableSize = useCanvasStore((s) => s.usableSize);
+  const shiftHeld = useCanvasStore((s) => s.shiftHeld);
+  const highContrast = useCanvasStore((s) => s.highContrast);
+  const isHighlighted = useCanvasStore((s) => s.highlightedCardId === cardId);
+  const termState = useCanvasStore((s) => s.terminalStatesByCardId[cardId]);
+  const browserState = useCanvasStore((s) => s.browserStatesByCardId[cardId]);
+
+  const mutate = useCanvasStore((s) => s.mutate);
+  const openCardEditor = useCanvasStore((s) => s.openCardEditor);
+  const setHoveredCardId = useCanvasStore((s) => s.setHoveredCardId);
+  const setActiveSnapGuide = useCanvasStore((s) => s.setActiveSnapGuide);
+  const showToast = useCanvasStore((s) => s.showToast);
+
+  const [liveFrame, setLiveFrame] = useState<StoredRect | null>(null);
+  const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
+
+  const dragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    lastX: number;
+    lastY: number;
+    originX: number;
+    originY: number;
+    width: number;
+    height: number;
+    hasCrossedThreshold: boolean;
+    latestFrame: StoredRect;
+  } | null>(null);
+
+  // Load label image lazily via cached Main IPC
+  useEffect(() => {
+    let active = true;
+    if (!card || card.labelMode !== 'image' || !card.imageAssetId) {
+      setImageDataUrl(null);
+      return;
+    }
+    void window.summon.getImageDataUrl(card.imageAssetId).then((url) => {
+      if (active) setImageDataUrl(url);
+    });
+    return () => {
+      active = false;
+    };
+  }, [card?.labelMode, card?.imageAssetId]);
+
+  // Re-evaluate live Shift snap mid-drag even when pointer is stationary
+  useEffect(() => {
+    const drag = dragRef.current;
+    if (!drag || !drag.hasCrossedThreshold) return;
+    const rawOrigin = {
+      x: drag.originX + (drag.lastX - drag.startX),
+      y: drag.originY + (drag.lastY - drag.startY),
+    };
+    const proposed = shiftHeld ? snapToGrid(rawOrigin) : rawOrigin;
+    const clamped = clampedDragOrigin(proposed, { width: drag.width, height: drag.height }, usableSize);
+    const next: StoredRect = { x: clamped.x, y: clamped.y, width: drag.width, height: drag.height };
+    drag.latestFrame = next;
+    setLiveFrame(next);
+    setActiveSnapGuide(shiftHeld ? { x: next.x, y: next.y } : null);
+  }, [shiftHeld, usableSize, setActiveSnapGuide]);
+
+  if (!card || !card.isDedicatedVisible) return null;
+
+  const adapted = adaptedCardFrame(card.frame, usableSize);
+  const activeFrame = liveFrame ?? adapted;
+
+  const isLiveRunning =
+    (card.cardType === 'terminal' && Boolean(termState?.running)) ||
+    (card.cardType === 'browser' && Boolean(browserState?.isAlive));
+
+  const activateCard = async (altKey: boolean) => {
+    if (card.cardType === 'snippet') {
+      const res = await window.summon.copySnippetAndDismiss({
+        cardId: card.id,
+        profileId: card.profileId,
+        skipAutoPaste: altKey,
+      });
+      if (!res.ok && res.errorMessage) {
+        showToast(res.errorMessage, 'error');
+      }
+      return;
+    }
+
+    if (card.cardType === 'terminal') {
+      const cfg = await window.summon.termResolveConfig(card.id);
+      const res = await window.summon.termRunIfIdle({
+        cardId: card.id,
+        effectiveDirectory: cfg.effectiveDirectory,
+        effectiveShell: cfg.effectiveShell,
+        command: card.terminalCommand,
+      });
+      if (!res.ok && res.error) {
+        showToast(res.error, 'error');
+      } else if (res.busy) {
+        showToast(`“${card.title}” is already running (${termState?.processName ?? 'process'}).`, 'info');
+      }
+      return;
+    }
+
+    if (card.cardType === 'browser') {
+      if (browserState?.isExpanded) {
+        await window.summon.browserMinimize(card.id);
+      } else {
+        const exp = adaptedBrowserExpandedFrame(card.browserExpandedFrame, usableSize);
+        await window.summon.browserExpand(card.id, card.browserURL, {
+          x: Math.round(exp.x),
+          y: Math.round(exp.y + 44),
+          width: Math.round(exp.width),
+          height: Math.round(Math.max(120, exp.height - 44)),
+        });
+      }
+    }
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    if ((e.target as HTMLElement).closest('button, [data-resize-edge], .summon-xterm-host')) {
+      return;
+    }
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    void mutate({ type: 'bringCardToFront', cardId: card.id });
+
+    dragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      lastX: e.clientX,
+      lastY: e.clientY,
+      originX: adapted.x,
+      originY: adapted.y,
+      width: adapted.width,
+      height: adapted.height,
+      hasCrossedThreshold: false,
+      latestFrame: { ...adapted },
+    };
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    drag.lastX = e.clientX;
+    drag.lastY = e.clientY;
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+    if (!drag.hasCrossedThreshold) {
+      if (Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
+      drag.hasCrossedThreshold = true;
+      setHoveredCardId(null);
+    }
+
+    const isShift = useCanvasStore.getState().shiftHeld || e.shiftKey;
+    const rawOrigin = { x: drag.originX + dx, y: drag.originY + dy };
+    const proposed = isShift ? snapToGrid(rawOrigin) : rawOrigin;
+    const clamped = clampedDragOrigin(proposed, { width: drag.width, height: drag.height }, usableSize);
+    const next: StoredRect = { x: clamped.x, y: clamped.y, width: drag.width, height: drag.height };
+    drag.latestFrame = next;
+    setLiveFrame(next);
+    setActiveSnapGuide(isShift ? { x: next.x, y: next.y } : null);
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    dragRef.current = null;
+    setActiveSnapGuide(null);
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore
+    }
+
+    if (drag.hasCrossedThreshold) {
+      const committed = drag.latestFrame;
+      setLiveFrame(null);
+      void mutate({ type: 'updateCard', cardId: card.id, patch: { frame: committed } });
+    } else {
+      void activateCard(e.altKey);
+    }
+  };
+
+  const showMiniTerminal = card.cardType === 'terminal' && card.showMiniTerminalOnCard && activeFrame.height >= 120;
+  const displayTitle = truncateGraphemes(card.title, 32);
+  const borderCss = subtleBorderCss(card.backgroundColorHex, highContrast);
+
+  return (
+    <div
+      className={`dedicated-card${isHighlighted ? ' highlighted' : ''}${isLiveRunning ? ' running-glow' : ''}`}
+      style={{
+        transform: `translate3d(${activeFrame.x}px, ${activeFrame.y}px, 0)`,
+        width: activeFrame.width,
+        height: activeFrame.height,
+        zIndex: 100 + Math.min(card.zIndex, 180),
+        background: card.backgroundColorHex,
+        color: card.foregroundColorHex,
+        border: `1px solid ${borderCss}`,
+        cursor: 'pointer',
+      }}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
+      onMouseEnter={() => {
+        if (!dragRef.current && card.cardDescription.trim().length > 0) {
+          setHoveredCardId(card.id);
+        }
+      }}
+      onMouseLeave={() => {
+        if (useCanvasStore.getState().hoveredCardId === card.id) {
+          setHoveredCardId(null);
+        }
+      }}
+    >
+      {/* Top Header Strip */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          padding: '6px 8px 4px',
+          gap: 6,
+          flexShrink: 0,
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
+          {isLiveRunning ? (
+            <span className="live-status-dot" title={termState?.processName || 'Live session'} />
+          ) : (
+            <IconGlyph
+              symbolName={CARD_TYPE_META[card.cardType].badgeIconName}
+              fallbackCardType={card.cardType}
+              size={13}
+              style={{ opacity: 0.72, flexShrink: 0 }}
+            />
+          )}
+          {showMiniTerminal && (
+            <span
+              style={{
+                fontWeight: 600,
+                fontSize: 12,
+                fontFamily: 'var(--font-title)',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {displayTitle}
+            </span>
+          )}
+        </div>
+
+        <button
+          type="button"
+          className="summon-icon-btn"
+          title={`Edit “${card.title}”`}
+          onClick={(e) => {
+            e.stopPropagation();
+            openCardEditor(card.id);
+          }}
+          style={{ width: 22, height: 22, color: card.foregroundColorHex }}
+        >
+          <IconGlyph lucideName="Pencil" size={12} />
+        </button>
+      </div>
+
+      {/* Main Card Body: Live Mini-Terminal OR Header-Only Visual Label (Text / Icon / Image) */}
+      {showMiniTerminal ? (
+        <div style={{ flex: 1, padding: '0 6px 6px', minHeight: 0 }}>
+          <EmbeddedTerminal cardId={card.id} compact />
+        </div>
+      ) : (
+        <div
+          style={{
+            flex: 1,
+            padding: '2px 12px 10px',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 6,
+            textAlign: 'center',
+            minHeight: 0,
+          }}
+        >
+          {card.labelMode === 'image' && imageDataUrl ? (
+            <img
+              src={imageDataUrl}
+              alt={card.title}
+              draggable={false}
+              style={{
+                maxWidth: '100%',
+                maxHeight: card.showTitleOnCard ? '64%' : '88%',
+                objectFit: 'contain',
+                borderRadius: 6,
+              }}
+            />
+          ) : card.labelMode === 'icon' ? (
+            <IconGlyph
+              symbolName={card.symbolName}
+              fallbackCardType={card.cardType}
+              size={activeFrame.height < 84 ? 22 : 30}
+            />
+          ) : null}
+
+          {(card.labelMode === 'text' || card.showTitleOnCard) && (
+            <div
+              style={{
+                fontFamily: 'var(--font-title)',
+                fontWeight: 650,
+                fontSize: activeFrame.height < 76 ? 12 : 14,
+                lineHeight: 1.25,
+                maxWidth: '100%',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                display: '-webkit-box',
+                WebkitLineClamp: 2,
+                WebkitBoxOrient: 'vertical',
+              }}
+            >
+              {displayTitle}
+            </div>
+          )}
+
+          {card.cardType === 'terminal' && termState?.running && termState.processName && (
+            <div style={{ fontSize: 10.5, opacity: 0.78 }}>Running: {termState.processName}</div>
+          )}
+        </div>
+      )}
+
+      <EdgeResizeOverlay
+        frame={activeFrame}
+        minSize={MIN_CARD_SIZE}
+        usableSize={usableSize}
+        onResizePreview={(next) => setLiveFrame(next)}
+        onResizeCommit={(final) => {
+          setLiveFrame(null);
+          void mutate({ type: 'updateCard', cardId: card.id, patch: { frame: final } });
+        }}
+      />
+    </div>
+  );
+});

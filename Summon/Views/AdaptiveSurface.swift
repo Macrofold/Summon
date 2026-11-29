@@ -1,0 +1,912 @@
+import SwiftUI
+import AppKit
+import Observation
+
+// MARK: - Live macOS System Appearance Observer (Fixes System/Light/Dark Switching)
+
+/// Tracks the real macOS System Settings Light/Dark mode independently of `NSApp.appearance`
+/// overrides so switching Light → Dark → System always snaps immediately to the true OS appearance.
+@MainActor
+@Observable
+public final class SystemAppearanceObserver {
+    public static let shared = SystemAppearanceObserver()
+
+    public private(set) var colorScheme: ColorScheme
+    @ObservationIgnored public var onSystemAppearanceChanged: ((ColorScheme) -> Void)?
+    @ObservationIgnored nonisolated(unsafe) private var observer: NSObjectProtocol?
+
+    private init() {
+        self.colorScheme = Self.readSystemColorScheme()
+        observer = DistributedNotificationCenter.default().addObserver(
+            forName: NSNotification.Name("AppleInterfaceThemeChangedNotification"),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.refresh()
+            }
+        }
+    }
+
+    deinit {
+        if let observer {
+            DistributedNotificationCenter.default().removeObserver(observer)
+        }
+    }
+
+    public func refresh() {
+        let updated = Self.readSystemColorScheme()
+        if colorScheme != updated {
+            colorScheme = updated
+            onSystemAppearanceChanged?(updated)
+        }
+    }
+
+    public static func readSystemColorScheme() -> ColorScheme {
+        // Global domain "AppleInterfaceStyle" is "Dark" in macOS Dark Mode and absent in Light Mode.
+        // Reading globalDomain guarantees NSApp.appearance overrides never corrupt the system value.
+        let globalDomain = UserDefaults.standard.persistentDomain(forName: UserDefaults.globalDomain)
+        let style = (globalDomain?["AppleInterfaceStyle"] as? String)
+            ?? UserDefaults.standard.string(forKey: "AppleInterfaceStyle")
+        return style?.caseInsensitiveCompare("Dark") == .orderedSame ? .dark : .light
+    }
+
+    public static func effectiveColorScheme(for preference: AppearancePreference) -> ColorScheme {
+        switch preference {
+        case .system: return shared.colorScheme
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+}
+
+// MARK: - Cached Lightweight Procedural Surface Textures (Zero Per-Frame CPU Cost)
+
+private enum SurfaceTextureCache {
+    /// Subtle tileable archival paper grain rendered once on first use.
+    static let paperGrain: NSImage = {
+        let size = 96
+        let colorSpace = CGColorSpaceCreateDeviceGray()
+        guard let ctx = CGContext(
+            data: nil,
+            width: size,
+            height: size,
+            bitsPerComponent: 8,
+            bytesPerRow: size,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.none.rawValue
+        ), let ptr = ctx.data?.assumingMemoryBound(to: UInt8.self) else {
+            return NSImage(size: NSSize(width: size, height: size))
+        }
+        // Deterministic PRNG for clean archival grain without flicker
+        var state: UInt64 = 0x9E3779B97F4A7C15
+        for i in 0..<(size * size) {
+            state = state &* 6364136223846793005 &+ 1442695040888963407
+            let v = UInt8((state >> 56) & 0xFF)
+            ptr[i] = v
+        }
+        guard let cg = ctx.makeImage() else {
+            return NSImage(size: NSSize(width: size, height: size))
+        }
+        return NSImage(cgImage: cg, size: NSSize(width: size, height: size))
+    }()
+
+    /// Crisp 3px CRT horizontal micro-scanline tile rendered once on first use.
+    static let scanlineTile: NSImage = {
+        let w = 4
+        let h = 3
+        let img = NSImage(size: NSSize(width: w, height: h))
+        img.lockFocus()
+        NSColor.clear.setFill()
+        NSRect(x: 0, y: 0, width: w, height: h).fill()
+        NSColor.black.withAlphaComponent(0.35).setFill()
+        NSRect(x: 0, y: 0, width: w, height: 1).fill()
+        img.unlockFocus()
+        return img
+    }()
+}
+
+// MARK: - Native NSVisualEffectView Bridge (Real Live Behind-Window Frosted Blur)
+
+/// Cached 8×8 stretchable RGBA alpha mask images for `NSVisualEffectView.maskImage`.
+/// Using `maskImage` keeps `NSVisualEffectView.alphaValue == 1.0` so macOS WindowServer preserves
+/// live GPU `CABackdropLayer` behind-window frosted blur at any blur strength (0%–100%) without
+/// SwiftUI `.opacity()` breaking the blur or flashing solid gray frames.
+@MainActor
+private enum BlurMaskImageCache {
+    private static var cache: [Int: NSImage] = [:]
+
+    static func maskImage(forAlpha alpha: Double) -> NSImage? {
+        let pct = max(0, min(100, Int((alpha * 100.0).rounded())))
+        if pct >= 100 { return nil }
+        if let cached = cache[pct] { return cached }
+
+        let w = 8
+        let h = 8
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue
+        guard let ctx = CGContext(
+            data: nil,
+            width: w,
+            height: h,
+            bitsPerComponent: 8,
+            bytesPerRow: w * 4,
+            space: colorSpace,
+            bitmapInfo: bitmapInfo
+        ) else { return nil }
+
+        ctx.clear(CGRect(x: 0, y: 0, width: w, height: h))
+        ctx.setFillColor(red: 1.0, green: 1.0, blue: 1.0, alpha: CGFloat(pct) / 100.0)
+        ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        guard let cg = ctx.makeImage() else { return nil }
+
+        let image = NSImage(cgImage: cg, size: NSSize(width: w, height: h))
+        image.capInsets = NSEdgeInsets(top: 2, left: 2, bottom: 2, right: 2)
+        image.resizingMode = .stretch
+        cache[pct] = image
+        return image
+    }
+}
+
+struct VisualEffectView: NSViewRepresentable {
+    let material: NSVisualEffectView.Material
+    let blendingMode: NSVisualEffectView.BlendingMode
+    let state: NSVisualEffectView.State
+    let maskAlpha: Double
+
+    init(
+        material: NSVisualEffectView.Material = .hudWindow,
+        blendingMode: NSVisualEffectView.BlendingMode = .behindWindow,
+        state: NSVisualEffectView.State = .active,
+        maskAlpha: Double = 1.0
+    ) {
+        self.material = material
+        self.blendingMode = blendingMode
+        self.state = state
+        self.maskAlpha = maskAlpha
+    }
+
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = material
+        view.blendingMode = blendingMode
+        view.state = state
+        view.maskImage = BlurMaskImageCache.maskImage(forAlpha: maskAlpha)
+        return view
+    }
+
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
+        if nsView.material != material {
+            nsView.material = material
+        }
+        if nsView.blendingMode != blendingMode {
+            nsView.blendingMode = blendingMode
+        }
+        if nsView.state != state {
+            nsView.state = state
+        }
+        let targetMask = BlurMaskImageCache.maskImage(forAlpha: maskAlpha)
+        if nsView.maskImage !== targetMask {
+            nsView.maskImage = targetMask
+        }
+    }
+}
+
+/// Renders the selectable full-screen behind-window optical frosted-glass backdrop blur styles.
+/// - In `SummonDirect` (`DIRECT_DISTRIBUTION`), directly drives macOS's hardware-accelerated `CABackdropLayer`
+///   Gaussian blur radius (`0..56 px`) and color vibrancy saturation (`colorSaturate`) while stripping Apple's
+///   heavy 48% milky gray material fill—delivering true, crisp, tint-free optical frosted glass with zero open flash!
+/// - In the Mac App Store target (`Summon`), uses strictly public `NSVisualEffectView` / `NSGlassEffectView` APIs.
+struct BackdropBlurLayer: View {
+    let style: BackdropBlurStyle
+    let intensity: Double
+    let isDark: Bool
+
+    var body: some View {
+        let clamped = max(0.0, min(1.0, intensity))
+        if style == .none || clamped < 0.01 {
+            EmptyView()
+        } else {
+            ZStack {
+                #if DIRECT_DISTRIBUTION
+                OpticalBackdropBlurRepresentable(style: style, intensity: clamped, isDark: isDark)
+                #else
+                VisualEffectView(
+                    material: appStoreMaterial(for: style, isDark: isDark),
+                    blendingMode: .behindWindow,
+                    state: .active,
+                    maskAlpha: clamped
+                )
+                #endif
+
+                if style == .etchedGlass {
+                    Image(nsImage: SurfaceTextureCache.paperGrain)
+                        .resizable(resizingMode: .tile)
+                        .opacity((isDark ? 0.065 : 0.055) * clamped)
+                        .blendMode(.overlay)
+                }
+            }
+        }
+    }
+
+    #if !DIRECT_DISTRIBUTION
+    private func appStoreMaterial(for style: BackdropBlurStyle, isDark: Bool) -> NSVisualEffectView.Material {
+        switch style {
+        case .none: return .hudWindow
+        case .clearFrost: return .hudWindow
+        case .appleVibrancy: return .fullScreenUI
+        case .softMist: return isDark ? .menu : .popover
+        case .cinemaBokeh: return .fullScreenUI
+        case .etchedGlass: return .hudWindow
+        }
+    }
+    #endif
+}
+
+#if DIRECT_DISTRIBUTION
+/// True optical behind-window Gaussian blur view backed by `NSVisualEffectView`'s WindowServer-registered
+/// `backdrop` layer—stripping the opaque milky/dark `fill` & `tone` sublayers so blur strength smoothly adjusts
+/// the real Gaussian blur pixel radius (`inputRadius`) and vibrancy saturation (`colorSaturate`).
+private struct OpticalBackdropBlurRepresentable: NSViewRepresentable {
+    let style: BackdropBlurStyle
+    let intensity: Double
+    let isDark: Bool
+
+    func makeNSView(context: Context) -> OpticalBackdropBlurNSView {
+        let view = OpticalBackdropBlurNSView()
+        view.configure(style: style, intensity: intensity, isDark: isDark)
+        return view
+    }
+
+    func updateNSView(_ nsView: OpticalBackdropBlurNSView, context: Context) {
+        nsView.configure(style: style, intensity: intensity, isDark: isDark)
+    }
+
+    final class OpticalBackdropBlurNSView: NSVisualEffectView {
+        private var blurStyle: BackdropBlurStyle = .clearFrost
+        private var blurIntensity: Double = 0.50
+        private var isDarkAppearance: Bool = false
+
+        override init(frame frameRect: NSRect) {
+            super.init(frame: frameRect)
+            setupBase()
+        }
+
+        required init?(coder: NSCoder) {
+            super.init(coder: coder)
+            setupBase()
+        }
+
+        private func setupBase() {
+            wantsLayer = true
+            layerUsesCoreImageFilters = false
+            blendingMode = .behindWindow
+            state = .active
+            material = .hudWindow
+            maskImage = nil
+        }
+
+        func configure(style: BackdropBlurStyle, intensity: Double, isDark: Bool) {
+            self.blurStyle = style
+            self.blurIntensity = max(0.0, min(1.0, intensity))
+            self.isDarkAppearance = isDark
+            if self.blendingMode != .behindWindow { self.blendingMode = .behindWindow }
+            if self.state != .active { self.state = .active }
+            if self.material != .hudWindow { self.material = .hudWindow }
+            applyOpticalParameters()
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            applyOpticalParameters()
+            // Re-apply right after AppKit builds its initial material sublayers on first attach
+            DispatchQueue.main.async { [weak self] in
+                self?.applyOpticalParameters()
+            }
+        }
+
+        override func updateLayer() {
+            super.updateLayer()
+            applyOpticalParameters()
+        }
+
+        override func layout() {
+            super.layout()
+            applyOpticalParameters()
+        }
+
+        private func opticalRecipe() -> (radius: CGFloat, saturation: CGFloat, fillOpacity: Float, toneOpacity: Float) {
+            let t = CGFloat(blurIntensity)
+            switch blurStyle {
+            case .none:
+                return (0.0, 1.0, 0.0, 0.0)
+            case .clearFrost:
+                // Pure crystal tint-free optical frosted glass: smooth 1..28 px radius, natural clarity
+                return (1.0 + 27.0 * t, 1.08 + 0.14 * t, 0.0, 0.0)
+            case .appleVibrancy:
+                // VisionOS / Control Center luminous vibrant glass: silky 3..38 px radius + rich saturation
+                return (3.0 + 35.0 * t, 1.35 + 0.55 * t, Float(0.11 * t), 0.0)
+            case .softMist:
+                // Airy photographic soft-focus mist: gentle 1..14 px radius + subtle luminous frost haze
+                return (1.0 + 13.0 * t, 0.96 - 0.10 * t, Float(0.16 * t), Float(0.08 * t))
+            case .cinemaBokeh:
+                // Deep cinema bokeh: wide 6..52 px painterly blur with zero muddy gray wall
+                return (6.0 + 46.0 * t, 1.15 + 0.25 * t, 0.0, 0.0)
+            case .etchedGlass:
+                // Architectural sandblasted frost: crisp 2..26 px radius + delicate matte lift
+                return (2.0 + 24.0 * t, 1.02, Float(0.09 * t), 0.0)
+            }
+        }
+
+        private func applyOpticalParameters() {
+            guard let rootSublayers = layer?.sublayers else { return }
+            let recipe = opticalRecipe()
+
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            defer { CATransaction.commit() }
+
+            for container in rootSublayers {
+                let candidates = [container] + (container.sublayers ?? [])
+                for sub in candidates {
+                    let name = sub.name ?? ""
+                    if name == "backdrop" || String(describing: type(of: sub)).contains("BackdropLayer") {
+                        sub.setValue(recipe.radius, forKeyPath: "filters.gaussianBlur.inputRadius")
+                        sub.setValue(recipe.saturation, forKeyPath: "filters.colorSaturate.inputAmount")
+                    } else if name == "fill" {
+                        sub.opacity = recipe.fillOpacity
+                    } else if name == "tone" {
+                        sub.opacity = recipe.toneOpacity
+                    } else if name == "Chameleon" {
+                        sub.opacity = 0.0
+                    }
+                }
+            }
+        }
+    }
+}
+#endif
+
+// MARK: - Theme Environment Injector
+
+/// Injects resolved `AppTheme` tokens, explicit Light/Dark color scheme (live-synced to macOS in System mode),
+/// and accent tint into any SwiftUI subtree.
+struct AppThemeEnvironmentModifier: ViewModifier {
+    let store: CanvasStore
+    private let systemAppearance = SystemAppearanceObserver.shared
+
+    private var effectiveColorScheme: ColorScheme {
+        switch store.settings.appearancePreference {
+        case .system: return systemAppearance.colorScheme
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+
+    func body(content: Content) -> some View {
+        let scheme = effectiveColorScheme
+        let resolved = store.activeTheme.resolve(
+            for: scheme,
+            surfaceOverride: store.settings.surfaceEffect
+        )
+        content
+            .environment(\.resolvedTheme, resolved)
+            .tint(resolved.accent)
+            // Always pass explicit .light/.dark (never nil) so switching Light -> Dark -> System
+            // ALWAYS updates SwiftUI views immediately on macOS.
+            .preferredColorScheme(scheme)
+    }
+}
+
+// MARK: - Specular Rim & Material Texture Overlays
+
+private struct ThemeMaterialRimOverlay: View {
+    let cornerRadius: CGFloat
+    let theme: ResolvedTheme
+    let increasedContrast: Bool
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let stroke = theme.borderColor(increasedContrast: increasedContrast)
+        let lineW: CGFloat = increasedContrast ? 1.5 : theme.traits.borderWidth
+        let material = theme.effectiveMaterialStyle
+
+        ZStack {
+            switch material {
+            case .clearGlass:
+                // Bright crystal glass rim light + luminous top refraction edge
+                shape.strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            Color.white.opacity(theme.isDark ? 0.52 : 0.96),
+                            Color.white.opacity(theme.isDark ? 0.16 : 0.44),
+                            Color.white.opacity(theme.isDark ? 0.08 : 0.24)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: max(1.25, lineW)
+                )
+
+            case .frostedGlass:
+                // Crisp overhead specular rim light + subtle neutral glass edge
+                shape.strokeBorder(stroke.opacity(theme.isDark ? 0.65 : 0.72), lineWidth: lineW)
+                shape.strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            Color.white.opacity(theme.isDark ? 0.34 : 0.92),
+                            Color.white.opacity(theme.isDark ? 0.08 : 0.22),
+                            Color.clear
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    lineWidth: 1.15
+                )
+
+            case .luminousGlass:
+                // Smoked glass catching subtle directional light from top-left
+                shape.strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            (theme.glow ?? theme.accent).opacity(theme.isDark ? 0.56 : 0.36),
+                            stroke.opacity(0.65),
+                            stroke.opacity(0.35)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: max(1.1, lineW)
+                )
+                shape.strokeBorder(
+                    LinearGradient(
+                        colors: [Color.white.opacity(theme.isDark ? 0.26 : 0.76), Color.clear],
+                        startPoint: .top,
+                        endPoint: .center
+                    ),
+                    lineWidth: 0.95
+                )
+
+            case .prismGlass:
+                // Iridescent dual-tone outrun prism edge
+                shape.strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            theme.accent.opacity(theme.isDark ? 0.92 : 0.70),
+                            ColorPalette.color(fromHex: "#00E5FF").opacity(theme.isDark ? 0.76 : 0.50),
+                            theme.accent.opacity(theme.isDark ? 0.58 : 0.36)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: max(1.4, lineW)
+                )
+
+            case .industrialMatte:
+                // Machined precision chassis: sharp outer hairline + prominent top/bottom inner bevel
+                shape.strokeBorder(stroke, lineWidth: max(1.0, lineW))
+                shape.inset(by: 1)
+                    .stroke(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(theme.isDark ? 0.20 : 0.85),
+                                Color.clear,
+                                Color.black.opacity(theme.isDark ? 0.45 : 0.14)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 1.2
+                    )
+
+            case .tactilePaper:
+                // Quiet deckled ink hairline border + subtle recessed stationery rule
+                shape.strokeBorder(stroke.opacity(0.95), lineWidth: lineW)
+                shape.inset(by: 2.5)
+                    .strokeBorder(stroke.opacity(theme.isDark ? 0.28 : 0.36), lineWidth: 0.5)
+
+            case .crtPhosphor:
+                // Sharp phosphor instrument border with warm luminous glow
+                shape.strokeBorder(
+                    theme.isDark ? theme.accent.opacity(0.65) : stroke,
+                    lineWidth: max(1.1, lineW)
+                )
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+private struct ThemeMaterialTextureLayer: View {
+    let materialStyle: ThemeMaterialStyle
+    let isDark: Bool
+
+    var body: some View {
+        switch materialStyle {
+        case .tactilePaper:
+            Image(nsImage: SurfaceTextureCache.paperGrain)
+                .resizable(resizingMode: .tile)
+                .opacity(isDark ? 0.062 : 0.070)
+                .blendMode(.overlay)
+                .allowsHitTesting(false)
+
+        case .crtPhosphor:
+            Image(nsImage: SurfaceTextureCache.scanlineTile)
+                .resizable(resizingMode: .tile)
+                .opacity(isDark ? 0.28 : 0.09)
+                .allowsHitTesting(false)
+
+        case .clearGlass:
+            // Bright diagonal crystal glass refraction sheen
+            LinearGradient(
+                colors: [
+                    Color.white.opacity(isDark ? 0.16 : 0.44),
+                    Color.white.opacity(isDark ? 0.04 : 0.12),
+                    Color.clear
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            .allowsHitTesting(false)
+
+        case .frostedGlass, .luminousGlass, .prismGlass:
+            // Delicate overhead sheen gradient mimicking polished glass refraction
+            LinearGradient(
+                colors: [
+                    Color.white.opacity(isDark ? 0.10 : 0.34),
+                    Color.white.opacity(0.0)
+                ],
+                startPoint: .topLeading,
+                endPoint: .center
+            )
+            .allowsHitTesting(false)
+
+        case .industrialMatte:
+            LinearGradient(
+                colors: [
+                    Color.white.opacity(isDark ? 0.06 : 0.26),
+                    Color.clear,
+                    Color.black.opacity(isDark ? 0.12 : 0.05)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .allowsHitTesting(false)
+        }
+    }
+}
+
+// MARK: - Surface Modifiers (Controls, Panels, and Dedicated Cards)
+
+/// Theme-aware native glass / tactile control surface for HUD pills & floating toolbar controls.
+struct AdaptiveGlassControlModifier: ViewModifier {
+    let customCornerRadius: CGFloat?
+    @Environment(\.resolvedTheme) private var theme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        let radius = customCornerRadius ?? theme.traits.controlCornerRadius
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let material = theme.effectiveMaterialStyle
+
+        if reduceTransparency || !material.usesFrostedBackdrop {
+            content
+                .background(
+                    ZStack {
+                        theme.panelHeader
+                        ThemeMaterialTextureLayer(materialStyle: material, isDark: theme.isDark)
+                    }
+                    .clipShape(shape)
+                )
+                .overlay(ThemeMaterialRimOverlay(cornerRadius: radius, theme: theme, increasedContrast: contrast == .increased))
+                .shadow(color: Color.black.opacity(theme.isDark ? 0.30 : 0.08), radius: 10, x: 0, y: 4)
+        } else if #available(macOS 26.0, *) {
+            let tintAlpha: Double = material == .clearGlass
+                ? (theme.isDark ? 0.16 : 0.22)
+                : (theme.isDark ? 0.32 : 0.40)
+            content
+                .background(theme.glassTint.opacity(tintAlpha), in: shape)
+                .glassEffect(.regular, in: shape)
+                .overlay(ThemeMaterialRimOverlay(cornerRadius: radius, theme: theme, increasedContrast: contrast == .increased))
+                .shadow(color: Color.black.opacity(theme.isDark ? 0.32 : 0.10), radius: 12, x: 0, y: 4)
+        } else {
+            let tintAlpha: Double = material == .clearGlass
+                ? (theme.isDark ? 0.22 : 0.28)
+                : (theme.isDark ? 0.40 : 0.50)
+            content
+                .background(
+                    ZStack {
+                        VisualEffectView(
+                            material: material == .clearGlass ? .fullScreenUI : (theme.isDark ? .hudWindow : .popover),
+                            blendingMode: .behindWindow
+                        )
+                        theme.glassTint.opacity(tintAlpha)
+                        ThemeMaterialTextureLayer(materialStyle: material, isDark: theme.isDark)
+                    }
+                    .clipShape(shape)
+                )
+                .overlay(ThemeMaterialRimOverlay(cornerRadius: radius, theme: theme, increasedContrast: contrast == .increased))
+                .shadow(color: Color.black.opacity(theme.isDark ? 0.34 : 0.10), radius: 12, x: 0, y: 4)
+        }
+    }
+}
+
+/// Elevated themed panel surface for Master List, Card Editor, Hover Descriptions, and Pickers.
+/// Uses genuine frosted glass vibrancy on Glass modes, archival cotton grain on Paper,
+/// machined bevels on Industrial, neon rim on Prism, scanlines on CRT, and multi-layered shadows.
+struct ContentPanelSurfaceModifier: ViewModifier {
+    let customCornerRadius: CGFloat?
+    let elevation: CGFloat
+    @Environment(\.resolvedTheme) private var theme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        let radius = customCornerRadius ?? theme.traits.panelCornerRadius
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let material = theme.effectiveMaterialStyle
+        let useBlur = !reduceTransparency && material.usesFrostedBackdrop
+        let surfaceOpacity: Double = {
+            if reduceTransparency { return 1.0 }
+            switch material {
+            case .clearGlass:
+                return theme.isDark ? 0.28 : 0.34
+            case .frostedGlass:
+                return theme.isDark ? 0.54 : 0.60
+            case .luminousGlass, .prismGlass:
+                return theme.isDark ? 0.64 : 0.70
+            case .tactilePaper, .industrialMatte, .crtPhosphor:
+                return 0.985
+            }
+        }()
+
+        let glowColor: Color = {
+            if material == .prismGlass { return theme.accent }
+            if material == .crtPhosphor && theme.isDark { return theme.accent }
+            return theme.glow ?? .clear
+        }()
+        let hasGlow = (material == .prismGlass || (material == .crtPhosphor && theme.isDark) || theme.glow != nil)
+
+        content
+            .background(
+                ZStack {
+                    if useBlur {
+                        VisualEffectView(
+                            material: material == .clearGlass ? .fullScreenUI : (theme.isDark ? .hudWindow : .popover),
+                            blendingMode: .behindWindow
+                        )
+                    }
+                    theme.panelSurface.opacity(surfaceOpacity)
+                    ThemeMaterialTextureLayer(materialStyle: material, isDark: theme.isDark)
+                }
+                .clipShape(shape)
+            )
+            .clipShape(shape)
+            .overlay(ThemeMaterialRimOverlay(cornerRadius: radius, theme: theme, increasedContrast: contrast == .increased))
+            // Sharp contact shadow + diffuse realistic elevation shadow
+            .shadow(color: Color.black.opacity(theme.isDark ? 0.34 : 0.09), radius: 2, x: 0, y: 1)
+            .shadow(
+                color: Color.black.opacity(theme.palette.shadowOpacity * 0.78),
+                radius: elevation,
+                x: 0,
+                y: elevation * 0.38
+            )
+            .shadow(
+                color: glowColor.opacity(hasGlow ? (theme.isDark ? 0.22 : 0.08) : 0),
+                radius: hasGlow ? elevation * 0.95 : 0,
+                x: 0,
+                y: 0
+            )
+    }
+}
+
+/// Distinct physical card surface respecting the card's own custom background color while
+/// inheriting the active surface materiality (clear glass, frosted glass, smoked glass,
+/// cotton paper grain, machined bevel, prism rim, or CRT micro-scanlines).
+struct ThemedCardSurfaceModifier: ViewModifier {
+    let backgroundHex: String
+    let cornerRadius: CGFloat
+    let isHovered: Bool
+    let isDragging: Bool
+    let isFocused: Bool
+    let isJustCopied: Bool
+
+    @Environment(\.resolvedTheme) private var theme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let bgColor = ColorPalette.color(fromHex: backgroundHex)
+        let isCardDark = ColorPalette.relativeLuminance(ofHex: backgroundHex) < 0.35
+        let material = theme.effectiveMaterialStyle
+        let useFrosted = !reduceTransparency && material.usesFrostedBackdrop
+
+        let fillOpacity: Double = {
+            guard useFrosted else { return 1.0 }
+            switch material {
+            case .clearGlass: return isCardDark ? 0.42 : 0.46
+            case .frostedGlass: return isCardDark ? 0.64 : 0.68
+            case .luminousGlass, .prismGlass: return isCardDark ? 0.72 : 0.76
+            default: return 1.0
+            }
+        }()
+
+        content
+            .background(
+                ZStack {
+                    if useFrosted {
+                        VisualEffectView(
+                            material: material == .clearGlass ? .fullScreenUI : (isCardDark ? .hudWindow : .popover),
+                            blendingMode: .behindWindow
+                        )
+                    }
+                    bgColor.opacity(fillOpacity)
+                    ThemeMaterialTextureLayer(materialStyle: material, isDark: isCardDark)
+                }
+                .clipShape(shape)
+            )
+            .clipShape(shape)
+            .overlay(cardBorderOverlay(shape: shape, isCardDark: isCardDark, material: material))
+            // Realistic dual shadow: crisp contact + atmospheric elevation
+            .shadow(
+                color: Color.black.opacity(isDragging ? 0.24 : (isHovered ? 0.16 : 0.11)),
+                radius: isDragging ? 3 : 1.5,
+                x: 0,
+                y: isDragging ? 2 : 1
+            )
+            .shadow(
+                color: Color.black.opacity(isDragging ? 0.28 : (isHovered ? 0.20 : 0.13)),
+                radius: isDragging ? 24 : (isHovered ? 16 : 10),
+                x: 0,
+                y: isDragging ? 14 : (isHovered ? 8 : 4)
+            )
+    }
+
+    @ViewBuilder
+    private func cardBorderOverlay(shape: RoundedRectangle, isCardDark: Bool, material: ThemeMaterialStyle) -> some View {
+        if isJustCopied || isFocused {
+            shape.strokeBorder(theme.accent.opacity(0.85), lineWidth: 1.75)
+        } else {
+            ZStack {
+                switch material {
+                case .clearGlass:
+                    shape.strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(isCardDark ? 0.50 : 0.94),
+                                Color.white.opacity(isCardDark ? 0.14 : 0.36),
+                                ColorPalette.subtleBorderColor(forBackgroundHex: backgroundHex, increasedContrast: contrast == .increased)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1.25
+                    )
+
+                case .prismGlass:
+                    shape.strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                theme.accent.opacity(0.80),
+                                ColorPalette.color(fromHex: "#00E5FF").opacity(0.60)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1.25
+                    )
+
+                case .industrialMatte:
+                    shape.strokeBorder(
+                        ColorPalette.subtleBorderColor(forBackgroundHex: backgroundHex, increasedContrast: contrast == .increased),
+                        lineWidth: 1
+                    )
+                    shape.inset(by: 1).stroke(
+                        LinearGradient(
+                            colors: [Color.white.opacity(isCardDark ? 0.20 : 0.80), Color.clear, Color.black.opacity(0.18)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 1
+                    )
+
+                case .tactilePaper:
+                    shape.strokeBorder(
+                        ColorPalette.subtleBorderColor(forBackgroundHex: backgroundHex, increasedContrast: contrast == .increased),
+                        lineWidth: 1
+                    )
+                    shape.inset(by: 2.5).strokeBorder(
+                        ColorPalette.subtleBorderColor(forBackgroundHex: backgroundHex, increasedContrast: false).opacity(0.55),
+                        lineWidth: 0.5
+                    )
+
+                case .crtPhosphor:
+                    shape.strokeBorder(
+                        isCardDark ? theme.accent.opacity(0.55) : ColorPalette.subtleBorderColor(forBackgroundHex: backgroundHex, increasedContrast: contrast == .increased),
+                        lineWidth: 1.1
+                    )
+
+                case .frostedGlass, .luminousGlass:
+                    shape.strokeBorder(
+                        ColorPalette.subtleBorderColor(forBackgroundHex: backgroundHex, increasedContrast: contrast == .increased),
+                        lineWidth: contrast == .increased ? 1.5 : 1
+                    )
+                    shape.strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(isCardDark ? 0.30 : 0.85),
+                                Color.white.opacity(0.05),
+                                Color.clear
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 1.1
+                    )
+                }
+            }
+            .allowsHitTesting(false)
+        }
+    }
+}
+
+extension View {
+    func applyAppTheme(store: CanvasStore) -> some View {
+        modifier(AppThemeEnvironmentModifier(store: store))
+    }
+
+    func adaptiveGlassControl(cornerRadius: CGFloat? = nil) -> some View {
+        modifier(AdaptiveGlassControlModifier(customCornerRadius: cornerRadius))
+    }
+
+    func contentPanelSurface(cornerRadius: CGFloat? = nil, elevation: CGFloat = 18) -> some View {
+        modifier(ContentPanelSurfaceModifier(customCornerRadius: cornerRadius, elevation: elevation))
+    }
+
+    func themedCardSurface(
+        backgroundHex: String,
+        cornerRadius: CGFloat,
+        isHovered: Bool,
+        isDragging: Bool,
+        isFocused: Bool,
+        isJustCopied: Bool
+    ) -> some View {
+        modifier(ThemedCardSurfaceModifier(
+            backgroundHex: backgroundHex,
+            cornerRadius: cornerRadius,
+            isHovered: isHovered,
+            isDragging: isDragging,
+            isFocused: isFocused,
+            isJustCopied: isJustCopied
+        ))
+    }
+}
+
+/// Consistent macOS typography helpers respecting both Reading Text Scale and active Theme font personality (§6.1, §14.1).
+enum AppTypography {
+    static func title(_ scale: ReadingTextScale = .standard, traits: ThemeStyleTraits = ThemeCatalog.studio.traits) -> Font {
+        .system(size: 14.5 * scale.multiplier, weight: .semibold, design: traits.titleFont.swiftUIDesign)
+    }
+
+    static func body(_ scale: ReadingTextScale = .standard, traits: ThemeStyleTraits = ThemeCatalog.studio.traits) -> Font {
+        .system(size: 13 * scale.multiplier, weight: .regular, design: traits.bodyFont.swiftUIDesign)
+    }
+
+    static func bodyMedium(_ scale: ReadingTextScale = .standard, traits: ThemeStyleTraits = ThemeCatalog.studio.traits) -> Font {
+        .system(size: 13 * scale.multiplier, weight: .medium, design: traits.bodyFont.swiftUIDesign)
+    }
+
+    static func secondary(_ scale: ReadingTextScale = .standard, traits: ThemeStyleTraits = ThemeCatalog.studio.traits) -> Font {
+        .system(size: 12 * scale.multiplier, weight: .regular, design: traits.bodyFont.swiftUIDesign)
+    }
+
+    static func caption(_ scale: ReadingTextScale = .standard, traits: ThemeStyleTraits = ThemeCatalog.studio.traits) -> Font {
+        .system(size: 11 * scale.multiplier, weight: .medium, design: traits.bodyFont.swiftUIDesign)
+    }
+
+    static func nsBodyFont(_ scale: ReadingTextScale = .standard) -> NSFont {
+        NSFont.systemFont(ofSize: 13 * scale.multiplier, weight: .regular)
+    }
+}

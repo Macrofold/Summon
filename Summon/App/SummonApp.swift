@@ -1,0 +1,302 @@
+import Foundation
+import AppKit
+import Carbon
+import SwiftUI
+import ServiceManagement
+
+@main
+struct SummonMain {
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = AppDelegate()
+        app.delegate = delegate
+        app.run()
+    }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    private var instanceLock: SingleInstanceLock?
+    private var store: CanvasStore?
+    private var hotKeyManager: GlobalHotKeyManager?
+    private var overlayController: OverlayWindowController?
+    private var statusBarController: StatusBarController?
+    private var settingsWindow: NSWindow?
+
+    private var isRunningUnitTests: Bool {
+        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // Keep app out of Dock so floating overlays layer over full-screen Spaces cleanly (§4.1, §4.3)
+        NSApp.setActivationPolicy(.accessory)
+        installStandardMainMenu()
+
+        // Avoid spawning live global hotkeys or UI chrome during XCTest host runs
+        guard !isRunningUnitTests else { return }
+
+        // Resolve unified storage and acquire kernel-managed advisory lock before opening the workspace
+        // so the Mac App Store and Direct editions never write concurrently to the same store.json.
+        let persistence = CanvasStorePersistence()
+        let lock = SingleInstanceLock(baseDirectory: persistence.baseDirectory)
+        guard lock.tryAcquire() else {
+            NSApp.activate(ignoringOtherApps: true)
+            let alert = NSAlert()
+            alert.alertStyle = .informational
+            alert.messageText = "Summon is already running"
+            alert.informativeText = "Another copy of Summon (for example, the App Store or Direct edition) is currently open and using the same workspace. Quit the other copy first to prevent conflicting edits."
+            alert.addButton(withTitle: "Quit")
+            alert.runModal()
+            NSApp.terminate(nil)
+            return
+        }
+        self.instanceLock = lock
+
+        let store = CanvasStore(persistence: persistence)
+        let hotKeyManager = GlobalHotKeyManager()
+        let overlayController = OverlayWindowController(store: store)
+        let statusBarController = StatusBarController(store: store, hotKeyManager: hotKeyManager)
+
+        self.store = store
+        self.hotKeyManager = hotKeyManager
+        self.overlayController = overlayController
+        self.statusBarController = statusBarController
+
+        overlayController.onOpenSettings = { [weak self] in
+            self?.openSettingsWindow()
+        }
+
+        statusBarController.onToggleOverlay = { [weak self] in
+            self?.overlayController?.toggleOverlay()
+        }
+        statusBarController.onOpenSettings = { [weak self] in
+            self?.openSettingsWindow()
+        }
+        statusBarController.onQuitRequested = {
+            NSApp.terminate(nil)
+        }
+
+        store.onPersistenceHealthChanged = { [weak statusBarController] _ in
+            statusBarController?.updateButtonAppearance()
+        }
+        store.onShortcutChanged = { [weak self] newShortcut in
+            self?.registerShortcut(newShortcut)
+        }
+        store.onAppearanceChanged = { [weak self] preference in
+            self?.applyAppAppearance(preference)
+        }
+        store.onShowInDockChanged = { [weak self] showInDock in
+            self?.applyDockVisibility(showInDock)
+        }
+        SystemAppearanceObserver.shared.onSystemAppearanceChanged = { [weak self] _ in
+            guard let self, let store = self.store, store.settings.appearancePreference == .system else { return }
+            self.applyAppAppearance(.system)
+        }
+
+        applyDockVisibility(store.settings.showInDock)
+        applyAppAppearance(store.settings.appearancePreference)
+        registerShortcut(store.settings.shortcut)
+        syncLoginItemStatusFromSystem()
+
+        // Present the floating canvas immediately on manual launch (Finder / Spotlight / Applications)
+        // so users and App Review see immediate feedback instead of a silent menu-bar-only launch.
+        // Stay quiet when launched automatically at macOS login or when suppressed for headless smoke tests.
+        let launchedAsLoginItem = Self.wasLaunchedAsLoginItem()
+        let suppressInitialOverlay = ProcessInfo.processInfo.arguments.contains("--no-initial-overlay")
+        if !launchedAsLoginItem && !suppressInitialOverlay {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+                guard let self, let overlay = self.overlayController else { return }
+                if !overlay.isOverlayShown {
+                    overlay.showOverlay()
+                }
+            }
+        }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        // Re-launching / double-clicking the app while already running always summons the canvas.
+        if let overlayController, !overlayController.isOverlayShown {
+            overlayController.showOverlay()
+        }
+        return true
+    }
+
+    private static func wasLaunchedAsLoginItem() -> Bool {
+        guard let event = NSAppleEventManager.shared().currentAppleEvent,
+              event.eventID == kAEOpenApplication,
+              let propData = event.paramDescriptor(forKeyword: keyAEPropData) else {
+            return false
+        }
+        return propData.enumCodeValue == keyAELaunchedAsLogInItem
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let store else { return .terminateNow }
+
+        // Flush pending edits cleanly before termination (§7.2)
+        let saved = store.flushPendingSave()
+        if saved && store.persistenceError == nil && !store.hasUnsavedChanges {
+            return .terminateNow
+        }
+
+        // Persistence failed: require an explicit Keep App Open vs Quit Without Saving decision (§7.2)
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = "You have unsaved changes"
+        alert.informativeText = "Summon could not write your latest edits to disk (\(store.persistenceError ?? "unknown storage error")). Quitting now will discard those unsaved changes."
+        alert.addButton(withTitle: "Keep App Open")
+        alert.addButton(withTitle: "Quit Without Saving")
+
+        let response = alert.runModal()
+        return response == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        hotKeyManager?.unregisterCurrentHotKey()
+        store?.terminalManager.terminateAllSessions()
+        store?.browserManager.closeAllSessions()
+        _ = store?.flushPendingSave()
+        instanceLock?.release()
+    }
+
+    // MARK: - Shortcut & Appearance
+
+    private func registerShortcut(_ shortcut: GlobalShortcut) {
+        hotKeyManager?.register(shortcut: shortcut) { [weak self] in
+            self?.overlayController?.toggleOverlay()
+        }
+        if case .failed(_, _, let explanation) = hotKeyManager?.status {
+            store?.errorBanner = explanation
+        }
+        statusBarController?.updateButtonAppearance()
+    }
+
+    private func applyDockVisibility(_ showInDock: Bool) {
+        NSApp.setActivationPolicy(showInDock ? .regular : .accessory)
+    }
+
+    private func applyAppAppearance(_ preference: AppearancePreference) {
+        SystemAppearanceObserver.shared.refresh()
+        let effectiveScheme = SystemAppearanceObserver.effectiveColorScheme(for: preference)
+        let targetAppearance = NSAppearance(named: effectiveScheme == .dark ? .darkAqua : .aqua)
+        // Always assign explicit aqua / darkAqua resolved from live macOS System preference so
+        // switching Light -> Dark -> System updates overlay, settings, popovers, and AppKit views instantly.
+        NSApp.appearance = targetAppearance
+        overlayController?.applyAppearancePreference(preference)
+        settingsWindow?.appearance = targetAppearance
+    }
+
+    private func syncLoginItemStatusFromSystem() {
+        guard let store else { return }
+        let enabled = SMAppService.mainApp.status == .enabled
+        if store.settings.launchAtLogin != enabled {
+            store.settings.launchAtLogin = enabled
+        }
+    }
+
+    // MARK: - Settings Window
+
+    func openSettingsWindow() {
+        guard let store, let hotKeyManager else { return }
+
+        if let existing = settingsWindow {
+            applyAppAppearance(store.settings.appearancePreference)
+            existing.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+
+        let settingsView = SettingsView(store: store, hotKeyManager: hotKeyManager)
+        let hostingController = NSHostingController(rootView: settingsView)
+        let window = NSWindow(contentViewController: hostingController)
+        window.title = "Summon Settings"
+        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+        window.minSize = NSSize(width: 640, height: 580)
+        window.setContentSize(NSSize(width: 700, height: 680))
+        window.center()
+        window.isReleasedWhenClosed = false
+        window.level = .floating
+        window.delegate = self
+
+        self.settingsWindow = window
+        applyAppAppearance(store.settings.appearancePreference)
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    // MARK: - Standard Main Menu (Guarantees Cmd+C/V/X/Z/A work inside LSUIElement nonactivatingPanel!)
+
+    private func installStandardMainMenu() {
+        let mainMenu = NSMenu()
+
+        let appMenuItem = NSMenuItem()
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "About Summon", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(.separator())
+        let quitItem = NSMenuItem(title: "Quit Summon", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(quitItem)
+        appMenuItem.submenu = appMenu
+        mainMenu.addItem(appMenuItem)
+
+        let editMenuItem = NSMenuItem()
+        let editMenu = NSMenu(title: "Edit")
+        editMenu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        editMenu.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        editMenu.addItem(.separator())
+        editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        let pastePlain = NSMenuItem(
+            title: "Paste as Plain Text",
+            action: #selector(NSTextView.pasteAsPlainText(_:)),
+            keyEquivalent: "V"
+        )
+        pastePlain.keyEquivalentModifierMask = [.command, .option, .shift]
+        editMenu.addItem(pastePlain)
+        editMenu.addItem(withTitle: "Delete", action: #selector(NSText.delete(_:)), keyEquivalent: "")
+        editMenu.addItem(.separator())
+        editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editMenuItem.submenu = editMenu
+        mainMenu.addItem(editMenuItem)
+
+        NSApp.mainMenu = mainMenu
+    }
+}
+
+// MARK: - Modern Mac App Store Launch at Login Helper (SMAppService)
+
+@MainActor
+public enum LoginItemManager {
+    public static var isEnabled: Bool {
+        SMAppService.mainApp.status == .enabled
+    }
+
+    public static var statusDescription: String {
+        switch SMAppService.mainApp.status {
+        case .enabled:
+            return "Enabled — starts automatically when you log in."
+        case .notRegistered:
+            return "Off"
+        case .requiresApproval:
+            return "Requires approval in System Settings → General → Login Items."
+        case .notFound:
+            return "Unavailable in this build environment."
+        @unknown default:
+            return "Unknown status"
+        }
+    }
+
+    public static func setEnabled(_ enabled: Bool) -> Result<Void, Error> {
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+            return .success(())
+        } catch {
+            return .failure(error)
+        }
+    }
+}

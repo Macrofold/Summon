@@ -1,0 +1,532 @@
+import Foundation
+import AppKit
+import SwiftUI
+import Observation
+import SwiftTerm
+import Darwin
+
+/// Live, persistent PTY terminal session owned per Terminal card (`SwiftTerm.LocalProcessTerminalView`).
+/// Survives closing the card editor, dismissing/re-summoning the overlay, or switching profiles.
+/// Detects ANY running child process via macOS kernel `tcgetpgrp` + `proc_listchildpids` (not just click state!).
+@MainActor
+@Observable
+public final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
+    public let cardId: UUID
+    public private(set) var isStarted: Bool = false
+    public private(set) var isProcessRunning: Bool = false
+    public private(set) var runningProcessName: String?
+    public private(set) var recentPreviewLines: [String] = []
+    public private(set) var recentStyledPreviewLines: [AttributedString] = []
+    public private(set) var currentWorkingDirectory: String
+    public private(set) var sandboxBlockedMessage: String?
+
+    @ObservationIgnored public let terminalView: LocalProcessTerminalView
+    @ObservationIgnored nonisolated(unsafe) private var monitorTimer: Timer?
+    @ObservationIgnored private var appliedIsDark: Bool?
+
+    /// Returns true whenever any embedded SwiftTerm terminal currently holds keyboard focus.
+    public static var isAnyTerminalFocused: Bool {
+        NSApp.keyWindow?.firstResponder is TerminalView
+    }
+
+    public static var isRunningInsideAppSandbox: Bool {
+        ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"] != nil
+    }
+
+    public init(cardId: UUID, workingDirectory: String) {
+        self.cardId = cardId
+        self.currentWorkingDirectory = Self.resolvedDirectory(workingDirectory)
+        self.terminalView = LocalProcessTerminalView(frame: NSRect(x: 0, y: 0, width: 480, height: 260))
+        super.init()
+
+        self.terminalView.processDelegate = self
+        self.terminalView.scrollerStyle = .overlay
+        // Configure font ONCE before shell launch so SwiftTerm's resetFont() never soft-resets an active PTY.
+        self.terminalView.font = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
+        // Re-sync initial columns accounting for SwiftTerm's reservedScrollerWidth.
+        self.terminalView.setFrameSize(self.terminalView.frame.size)
+        applyTerminalColors(isDark: true)
+    }
+
+    deinit {
+        monitorTimer?.invalidate()
+    }
+
+    public func applyTerminalColors(isDark: Bool) {
+        guard appliedIsDark != isDark else { return }
+        appliedIsDark = isDark
+
+        terminalView.appearance = NSAppearance(named: isDark ? .darkAqua : .aqua)
+        terminalView.scrollerStyle = .overlay
+
+        if isDark {
+            terminalView.nativeBackgroundColor = NSColor(calibratedRed: 0.085, green: 0.095, blue: 0.130, alpha: 1.0)
+            terminalView.nativeForegroundColor = NSColor(calibratedRed: 0.88, green: 0.91, blue: 0.97, alpha: 1.0)
+            terminalView.caretColor = NSColor(calibratedRed: 0.48, green: 0.64, blue: 0.97, alpha: 1.0)
+            terminalView.selectedTextBackgroundColor = NSColor(calibratedRed: 0.24, green: 0.31, blue: 0.48, alpha: 0.72)
+            terminalView.installColors(Self.darkAnsiPalette)
+        } else {
+            terminalView.nativeBackgroundColor = NSColor(calibratedRed: 0.97, green: 0.97, blue: 0.98, alpha: 1.0)
+            terminalView.nativeForegroundColor = NSColor(calibratedRed: 0.11, green: 0.13, blue: 0.16, alpha: 1.0)
+            terminalView.caretColor = NSColor(calibratedRed: 0.18, green: 0.35, blue: 0.72, alpha: 1.0)
+            terminalView.installColors(Self.lightAnsiPalette)
+        }
+    }
+
+    private static func termColor(_ r: UInt8, _ g: UInt8, _ b: UInt8) -> SwiftTerm.Color {
+        SwiftTerm.Color(red: UInt16(r) * 257, green: UInt16(g) * 257, blue: UInt16(b) * 257)
+    }
+
+    /// Vibrant Tokyo Night / One Dark Pro 16-color ANSI palette for crisp syntax highlighting.
+    private static let darkAnsiPalette: [SwiftTerm.Color] = [
+        // Normal 0..7: Black, Red, Green, Yellow, Blue, Magenta, Cyan, White
+        termColor(0x24, 0x28, 0x3B),
+        termColor(0xF7, 0x76, 0x8E),
+        termColor(0x9E, 0xCE, 0x6A),
+        termColor(0xE0, 0xAF, 0x68),
+        termColor(0x7A, 0xA2, 0xF7),
+        termColor(0xBB, 0x9A, 0xF7),
+        termColor(0x7D, 0xCF, 0xFF),
+        termColor(0xC0, 0xCA, 0xF5),
+        // Bright 8..15
+        termColor(0x56, 0x5F, 0x89),
+        termColor(0xFF, 0x89, 0x9D),
+        termColor(0xB9, 0xF2, 0x7C),
+        termColor(0xFF, 0xC7, 0x77),
+        termColor(0x89, 0xB4, 0xFA),
+        termColor(0xD0, 0xB3, 0xFF),
+        termColor(0x9A, 0xE6, 0xFF),
+        termColor(0xEC, 0xF0, 0xFF)
+    ]
+
+    private static let lightAnsiPalette: [SwiftTerm.Color] = [
+        termColor(0x24, 0x29, 0x2F),
+        termColor(0xCF, 0x22, 0x2E),
+        termColor(0x11, 0x63, 0x29),
+        termColor(0x9A, 0x67, 0x00),
+        termColor(0x09, 0x69, 0xDA),
+        termColor(0x82, 0x50, 0xDF),
+        termColor(0x1B, 0x7C, 0x83),
+        termColor(0x57, 0x60, 0x6A),
+        termColor(0x6E, 0x77, 0x81),
+        termColor(0xE5, 0x53, 0x4B),
+        termColor(0x2D, 0xA4, 0x4E),
+        termColor(0xBF, 0x87, 0x00),
+        termColor(0x21, 0x8B, 0xFF),
+        termColor(0xA4, 0x75, 0xF9),
+        termColor(0x31, 0x92, 0xAA),
+        termColor(0x24, 0x29, 0x2F)
+    ]
+
+    /// Starts the interactive login shell PTY if not already alive.
+    public func ensureShellStarted(directory: String? = nil) {
+        guard !isStarted else { return }
+
+        if let dir = directory, !dir.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            currentWorkingDirectory = Self.resolvedDirectory(dir)
+        }
+
+        if Self.isRunningInsideAppSandbox {
+            sandboxBlockedMessage = "Embedded live shell terminals require the Direct build (macOS App Sandbox restricts launching external shells/CLIs)."
+            recentPreviewLines = [
+                "Live terminal requires Summon Direct.",
+                "Use the Direct build to run npm, python, claude, or shell tools."
+            ]
+            return
+        }
+
+        sandboxBlockedMessage = nil
+        let shell = ProcessInfo.processInfo.environment["SHELL"].flatMap { $0.isEmpty ? nil : $0 } ?? "/bin/zsh"
+        let env = Self.buildShellEnvironment()
+        let execName = "-" + URL(fileURLWithPath: shell).lastPathComponent
+
+        terminalView.startProcess(
+            executable: shell,
+            args: ["-l"],
+            environment: env,
+            execName: execName,
+            currentDirectory: currentWorkingDirectory
+        )
+        isStarted = true
+        startProcessMonitor()
+    }
+
+    /// Runs the card's configured command ONLY when no process is currently running inside the terminal.
+    /// Always `cd`s into the configured working directory first (if specified) before executing the command.
+    /// If ANY command/server/CLI is already running, clicking the card safely does nothing.
+    public func runConfiguredCommandIfIdle(directory: String, command: String) {
+        let wasAlreadyStarted = isStarted
+        ensureShellStarted(directory: directory)
+        guard isStarted, sandboxBlockedMessage == nil else { return }
+
+        // Synchronously refresh process status right before deciding so we never double-trigger
+        pollRunningProcessState()
+        guard !isProcessRunning else { return }
+
+        let trimmedCmd = command.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedDir = directory.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedCmd.isEmpty || !trimmedDir.isEmpty else { return }
+
+        let expandedDir = trimmedDir.isEmpty ? "" : (trimmedDir as NSString).expandingTildeInPath
+        if !expandedDir.isEmpty {
+            currentWorkingDirectory = expandedDir
+        }
+
+        let payload: String
+        if !expandedDir.isEmpty && !trimmedCmd.isEmpty {
+            payload = "cd \(Self.shellQuote(expandedDir)) && \(trimmedCmd)\r"
+        } else if !expandedDir.isEmpty {
+            payload = "cd \(Self.shellQuote(expandedDir))\r"
+        } else {
+            payload = "\(trimmedCmd)\r"
+        }
+
+        // Wait briefly on a brand-new shell start so zsh prompt initializes cleanly before receiving the command
+        if !wasAlreadyStarted {
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 350_000_000)
+                guard let self, self.isStarted, !self.isProcessRunning else { return }
+                self.sendInput(payload)
+                self.pollRunningProcessState()
+            }
+        } else {
+            sendInput(payload)
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 120_000_000)
+                self?.pollRunningProcessState()
+            }
+        }
+    }
+
+    public func sendInput(_ text: String) {
+        guard isStarted, sandboxBlockedMessage == nil else { return }
+        terminalView.send(txt: text)
+    }
+
+    public func sendInterrupt() {
+        guard isStarted else { return }
+        // Send ETX (Ctrl+C) directly into the PTY
+        terminalView.send([0x03])
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            self?.pollRunningProcessState()
+        }
+    }
+
+    public func clearScreen() {
+        guard isStarted else { return }
+        terminalView.send([0x0C]) // Ctrl+L
+    }
+
+    public func restartShell(directory: String) {
+        terminate()
+        currentWorkingDirectory = Self.resolvedDirectory(directory)
+        ensureShellStarted(directory: directory)
+    }
+
+    public func terminate() {
+        monitorTimer?.invalidate()
+        monitorTimer = nil
+        if isStarted {
+            let pid = terminalView.process.shellPid
+            if pid > 0 {
+                // Signal entire process group so dev servers / child tools shut down cleanly
+                kill(-pid, SIGHUP)
+                kill(pid, SIGTERM)
+            }
+            isStarted = false
+        }
+        isProcessRunning = false
+        runningProcessName = nil
+    }
+
+    // MARK: - Kernel-Level Running Process Detection (tcgetpgrp + proc_listchildpids)
+
+    private func startProcessMonitor() {
+        monitorTimer?.invalidate()
+        monitorTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.pollRunningProcessState()
+                self?.refreshPreviewLines()
+            }
+        }
+    }
+
+    public func pollRunningProcessState() {
+        guard isStarted else {
+            if isProcessRunning { isProcessRunning = false }
+            if runningProcessName != nil { runningProcessName = nil }
+            return
+        }
+
+        let shellPid = terminalView.process.shellPid
+        let masterFD = terminalView.process.childfd
+        guard shellPid > 0 else {
+            isProcessRunning = false
+            runningProcessName = nil
+            return
+        }
+
+        // Check 1: Foreground process group on the PTY differs from the shell's own PID
+        var detectedPid: pid_t?
+        if masterFD >= 0 {
+            let fgPgrp = tcgetpgrp(masterFD)
+            if fgPgrp > 0 && fgPgrp != shellPid {
+                detectedPid = fgPgrp
+            }
+        }
+
+        // Check 2: Any living child process spawned by the shell (covers background servers like `npm run dev &`)
+        if detectedPid == nil {
+            let children = Self.directChildPids(of: shellPid)
+            if let firstChild = children.first {
+                detectedPid = firstChild
+            }
+        }
+
+        if let activePid = detectedPid {
+            if !isProcessRunning { isProcessRunning = true }
+            let name = Self.processName(for: activePid)
+            if runningProcessName != name {
+                runningProcessName = name
+            }
+        } else {
+            if isProcessRunning { isProcessRunning = false }
+            if runningProcessName != nil { runningProcessName = nil }
+        }
+    }
+
+    public func refreshPreviewLines() {
+        guard isStarted else { return }
+        let terminal = terminalView.getTerminal()
+        let rows = terminal.rows
+        var plainLines: [String] = []
+        var styledLines: [AttributedString] = []
+        plainLines.reserveCapacity(rows)
+        styledLines.reserveCapacity(rows)
+
+        for row in 0..<rows {
+            guard let line = terminal.getLine(row: row) else { continue }
+            let text = line.translateToString(trimRight: true)
+            guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { continue }
+            plainLines.append(text)
+            styledLines.append(Self.attributedLine(from: line, terminal: terminal, maxColumns: terminal.cols))
+        }
+
+        let plainTail = Array(plainLines.suffix(7))
+        if recentPreviewLines != plainTail {
+            recentPreviewLines = plainTail
+            recentStyledPreviewLines = Array(styledLines.suffix(7))
+        }
+    }
+
+    private static func attributedLine(from line: BufferLine, terminal: Terminal, maxColumns: Int) -> AttributedString {
+        var cells: [(Character, Attribute)] = []
+        cells.reserveCapacity(maxColumns)
+        var col = 0
+        while col < maxColumns {
+            let cell = line[col]
+            let ch = terminal.getCharacter(for: cell)
+            let normalized: Character = (ch == "\0") ? " " : ch
+            cells.append((normalized, cell.attribute))
+            col += max(1, Int(cell.width))
+        }
+        while let last = cells.last, last.0 == " " {
+            cells.removeLast()
+        }
+
+        var result = AttributedString()
+        var currentRun = ""
+        var currentAttr: Attribute?
+
+        func flushRun() {
+            guard !currentRun.isEmpty else { return }
+            var piece = AttributedString(currentRun)
+            if let attr = currentAttr {
+                piece.foregroundColor = swiftUIForeground(for: attr)
+                if attr.style.contains(.bold) {
+                    piece.inlinePresentationIntent = .stronglyEmphasized
+                }
+            }
+            result.append(piece)
+            currentRun = ""
+        }
+
+        for (ch, attr) in cells {
+            if let current = currentAttr, current == attr {
+                currentRun.append(ch)
+            } else {
+                flushRun()
+                currentAttr = attr
+                currentRun = String(ch)
+            }
+        }
+        flushRun()
+        return result
+    }
+
+    private static func swiftUIForeground(for attr: Attribute) -> SwiftUI.Color {
+        let color = attr.style.contains(.inverse) ? attr.bg : attr.fg
+        switch color {
+        case .defaultColor:
+            return SwiftUI.Color(red: 0.88, green: 0.91, blue: 0.97)
+        case .defaultInvertedColor:
+            return SwiftUI.Color(red: 0.085, green: 0.095, blue: 0.130)
+        case .trueColor(let r, let g, let b):
+            return SwiftUI.Color(red: Double(r) / 255.0, green: Double(g) / 255.0, blue: Double(b) / 255.0)
+        case .ansi256(let code):
+            let idx = Int(code)
+            if idx < darkAnsiPalette.count {
+                let c = darkAnsiPalette[idx]
+                return SwiftUI.Color(
+                    red: Double(c.red) / 65535.0,
+                    green: Double(c.green) / 65535.0,
+                    blue: Double(c.blue) / 65535.0
+                )
+            } else if idx < 232 {
+                let cube = idx - 16
+                let r = cube / 36
+                let g = (cube % 36) / 6
+                let b = cube % 6
+                let levels: [Double] = [0, 95, 135, 175, 215, 255]
+                return SwiftUI.Color(red: levels[r] / 255.0, green: levels[g] / 255.0, blue: levels[b] / 255.0)
+            } else {
+                let gray = Double(8 + (idx - 232) * 10) / 255.0
+                return SwiftUI.Color(red: gray, green: gray, blue: gray)
+            }
+        }
+    }
+
+    // MARK: - LocalProcessTerminalViewDelegate
+
+    nonisolated public func sizeChanged(source: LocalProcessTerminalView, newCols: Int, newRows: Int) {}
+
+    nonisolated public func setTerminalTitle(source: LocalProcessTerminalView, title: String) {}
+
+    nonisolated public func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {
+        guard let directory, !directory.isEmpty else { return }
+        Task { @MainActor [weak self] in
+            if let url = URL(string: directory), url.isFileURL {
+                self?.currentWorkingDirectory = url.path
+            }
+        }
+    }
+
+    nonisolated public func processTerminated(source: TerminalView, exitCode: Int32?) {
+        Task { @MainActor [weak self] in
+            self?.isStarted = false
+            self?.isProcessRunning = false
+            self?.runningProcessName = nil
+            self?.monitorTimer?.invalidate()
+            self?.monitorTimer = nil
+        }
+    }
+
+    // MARK: - Darwin libproc & Path Helpers
+
+    private static func directChildPids(of parentPid: pid_t) -> [pid_t] {
+        var pids = [pid_t](repeating: 0, count: 64)
+        let bufferSize = Int32(pids.count * MemoryLayout<pid_t>.size)
+        let count = pids.withUnsafeMutableBytes { rawBuf in
+            proc_listchildpids(parentPid, rawBuf.baseAddress, bufferSize)
+        }
+        guard count > 0 else { return [] }
+        return Array(pids.prefix(Int(count))).filter { $0 > 0 }
+    }
+
+    private static func processName(for pid: pid_t) -> String? {
+        var nameBuf = [CChar](repeating: 0, count: 256)
+        let len = proc_name(pid, &nameBuf, UInt32(nameBuf.count))
+        guard len > 0 else { return nil }
+        let bytes = nameBuf.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
+        return String(decoding: bytes, as: UTF8.self)
+    }
+
+    public static func resolvedDirectory(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            return NSHomeDirectory()
+        }
+        let expanded = (trimmed as NSString).expandingTildeInPath
+        var isDir: ObjCBool = false
+        if FileManager.default.fileExists(atPath: expanded, isDirectory: &isDir), isDir.boolValue {
+            return expanded
+        }
+        return NSHomeDirectory()
+    }
+
+    private static func shellQuote(_ path: String) -> String {
+        "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
+    private static func buildShellEnvironment() -> [String] {
+        var env = ProcessInfo.processInfo.environment
+        let defaultPaths = [
+            "/opt/homebrew/bin",
+            "/opt/homebrew/sbin",
+            "/usr/local/bin",
+            "/usr/bin",
+            "/bin",
+            "/usr/sbin",
+            "/sbin",
+            "\(NSHomeDirectory())/.local/bin",
+            "\(NSHomeDirectory())/.cargo/bin"
+        ]
+        let existingPath = env["PATH"] ?? ""
+        let merged = (defaultPaths + existingPath.split(separator: ":").map(String.init))
+        var seen = Set<String>()
+        env["PATH"] = merged.filter { !$0.isEmpty && seen.insert($0).inserted }.joined(separator: ":")
+        env["TERM"] = "xterm-256color"
+        env["COLORTERM"] = "truecolor"
+        env["CLICOLOR"] = "1"
+        env["TERM_PROGRAM"] = "Summon"
+        env["LANG"] = env["LANG"] ?? "en_US.UTF-8"
+        env["HOME"] = NSHomeDirectory()
+        return env.map { "\($0.key)=\($0.value)" }
+    }
+}
+
+/// Manages all live `TerminalSession` instances keyed by `Card.id`.
+@MainActor
+@Observable
+public final class TerminalSessionManager {
+    public private(set) var sessionsByCardId: [UUID: TerminalSession] = [:]
+
+    public init() {}
+
+    public func session(for cardId: UUID) -> TerminalSession? {
+        sessionsByCardId[cardId]
+    }
+
+    public func getOrCreateSession(for card: Card, workingDirectoryOverride: String? = nil) -> TerminalSession {
+        if let existing = sessionsByCardId[card.id] {
+            return existing
+        }
+        let dir = workingDirectoryOverride ?? card.terminalDirectory
+        let created = TerminalSession(cardId: card.id, workingDirectory: dir)
+        sessionsByCardId[card.id] = created
+        return created
+    }
+
+    public func isProcessRunning(for cardId: UUID) -> Bool {
+        sessionsByCardId[cardId]?.isProcessRunning ?? false
+    }
+
+    public func runConfiguredCommandIfIdle(for card: Card, workingDirectoryOverride: String? = nil) {
+        let effectiveDir = workingDirectoryOverride ?? card.terminalDirectory
+        let session = getOrCreateSession(for: card, workingDirectoryOverride: effectiveDir)
+        session.runConfiguredCommandIfIdle(directory: effectiveDir, command: card.terminalCommand)
+    }
+
+    public func terminateSession(for cardId: UUID) {
+        sessionsByCardId[cardId]?.terminate()
+        sessionsByCardId.removeValue(forKey: cardId)
+    }
+
+    public func terminateAllSessions() {
+        for session in sessionsByCardId.values {
+            session.terminate()
+        }
+        sessionsByCardId.removeAll()
+    }
+}

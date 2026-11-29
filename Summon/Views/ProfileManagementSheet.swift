@@ -1,0 +1,393 @@
+import SwiftUI
+
+/// Compact modal overlay for creating a new profile (§2.4).
+struct NewProfileModalView: View {
+    let store: CanvasStore
+    let onDismiss: () -> Void
+
+    @State private var name: String = ""
+    @State private var validationMessage: String?
+    @FocusState private var isFieldFocused: Bool
+    @Environment(\.resolvedTheme) private var theme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("New Profile")
+                    .font(.system(size: 15, weight: .semibold))
+                Spacer()
+                Button {
+                    onDismiss()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 24, height: 24)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close")
+            }
+
+            Text("Create an independent collection with its own cards and canvas layout.")
+                .font(.system(size: 12.5))
+                .foregroundStyle(.secondary)
+
+            VStack(alignment: .leading, spacing: 6) {
+                TextField("e.g. Open Legend, Avina, Work", text: $name)
+                    .textFieldStyle(.plain)
+                    .focusEffectDisabled()
+                    .font(.system(size: 13))
+                    .foregroundStyle(theme.textPrimary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(
+                        RoundedRectangle(cornerRadius: theme.traits.controlCornerRadius, style: .continuous)
+                            .fill(theme.inputBackground)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: theme.traits.controlCornerRadius, style: .continuous)
+                            .strokeBorder(
+                                isFieldFocused ? theme.accent : theme.border,
+                                lineWidth: isFieldFocused ? 1.75 : 1
+                            )
+                    )
+                    .shadow(
+                        color: isFieldFocused ? theme.accent.opacity(0.24) : .clear,
+                        radius: isFieldFocused ? 4 : 0
+                    )
+                    .focused($isFieldFocused)
+                    .onSubmit {
+                        submit()
+                    }
+                    .onChange(of: name) { _, _ in
+                        validationMessage = nil
+                    }
+
+                if let validationMessage {
+                    Text(validationMessage)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.red)
+                }
+            }
+
+            HStack {
+                Spacer()
+                Button("Cancel") {
+                    onDismiss()
+                }
+                Button("Create Profile") {
+                    submit()
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(18)
+        .frame(width: 360)
+        .contentPanelSurface(cornerRadius: 16, elevation: 22)
+        .onAppear {
+            DispatchQueue.main.async {
+                isFieldFocused = true
+            }
+        }
+    }
+
+    private func submit() {
+        switch store.createProfile(named: name) {
+        case .success:
+            onDismiss()
+        case .failure(let error):
+            validationMessage = error.errorDescription
+        }
+    }
+}
+
+/// Floating Manage Profiles panel supporting Create, Rename, and confirmed Delete with card counts (§2.4, A40).
+struct ManageProfilesModalView: View {
+    let store: CanvasStore
+    let onDismiss: () -> Void
+
+    @State private var renamingProfileId: UUID?
+    @State private var renameText: String = ""
+    @State private var renameError: String?
+    @State private var pendingDeleteProfile: Profile?
+    @State private var exportingProfile: Profile?
+    @State private var exportStatusMessage: String?
+    @State private var newProfileName: String = ""
+    @State private var createError: String?
+    @FocusState private var focusedInput: ProfileInputFocus?
+    @Environment(\.resolvedTheme) private var theme
+
+    private enum ProfileInputFocus: Hashable {
+        case newProfile
+        case rename(UUID)
+    }
+
+    var body: some View {
+        let scale = store.settings.readingTextScale
+
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("Manage Profiles")
+                    .font(.system(size: 15, weight: .semibold))
+                Spacer()
+                Button {
+                    onDismiss()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 24, height: 24)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close Manage Profiles")
+            }
+
+            // Inline Delete Confirmation (§2.4: shows profile name & card count; cancellation changes nothing)
+            if let toDelete = pendingDeleteProfile {
+                let count = store.cardCount(for: toDelete.id)
+                VStack(alignment: .leading, spacing: 10) {
+                    Label("Delete profile “\(toDelete.name)”?", systemImage: "exclamationmark.triangle.fill")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(.red)
+                    Text("This permanently removes “\(toDelete.name)” and all \(count) \(count == 1 ? "card" : "cards") in it, including internal references and unused label images.")
+                        .font(AppTypography.secondary(scale))
+                        .foregroundStyle(.primary)
+                    HStack {
+                        Spacer()
+                        Button("Cancel") {
+                            pendingDeleteProfile = nil
+                        }
+                        Button("Delete Profile", role: .destructive) {
+                            _ = store.deleteProfile(id: toDelete.id)
+                            pendingDeleteProfile = nil
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.red)
+                    }
+                }
+                .padding(12)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.red.opacity(0.08))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Color.red.opacity(0.32), lineWidth: 1)
+                )
+            }
+
+            // List of profiles
+            ScrollView {
+                VStack(spacing: 6) {
+                    ForEach(store.profiles) { profile in
+                        profileRow(profile, scale: scale)
+                    }
+                }
+            }
+            .frame(maxHeight: 240)
+
+            Divider()
+
+            // Quick create row
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    TextField("New profile name…", text: $newProfileName)
+                        .textFieldStyle(.plain)
+                        .focusEffectDisabled()
+                        .font(.system(size: 13))
+                        .foregroundStyle(theme.textPrimary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(
+                            RoundedRectangle(cornerRadius: theme.traits.controlCornerRadius, style: .continuous)
+                                .fill(theme.inputBackground)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: theme.traits.controlCornerRadius, style: .continuous)
+                                .strokeBorder(
+                                    focusedInput == .newProfile ? theme.accent : theme.border,
+                                    lineWidth: focusedInput == .newProfile ? 1.75 : 1
+                                )
+                        )
+                        .focused($focusedInput, equals: .newProfile)
+                        .onSubmit {
+                            createQuickProfile()
+                        }
+                        .onChange(of: newProfileName) { _, _ in
+                            createError = nil
+                        }
+                    Button("Add") {
+                        createQuickProfile()
+                    }
+                    .disabled(newProfileName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                if let createError {
+                    Text(createError)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.red)
+                }
+            }
+
+            HStack {
+                if let exportStatusMessage {
+                    Label(exportStatusMessage, systemImage: "checkmark.circle.fill")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.green)
+                        .lineLimit(1)
+                } else if store.profiles.count <= 1 {
+                    Text("At least one profile must remain.")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Done") {
+                    onDismiss()
+                }
+                .buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(18)
+        .frame(width: 440)
+        .contentPanelSurface(cornerRadius: 16, elevation: 22)
+        .sheet(item: $exportingProfile) { profile in
+            ExportWorkspaceSheet(
+                store: store,
+                scope: .profile(profile.id),
+                profileName: profile.name,
+                onCompleted: { msg in
+                    exportStatusMessage = msg
+                },
+                onDismiss: {
+                    exportingProfile = nil
+                }
+            )
+            .applyAppTheme(store: store)
+        }
+    }
+
+    @ViewBuilder
+    private func profileRow(_ profile: Profile, scale: ReadingTextScale) -> some View {
+        let isActive = (profile.id == store.activeProfileId)
+        let count = store.cardCount(for: profile.id)
+        let isRenaming = (renamingProfileId == profile.id)
+
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                if isRenaming {
+                    TextField("Profile name", text: $renameText)
+                        .textFieldStyle(.plain)
+                        .focusEffectDisabled()
+                        .font(.system(size: 13))
+                        .foregroundStyle(theme.textPrimary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(
+                            RoundedRectangle(cornerRadius: theme.traits.controlCornerRadius, style: .continuous)
+                                .fill(theme.inputBackground)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: theme.traits.controlCornerRadius, style: .continuous)
+                                .strokeBorder(
+                                    focusedInput == .rename(profile.id) ? theme.accent : theme.border,
+                                    lineWidth: focusedInput == .rename(profile.id) ? 1.75 : 1
+                                )
+                        )
+                        .focused($focusedInput, equals: .rename(profile.id))
+                        .onSubmit { commitRename(profileId: profile.id) }
+                    Button("Save") {
+                        commitRename(profileId: profile.id)
+                    }
+                    .controlSize(.small)
+                    .buttonStyle(.borderedProminent)
+                    Button("Cancel") {
+                        renamingProfileId = nil
+                        renameError = nil
+                    }
+                    .controlSize(.small)
+                } else {
+                    Button {
+                        store.switchProfile(to: profile.id)
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: isActive ? "checkmark.circle.fill" : "circle")
+                                .font(.system(size: 12))
+                                .foregroundStyle(isActive ? theme.accent : Color.secondary)
+                            Text(profile.name)
+                                .font(AppTypography.bodyMedium(scale))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            Text("\(count) \(count == 1 ? "card" : "cards")")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .buttonStyle(.plain)
+
+                    Spacer()
+
+                    Button {
+                        exportStatusMessage = nil
+                        exportingProfile = profile
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.system(size: 12))
+                    }
+                    .controlSize(.small)
+                    .help("Export profile as .summon.json")
+                    .accessibilityLabel("Export profile \(profile.name)")
+
+                    Button("Rename") {
+                        renamingProfileId = profile.id
+                        renameText = profile.name
+                        renameError = nil
+                    }
+                    .controlSize(.small)
+
+                    Button(role: .destructive) {
+                        pendingDeleteProfile = profile
+                    } label: {
+                        Image(systemName: "trash")
+                            .font(.system(size: 12))
+                    }
+                    .controlSize(.small)
+                    .disabled(store.profiles.count <= 1)
+                    .help(store.profiles.count <= 1 ? "Cannot delete the last remaining profile" : "Delete profile")
+                    .accessibilityLabel("Delete profile \(profile.name)")
+                }
+            }
+
+            if isRenaming, let renameError {
+                Text(renameError)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.red)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(isActive ? theme.accent.opacity(0.10) : Color.primary.opacity(0.04))
+        )
+    }
+
+    private func commitRename(profileId: UUID) {
+        switch store.renameProfile(id: profileId, to: renameText) {
+        case .success:
+            renamingProfileId = nil
+            renameError = nil
+        case .failure(let err):
+            renameError = err.errorDescription
+        }
+    }
+
+    private func createQuickProfile() {
+        switch store.createProfile(named: newProfileName) {
+        case .success:
+            newProfileName = ""
+            createError = nil
+        case .failure(let err):
+            createError = err.errorDescription
+        }
+    }
+}

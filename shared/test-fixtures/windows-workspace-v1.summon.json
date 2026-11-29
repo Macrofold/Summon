@@ -1,0 +1,211 @@
+{
+  "appearance": {
+    "appearancePreference": "system",
+    "backdropBlurIntensity": 0.5,
+    "backdropBlurStyle": "frostedGlass",
+    "backdropTintDark": 0.25,
+    "backdropTintLight": 0.2,
+    "customThemes": [],
+    "editorFrame": null,
+    "hasUnsavedThemeEdits": false,
+    "readingTextScale": "standard",
+    "recentCardTypes": [
+      "snippet",
+      "terminal",
+      "browser"
+    ],
+    "runningGlowColorHex": "#3B82F6",
+    "surfaceEffect": "themeDefault",
+    "themeId": "monograph",
+    "themeOverrides": {}
+  },
+  "cards": [
+    {
+      "backgroundColorHex": "#F5F2EB",
+      "browserExpandedFrame": null,
+      "browserURL": "https://google.com",
+      "cardDescription": "Windows authored base",
+      "cardType": "snippet",
+      "colorPresetId": "porcelain",
+      "createdAt": "2026-11-25T14:01:00.000Z",
+      "foregroundColorHex": "#1F1D1A",
+      "frame": {
+        "height": 144,
+        "width": 240,
+        "x": 48,
+        "y": 48
+      },
+      "futureUnknownMetadata": {
+        "tag": "preserve-or-ignore"
+      },
+      "hasBeenDisplayedOnCanvas": true,
+      "id": "CCCCCCCC-CCCC-4CCC-8CCC-CCCCCCCCCCC1",
+      "imageAssetId": null,
+      "isDedicatedVisible": true,
+      "labelMode": "text",
+      "profileId": "33333333-3333-4333-8333-333333333333",
+      "segments": [
+        {
+          "text": "Write clean TypeScript.",
+          "type": "text"
+        }
+      ],
+      "showMiniTerminalOnCard": false,
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "terminalCommand": "",
+      "terminalDirectory": "",
+      "terminalShell": null,
+      "title": "Base Prompt",
+      "updatedAt": "2026-11-25T14:01:00.000Z",
+      "zIndex": 1
+    },
+    {
+      "backgroundColorHex": "#F5F2EB",
+      "browserExpandedFrame": null,
+      "browserURL": "https://google.com",
+      "cardDescription": "",
+      "cardType": "snippet",
+      "colorPresetId": "porcelain",
+      "createdAt": "2026-11-25T14:02:00Z",
+      "foregroundColorHex": "#1F1D1A",
+      "frame": {
+        "height": 144,
+        "width": 240,
+        "x": 304,
+        "y": 48
+      },
+      "hasBeenDisplayedOnCanvas": true,
+      "id": "CCCCCCCC-CCCC-4CCC-8CCC-CCCCCCCCCCC2",
+      "imageAssetId": null,
+      "isDedicatedVisible": true,
+      "labelMode": "icon",
+      "profileId": "33333333-3333-4333-8333-333333333333",
+      "segments": [
+        {
+          "text": "Task:\n",
+          "type": "text"
+        },
+        {
+          "reference": {
+            "occurrenceId": "DDDDDDDD-DDDD-4DDD-8DDD-DDDDDDDDDDD1",
+            "targetCardId": "CCCCCCCC-CCCC-4CCC-8CCC-CCCCCCCCCCC1"
+          },
+          "type": "reference"
+        }
+      ],
+      "showMiniTerminalOnCard": false,
+      "showTitleOnCard": true,
+      "symbolName": "sparkles",
+      "terminalCommand": "",
+      "terminalDirectory": "",
+      "terminalShell": null,
+      "title": "Composed Windows Snippet",
+      "updatedAt": "2026-11-25T14:02:00Z",
+      "zIndex": 2
+    },
+    {
+      "backgroundColorHex": "#181C24",
+      "browserExpandedFrame": null,
+      "browserURL": "https://google.com",
+      "cardDescription": "",
+      "cardType": "terminal",
+      "colorPresetId": "midnight",
+      "createdAt": "2026-11-25T14:03:00Z",
+      "foregroundColorHex": "#F2F5FA",
+      "frame": {
+        "height": 144,
+        "width": 240,
+        "x": 48,
+        "y": 224
+      },
+      "hasBeenDisplayedOnCanvas": true,
+      "id": "CCCCCCCC-CCCC-4CCC-8CCC-CCCCCCCCCCC3",
+      "imageAssetId": null,
+      "isDedicatedVisible": true,
+      "labelMode": "text",
+      "profileId": "33333333-3333-4333-8333-333333333333",
+      "segments": [],
+      "showMiniTerminalOnCard": true,
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "terminalCommand": "npm test",
+      "terminalDirectory": "C:\\Users\\alex\\work\\api",
+      "terminalShell": "wsl:Ubuntu",
+      "title": "WSL API",
+      "updatedAt": "2026-11-25T14:03:00Z",
+      "zIndex": 3
+    },
+    {
+      "backgroundColorHex": "#2C3545",
+      "browserExpandedFrame": null,
+      "browserURL": "https://developer.mozilla.org",
+      "cardDescription": "",
+      "cardType": "browser",
+      "colorPresetId": "slate",
+      "createdAt": "2026-11-25T14:04:00Z",
+      "foregroundColorHex": "#F5F7FA",
+      "frame": {
+        "height": 144,
+        "width": 240,
+        "x": 304,
+        "y": 224
+      },
+      "hasBeenDisplayedOnCanvas": true,
+      "id": "CCCCCCCC-CCCC-4CCC-8CCC-CCCCCCCCCCC4",
+      "imageAssetId": null,
+      "isDedicatedVisible": true,
+      "labelMode": "text",
+      "profileId": "33333333-3333-4333-8333-333333333333",
+      "segments": [],
+      "showMiniTerminalOnCard": false,
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "terminalCommand": "",
+      "terminalDirectory": "",
+      "terminalShell": null,
+      "title": "Docs",
+      "updatedAt": "2026-11-25T14:04:00Z",
+      "zIndex": 4
+    }
+  ],
+  "customThemes": [
+    {
+      "backdropBlurIntensity": 0.5,
+      "backdropBlurStyle": "clearFrost",
+      "backdropTintDark": 0.25,
+      "backdropTintLight": 0.2,
+      "baseThemeId": "monograph",
+      "createdAt": "2026-11-25T14:05:00Z",
+      "id": "custom-88888888-8888-4888-8888-888888888888",
+      "name": "Windows Custom",
+      "overrides": {},
+      "runningGlowColorHex": "#10B981",
+      "surfaceEffect": "themeDefault",
+      "updatedAt": "2026-11-25T14:05:00Z"
+    }
+  ],
+  "embeddedAssets": {},
+  "exportScope": "workspace",
+  "exportVersion": 1,
+  "exportedAt": "2026-11-28T20:15:30.456Z",
+  "format": "summon-export",
+  "profiles": [
+    {
+      "createdAt": "2026-11-25T14:00:00.123Z",
+      "creationOrder": 0,
+      "id": "33333333-3333-4333-8333-333333333333",
+      "masterListFrame": {
+        "height": 520,
+        "width": 320,
+        "x": 900,
+        "y": 48
+      },
+      "masterListScrollOffset": 0,
+      "name": "Windows Daily"
+    }
+  ],
+  "sanitized": false,
+  "schemaVersion": 1,
+  "sourcePlatform": "windows"
+}

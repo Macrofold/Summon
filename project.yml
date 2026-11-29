@@ -72,6 +72,11 @@ targets:
       - sdk: ImageIO.framework
       - sdk: CryptoKit.framework
       - sdk: UniformTypeIdentifiers.framework
+      - sdk: AuthenticationServices.framework
+      - sdk: StoreKit.framework
+      - sdk: Security.framework
+      - sdk: Network.framework
+      - sdk: libsqlite3.tbd
 
   SummonDirect:
     type: application
@@ -109,6 +114,10 @@ targets:
       - sdk: ImageIO.framework
       - sdk: CryptoKit.framework
       - sdk: UniformTypeIdentifiers.framework
+      - sdk: AuthenticationServices.framework
+      - sdk: Security.framework
+      - sdk: Network.framework
+      - sdk: libsqlite3.tbd
 
   SummonTests:
     type: bundle.unit-test

@@ -1,0 +1,221 @@
+import { useCallback, useEffect, useState } from 'react';
+import { portalApi, type AccountProfile } from './api/client';
+import {
+  getAccessToken,
+  handleAuthCallback,
+  isAuthConfigured,
+  logout,
+  startAuthorize
+} from './auth/auth0Client';
+import { BillingPage } from './pages/BillingPage';
+import { DataDangerPage } from './pages/DataDangerPage';
+import { DevicesPage } from './pages/DevicesPage';
+import { OverviewPage } from './pages/OverviewPage';
+import { ResetPasswordPage } from './pages/ResetPasswordPage';
+import { SecurityPage } from './pages/SecurityPage';
+import { VerifyPage } from './pages/VerifyPage';
+
+const NAV_ITEMS = [
+  { path: '/', label: 'Overview' },
+  { path: '/security', label: 'Security' },
+  { path: '/devices', label: 'Devices' },
+  { path: '/billing', label: 'Billing' },
+  { path: '/data', label: 'Data & Danger Zone' }
+] as const;
+
+export function App() {
+  const [pathname, setPathname] = useState<string>(() => window.location.pathname || '/');
+  const [profile, setProfile] = useState<AccountProfile | null>(null);
+  const [isPreview, setIsPreview] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  const navigate = useCallback((nextPath: string) => {
+    if (window.location.pathname !== nextPath) {
+      window.history.pushState({}, '', nextPath);
+    }
+    setPathname(nextPath);
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => setPathname(window.location.pathname || '/');
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    async function bootstrap() {
+      if (pathname === '/callback') {
+        const res = await handleAuthCallback(window.location.search);
+        if (!active) return;
+        if (res.error) {
+          setAuthError(res.error);
+        } else if (res.linkedIdentity) {
+          try {
+            await portalApi.linkIdentity(res.linkedIdentity);
+            setAuthError(null);
+          } catch (err) {
+            setAuthError(err instanceof Error ? err.message : 'Unable to link sign-in method.');
+          }
+        }
+        navigate(res.returnTo || '/');
+        return;
+      }
+
+      if (pathname === '/verify' || pathname === '/reset-password') {
+        setLoading(false);
+        return;
+      }
+
+      if (isAuthConfigured() && !getAccessToken()) {
+        setLoading(false);
+        return;
+      }
+
+      try {
+        const res = await portalApi.getMe();
+        if (active) {
+          setProfile(res.data);
+          setIsPreview(res.isPreview);
+        }
+      } catch (err) {
+        if (active) {
+          setAuthError(err instanceof Error ? err.message : 'Unable to load account.');
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    void bootstrap();
+    return () => {
+      active = false;
+    };
+  }, [pathname, navigate]);
+
+  if (pathname === '/verify') {
+    return <VerifyPage onNavigate={navigate} />;
+  }
+
+  if (pathname === '/reset-password') {
+    return <ResetPasswordPage onNavigate={navigate} />;
+  }
+
+  if (isAuthConfigured() && !getAccessToken() && !loading) {
+    return (
+      <main className="centered-page">
+        <section className="auth-card">
+          <div className="brand-mark">
+            <span className="brand-dot" aria-hidden="true">
+              S
+            </span>
+            <span>Summon Account</span>
+          </div>
+          <div className="stack-sm">
+            <h1 className="page-title">Sign in to manage your account</h1>
+            <p className="muted">
+              Manage linked sign-in methods, active devices, billing, and portable workspace
+              backups.
+            </p>
+          </div>
+          {authError && (
+            <div className="banner banner-danger" role="alert">
+              <span>{authError}</span>
+            </div>
+          )}
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{ width: '100%' }}
+            onClick={() => void startAuthorize({ returnTo: pathname })}
+          >
+            Sign In or Create Account
+          </button>
+        </section>
+      </main>
+    );
+  }
+
+  return (
+    <div className="portal-shell">
+      <header className="portal-topbar">
+        <div className="portal-topbar-inner">
+          <a
+            href="/"
+            className="brand-mark"
+            onClick={(e) => {
+              e.preventDefault();
+              navigate('/');
+            }}
+          >
+            <span className="brand-dot" aria-hidden="true">
+              S
+            </span>
+            <span>Summon Account</span>
+          </a>
+
+          <div className="row-gap">
+            {profile && <span className="muted">{profile.user.email}</span>}
+            {isAuthConfigured() && (
+              <button type="button" className="btn btn-sm" onClick={logout}>
+                Sign Out
+              </button>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <nav className="portal-nav" aria-label="Account sections">
+        <div className="portal-nav-inner">
+          {NAV_ITEMS.map((item) => (
+            <button
+              key={item.path}
+              type="button"
+              className={`nav-tab${pathname === item.path ? ' active' : ''}`}
+              aria-current={pathname === item.path ? 'page' : undefined}
+              onClick={() => navigate(item.path)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </nav>
+
+      <main className="portal-main">
+        {isPreview && (
+          <div className="banner" role="status">
+            <span>
+              <strong>Local Preview Mode:</strong> Set{' '}
+              <span className="mono">VITE_AUTH0_CLIENT_ID</span> and{' '}
+              <span className="mono">VITE_API_BASE_URL</span> to connect a live environment.
+            </span>
+          </div>
+        )}
+
+        {authError && (
+          <div className="banner banner-danger" role="alert">
+            <span>{authError}</span>
+          </div>
+        )}
+
+        {loading || !profile ? (
+          <section className="card">
+            <p className="muted">Loading account…</p>
+          </section>
+        ) : pathname === '/security' ? (
+          <SecurityPage profile={profile} onProfileChange={setProfile} onNavigate={navigate} />
+        ) : pathname === '/devices' ? (
+          <DevicesPage />
+        ) : pathname === '/billing' ? (
+          <BillingPage profile={profile} />
+        ) : pathname === '/data' ? (
+          <DataDangerPage profile={profile} />
+        ) : (
+          <OverviewPage profile={profile} onProfileChange={setProfile} onNavigate={navigate} />
+        )}
+      </main>
+    </div>
+  );
+}

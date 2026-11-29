@@ -17,31 +17,46 @@ final class PersistenceAndSecurityTests: XCTestCase {
         }
     }
 
-    // §13.1: Atomic write, backup recovery, and strict 0700/0600 file permissions
+    // §13.1 & RP01: Unified SQLite WAL permissions (0700/0600), VACUUM INTO backup, corruption quarantine, and legacy backup recovery
     func testAtomicPersistenceBackupRecoveryAndPermissions() throws {
-        let persistence = CanvasStorePersistence(baseDirectory: tempDir.appendingPathComponent("store", isDirectory: true))
+        let storeDir = tempDir.appendingPathComponent("store", isDirectory: true)
+        let persistence = CanvasStorePersistence(baseDirectory: storeDir)
 
         var snap1 = CanvasStoreSnapshot.makeFirstLaunchSnapshot()
         let pId = snap1.profiles[0].id
         snap1.cards.append(Card(profileId: pId, title: "Surviving Card", segments: [.text("Safe payload")]))
         try persistence.saveSnapshot(snap1)
 
-        // Verify directory permissions (0700) and file permissions (0600)
+        // Verify directory permissions (0700) and summon.sqlite permissions (0600)
         let dirAttrs = try FileManager.default.attributesOfItem(atPath: persistence.baseDirectory.path)
-        let fileAttrs = try FileManager.default.attributesOfItem(atPath: persistence.storeFileURL.path)
+        let fileAttrs = try FileManager.default.attributesOfItem(atPath: persistence.databaseFileURL.path)
         XCTAssertEqual((dirAttrs[.posixPermissions] as? NSNumber)?.intValue, 0o700)
         XCTAssertEqual((fileAttrs[.posixPermissions] as? NSNumber)?.intValue, 0o600)
 
-        // Write a second snapshot so store.json.bak gets populated with snap1
-        var snap2 = snap1
-        snap2.cards.append(Card(profileId: pId, title: "Card Two"))
-        try persistence.saveSnapshot(snap2)
+        // Verify VACUUM INTO pre-import backup produces a clean 0600 standalone snapshot
+        try persistence.writePreImportBackup()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: persistence.preImportBackupFileURL.path))
+        let backupAttrs = try FileManager.default.attributesOfItem(atPath: persistence.preImportBackupFileURL.path)
+        XCTAssertEqual((backupAttrs[.posixPermissions] as? NSNumber)?.intValue, 0o600)
 
-        // Corrupt primary store.json and verify clean recovery from backup
-        try Data("{ corrupted json".utf8).write(to: persistence.storeFileURL)
-        let loaded = persistence.loadSnapshot()
-        XCTAssertTrue(loaded.recoveredFromBackup)
-        XCTAssertEqual(loaded.snapshot.cards.first?.title, "Surviving Card")
+        // Close and corrupt summon.sqlite -> startup PRAGMA quick_check quarantines it and initializes a clean store
+        persistence.closeForQuit()
+        try Data("not a valid sqlite database header".utf8).write(to: persistence.databaseFileURL)
+        let reopened = CanvasStorePersistence(baseDirectory: storeDir).loadWorkspace()
+        XCTAssertTrue(reopened.recoveredFromCorruption)
+        XCTAssertNotNil(reopened.loadError)
+        let files = try FileManager.default.contentsOfDirectory(atPath: storeDir.path)
+        XCTAssertTrue(files.contains { $0.hasPrefix("summon.sqlite.corrupt-") })
+
+        // Legacy store.json corruption with valid store.json.bak still recovers cleanly on 1-time import
+        let legacyDir = tempDir.appendingPathComponent("legacy_backup_recovery", isDirectory: true)
+        try FileManager.default.createDirectory(at: legacyDir, withIntermediateDirectories: true)
+        let encodedSnap = try SummonJSONCoding.makeEncoder().encode(snap1)
+        try Data("{ corrupted json".utf8).write(to: legacyDir.appendingPathComponent("store.json"))
+        try encodedSnap.write(to: legacyDir.appendingPathComponent("store.json.bak"))
+        let legacyLoaded = CanvasStorePersistence(baseDirectory: legacyDir).loadSnapshot()
+        XCTAssertTrue(legacyLoaded.recoveredFromBackup)
+        XCTAssertEqual(legacyLoaded.snapshot.cards.first?.title, "Surviving Card")
     }
 
     // Security & A39: ImageAssetStore validates formats, strips metadata, deduplicates, blocks traversal, survives source deletion
@@ -187,7 +202,7 @@ final class PersistenceAndSecurityTests: XCTestCase {
         try fm.createDirectory(at: legacyDir, withIntermediateDirectories: true)
         try fm.createDirectory(at: groupRoot, withIntermediateDirectories: true)
 
-        // Seed legacy workspace with an imported PNG asset + two cards + backup file
+        // Seed legacy workspace with an imported PNG asset + two cards in summon.sqlite
         let legacyImages = ImageAssetStore(baseDirectory: legacyDir)
         let assetId = try legacyImages.importImage(data: makeSolidPNGData(width: 40, height: 40, red: 0.35))
 
@@ -195,17 +210,15 @@ final class PersistenceAndSecurityTests: XCTestCase {
         var snap1 = CanvasStoreSnapshot.makeFirstLaunchSnapshot()
         let profileId = snap1.profiles[0].id
         snap1.cards.append(Card(profileId: profileId, title: "First Card", segments: [.text("Alpha")]))
-        try legacyPersistence.saveSnapshot(snap1)
-
-        var snap2 = snap1
-        snap2.cards.append(Card(
+        snap1.cards.append(Card(
             profileId: profileId,
             title: "Image Card",
             segments: [.text("Beta")],
             labelMode: .image,
             imageAssetId: assetId
         ))
-        try legacyPersistence.saveSnapshot(snap2)
+        try legacyPersistence.saveSnapshot(snap1)
+        legacyPersistence.closeForQuit()
 
         // First resolution into fresh App Group performs one-time migration
         let resolved1 = StorageLocationResolver.resolve(
@@ -217,20 +230,17 @@ final class PersistenceAndSecurityTests: XCTestCase {
         XCTAssertEqual(resolved1.migratedFromLegacyPath, legacyDir.path)
 
         let sharedBase = groupRoot.appendingPathComponent("Summon", isDirectory: true)
-        let sharedStoreURL = sharedBase.appendingPathComponent("store.json")
-        let sharedBackupURL = sharedBase.appendingPathComponent("store.json.bak")
+        let sharedDBURL = sharedBase.appendingPathComponent("summon.sqlite")
         let sharedAssetURL = sharedBase.appendingPathComponent("assets/\(assetId).png")
         let markerURL = legacyDir.appendingPathComponent(StorageLocationResolver.migrationMarkerFilename)
 
-        XCTAssertTrue(fm.fileExists(atPath: sharedStoreURL.path))
-        XCTAssertTrue(fm.fileExists(atPath: sharedBackupURL.path))
+        XCTAssertTrue(fm.fileExists(atPath: sharedDBURL.path))
         XCTAssertTrue(fm.fileExists(atPath: sharedAssetURL.path))
         XCTAssertTrue(fm.fileExists(atPath: markerURL.path))
-        XCTAssertTrue(fm.fileExists(atPath: legacyDir.appendingPathComponent("store.json").path))
+        XCTAssertTrue(fm.fileExists(atPath: legacyDir.appendingPathComponent("summon.sqlite").path))
 
         // Verify strict 0600 permissions on migrated files
-        XCTAssertEqual((try fm.attributesOfItem(atPath: sharedStoreURL.path)[.posixPermissions] as? NSNumber)?.intValue, 0o600)
-        XCTAssertEqual((try fm.attributesOfItem(atPath: sharedBackupURL.path)[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+        XCTAssertEqual((try fm.attributesOfItem(atPath: sharedDBURL.path)[.posixPermissions] as? NSNumber)?.intValue, 0o600)
         XCTAssertEqual((try fm.attributesOfItem(atPath: sharedAssetURL.path)[.posixPermissions] as? NSNumber)?.intValue, 0o600)
 
         // Verify migrated store decodes cleanly and includes both cards + image

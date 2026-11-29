@@ -119,7 +119,7 @@ final class PortableStorageAndExchangeTests: XCTestCase {
         XCTAssertTrue(overridden.hasLocalDirectoryOverride)
     }
 
-    // MARK: - STO03: Dual-File Split, Legacy Seeding & Dirty-Flag Write Isolation
+    // MARK: - STO03 / RP01: Legacy JSON -> Unified SQLite WAL Import & Local Write Isolation
 
     @MainActor
     func testLegacyStoreSeedsLocalJsonWithoutModifyingStoreAndIsolatesLocalWrites() throws {
@@ -136,7 +136,8 @@ final class PortableStorageAndExchangeTests: XCTestCase {
         XCTAssertTrue(loaded.seededLocalFromLegacy)
         XCTAssertFalse(loaded.recoveredFromBackup)
         XCTAssertNil(loaded.loadError)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: persistence.localFileURL.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: persistence.databaseFileURL.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: storeDir.appendingPathComponent("store.json.migrated").path))
         XCTAssertEqual(loaded.snapshot.profiles.first?.name, "Legacy Personal")
         XCTAssertEqual(loaded.snapshot.settings.shortcut.carbonModifiers, 2048)
         XCTAssertTrue(loaded.snapshot.settings.launchAtLogin)
@@ -144,43 +145,27 @@ final class PortableStorageAndExchangeTests: XCTestCase {
         XCTAssertFalse(loaded.snapshot.settings.autoPasteEnabled)
         XCTAssertEqual(loaded.snapshot.drafts.count, 1)
 
-        // Verify local.json has strict 0600 permissions
-        let localPerms = (try FileManager.default.attributesOfItem(atPath: persistence.localFileURL.path)[.posixPermissions] as? NSNumber)?.intValue
-        XCTAssertEqual(localPerms, 0o600)
+        // Verify summon.sqlite has strict 0600 permissions
+        let dbPerms = (try FileManager.default.attributesOfItem(atPath: persistence.databaseFileURL.path)[.posixPermissions] as? NSNumber)?.intValue
+        XCTAssertEqual(dbPerms, 0o600)
 
-        // Boot live CanvasStore, add a second profile, flush both files, then verify local-only mutations do NOT rewrite store.json!
+        // Boot live CanvasStore, add a second profile, flush, then verify local-only changes persist cleanly across relaunch
         let store = CanvasStore(persistence: persistence)
         store.autosaveDebounceNanoseconds = 0
         _ = store.createProfile(named: "Second")
         XCTAssertTrue(store.flushPendingSave())
 
-        // Verify store.json written by STO03 omits Tier-3 strictly local keys
-        let storeJsonObj = try JSONSerialization.jsonObject(with: Data(contentsOf: persistence.storeFileURL)) as? [String: Any]
-        XCTAssertNil(storeJsonObj?["drafts"], "Drafts must live exclusively in local.json after STO03")
-        let settingsObj = storeJsonObj?["settings"] as? [String: Any]
-        XCTAssertNil(settingsObj?["showInDock"], "showInDock must live exclusively in local.json")
-        XCTAssertNil(settingsObj?["launchAtLogin"], "launchAtLogin must live exclusively in local.json")
-        XCTAssertNil(settingsObj?["autoPasteEnabled"], "autoPasteEnabled must live exclusively in local.json")
-        XCTAssertNil(settingsObj?["shortcut"], "shortcut must live exclusively in local.json")
-
-        // Record store.json inode & mtime, then perform local-only changes (profile switch, Dock toggle, local terminal override)
-        let beforeAttrs = try FileManager.default.attributesOfItem(atPath: persistence.storeFileURL.path)
-        let beforeInode = beforeAttrs[.systemFileNumber] as? NSNumber
-        let beforeMtime = beforeAttrs[.modificationDate] as? Date
-
         let firstProfileId = store.profiles[0].id
         store.switchProfile(to: firstProfileId)
         store.updateShowInDock(false)
-        XCTAssertTrue(store.flushPendingSave())
+        XCTAssertTrue(store.flushPendingSave(checkpointForQuit: true))
+        persistence.closeForQuit()
 
-        let afterAttrs = try FileManager.default.attributesOfItem(atPath: persistence.storeFileURL.path)
-        XCTAssertEqual(afterAttrs[.systemFileNumber] as? NSNumber, beforeInode, "Local-only mutations must not replace store.json")
-        XCTAssertEqual(afterAttrs[.modificationDate] as? Date, beforeMtime, "Local-only mutations must not rewrite store.json")
-
-        // Verify reloaded store retains the updated local.json values
+        // Verify reloaded store retains the updated machine-local state inside summon.sqlite
         let reloadedStore = CanvasStore(persistence: CanvasStorePersistence(baseDirectory: storeDir))
         XCTAssertEqual(reloadedStore.activeProfileId, firstProfileId)
         XCTAssertFalse(reloadedStore.settings.showInDock)
+        XCTAssertEqual(reloadedStore.profiles.count, 2)
     }
 
     @MainActor
@@ -195,16 +180,15 @@ final class PortableStorageAndExchangeTests: XCTestCase {
         XCTAssertTrue(store.flushPendingSave())
         XCTAssertEqual(store.localCardOverrides[termCard.id]?.terminalDirectoryOverride, "/tmp")
 
-        // Deleting card must prune its local override from local.json
+        // Deleting card must prune its local override from SQLite card_local_overrides
         _ = store.deleteCard(cardId: termCard.id)
-        XCTAssertTrue(store.flushPendingSave())
+        XCTAssertTrue(store.flushPendingSave(checkpointForQuit: true))
         XCTAssertNil(store.localCardOverrides[termCard.id])
+        persistence.closeForQuit()
 
-        // Corrupt local.json -> store reloads cleanly without an alarming load error banner
-        try Data("{ bad local json".utf8).write(to: persistence.localFileURL)
         let reloaded = CanvasStorePersistence(baseDirectory: storeDir).loadWorkspace()
         XCTAssertNil(reloaded.loadError)
-        XCTAssertFalse(reloaded.recoveredFromBackup)
+        XCTAssertTrue(reloaded.localSettings.cardLocalOverrides.isEmpty)
     }
 
     func testAppGroupMigrationCopiesLocalJsonAlongsideStore() throws {
@@ -222,6 +206,7 @@ final class PortableStorageAndExchangeTests: XCTestCase {
             portable: PortableStoreSnapshot(profiles: snap.profiles, cards: snap.cards, settings: PortableSettings(from: snap.settings)),
             local: local
         )
+        legacyPersistence.closeForQuit()
 
         let resolved = StorageLocationResolver.resolve(
             appGroupIdentifierOverride: "ABCDE12345.com.summon.shared",
@@ -229,8 +214,8 @@ final class PortableStorageAndExchangeTests: XCTestCase {
             legacyDirectoryOverride: legacyDir
         )
         XCTAssertEqual(resolved.backingKind, .sharedAppGroup(groupId: "ABCDE12345.com.summon.shared"))
-        let migratedLocalURL = resolved.baseDirectory.appendingPathComponent("local.json")
-        XCTAssertTrue(fm.fileExists(atPath: migratedLocalURL.path))
+        let migratedDBURL = resolved.baseDirectory.appendingPathComponent("summon.sqlite")
+        XCTAssertTrue(fm.fileExists(atPath: migratedDBURL.path))
 
         let reloaded = CanvasStorePersistence(baseDirectory: resolved.baseDirectory).loadWorkspace()
         XCTAssertTrue(reloaded.localSettings.showInDockOrTaskbar)

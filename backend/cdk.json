@@ -1,0 +1,17 @@
+{
+  "app": "node dist/infra/bin/summon-cloud.js",
+  "watch": {
+    "include": ["infra/**"],
+    "exclude": ["dist/**", "cdk.out/**", "node_modules/**"]
+  },
+  "context": {
+    "stage": "staging",
+    "region": "us-east-1",
+    "useManagedNatGateway": false,
+    "budgetAlertEmail": "alerts@getsummon.app",
+    "auth0Domain": "auth.getsummon.app",
+    "auth0Audience": "https://api.getsummon.app",
+    "webPortalOrigin": "https://account.getsummon.app",
+    "sesSenderEmail": "no-reply@getsummon.app"
+  }
+}

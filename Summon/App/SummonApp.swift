@@ -156,8 +156,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         hotKeyManager?.unregisterCurrentHotKey()
         store?.terminalManager.terminateAllSessions()
         store?.browserManager.closeAllSessions()
-        _ = store?.flushPendingSave()
+        _ = store?.flushPendingSave(checkpointForQuit: true)
+        store?.persistence.closeForQuit()
         instanceLock?.release()
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard let store else { return }
+        for url in urls where url.scheme == "summon" {
+            if url.host == "auth" && url.path.contains("verified") {
+                Task { @MainActor in
+                    await store.syncCoordinator.bootstrapAccountAndSync(triggerFirstSignInChecks: true)
+                }
+            }
+        }
     }
 
     // MARK: - Shortcut & Appearance

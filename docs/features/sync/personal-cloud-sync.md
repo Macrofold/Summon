@@ -212,7 +212,7 @@ Users can edit freely on airplanes or weak Wi-Fi. Every local change persists im
 In alignment with [Local Storage & Unification](../storage/local-storage-and-unification.md) and [Unified Local Storage Plan](../../projects/unified-storage-app-group-plan.md):
 - **macOS Dual-Build Unification:** Where signed `Summon` (Mac App Store) and `Summon Direct` share the unified App Group container on the same Mac, sync state (per-entity cursors, pending offline queue, sync ON/OFF preferences, local terminal overrides, and cached local history) lives alongside workspace data inside that container so switching builds never triggers a redundant full re-sync or loses offline queued edits.
 - **Windows Unified Storage:** Summon Windows stores workspace and sync state in its single local data directory (`%LOCALAPPDATA%\Summon\`), with auth credentials kept strictly in Windows' encrypted per-user credential storage.
-- *Implementation note (non-normative):* Because cloud sync relies on per-entity incremental deltas and durable offline revision queues, implementing Sync is the concrete trigger anticipated in [Unified Storage Plan §9](../../projects/unified-storage-app-group-plan.md#9-future-phase-2-evolving-beyond-storejson) for evolving local persistence beyond a single monolithic file.
+- *Implementation note (non-normative):* Unified local SQLite WAL persistence (`summon.sqlite`) and the Sync engine architecture are specified in [Personal Cloud Sync Technical Design](../../projects/personal-cloud-sync-design.md).
 
 ---
 

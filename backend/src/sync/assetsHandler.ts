@@ -1,0 +1,293 @@
+import {
+  DeleteObjectsCommand,
+  GetObjectCommand,
+  ListObjectsV2Command,
+  PutObjectCommand,
+  S3Client
+} from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { assertActiveSyncEntitlement } from '../billing/entitlements';
+import type { BackendConfig } from '../config';
+import type { DbPool } from '../db/pool';
+import { Errors } from '../http/errors';
+import {
+  SYNC_QUOTAS,
+  type AssetRow,
+  type AuthenticatedContext,
+  type UserRow
+} from '../types';
+
+export interface ObjectStorageService {
+  presignPut(key: string, contentType: string, contentLength: number, ttlSeconds: number): Promise<string>;
+  presignGet(key: string, ttlSeconds: number): Promise<string>;
+  getObjectBuffer(key: string): Promise<Buffer | null>;
+  listKeysByPrefix(prefix: string): Promise<string[]>;
+  deleteKeys(keys: string[]): Promise<number>;
+}
+
+export class S3ObjectStorageService implements ObjectStorageService {
+  private readonly client: S3Client;
+  private readonly bucketName: string;
+
+  constructor(config: BackendConfig) {
+    this.client = new S3Client({ region: config.awsRegion });
+    this.bucketName = config.assetsBucketName;
+  }
+
+  async presignPut(
+    key: string,
+    contentType: string,
+    contentLength: number,
+    ttlSeconds: number
+  ): Promise<string> {
+    const cmd = new PutObjectCommand({
+      Bucket: this.bucketName,
+      Key: key,
+      ContentType: contentType,
+      ContentLength: contentLength
+    });
+    return getSignedUrl(this.client, cmd, { expiresIn: ttlSeconds });
+  }
+
+  async presignGet(key: string, ttlSeconds: number): Promise<string> {
+    const cmd = new GetObjectCommand({
+      Bucket: this.bucketName,
+      Key: key
+    });
+    return getSignedUrl(this.client, cmd, { expiresIn: ttlSeconds });
+  }
+
+  async getObjectBuffer(key: string): Promise<Buffer | null> {
+    try {
+      const res = await this.client.send(
+        new GetObjectCommand({ Bucket: this.bucketName, Key: key })
+      );
+      if (!res.Body) return null;
+      const bytes = await res.Body.transformToByteArray();
+      return Buffer.from(bytes);
+    } catch {
+      return null;
+    }
+  }
+
+  async listKeysByPrefix(prefix: string): Promise<string[]> {
+    const keys: string[] = [];
+    let continuationToken: string | undefined;
+    do {
+      const res = await this.client.send(
+        new ListObjectsV2Command({
+          Bucket: this.bucketName,
+          Prefix: prefix,
+          ContinuationToken: continuationToken
+        })
+      );
+      for (const obj of res.Contents ?? []) {
+        if (obj.Key) keys.push(obj.Key);
+      }
+      continuationToken = res.IsTruncated ? res.NextContinuationToken : undefined;
+    } while (continuationToken);
+    return keys;
+  }
+
+  async deleteKeys(keys: string[]): Promise<number> {
+    let deleted = 0;
+    for (let i = 0; i < keys.length; i += 1000) {
+      const batch = keys.slice(i, i + 1000);
+      if (batch.length === 0) continue;
+      await this.client.send(
+        new DeleteObjectsCommand({
+          Bucket: this.bucketName,
+          Delete: { Objects: batch.map((Key) => ({ Key })) }
+        })
+      );
+      deleted += batch.length;
+    }
+    return deleted;
+  }
+}
+
+const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
+
+export function isValidSha256Hex(value: unknown): value is string {
+  return typeof value === 'string' && SHA256_HEX_RE.test(value);
+}
+
+export function assetS3Key(userId: string, sha256: string): string {
+  return `users/${userId.toUpperCase()}/assets/${sha256}.png`;
+}
+
+/**
+ * `POST /v1/assets/presign-upload` — Deduplicates content-addressed SHA-256 PNGs against `assets`,
+ * enforces the 5 MB per-image cap and 2 GB total account quota, and returns 5-minute presigned S3 PUT URLs.
+ */
+export async function handlePresignUpload(params: {
+  db: DbPool;
+  storage: ObjectStorageService;
+  ctx: AuthenticatedContext;
+  body: Record<string, unknown>;
+  now?: Date;
+}): Promise<{
+  alreadyExists: string[];
+  uploadUrls: Array<{ sha256: string; putUrl: string; expiresInSeconds: number }>;
+}> {
+  const now = params.now ?? new Date();
+  await assertActiveSyncEntitlement(params.db, params.ctx.userId, now);
+
+  const rawAssets = params.body.assets;
+  if (!Array.isArray(rawAssets) || rawAssets.length === 0 || rawAssets.length > 100) {
+    throw Errors.badRequest(
+      'INVALID_ASSET_LIST',
+      'assets must be a non-empty array of up to 100 { sha256, byteSize } descriptors.'
+    );
+  }
+
+  const dedupedByHash = new Map<string, number>();
+  for (const item of rawAssets) {
+    const rec = item as Record<string, unknown>;
+    const sha256 = typeof rec?.sha256 === 'string' ? rec.sha256.trim().toLowerCase() : '';
+    const byteSize = typeof rec?.byteSize === 'number' ? rec.byteSize : NaN;
+    if (!isValidSha256Hex(sha256)) {
+      throw Errors.badRequest(
+        'INVALID_SHA256',
+        `Asset hash "${String(rec?.sha256)}" must be a 64-character lowercase hex SHA-256.`
+      );
+    }
+    if (!Number.isInteger(byteSize) || byteSize <= 0 || byteSize > SYNC_QUOTAS.MAX_ASSET_BYTES) {
+      throw Errors.badRequest(
+        'ASSET_TOO_LARGE',
+        `Asset ${sha256} must be between 1 byte and 5 MB.`
+      );
+    }
+    dedupedByHash.set(sha256, byteSize);
+  }
+
+  const hashes = Array.from(dedupedByHash.keys());
+  const existingRes = await params.db.query<AssetRow>(
+    `/* query:assets.findByOwnerAndHashes */
+     SELECT * FROM assets WHERE owner_user_id = $1 AND sha256 = ANY($2::char(64)[])`,
+    [params.ctx.userId, hashes]
+  );
+
+  const existingSet = new Set(existingRes.rows.map((r) => r.sha256.trim().toLowerCase()));
+  const alreadyExists: string[] = [];
+  const toUpload: Array<{ sha256: string; byteSize: number; s3Key: string }> = [];
+  let additionalBytes = 0;
+
+  for (const [sha256, byteSize] of dedupedByHash.entries()) {
+    if (existingSet.has(sha256)) {
+      alreadyExists.push(sha256);
+    } else {
+      additionalBytes += byteSize;
+      toUpload.push({ sha256, byteSize, s3Key: assetS3Key(params.ctx.userId, sha256) });
+    }
+  }
+
+  if (toUpload.length > 0) {
+    await params.db.withTransaction(async (tx) => {
+      const userRes = await tx.query<UserRow>(
+        `/* query:users.findById */
+         SELECT * FROM users WHERE id = $1`,
+        [params.ctx.userId]
+      );
+      const currentBytes = Number(userRes.rows[0]?.storage_bytes_used ?? 0);
+      if (currentBytes + additionalBytes > SYNC_QUOTAS.MAX_STORAGE_BYTES) {
+        throw Errors.quotaExceeded(
+          'Cloud storage limit reached (2 GB). Free space by emptying Trash or removing unused label images.'
+        );
+      }
+
+      for (const item of toUpload) {
+        await tx.query(
+          `/* query:assets.insert */
+           INSERT INTO assets (owner_user_id, sha256, byte_size, s3_key, uploaded_at)
+           VALUES ($1, $2, $3, $4, $5)
+           ON CONFLICT (owner_user_id, sha256) DO NOTHING`,
+          [params.ctx.userId, item.sha256, item.byteSize, item.s3Key, now.toISOString()]
+        );
+      }
+
+      await tx.query(
+        `/* query:users.incrementStorageBytes */
+         UPDATE users SET storage_bytes_used = GREATEST(0, storage_bytes_used + $2), updated_at = $3 WHERE id = $1`,
+        [params.ctx.userId, additionalBytes, now.toISOString()]
+      );
+    });
+  }
+
+  const uploadUrls = await Promise.all(
+    toUpload.map(async (item) => ({
+      sha256: item.sha256,
+      putUrl: await params.storage.presignPut(
+        item.s3Key,
+        'image/png',
+        item.byteSize,
+        SYNC_QUOTAS.PRESIGN_TTL_SECONDS
+      ),
+      expiresInSeconds: SYNC_QUOTAS.PRESIGN_TTL_SECONDS
+    }))
+  );
+
+  return { alreadyExists, uploadUrls };
+}
+
+/**
+ * `POST /v1/assets/presign-download` — Returns 5-minute presigned S3 GET URLs for owned SHA-256 PNGs.
+ */
+export async function handlePresignDownload(params: {
+  db: DbPool;
+  storage: ObjectStorageService;
+  ctx: AuthenticatedContext;
+  body: Record<string, unknown>;
+  now?: Date;
+}): Promise<{
+  downloadUrls: Array<{ sha256: string; getUrl: string; expiresInSeconds: number }>;
+  missing: string[];
+}> {
+  const now = params.now ?? new Date();
+  await assertActiveSyncEntitlement(params.db, params.ctx.userId, now);
+
+  const rawHashes = params.body.hashes;
+  if (!Array.isArray(rawHashes) || rawHashes.length === 0 || rawHashes.length > 200) {
+    throw Errors.badRequest(
+      'INVALID_HASH_LIST',
+      'hashes must be a non-empty array of up to 200 SHA-256 hex strings.'
+    );
+  }
+
+  const normalizedHashes: string[] = [];
+  for (const h of rawHashes) {
+    const clean = typeof h === 'string' ? h.trim().toLowerCase() : '';
+    if (!isValidSha256Hex(clean)) {
+      throw Errors.badRequest('INVALID_SHA256', `Invalid asset hash "${String(h)}".`);
+    }
+    if (!normalizedHashes.includes(clean)) {
+      normalizedHashes.push(clean);
+    }
+  }
+
+  const existingRes = await params.db.query<AssetRow>(
+    `/* query:assets.findByOwnerAndHashes */
+     SELECT * FROM assets WHERE owner_user_id = $1 AND sha256 = ANY($2::char(64)[])`,
+    [params.ctx.userId, normalizedHashes]
+  );
+
+  const foundMap = new Map(existingRes.rows.map((r) => [r.sha256.trim().toLowerCase(), r]));
+  const missing: string[] = [];
+  const present: AssetRow[] = [];
+
+  for (const h of normalizedHashes) {
+    const row = foundMap.get(h);
+    if (row) present.push(row);
+    else missing.push(h);
+  }
+
+  const downloadUrls = await Promise.all(
+    present.map(async (row) => ({
+      sha256: row.sha256.trim().toLowerCase(),
+      getUrl: await params.storage.presignGet(row.s3_key, SYNC_QUOTAS.PRESIGN_TTL_SECONDS),
+      expiresInSeconds: SYNC_QUOTAS.PRESIGN_TTL_SECONDS
+    }))
+  );
+
+  return { downloadUrls, missing };
+}

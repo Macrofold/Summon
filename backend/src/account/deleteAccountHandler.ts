@@ -1,0 +1,173 @@
+import { SESClient, SendEmailCommand } from '@aws-sdk/client-ses';
+import type { Auth0ManagementService } from '../auth/auth0Management';
+import { assertFreshAuth } from '../auth/jwtVerifier';
+import type { StripeGateway } from '../billing/stripeBilling';
+import type { BackendConfig } from '../config';
+import type { DbPool } from '../db/pool';
+import { Errors } from '../http/errors';
+import type { ObjectStorageService } from '../sync/assetsHandler';
+import type { AuthIdentityRow, AuthenticatedContext, EntitlementRow } from '../types';
+
+export interface EmailNotificationService {
+  sendAccountDeletedConfirmation(toEmail: string, displayName: string): Promise<void>;
+}
+
+export class SesEmailNotificationService implements EmailNotificationService {
+  private readonly ses: SESClient;
+  private readonly senderEmail: string;
+
+  constructor(config: BackendConfig) {
+    this.ses = new SESClient({ region: config.awsRegion });
+    this.senderEmail = config.sesSenderEmail;
+  }
+
+  async sendAccountDeletedConfirmation(toEmail: string, displayName: string): Promise<void> {
+    const greeting = displayName ? `Hi ${displayName},` : 'Hello,';
+    await this.ses.send(
+      new SendEmailCommand({
+        Source: this.senderEmail,
+        Destination: { ToAddresses: [toEmail] },
+        Message: {
+          Subject: { Data: 'Your Summon account has been permanently deleted' },
+          Body: {
+            Text: {
+              Data: [
+                greeting,
+                '',
+                'Your Summon account and all cloud-synced workspaces, cards, custom themes, label images, and version history have been permanently deleted.',
+                '',
+                'If you subscribed through the Mac App Store, please make sure to cancel your subscription in Apple Account Settings if you have not already done so.',
+                '',
+                '— The Summon Team'
+              ].join('\n')
+            }
+          }
+        }
+      })
+    );
+  }
+}
+
+export interface DeleteAccountResult {
+  deleted: true;
+  purgedS3Objects: number;
+  canceledStripeSubscription: boolean;
+  revokedAppleToken: boolean;
+  revokedGoogleToken: boolean;
+  deletedAuth0Users: number;
+  confirmationEmailSent: boolean;
+}
+
+/**
+ * `DELETE /v1/account` — Permanent Account Deletion (Apple Guideline 5.1.1(v)).
+ * Requires fresh re-authentication (`auth_time <= 5 min`) and `{ confirm: "DELETE" }`.
+ * Cancels Stripe subscriptions, revokes Apple/Google OAuth refresh tokens, purges S3 `users/<id>/`,
+ * cascades RDS deletion from `users`, deletes Auth0 users, and emails a final confirmation via SES.
+ */
+export async function handleDeleteAccount(params: {
+  db: DbPool;
+  storage: ObjectStorageService;
+  auth0: Auth0ManagementService;
+  stripe: StripeGateway;
+  email: EmailNotificationService;
+  ctx: AuthenticatedContext;
+  body: Record<string, unknown>;
+  now?: Date;
+}): Promise<DeleteAccountResult> {
+  const now = params.now ?? new Date();
+  assertFreshAuth(params.ctx, now.getTime());
+
+  if (params.body.confirm !== 'DELETE') {
+    throw Errors.badRequest(
+      'CONFIRMATION_REQUIRED',
+      'Permanent account deletion requires { "confirm": "DELETE" }.'
+    );
+  }
+
+  const userId = params.ctx.userId;
+  const identitiesRes = await params.db.query<AuthIdentityRow>(
+    `/* query:auth_identities.listByUser */
+     SELECT * FROM auth_identities WHERE user_id = $1 ORDER BY created_at ASC`,
+    [userId]
+  );
+  const entRes = await params.db.query<EntitlementRow>(
+    `/* query:entitlements.findByUserId */
+     SELECT * FROM entitlements WHERE user_id = $1`,
+    [userId]
+  );
+
+  // 1. Cancel active Stripe subscription if present.
+  let canceledStripeSubscription = false;
+  const stripeSubId = entRes.rows[0]?.stripe_subscription_id;
+  if (stripeSubId && entRes.rows[0]?.source === 'stripe' && entRes.rows[0]?.status !== 'lapsed') {
+    await params.stripe.cancelSubscription(stripeSubId);
+    canceledStripeSubscription = true;
+  }
+
+  // 2. Revoke Sign in with Apple and Google OAuth refresh tokens (Guideline 5.1.1(v)).
+  let revokedAppleToken = false;
+  let revokedGoogleToken = false;
+  const auth0Subs = new Set<string>([params.ctx.providerSub]);
+
+  for (const identity of identitiesRes.rows) {
+    auth0Subs.add(identity.provider_sub);
+    if (identity.apple_refresh_token_enc) {
+      const decrypted = await params.auth0.decryptToken(identity.apple_refresh_token_enc);
+      if (identity.provider === 'apple') {
+        await params.auth0.revokeAppleRefreshToken(decrypted);
+        revokedAppleToken = true;
+      } else if (identity.provider === 'google-oauth2') {
+        await params.auth0.revokeGoogleRefreshToken(decrypted);
+        revokedGoogleToken = true;
+      }
+    }
+  }
+
+  for (const sub of auth0Subs) {
+    const idpTokens = await params.auth0.getUserIdpRefreshTokens(sub);
+    if (idpTokens.appleRefreshToken && !revokedAppleToken) {
+      await params.auth0.revokeAppleRefreshToken(idpTokens.appleRefreshToken);
+      revokedAppleToken = true;
+    }
+    if (idpTokens.googleRefreshToken && !revokedGoogleToken) {
+      await params.auth0.revokeGoogleRefreshToken(idpTokens.googleRefreshToken);
+      revokedGoogleToken = true;
+    }
+  }
+
+  // 3. Purge all user assets and temporary exports under S3 prefix `users/<userId>/`.
+  const prefix = `users/${userId.toUpperCase()}/`;
+  const s3Keys = await params.storage.listKeysByPrefix(prefix);
+  const purgedS3Objects = s3Keys.length > 0 ? await params.storage.deleteKeys(s3Keys) : 0;
+
+  // 4. Cascade-delete `users` row in PostgreSQL (removes devices, workspaces, cards, revisions, etc.).
+  await params.db.query(
+    `/* query:users.deleteById */
+     DELETE FROM users WHERE id = $1`,
+    [userId]
+  );
+
+  // 5. Delete Auth0 user records.
+  let deletedAuth0Users = 0;
+  for (const sub of auth0Subs) {
+    await params.auth0.deleteUser(sub);
+    deletedAuth0Users += 1;
+  }
+
+  // 6. Send final SES confirmation email.
+  let confirmationEmailSent = false;
+  if (params.ctx.email) {
+    await params.email.sendAccountDeletedConfirmation(params.ctx.email, params.ctx.displayName);
+    confirmationEmailSent = true;
+  }
+
+  return {
+    deleted: true,
+    purgedS3Objects,
+    canceledStripeSubscription,
+    revokedAppleToken,
+    revokedGoogleToken,
+    deletedAuth0Users,
+    confirmationEmailSent
+  };
+}

@@ -52,11 +52,34 @@ struct CardEditorView: View {
 
         ZStack(alignment: .topLeading) {
             VStack(spacing: 0) {
-                // Header: Back, status, Copy card, Close (§7.1)
+                // Header: Back, status, History, Sync pill, Copy card, Close (§7.1)
                 editorHeader(scale: scale)
 
                 Divider()
                     .opacity(theme.isDark ? 0.5 : 0.7)
+
+                // Dismissible Conflict Backup banner when an unreviewed offline conflict exists on this card
+                if store.unreviewedConflictCardIds.contains(card.id) {
+                    CardConflictBannerView(
+                        deviceName: store.conflictDeviceNameByCardId[card.id] ?? "another computer",
+                        onCompare: {
+                            store.historyModalCardId = card.id
+                        },
+                        onDismiss: {
+                            store.dismissConflictBanner(for: card.id)
+                        }
+                    )
+                    Divider().opacity(0.4)
+                }
+
+                // Compact Local-Only cross-boundary reference strip when a synced Snippet references a Local-Only card on another machine
+                let missingLocalHints = (store.crossBoundaryHintsByCardId[card.id] ?? []).filter {
+                    store.card(by: $0.targetCardId) == nil
+                }
+                if !missingLocalHints.isEmpty {
+                    CrossBoundaryHintsStripView(hints: missingLocalHints)
+                    Divider().opacity(0.4)
+                }
 
                 // Scrollable editor body
                 ScrollView {
@@ -83,8 +106,8 @@ struct CardEditorView: View {
                         // 5. Appearance controls (§6.2, §6.3, §6.4, §6.5, §7.1)
                         appearanceSection(scale: scale)
 
-                        // 6. Show dedicated card toggle (§7.1)
-                        HStack {
+                        // 6. Show dedicated card & Sync card toggles (§7.1, UI Blueprint §3.1)
+                        VStack(spacing: 8) {
                             Toggle(isOn: Binding(
                                 get: { card.isDedicatedVisible },
                                 set: { store.setDedicatedVisibility(cardId: card.id, isVisible: $0) }
@@ -98,6 +121,25 @@ struct CardEditorView: View {
                                 }
                             }
                             .toggleStyle(.switch)
+
+                            let workspaceSynced = store.isProfileSyncEnabled(card.profileId)
+                            Divider().opacity(0.4)
+                            Toggle(isOn: Binding(
+                                get: { workspaceSynced && store.isCardSyncEnabled(card.id) },
+                                set: { store.requestToggleCardSync(cardId: card.id, enabled: $0) }
+                            )) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Sync this card")
+                                        .font(AppTypography.bodyMedium(scale))
+                                    Text(workspaceSynced
+                                         ? "Included in Pro Cloud Sync across your computers."
+                                         : "Sync is off for this workspace.")
+                                        .font(.system(size: 11.5 * scale.multiplier))
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .toggleStyle(.switch)
+                            .disabled(!workspaceSynced)
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 9)
@@ -251,6 +293,42 @@ struct CardEditorView: View {
             }
             .contentShape(Rectangle())
             .gesture(editorDragGesture(baseFrame: currentFrame))
+
+            // History icon button (with amber conflict badge when unreviewed conflict backup exists) + Sync pill
+            Button {
+                store.historyModalCardId = card.id
+            } label: {
+                ZStack(alignment: .topTrailing) {
+                    Image(systemName: "clock.arrow.circlepath")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(theme.textSecondary)
+                        .frame(width: 26, height: 26)
+                        .adaptiveGlassControl(cornerRadius: 7)
+                    if store.unreviewedConflictCardIds.contains(card.id) {
+                        Circle()
+                            .fill(Color.orange)
+                            .frame(width: 6, height: 6)
+                            .offset(x: -1, y: 1)
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .help("Version History")
+            .accessibilityLabel("Version History for \(card.title)")
+
+            if store.accountUIState != .signedOut {
+                let isSynced = store.isCardEffectivelySynced(card)
+                HStack(spacing: 4) {
+                    Image(systemName: isSynced ? "icloud" : "icloud.slash")
+                        .font(.system(size: 10, weight: .medium))
+                    Text(isSynced ? "Synced" : "Local Only")
+                        .font(.system(size: 10.5, weight: .medium))
+                }
+                .foregroundStyle(isSynced ? theme.textSecondary : .orange)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(Capsule().fill(theme.subtleFill))
+            }
 
             // Primary header action by Card Type
             switch card.cardType {

@@ -17,26 +17,67 @@ public enum PersistenceError: LocalizedError, Sendable {
     }
 }
 
-/// Result of loading the dual-file workspace (`store.json` + `local.json`), including legacy seeding status.
+/// Result of loading Summon's unified SQLite WAL workspace (`summon.sqlite`), including legacy JSON import status.
 public struct LoadedWorkspace: Sendable {
     public let snapshot: CanvasStoreSnapshot
     public let localSettings: LocalDeviceSettings
+    public let syncMetadata: LocalSyncDeviceMetadata
+    public let profileSyncMeta: [UUID: SyncEntityMeta]
+    public let cardSyncMeta: [UUID: SyncEntityMeta]
+    public let customThemeSyncMeta: [String: SyncEntityMeta]
+    public let portableSettingsSyncMeta: SyncEntityMeta
     public let recoveredFromBackup: Bool
+    public let recoveredFromCorruption: Bool
     public let seededLocalFromLegacy: Bool
     public let loadError: String?
+
+    public init(
+        snapshot: CanvasStoreSnapshot,
+        localSettings: LocalDeviceSettings,
+        syncMetadata: LocalSyncDeviceMetadata = LocalSyncDeviceMetadata(),
+        profileSyncMeta: [UUID: SyncEntityMeta] = [:],
+        cardSyncMeta: [UUID: SyncEntityMeta] = [:],
+        customThemeSyncMeta: [String: SyncEntityMeta] = [:],
+        portableSettingsSyncMeta: SyncEntityMeta = SyncEntityMeta(),
+        recoveredFromBackup: Bool,
+        recoveredFromCorruption: Bool = false,
+        seededLocalFromLegacy: Bool,
+        loadError: String?
+    ) {
+        self.snapshot = snapshot
+        self.localSettings = localSettings
+        self.syncMetadata = syncMetadata
+        self.profileSyncMeta = profileSyncMeta
+        self.cardSyncMeta = cardSyncMeta
+        self.customThemeSyncMeta = customThemeSyncMeta
+        self.portableSettingsSyncMeta = portableSettingsSyncMeta
+        self.recoveredFromBackup = recoveredFromBackup
+        self.recoveredFromCorruption = recoveredFromCorruption
+        self.seededLocalFromLegacy = seededLocalFromLegacy
+        self.loadError = loadError
+    }
 }
 
-/// Crash-safe, sandboxed atomic JSON persistence with backup recovery, strict 0700/0600 permissions,
-/// dual-file portable/local separation (`store.json` + `local.json`), and a serial background write queue
-/// so autosave & profile switching never stall `@MainActor` (§13.1, §14.2, `STO03`).
+/// Unified crash-safe SQLite WAL persistence facade (`summon.sqlite`, `RP01`) owning the single serial
+/// `.utility` writer queue (`com.summon.sqlite.writer`) so `@MainActor` never blocks on SQLite disk I/O.
+///
+/// - Enforces `0o700` base directory and `0o600` POSIX permissions on `summon.sqlite`.
+/// - Performs automatic 1-time import from legacy `store.json` / `local.json` when `summon.sqlite` is absent.
+/// - Runs `PRAGMA quick_check(1)` on open; quarantines damaged DBs to `summon.sqlite.corrupt-<timestamp>` cleanly.
+/// - Uses `VACUUM INTO summon.pre-import.sqlite` before `.replaceWorkspace` imports and `wal_checkpoint(TRUNCATE)` on Quit.
 public final class CanvasStorePersistence: @unchecked Sendable {
     public let storageLocation: ResolvedStorageLocation
     public let baseDirectory: URL
+    public let databaseFileURL: URL
+    public let preImportBackupFileURL: URL
+
+    /// Legacy JSON file paths checked strictly during 1-time dev/legacy import into `summon.sqlite`.
     public let storeFileURL: URL
     public let backupFileURL: URL
     public let localFileURL: URL
-    public let preImportBackupFileURL: URL
-    private let writeQueue = DispatchQueue(label: "com.summon.persistence.writer", qos: .utility)
+
+    private let writeQueue = DispatchQueue(label: "com.summon.sqlite.writer", qos: .utility)
+    private var sqliteStore: SummonSQLiteStore?
 
     /// Test hook for verifying §7.2 Unsaved UI and non-destructive draft retention on persistence failure.
     public var simulateWriteFailure: Bool = false
@@ -45,305 +86,579 @@ public final class CanvasStorePersistence: @unchecked Sendable {
         let resolved = StorageLocationResolver.resolve(overrideDirectory: baseDirectory)
         self.storageLocation = resolved
         self.baseDirectory = resolved.baseDirectory
+        self.databaseFileURL = self.baseDirectory.appendingPathComponent("summon.sqlite", isDirectory: false)
+        self.preImportBackupFileURL = self.baseDirectory.appendingPathComponent("summon.pre-import.sqlite", isDirectory: false)
         self.storeFileURL = self.baseDirectory.appendingPathComponent("store.json", isDirectory: false)
         self.backupFileURL = self.baseDirectory.appendingPathComponent("store.json.bak", isDirectory: false)
         self.localFileURL = self.baseDirectory.appendingPathComponent("local.json", isDirectory: false)
-        self.preImportBackupFileURL = self.baseDirectory.appendingPathComponent("store.pre-import.bak", isDirectory: false)
     }
 
-    /// Loads `store.json` and `local.json` together, seeding `local.json` from legacy single-file `store.json`
-    /// on first run without modifying `store.json`.
-    public func loadWorkspace() -> LoadedWorkspace {
-        let fm = FileManager.default
-        do {
-            try ensureBaseDirectory(using: fm)
-        } catch {
-            let initial = CanvasStoreSnapshot.makeFirstLaunchSnapshot()
-            let local = LocalDeviceSettings.seeded(from: initial)
-            return LoadedWorkspace(
-                snapshot: initial,
-                localSettings: local,
-                recoveredFromBackup: false,
-                seededLocalFromLegacy: false,
-                loadError: error.localizedDescription
-            )
-        }
+    deinit {
+        sqliteStore?.closeAndCheckpoint()
+    }
 
+    // MARK: - Boot Load & Legacy Import
+
+    public func loadWorkspace() -> LoadedWorkspace {
+        writeQueue.sync {
+            let fm = FileManager.default
+            do {
+                try ensureBaseDirectory(using: fm)
+            } catch {
+                let initial = CanvasStoreSnapshot.makeFirstLaunchSnapshot()
+                let local = LocalDeviceSettings.seeded(from: initial)
+                return LoadedWorkspace(
+                    snapshot: initial,
+                    localSettings: local,
+                    recoveredFromBackup: false,
+                    seededLocalFromLegacy: false,
+                    loadError: error.localizedDescription
+                )
+            }
+
+            let hadDatabaseFile = fm.fileExists(atPath: databaseFileURL.path)
+            var recoveredFromCorruption = false
+            var loadError: String?
+
+            let store: SummonSQLiteStore
+            do {
+                store = try openOrReuseStoreLocked()
+            } catch {
+                // Corruption detected during open or PRAGMA quick_check(1): quarantine damaged DB and open fresh DB.
+                if hadDatabaseFile {
+                    quarantineCorruptDatabaseLocked(using: fm)
+                    recoveredFromCorruption = true
+                    loadError = "Detected a damaged local database and started a clean store. Sign in to Pro to re-sync from cloud or import a .summon.json backup."
+                } else {
+                    loadError = error.localizedDescription
+                }
+                do {
+                    store = try openOrReuseStoreLocked()
+                } catch let reopenErr {
+                    let initial = CanvasStoreSnapshot.makeFirstLaunchSnapshot()
+                    let local = LocalDeviceSettings.seeded(from: initial)
+                    return LoadedWorkspace(
+                        snapshot: initial,
+                        localSettings: local,
+                        recoveredFromBackup: false,
+                        recoveredFromCorruption: recoveredFromCorruption,
+                        seededLocalFromLegacy: false,
+                        loadError: reopenErr.localizedDescription
+                    )
+                }
+            }
+
+            let isEmpty = (try? store.isEmptyDatabase()) ?? true
+            if isEmpty {
+                // Check for 1-time legacy store.json (+ optional store.json.bak / local.json) import
+                if !recoveredFromCorruption && (fm.fileExists(atPath: storeFileURL.path) || fm.fileExists(atPath: backupFileURL.path)) {
+                    let legacy = importLegacyJSONIntoSQLiteLocked(store: store, using: fm)
+                    return legacy
+                }
+
+                // Fresh first-launch database initialization
+                let initial = CanvasStoreSnapshot.makeFirstLaunchSnapshot()
+                let local = LocalDeviceSettings.seeded(from: initial)
+                let syncMeta = LocalSyncDeviceMetadata()
+                var batch = SQLiteWriteBatch()
+                batch.fullReplacePortable = PortableStoreSnapshot(
+                    schemaVersion: CanvasStoreSnapshot.currentSchemaVersion,
+                    profiles: initial.profiles,
+                    cards: initial.cards,
+                    settings: PortableSettings(from: initial.settings)
+                )
+                batch.fullReplaceLocal = local
+                batch.syncMetadata = syncMeta
+                try? store.applyBatch(batch)
+
+                return LoadedWorkspace(
+                    snapshot: initial,
+                    localSettings: local,
+                    syncMetadata: syncMeta,
+                    recoveredFromBackup: false,
+                    recoveredFromCorruption: recoveredFromCorruption,
+                    seededLocalFromLegacy: false,
+                    loadError: loadError
+                )
+            }
+
+            do {
+                let loaded = try store.loadActiveState()
+                var localCopy = loaded.localSettings
+                let sanitized = mergeAndSanitize(portableBase: loaded.snapshot, local: &localCopy)
+                return LoadedWorkspace(
+                    snapshot: sanitized,
+                    localSettings: localCopy,
+                    syncMetadata: loaded.syncMetadata,
+                    profileSyncMeta: loaded.profileSyncMeta,
+                    cardSyncMeta: loaded.cardSyncMeta,
+                    customThemeSyncMeta: loaded.customThemeSyncMeta,
+                    portableSettingsSyncMeta: loaded.portableSettingsSyncMeta,
+                    recoveredFromBackup: false,
+                    recoveredFromCorruption: recoveredFromCorruption,
+                    seededLocalFromLegacy: false,
+                    loadError: loadError
+                )
+            } catch {
+                let initial = CanvasStoreSnapshot.makeFirstLaunchSnapshot()
+                let local = LocalDeviceSettings.seeded(from: initial)
+                return LoadedWorkspace(
+                    snapshot: initial,
+                    localSettings: local,
+                    recoveredFromBackup: false,
+                    recoveredFromCorruption: recoveredFromCorruption,
+                    seededLocalFromLegacy: false,
+                    loadError: error.localizedDescription
+                )
+            }
+        }
+    }
+
+    public func loadSnapshot() -> (snapshot: CanvasStoreSnapshot, recoveredFromBackup: Bool, loadError: String?) {
+        let loaded = loadWorkspace()
+        return (loaded.snapshot, loaded.recoveredFromBackup, loaded.loadError)
+    }
+
+    // MARK: - Granular SQLite Batch Commits (Zero Full-Store Rewrites on Single Edits!)
+
+    public func commitBatch(_ batch: SQLiteWriteBatch) throws {
+        guard !batch.isEmpty else { return }
+        try writeQueue.sync {
+            if simulateWriteFailure { throw PersistenceError.simulatedFailure }
+            do {
+                let store = try openOrReuseStoreLocked()
+                try store.applyBatch(batch)
+            } catch let err as PersistenceError {
+                throw err
+            } catch {
+                throw PersistenceError.writeFailed(error.localizedDescription)
+            }
+        }
+    }
+
+    public func commitBatchAsync(
+        _ batch: SQLiteWriteBatch,
+        completion: @escaping @Sendable (Result<Void, Error>) -> Void
+    ) {
+        guard !batch.isEmpty else {
+            completion(.success(()))
+            return
+        }
+        writeQueue.async { [weak self] in
+            guard let self else { return }
+            if self.simulateWriteFailure {
+                completion(.failure(PersistenceError.simulatedFailure))
+                return
+            }
+            do {
+                let store = try self.openOrReuseStoreLocked()
+                try store.applyBatch(batch)
+                completion(.success(()))
+            } catch {
+                completion(.failure(PersistenceError.writeFailed(error.localizedDescription)))
+            }
+        }
+    }
+
+    // MARK: - Full-Workspace Save Facade (Compatible With Existing Callers & Unit Tests)
+
+    public func saveWorkspace(
+        portable: PortableStoreSnapshot?,
+        local: LocalDeviceSettings?,
+        syncMetadata: LocalSyncDeviceMetadata? = nil
+    ) throws {
+        var batch = SQLiteWriteBatch()
+        batch.fullReplacePortable = portable
+        batch.fullReplaceLocal = local
+        batch.syncMetadata = syncMetadata
+        try commitBatch(batch)
+    }
+
+    public func saveWorkspaceAsync(
+        portable: PortableStoreSnapshot?,
+        local: LocalDeviceSettings?,
+        syncMetadata: LocalSyncDeviceMetadata? = nil,
+        completion: @escaping @Sendable (Result<Void, Error>) -> Void
+    ) {
+        var batch = SQLiteWriteBatch()
+        batch.fullReplacePortable = portable
+        batch.fullReplaceLocal = local
+        batch.syncMetadata = syncMetadata
+        commitBatchAsync(batch, completion: completion)
+    }
+
+    public func saveSnapshot(_ snapshot: CanvasStoreSnapshot) throws {
+        let portable = PortableStoreSnapshot(
+            schemaVersion: snapshot.schemaVersion,
+            profiles: snapshot.profiles,
+            cards: snapshot.cards,
+            settings: PortableSettings(from: snapshot.settings)
+        )
+        let local = LocalDeviceSettings.seeded(from: snapshot)
+        try saveWorkspace(portable: portable, local: local)
+    }
+
+    public func saveSnapshotAsync(
+        _ snapshot: CanvasStoreSnapshot,
+        completion: @escaping @Sendable (Result<Void, Error>) -> Void
+    ) {
+        let portable = PortableStoreSnapshot(
+            schemaVersion: snapshot.schemaVersion,
+            profiles: snapshot.profiles,
+            cards: snapshot.cards,
+            settings: PortableSettings(from: snapshot.settings)
+        )
+        let local = LocalDeviceSettings.seeded(from: snapshot)
+        saveWorkspaceAsync(portable: portable, local: local, completion: completion)
+    }
+
+    // MARK: - Backup, Quit Checkpoint & Cold Table Queries
+
+    /// Writes a crash-consistent standalone SQLite snapshot (`summon.pre-import.sqlite`) via `VACUUM INTO`
+    /// before destructive `.replaceWorkspace` import or cloud replace.
+    public func writePreImportBackup(to customDestination: URL? = nil) throws {
+        let destination = customDestination ?? preImportBackupFileURL
+        try writeQueue.sync {
+            if simulateWriteFailure { throw PersistenceError.simulatedFailure }
+            do {
+                let store = try openOrReuseStoreLocked()
+                try store.vacuumInto(destinationURL: destination)
+            } catch let err as PersistenceError {
+                throw err
+            } catch {
+                throw PersistenceError.writeFailed(error.localizedDescription)
+            }
+        }
+    }
+
+    /// Blocks until any previously enqueued async writes complete and runs `PRAGMA wal_checkpoint(TRUNCATE)`.
+    public func drainPendingWrites(checkpoint: Bool = false) {
+        writeQueue.sync {
+            if checkpoint {
+                sqliteStore?.db.checkpointTruncate()
+            }
+        }
+    }
+
+    /// Orderly Quit shutdown: drains all queued writes, checkpoints WAL cleanly, and closes SQLite.
+    public func closeForQuit() {
+        writeQueue.sync {
+            sqliteStore?.closeAndCheckpoint()
+            sqliteStore = nil
+        }
+    }
+
+    /// Executes a read or maintenance operation asynchronously on the serial SQLite writer queue
+    /// (naturally serialized AFTER any previously enqueued `commitBatchAsync` writes, never blocking `@MainActor`).
+    private func runOnWriteQueueAsync<T: Sendable>(_ work: @escaping @Sendable (SummonSQLiteStore?) -> T) async -> T {
+        await withCheckedContinuation { continuation in
+            writeQueue.async { [weak self] in
+                let store = self.flatMap { try? $0.openOrReuseStoreLocked() }
+                continuation.resume(returning: work(store))
+            }
+        }
+    }
+
+    public func fetchRevisions(for cardId: UUID, pinnedOnly: Bool = false, limit: Int = 200) -> [CardRevisionRecord] {
+        writeQueue.sync {
+            guard let store = try? openOrReuseStoreLocked() else { return [] }
+            return (try? store.fetchRevisions(for: cardId, pinnedOnly: pinnedOnly, limit: limit)) ?? []
+        }
+    }
+
+    public func fetchRevisionsAsync(for cardId: UUID, pinnedOnly: Bool = false, limit: Int = 200) async -> [CardRevisionRecord] {
+        await runOnWriteQueueAsync { store in
+            guard let store else { return [] }
+            return (try? store.fetchRevisions(for: cardId, pinnedOnly: pinnedOnly, limit: limit)) ?? []
+        }
+    }
+
+    public func fetchLatestRevision(for cardId: UUID) -> CardRevisionRecord? {
+        writeQueue.sync {
+            guard let store = try? openOrReuseStoreLocked() else { return nil }
+            return try? store.fetchLatestRevision(for: cardId)
+        }
+    }
+
+    public func fetchLatestRevisionAsync(for cardId: UUID) async -> CardRevisionRecord? {
+        await runOnWriteQueueAsync { store in
+            guard let store else { return nil }
+            return try? store.fetchLatestRevision(for: cardId)
+        }
+    }
+
+    public func fetchUnreviewedConflictCardIds() -> Set<UUID> {
+        writeQueue.sync {
+            guard let store = try? openOrReuseStoreLocked() else { return [] }
+            return (try? store.fetchUnreviewedConflictCardIds()) ?? []
+        }
+    }
+
+    public func fetchUnreviewedConflicts() -> [UUID: String] {
+        writeQueue.sync {
+            guard let store = try? openOrReuseStoreLocked() else { return [:] }
+            return (try? store.fetchUnreviewedConflicts()) ?? [:]
+        }
+    }
+
+    public func dismissConflicts(for cardId: UUID) {
+        writeQueue.async { [weak self] in
+            guard let self, let store = try? self.openOrReuseStoreLocked() else { return }
+            try? store.dismissConflicts(for: cardId)
+        }
+    }
+
+    public func updateRevisionPin(revisionId: UUID, isPinned: Bool, label: String?) {
+        writeQueue.async { [weak self] in
+            guard let self, let store = try? self.openOrReuseStoreLocked() else { return }
+            try? store.updateRevisionPin(revisionId: revisionId, isPinned: isPinned, label: label)
+        }
+    }
+
+    public func fetchTrashItems(for profileId: UUID? = nil) -> [TrashItemRecord] {
+        writeQueue.sync {
+            guard let store = try? openOrReuseStoreLocked() else { return [] }
+            return (try? store.fetchTrashItems(for: profileId)) ?? []
+        }
+    }
+
+    public func fetchTrashItemsAsync(for profileId: UUID? = nil) async -> [TrashItemRecord] {
+        await runOnWriteQueueAsync { store in
+            guard let store else { return [] }
+            return (try? store.fetchTrashItems(for: profileId)) ?? []
+        }
+    }
+
+    public func fetchTrashItem(id: UUID) -> TrashItemRecord? {
+        writeQueue.sync {
+            guard let store = try? openOrReuseStoreLocked() else { return nil }
+            return try? store.fetchTrashItem(id: id)
+        }
+    }
+
+    public func fetchTrashItems(ids: [UUID]) -> [TrashItemRecord] {
+        guard !ids.isEmpty else { return [] }
+        return writeQueue.sync {
+            guard let store = try? openOrReuseStoreLocked() else { return [] }
+            return (try? store.fetchTrashItems(ids: ids)) ?? []
+        }
+    }
+
+    public func emptyTrash(for profileId: UUID?) {
+        writeQueue.async { [weak self] in
+            guard let self, let store = try? self.openOrReuseStoreLocked() else { return }
+            try? store.emptyTrash(for: profileId)
+        }
+    }
+
+    public func fetchWorkspaceActivity(for profileId: UUID, limit: Int = 100) -> [WorkspaceActivityRecord] {
+        writeQueue.sync {
+            guard let store = try? openOrReuseStoreLocked() else { return [] }
+            return (try? store.fetchWorkspaceActivity(for: profileId, limit: limit)) ?? []
+        }
+    }
+
+    public func fetchWorkspaceActivityAsync(for profileId: UUID, limit: Int = 100) async -> [WorkspaceActivityRecord] {
+        await runOnWriteQueueAsync { store in
+            guard let store else { return [] }
+            return (try? store.fetchWorkspaceActivity(for: profileId, limit: limit)) ?? []
+        }
+    }
+
+    public func fetchReadyOutboxRecords(limit: Int = 100) -> [SyncOutboxRecord] {
+        writeQueue.sync {
+            guard let store = try? openOrReuseStoreLocked() else { return [] }
+            return (try? store.fetchReadyOutboxRecords(limit: limit)) ?? []
+        }
+    }
+
+    public func fetchReadyOutboxRecordsAsync(limit: Int = 100) async -> [SyncOutboxRecord] {
+        await runOnWriteQueueAsync { store in
+            guard let store else { return [] }
+            return (try? store.fetchReadyOutboxRecords(limit: limit)) ?? []
+        }
+    }
+
+    public func pendingOutboxCount() -> Int {
+        writeQueue.sync {
+            guard let store = try? openOrReuseStoreLocked() else { return 0 }
+            return (try? store.pendingOutboxCount()) ?? 0
+        }
+    }
+
+    public func pendingOutboxCountAsync() async -> Int {
+        await runOnWriteQueueAsync { store in
+            guard let store else { return 0 }
+            return (try? store.pendingOutboxCount()) ?? 0
+        }
+    }
+
+    public func removeOutboxMutations(ids: [String]) {
+        writeQueue.sync {
+            guard let store = try? openOrReuseStoreLocked() else { return }
+            try? store.removeOutboxMutations(ids: ids)
+        }
+    }
+
+    public func removeOutboxMutationsAsync(ids: [String]) async {
+        guard !ids.isEmpty else { return }
+        await runOnWriteQueueAsync { store in
+            guard let store else { return }
+            try? store.removeOutboxMutations(ids: ids)
+        }
+    }
+
+    public func markOutboxRetry(mutationIds: [String], nextRetryAtMs: Int64) {
+        writeQueue.sync {
+            guard let store = try? openOrReuseStoreLocked() else { return }
+            try? store.markOutboxRetry(mutationIds: mutationIds, nextRetryAtMs: nextRetryAtMs)
+        }
+    }
+
+    public func markOutboxRetryAsync(mutationIds: [String], nextRetryAtMs: Int64) async {
+        guard !mutationIds.isEmpty else { return }
+        await runOnWriteQueueAsync { store in
+            guard let store else { return }
+            try? store.markOutboxRetry(mutationIds: mutationIds, nextRetryAtMs: nextRetryAtMs)
+        }
+    }
+
+    public func clearAllOutbox() {
+        writeQueue.async { [weak self] in
+            guard let self, let store = try? self.openOrReuseStoreLocked() else { return }
+            try? store.clearAllOutbox()
+        }
+    }
+
+    /// Queries the union of referenced PNG asset IDs across live `cards`, `card_revisions`, `trash_items`,
+    /// and `sync_outbox` off `@MainActor`, unions them with `extraProtectedIds` (in-memory / unflushed refs),
+    /// and prunes only truly unreferenced local files.
+    public func pruneUnreferencedAssetsAsync(
+        in imageStore: ImageAssetStore,
+        extraProtectedIds: Set<String> = []
+    ) {
+        writeQueue.async { [weak self] in
+            guard let self, let store = try? self.openOrReuseStoreLocked() else { return }
+            guard var referenced = try? store.allReferencedImageAssetIds() else { return }
+            referenced.formUnion(extraProtectedIds)
+            imageStore.pruneUnusedAssets(keeping: referenced)
+        }
+    }
+
+    /// Synchronous variant used by deterministic unit tests.
+    public func allReferencedImageAssetIds() -> Set<String> {
+        writeQueue.sync {
+            guard let store = try? openOrReuseStoreLocked() else { return [] }
+            return (try? store.allReferencedImageAssetIds()) ?? []
+        }
+    }
+
+    // MARK: - Internal Helpers (Must Run Inside `writeQueue`)
+
+    private func openOrReuseStoreLocked() throws -> SummonSQLiteStore {
+        if let existing = sqliteStore {
+            return existing
+        }
+        let fm = FileManager.default
+        try ensureBaseDirectory(using: fm)
+        let opened = try SummonSQLiteStore(fileURL: databaseFileURL)
+        self.sqliteStore = opened
+        return opened
+    }
+
+    private func quarantineCorruptDatabaseLocked(using fm: FileManager) {
+        sqliteStore?.db.close()
+        sqliteStore = nil
+        let stamp = Int64(Date().timeIntervalSince1970)
+        for suffix in ["", "-wal", "-shm"] {
+            let src = URL(fileURLWithPath: databaseFileURL.path + suffix)
+            if fm.fileExists(atPath: src.path) {
+                let dst = URL(fileURLWithPath: databaseFileURL.path + ".corrupt-\(stamp)\(suffix)")
+                try? fm.moveItem(at: src, to: dst)
+            }
+        }
+    }
+
+    private func importLegacyJSONIntoSQLiteLocked(store: SummonSQLiteStore, using fm: FileManager) -> LoadedWorkspace {
         let baseSnapshot: CanvasStoreSnapshot
         let recoveredFromBackup: Bool
         let loadError: String?
-        let isFirstLaunch: Bool
 
-        if fm.fileExists(atPath: storeFileURL.path) {
-            isFirstLaunch = false
-            if let decoded = try? decodeJSON(CanvasStoreSnapshot.self, from: storeFileURL) {
-                baseSnapshot = decoded
-                recoveredFromBackup = false
-                loadError = nil
-            } else if fm.fileExists(atPath: backupFileURL.path),
-                      let backup = try? decodeJSON(CanvasStoreSnapshot.self, from: backupFileURL) {
-                baseSnapshot = backup
-                recoveredFromBackup = true
-                loadError = "Recovered workspace from backup after detecting a damaged store file."
-            } else {
-                baseSnapshot = .makeFirstLaunchSnapshot()
-                recoveredFromBackup = false
-                loadError = "Saved data could not be read. Started a fresh session."
-            }
-        } else {
-            isFirstLaunch = true
-            baseSnapshot = .makeFirstLaunchSnapshot()
+        if fm.fileExists(atPath: storeFileURL.path),
+           let decoded = try? decodeJSON(CanvasStoreSnapshot.self, from: storeFileURL) {
+            baseSnapshot = decoded
             recoveredFromBackup = false
             loadError = nil
+        } else if fm.fileExists(atPath: backupFileURL.path),
+                  let backup = try? decodeJSON(CanvasStoreSnapshot.self, from: backupFileURL) {
+            baseSnapshot = backup
+            recoveredFromBackup = true
+            loadError = "Recovered workspace from legacy backup and upgraded storage to SQLite."
+        } else {
+            baseSnapshot = .makeFirstLaunchSnapshot()
+            recoveredFromBackup = false
+            loadError = "Legacy store.json could not be read. Started a fresh SQLite store."
         }
 
         var localSettings: LocalDeviceSettings
-        var seededLocalFromLegacy = false
-        var shouldWriteLocalOnLoad = false
-
+        let seededLocalFromLegacy: Bool
         if fm.fileExists(atPath: localFileURL.path),
            let decodedLocal = try? decodeJSON(LocalDeviceSettings.self, from: localFileURL) {
             localSettings = decodedLocal
+            seededLocalFromLegacy = false
         } else {
-            // Seed from legacy store.json (or first-launch defaults); persist after sanitization below.
-            // If local.json existed but was unreadable, silently restore defaults rather than alarming the user.
             localSettings = LocalDeviceSettings.seeded(from: baseSnapshot)
-            seededLocalFromLegacy = !isFirstLaunch && !fm.fileExists(atPath: localFileURL.path)
-            shouldWriteLocalOnLoad = !isFirstLaunch
+            seededLocalFromLegacy = true
         }
 
         let merged = mergeAndSanitize(portableBase: baseSnapshot, local: &localSettings)
+        let syncMeta = LocalSyncDeviceMetadata()
 
-        if isFirstLaunch {
-            let portable = PortableStoreSnapshot(
-                schemaVersion: CanvasStoreSnapshot.currentSchemaVersion,
-                profiles: merged.profiles,
-                cards: merged.cards,
-                settings: PortableSettings(from: merged.settings)
-            )
-            try? saveWorkspace(portable: portable, local: localSettings)
-        } else if shouldWriteLocalOnLoad {
-            try? saveWorkspace(portable: nil, local: localSettings)
+        var batch = SQLiteWriteBatch()
+        batch.fullReplacePortable = PortableStoreSnapshot(
+            schemaVersion: CanvasStoreSnapshot.currentSchemaVersion,
+            profiles: merged.profiles,
+            cards: merged.cards,
+            settings: PortableSettings(from: merged.settings)
+        )
+        batch.fullReplaceLocal = localSettings
+        batch.syncMetadata = syncMeta
+
+        if (try? store.applyBatch(batch)) != nil {
+            // Only rename legacy JSON files AFTER SQLite atomic commit succeeds.
+            if fm.fileExists(atPath: storeFileURL.path) {
+                let migratedURL = baseDirectory.appendingPathComponent("store.json.migrated", isDirectory: false)
+                if !fm.fileExists(atPath: migratedURL.path) {
+                    try? fm.moveItem(at: storeFileURL, to: migratedURL)
+                }
+            }
         }
 
         return LoadedWorkspace(
             snapshot: merged,
             localSettings: localSettings,
+            syncMetadata: syncMeta,
             recoveredFromBackup: recoveredFromBackup,
             seededLocalFromLegacy: seededLocalFromLegacy,
             loadError: loadError
         )
     }
 
-    /// Legacy single-snapshot loader preserved for existing persistence tests and callers.
-    public func loadSnapshot() -> (snapshot: CanvasStoreSnapshot, recoveredFromBackup: Bool, loadError: String?) {
-        let loaded = loadWorkspace()
-        return (loaded.snapshot, loaded.recoveredFromBackup, loaded.loadError)
-    }
-
-    /// Synchronously writes `store.json` and/or `local.json` on the serial persistence queue.
-    /// Pass `nil` for either file to skip encoding and disk I/O for that tier.
-    public func saveWorkspace(
-        portable: PortableStoreSnapshot?,
-        local: LocalDeviceSettings?
-    ) throws {
-        try writeQueue.sync {
-            if let portable {
-                try writeAtomicJSON(portable, to: storeFileURL, keepBackup: true, backupURL: backupFileURL)
-            }
-            if let local {
-                try writeAtomicJSON(local, to: localFileURL, keepBackup: false)
-            }
-        }
-    }
-
-    /// Enqueues an off-main-thread atomic write of only the dirty tier(s) (`store.json` and/or `local.json`).
-    public func saveWorkspaceAsync(
-        portable: PortableStoreSnapshot?,
-        local: LocalDeviceSettings?,
-        completion: @escaping @Sendable (Result<Void, Error>) -> Void
-    ) {
-        writeQueue.async { [weak self] in
-            guard let self else { return }
-            do {
-                if let portable {
-                    try self.writeAtomicJSON(portable, to: self.storeFileURL, keepBackup: true, backupURL: self.backupFileURL)
-                }
-                if let local {
-                    try self.writeAtomicJSON(local, to: self.localFileURL, keepBackup: false)
-                }
-                completion(.success(()))
-            } catch {
-                completion(.failure(error))
-            }
-        }
-    }
-
-    /// Synchronously writes a combined `CanvasStoreSnapshot` to `store.json` (used by legacy/unit tests).
-    public func saveSnapshot(_ snapshot: CanvasStoreSnapshot) throws {
-        try writeQueue.sync {
-            try writeAtomicJSON(snapshot, to: storeFileURL, keepBackup: true, backupURL: backupFileURL)
-        }
-    }
-
-    /// Enqueues an off-main-thread save of a combined `CanvasStoreSnapshot` (used by legacy callers).
-    public func saveSnapshotAsync(
-        _ snapshot: CanvasStoreSnapshot,
-        completion: @escaping @Sendable (Result<Void, Error>) -> Void
-    ) {
-        writeQueue.async { [weak self] in
-            guard let self else { return }
-            do {
-                try self.writeAtomicJSON(snapshot, to: self.storeFileURL, keepBackup: true, backupURL: self.backupFileURL)
-                completion(.success(()))
-            } catch {
-                completion(.failure(error))
-            }
-        }
-    }
-
-    /// Writes a single overwriting recovery backup (`store.pre-import.bak`) before destructive Replace Workspace import.
-    /// Fails closed if `store.json` exists and cannot be durably backed up.
-    public func writePreImportBackup() throws {
-        try writeQueue.sync {
-            if simulateWriteFailure {
-                throw PersistenceError.simulatedFailure
-            }
-            let fm = FileManager.default
-            try ensureBaseDirectory(using: fm)
-            guard fm.fileExists(atPath: storeFileURL.path) else { return }
-
-            let data = try readCoordinatedData(from: storeFileURL)
-            try writeRawAtomic(data: data, to: preImportBackupFileURL, keepBackup: false, backupURL: nil)
-        }
-    }
-
-    /// Blocks until any previously enqueued async writes have completed (used during orderly Quit / flush).
-    public func drainPendingWrites() {
-        writeQueue.sync {}
-    }
-
-    // MARK: - Single Shared Atomic JSON Writer & Coordinated Reader
-
-    private func writeAtomicJSON<T: Encodable>(
-        _ value: T,
-        to destinationURL: URL,
-        keepBackup: Bool,
-        backupURL: URL? = nil
-    ) throws {
-        if simulateWriteFailure {
-            throw PersistenceError.simulatedFailure
-        }
-        do {
-            try ensureBaseDirectory(using: FileManager.default)
-            let encoder = SummonJSONCoding.makeEncoder(prettyPrinted: false)
-            let data = try encoder.encode(value)
-            try writeRawAtomic(data: data, to: destinationURL, keepBackup: keepBackup, backupURL: backupURL)
-        } catch let error as PersistenceError {
-            throw error
-        } catch {
-            throw PersistenceError.writeFailed(error.localizedDescription)
-        }
-    }
-
-    private func writeRawAtomic(
-        data: Data,
-        to destinationURL: URL,
-        keepBackup: Bool,
-        backupURL: URL?
-    ) throws {
-        let fm = FileManager.default
-        let tempURL = baseDirectory.appendingPathComponent(
-            ".\(destinationURL.lastPathComponent).\(UUID().uuidString).tmp",
-            isDirectory: false
-        )
-        defer {
-            if fm.fileExists(atPath: tempURL.path) {
-                try? fm.removeItem(at: tempURL)
-            }
-        }
-
-        guard fm.createFile(
-            atPath: tempURL.path,
-            contents: data,
-            attributes: [.posixPermissions: 0o600]
-        ) else {
-            throw PersistenceError.writeFailed("Unable to create temporary file.")
-        }
-
-        let handle = try FileHandle(forWritingTo: tempURL)
-        try handle.synchronize()
-        try handle.close()
-
-        var coordinatorError: NSError?
-        var replaceError: Error?
-        let coordinator = NSFileCoordinator(filePresenter: nil)
-        coordinator.coordinate(writingItemAt: destinationURL, options: .forReplacing, error: &coordinatorError) { coordinatedURL in
-            do {
-                if keepBackup, let backupURL, fm.fileExists(atPath: coordinatedURL.path) {
-                    if fm.fileExists(atPath: backupURL.path) {
-                        try? fm.removeItem(at: backupURL)
-                    }
-                    try? fm.copyItem(at: coordinatedURL, to: backupURL)
-                    try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: backupURL.path)
-                }
-
-                _ = try fm.replaceItemAt(
-                    coordinatedURL,
-                    withItemAt: tempURL,
-                    backupItemName: nil,
-                    options: .usingNewMetadataOnly
-                )
-                try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: coordinatedURL.path)
-            } catch {
-                replaceError = error
-            }
-        }
-        if let err = coordinatorError ?? replaceError {
-            throw PersistenceError.writeFailed(err.localizedDescription)
-        }
-    }
-
     private func decodeJSON<T: Decodable>(_ type: T.Type, from url: URL) throws -> T {
-        let data = try readCoordinatedData(from: url)
+        let data = try Data(contentsOf: url)
         return try SummonJSONCoding.makeDecoder().decode(type, from: data)
     }
 
-    private func readCoordinatedData(from url: URL) throws -> Data {
-        var coordinatorError: NSError?
-        var readError: Error?
-        var loadedData: Data?
-        let coordinator = NSFileCoordinator(filePresenter: nil)
-        coordinator.coordinate(readingItemAt: url, options: .withoutChanges, error: &coordinatorError) { coordinatedURL in
-            do {
-                loadedData = try Data(contentsOf: coordinatedURL)
-            } catch {
-                readError = error
-            }
-        }
-        if let err = coordinatorError ?? readError {
-            throw PersistenceError.readFailed(err.localizedDescription)
-        }
-        guard let data = loadedData else {
-            throw PersistenceError.readFailed("Empty or unreadable store file.")
-        }
-        return data
-    }
-
-    /// Merges portable snapshot with `LocalDeviceSettings` and validates structural invariants while intentionally
-    /// preserving broken/cross-profile reference occurrences so resolution errors report explicitly (§13.1, A29).
     private func mergeAndSanitize(
         portableBase raw: CanvasStoreSnapshot,
         local: inout LocalDeviceSettings
     ) -> CanvasStoreSnapshot {
         var snapshot = raw
         if snapshot.profiles.isEmpty {
-            let personal = Profile(name: "Personal", creationOrder: 0)
-            snapshot.profiles = [personal]
+            snapshot.profiles = [Profile(name: "Personal", creationOrder: 0)]
         }
 
         let validProfileIds = Set(snapshot.profiles.map(\.id))
-
         snapshot.cards = snapshot.cards.compactMap { card in
             guard validProfileIds.contains(card.profileId) else { return nil }
             var copy = card
@@ -355,7 +670,6 @@ public final class CanvasStorePersistence: @unchecked Sendable {
 
         let validCardIds = Set(snapshot.cards.map(\.id))
 
-        // Overlay machine-local settings from local.json onto in-memory AppSettings
         snapshot.settings.shortcut = local.shortcutsByOS.macos ?? snapshot.settings.shortcut
         snapshot.settings.launchAtLogin = local.launchAtLogin
         snapshot.settings.showInDock = local.showInDockOrTaskbar
@@ -371,7 +685,6 @@ public final class CanvasStorePersistence: @unchecked Sendable {
             local.lastSelectedProfileId = oldest?.id
         }
 
-        // Filter drafts & prune orphaned local card overrides
         let validDrafts = local.drafts.filter { draft in
             validProfileIds.contains(draft.profileId) && validCardIds.contains(draft.cardId)
         }

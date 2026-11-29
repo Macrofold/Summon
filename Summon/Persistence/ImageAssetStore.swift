@@ -193,6 +193,55 @@ public final class ImageAssetStore: @unchecked Sendable {
         }
     }
 
+    /// Stores a cloud-downloaded PNG asset under its exact content-addressed `expectedAssetId`
+    /// without re-encoding (avoiding cross-OS/cross-macOS zlib hash drift), while still enforcing
+    /// size cap, exact SHA-256 verification, still-image UTType check, and pixel-bomb dimension bounds.
+    public func storeDownloadedAsset(data: Data, expectedAssetId: String) throws {
+        let normalizedId = expectedAssetId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard Self.isValidAssetId(normalizedId) else {
+            throw ImageImportError.persistenceFailed("Invalid asset identifier.")
+        }
+        guard !data.isEmpty, data.count <= 5 * 1024 * 1024 else {
+            throw ImageImportError.fileTooLarge(maxMegabytes: 5)
+        }
+
+        let actualDigest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        guard actualDigest == normalizedId else {
+            throw ImageImportError.decodingFailed
+        }
+
+        let sourceOptions: [CFString: Any] = [
+            kCGImageSourceShouldCache: false,
+            kCGImageSourceShouldAllowFloat: false
+        ]
+        guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions as CFDictionary),
+              let typeIdentifier = CGImageSourceGetType(source) as String?,
+              let utType = UTType(typeIdentifier),
+              Self.allowedImageUTTypes.contains(where: { utType.conforms(to: $0) }),
+              CGImageSourceGetCount(source) > 0 else {
+            throw ImageImportError.unsupportedFormat
+        }
+
+        if let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] {
+            let w = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? 0
+            let h = (props[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? 0
+            if w <= 0 || h <= 0 {
+                throw ImageImportError.decodingFailed
+            }
+            if w > Self.maxSourceDimension || h > Self.maxSourceDimension || Int64(w) * Int64(h) > Int64(Self.maxSourcePixels) {
+                throw ImageImportError.imageDimensionsTooLarge(width: w, height: h)
+            }
+        }
+
+        guard let destURL = assetURL(for: normalizedId) else {
+            throw ImageImportError.persistenceFailed("Invalid asset identifier.")
+        }
+        try ensureAssetsDirectory()
+        if !fileManager.fileExists(atPath: destURL.path) {
+            try atomicWritePrivate(data: data, to: destURL)
+        }
+    }
+
     /// Imports an image explicitly from pasteboard when user invokes Paste Image in Appearance (§6.5).
     public func importImage(from pasteboard: NSPasteboard) throws -> String {
         // Prefer PNG or TIFF raw image data on pasteboard

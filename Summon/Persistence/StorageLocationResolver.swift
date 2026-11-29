@@ -137,8 +137,9 @@ public enum StorageLocationResolver {
     }
 
     /// Crash-safe one-time migration from `legacyDir` into `destinationDir`.
-    /// Runs ONLY when `destinationDir/store.json` does not exist yet and `legacyDir/store.json` does exist.
-    /// Copies assets first, then backup, then atomically commits `store.json`, leaving the legacy folder intact.
+    /// Runs ONLY when `destinationDir` has neither `summon.sqlite` nor `store.json` yet, and `legacyDir`
+    /// contains `summon.sqlite` or `store.json`. Copies assets first, then atomically commits the store,
+    /// leaving the legacy folder intact with a `.migrated-to-app-group` marker.
     @discardableResult
     public static func migrateLegacyDataIfNeeded(
         from legacyDir: URL,
@@ -149,20 +150,20 @@ public enum StorageLocationResolver {
         let destResolved = destinationDir.standardizedFileURL.resolvingSymlinksInPath()
         guard legacyResolved != destResolved else { return nil }
 
+        let destSQLite = destinationDir.appendingPathComponent("summon.sqlite", isDirectory: false)
         let destStore = destinationDir.appendingPathComponent("store.json", isDirectory: false)
+        let legacySQLite = legacyDir.appendingPathComponent("summon.sqlite", isDirectory: false)
         let legacyStore = legacyDir.appendingPathComponent("store.json", isDirectory: false)
         let markerFile = legacyDir.appendingPathComponent(migrationMarkerFilename, isDirectory: false)
 
-        // Never overwrite an already-populated shared store; never re-run if already migrated.
-        guard !fm.fileExists(atPath: destStore.path),
-              fm.fileExists(atPath: legacyStore.path),
-              !fm.fileExists(atPath: markerFile.path) else {
-            return nil
-        }
+        let hasLegacySQLite = fm.fileExists(atPath: legacySQLite.path)
+        let hasLegacyJSON = fm.fileExists(atPath: legacyStore.path)
 
-        // Verify the legacy store is readable & non-empty before copying it over
-        guard let storeData = try? Data(contentsOf: legacyStore),
-              !storeData.isEmpty else {
+        // Never overwrite an already-populated shared store; never re-run if already migrated.
+        guard !fm.fileExists(atPath: destSQLite.path),
+              !fm.fileExists(atPath: destStore.path),
+              (hasLegacySQLite || hasLegacyJSON),
+              !fm.fileExists(atPath: markerFile.path) else {
             return nil
         }
 
@@ -196,44 +197,61 @@ public enum StorageLocationResolver {
                 }
             }
 
-            // 2. Copy backup file and machine-local settings (local.json) if present
-            let legacyBackup = legacyDir.appendingPathComponent("store.json.bak", isDirectory: false)
-            let destBackup = destinationDir.appendingPathComponent("store.json.bak", isDirectory: false)
-            if fm.fileExists(atPath: legacyBackup.path), !fm.fileExists(atPath: destBackup.path) {
-                try? fm.copyItem(at: legacyBackup, to: destBackup)
-                try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: destBackup.path)
-            }
-
-            let legacyLocal = legacyDir.appendingPathComponent("local.json", isDirectory: false)
-            let destLocal = destinationDir.appendingPathComponent("local.json", isDirectory: false)
-            if fm.fileExists(atPath: legacyLocal.path), !fm.fileExists(atPath: destLocal.path) {
-                try? fm.copyItem(at: legacyLocal, to: destLocal)
-                try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: destLocal.path)
-            }
-
-            // 3. Atomically write store.json (temp -> fsync -> replaceItemAt) so a crash mid-migration never leaves partial JSON
-            let tempStore = destinationDir.appendingPathComponent(".migrate.\(UUID().uuidString).tmp", isDirectory: false)
-            defer {
-                if fm.fileExists(atPath: tempStore.path) {
-                    try? fm.removeItem(at: tempStore)
+            // 2. Migrate unified summon.sqlite (via clean checkpointed VACUUM INTO when openable) or legacy store.json
+            if hasLegacySQLite {
+                let tempDB = destinationDir.appendingPathComponent(".migrate-\(UUID().uuidString).sqlite", isDirectory: false)
+                defer { try? fm.removeItem(at: tempDB) }
+                if let sourceDB = try? SQLiteDatabase(fileURL: legacySQLite) {
+                    sourceDB.checkpointTruncate()
+                    try sourceDB.vacuumInto(destinationURL: tempDB)
+                    sourceDB.close()
+                } else {
+                    try fm.copyItem(at: legacySQLite, to: tempDB)
                 }
-            }
-            guard fm.createFile(atPath: tempStore.path, contents: storeData, attributes: [.posixPermissions: 0o600]) else {
-                return nil
-            }
-            let handle = try FileHandle(forWritingTo: tempStore)
-            try handle.synchronize()
-            try handle.close()
+                _ = try fm.replaceItemAt(destSQLite, withItemAt: tempDB, backupItemName: nil, options: .usingNewMetadataOnly)
+                try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: destSQLite.path)
+            } else if hasLegacyJSON {
+                guard let storeData = try? Data(contentsOf: legacyStore), !storeData.isEmpty else {
+                    return nil
+                }
 
-            _ = try fm.replaceItemAt(
-                destStore,
-                withItemAt: tempStore,
-                backupItemName: nil,
-                options: .usingNewMetadataOnly
-            )
-            try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: destStore.path)
+                let legacyBackup = legacyDir.appendingPathComponent("store.json.bak", isDirectory: false)
+                let destBackup = destinationDir.appendingPathComponent("store.json.bak", isDirectory: false)
+                if fm.fileExists(atPath: legacyBackup.path), !fm.fileExists(atPath: destBackup.path) {
+                    try? fm.copyItem(at: legacyBackup, to: destBackup)
+                    try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: destBackup.path)
+                }
 
-            // 4. Drop non-destructive marker in legacy directory so rollback remains possible
+                let legacyLocal = legacyDir.appendingPathComponent("local.json", isDirectory: false)
+                let destLocal = destinationDir.appendingPathComponent("local.json", isDirectory: false)
+                if fm.fileExists(atPath: legacyLocal.path), !fm.fileExists(atPath: destLocal.path) {
+                    try? fm.copyItem(at: legacyLocal, to: destLocal)
+                    try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: destLocal.path)
+                }
+
+                let tempStore = destinationDir.appendingPathComponent(".migrate.\(UUID().uuidString).tmp", isDirectory: false)
+                defer {
+                    if fm.fileExists(atPath: tempStore.path) {
+                        try? fm.removeItem(at: tempStore)
+                    }
+                }
+                guard fm.createFile(atPath: tempStore.path, contents: storeData, attributes: [.posixPermissions: 0o600]) else {
+                    return nil
+                }
+                let handle = try FileHandle(forWritingTo: tempStore)
+                try handle.synchronize()
+                try handle.close()
+
+                _ = try fm.replaceItemAt(
+                    destStore,
+                    withItemAt: tempStore,
+                    backupItemName: nil,
+                    options: .usingNewMetadataOnly
+                )
+                try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: destStore.path)
+            }
+
+            // 3. Drop non-destructive marker in legacy directory so rollback remains possible
             let markerBody = Data("Migrated to \(destinationDir.path) at \(ISO8601DateFormatter().string(from: Date()))\n".utf8)
             fm.createFile(atPath: markerFile.path, contents: markerBody, attributes: [.posixPermissions: 0o600])
 

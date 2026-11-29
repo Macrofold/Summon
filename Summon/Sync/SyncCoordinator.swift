@@ -1,0 +1,593 @@
+import Foundation
+import AppKit
+import Network
+
+/// Off-main-actor sync engine draining `sync_outbox`, pulling monotonic cursor deltas,
+/// synchronizing SHA-256 PNG label images lazily via presigned S3 URLs, and orchestrating
+/// First Sign-In Scenarios A–D without ever delaying Summon's `< 150 ms` overlay summon.
+@MainActor
+public final class SyncCoordinator {
+    public static let typingPushDebounceNanoseconds: UInt64 = 1_500_000_000 // 1.5 s
+    public static let heartbeatIntervalNanoseconds: UInt64 = 45_000_000_000 // 45 s
+    public static let backoffScheduleSeconds: [TimeInterval] = [2, 4, 8, 16, 32, 60, 120, 300]
+
+    public let apiClient: SyncAPIClientProtocol
+    public let authManager: AuthSessionManager
+    public let billingManager: StoreKitBillingManager
+
+    private weak var store: CanvasStore?
+    private let pathMonitor = NWPathMonitor()
+    private let monitorQueue = DispatchQueue(label: "com.summon.sync.network", qos: .utility)
+    private var isNetworkReachable: Bool = true
+    private var consecutiveFailures: Int = 0
+    private var isSyncLoopRunning: Bool = false
+    /// In-memory set of SHA-256 asset IDs already confirmed present in cloud S3 for the current session.
+    private var knownUploadedAssetIds: Set<String> = []
+
+    private var debouncedPushTask: Task<Void, Never>?
+    private var heartbeatTask: Task<Void, Never>?
+    nonisolated(unsafe) private var wakeObserver: NSObjectProtocol?
+
+    public init(
+        apiClient: SyncAPIClientProtocol = SyncAPIClient(),
+        authManager: AuthSessionManager = AuthSessionManager(),
+        billingManager: StoreKitBillingManager = StoreKitBillingManager()
+    ) {
+        self.apiClient = apiClient
+        self.authManager = authManager
+        self.billingManager = billingManager
+    }
+
+    deinit {
+        pathMonitor.cancel()
+        debouncedPushTask?.cancel()
+        heartbeatTask?.cancel()
+        if let wakeObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
+        }
+    }
+
+    public func attach(to store: CanvasStore, startBackgroundObservers: Bool = true) {
+        self.store = store
+        billingManager.onVerifiedTransactionJWS = { [weak self] jws in
+            guard let self else { return }
+            try await self.verifyApplePurchaseOnServer(jws: jws)
+        }
+        guard startBackgroundObservers else { return }
+
+        billingManager.startObservingTransactions()
+        startNetworkAndWakeObservers()
+        startHeartbeatLoop()
+
+        if authManager.hasStoredSession {
+            Task { @MainActor [weak self] in
+                await self?.bootstrapAccountAndSync(triggerFirstSignInChecks: false)
+            }
+        }
+    }
+
+    // MARK: - Sign In / Sign Out / Re-Auth / Account Deletion
+
+    public func beginInteractiveSignIn(anchorWindow: NSWindow? = nil, forceFreshAuth: Bool = false) async {
+        guard let store else { return }
+        store.accountErrorMessage = nil
+        do {
+            _ = try await authManager.signIn(store: store, anchorWindow: anchorWindow, forceFreshAuth: forceFreshAuth)
+            await bootstrapAccountAndSync(triggerFirstSignInChecks: true)
+        } catch AuthError.cancelled {
+            // Silent cancel
+        } catch {
+            store.accountErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func signOutCurrentDevice() async {
+        guard let store else { return }
+        // Best-effort flush before clearing local session
+        _ = await flushOutboxNow(timeoutSeconds: 2.0)
+        knownUploadedAssetIds.removeAll()
+        authManager.signOutLocally()
+        store.clearSignedInSessionUIState(keepLocalData: true)
+    }
+
+    public func resendVerificationEmail() async -> Result<Void, Error> {
+        guard let store else {
+            return .failure(SyncAPIError.networkError("Store unavailable"))
+        }
+        do {
+            let token = try await authManager.validAccessToken()
+            try await apiClient.resendVerificationEmail(accessToken: token, deviceId: store.syncMetadata.deviceId)
+            return .success(())
+        } catch {
+            store.accountErrorMessage = error.localizedDescription
+            return .failure(error)
+        }
+    }
+
+    public func deleteAccountOnServer(wipeLocalData: Bool, anchorWindow: NSWindow? = nil) async -> Result<Void, Error> {
+        guard let store else {
+            return .failure(SyncAPIError.networkError("Store unavailable"))
+        }
+        do {
+            // Fresh interactive authentication (auth_time <= 5 min) required before destructive account deletion.
+            let freshSession = try await authManager.signIn(store: store, anchorWindow: anchorWindow, forceFreshAuth: true)
+            try await apiClient.deleteAccount(accessToken: freshSession.accessToken, deviceId: store.syncMetadata.deviceId)
+            knownUploadedAssetIds.removeAll()
+            authManager.signOutLocally()
+            store.handleCompletedAccountDeletion(wipeLocalData: wipeLocalData)
+            return .success(())
+        } catch {
+            store.accountErrorMessage = error.localizedDescription
+            return .failure(error)
+        }
+    }
+
+    public func refreshDevicesList() async {
+        guard let store else { return }
+        do {
+            let token = try await authManager.validAccessToken()
+            let devices = try await apiClient.fetchDevices(accessToken: token, deviceId: store.syncMetadata.deviceId)
+            store.signedInDevices = devices
+        } catch {
+            handleSyncError(error, on: store)
+        }
+    }
+
+    public func renameCurrentDevice(to newName: String) async {
+        guard let store else { return }
+        let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        do {
+            let token = try await authManager.validAccessToken()
+            try await apiClient.renameDevice(
+                accessToken: token,
+                deviceId: store.syncMetadata.deviceId,
+                targetDeviceId: store.syncMetadata.deviceId,
+                newName: trimmed
+            )
+            await refreshDevicesList()
+        } catch {
+            store.accountErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func revokeDevice(targetDeviceId: String) async {
+        guard let store else { return }
+        do {
+            let token = try await authManager.validAccessToken()
+            try await apiClient.revokeDevice(accessToken: token, deviceId: store.syncMetadata.deviceId, targetDeviceId: targetDeviceId)
+            await refreshDevicesList()
+        } catch {
+            store.accountErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func revokeOtherDevices() async {
+        guard let store else { return }
+        do {
+            let token = try await authManager.validAccessToken()
+            try await apiClient.revokeOtherDevices(accessToken: token, deviceId: store.syncMetadata.deviceId)
+            await refreshDevicesList()
+        } catch {
+            store.accountErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func verifyApplePurchaseOnServer(jws: String) async throws {
+        guard let store else { return }
+        let token = try await authManager.validAccessToken()
+        let updatedEntitlement = try await apiClient.verifyAppleTransaction(
+            accessToken: token,
+            deviceId: store.syncMetadata.deviceId,
+            signedTransactionJWS: jws
+        )
+        store.applyUpdatedEntitlement(updatedEntitlement)
+        if updatedEntitlement.isProOrTrial {
+            await syncNow()
+        }
+    }
+
+    // MARK: - Account Bootstrap & First Sign-In Scenarios A–D
+
+    public func bootstrapAccountAndSync(triggerFirstSignInChecks: Bool) async {
+        guard let store else { return }
+        do {
+            let token = try await authManager.validAccessToken()
+            let me = try await apiClient.fetchMe(accessToken: token, deviceId: store.syncMetadata.deviceId)
+            store.applyBootstrapResponse(me)
+
+            // Register / refresh this computer's edition label (Summon vs Summon Direct)
+            let device = Self.currentDeviceInfo(deviceId: store.syncMetadata.deviceId)
+            _ = try? await apiClient.registerDevice(accessToken: token, device: device)
+            await refreshDevicesList()
+
+            guard me.user.emailVerified else {
+                store.syncStatus = .attention("Verify your email to activate Cloud Sync")
+                return
+            }
+            if !me.entitlement.isProOrTrial && StoreKitBillingManager.isMacAppStoreEdition {
+                // Re-verify any active Mac App Store subscription purchased prior to signing in.
+                await billingManager.syncUnfinishedTransactionsIfNeeded()
+            }
+            guard store.syncMetadata.entitlement.isProOrTrial else {
+                store.syncStatus = .idle
+                return
+            }
+
+            if triggerFirstSignInChecks {
+                // Scenario D: Account Switch on a machine previously bound to a different Summon user_id
+                if let previousOwner = store.syncMetadata.ownerUserId, previousOwner != me.user.id {
+                    store.pendingFirstSignIn = PendingFirstSignInContext(
+                        isAccountSwitch: true,
+                        newAccountEmail: me.user.email,
+                        localWorkspaceCount: store.profiles.count,
+                        localCardCount: store.totalCardCount,
+                        cloudWorkspaceCount: me.cloudWorkspaceCount,
+                        cloudCardCount: me.cloudCardCount
+                    )
+                    return
+                }
+
+                // Scenario A: Empty cloud account -> bind owner and enqueue all local data silently
+                if me.cloudWorkspaceCount == 0 {
+                    store.bindOwnerUserId(me.user.id)
+                    store.enqueueFullLocalWorkspaceForInitialUpload()
+                    await syncNow()
+                    return
+                }
+
+                // Scenario B: Cloud has data & local store is untouched default Personal workspace -> silently hydrate!
+                if store.isUntouchedDefaultWorkspace {
+                    store.bindOwnerUserId(me.user.id)
+                    store.resetCursorForFullPull(preserveLocalOnlyProfiles: false)
+                    await syncNow()
+                    return
+                }
+
+                // Scenario C: Both cloud and this computer have real data -> ask user before pushing or pulling!
+                if store.syncMetadata.ownerUserId == nil {
+                    store.pendingFirstSignIn = PendingFirstSignInContext(
+                        isAccountSwitch: false,
+                        newAccountEmail: me.user.email,
+                        localWorkspaceCount: store.profiles.count,
+                        localCardCount: store.totalCardCount,
+                        cloudWorkspaceCount: me.cloudWorkspaceCount,
+                        cloudCardCount: me.cloudCardCount
+                    )
+                    return
+                }
+            }
+
+            store.bindOwnerUserId(me.user.id)
+            await syncNow()
+        } catch {
+            handleSyncError(error, on: store)
+        }
+    }
+
+    // MARK: - Trigger Entry Points
+
+    /// Coalesced push trigger called during typing (1.5 s debounce).
+    public func scheduleDebouncedPush() {
+        guard let store, store.canRunCloudSync else { return }
+        debouncedPushTask?.cancel()
+        debouncedPushTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: Self.typingPushDebounceNanoseconds)
+            guard let self, !Task.isCancelled else { return }
+            await self.syncNow()
+        }
+    }
+
+    /// Detached fire-and-forget pull invoked when the overlay summons (never delays `< 150 ms` summon!).
+    public func triggerNonBlockingSummonPull() {
+        guard let store, store.canRunCloudSync else { return }
+        Task { @MainActor [weak self] in
+            await self?.syncNow()
+        }
+    }
+
+    /// Immediate flush with bounded timeout used on orderly Quit (`applicationWillTerminate`).
+    @discardableResult
+    public func flushOutboxNow(timeoutSeconds: TimeInterval = 2.0) async -> Bool {
+        guard let store, store.canRunCloudSync else { return true }
+        debouncedPushTask?.cancel()
+        debouncedPushTask = nil
+        let task = Task { @MainActor in
+            await self.pushPendingOutbox(on: store)
+        }
+        let timeoutTask = Task {
+            try? await Task.sleep(nanoseconds: UInt64(timeoutSeconds * 1_000_000_000))
+            task.cancel()
+        }
+        let result = await task.value
+        timeoutTask.cancel()
+        return result
+    }
+
+    /// Runs a full push -> lazy asset upload -> incremental pull -> lazy asset download cycle off `@MainActor`.
+    public func syncNow() async {
+        guard let store else { return }
+        guard store.canRunCloudSync else { return }
+        guard store.pendingFirstSignIn == nil else { return }
+        guard !isSyncLoopRunning else { return }
+
+        if !isNetworkReachable {
+            let queued = await store.persistence.pendingOutboxCountAsync()
+            store.syncStatus = .offline(queuedCount: queued)
+            return
+        }
+
+        isSyncLoopRunning = true
+        defer { isSyncLoopRunning = false }
+
+        let queuedBefore = await store.persistence.pendingOutboxCountAsync()
+        store.syncStatus = .syncing(pendingCount: queuedBefore)
+
+        do {
+            // 1. Push outbox mutations (uploading newly referenced PNGs off-main-actor first)
+            let token = try await authManager.validAccessToken()
+            try await uploadReferencedLocalAssetsIfNeeded(accessToken: token, store: store)
+            _ = try await pushPendingOutboxThrowing(accessToken: token, store: store)
+
+            // 2. Pull monotonic cursor deltas in pages of up to 500 entities
+            var cursor = store.syncMetadata.syncCursor
+            var hasMore = true
+            var missingDownloadAssets = Set<String>()
+
+            while hasMore {
+                let pulled = try await apiClient.pullChanges(
+                    accessToken: token,
+                    deviceId: store.syncMetadata.deviceId,
+                    cursor: cursor,
+                    limit: 500
+                )
+                let neededAssets = store.applyRemotePullChanges(pulled.changes, nextCursor: pulled.nextCursor)
+                missingDownloadAssets.formUnion(neededAssets)
+                cursor = pulled.nextCursor
+                hasMore = pulled.hasMore && !Task.isCancelled
+            }
+
+            // 3. Lazy-download any newly referenced PNG assets missing on local disk (SHA-256 verified off-main-actor)
+            if !missingDownloadAssets.isEmpty {
+                try? await downloadMissingAssets(Array(missingDownloadAssets), accessToken: token, store: store)
+            }
+
+            consecutiveFailures = 0
+            let now = Date()
+            store.recordSuccessfulSyncTimestamp(now)
+            store.syncStatus = .synced(now)
+        } catch {
+            await handleSyncErrorAsync(error, on: store)
+        }
+    }
+
+    // MARK: - Push / Asset Transfer / Backoff
+
+    @discardableResult
+    private func pushPendingOutbox(on store: CanvasStore) async -> Bool {
+        do {
+            let token = try await authManager.validAccessToken()
+            return try await pushPendingOutboxThrowing(accessToken: token, store: store)
+        } catch {
+            await handleSyncErrorAsync(error, on: store)
+            return false
+        }
+    }
+
+    @discardableResult
+    private func pushPendingOutboxThrowing(accessToken: String, store: CanvasStore) async throws -> Bool {
+        let iso = ISO8601DateFormatter()
+        while !Task.isCancelled {
+            let batch = await store.persistence.fetchReadyOutboxRecordsAsync(limit: 100)
+            guard !batch.isEmpty else { return true }
+
+            let wireMutations = batch.map { rec in
+                SyncPushWireMutation(
+                    mutationId: rec.mutationId,
+                    entityType: rec.entityType,
+                    entityId: rec.entityId,
+                    operation: rec.operation,
+                    baseRev: rec.baseRev,
+                    clientTimestamp: iso.string(from: SummonSQLiteStore.date(fromMs: rec.clientTimestampMs)),
+                    changedFields: rec.changedFields,
+                    payloadJSON: rec.payloadJSON
+                )
+            }
+
+            do {
+                let response = try await apiClient.pushMutations(
+                    accessToken: accessToken,
+                    deviceId: store.syncMetadata.deviceId,
+                    mutations: wireMutations
+                )
+                let ackIds = response.results.map(\.mutationId)
+                guard !ackIds.isEmpty else { return false }
+                await store.persistence.removeOutboxMutationsAsync(ids: ackIds)
+                store.applyPushAcknowledgments(batch: batch, results: response.results)
+            } catch let apiErr as SyncAPIError where apiErr.isRetryable {
+                let delaySec = nextBackoffDelaySeconds()
+                let nextRetryMs = SummonSQLiteStore.nowMs() + Int64(delaySec * 1000)
+                await store.persistence.markOutboxRetryAsync(mutationIds: batch.map(\.mutationId), nextRetryAtMs: nextRetryMs)
+                throw apiErr
+            }
+        }
+        return false
+    }
+
+    private func uploadReferencedLocalAssetsIfNeeded(accessToken: String, store: CanvasStore) async throws {
+        let unconfirmedIds = Array(Set(store.cardsById.values.compactMap { card -> String? in
+            guard store.isCardEffectivelySynced(card),
+                  let assetId = card.imageAssetId,
+                  !knownUploadedAssetIds.contains(assetId) else { return nil }
+            return assetId
+        }))
+        guard !unconfirmedIds.isEmpty else { return }
+
+        // Stat file sizes off `@MainActor` first; read PNG bytes ONLY for hashes the server asks us to upload.
+        let imageStore = store.imageStore
+        let sizedItems: [(sha256: String, byteSize: Int, url: URL)] = await Task.detached(priority: .utility) {
+            var items: [(String, Int, URL)] = []
+            for assetId in unconfirmedIds {
+                guard let url = imageStore.assetURL(for: assetId),
+                      let values = try? url.resourceValues(forKeys: [.fileSizeKey]),
+                      let size = values.fileSize,
+                      size > 0,
+                      size <= 5 * 1024 * 1024 else { continue }
+                items.append((assetId, size, url))
+            }
+            return items
+        }.value
+        guard !sizedItems.isEmpty else { return }
+
+        let urlByHash = Dictionary(uniqueKeysWithValues: sizedItems.map { ($0.sha256, $0.url) })
+        // Presign in chunks of 100 matching backend `POST /v1/assets/presign-upload` limit.
+        for start in stride(from: 0, to: sizedItems.count, by: 100) {
+            let chunk = Array(sizedItems[start..<min(start + 100, sizedItems.count)])
+            let presigned = try await apiClient.presignAssetUploads(
+                accessToken: accessToken,
+                deviceId: store.syncMetadata.deviceId,
+                items: chunk.map { ($0.sha256, $0.byteSize) }
+            )
+            knownUploadedAssetIds.formUnion(presigned.alreadyExists)
+            for item in presigned.uploadUrls {
+                guard let putURL = URL(string: item.putUrl), let localURL = urlByHash[item.sha256] else { continue }
+                let data: Data? = await Task.detached(priority: .utility) {
+                    try? Data(contentsOf: localURL)
+                }.value
+                if let data, !data.isEmpty {
+                    try await apiClient.uploadBinaryToPresignedURL(putURL, data: data)
+                    knownUploadedAssetIds.insert(item.sha256)
+                }
+            }
+        }
+    }
+
+    private func downloadMissingAssets(_ sha256s: [String], accessToken: String, store: CanvasStore) async throws {
+        let imageStore = store.imageStore
+        let missing = sha256s.filter { ImageAssetStore.isValidAssetId($0) && !imageStore.assetExists($0) }
+        guard !missing.isEmpty else { return }
+
+        for start in stride(from: 0, to: missing.count, by: 200) {
+            let chunk = Array(missing[start..<min(start + 200, missing.count)])
+            let response = try await apiClient.presignAssetDownloads(
+                accessToken: accessToken,
+                deviceId: store.syncMetadata.deviceId,
+                sha256s: chunk
+            )
+            for item in response.downloadUrls {
+                guard let url = URL(string: item.getUrl),
+                      let data = try? await apiClient.downloadBinaryFromPresignedURL(url) else { continue }
+                // SHA-256 verification + CGImageSource pixel-bomb validation + atomic disk write run off `@MainActor`.
+                let sha = item.sha256
+                await Task.detached(priority: .utility) {
+                    try? imageStore.storeDownloadedAsset(data: data, expectedAssetId: sha)
+                }.value
+                knownUploadedAssetIds.insert(sha)
+            }
+        }
+    }
+
+    private func handleSyncError(_ error: Error, on store: CanvasStore) {
+        Task { @MainActor [weak self] in
+            await self?.handleSyncErrorAsync(error, on: store)
+        }
+    }
+
+    private func handleSyncErrorAsync(_ error: Error, on store: CanvasStore) async {
+        if let apiErr = error as? SyncAPIError {
+            switch apiErr {
+            case .unauthorized(let code, _):
+                store.markSessionExpired(reason: code == "SESSION_REVOKED"
+                    ? "Your session was signed out from another device. Local edits are safe."
+                    : "Your session expired. Sign in again to resume Cloud Sync.")
+            case .emailUnverified:
+                store.markEmailVerificationPending()
+            case .proRequired:
+                store.markSyncPausedBasic()
+            case .quotaExceeded(let message):
+                store.syncStatus = .attention(message)
+            case .rateLimited, .serverError, .networkError:
+                consecutiveFailures += 1
+                let queued = await store.persistence.pendingOutboxCountAsync()
+                store.syncStatus = .offline(queuedCount: queued)
+            case .clientError(_, _, let message), .decodingError(let message):
+                store.syncStatus = .attention(message)
+            }
+        } else if error is AuthError {
+            store.markSessionExpired(reason: error.localizedDescription)
+        } else {
+            consecutiveFailures += 1
+            let queued = await store.persistence.pendingOutboxCountAsync()
+            store.syncStatus = .offline(queuedCount: queued)
+        }
+    }
+
+    private func nextBackoffDelaySeconds() -> TimeInterval {
+        let idx = min(consecutiveFailures, Self.backoffScheduleSeconds.count - 1)
+        let base = Self.backoffScheduleSeconds[idx]
+        let jitter = Double.random(in: 0.85...1.15)
+        return base * jitter
+    }
+
+    // MARK: - Network, Wake & 45 s Heartbeat Observers
+
+    private func startNetworkAndWakeObservers() {
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            let reachable = (path.status == .satisfied)
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let wasOffline = !self.isNetworkReachable
+                self.isNetworkReachable = reachable
+                if reachable && wasOffline {
+                    await self.syncNow()
+                } else if !reachable, let store = self.store, store.canRunCloudSync {
+                    let queued = await store.persistence.pendingOutboxCountAsync()
+                    store.syncStatus = .offline(queuedCount: queued)
+                }
+            }
+        }
+        pathMonitor.start(queue: monitorQueue)
+
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                await self?.syncNow()
+            }
+        }
+    }
+
+    private func startHeartbeatLoop() {
+        heartbeatTask?.cancel()
+        heartbeatTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: Self.heartbeatIntervalNanoseconds)
+                guard let self, !Task.isCancelled else { return }
+                await self.syncNow()
+            }
+        }
+    }
+
+    public static func currentDeviceInfo(deviceId: String) -> SyncDeviceInfo {
+        let hostName = CanvasStore.cachedHostDeviceName
+        let edition: String
+        #if DIRECT_DISTRIBUTION
+        edition = "Summon Direct"
+        #else
+        edition = "Summon"
+        #endif
+        let osVersion = ProcessInfo.processInfo.operatingSystemVersionString
+        let appVersion = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.5.0"
+        return SyncDeviceInfo(
+            id: deviceId,
+            deviceName: hostName,
+            platform: "macos",
+            edition: edition,
+            osVersion: osVersion,
+            appVersion: appVersion,
+            lastSyncedAt: Date()
+        )
+    }
+}

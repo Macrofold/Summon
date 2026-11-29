@@ -1,0 +1,1537 @@
+import * as crypto from 'node:crypto';
+import { assertActiveSyncEntitlement } from '../billing/entitlements';
+import type { DbPool, QueryExecutor } from '../db/pool';
+import { Errors } from '../http/errors';
+import {
+  ALL_CARD_FIELD_GROUPS,
+  evaluateRevisionCoalescing,
+  extractFieldMetadata,
+  mergeEntityFields,
+  packFieldMetadata,
+  resolveCustomThemeMerge
+} from './conflictResolver';
+import {
+  SYNC_QUOTAS,
+  normalizeUuid,
+  type AuthenticatedContext,
+  type CardRevisionRow,
+  type CardRow,
+  type ContentSegment,
+  type CustomThemeRow,
+  type EntityType,
+  type PushResponse,
+  type PushResultItem,
+  type RevisionKind,
+  type StoredRect,
+  type SyncMutation,
+  type UserPreferencesRow,
+  type UserRow,
+  type WorkspaceRow
+} from '../types';
+
+const UPSERT_ORDER: Record<EntityType, number> = {
+  workspace: 0,
+  card: 1,
+  custom_theme: 2,
+  preferences: 3,
+  revision: 4,
+  trash: 5
+};
+
+const DELETE_ORDER: Record<EntityType, number> = {
+  trash: 0,
+  revision: 1,
+  preferences: 2,
+  custom_theme: 3,
+  card: 4,
+  workspace: 5
+};
+
+/**
+ * Sorts a batch of mutations so parent rows always exist before child rows on upsert/pin
+ * (`workspace` -> `card` -> `custom_theme` -> `preferences` -> `revision` -> `trash`),
+ * while deletes run afterward in reversed child->parent order.
+ */
+export function sortMutationsForFkSafety(mutations: SyncMutation[]): SyncMutation[] {
+  return [...mutations].sort((a, b) => {
+    const aIsDelete = a.operation === 'delete';
+    const bIsDelete = b.operation === 'delete';
+    if (aIsDelete !== bIsDelete) {
+      return aIsDelete ? 1 : -1;
+    }
+    if (!aIsDelete) {
+      return UPSERT_ORDER[a.entityType] - UPSERT_ORDER[b.entityType];
+    }
+    return DELETE_ORDER[a.entityType] - DELETE_ORDER[b.entityType];
+  });
+}
+
+function parseClientTimestampMs(iso: string, fallback: Date): number {
+  const parsed = Date.parse(iso);
+  return Number.isFinite(parsed) ? parsed : fallback.getTime();
+}
+
+function defaultRect(w: number, h: number): StoredRect {
+  return { x: 40, y: 40, width: w, height: h };
+}
+
+function readRect(value: unknown, fallback: StoredRect): StoredRect {
+  if (!value || typeof value !== 'object') return fallback;
+  const r = value as Record<string, unknown>;
+  if (
+    typeof r.x === 'number' &&
+    typeof r.y === 'number' &&
+    typeof r.width === 'number' &&
+    typeof r.height === 'number'
+  ) {
+    return { x: r.x, y: r.y, width: r.width, height: r.height };
+  }
+  return fallback;
+}
+
+function buildCardSnapshot(card: {
+  card_type: string;
+  title: string;
+  card_description: string;
+  segments: ContentSegment[];
+  label_mode: string;
+  show_title_on_card: boolean;
+  symbol_name: string | null;
+  image_asset_id: string | null;
+  terminal_directory: string;
+  terminal_command: string;
+  terminal_shell: string | null;
+  show_mini_terminal: boolean;
+  browser_url: string;
+  background_color_hex: string;
+  foreground_color_hex: string;
+  color_preset_id: string | null;
+}): Record<string, unknown> {
+  return {
+    cardType: card.card_type,
+    title: card.title,
+    cardDescription: card.card_description,
+    segments: card.segments,
+    labelMode: card.label_mode,
+    showTitleOnCard: card.show_title_on_card,
+    symbolName: card.symbol_name,
+    imageAssetId: card.image_asset_id,
+    terminalDirectory: card.terminal_directory,
+    terminalCommand: card.terminal_command,
+    terminalShell: card.terminal_shell,
+    showMiniTerminalOnCard: card.show_mini_terminal,
+    browserURL: card.browser_url,
+    backgroundColorHex: card.background_color_hex,
+    foregroundColorHex: card.foreground_color_hex,
+    colorPresetId: card.color_preset_id
+  };
+}
+
+function computeSnapshotHash(snapshot: Record<string, unknown>): string {
+  return crypto.createHash('sha256').update(JSON.stringify(snapshot)).digest('hex');
+}
+
+async function logSyncChange(
+  tx: QueryExecutor,
+  ownerUserId: string,
+  entityType: EntityType,
+  entityId: string,
+  serverRev: number,
+  now: Date
+): Promise<number> {
+  const res = await tx.query<{ seq: number | string }>(
+    `/* query:sync_changes.insert */
+     INSERT INTO sync_changes (owner_user_id, entity_type, entity_id, server_rev, created_at)
+     VALUES ($1, $2, $3, $4, $5)
+     RETURNING seq`,
+    [ownerUserId, entityType, entityId, serverRev, now.toISOString()]
+  );
+  return Number(res.rows[0]?.seq ?? 0);
+}
+
+async function logWorkspaceActivity(
+  tx: QueryExecutor,
+  params: {
+    workspaceId: string;
+    ownerUserId: string;
+    actorDeviceName: string;
+    eventType: string;
+    targetCardId: string | null;
+    targetTitle: string;
+    now: Date;
+  }
+): Promise<void> {
+  const id = crypto.randomUUID().toUpperCase();
+  await tx.query(
+    `/* query:workspace_activity.insert */
+     INSERT INTO workspace_activity (
+       id, workspace_id, owner_user_id, actor_device_name, event_type, target_card_id, target_title, created_at
+     )
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [
+      id,
+      params.workspaceId,
+      params.ownerUserId,
+      params.actorDeviceName,
+      params.eventType,
+      params.targetCardId,
+      params.targetTitle,
+      params.now.toISOString()
+    ]
+  );
+}
+
+async function assertStorageQuota(
+  tx: QueryExecutor,
+  userId: string,
+  deltaBytes: number
+): Promise<void> {
+  if (deltaBytes <= 0) return;
+  const userRes = await tx.query<UserRow>(
+    `/* query:users.findById */
+     SELECT * FROM users WHERE id = $1`,
+    [userId]
+  );
+  const current = Number(userRes.rows[0]?.storage_bytes_used ?? 0);
+  if (current + deltaBytes > SYNC_QUOTAS.MAX_STORAGE_BYTES) {
+    throw Errors.quotaExceeded(
+      'Cloud storage limit reached (2 GB). Free space by emptying Trash or removing unused label images.'
+    );
+  }
+}
+
+async function addStorageBytes(
+  tx: QueryExecutor,
+  userId: string,
+  deltaBytes: number,
+  now: Date
+): Promise<void> {
+  if (deltaBytes === 0) return;
+  await tx.query(
+    `/* query:users.incrementStorageBytes */
+     UPDATE users SET storage_bytes_used = GREATEST(0, storage_bytes_used + $2), updated_at = $3 WHERE id = $1`,
+    [userId, deltaBytes, now.toISOString()]
+  );
+}
+
+async function applyWorkspaceMutation(
+  tx: QueryExecutor,
+  ctx: AuthenticatedContext,
+  mutation: SyncMutation,
+  now: Date
+): Promise<{ result: PushResultItem; seq: number; storageDelta: number }> {
+  const workspaceId = normalizeUuid(mutation.entityId);
+  const clientTsMs = parseClientTimestampMs(mutation.clientTimestamp, now);
+  const existingRes = await tx.query<WorkspaceRow>(
+    `/* query:workspaces.findByIdAndOwner */
+     SELECT * FROM workspaces WHERE id = $1 AND owner_user_id = $2`,
+    [workspaceId, ctx.userId]
+  );
+  const existing = existingRes.rows[0];
+
+  if (mutation.operation === 'delete') {
+    if (!existing) {
+      return {
+        result: { mutationId: mutation.mutationId, status: 'applied', serverRev: 1, conflictRevisionId: null },
+        seq: 0,
+        storageDelta: 0
+      };
+    }
+    const nextRev = Number(existing.server_rev) + 1;
+    await tx.query(
+      `/* query:workspaces.softDelete */
+       UPDATE workspaces
+       SET deleted_at = $3, deleted_by_device_id = $4, server_rev = $5, updated_at = $3
+       WHERE id = $1 AND owner_user_id = $2`,
+      [workspaceId, ctx.userId, now.toISOString(), ctx.deviceId, nextRev]
+    );
+    await tx.query(
+      `/* query:cards.softDeleteByWorkspace */
+       UPDATE cards
+       SET deleted_at = COALESCE(deleted_at, $3), deleted_by_device_id = COALESCE(deleted_by_device_id, $4),
+           server_rev = server_rev + 1, updated_at = $3
+       WHERE workspace_id = $1 AND owner_user_id = $2 AND deleted_at IS NULL`,
+      [workspaceId, ctx.userId, now.toISOString(), ctx.deviceId]
+    );
+    const seq1 = await logSyncChange(tx, ctx.userId, 'workspace', workspaceId, nextRev, now);
+    const seq2 = await logSyncChange(tx, ctx.userId, 'trash', workspaceId, nextRev, now);
+    return {
+      result: { mutationId: mutation.mutationId, status: 'applied', serverRev: nextRev, conflictRevisionId: null },
+      seq: Math.max(seq1, seq2),
+      storageDelta: 0
+    };
+  }
+
+  const p = mutation.payload;
+  const incomingName = typeof p.name === 'string' && p.name.trim() ? p.name.trim() : existing?.name ?? 'Untitled';
+  const incomingOrder = typeof p.creationOrder === 'number' ? p.creationOrder : existing?.creation_order ?? 0;
+  const incomingFrame = readRect(
+    p.masterListFrame,
+    existing?.master_list_frame ?? defaultRect(320, 520)
+  );
+  const incomingScroll =
+    typeof p.masterListScrollOffset === 'number'
+      ? p.masterListScrollOffset
+      : existing?.master_list_scroll_offset ?? 0;
+  const incomingExtra =
+    p.extraFields && typeof p.extraFields === 'object'
+      ? (p.extraFields as Record<string, unknown>)
+      : existing?.extra_fields ?? {};
+
+  if (!existing) {
+    const timestamps: Record<string, number> = {
+      name: clientTsMs,
+      creationOrder: clientTsMs,
+      masterListFrame: clientTsMs
+    };
+    const revs: Record<string, number> = { name: 1, creationOrder: 1, masterListFrame: 1 };
+    const packedMeta = packFieldMetadata(timestamps, revs);
+    const createdAtIso =
+      typeof p.createdAt === 'string' ? p.createdAt : now.toISOString();
+
+    await tx.query(
+      `/* query:workspaces.insert */
+       INSERT INTO workspaces (
+         id, owner_user_id, name, creation_order, master_list_frame, master_list_scroll_offset,
+         extra_fields, server_rev, field_timestamps, deleted_at, deleted_by_device_id, created_at, updated_at
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 1, $8, NULL, NULL, $9, $10)`,
+      [
+        workspaceId,
+        ctx.userId,
+        incomingName,
+        incomingOrder,
+        incomingFrame,
+        incomingScroll,
+        incomingExtra,
+        packedMeta,
+        createdAtIso,
+        now.toISOString()
+      ]
+    );
+    const seq = await logSyncChange(tx, ctx.userId, 'workspace', workspaceId, 1, now);
+    return {
+      result: { mutationId: mutation.mutationId, status: 'applied', serverRev: 1, conflictRevisionId: null },
+      seq,
+      storageDelta: Buffer.byteLength(JSON.stringify(p), 'utf8')
+    };
+  }
+
+  const { timestamps: serverTs, revs: serverRevs } = extractFieldMetadata(existing.field_timestamps);
+  const changed = mutation.changedFields.length > 0 ? mutation.changedFields : ['name', 'masterListFrame'];
+
+  const outcome = mergeEntityFields({
+    serverRecord: {
+      name: existing.name,
+      creation_order: existing.creation_order,
+      master_list_frame: existing.master_list_frame,
+      master_list_scroll_offset: existing.master_list_scroll_offset
+    },
+    serverRev: Number(existing.server_rev),
+    serverDeletedAtMs: existing.deleted_at ? new Date(existing.deleted_at).getTime() : null,
+    serverFieldTimestamps: serverTs,
+    serverFieldRevs: serverRevs,
+    incomingBaseRev: mutation.baseRev,
+    incomingTimestampMs: clientTsMs,
+    incomingChangedFields: changed,
+    incomingPatch: {
+      name: incomingName,
+      creation_order: incomingOrder,
+      master_list_frame: incomingFrame,
+      master_list_scroll_offset: incomingScroll
+    },
+    fieldExtractors: {
+      name: (w) => w.name,
+      creationOrder: (w) => w.creation_order,
+      masterListFrame: (w) => ({
+        frame: w.master_list_frame,
+        scroll: w.master_list_scroll_offset
+      })
+    },
+    fieldAppliers: {
+      name: (target, src) => {
+        if (src.name !== undefined) target.name = src.name;
+      },
+      creationOrder: (target, src) => {
+        if (src.creation_order !== undefined) target.creation_order = src.creation_order;
+      },
+      masterListFrame: (target, src) => {
+        if (src.master_list_frame !== undefined) target.master_list_frame = src.master_list_frame;
+        if (src.master_list_scroll_offset !== undefined) {
+          target.master_list_scroll_offset = src.master_list_scroll_offset;
+        }
+      }
+    }
+  });
+
+  const packedMeta = packFieldMetadata(outcome.nextFieldTimestamps, outcome.nextFieldRevs);
+  await tx.query(
+    `/* query:workspaces.update */
+     UPDATE workspaces
+     SET name = $3,
+         creation_order = $4,
+         master_list_frame = $5,
+         master_list_scroll_offset = $6,
+         extra_fields = $7,
+         server_rev = $8,
+         field_timestamps = $9,
+         deleted_at = NULL,
+         deleted_by_device_id = NULL,
+         updated_at = $10
+     WHERE id = $1 AND owner_user_id = $2`,
+    [
+      workspaceId,
+      ctx.userId,
+      outcome.mergedRecord.name,
+      outcome.mergedRecord.creation_order,
+      outcome.mergedRecord.master_list_frame,
+      outcome.mergedRecord.master_list_scroll_offset,
+      incomingExtra,
+      outcome.nextServerRev,
+      packedMeta,
+      now.toISOString()
+    ]
+  );
+
+  if (existing.name !== outcome.mergedRecord.name) {
+    await logWorkspaceActivity(tx, {
+      workspaceId,
+      ownerUserId: ctx.userId,
+      actorDeviceName: ctx.deviceName,
+      eventType: 'renamed',
+      targetCardId: null,
+      targetTitle: outcome.mergedRecord.name,
+      now
+    });
+  }
+
+  const seq = await logSyncChange(tx, ctx.userId, 'workspace', workspaceId, outcome.nextServerRev, now);
+  return {
+    result: {
+      mutationId: mutation.mutationId,
+      status: outcome.status === 'conflict_backup_saved' ? 'merged' : outcome.status,
+      serverRev: outcome.nextServerRev,
+      conflictRevisionId: null
+    },
+    seq,
+    storageDelta: 0
+  };
+}
+
+interface CardMergeShape {
+  title: string;
+  card_description: string;
+  segments: ContentSegment[];
+  label_mode: string;
+  show_title_on_card: boolean;
+  symbol_name: string | null;
+  image_asset_id: string | null;
+  background_color_hex: string;
+  foreground_color_hex: string;
+  color_preset_id: string | null;
+  frame: StoredRect;
+  z_index: number;
+  is_dedicated_visible: boolean;
+  has_been_displayed: boolean;
+  terminal_directory: string;
+  terminal_command: string;
+  terminal_shell: string | null;
+  show_mini_terminal: boolean;
+  browser_url: string;
+  browser_expanded_frame: StoredRect | null;
+}
+
+const CARD_FIELD_EXTRACTORS: Record<string, (c: CardMergeShape) => unknown> = {
+  title: (c) => c.title,
+  cardDescription: (c) => c.card_description,
+  segments: (c) => c.segments,
+  appearance: (c) => ({
+    label_mode: c.label_mode,
+    show_title_on_card: c.show_title_on_card,
+    symbol_name: c.symbol_name,
+    image_asset_id: c.image_asset_id,
+    background_color_hex: c.background_color_hex,
+    foreground_color_hex: c.foreground_color_hex,
+    color_preset_id: c.color_preset_id
+  }),
+  frame: (c) => ({
+    frame: c.frame,
+    z_index: c.z_index,
+    is_dedicated_visible: c.is_dedicated_visible,
+    has_been_displayed: c.has_been_displayed
+  }),
+  terminalConfig: (c) => ({
+    terminal_directory: c.terminal_directory,
+    terminal_command: c.terminal_command,
+    terminal_shell: c.terminal_shell,
+    show_mini_terminal: c.show_mini_terminal
+  }),
+  browserConfig: (c) => ({
+    browser_url: c.browser_url,
+    browser_expanded_frame: c.browser_expanded_frame
+  })
+};
+
+const CARD_FIELD_APPLIERS: Record<
+  string,
+  (target: CardMergeShape, src: Partial<CardMergeShape>) => void
+> = {
+  title: (t, s) => {
+    if (s.title !== undefined) t.title = s.title;
+  },
+  cardDescription: (t, s) => {
+    if (s.card_description !== undefined) t.card_description = s.card_description;
+  },
+  segments: (t, s) => {
+    if (s.segments !== undefined) t.segments = s.segments;
+  },
+  appearance: (t, s) => {
+    if (s.label_mode !== undefined) t.label_mode = s.label_mode;
+    if (s.show_title_on_card !== undefined) t.show_title_on_card = s.show_title_on_card;
+    if (s.symbol_name !== undefined) t.symbol_name = s.symbol_name;
+    if (s.image_asset_id !== undefined) t.image_asset_id = s.image_asset_id;
+    if (s.background_color_hex !== undefined) t.background_color_hex = s.background_color_hex;
+    if (s.foreground_color_hex !== undefined) t.foreground_color_hex = s.foreground_color_hex;
+    if (s.color_preset_id !== undefined) t.color_preset_id = s.color_preset_id;
+  },
+  frame: (t, s) => {
+    if (s.frame !== undefined) t.frame = s.frame;
+    if (s.z_index !== undefined) t.z_index = s.z_index;
+    if (s.is_dedicated_visible !== undefined) t.is_dedicated_visible = s.is_dedicated_visible;
+    if (s.has_been_displayed !== undefined) t.has_been_displayed = s.has_been_displayed;
+  },
+  terminalConfig: (t, s) => {
+    if (s.terminal_directory !== undefined) t.terminal_directory = s.terminal_directory;
+    if (s.terminal_command !== undefined) t.terminal_command = s.terminal_command;
+    if (s.terminal_shell !== undefined) t.terminal_shell = s.terminal_shell;
+    if (s.show_mini_terminal !== undefined) t.show_mini_terminal = s.show_mini_terminal;
+  },
+  browserConfig: (t, s) => {
+    if (s.browser_url !== undefined) t.browser_url = s.browser_url;
+    if (s.browser_expanded_frame !== undefined) t.browser_expanded_frame = s.browser_expanded_frame;
+  }
+};
+
+function parseIncomingCardPatch(
+  p: Record<string, unknown>,
+  fallback?: CardRow
+): CardMergeShape & { workspace_id: string; card_type: string; extra_fields: Record<string, unknown> } {
+  const workspaceIdRaw =
+    typeof p.profileId === 'string'
+      ? p.profileId
+      : typeof p.workspaceId === 'string'
+        ? p.workspaceId
+        : fallback?.workspace_id ?? '';
+  const extraFields: Record<string, unknown> =
+    p.extraFields && typeof p.extraFields === 'object'
+      ? { ...(p.extraFields as Record<string, unknown>) }
+      : { ...(fallback?.extra_fields ?? {}) };
+  if (Array.isArray(p.referenceHints)) {
+    extraFields.referenceHints = p.referenceHints;
+  }
+
+  return {
+    workspace_id: workspaceIdRaw ? normalizeUuid(workspaceIdRaw) : '',
+    card_type: typeof p.cardType === 'string' ? p.cardType : fallback?.card_type ?? 'snippet',
+    title: typeof p.title === 'string' ? p.title : fallback?.title ?? 'Untitled',
+    card_description:
+      typeof p.cardDescription === 'string' ? p.cardDescription : fallback?.card_description ?? '',
+    segments: Array.isArray(p.segments)
+      ? (p.segments as ContentSegment[])
+      : fallback?.segments ?? [],
+    label_mode: typeof p.labelMode === 'string' ? p.labelMode : fallback?.label_mode ?? 'text',
+    show_title_on_card:
+      typeof p.showTitleOnCard === 'boolean'
+        ? p.showTitleOnCard
+        : fallback?.show_title_on_card ?? true,
+    symbol_name:
+      p.symbolName === null
+        ? null
+        : typeof p.symbolName === 'string'
+          ? p.symbolName
+          : fallback?.symbol_name ?? null,
+    image_asset_id:
+      p.imageAssetId === null
+        ? null
+        : typeof p.imageAssetId === 'string'
+          ? p.imageAssetId.trim().toLowerCase()
+          : fallback?.image_asset_id ?? null,
+    terminal_directory:
+      typeof p.terminalDirectory === 'string'
+        ? p.terminalDirectory
+        : fallback?.terminal_directory ?? '',
+    terminal_command:
+      typeof p.terminalCommand === 'string' ? p.terminalCommand : fallback?.terminal_command ?? '',
+    terminal_shell:
+      p.terminalShell === null
+        ? null
+        : typeof p.terminalShell === 'string'
+          ? p.terminalShell
+          : fallback?.terminal_shell ?? null,
+    show_mini_terminal:
+      typeof p.showMiniTerminalOnCard === 'boolean'
+        ? p.showMiniTerminalOnCard
+        : fallback?.show_mini_terminal ?? false,
+    browser_url:
+      typeof p.browserURL === 'string'
+        ? p.browserURL
+        : fallback?.browser_url ?? 'https://google.com',
+    browser_expanded_frame:
+      p.browserExpandedFrame === null
+        ? null
+        : p.browserExpandedFrame !== undefined
+          ? readRect(p.browserExpandedFrame, defaultRect(860, 620))
+          : fallback?.browser_expanded_frame ?? null,
+    background_color_hex:
+      typeof p.backgroundColorHex === 'string'
+        ? p.backgroundColorHex
+        : fallback?.background_color_hex ?? '#2B2F3A',
+    foreground_color_hex:
+      typeof p.foregroundColorHex === 'string'
+        ? p.foregroundColorHex
+        : fallback?.foreground_color_hex ?? '#FFFFFF',
+    color_preset_id:
+      p.colorPresetId === null
+        ? null
+        : typeof p.colorPresetId === 'string'
+          ? p.colorPresetId
+          : fallback?.color_preset_id ?? null,
+    is_dedicated_visible:
+      typeof p.isDedicatedVisible === 'boolean'
+        ? p.isDedicatedVisible
+        : fallback?.is_dedicated_visible ?? true,
+    has_been_displayed:
+      typeof p.hasBeenDisplayedOnCanvas === 'boolean'
+        ? p.hasBeenDisplayedOnCanvas
+        : fallback?.has_been_displayed ?? true,
+    frame: readRect(p.frame, fallback?.frame ?? defaultRect(240, 144)),
+    z_index: typeof p.zIndex === 'number' ? p.zIndex : fallback?.z_index ?? 0,
+    extra_fields: extraFields
+  };
+}
+
+async function applyCardMutation(
+  tx: QueryExecutor,
+  ctx: AuthenticatedContext,
+  mutation: SyncMutation,
+  now: Date
+): Promise<{ result: PushResultItem; seq: number; storageDelta: number }> {
+  const cardId = normalizeUuid(mutation.entityId);
+  const clientTsMs = parseClientTimestampMs(mutation.clientTimestamp, now);
+
+  const existingRes = await tx.query<CardRow>(
+    `/* query:cards.findByIdAndOwner */
+     SELECT * FROM cards WHERE id = $1 AND owner_user_id = $2`,
+    [cardId, ctx.userId]
+  );
+  const existing = existingRes.rows[0];
+
+  if (mutation.operation === 'delete') {
+    if (!existing) {
+      return {
+        result: { mutationId: mutation.mutationId, status: 'applied', serverRev: 1, conflictRevisionId: null },
+        seq: 0,
+        storageDelta: 0
+      };
+    }
+    const nextRev = Number(existing.server_rev) + 1;
+    await tx.query(
+      `/* query:cards.softDelete */
+       UPDATE cards
+       SET deleted_at = $3, deleted_by_device_id = $4, server_rev = $5, updated_at = $3
+       WHERE id = $1 AND owner_user_id = $2`,
+      [cardId, ctx.userId, now.toISOString(), ctx.deviceId, nextRev]
+    );
+
+    const snapshot = buildCardSnapshot(existing);
+    const revId = crypto.randomUUID().toUpperCase();
+    const byteSize = Buffer.byteLength(JSON.stringify(snapshot), 'utf8');
+    await tx.query(
+      `/* query:card_revisions.insert */
+       INSERT INTO card_revisions (
+         id, card_id, workspace_id, owner_user_id, actor_user_id, actor_device_id, actor_device_name,
+         revision_kind, label, is_pinned, summary, content_hash, snapshot, byte_size, created_at
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+       RETURNING *`,
+      [
+        revId,
+        cardId,
+        existing.workspace_id,
+        ctx.userId,
+        ctx.userId,
+        ctx.deviceId,
+        ctx.deviceName,
+        'pre_delete',
+        `Deleted from ${ctx.deviceName}`,
+        false,
+        'Moved to Trash',
+        computeSnapshotHash(snapshot),
+        snapshot,
+        byteSize,
+        now.toISOString()
+      ]
+    );
+
+    await logWorkspaceActivity(tx, {
+      workspaceId: existing.workspace_id,
+      ownerUserId: ctx.userId,
+      actorDeviceName: ctx.deviceName,
+      eventType: 'card_deleted',
+      targetCardId: cardId,
+      targetTitle: existing.title,
+      now
+    });
+
+    const seq1 = await logSyncChange(tx, ctx.userId, 'card', cardId, nextRev, now);
+    const seq2 = await logSyncChange(tx, ctx.userId, 'trash', cardId, nextRev, now);
+    return {
+      result: { mutationId: mutation.mutationId, status: 'applied', serverRev: nextRev, conflictRevisionId: null },
+      seq: Math.max(seq1, seq2),
+      storageDelta: byteSize
+    };
+  }
+
+  const incoming = parseIncomingCardPatch(mutation.payload, existing);
+  if (!incoming.workspace_id) {
+    throw Errors.badRequest('MISSING_WORKSPACE_ID', `Card ${cardId} requires profileId / workspaceId.`);
+  }
+
+  if (!existing) {
+    // Enforce tenant isolation: target workspace must exist and belong to the authenticated user.
+    const parentWsRes = await tx.query<WorkspaceRow>(
+      `/* query:workspaces.findByIdAndOwner */
+       SELECT * FROM workspaces WHERE id = $1 AND owner_user_id = $2`,
+      [incoming.workspace_id, ctx.userId]
+    );
+    if (!parentWsRes.rows[0]) {
+      throw Errors.notFound(
+        'WORKSPACE_NOT_FOUND',
+        `Workspace ${incoming.workspace_id} was not found for this account.`
+      );
+    }
+
+    // Enforce 25,000 live card quota and 2 GB storage quota before inserting a new card.
+    const countRes = await tx.query<{ count: number | string }>(
+      `/* query:cards.countLiveByOwner */
+       SELECT COUNT(*)::int AS count FROM cards WHERE owner_user_id = $1 AND deleted_at IS NULL`,
+      [ctx.userId]
+    );
+    if (Number(countRes.rows[0]?.count ?? 0) >= SYNC_QUOTAS.MAX_CARDS) {
+      throw Errors.quotaExceeded(`Maximum cloud card limit reached (${SYNC_QUOTAS.MAX_CARDS.toLocaleString()} cards).`);
+    }
+
+    const payloadBytes = Buffer.byteLength(JSON.stringify(mutation.payload), 'utf8');
+    await assertStorageQuota(tx, ctx.userId, payloadBytes);
+
+    const timestamps: Record<string, number> = {};
+    const revs: Record<string, number> = {};
+    for (const fg of ALL_CARD_FIELD_GROUPS) {
+      timestamps[fg] = clientTsMs;
+      revs[fg] = 1;
+    }
+    const packedMeta = packFieldMetadata(timestamps, revs);
+    const createdAtIso =
+      typeof mutation.payload.createdAt === 'string'
+        ? mutation.payload.createdAt
+        : now.toISOString();
+
+    await tx.query(
+      `/* query:cards.insert */
+       INSERT INTO cards (
+         id, workspace_id, owner_user_id, card_type, title, card_description, segments,
+         label_mode, show_title_on_card, symbol_name, image_asset_id,
+         terminal_directory, terminal_command, terminal_shell, show_mini_terminal,
+         browser_url, browser_expanded_frame,
+         background_color_hex, foreground_color_hex, color_preset_id,
+         is_dedicated_visible, has_been_displayed, frame, z_index,
+         extra_fields, server_rev, field_timestamps, deleted_at, deleted_by_device_id, created_at, updated_at
+       )
+       VALUES (
+         $1, $2, $3, $4, $5, $6, $7,
+         $8, $9, $10, $11,
+         $12, $13, $14, $15,
+         $16, $17,
+         $18, $19, $20,
+         $21, $22, $23, $24,
+         $25, 1, $26, NULL, NULL, $27, $28
+       )`,
+      [
+        cardId,
+        incoming.workspace_id,
+        ctx.userId,
+        incoming.card_type,
+        incoming.title,
+        incoming.card_description,
+        JSON.stringify(incoming.segments),
+        incoming.label_mode,
+        incoming.show_title_on_card,
+        incoming.symbol_name,
+        incoming.image_asset_id,
+        incoming.terminal_directory,
+        incoming.terminal_command,
+        incoming.terminal_shell,
+        incoming.show_mini_terminal,
+        incoming.browser_url,
+        incoming.browser_expanded_frame,
+        incoming.background_color_hex,
+        incoming.foreground_color_hex,
+        incoming.color_preset_id,
+        incoming.is_dedicated_visible,
+        incoming.has_been_displayed,
+        incoming.frame,
+        incoming.z_index,
+        incoming.extra_fields,
+        packedMeta,
+        createdAtIso,
+        now.toISOString()
+      ]
+    );
+
+    await logWorkspaceActivity(tx, {
+      workspaceId: incoming.workspace_id,
+      ownerUserId: ctx.userId,
+      actorDeviceName: ctx.deviceName,
+      eventType: 'card_created',
+      targetCardId: cardId,
+      targetTitle: incoming.title,
+      now
+    });
+
+    const seq = await logSyncChange(tx, ctx.userId, 'card', cardId, 1, now);
+    return {
+      result: { mutationId: mutation.mutationId, status: 'applied', serverRev: 1, conflictRevisionId: null },
+      seq,
+      storageDelta: payloadBytes
+    };
+  }
+
+  // Existing card: run deterministic field-level merge.
+  const { timestamps: serverTs, revs: serverRevs } = extractFieldMetadata(existing.field_timestamps);
+  const changedFields =
+    mutation.changedFields.length > 0 ? mutation.changedFields : [...ALL_CARD_FIELD_GROUPS];
+
+  const outcome = mergeEntityFields<CardMergeShape>({
+    serverRecord: {
+      title: existing.title,
+      card_description: existing.card_description,
+      segments: existing.segments,
+      label_mode: existing.label_mode,
+      show_title_on_card: existing.show_title_on_card,
+      symbol_name: existing.symbol_name,
+      image_asset_id: existing.image_asset_id,
+      background_color_hex: existing.background_color_hex,
+      foreground_color_hex: existing.foreground_color_hex,
+      color_preset_id: existing.color_preset_id,
+      frame: existing.frame,
+      z_index: existing.z_index,
+      is_dedicated_visible: existing.is_dedicated_visible,
+      has_been_displayed: existing.has_been_displayed,
+      terminal_directory: existing.terminal_directory,
+      terminal_command: existing.terminal_command,
+      terminal_shell: existing.terminal_shell,
+      show_mini_terminal: existing.show_mini_terminal,
+      browser_url: existing.browser_url,
+      browser_expanded_frame: existing.browser_expanded_frame
+    },
+    serverRev: Number(existing.server_rev),
+    serverDeletedAtMs: existing.deleted_at ? new Date(existing.deleted_at).getTime() : null,
+    serverFieldTimestamps: serverTs,
+    serverFieldRevs: serverRevs,
+    incomingBaseRev: mutation.baseRev,
+    incomingTimestampMs: clientTsMs,
+    incomingChangedFields: changedFields,
+    incomingPatch: incoming,
+    fieldExtractors: CARD_FIELD_EXTRACTORS,
+    fieldAppliers: CARD_FIELD_APPLIERS
+  });
+
+  const m = outcome.mergedRecord;
+  const packedMeta = packFieldMetadata(outcome.nextFieldTimestamps, outcome.nextFieldRevs);
+
+  // If reviving a card whose parent workspace was deleted, also revive the workspace (edit-wins-over-delete).
+  if (outcome.revived) {
+    await tx.query(
+      `/* query:workspaces.revive */
+       UPDATE workspaces
+       SET deleted_at = NULL, deleted_by_device_id = NULL, server_rev = server_rev + 1, updated_at = $3
+       WHERE id = $1 AND owner_user_id = $2 AND deleted_at IS NOT NULL`,
+      [existing.workspace_id, ctx.userId, now.toISOString()]
+    );
+  }
+
+  await tx.query(
+    `/* query:cards.update */
+     UPDATE cards
+     SET title = $3,
+         card_description = $4,
+         segments = $5,
+         label_mode = $6,
+         show_title_on_card = $7,
+         symbol_name = $8,
+         image_asset_id = $9,
+         terminal_directory = $10,
+         terminal_command = $11,
+         terminal_shell = $12,
+         show_mini_terminal = $13,
+         browser_url = $14,
+         browser_expanded_frame = $15,
+         background_color_hex = $16,
+         foreground_color_hex = $17,
+         color_preset_id = $18,
+         is_dedicated_visible = $19,
+         has_been_displayed = $20,
+         frame = $21,
+         z_index = $22,
+         extra_fields = $23,
+         server_rev = $24,
+         field_timestamps = $25,
+         deleted_at = NULL,
+         deleted_by_device_id = NULL,
+         updated_at = $26
+     WHERE id = $1 AND owner_user_id = $2`,
+    [
+      cardId,
+      ctx.userId,
+      m.title,
+      m.card_description,
+      JSON.stringify(m.segments),
+      m.label_mode,
+      m.show_title_on_card,
+      m.symbol_name,
+      m.image_asset_id,
+      m.terminal_directory,
+      m.terminal_command,
+      m.terminal_shell,
+      m.show_mini_terminal,
+      m.browser_url,
+      m.browser_expanded_frame,
+      m.background_color_hex,
+      m.foreground_color_hex,
+      m.color_preset_id,
+      m.is_dedicated_visible,
+      m.has_been_displayed,
+      m.frame,
+      m.z_index,
+      incoming.extra_fields,
+      outcome.nextServerRev,
+      packedMeta,
+      now.toISOString()
+    ]
+  );
+
+  let conflictRevisionId: string | null = null;
+  let storageDelta = 0;
+  let latestSeq = await logSyncChange(tx, ctx.userId, 'card', cardId, outcome.nextServerRev, now);
+
+  if (outcome.revived) {
+    await logWorkspaceActivity(tx, {
+      workspaceId: existing.workspace_id,
+      ownerUserId: ctx.userId,
+      actorDeviceName: ctx.deviceName,
+      eventType: 'card_restored',
+      targetCardId: cardId,
+      targetTitle: m.title,
+      now
+    });
+  }
+
+  if (outcome.conflictBackupRecord) {
+    const backupSnapshot = buildCardSnapshot({
+      card_type: existing.card_type,
+      ...outcome.conflictBackupRecord
+    });
+    const backupBytes = Buffer.byteLength(JSON.stringify(backupSnapshot), 'utf8');
+    await assertStorageQuota(tx, ctx.userId, backupBytes);
+
+    conflictRevisionId = crypto.randomUUID().toUpperCase();
+    await tx.query(
+      `/* query:card_revisions.insert */
+       INSERT INTO card_revisions (
+         id, card_id, workspace_id, owner_user_id, actor_user_id, actor_device_id, actor_device_name,
+         revision_kind, label, is_pinned, summary, content_hash, snapshot, byte_size, created_at
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+       RETURNING *`,
+      [
+        conflictRevisionId,
+        cardId,
+        existing.workspace_id,
+        ctx.userId,
+        ctx.userId,
+        ctx.deviceId,
+        ctx.deviceName,
+        'conflict_backup',
+        `Conflict backup · ${ctx.deviceName}`,
+        false,
+        `Offline conflict on ${outcome.overlappingFields.join(', ')}`,
+        computeSnapshotHash(backupSnapshot),
+        backupSnapshot,
+        backupBytes,
+        now.toISOString()
+      ]
+    );
+
+    const revSeq = await logSyncChange(
+      tx,
+      ctx.userId,
+      'revision',
+      conflictRevisionId,
+      outcome.nextServerRev,
+      now
+    );
+    latestSeq = Math.max(latestSeq, revSeq);
+    storageDelta += backupBytes;
+
+    await logWorkspaceActivity(tx, {
+      workspaceId: existing.workspace_id,
+      ownerUserId: ctx.userId,
+      actorDeviceName: ctx.deviceName,
+      eventType: 'conflict_saved',
+      targetCardId: cardId,
+      targetTitle: m.title,
+      now
+    });
+  }
+
+  return {
+    result: {
+      mutationId: mutation.mutationId,
+      status: outcome.status,
+      serverRev: outcome.nextServerRev,
+      conflictRevisionId
+    },
+    seq: latestSeq,
+    storageDelta
+  };
+}
+
+async function applyCustomThemeMutation(
+  tx: QueryExecutor,
+  ctx: AuthenticatedContext,
+  mutation: SyncMutation,
+  now: Date
+): Promise<{ result: PushResultItem; seq: number; storageDelta: number }> {
+  const themeId = mutation.entityId.trim();
+  const clientTsMs = parseClientTimestampMs(mutation.clientTimestamp, now);
+  const existingRes = await tx.query<CustomThemeRow>(
+    `/* query:custom_themes.findByOwnerAndId */
+     SELECT * FROM custom_themes WHERE owner_user_id = $1 AND id = $2`,
+    [ctx.userId, themeId]
+  );
+  const existing = existingRes.rows[0];
+
+  if (mutation.operation === 'delete') {
+    if (!existing) {
+      return {
+        result: { mutationId: mutation.mutationId, status: 'applied', serverRev: 1, conflictRevisionId: null },
+        seq: 0,
+        storageDelta: 0
+      };
+    }
+    const nextRev = Number(existing.server_rev) + 1;
+    await tx.query(
+      `/* query:custom_themes.softDelete */
+       UPDATE custom_themes SET deleted_at = $3, server_rev = $4, updated_at = $3
+       WHERE owner_user_id = $1 AND id = $2`,
+      [ctx.userId, themeId, now.toISOString(), nextRev]
+    );
+    const seq = await logSyncChange(tx, ctx.userId, 'custom_theme', themeId, nextRev, now);
+    return {
+      result: { mutationId: mutation.mutationId, status: 'applied', serverRev: nextRev, conflictRevisionId: null },
+      seq,
+      storageDelta: 0
+    };
+  }
+
+  const incomingName =
+    typeof mutation.payload.name === 'string' && mutation.payload.name.trim()
+      ? mutation.payload.name.trim()
+      : existing?.name ?? 'Custom Theme';
+  const payloadCopy: Record<string, unknown> = { ...mutation.payload };
+  delete payloadCopy.name;
+
+  if (!existing) {
+    const timestamps: Record<string, number> = { name: clientTsMs };
+    const revs: Record<string, number> = { name: 1 };
+    for (const k of Object.keys(payloadCopy)) {
+      timestamps[k] = clientTsMs;
+      revs[k] = 1;
+    }
+    const packedMeta = packFieldMetadata(timestamps, revs);
+    await tx.query(
+      `/* query:custom_themes.insert */
+       INSERT INTO custom_themes (owner_user_id, id, name, payload, server_rev, field_timestamps, deleted_at, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, 1, $5, NULL, $6, $6)`,
+      [ctx.userId, themeId, incomingName, payloadCopy, packedMeta, now.toISOString()]
+    );
+    const seq = await logSyncChange(tx, ctx.userId, 'custom_theme', themeId, 1, now);
+    return {
+      result: { mutationId: mutation.mutationId, status: 'applied', serverRev: 1, conflictRevisionId: null },
+      seq,
+      storageDelta: Buffer.byteLength(JSON.stringify(mutation.payload), 'utf8')
+    };
+  }
+
+  const { timestamps: serverTs, revs: serverRevs } = extractFieldMetadata(existing.field_timestamps);
+  const resolved = resolveCustomThemeMerge({
+    serverName: existing.name,
+    serverPayload: existing.payload,
+    serverRev: Number(existing.server_rev),
+    serverDeletedAtMs: existing.deleted_at ? new Date(existing.deleted_at).getTime() : null,
+    serverFieldTimestamps: serverTs,
+    serverFieldRevs: serverRevs,
+    incomingBaseRev: mutation.baseRev,
+    incomingTimestampMs: clientTsMs,
+    incomingChangedFields: mutation.changedFields,
+    incomingName,
+    incomingPayload: payloadCopy,
+    actorDeviceName: ctx.deviceName
+  });
+
+  const packedMeta = packFieldMetadata(resolved.nextFieldTimestamps, resolved.nextFieldRevs);
+  await tx.query(
+    `/* query:custom_themes.update */
+     UPDATE custom_themes
+     SET name = $3, payload = $4, server_rev = $5, field_timestamps = $6, deleted_at = NULL, updated_at = $7
+     WHERE owner_user_id = $1 AND id = $2`,
+    [
+      ctx.userId,
+      themeId,
+      resolved.winningName,
+      resolved.winningPayload,
+      resolved.nextServerRev,
+      packedMeta,
+      now.toISOString()
+    ]
+  );
+
+  let latestSeq = await logSyncChange(
+    tx,
+    ctx.userId,
+    'custom_theme',
+    themeId,
+    resolved.nextServerRev,
+    now
+  );
+
+  let duplicateId: string | null = null;
+  if (resolved.conflictDuplicate) {
+    duplicateId = `custom-${crypto.randomUUID().toUpperCase()}`;
+    await tx.query(
+      `/* query:custom_themes.insert */
+       INSERT INTO custom_themes (owner_user_id, id, name, payload, server_rev, field_timestamps, deleted_at, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, 1, $5, NULL, $6, $6)`,
+      [
+        ctx.userId,
+        duplicateId,
+        resolved.conflictDuplicate.name,
+        resolved.conflictDuplicate.payload,
+        packFieldMetadata({ name: clientTsMs }, { name: 1 }),
+        now.toISOString()
+      ]
+    );
+    const dupSeq = await logSyncChange(tx, ctx.userId, 'custom_theme', duplicateId, 1, now);
+    latestSeq = Math.max(latestSeq, dupSeq);
+  }
+
+  return {
+    result: {
+      mutationId: mutation.mutationId,
+      status: resolved.status,
+      serverRev: resolved.nextServerRev,
+      conflictRevisionId: duplicateId
+    },
+    seq: latestSeq,
+    storageDelta: 0
+  };
+}
+
+async function applyPreferencesMutation(
+  tx: QueryExecutor,
+  ctx: AuthenticatedContext,
+  mutation: SyncMutation,
+  now: Date
+): Promise<{ result: PushResultItem; seq: number; storageDelta: number }> {
+  const clientTsMs = parseClientTimestampMs(mutation.clientTimestamp, now);
+  const existingRes = await tx.query<UserPreferencesRow>(
+    `/* query:user_preferences.findByUserId */
+     SELECT * FROM user_preferences WHERE user_id = $1`,
+    [ctx.userId]
+  );
+  const existing = existingRes.rows[0];
+  const nextRev = existing ? Number(existing.server_rev) + 1 : 1;
+
+  const ergonomics =
+    mutation.payload.ergonomics && typeof mutation.payload.ergonomics === 'object'
+      ? (mutation.payload.ergonomics as Record<string, unknown>)
+      : existing?.ergonomics ?? {};
+  const activeAppearance =
+    mutation.payload.activeAppearance && typeof mutation.payload.activeAppearance === 'object'
+      ? (mutation.payload.activeAppearance as Record<string, unknown>)
+      : existing?.active_appearance ?? {};
+  const shortcutsByOs =
+    mutation.payload.shortcutsByOS && typeof mutation.payload.shortcutsByOS === 'object'
+      ? (mutation.payload.shortcutsByOS as Record<string, unknown>)
+      : existing?.shortcuts_by_os ?? {};
+
+  const { timestamps, revs } = extractFieldMetadata(existing?.field_timestamps);
+  for (const field of mutation.changedFields.length > 0 ? mutation.changedFields : ['ergonomics']) {
+    timestamps[field] = clientTsMs;
+    revs[field] = nextRev;
+  }
+  const packedMeta = packFieldMetadata(timestamps, revs);
+
+  await tx.query(
+    `/* query:user_preferences.upsert */
+     INSERT INTO user_preferences (user_id, ergonomics, active_appearance, shortcuts_by_os, server_rev, field_timestamps, updated_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)
+     ON CONFLICT (user_id) DO UPDATE SET
+       ergonomics = EXCLUDED.ergonomics,
+       active_appearance = EXCLUDED.active_appearance,
+       shortcuts_by_os = EXCLUDED.shortcuts_by_os,
+       server_rev = EXCLUDED.server_rev,
+       field_timestamps = EXCLUDED.field_timestamps,
+       updated_at = EXCLUDED.updated_at`,
+    [ctx.userId, ergonomics, activeAppearance, shortcutsByOs, nextRev, packedMeta, now.toISOString()]
+  );
+
+  const seq = await logSyncChange(tx, ctx.userId, 'preferences', ctx.userId, nextRev, now);
+  return {
+    result: { mutationId: mutation.mutationId, status: 'applied', serverRev: nextRev, conflictRevisionId: null },
+    seq,
+    storageDelta: 0
+  };
+}
+
+async function applyRevisionMutation(
+  tx: QueryExecutor,
+  ctx: AuthenticatedContext,
+  mutation: SyncMutation,
+  now: Date
+): Promise<{ result: PushResultItem; seq: number; storageDelta: number }> {
+  const revisionId = normalizeUuid(mutation.entityId);
+  const p = mutation.payload;
+  const cardId = typeof p.cardId === 'string' ? normalizeUuid(p.cardId) : '';
+  const workspaceId =
+    typeof p.profileId === 'string'
+      ? normalizeUuid(p.profileId)
+      : typeof p.workspaceId === 'string'
+        ? normalizeUuid(p.workspaceId)
+        : '';
+
+  if (mutation.operation === 'pin') {
+    const isPinned = p.isPinned !== false;
+    const label = typeof p.label === 'string' ? p.label : null;
+    const revRes = await tx.query<CardRevisionRow>(
+      `/* query:card_revisions.findByIdAndOwner */
+       SELECT * FROM card_revisions WHERE id = $1 AND owner_user_id = $2`,
+      [revisionId, ctx.userId]
+    );
+    const rev = revRes.rows[0];
+    if (rev) {
+      if (isPinned && !rev.is_pinned) {
+        const pinnedCount = await tx.query<{ count: number | string }>(
+          `/* query:card_revisions.countPinnedByCard */
+           SELECT COUNT(*)::int AS count FROM card_revisions
+           WHERE owner_user_id = $1 AND card_id = $2 AND is_pinned = TRUE`,
+          [ctx.userId, rev.card_id]
+        );
+        if (Number(pinnedCount.rows[0]?.count ?? 0) >= SYNC_QUOTAS.MAX_PINNED_REVISIONS_PER_CARD) {
+          throw Errors.quotaExceeded(
+            `Maximum pinned Named Versions reached (${SYNC_QUOTAS.MAX_PINNED_REVISIONS_PER_CARD} per card).`
+          );
+        }
+      }
+      const nextLabel = p.label === null ? null : label !== null ? label : rev.label;
+      await tx.query(
+        `/* query:card_revisions.updateMeta */
+         UPDATE card_revisions SET is_pinned = $3, label = $4
+         WHERE id = $1 AND owner_user_id = $2
+         RETURNING *`,
+        [revisionId, ctx.userId, isPinned, nextLabel]
+      );
+      const seq = await logSyncChange(tx, ctx.userId, 'revision', revisionId, 1, now);
+      return {
+        result: { mutationId: mutation.mutationId, status: 'applied', serverRev: 1, conflictRevisionId: null },
+        seq,
+        storageDelta: 0
+      };
+    }
+    // If a client sends operation='pin' for a newly created named version with a full snapshot,
+    // fall through to insert it cleanly instead of failing with 404.
+    if (!cardId || !workspaceId || !p.snapshot || typeof p.snapshot !== 'object') {
+      throw Errors.notFound('REVISION_NOT_FOUND', `Revision ${revisionId} not found.`);
+    }
+  }
+
+  if (!cardId || !workspaceId) {
+    throw Errors.badRequest('INVALID_REVISION', 'Revision payload requires cardId and profileId.');
+  }
+
+  const revWsRes = await tx.query<WorkspaceRow>(
+    `/* query:workspaces.findByIdAndOwner */
+     SELECT * FROM workspaces WHERE id = $1 AND owner_user_id = $2`,
+    [workspaceId, ctx.userId]
+  );
+  if (!revWsRes.rows[0]) {
+    throw Errors.notFound(
+      'WORKSPACE_NOT_FOUND',
+      `Workspace ${workspaceId} was not found for this account.`
+    );
+  }
+
+  const revisionKind = (typeof p.revisionKind === 'string' ? p.revisionKind : 'auto') as RevisionKind;
+  const isPinned =
+    mutation.operation === 'pin'
+      ? p.isPinned !== false
+      : Boolean(p.isPinned) || revisionKind === 'named';
+  const snapshot =
+    p.snapshot && typeof p.snapshot === 'object' ? (p.snapshot as Record<string, unknown>) : {};
+  const contentHash =
+    typeof p.contentHash === 'string' && p.contentHash.length === 64
+      ? p.contentHash
+      : computeSnapshotHash(snapshot);
+  const byteSize = Buffer.byteLength(JSON.stringify(snapshot), 'utf8');
+  const createdAtMs =
+    typeof p.createdAtMs === 'number' && Number.isFinite(p.createdAtMs)
+      ? p.createdAtMs
+      : parseClientTimestampMs(
+          typeof p.createdAt === 'string' ? p.createdAt : mutation.clientTimestamp,
+          now
+        );
+
+  if (isPinned) {
+    const pinnedCount = await tx.query<{ count: number | string }>(
+      `/* query:card_revisions.countPinnedByCard */
+       SELECT COUNT(*)::int AS count FROM card_revisions
+       WHERE owner_user_id = $1 AND card_id = $2 AND is_pinned = TRUE`,
+      [ctx.userId, cardId]
+    );
+    if (Number(pinnedCount.rows[0]?.count ?? 0) >= SYNC_QUOTAS.MAX_PINNED_REVISIONS_PER_CARD) {
+      throw Errors.quotaExceeded(
+        `Maximum pinned Named Versions reached (${SYNC_QUOTAS.MAX_PINNED_REVISIONS_PER_CARD} per card).`
+      );
+    }
+  }
+
+  const latestRes = await tx.query<CardRevisionRow>(
+    `/* query:card_revisions.findLatestByCard */
+     SELECT * FROM card_revisions WHERE owner_user_id = $1 AND card_id = $2 ORDER BY created_at DESC LIMIT 1`,
+    [ctx.userId, cardId]
+  );
+  const latest = latestRes.rows[0];
+  const action = evaluateRevisionCoalescing({
+    lastKind: latest ? latest.revision_kind : null,
+    lastDeviceId: latest?.actor_device_id ?? null,
+    lastCreatedAtMs: latest ? new Date(latest.created_at).getTime() : null,
+    lastContentHash: latest ? latest.content_hash.trim() : null,
+    newDeviceId: ctx.deviceId ?? 'WEB',
+    newTimestampMs: createdAtMs,
+    newContentHash: contentHash,
+    requestedKind: revisionKind
+  });
+
+  if (action === 'skip_noop') {
+    return {
+      result: { mutationId: mutation.mutationId, status: 'applied', serverRev: 1, conflictRevisionId: null },
+      seq: 0,
+      storageDelta: 0
+    };
+  }
+
+  await assertStorageQuota(tx, ctx.userId, byteSize);
+
+  if (action === 'update_in_place' && latest) {
+    const delta = byteSize - latest.byte_size;
+    await tx.query(
+      `/* query:card_revisions.updateInPlace */
+       UPDATE card_revisions
+       SET summary = $3, content_hash = $4, snapshot = $5, byte_size = $6, created_at = $7
+       WHERE id = $1 AND owner_user_id = $2`,
+      [
+        latest.id,
+        ctx.userId,
+        typeof p.summary === 'string' ? p.summary : 'Edited card',
+        contentHash,
+        snapshot,
+        byteSize,
+        new Date(createdAtMs).toISOString()
+      ]
+    );
+    return {
+      result: { mutationId: mutation.mutationId, status: 'applied', serverRev: 1, conflictRevisionId: null },
+      seq: 0,
+      storageDelta: delta
+    };
+  }
+
+  await tx.query(
+    `/* query:card_revisions.insert */
+     INSERT INTO card_revisions (
+       id, card_id, workspace_id, owner_user_id, actor_user_id, actor_device_id, actor_device_name,
+       revision_kind, label, is_pinned, summary, content_hash, snapshot, byte_size, created_at
+     )
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+    [
+      revisionId,
+      cardId,
+      workspaceId,
+      ctx.userId,
+      ctx.userId,
+      ctx.deviceId,
+      typeof p.actorDeviceName === 'string' ? p.actorDeviceName : ctx.deviceName,
+      revisionKind,
+      typeof p.label === 'string' ? p.label : null,
+      isPinned,
+      typeof p.summary === 'string' ? p.summary : 'Edited card',
+      contentHash,
+      snapshot,
+      byteSize,
+      new Date(createdAtMs).toISOString()
+    ]
+  );
+
+  let seq = 0;
+  if (isPinned || revisionKind === 'conflict_backup') {
+    seq = await logSyncChange(tx, ctx.userId, 'revision', revisionId, 1, now);
+  }
+
+  return {
+    result: { mutationId: mutation.mutationId, status: 'applied', serverRev: 1, conflictRevisionId: null },
+    seq,
+    storageDelta: byteSize
+  };
+}
+
+/**
+ * `POST /v1/sync/push` — Transactional, idempotent batch push (max 100 mutations/request)
+ * enforcing FK ordering, quotas (`2 GB`, `25,000` cards, `200` pinned versions/card),
+ * deterministic field-level conflict resolution, and monotonic `sync_changes` logging.
+ */
+export async function handleSyncPush(params: {
+  db: DbPool;
+  ctx: AuthenticatedContext;
+  body: Record<string, unknown>;
+  now?: Date;
+}): Promise<PushResponse> {
+  const now = params.now ?? new Date();
+  await assertActiveSyncEntitlement(params.db, params.ctx.userId, now);
+
+  const rawMutations = params.body.mutations;
+  if (!Array.isArray(rawMutations)) {
+    throw Errors.badRequest('INVALID_PUSH', 'mutations array is required.');
+  }
+  if (rawMutations.length > SYNC_QUOTAS.MAX_MUTATIONS_PER_PUSH) {
+    throw Errors.badRequest(
+      'BATCH_TOO_LARGE',
+      `A single push may contain at most ${SYNC_QUOTAS.MAX_MUTATIONS_PER_PUSH} mutations.`
+    );
+  }
+
+  const mutations = rawMutations as SyncMutation[];
+  const sorted = sortMutationsForFkSafety(mutations);
+
+  return params.db.withTransaction(async (tx) => {
+    const resultByMutationId = new Map<string, PushResultItem>();
+    let latestCursor = 0;
+    let totalStorageDelta = 0;
+
+    for (const mutation of sorted) {
+      if (!mutation?.mutationId || !mutation.entityType || !mutation.entityId) {
+        throw Errors.badRequest('INVALID_MUTATION', 'Each mutation requires mutationId, entityType, and entityId.');
+      }
+
+      const idempRes = await tx.query<{ response_json: PushResultItem }>(
+        `/* query:applied_mutations.findById */
+         SELECT response_json FROM applied_mutations WHERE mutation_id = $1 AND owner_user_id = $2`,
+        [normalizeUuid(mutation.mutationId), params.ctx.userId]
+      );
+      if (idempRes.rows[0]) {
+        resultByMutationId.set(mutation.mutationId, idempRes.rows[0].response_json);
+        continue;
+      }
+
+      let outcome: { result: PushResultItem; seq: number; storageDelta: number };
+      switch (mutation.entityType) {
+        case 'workspace':
+          outcome = await applyWorkspaceMutation(tx, params.ctx, mutation, now);
+          break;
+        case 'card':
+          outcome = await applyCardMutation(tx, params.ctx, mutation, now);
+          break;
+        case 'custom_theme':
+          outcome = await applyCustomThemeMutation(tx, params.ctx, mutation, now);
+          break;
+        case 'preferences':
+          outcome = await applyPreferencesMutation(tx, params.ctx, mutation, now);
+          break;
+        case 'revision':
+          outcome = await applyRevisionMutation(tx, params.ctx, mutation, now);
+          break;
+        case 'trash': {
+          // Trash entity mutations map to permanent purge when operation === 'delete'.
+          const targetId = normalizeUuid(mutation.entityId);
+          if (mutation.operation === 'delete') {
+            await tx.query(
+              `/* query:cards.hardDeleteById */
+               DELETE FROM cards WHERE id = $1 AND owner_user_id = $2 AND deleted_at IS NOT NULL`,
+              [targetId, params.ctx.userId]
+            );
+            await tx.query(
+              `/* query:workspaces.hardDeleteById */
+               DELETE FROM workspaces WHERE id = $1 AND owner_user_id = $2 AND deleted_at IS NOT NULL`,
+              [targetId, params.ctx.userId]
+            );
+          }
+          const seq = await logSyncChange(tx, params.ctx.userId, 'trash', targetId, 1, now);
+          outcome = {
+            result: { mutationId: mutation.mutationId, status: 'applied', serverRev: 1, conflictRevisionId: null },
+            seq,
+            storageDelta: 0
+          };
+          break;
+        }
+        default:
+          throw Errors.badRequest('UNSUPPORTED_ENTITY_TYPE', `Unsupported entityType: ${String(mutation.entityType)}`);
+      }
+
+      latestCursor = Math.max(latestCursor, outcome.seq);
+      totalStorageDelta += outcome.storageDelta;
+      resultByMutationId.set(mutation.mutationId, outcome.result);
+
+      await tx.query(
+        `/* query:applied_mutations.insert */
+         INSERT INTO applied_mutations (mutation_id, owner_user_id, response_json, applied_at)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (mutation_id) DO NOTHING`,
+        [normalizeUuid(mutation.mutationId), params.ctx.userId, outcome.result, now.toISOString()]
+      );
+    }
+
+    if (totalStorageDelta !== 0) {
+      await addStorageBytes(tx, params.ctx.userId, totalStorageDelta, now);
+    }
+
+    if (params.ctx.deviceId) {
+      await tx.query(
+        `/* query:devices.touchLastSynced */
+         UPDATE devices SET last_synced_at = $3 WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL`,
+        [params.ctx.deviceId, params.ctx.userId, now.toISOString()]
+      );
+    }
+
+    if (latestCursor === 0) {
+      const curRes = await tx.query<{ max_seq: number | string | null }>(
+        `/* query:sync_changes.latestCursor */
+         SELECT COALESCE(MAX(seq), 0) AS max_seq FROM sync_changes WHERE owner_user_id = $1`,
+        [params.ctx.userId]
+      );
+      latestCursor = Number(curRes.rows[0]?.max_seq ?? 0);
+    }
+
+    // Preserve the caller's original mutation ordering in the response array.
+    const results = mutations.map((m) => resultByMutationId.get(m.mutationId)!);
+    return { results, latestCursor };
+  });
+}

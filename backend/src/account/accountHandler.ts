@@ -1,0 +1,451 @@
+import type { Auth0ManagementService } from '../auth/auth0Management';
+import { assertFreshAuth } from '../auth/jwtVerifier';
+import {
+  computeResolvedEntitlement,
+  ensureInitialTrialIfEligible,
+  loadResolvedEntitlement,
+  type ResolvedEntitlement
+} from '../billing/entitlements';
+import type { DbPool } from '../db/pool';
+import { Errors } from '../http/errors';
+import type { ObjectStorageService } from '../sync/assetsHandler';
+import {
+  serializeCardWire,
+  serializeCustomThemeWire,
+  serializeWorkspaceWire
+} from '../sync/serializers';
+import {
+  SYNC_QUOTAS,
+  normalizeUuid,
+  toIsoWholeSecond,
+  type AssetRow,
+  type AuthIdentityRow,
+  type AuthenticatedContext,
+  type CardRow,
+  type CustomThemeRow,
+  type DeviceRow,
+  type UserPreferencesRow,
+  type UserRow,
+  type WorkspaceRow
+} from '../types';
+
+function serializeDevice(row: DeviceRow, currentDeviceId: string | null): Record<string, unknown> {
+  return {
+    id: row.id.toUpperCase(),
+    deviceName: row.device_name,
+    platform: row.platform,
+    edition: row.edition,
+    osVersion: row.os_version,
+    appVersion: row.app_version,
+    lastSyncedAt: toIsoWholeSecond(row.last_synced_at),
+    createdAt: toIsoWholeSecond(row.created_at),
+    isCurrentDevice: currentDeviceId !== null && row.id.toUpperCase() === currentDeviceId.toUpperCase()
+  };
+}
+
+/**
+ * `GET /v1/me` — Bootstraps profile, linked providers, entitlement (auto-starting the 14-day Pro
+ * trial on first verified call), quota usage, `cloudWorkspaceCount`, and `latestCursor`.
+ */
+export async function handleGetMe(params: {
+  db: DbPool;
+  ctx: AuthenticatedContext;
+  now?: Date;
+}): Promise<{
+  user: Record<string, unknown>;
+  identities: Array<{ id: string; provider: string; providerSub: string; email: string | null; createdAt: string }>;
+  entitlement: ResolvedEntitlement;
+  quota: { storageBytesUsed: number; storageBytesLimit: number; cardCount: number; cardLimit: number };
+  cloudWorkspaceCount: number;
+  cloudCardCount: number;
+  latestCursor: number;
+}> {
+  const now = params.now ?? new Date();
+  const userRes = await params.db.query<UserRow>(
+    `/* query:users.findById */
+     SELECT * FROM users WHERE id = $1`,
+    [params.ctx.userId]
+  );
+  const existingUser = userRes.rows[0];
+  if (!existingUser) {
+    throw Errors.unauthorized('USER_NOT_FOUND', 'Summon account not found.');
+  }
+
+  const { user, entitlement: entRow } = await ensureInitialTrialIfEligible(
+    params.db,
+    existingUser,
+    now
+  );
+  const resolved = computeResolvedEntitlement(user, entRow, now);
+
+  const identitiesRes = await params.db.query<AuthIdentityRow>(
+    `/* query:auth_identities.listByUser */
+     SELECT * FROM auth_identities WHERE user_id = $1 ORDER BY created_at ASC`,
+    [user.id]
+  );
+
+  const wsCountRes = await params.db.query<{ count: number | string }>(
+    `/* query:workspaces.countLiveByOwner */
+     SELECT COUNT(*)::int AS count FROM workspaces WHERE owner_user_id = $1 AND deleted_at IS NULL`,
+    [user.id]
+  );
+
+  const cardCountRes = await params.db.query<{ count: number | string }>(
+    `/* query:cards.countLiveByOwner */
+     SELECT COUNT(*)::int AS count FROM cards WHERE owner_user_id = $1 AND deleted_at IS NULL`,
+    [user.id]
+  );
+
+  const cursorRes = await params.db.query<{ max_seq: number | string | null }>(
+    `/* query:sync_changes.latestCursor */
+     SELECT COALESCE(MAX(seq), 0) AS max_seq FROM sync_changes WHERE owner_user_id = $1`,
+    [user.id]
+  );
+
+  return {
+    user: {
+      id: user.id.toUpperCase(),
+      email: user.email,
+      emailVerified: user.email_verified,
+      displayName: user.display_name,
+      createdAt: toIsoWholeSecond(user.created_at)
+    },
+    identities: identitiesRes.rows.map((i) => ({
+      id: i.id.toUpperCase(),
+      provider: i.provider,
+      providerSub: i.provider_sub,
+      email: i.email,
+      createdAt: toIsoWholeSecond(i.created_at)
+    })),
+    entitlement: resolved,
+    quota: {
+      storageBytesUsed: Number(user.storage_bytes_used),
+      storageBytesLimit: SYNC_QUOTAS.MAX_STORAGE_BYTES,
+      cardCount: Number(cardCountRes.rows[0]?.count ?? 0),
+      cardLimit: SYNC_QUOTAS.MAX_CARDS
+    },
+    cloudWorkspaceCount: Number(wsCountRes.rows[0]?.count ?? 0),
+    cloudCardCount: Number(cardCountRes.rows[0]?.count ?? 0),
+    latestCursor: Number(cursorRes.rows[0]?.max_seq ?? 0)
+  };
+}
+
+/**
+ * `PATCH /v1/me` — Updates editable profile fields (`displayName`).
+ */
+export async function handlePatchMe(params: {
+  db: DbPool;
+  ctx: AuthenticatedContext;
+  body: Record<string, unknown>;
+  now?: Date;
+}): Promise<{ user: Record<string, unknown> }> {
+  const now = params.now ?? new Date();
+  const displayName =
+    typeof params.body.displayName === 'string' ? params.body.displayName.trim() : '';
+  if (!displayName || displayName.length > 100) {
+    throw Errors.badRequest('INVALID_DISPLAY_NAME', 'displayName must be between 1 and 100 characters.');
+  }
+
+  const res = await params.db.query<UserRow>(
+    `/* query:users.updateDisplayName */
+     UPDATE users SET display_name = $2, updated_at = $3 WHERE id = $1 RETURNING *`,
+    [params.ctx.userId, displayName, now.toISOString()]
+  );
+  const user = res.rows[0];
+  if (!user) {
+    throw Errors.notFound('USER_NOT_FOUND', 'User not found.');
+  }
+  return {
+    user: {
+      id: user.id.toUpperCase(),
+      email: user.email,
+      emailVerified: user.email_verified,
+      displayName: user.display_name,
+      createdAt: toIsoWholeSecond(user.created_at)
+    }
+  };
+}
+
+/**
+ * `POST /v1/devices/register` — Registers or updates the current Mac/PC in `devices`,
+ * smoothly updating edition labels when switching between `Summon` and `Summon Direct` on one Mac.
+ */
+export async function handleRegisterDevice(params: {
+  db: DbPool;
+  ctx: AuthenticatedContext;
+  body: Record<string, unknown>;
+  now?: Date;
+}): Promise<{ device: Record<string, unknown> }> {
+  const now = params.now ?? new Date();
+  const deviceIdRaw =
+    typeof params.body.deviceId === 'string' && params.body.deviceId.trim()
+      ? params.body.deviceId
+      : typeof params.body.id === 'string' && params.body.id.trim()
+        ? params.body.id
+        : params.ctx.deviceId;
+  if (!deviceIdRaw) {
+    throw Errors.badRequest('MISSING_DEVICE_ID', 'deviceId is required.');
+  }
+
+  const deviceId = normalizeUuid(deviceIdRaw);
+  const existingRes = await params.db.query<DeviceRow>(
+    `/* query:devices.findById */
+     SELECT * FROM devices WHERE id = $1`,
+    [deviceId]
+  );
+  const existing = existingRes.rows[0];
+  if (existing) {
+    if (existing.user_id.toUpperCase() !== params.ctx.userId.toUpperCase()) {
+      throw Errors.forbidden(
+        'DEVICE_ID_CONFLICT',
+        'This device identifier is registered to another account.'
+      );
+    }
+    if (existing.revoked_at !== null) {
+      assertFreshAuth(params.ctx, now.getTime());
+    }
+  }
+  const deviceName =
+    typeof params.body.deviceName === 'string' && params.body.deviceName.trim()
+      ? params.body.deviceName.trim().slice(0, 100)
+      : 'My Computer';
+  const platform = params.body.platform === 'windows' ? 'windows' : 'macos';
+  const edition =
+    typeof params.body.edition === 'string' && params.body.edition.trim()
+      ? params.body.edition.trim()
+      : platform === 'windows'
+        ? 'Summon Windows'
+        : 'Summon';
+  const osVersion =
+    typeof params.body.osVersion === 'string' ? params.body.osVersion.trim() : 'Unknown';
+  const appVersion =
+    typeof params.body.appVersion === 'string' ? params.body.appVersion.trim() : '1.5.0';
+
+  const res = await params.db.query<DeviceRow>(
+    `/* query:devices.upsert */
+     INSERT INTO devices (
+       id, user_id, device_name, platform, edition, os_version, app_version, last_synced_at, revoked_at, created_at
+     )
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULL, $8)
+     ON CONFLICT (id) DO UPDATE SET
+       user_id = EXCLUDED.user_id,
+       device_name = EXCLUDED.device_name,
+       platform = EXCLUDED.platform,
+       edition = EXCLUDED.edition,
+       os_version = EXCLUDED.os_version,
+       app_version = EXCLUDED.app_version,
+       last_synced_at = EXCLUDED.last_synced_at,
+       revoked_at = NULL
+     RETURNING *`,
+    [deviceId, params.ctx.userId, deviceName, platform, edition, osVersion, appVersion, now.toISOString()]
+  );
+
+  return { device: serializeDevice(res.rows[0], deviceId) };
+}
+
+export async function handleListDevices(params: {
+  db: DbPool;
+  ctx: AuthenticatedContext;
+}): Promise<{ devices: Record<string, unknown>[] }> {
+  const res = await params.db.query<DeviceRow>(
+    `/* query:devices.listActiveByUser */
+     SELECT * FROM devices WHERE user_id = $1 AND revoked_at IS NULL ORDER BY last_synced_at DESC`,
+    [params.ctx.userId]
+  );
+  return {
+    devices: res.rows.map((d) => serializeDevice(d, params.ctx.deviceId))
+  };
+}
+
+export async function handleRenameDevice(params: {
+  db: DbPool;
+  ctx: AuthenticatedContext;
+  deviceId: string;
+  body: Record<string, unknown>;
+}): Promise<{ device: Record<string, unknown> }> {
+  const deviceName =
+    typeof params.body.deviceName === 'string' ? params.body.deviceName.trim() : '';
+  if (!deviceName || deviceName.length > 100) {
+    throw Errors.badRequest('INVALID_DEVICE_NAME', 'deviceName must be between 1 and 100 characters.');
+  }
+
+  const res = await params.db.query<DeviceRow>(
+    `/* query:devices.rename */
+     UPDATE devices SET device_name = $3
+     WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL
+     RETURNING *`,
+    [normalizeUuid(params.deviceId), params.ctx.userId, deviceName]
+  );
+  if (!res.rows[0]) {
+    throw Errors.notFound('DEVICE_NOT_FOUND', 'Signed-in device not found.');
+  }
+  return { device: serializeDevice(res.rows[0], params.ctx.deviceId) };
+}
+
+export async function handleRevokeDevice(params: {
+  db: DbPool;
+  ctx: AuthenticatedContext;
+  deviceId: string;
+  now?: Date;
+}): Promise<{ revoked: true; deviceId: string }> {
+  const now = params.now ?? new Date();
+  const targetId = normalizeUuid(params.deviceId);
+  const res = await params.db.query<DeviceRow>(
+    `/* query:devices.revokeOne */
+     UPDATE devices SET revoked_at = $3
+     WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL
+     RETURNING *`,
+    [targetId, params.ctx.userId, now.toISOString()]
+  );
+  if (!res.rows[0]) {
+    throw Errors.notFound('DEVICE_NOT_FOUND', 'Device not found or already signed out.');
+  }
+  // Per-device revocation is enforced immediately via `devices.revoked_at` in `authenticateRequest`;
+  // do NOT revoke all Auth0 refresh tokens, which would also sign out the user's current active device.
+  return { revoked: true, deviceId: targetId };
+}
+
+export async function handleRevokeOtherDevices(params: {
+  db: DbPool;
+  ctx: AuthenticatedContext;
+  keepDeviceId?: string | null;
+  now?: Date;
+}): Promise<{ revokedCount: number }> {
+  const now = params.now ?? new Date();
+  const keepId = params.keepDeviceId
+    ? normalizeUuid(params.keepDeviceId)
+    : params.ctx.deviceId
+      ? normalizeUuid(params.ctx.deviceId)
+      : null;
+
+  const res = await params.db.query<DeviceRow>(
+    `/* query:devices.revokeOthers */
+     UPDATE devices SET revoked_at = $3
+     WHERE user_id = $1 AND revoked_at IS NULL AND ($2::uuid IS NULL OR id <> $2)
+     RETURNING *`,
+    [params.ctx.userId, keepId, now.toISOString()]
+  );
+  return { revokedCount: res.rows.length };
+}
+
+/**
+ * `POST /v1/account/resend-verification` — Requests a fresh Auth0 email verification link
+ * for an unverified Email+Password account.
+ */
+export async function handleResendVerificationEmail(params: {
+  auth0: Auth0ManagementService;
+  ctx: AuthenticatedContext;
+}): Promise<{ sent: boolean; alreadyVerified: boolean }> {
+  if (params.ctx.emailVerified) {
+    return { sent: false, alreadyVerified: true };
+  }
+  await params.auth0.sendVerificationEmail(params.ctx.providerSub);
+  return { sent: true, alreadyVerified: false };
+}
+
+/**
+ * `GET /v1/account/export` — Exports all synced cloud workspaces, cards, `My Themes`,
+ * portable appearance, and embedded Base64 PNG label images in canonical `.summon.json`
+ * (`exportVersion: 1`) format. Remains accessible during the 90-day read-only lapse archive window!
+ */
+export async function handleAccountExport(params: {
+  db: DbPool;
+  storage: ObjectStorageService;
+  ctx: AuthenticatedContext;
+  now?: Date;
+}): Promise<Record<string, unknown>> {
+  const now = params.now ?? new Date();
+  const { user, resolved } = await loadResolvedEntitlement(params.db, params.ctx.userId, now);
+  if (!user.email_verified) {
+    throw Errors.emailUnverified();
+  }
+
+  // Allow export when active Pro/trial, within the 90-day cloud archive window, OR if any cloud workspaces exist.
+  const wsRes = await params.db.query<WorkspaceRow>(
+    `/* query:workspaces.listLiveByOwner */
+     SELECT * FROM workspaces WHERE owner_user_id = $1 AND deleted_at IS NULL ORDER BY creation_order ASC`,
+    [params.ctx.userId]
+  );
+
+  if (!resolved.isCloudExportAllowed && wsRes.rows.length === 0) {
+    throw Errors.notFound('NO_CLOUD_DATA', 'No cloud workspace archive is available to export.');
+  }
+
+  const cardsRes = await params.db.query<CardRow>(
+    `/* query:cards.listLiveByOwner */
+     SELECT * FROM cards WHERE owner_user_id = $1 AND deleted_at IS NULL`,
+    [params.ctx.userId]
+  );
+
+  const themesRes = await params.db.query<CustomThemeRow>(
+    `/* query:custom_themes.listLiveByOwner */
+     SELECT * FROM custom_themes WHERE owner_user_id = $1 AND deleted_at IS NULL`,
+    [params.ctx.userId]
+  );
+
+  const prefsRes = await params.db.query<UserPreferencesRow>(
+    `/* query:user_preferences.findByUserId */
+     SELECT * FROM user_preferences WHERE user_id = $1`,
+    [params.ctx.userId]
+  );
+
+  // Collect all unique referenced label-image SHA-256 hashes and embed as Base64 PNGs.
+  const assetHashes = Array.from(
+    new Set(
+      cardsRes.rows
+        .map((c) => c.image_asset_id?.trim().toLowerCase())
+        .filter((h): h is string => Boolean(h && /^[0-9a-f]{64}$/.test(h)))
+    )
+  );
+
+  const embeddedAssets: Record<string, string> = {};
+  if (assetHashes.length > 0) {
+    const assetsRes = await params.db.query<AssetRow>(
+      `/* query:assets.findByOwnerAndHashes */
+       SELECT * FROM assets WHERE owner_user_id = $1 AND sha256 = ANY($2::char(64)[])`,
+      [params.ctx.userId, assetHashes]
+    );
+
+    for (const asset of assetsRes.rows) {
+      const buf = await params.storage.getObjectBuffer(asset.s3_key);
+      if (buf) {
+        embeddedAssets[asset.sha256.trim().toLowerCase()] = buf.toString('base64');
+      }
+    }
+  }
+
+  return {
+    format: 'summon-export',
+    exportVersion: 1,
+    schemaVersion: 1,
+    exportScope: 'workspace',
+    exportedAt: toIsoWholeSecond(now),
+    sourcePlatform: 'cloud',
+    sanitized: false,
+    profiles: wsRes.rows.map((w) => {
+      const wire = serializeWorkspaceWire(w);
+      delete wire.serverRev;
+      delete wire.fieldTimestamps;
+      delete wire.deletedAt;
+      delete wire.deletedByDeviceId;
+      return wire;
+    }),
+    cards: cardsRes.rows.map((c) => {
+      const wire = serializeCardWire(c);
+      delete wire.serverRev;
+      delete wire.fieldTimestamps;
+      delete wire.deletedAt;
+      delete wire.deletedByDeviceId;
+      return wire;
+    }),
+    appearance: prefsRes.rows[0]?.active_appearance ?? {},
+    customThemes: themesRes.rows.map((t) => {
+      const wire = serializeCustomThemeWire(t);
+      delete wire.serverRev;
+      delete wire.fieldTimestamps;
+      delete wire.deletedAt;
+      return wire;
+    }),
+    embeddedAssets
+  };
+}

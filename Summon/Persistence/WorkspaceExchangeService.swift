@@ -205,6 +205,7 @@ public enum WorkspaceExchangeError: LocalizedError, Equatable, Sendable {
     case profileNotFound
     case preImportBackupFailed(String)
     case writeFailed(String)
+    case basicPlanLimitReached(String)
 
     public var errorDescription: String? {
         switch self {
@@ -226,6 +227,8 @@ public enum WorkspaceExchangeError: LocalizedError, Equatable, Sendable {
             return "Could not save a pre-import safety backup (\(detail)). Import cancelled; your workspace was not changed."
         case .writeFailed(let detail):
             return "Could not write the export file: \(detail)"
+        case .basicPlanLimitReached(let detail):
+            return detail
         }
     }
 }

@@ -57,6 +57,7 @@ coverage/
 *.tsbuildinfo
 .eslintcache
 .turbo/
+cdk.out/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
@@ -99,6 +100,10 @@ AppStore/ExportOptions.local.plist
 store.json
 store.json.bak
 local.json
+summon.sqlite
+summon.sqlite-wal
+summon.sqlite-shm
+summon.pre-import.sqlite
 .summon.lock
 
 # ============================================================================

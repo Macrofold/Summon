@@ -1,0 +1,258 @@
+{
+  "schemaVersion": 1,
+  "description": "Deterministic field-level merge, conflict-backup, edit-vs-delete, remote-workspace-delete, and version-coalescing golden vectors verified across Swift XCTest, Backend Vitest, and Windows Vitest.",
+  "mergeVectors": [
+    {
+      "id": "fast-path-matching-rev",
+      "description": "Matching baseRev applies cleanly without conflict and increments serverRev.",
+      "serverCard": {
+        "id": "11111111-1111-4111-8111-111111111111",
+        "title": "System Prompt",
+        "cardDescription": "Base desc",
+        "bodyText": "Initial prompt body",
+        "frameX": 100,
+        "frameY": 100,
+        "serverRev": 3,
+        "deletedAtMs": null,
+        "fieldTimestamps": {
+          "title": 1000,
+          "segments": 1000,
+          "frame": 1000
+        }
+      },
+      "incoming": {
+        "baseRev": 3,
+        "clientTimestampMs": 2000,
+        "actorDeviceName": "MacBook Pro",
+        "changedFields": ["segments"],
+        "patch": {
+          "bodyText": "Updated prompt body"
+        }
+      },
+      "expected": {
+        "status": "applied",
+        "serverRev": 4,
+        "winningTitle": "System Prompt",
+        "winningBodyText": "Updated prompt body",
+        "winningFrameX": 100,
+        "conflictBackupCreated": false,
+        "conflictBackupBodyText": null,
+        "revived": false
+      }
+    },
+    {
+      "id": "disjoint-fields-clean-merge",
+      "description": "Device A moved frame while offline Device B edited body segments -> clean disjoint merge with zero conflict backup.",
+      "serverCard": {
+        "id": "22222222-2222-4222-8222-222222222222",
+        "title": "Release Checklist",
+        "cardDescription": "Deploy steps",
+        "bodyText": "Original checklist",
+        "frameX": 420,
+        "frameY": 240,
+        "serverRev": 5,
+        "deletedAtMs": null,
+        "fieldTimestamps": {
+          "title": 1000,
+          "segments": 1000,
+          "frame": 2500
+        }
+      },
+      "incoming": {
+        "baseRev": 4,
+        "clientTimestampMs": 2200,
+        "actorDeviceName": "Windows Workstation",
+        "changedFields": ["segments"],
+        "patch": {
+          "bodyText": "Updated checklist with smoke test"
+        }
+      },
+      "expected": {
+        "status": "merged",
+        "serverRev": 6,
+        "winningTitle": "Release Checklist",
+        "winningBodyText": "Updated checklist with smoke test",
+        "winningFrameX": 420,
+        "conflictBackupCreated": false,
+        "conflictBackupBodyText": null,
+        "revived": false
+      }
+    },
+    {
+      "id": "overlapping-field-incoming-newer",
+      "description": "Both edited segments offline; incoming timestamp is newer -> incoming wins live, server version saved as conflict_backup.",
+      "serverCard": {
+        "id": "33333333-3333-4333-8333-333333333333",
+        "title": "Code Review",
+        "cardDescription": "",
+        "bodyText": "Mac Studio edit (older)",
+        "frameX": 120,
+        "frameY": 80,
+        "serverRev": 7,
+        "deletedAtMs": null,
+        "fieldTimestamps": {
+          "title": 1000,
+          "segments": 3000,
+          "frame": 1000
+        }
+      },
+      "incoming": {
+        "baseRev": 6,
+        "clientTimestampMs": 4500,
+        "actorDeviceName": "MacBook Air",
+        "changedFields": ["segments"],
+        "patch": {
+          "bodyText": "MacBook Air edit (newer)"
+        }
+      },
+      "expected": {
+        "status": "conflict_backup_saved",
+        "serverRev": 8,
+        "winningTitle": "Code Review",
+        "winningBodyText": "MacBook Air edit (newer)",
+        "winningFrameX": 120,
+        "conflictBackupCreated": true,
+        "conflictBackupBodyText": "Mac Studio edit (older)",
+        "revived": false
+      }
+    },
+    {
+      "id": "overlapping-field-server-newer",
+      "description": "Both edited segments offline; server timestamp is newer -> server stays live, incoming losing edit saved as conflict_backup.",
+      "serverCard": {
+        "id": "44444444-4444-4444-8444-444444444444",
+        "title": "Code Review",
+        "cardDescription": "",
+        "bodyText": "Mac Studio edit (newer)",
+        "frameX": 120,
+        "frameY": 80,
+        "serverRev": 7,
+        "deletedAtMs": null,
+        "fieldTimestamps": {
+          "title": 1000,
+          "segments": 5000,
+          "frame": 1000
+        }
+      },
+      "incoming": {
+        "baseRev": 6,
+        "clientTimestampMs": 3200,
+        "actorDeviceName": "Windows Laptop",
+        "changedFields": ["segments"],
+        "patch": {
+          "bodyText": "Windows Laptop edit (older)"
+        }
+      },
+      "expected": {
+        "status": "conflict_backup_saved",
+        "serverRev": 8,
+        "winningTitle": "Code Review",
+        "winningBodyText": "Mac Studio edit (newer)",
+        "winningFrameX": 120,
+        "conflictBackupCreated": true,
+        "conflictBackupBodyText": "Windows Laptop edit (older)",
+        "revived": false
+      }
+    },
+    {
+      "id": "edit-wins-over-delete",
+      "description": "Device A deleted card into Trash while offline Device B edited it -> edit revives card and clears deletedAtMs.",
+      "serverCard": {
+        "id": "55555555-5555-4555-8555-555555555555",
+        "title": "Important Spec",
+        "cardDescription": "",
+        "bodyText": "Before delete",
+        "frameX": 60,
+        "frameY": 60,
+        "serverRev": 9,
+        "deletedAtMs": 4000,
+        "fieldTimestamps": {
+          "title": 1000,
+          "segments": 1000,
+          "frame": 1000
+        }
+      },
+      "incoming": {
+        "baseRev": 8,
+        "clientTimestampMs": 4200,
+        "actorDeviceName": "MacBook Pro",
+        "changedFields": ["segments"],
+        "patch": {
+          "bodyText": "Saved offline revision"
+        }
+      },
+      "expected": {
+        "status": "revived",
+        "serverRev": 10,
+        "winningTitle": "Important Spec",
+        "winningBodyText": "Saved offline revision",
+        "winningFrameX": 60,
+        "conflictBackupCreated": false,
+        "conflictBackupBodyText": null,
+        "revived": true
+      }
+    }
+  ],
+  "coalescingVectors": [
+    {
+      "id": "noop-same-hash-skipped",
+      "lastKind": "auto",
+      "lastDeviceId": "DEV-A",
+      "lastCreatedAtMs": 100000,
+      "lastContentHash": "hash-1",
+      "newDeviceId": "DEV-A",
+      "newTimestampMs": 120000,
+      "newContentHash": "hash-1",
+      "requestedKind": "auto",
+      "expectedAction": "skip_noop"
+    },
+    {
+      "id": "within-60s-same-device-auto-coalesce",
+      "lastKind": "auto",
+      "lastDeviceId": "DEV-A",
+      "lastCreatedAtMs": 100000,
+      "lastContentHash": "hash-1",
+      "newDeviceId": "DEV-A",
+      "newTimestampMs": 145000,
+      "newContentHash": "hash-2",
+      "requestedKind": "auto",
+      "expectedAction": "update_in_place"
+    },
+    {
+      "id": "beyond-60s-inserts-new",
+      "lastKind": "auto",
+      "lastDeviceId": "DEV-A",
+      "lastCreatedAtMs": 100000,
+      "lastContentHash": "hash-1",
+      "newDeviceId": "DEV-A",
+      "newTimestampMs": 165000,
+      "newContentHash": "hash-2",
+      "requestedKind": "auto",
+      "expectedAction": "insert_new"
+    },
+    {
+      "id": "different-device-never-coalesces",
+      "lastKind": "auto",
+      "lastDeviceId": "DEV-A",
+      "lastCreatedAtMs": 100000,
+      "lastContentHash": "hash-1",
+      "newDeviceId": "DEV-B",
+      "newTimestampMs": 115000,
+      "newContentHash": "hash-2",
+      "requestedKind": "auto",
+      "expectedAction": "insert_new"
+    },
+    {
+      "id": "pinned-named-never-overwritten",
+      "lastKind": "named",
+      "lastDeviceId": "DEV-A",
+      "lastCreatedAtMs": 100000,
+      "lastContentHash": "hash-1",
+      "newDeviceId": "DEV-A",
+      "newTimestampMs": 110000,
+      "newContentHash": "hash-2",
+      "requestedKind": "auto",
+      "expectedAction": "insert_new"
+    }
+  ]
+}

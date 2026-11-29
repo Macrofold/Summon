@@ -7,15 +7,15 @@
 | Universal Binary | Verified | `arm64` + `x86_64` fat Mach-O binary (`lipo -info`) |
 | Deployment Target | Verified | macOS 14.0 (`LSMinimumSystemVersion = 14.0`) |
 | App Sandbox | Verified | `com.apple.security.app-sandbox = true` |
-| Minimal Entitlements | Verified | `com.apple.security.files.user-selected.read-write = true` (label-image import via `NSOpenPanel` and `.summon.json` workspace export/import via `NSSavePanel`/`NSOpenPanel`), `com.apple.security.network.client = true` (embedded Browser cards), and `com.apple.security.application-groups = [$(TeamIdentifierPrefix)com.summon.shared]` (unified local storage with signed Direct build). Zero Accessibility, Input Monitoring, or temporary exception entitlements. |
+| Minimal Entitlements | Verified | `com.apple.security.files.user-selected.read-write = true` (label-image import via `NSOpenPanel` and `.summon.json` workspace export/import via `NSSavePanel`/`NSOpenPanel`), `com.apple.security.network.client = true` (embedded Browser cards & opt-in Cloud Sync), `com.apple.security.application-groups = [$(TeamIdentifierPrefix)com.summon.shared]` (unified local SQLite storage with signed Direct build), and `keychain-access-groups = [$(AppIdentifierPrefix)com.summon.shared]` (shared signed session token). Zero Accessibility, Input Monitoring, or temporary exception entitlements. |
 | Hardened Runtime | Verified | `ENABLE_HARDENED_RUNTIME = YES` with zero relaxation exceptions (`allow-jit`, `disable-library-validation`, etc. all disabled). |
-| Privacy Manifest | Verified | `PrivacyInfo.xcprivacy` bundled and `plutil -lint` validated (`NSPrivacyTracking = false`, `NSPrivacyCollectedDataTypes = []`, required-reason APIs declared for `UserDefaults` `CA92.1` and `FileTimestamp` `C617.1`). |
+| Privacy Manifest | Verified | `PrivacyInfo.xcprivacy` bundled and `plutil -lint` validated (`NSPrivacyTracking = false`, optional linked Account/Sync data types declared for App Functionality only, required-reason APIs declared for `UserDefaults` `CA92.1` and `FileTimestamp` `C617.1`). |
 | App Category & Metadata | Verified | `LSApplicationCategoryType = public.app-category.productivity`, `LSUIElement = true`, `ITSAppUsesNonExemptEncryption = false`, `NSSupportsAutomaticTermination = false`, `NSSupportsSuddenTermination = false`. |
 | App Icon | Verified | Complete macOS `AppIcon.appiconset` (16×16 through 512×512 @1x/@2x) compiled into `AppIcon.icns` & `Assets.car`. |
 | Private Frameworks | Verified | `otool -L` confirms strictly Apple public system frameworks only across both `arm64` and `x86_64`. |
 | Login Items API | Verified | Uses modern Mac App Store-compliant `SMAppService.mainApp`. |
 | Global Shortcut API | Verified | Uses Carbon `RegisterEventHotKey` (works inside App Sandbox without Accessibility permission). |
-| Automated Test Suite | Verified | 57/57 unit, TextKit 2 editor, security, dual-file persistence (`store.json` + `local.json`), `.summon.json` export/import & cross-OS fixture, unified App Group storage/locking, integration, 18-theme WCAG AA Light/Dark contrast, and Release `-O` benchmark tests passing (~2.46 s, zero Swift 6 warnings). |
+| Automated Test Suite | Verified | 64/64 Release `-O` unit, TextKit 2 editor, security, unified SQLite WAL (`summon.sqlite`) persistence, Version History/Trash/Myers diff, Basic/Pro limits & mocked-HTTP Cloud Sync, `.summon.json` export/import & cross-OS golden vectors, unified App Group storage/locking, 18-theme WCAG AA Light/Dark contrast, and 3,000-card benchmark tests passing (`2.77 s`, zero Swift 6 warnings). |
 | App Store Assets | Verified | Ready-to-paste copy in `AppStore/Metadata/` (length-checked), `privacy_policy.html`, and 4 Retina `2560 × 1600` PNG screenshots in `AppStore/Screenshots/`. |
 
 ## 2. Automated Verification & One-Command Upload
@@ -54,19 +54,12 @@ Once you have signed in to your Apple Developer account in **Xcode → Settings 
 - **Retina screenshots (`2560 × 1600`)**: `AppStore/Screenshots/` contains 4 live-rendered macOS screenshots (`01_studio_light_canvas.png`, `02_tokyo_night_editor_backlinks.png`, `03_kyoto_washi_themes_gallery.png`, `04_catppuccin_mocha_profiles_grid.png`). Regenerate anytime via `TEST_RUNNER_GENERATE_APP_STORE_SCREENSHOTS=1 xcodebuild ... -only-testing:SummonTests/AppStoreScreenshotGeneratorTests test`.
 - **Privacy Policy page**: Host `AppStore/Metadata/privacy_policy.html` on any static URL (e.g., GitHub Pages) and paste that URL into App Store Connect's Privacy Policy URL field.
 - **Privacy Nutrition Label** (matches `PrivacyInfo.xcprivacy`):
-  - **Data Collection**: **No, we do not collect data from this app.**
+  - **Data Collection**: Optional **App Functionality** data only when the user signs in to Cloud Sync (Email Address, Name, User ID, and synced User Content — never collected in local Basic guest mode).
   - **Tracking**: **No.**
 
 ## 4. Recommended App Review Notes
 
-Also saved in `AppStore/Metadata/review_notes.txt`:
-
-> Summon is a menu-bar utility (`LSUIElement = true`) that invokes a floating spatial canvas via a configurable global shortcut (default: Control–Space, customizable in Settings) or from the menu bar icon ("Show Canvas").
->
-> - Clicking any snippet card copies its resolved plain text to the macOS clipboard and dismisses the overlay; pasting remains an explicit user action (`⌘V`).
-> - No Accessibility or Input Monitoring permissions are requested, and no analytics, telemetry, login, or background network requests occur. Outbound network access (`com.apple.security.network.client`) is used strictly when the user explicitly opens a web URL inside an embedded Browser card.
-> - All user profiles, cards, custom themes, and imported label images are stored locally on-device (inside the App Sandbox container or the signed same-team App Group container `$(TeamIdentifierPrefix)com.summon.shared` when sharing local data with a signed sibling build).
-> - If Control–Space is assigned to Input Source switching on the review machine, open **Settings…** from the menu bar icon to record an alternate shortcut or click **Show Canvas** directly from the menu bar.
+Saved in `AppStore/Metadata/review_notes.txt` (includes Basic guest mode, optional Auth0 Universal Login with equal-prominence Sign in with Apple / Google / Email, StoreKit 2 Pro IAP with zero external checkout links, in-app `Delete Account` under **Settings → Account**, and reviewer demo account placeholder).
 
 ## 5. Remaining Pre-Submission Human Checks
 

@@ -74,6 +74,16 @@ if [[ "$MAS_GROUP" != "$EXPECTED_GROUP" || "$DIRECT_GROUP" != "$EXPECTED_GROUP" 
 fi
 echo "  Unified App Group: $EXPECTED_GROUP verified across MAS, Direct entitlements & Info.plist (OK)"
 
+# Verify signed entitlements declare identical shared macOS Keychain Access Group
+MAS_KC="$(/usr/libexec/PlistBuddy -c 'Print :keychain-access-groups:0' Summon/Resources/Summon.entitlements)"
+DIRECT_KC="$(/usr/libexec/PlistBuddy -c 'Print :keychain-access-groups:0' Summon/Resources/SummonDirect.entitlements)"
+EXPECTED_KC='$(AppIdentifierPrefix)com.summon.shared'
+if [[ "$MAS_KC" != "$EXPECTED_KC" || "$DIRECT_KC" != "$EXPECTED_KC" ]]; then
+  echo "ERROR: Keychain Access Group mismatch! MAS='$MAS_KC' Direct='$DIRECT_KC' (expected '$EXPECTED_KC')"
+  exit 1
+fi
+echo "  Shared Keychain Access Group: $EXPECTED_KC verified across MAS & Direct entitlements (OK)"
+
 # Lint Info.plist & PrivacyInfo.xcprivacy + verify export compliance & icons
 plutil -lint "$APP_OUT/Contents/Info.plist"
 plutil -lint "$APP_OUT/Contents/Resources/PrivacyInfo.xcprivacy"

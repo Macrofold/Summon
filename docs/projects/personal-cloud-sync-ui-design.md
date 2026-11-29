@@ -2,7 +2,7 @@
 
 | Status | Current progress | Last updated |
 | --- | --- | --- |
-| Not started | Visual and component design specification complete (resolves `SYNC-OQ-07`); ready for SwiftUI (`SYN03`/`SYN05`), React Web Portal (`SYN04`), and Windows React (`SYN06`) implementation. | 2026-11-28 |
+| In progress | Implemented across macOS SwiftUI (`Summon/Views/Sync/`), `account.getsummon.app` (`web/`), and Windows React (`SyncAndHistoryViews.tsx`); live visual sign-off across 18 themes / Reduce Transparency and Windows Settings/Overlay mounting remain open. | 2026-11-29 |
 
 ## Maintained records
 
@@ -147,6 +147,11 @@ Triggered ONLY when turning Sync OFF on a workspace or card that already exists 
 - Two clean segmented tabs:
   1. **`Recently Deleted (Trash)`** *(Default tab — highest daily utility)*: Lists deleted cards for this workspace + a collapsible `Deleted Workspaces` section, showing card type icon, title, `"Deleted 3 days ago · Alex's MacBook Pro · 27 days left"`, **`Restore`**, and overflow `Delete Permanently`. Header includes destructive **`Empty Trash…`** with confirmation.
   2. **`Activity Log`:** Concise chronological feed (`Created @PRReview`, `Deleted @Scratch`, `Restored @ToneGuidelines`, `Renamed workspace`) with device badge and relative timestamp—no layout snapshots.
+
+### 4.3 Escape Layering & Auxiliary Modal Focus Safety
+- All new Sync/History modals wire into `CanvasStore.handleEscapeKey()` strictly **innermost-first** (after inline pickers `isAtPickerOpen` / `isIconPickerOpen`, and before closing `editingCardId` or hiding the overlay): `SyncOffDialog` / `BasicLimitSheet` / `FirstSignInMergeModal` → `VersionHistoryModalView` → `WorkspaceTrashModalView` → `editingCardId` → overlay hide.
+- Never intercept `Esc` when an embedded `SwiftTerm` Terminal card has keyboard focus (`OverlayWindowController` already routes focused terminal keys directly).
+- `ASWebAuthenticationSession` (Auth0 login/re-auth) sets `store.isPresentingAuxiliaryModal = true` (matching `NativePanelPresenter`) so the floating overlay never auto-dismisses mid-sign-in.
 
 ---
 

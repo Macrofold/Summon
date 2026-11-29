@@ -2,7 +2,7 @@
 
 | Status | Current progress | Last updated |
 | --- | --- | --- |
-| Not started | Technical design and UI blueprint complete (`summon.sqlite` WAL, AWS TypeScript/CDK backend, Auth0 Universal Login, direct StoreKit 2 + Stripe billing, and `account.getsummon.app` web portal); awaiting implementation approval. | 2026-11-28 |
+| In progress | `SYN03` complete (`EXP-SYNC-SQLITE-PERF` & `EXP-SYNC-DIFF-SCALE` passed in Release `-O`); `SYN04` (`backend/`, `web/`, `shared/sync-contract/`), `SYN05` (macOS Sync/StoreKit 2/UI), and `SYN06` (Windows sync/SQLite modules) implemented and automated-verified; live AWS/Auth0/Stripe/ASC setup (`EXP-SYNC-AUTH0-LINKING`), signed cross-app checks, and Windows `WorkspaceController` SQLite cutover open. | 2026-11-29 |
 
 ## Maintained records
 
@@ -50,7 +50,7 @@ This design covers **Personal Cloud Sync, Accounts/Auth, Freemium Billing (`Basi
 │    │   • Webhooks: /v1/billing/webhooks/apple (StoreKit 2 JWS) & /v1/billing/webhooks/stripe       │
 │    │   • EventBridge Nightly Cron Lambda (90d revision pruning, 30d Trash purge, S3 orphan GC)     │
 │    ├──► Private VPC: Always-On Amazon RDS PostgreSQL (db.t4g.micro, TLS enforced)                  │
-│    ├──► Private S3 Bucket (SSE-KMS, presigned PUT/GET URLs for <sha256>.png & cold revisions)      │
+│    ├──► Private S3 Bucket (SSE-KMS, presigned PUT/GET URLs for <sha256>.png & .summon.json)       │
 │    ├──► Amazon SES (no-reply@getsummon.app, DKIM/SPF/DMARC) + Secrets Manager                      │
 │    └──► Private Egress: S3 Gateway Endpoint ($0) + fck-nat t4g.nano (~$3/mo; swap to NAT GW later) │
 └────────────────────────────────────────────────────────────────────────────────────────────────────┘
@@ -155,7 +155,8 @@ Per `RP01`, **`summon.sqlite`** replaces `store.json`, `store.json.bak`, and `lo
   - Set `0o600` POSIX permissions on `summon.sqlite` (and `0o700` on `<baseDirectory>`).
   - `SingleInstanceLock` (`flock` on `.summon.lock` on macOS; `app.requestSingleInstanceLock()` on Windows) continues preventing two Summon processes on one computer from opening `summon.sqlite` concurrently.
   - Orderly Quit (`applicationWillTerminate` / `before-quit`) drains the serial writer queue synchronously and executes `PRAGMA wal_checkpoint(TRUNCATE)` before closing SQLite and releasing the lock.
-  - **Destructive Replace Import Backup:** Before `WorkspaceExchangeService` commits a `replaceWorkspace` import, run `VACUUM INTO '<baseDirectory>/summon.pre-import.sqlite'` inside the writer queue for a consistent single-file recovery backup.
+  - **Destructive Replace Import Backup:** Before `WorkspaceExchangeService` commits a `.replaceWorkspace` import, run `VACUUM INTO '<baseDirectory>/summon.pre-import.sqlite'` inside the writer queue for a consistent single-file recovery backup.
+  - **Corruption Recovery:** On launch, run `PRAGMA quick_check(1)`. If corruption is detected, rename `summon.sqlite` (and any `-wal`/`-shm` sidecars) to `summon.sqlite.corrupt-<timestamp>`, initialize a fresh database, and surface a non-blocking recovery banner (offering 1-click **Re-Sync From Cloud** when signed in on Pro or **Import `.summon.json` Backup**).
   - **Dev-Store One-Time Import:** If `summon.sqlite` does not exist yet on launch while a legacy `store.json` (and optional `local.json`) exists, load them via the existing `SummonJSONCoding` decoder, populate `summon.sqlite` inside one atomic transaction, and leave `store.json` untouched on disk (renamed `store.json.migrated` only after commit succeeds).
 
 ### 2.2 Complete Local SQLite Schema (`PRAGMA user_version = 1`)
@@ -267,11 +268,11 @@ CREATE TABLE card_drafts (
     updated_at_ms    INTEGER NOT NULL
 );
 
--- 6. Durable Sync Outbox (Offline FIFO Queue)
+-- 6. Durable Sync Outbox (Offline FIFO Queue — uses canonical wire entity_type enum)
 CREATE TABLE sync_outbox (
     seq              INTEGER PRIMARY KEY AUTOINCREMENT,
     mutation_id      TEXT NOT NULL UNIQUE,       -- Idempotency UUID sent to backend
-    entity_type      TEXT NOT NULL,              -- 'profile' | 'card' | 'custom_theme' | 'settings' | 'revision' | 'trash'
+    entity_type      TEXT NOT NULL,              -- 'workspace' | 'card' | 'custom_theme' | 'preferences' | 'revision' | 'trash'
     entity_id        TEXT NOT NULL,
     operation        TEXT NOT NULL,              -- 'upsert' | 'delete' | 'pin'
     changed_fields_json TEXT NOT NULL,           -- JSON array of mutated field groups for field-level merge
@@ -339,6 +340,8 @@ CREATE INDEX idx_activity_profile ON workspace_activity(profile_id, created_at_m
   - High-frequency drags/resizes still run 100% in SwiftUI `@State` / Zustand local state at 60/120 Hz and execute **one single `UPDATE cards SET frame_json=?, z_index=?, updated_at_ms=? WHERE id=?` row write** on drag-end (`< 0.3 ms`!).
   - Typing in `CardEditorView` keeps the existing `250 ms` debounce for SQLite commits and a `1.5 s` debounce for enqueueing into `sync_outbox`.
   - When a synced card or profile mutates, the exact same SQLite transaction writes the row update AND inserts/coalesces the corresponding `sync_outbox` entry (so app crash mid-edit can never leave local state and `sync_outbox` out of sync!).
+- **Safe Label-Image Pruning (History & Trash Aware):**
+  - Update `CanvasStore.pruneUnreferencedImageAssets()` to run off-main-actor via `SummonSQLiteStore.allReferencedImageAssetIds()`, passing the **union** of `image_asset_id` across live `cards` ∪ `card_revisions` ∪ `trash_items` ∪ `sync_outbox` to `ImageAssetStore.pruneUnusedAssets(keeping:)`. Pruning only live `cardsById` would prematurely delete PNGs needed for Version History restores, 30-day Trash restores, or pending outbox uploads.
 
 ---
 
@@ -350,6 +353,7 @@ CREATE INDEX idx_activity_profile ON workspace_activity(profile_id, created_at_m
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 -- Summon's own stable user identity (Auth0 stays cleanly swappable!)
+-- users.email holds the primary contact email; auth_identities.email holds each linked provider's email (e.g. Apple Hide My Email + Google).
 CREATE TABLE users (
     id                   UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     email                TEXT NOT NULL,
@@ -485,7 +489,7 @@ CREATE TABLE user_preferences (
 CREATE TABLE sync_changes (
     seq                  BIGSERIAL PRIMARY KEY,
     owner_user_id        UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    entity_type          TEXT NOT NULL,                            -- 'workspace' | 'card' | 'custom_theme' | 'preferences' | 'trash'
+    entity_type          TEXT NOT NULL,                            -- 'workspace' | 'card' | 'custom_theme' | 'preferences' | 'revision' | 'trash'
     entity_id            TEXT NOT NULL,
     server_rev           BIGINT NOT NULL,
     created_at           TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -501,7 +505,7 @@ CREATE TABLE applied_mutations (
 );
 CREATE INDEX idx_applied_mutations_age ON applied_mutations(applied_at);
 
--- Card Version History (author + device attributed for seamless v2.0 Multiplayer reuse)
+-- Card Version History (author + device attributed for seamless v2.0 Multiplayer reuse; JSONB TOAST-compressed in Postgres)
 CREATE TABLE card_revisions (
     id                   UUID PRIMARY KEY,
     card_id              UUID NOT NULL,
@@ -515,8 +519,7 @@ CREATE TABLE card_revisions (
     is_pinned            BOOLEAN NOT NULL DEFAULT FALSE,
     summary              TEXT NOT NULL,
     content_hash         CHAR(64) NOT NULL,
-    snapshot             JSONB,                                    -- NULL when offloaded to S3 cold storage
-    s3_key               TEXT,
+    snapshot             JSONB NOT NULL,
     byte_size            INT NOT NULL,
     created_at           TIMESTAMPTZ NOT NULL
 );
@@ -557,13 +560,39 @@ All authenticated routes require `Authorization: Bearer <Auth0 access JWT>` (aud
 | `POST /v1/account/link-identity` · `DELETE /v1/account/identities/:provider/:sub` | Explicit authenticated linking/unlinking of Google, Apple, or Email/Password. Enforces fresh auth (`auth_time <= 5 min`), `email_verified = true`, and last-method unlink guard (`400 LAST_AUTH_METHOD`). | Calls Auth0 Management API server-side + updates `auth_identities`. |
 | `GET /v1/account/export` | Generates a downloadable `.summon.json` (`exportVersion: 1`) containing all synced workspaces, cards, `My Themes`, and Base64 PNGs (accessible even during 90-day lapse archive!). | Streams or returns short-lived presigned S3 download URL for large archives. |
 | `DELETE /v1/account` | Permanent Account Deletion (Guideline 5.1.1(v)). Requires fresh auth (`auth_time <= 5 min`) + `{ confirm: "DELETE" }`. | Atomically cancels Stripe sub, revokes Apple/Google tokens, deletes S3 `users/<id>/*`, deletes `users` row (`CASCADE`), deletes Auth0 user, emails confirmation via SES. |
-| `POST /v1/sync/push` | Idempotent batched push (max 100 mutations/request) with field-level merge, automatic `conflict_backup` creation, quota enforcement (`2 GB`, `25,000` cards, `200` named versions/card), and monotonic `sync_changes` logging. | `{ mutations: [...] }` → `{ results: [{ mutationId, status: "applied"|"merged"|"conflict_backup_saved", serverRev, conflictRevisionId? }], latestCursor }`. |
-| `GET /v1/sync/pull?cursor=<seq>&limit=500` | Incremental cursor pull returning changed workspaces, cards, custom themes, preferences, and Trash tombstones since `cursor`. | Returns `{ changes: { workspaces, cards, customThemes, preferences, trash }, nextCursor, hasMore }`. |
+| `POST /v1/sync/push` | Idempotent batched push (max 100 mutations/request) executed in one Postgres transaction sorted parent→child (`workspace` → `card` → `custom_theme` → `preferences` → `revision` → `trash`; deletes reversed) with field-level merge, automatic `conflict_backup` creation, quota enforcement (`2 GB`, `25,000` cards, `200` named versions/card), and monotonic `sync_changes` logging. | `{ mutations: [...] }` → `{ results: [{ mutationId, status: "applied"|"merged"|"conflict_backup_saved", serverRev, conflictRevisionId? }], latestCursor }`. |
+| `GET /v1/sync/pull?cursor=<seq>&limit=500` | Incremental cursor pull returning changed workspaces, cards, custom themes, preferences, Trash tombstones, and sync-relevant revisions (`conflict_backup` + pinned Named Versions so conflict banners appear on all devices immediately) since `cursor`. | Returns `{ changes: { workspaces, cards, customThemes, preferences, revisions, trash }, nextCursor, hasMore }`. |
 | `POST /v1/assets/presign-upload` · `POST /v1/assets/presign-download` | Batch presigned S3 URLs (`5 min` TTL) for SHA-256 PNGs (`<= 5 MB` sanitized PNG cap; deduplicated via `assets` PK check). | Upload returns `{ alreadyExists: [...], uploadUrls: [{ sha256, putUrl }] }`. |
 | `GET /v1/cards/:id/revisions` · `POST /v1/cards/:id/revisions` · `PATCH /v1/revisions/:id` | List revisions (paginated, filterable by `pinnedOnly`), push coalesced/named/pre-restore revisions, rename/pin/unpin a revision (enforcing `200` pinned/card soft cap). | Metadata list omits heavy `snapshot` JSON until a revision is clicked (`GET /v1/revisions/:id`), keeping drawer open instant! |
 | `GET /v1/trash` · `POST /v1/trash/:id/restore` · `DELETE /v1/trash/:id` · `POST /v1/trash/empty` | List 30-day Trash (cards + workspaces), restore with original UUID, permanent delete, or empty Trash (immediately freeing quota). | Also returns `workspace_activity` via `GET /v1/workspaces/:id/activity`. |
 | `POST /v1/billing/apple/verify` · `POST /v1/billing/webhooks/apple` | Direct StoreKit 2 JWS transaction verification (from macOS MAS client) + Apple App Store Server Notifications V2 webhook. | Uses `@apple/app-store-server-library` `SignedDataVerifier` with Apple Root CA - G3, `bundleId: "com.summon.app"`, `appAppleId`, `Environment.PRODUCTION`/`SANDBOX`. |
 | `POST /v1/billing/stripe/checkout` · `POST /v1/billing/stripe/portal` · `POST /v1/billing/webhooks/stripe` | Creates Stripe Checkout / Customer Portal sessions for `account.getsummon.app` (Direct / Windows / Web) and processes Stripe subscription webhooks (`checkout.session.completed`, `customer.subscription.updated/deleted`, `invoice.payment_failed`). | Writes to the exact same `entitlements` table (`cloud_archive_until = now() + 90 days` on cancellation/expiry). |
+
+**Canonical Wire Envelopes (`shared/sync-contract/sync-wire-v1.schema.json`):**
+
+```json
+// POST /v1/sync/push (request)
+{
+  "mutations": [
+    {
+      "mutationId": "A7E21C10-...", "entityType": "card", "entityId": "4B109F2E-...",
+      "operation": "upsert", "baseRev": 4, "clientTimestamp": "2026-11-28T19:14:02Z",
+      "changedFields": ["segments", "title"], "payload": { /* canonical Card JSON */ }
+    }
+  ]
+}
+
+// POST /v1/sync/push (response)
+{
+  "results": [
+    { "mutationId": "A7E21C10-...", "status": "conflict_backup_saved", "serverRev": 6, "conflictRevisionId": "9D21F0..." }
+  ],
+  "latestCursor": 4812
+}
+
+// Error envelope (all 4xx/5xx responses)
+{ "error": { "code": "PRO_REQUIRED", "message": "Upgrade to Pro to sync changes.", "retryAfterSeconds": null } }
+```
 
 ---
 
@@ -573,13 +602,16 @@ All authenticated routes require `Authorization: Bearer <Auth0 access JWT>` (aud
 - **Auth0 Tenant Setup (`auth.getsummon.app`):**
   1. Create one **Native Application** (`Summon Desktop`, PKCE enabled, `Authorization Code` + `Refresh Token`, **Refresh Token Rotation ON** with **10-second reuse leeway**, allowed callbacks: `summon://auth/callback`, `http://127.0.0.1/callback`; allowed logout URLs matching).
   2. Create one **Single Page Application** (`Summon Web Portal`, callbacks `https://account.getsummon.app/callback`).
-  3. Create one **API** (`https://api.getsummon.app`, RS256, `15 min` access token TTL) and one **Machine-to-Machine Application** (scoped strictly to `read:users`, `update:users`, `delete:users` — credentials stored **only** in AWS Secrets Manager, never shipped in any client!).
+  3. Create one **API** (`https://api.getsummon.app`, RS256, `15 min` access token TTL) and one **Machine-to-Machine Application** (scoped strictly to `read:users`, `read:user_idp_tokens`, `update:users`, `delete:users` — credentials stored **only** in AWS Secrets Manager, never shipped in any client!).
   4. Enable **Connections**: Username-Password-Authentication (NIST policy: min `12` chars, max `128`, no forced symbol/case complexity, verification email enabled via custom **Amazon SES SMTP** `no-reply@getsummon.app`), **Google** (`openid email profile`), and **Sign in with Apple** (configured with Apple Services ID for web/Windows + macOS bundle IDs, Hide My Email relay domain `getsummon.app`).
   5. Attach one lightweight **Auth0 Pre-User-Registration Action** checking passwords against the free Have I Been Pwned k-anonymity range API (`https://api.pwnedpasswords.com/range/<5-char-sha1-prefix>`) and rejecting known-breached passphrases cleanly.
-  6. Attach one **Auth0 Post-Login Action** handling pre-hijacking defense: if a Google/Apple verified login matches an existing **unverified** email/password Auth0 user, mark it for clean replacement; if it matches an existing **verified** different-provider user, return a structured `account_link_required` error query param so Summon displays the explicit password-sign-in-to-link interstitial (never silently merging!).
+  6. Attach one **Auth0 Post-Login Action** performing two jobs:
+     - **Custom Access-Token Claims (avoids per-request `/userinfo` calls):** Inject `https://getsummon.app/email`, `https://getsummon.app/email_verified`, and `https://getsummon.app/auth_time` (Unix epoch of interactive authentication) into the access JWT via `api.accessToken.setCustomClaim(...)` so backend JWT middleware can enforce verification and the 5-minute fresh-auth gate locally in RAM.
+     - **Pre-Hijacking Defense:** If a Google/Apple verified login matches an existing **unverified** email/password Auth0 user, mark it for clean replacement; if it matches an existing **verified** different-provider user, return a structured `account_link_required` error query param so Summon displays the explicit password-sign-in-to-link interstitial (never silently merging!).
+  7. **Apple & Google Token Revocation (`DELETE /v1/account`):** Because Auth0's `DELETE /api/v2/users/{id}` does not call Apple's revocation API automatically, the backend reads the user's Apple/Google IdP refresh token via the M2M Management API (`read:user_idp_tokens`) at first login/link, stores it KMS-encrypted in `auth_identities.apple_refresh_token_enc`, and on `DELETE /v1/account` mints a short-lived ES256 Apple client-secret JWT (from the Apple `.p8` key in Secrets Manager) to POST `https://appleid.apple.com/auth/revoke` (and `https://oauth2.googleapis.com/revoke` for Google) before deleting the Auth0 user.
 - **macOS Native Implementation (`AuthSessionManager.swift` — Zero Auth0.swift SDK Required):**
   1. Generate `codeVerifier` (32 random bytes via `SecRandomCopyBytes`, base64url) and `codeChallenge = base64url(SHA256(codeVerifier))` via `CryptoKit`, plus random `state` and `nonce`.
-  2. Present `ASWebAuthenticationSession(url: authorizeURL, callbackURLScheme: "summon")` requesting scopes `openid profile email offline_access` and `audience=https://api.getsummon.app`.
+  2. Set `store.isPresentingAuxiliaryModal = true` (matching `NativePanelPresenter` in `WorkspaceExchangeViews.swift` so `OverlayWindowController`'s blur handler never dismisses or fights the sheet), call `NSApp.activate(ignoringOtherApps: true)`, and present `ASWebAuthenticationSession(url: authorizeURL, callbackURLScheme: "summon")` with `presentationContextProvider` returning the active `settingsWindow` (or `OverlayPanel`), requesting scopes `openid profile email offline_access` and `audience=https://api.getsummon.app`. Reset `store.isPresentingAuxiliaryModal = false` on completion/cancel.
   3. On callback `summon://auth/callback?code=...&state=...`: verify `state`, POST to `https://auth.getsummon.app/oauth/token` with `code` + `codeVerifier`, store `{ accessToken, refreshToken, idToken, expiresAt }` in `KeychainSessionStore`.
   4. Register `CFBundleURLTypes` (`summon`) in `Summon/Resources/Info.plist`.
 - **macOS Dual-Build Shared Keychain (`KeychainSessionStore.swift`):**
@@ -597,9 +629,9 @@ All authenticated routes require `Authorization: Bearer <Auth0 access JWT>` (aud
 
 ### 4.2 Basic Tier Limits & StoreKit 2 + Stripe Enforcement
 - **Basic Tier Caps (`3` Workspaces, `50` Cards Total Across Workspaces):**
-  - Enforced cleanly inside `CanvasStore.createProfile(named:)` / `CanvasStore.createCard(...)` (and Windows `WorkspaceController`):
-    - Allow unconditionally if `entitlement.isProOrTrial == true`.
-    - Otherwise (Guest Mode or verified Basic/lapsed): allow `createProfile` only when `profiles.count < 3`, and allow `createCard` only when `totalCardCount < 50`.
+  - Enforced cleanly inside `CanvasStore.createProfile(named:)`, `CanvasStore.createCard(...)`, and `.summon.json` imports (and Windows `WorkspaceController`):
+    - Allow unconditionally if `entitlement.isProOrTrial == true` or internal test toggle `enforcePlanLimits == false` (so existing XCTests and 3,000-card performance benchmarks run without mocks).
+    - Otherwise (Guest Mode or verified Basic/lapsed): allow `createProfile` only when `profiles.count < 3`, allow `createCard` only when `totalCardCount < 50`, and on `.summon.json` import check post-import totals before committing (`.importAsNewProfiles` or `.replaceWorkspace` is allowed when the resulting counts stay `<= 3` workspaces and `<= 50` cards; otherwise present the Basic upgrade prompt before mutating).
     - When blocked, return a typed `.basicLimitReached(kind: .cards | .workspaces)` result triggering the calm inline upgrade sheet (never silently failing and never blocking reading, copying, running, editing, or exporting existing items—even if the user has >50 cards left over from a lapsed trial!).
 - **Mac App Store (`StoreKitBillingManager.swift`, compiled under `#if !DIRECT_DISTRIBUTION`):**
   - Never display external Stripe checkout links inside the Mac App Store binary (Apple Guideline 3.1.3(b)).

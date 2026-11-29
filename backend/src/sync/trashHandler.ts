@@ -1,0 +1,376 @@
+import * as crypto from 'node:crypto';
+import { assertActiveSyncEntitlement } from '../billing/entitlements';
+import type { DbPool } from '../db/pool';
+import { Errors } from '../http/errors';
+import { serializeActivityWire, serializeCardWire, serializeWorkspaceWire } from './serializers';
+import {
+  SYNC_QUOTAS,
+  normalizeUuid,
+  toIsoWholeSecond,
+  type AuthenticatedContext,
+  type CardRow,
+  type WorkspaceActivityRow,
+  type WorkspaceRow
+} from '../types';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function computeTrashDates(deletedAt: Date | string, now: Date): {
+  deletedAt: string;
+  expiresAt: string;
+  daysRemaining: number;
+} {
+  const deletedDate = deletedAt instanceof Date ? deletedAt : new Date(deletedAt);
+  const expiresDate = new Date(deletedDate.getTime() + SYNC_QUOTAS.TRASH_RETENTION_DAYS * DAY_MS);
+  const daysRemaining = Math.max(0, Math.ceil((expiresDate.getTime() - now.getTime()) / DAY_MS));
+  return {
+    deletedAt: toIsoWholeSecond(deletedDate),
+    expiresAt: toIsoWholeSecond(expiresDate),
+    daysRemaining
+  };
+}
+
+/**
+ * `GET /v1/trash` — Lists all deleted cards and workspaces inside the 30-day Trash retention window.
+ */
+export async function handleListTrash(params: {
+  db: DbPool;
+  ctx: AuthenticatedContext;
+  workspaceId?: string;
+  now?: Date;
+}): Promise<{ cards: Record<string, unknown>[]; workspaces: Record<string, unknown>[] }> {
+  const now = params.now ?? new Date();
+  await assertActiveSyncEntitlement(params.db, params.ctx.userId, now);
+
+  const cardsRes = await params.db.query<CardRow>(
+    `/* query:cards.listDeletedByOwner */
+     SELECT * FROM cards
+     WHERE owner_user_id = $1 AND deleted_at IS NOT NULL
+     ORDER BY deleted_at DESC`,
+    [params.ctx.userId]
+  );
+
+  const workspacesRes = await params.db.query<WorkspaceRow>(
+    `/* query:workspaces.listDeletedByOwner */
+     SELECT * FROM workspaces
+     WHERE owner_user_id = $1 AND deleted_at IS NOT NULL
+     ORDER BY deleted_at DESC`,
+    [params.ctx.userId]
+  );
+
+  const filterWsId = params.workspaceId ? normalizeUuid(params.workspaceId) : null;
+  const cards = cardsRes.rows
+    .filter((c) => !filterWsId || c.workspace_id.toUpperCase() === filterWsId)
+    .map((c) => ({
+      ...serializeCardWire(c),
+      ...computeTrashDates(c.deleted_at!, now)
+    }));
+
+  const workspaces = workspacesRes.rows.map((w) => ({
+    ...serializeWorkspaceWire(w),
+    ...computeTrashDates(w.deleted_at!, now)
+  }));
+
+  return { cards, workspaces };
+}
+
+/**
+ * `POST /v1/trash/:id/restore` — Restores a deleted card or workspace with its original UUID
+ * so incoming `@` references heal automatically. Disambiguates colliding workspace names.
+ */
+export async function handleRestoreTrashItem(params: {
+  db: DbPool;
+  ctx: AuthenticatedContext;
+  itemId: string;
+  targetWorkspaceId?: string;
+  now?: Date;
+}): Promise<{ restoredType: 'card' | 'workspace'; id: string; restoredCardCount: number }> {
+  const now = params.now ?? new Date();
+  await assertActiveSyncEntitlement(params.db, params.ctx.userId, now);
+
+  const targetId = normalizeUuid(params.itemId);
+
+  return params.db.withTransaction(async (tx) => {
+    const cardRes = await tx.query<CardRow>(
+      `/* query:cards.findByIdAndOwner */
+       SELECT * FROM cards WHERE id = $1 AND owner_user_id = $2`,
+      [targetId, params.ctx.userId]
+    );
+    const card = cardRes.rows[0];
+    if (card && card.deleted_at) {
+      const destWorkspaceId = params.targetWorkspaceId
+        ? normalizeUuid(params.targetWorkspaceId)
+        : card.workspace_id;
+
+      // Enforce tenant isolation: target workspace must exist and belong to this user.
+      const destWsRes = await tx.query<WorkspaceRow>(
+        `/* query:workspaces.findByIdAndOwner */
+         SELECT * FROM workspaces WHERE id = $1 AND owner_user_id = $2`,
+        [destWorkspaceId, params.ctx.userId]
+      );
+      if (!destWsRes.rows[0]) {
+        throw Errors.notFound(
+          'WORKSPACE_NOT_FOUND',
+          `Destination workspace ${destWorkspaceId} was not found for this account.`
+        );
+      }
+
+      // Ensure parent workspace is alive if restoring to original workspace.
+      await tx.query(
+        `/* query:workspaces.revive */
+         UPDATE workspaces
+         SET deleted_at = NULL, deleted_by_device_id = NULL, server_rev = server_rev + 1, updated_at = $3
+         WHERE id = $1 AND owner_user_id = $2 AND deleted_at IS NOT NULL`,
+        [destWorkspaceId, params.ctx.userId, now.toISOString()]
+      );
+
+      const nextRev = Number(card.server_rev) + 1;
+      await tx.query(
+        `/* query:cards.restoreFromTrash */
+         UPDATE cards
+         SET workspace_id = $3, deleted_at = NULL, deleted_by_device_id = NULL,
+             server_rev = $4, updated_at = $5
+         WHERE id = $1 AND owner_user_id = $2`,
+        [targetId, params.ctx.userId, destWorkspaceId, nextRev, now.toISOString()]
+      );
+
+      await tx.query(
+        `/* query:sync_changes.insert */
+         INSERT INTO sync_changes (owner_user_id, entity_type, entity_id, server_rev, created_at)
+         VALUES ($1, $2, $3, $4, $5)
+         RETURNING seq`,
+        [params.ctx.userId, 'card', targetId, nextRev, now.toISOString()]
+      );
+
+      await tx.query(
+        `/* query:workspace_activity.insert */
+         INSERT INTO workspace_activity (
+           id, workspace_id, owner_user_id, actor_device_name, event_type, target_card_id, target_title, created_at
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [
+          crypto.randomUUID().toUpperCase(),
+          destWorkspaceId,
+          params.ctx.userId,
+          params.ctx.deviceName,
+          'card_restored',
+          targetId,
+          card.title,
+          now.toISOString()
+        ]
+      );
+
+      return { restoredType: 'card', id: targetId, restoredCardCount: 1 };
+    }
+
+    const wsRes = await tx.query<WorkspaceRow>(
+      `/* query:workspaces.findByIdAndOwner */
+       SELECT * FROM workspaces WHERE id = $1 AND owner_user_id = $2`,
+      [targetId, params.ctx.userId]
+    );
+    const ws = wsRes.rows[0];
+    if (!ws || !ws.deleted_at) {
+      throw Errors.notFound('TRASH_ITEM_NOT_FOUND', 'Item was not found in Trash.');
+    }
+
+    const liveWorkspaces = await tx.query<WorkspaceRow>(
+      `/* query:workspaces.listLiveByOwner */
+       SELECT * FROM workspaces WHERE owner_user_id = $1 AND deleted_at IS NULL`,
+      [params.ctx.userId]
+    );
+    const collides = liveWorkspaces.rows.some(
+      (w) => w.name.toLowerCase() === ws.name.toLowerCase()
+    );
+    const restoredName = collides ? `${ws.name} (Restored)` : ws.name;
+    const nextWsRev = Number(ws.server_rev) + 1;
+
+    await tx.query(
+      `/* query:workspaces.restoreFromTrash */
+       UPDATE workspaces
+       SET name = $3, deleted_at = NULL, deleted_by_device_id = NULL, server_rev = $4, updated_at = $5
+       WHERE id = $1 AND owner_user_id = $2`,
+      [targetId, params.ctx.userId, restoredName, nextWsRev, now.toISOString()]
+    );
+
+    const restoredCards = await tx.query<CardRow>(
+      `/* query:cards.restoreByWorkspace */
+       UPDATE cards
+       SET deleted_at = NULL, deleted_by_device_id = NULL, server_rev = server_rev + 1, updated_at = $3
+       WHERE workspace_id = $1 AND owner_user_id = $2 AND deleted_at IS NOT NULL
+       RETURNING *`,
+      [targetId, params.ctx.userId, now.toISOString()]
+    );
+
+    await tx.query(
+      `/* query:sync_changes.insert */
+       INSERT INTO sync_changes (owner_user_id, entity_type, entity_id, server_rev, created_at)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING seq`,
+      [params.ctx.userId, 'workspace', targetId, nextWsRev, now.toISOString()]
+    );
+
+    for (const c of restoredCards.rows) {
+      await tx.query(
+        `/* query:sync_changes.insert */
+         INSERT INTO sync_changes (owner_user_id, entity_type, entity_id, server_rev, created_at)
+         VALUES ($1, $2, $3, $4, $5)
+         RETURNING seq`,
+        [params.ctx.userId, 'card', c.id, Number(c.server_rev), now.toISOString()]
+      );
+    }
+
+    return {
+      restoredType: 'workspace',
+      id: targetId,
+      restoredCardCount: restoredCards.rows.length
+    };
+  });
+}
+
+/**
+ * `DELETE /v1/trash/:id` — Permanently deletes one item from Trash and frees its storage quota.
+ */
+export async function handleDeleteTrashItem(params: {
+  db: DbPool;
+  ctx: AuthenticatedContext;
+  itemId: string;
+  now?: Date;
+}): Promise<{ deleted: true; freedBytes: number }> {
+  const now = params.now ?? new Date();
+  await assertActiveSyncEntitlement(params.db, params.ctx.userId, now);
+
+  const targetId = normalizeUuid(params.itemId);
+  return params.db.withTransaction(async (tx) => {
+    let freedBytes = 0;
+
+    const deletedCard = await tx.query<CardRow>(
+      `/* query:cards.hardDeleteById */
+       DELETE FROM cards WHERE id = $1 AND owner_user_id = $2 AND deleted_at IS NOT NULL RETURNING *`,
+      [targetId, params.ctx.userId]
+    );
+
+    if (deletedCard.rows[0]) {
+      freedBytes += Buffer.byteLength(JSON.stringify(deletedCard.rows[0]), 'utf8');
+      const revFreed = await tx.query<{ total_bytes: number | string }>(
+        `/* query:card_revisions.deleteByCardId */
+         WITH deleted AS (
+           DELETE FROM card_revisions WHERE owner_user_id = $1 AND card_id = $2 RETURNING byte_size
+         )
+         SELECT COALESCE(SUM(byte_size), 0)::bigint AS total_bytes FROM deleted`,
+        [params.ctx.userId, targetId]
+      );
+      freedBytes += Number(revFreed.rows[0]?.total_bytes ?? 0);
+    } else {
+      const deletedWs = await tx.query<WorkspaceRow>(
+        `/* query:workspaces.hardDeleteById */
+         DELETE FROM workspaces WHERE id = $1 AND owner_user_id = $2 AND deleted_at IS NOT NULL RETURNING *`,
+        [targetId, params.ctx.userId]
+      );
+      if (!deletedWs.rows[0]) {
+        throw Errors.notFound('TRASH_ITEM_NOT_FOUND', 'Item was not found in Trash.');
+      }
+      freedBytes += Buffer.byteLength(JSON.stringify(deletedWs.rows[0]), 'utf8');
+      const revFreed = await tx.query<{ total_bytes: number | string }>(
+        `/* query:card_revisions.deleteByWorkspaceId */
+         WITH deleted AS (
+           DELETE FROM card_revisions WHERE owner_user_id = $1 AND workspace_id = $2 RETURNING byte_size
+         )
+         SELECT COALESCE(SUM(byte_size), 0)::bigint AS total_bytes FROM deleted`,
+        [params.ctx.userId, targetId]
+      );
+      freedBytes += Number(revFreed.rows[0]?.total_bytes ?? 0);
+    }
+
+    if (freedBytes > 0) {
+      await tx.query(
+        `/* query:users.incrementStorageBytes */
+         UPDATE users SET storage_bytes_used = GREATEST(0, storage_bytes_used + $2), updated_at = $3 WHERE id = $1`,
+        [params.ctx.userId, -freedBytes, now.toISOString()]
+      );
+    }
+
+    return { deleted: true, freedBytes };
+  });
+}
+
+/**
+ * `POST /v1/trash/empty` — Permanently empties Trash for the signed-in user and frees storage quota immediately.
+ */
+export async function handleEmptyTrash(params: {
+  db: DbPool;
+  ctx: AuthenticatedContext;
+  now?: Date;
+}): Promise<{ deletedCards: number; deletedWorkspaces: number; freedBytes: number }> {
+  const now = params.now ?? new Date();
+  await assertActiveSyncEntitlement(params.db, params.ctx.userId, now);
+
+  return params.db.withTransaction(async (tx) => {
+    const deletedCards = await tx.query<CardRow>(
+      `/* query:cards.hardDeleteAllDeletedByOwner */
+       DELETE FROM cards WHERE owner_user_id = $1 AND deleted_at IS NOT NULL RETURNING *`,
+      [params.ctx.userId]
+    );
+    const deletedWorkspaces = await tx.query<WorkspaceRow>(
+      `/* query:workspaces.hardDeleteAllDeletedByOwner */
+       DELETE FROM workspaces WHERE owner_user_id = $1 AND deleted_at IS NOT NULL RETURNING *`,
+      [params.ctx.userId]
+    );
+
+    let freedBytes = 0;
+    for (const c of deletedCards.rows) {
+      freedBytes += Buffer.byteLength(JSON.stringify(c), 'utf8');
+      const revFreed = await tx.query<{ total_bytes: number | string }>(
+        `/* query:card_revisions.deleteByCardId */
+         WITH deleted AS (
+           DELETE FROM card_revisions WHERE owner_user_id = $1 AND card_id = $2 RETURNING byte_size
+         )
+         SELECT COALESCE(SUM(byte_size), 0)::bigint AS total_bytes FROM deleted`,
+        [params.ctx.userId, c.id]
+      );
+      freedBytes += Number(revFreed.rows[0]?.total_bytes ?? 0);
+    }
+    for (const w of deletedWorkspaces.rows) {
+      freedBytes += Buffer.byteLength(JSON.stringify(w), 'utf8');
+    }
+
+    if (freedBytes > 0) {
+      await tx.query(
+        `/* query:users.incrementStorageBytes */
+         UPDATE users SET storage_bytes_used = GREATEST(0, storage_bytes_used + $2), updated_at = $3 WHERE id = $1`,
+        [params.ctx.userId, -freedBytes, now.toISOString()]
+      );
+    }
+
+    return {
+      deletedCards: deletedCards.rows.length,
+      deletedWorkspaces: deletedWorkspaces.rows.length,
+      freedBytes
+    };
+  });
+}
+
+/**
+ * `GET /v1/workspaces/:id/activity` — Returns structural workspace activity log entries.
+ */
+export async function handleListWorkspaceActivity(params: {
+  db: DbPool;
+  ctx: AuthenticatedContext;
+  workspaceId: string;
+  limit: number;
+  now?: Date;
+}): Promise<{ events: Record<string, unknown>[] }> {
+  const now = params.now ?? new Date();
+  await assertActiveSyncEntitlement(params.db, params.ctx.userId, now);
+
+  const safeLimit = Math.min(200, Math.max(1, params.limit || 50));
+  const res = await params.db.query<WorkspaceActivityRow>(
+    `/* query:workspace_activity.listByWorkspace */
+     SELECT * FROM workspace_activity
+     WHERE owner_user_id = $1 AND workspace_id = $2
+     ORDER BY created_at DESC
+     LIMIT $3`,
+    [params.ctx.userId, normalizeUuid(params.workspaceId), safeLimit]
+  );
+
+  return { events: res.rows.map(serializeActivityWire) };
+}

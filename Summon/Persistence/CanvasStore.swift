@@ -39,11 +39,22 @@ public struct CardDeletionBlockedError: Error, Equatable, Sendable {
     }
 }
 
+public struct BasicLimitReachedError: Error, Equatable, LocalizedError, Sendable {
+    public let kind: BasicLimitKind
+
+    public init(kind: BasicLimitKind) {
+        self.kind = kind
+    }
+
+    public var errorDescription: String? { kind.headline }
+}
+
 public enum ProfileValidationError: Equatable, Sendable, LocalizedError {
     case blankName
     case duplicateName(String)
     case cannotDeleteLastProfile
     case profileNotFound
+    case basicLimitReached(limit: Int)
 
     public var errorDescription: String? {
         switch self {
@@ -55,6 +66,8 @@ public enum ProfileValidationError: Equatable, Sendable, LocalizedError {
             return "The last remaining profile cannot be deleted."
         case .profileNotFound:
             return "Profile could not be found."
+        case .basicLimitReached(let limit):
+            return "Basic supports up to \(limit) workspaces. Upgrade to Pro for unlimited workspaces."
         }
     }
 }
@@ -71,13 +84,74 @@ public final class CanvasStore {
     public let clipboard: ClipboardPublishing
     public let terminalManager: TerminalSessionManager
     public let browserManager: BrowserSessionManager
+    public let syncCoordinator: SyncCoordinator
+
+    /// Enforces Basic creation/import limits (`3` workspaces / `50` cards total). Defaults to `true` in production
+    /// and `false` under XCTest unless explicitly overridden so existing unit/benchmark tests run without mocks.
+    @ObservationIgnored public var enforcePlanLimits: Bool = true
 
     // MARK: - Persistent Data (Single O(1) Source of Truth)
 
-    public private(set) var profiles: [Profile] = []
-    public private(set) var cardsById: [UUID: Card] = [:]
-    public private(set) var draftsByCardId: [UUID: CardDraft] = [:]
+    public internal(set) var profiles: [Profile] = []
+    public internal(set) var cardsById: [UUID: Card] = [:]
+    public internal(set) var draftsByCardId: [UUID: CardDraft] = [:]
     public var settings: AppSettings = AppSettings()
+
+    // MARK: - Sync, Entitlement, History & Trash State (`SYN03`/`SYN05`)
+
+    public internal(set) var syncMetadata: LocalSyncDeviceMetadata = LocalSyncDeviceMetadata()
+    public internal(set) var profileSyncMeta: [UUID: SyncEntityMeta] = [:]
+    public internal(set) var cardSyncMeta: [UUID: SyncEntityMeta] = [:]
+    public internal(set) var customThemeSyncMeta: [String: SyncEntityMeta] = [:]
+    public internal(set) var portableSettingsSyncMeta: SyncEntityMeta = SyncEntityMeta()
+    public internal(set) var crossBoundaryHintsByCardId: [UUID: [CrossBoundaryReferenceHint]] = [:]
+
+    public internal(set) var signedInUser: AccountUserProfile?
+    public internal(set) var linkedIdentities: [LinkedAuthIdentity] = []
+    public internal(set) var signedInDevices: [SyncDeviceInfo] = []
+    public internal(set) var syncQuota: SyncQuotaInfo = SyncQuotaInfo()
+    public internal(set) var accountUIState: AccountUIState = .signedOut
+    public var syncStatus: SyncRuntimeStatus = .idle
+    public var accountErrorMessage: String?
+    public internal(set) var unreviewedConflictCardIds: Set<UUID> = []
+    public internal(set) var conflictDeviceNameByCardId: [UUID: String] = [:]
+
+    // Sync, History & Trash Modal Triggers (wired into innermost-first `handleEscapeKey()`)
+    public var historyModalCardId: UUID?
+    public var isWorkspaceTrashOpen: Bool = false
+    public var pendingSyncOffTarget: SyncOffTarget?
+    public var activeBasicLimitPrompt: BasicLimitKind?
+    public var pendingFirstSignIn: PendingFirstSignInContext?
+    public var undoRestoreToast: (cardId: UUID, message: String, preRestoreRevisionId: UUID)?
+    @ObservationIgnored internal var undoRestoreToastTask: Task<Void, Never>?
+    @ObservationIgnored internal var editingRevisionIdleTask: Task<Void, Never>?
+    @ObservationIgnored internal var editingCardDirtySinceMs: [UUID: Int64] = [:]
+    @ObservationIgnored internal var editingCardDirtyFields: [UUID: Set<CardFieldGroup>] = [:]
+    @ObservationIgnored internal var latestRevisionCacheByCardId: [UUID: CardRevisionRecord] = [:]
+    @ObservationIgnored internal var deferredRemoteCardUpdates: [UUID: PulledCardDelta] = [:]
+
+    // Granular SQLite Dirty Tracking (O(changed rows) commits; zero full-store rewrites on single edits!)
+    @ObservationIgnored internal var dirtyProfileIds: Set<UUID> = []
+    @ObservationIgnored internal var deletedProfileIds: Set<UUID> = []
+    @ObservationIgnored internal var dirtyCardIds: Set<UUID> = []
+    @ObservationIgnored internal var deletedCardIds: Set<UUID> = []
+    @ObservationIgnored internal var dirtyCustomThemeIds: Set<String> = []
+    @ObservationIgnored internal var deletedCustomThemeIds: Set<String> = []
+    @ObservationIgnored internal var dirtyPortableSettingsFlag: Bool = false
+    @ObservationIgnored internal var dirtyLocalDeviceStateFlag: Bool = false
+    @ObservationIgnored internal var dirtySyncMetaOnlyFlag: Bool = false
+    @ObservationIgnored internal var dirtyOverrideCardIds: Set<UUID> = []
+    @ObservationIgnored internal var deletedOverrideCardIds: Set<UUID> = []
+    @ObservationIgnored internal var dirtyDraftCardIds: Set<UUID> = []
+    @ObservationIgnored internal var deletedDraftCardIds: Set<UUID> = []
+    @ObservationIgnored internal var needsFullPortableReplace: Bool = false
+    @ObservationIgnored internal var needsFullLocalReplace: Bool = false
+    @ObservationIgnored internal var pendingOutboxRecords: [SyncOutboxRecord] = []
+    @ObservationIgnored internal var pendingRevisions: [CardRevisionRecord] = []
+    @ObservationIgnored internal var pendingRevisionPruneCardIds: Set<UUID> = []
+    @ObservationIgnored internal var pendingTrashItems: [TrashItemRecord] = []
+    @ObservationIgnored internal var pendingDeletedTrashIds: [UUID] = []
+    @ObservationIgnored internal var pendingActivities: [WorkspaceActivityRecord] = []
 
     /// Convenience snapshot of all cards across profiles (prefer `cardsById` or `totalCardCount` on hot paths).
     public var cards: [Card] { Array(cardsById.values) }
@@ -85,20 +159,20 @@ public final class CanvasStore {
 
     // MARK: - Derived O(1) Indexes & Cached Projections (§14.2)
 
-    public private(set) var activeProfileId: UUID
-    public private(set) var activeProfileCardsSorted: [Card] = []
-    public private(set) var activeDedicatedCardsOrdered: [Card] = []
+    public internal(set) var activeProfileId: UUID
+    public internal(set) var activeProfileCardsSorted: [Card] = []
+    public internal(set) var activeDedicatedCardsOrdered: [Card] = []
 
     /// O(1) membership index: profileId -> set of owned card IDs.
-    @ObservationIgnored private var cardIdsByProfile: [UUID: Set<UUID>] = [:]
+    @ObservationIgnored internal var cardIdsByProfile: [UUID: Set<UUID>] = [:]
     /// O(1) derived reverse-reference index: targetCardId -> [parentCardId: occurrenceCount] (same-profile only, §13.1).
-    @ObservationIgnored private var backlinksByTarget: [UUID: [UUID: Int]] = [:]
+    @ObservationIgnored internal var backlinksByTarget: [UUID: [UUID: Int]] = [:]
     /// Monotonic token bumped whenever backlinks change so SwiftUI editors observe live backlink updates cheaply.
-    public private(set) var backlinkVersion: Int = 0
+    public internal(set) var backlinkVersion: Int = 0
     /// O(1) max z-index for the active profile so drag-start z-ordering never allocates or scans.
-    @ObservationIgnored private var activeMaxZIndex: Int = 0
+    @ObservationIgnored internal var activeMaxZIndex: Int = 0
     /// Lazily cached pre-folded search indexes per profile; stays warm across profile switches!
-    @ObservationIgnored private var searchIndexByProfile: [UUID: [IndexedCardSearchEntry]] = [:]
+    @ObservationIgnored internal var searchIndexByProfile: [UUID: [IndexedCardSearchEntry]] = [:]
 
     // MARK: - Persistence Health & Background Save Coordination (§7.2)
 
@@ -107,10 +181,10 @@ public final class CanvasStore {
     public private(set) var isSaving: Bool = false
 
     // Local per-device overrides & persistence tracking (`STO03` independent dirty flags)
-    public private(set) var localCardOverrides: [UUID: CardLocalOverride] = [:]
-    @ObservationIgnored private var preservedWindowsShortcut: WindowsShortcut?
-    @ObservationIgnored private var preservedDefaultTerminalShell: String?
-    @ObservationIgnored private var preservedTerminalCtrlCCopiesWhenSelected: Bool = true
+    public internal(set) var localCardOverrides: [UUID: CardLocalOverride] = [:]
+    @ObservationIgnored internal var preservedWindowsShortcut: WindowsShortcut?
+    @ObservationIgnored internal var preservedDefaultTerminalShell: String?
+    @ObservationIgnored internal var preservedTerminalCtrlCCopiesWhenSelected: Bool = true
     /// Short-TTL directory existence cache preventing repeated synchronous `stat()` syscalls inside SwiftUI `body`.
     @ObservationIgnored private var directoryExistsCache: [String: (exists: Bool, checkedAt: ContinuousClock.Instant)] = [:]
 
@@ -177,13 +251,19 @@ public final class CanvasStore {
         imageStore: ImageAssetStore? = nil,
         clipboard: ClipboardPublishing? = nil,
         terminalManager: TerminalSessionManager? = nil,
-        browserManager: BrowserSessionManager? = nil
+        browserManager: BrowserSessionManager? = nil,
+        syncCoordinator: SyncCoordinator? = nil,
+        enforcePlanLimits: Bool? = nil,
+        startSyncObservers: Bool? = nil
     ) {
+        let isXCTest = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
         self.persistence = persistence
         self.imageStore = imageStore ?? ImageAssetStore(baseDirectory: persistence.baseDirectory)
         self.clipboard = clipboard ?? SystemClipboardService()
         self.terminalManager = terminalManager ?? TerminalSessionManager()
         self.browserManager = browserManager ?? BrowserSessionManager()
+        self.syncCoordinator = syncCoordinator ?? SyncCoordinator()
+        self.enforcePlanLimits = enforcePlanLimits ?? !isXCTest
 
         let loaded = persistence.loadWorkspace()
         let snapshot = loaded.snapshot
@@ -199,6 +279,14 @@ public final class CanvasStore {
         self.preservedWindowsShortcut = loaded.localSettings.shortcutsByOS.windows
         self.preservedDefaultTerminalShell = loaded.localSettings.defaultTerminalShell
         self.preservedTerminalCtrlCCopiesWhenSelected = loaded.localSettings.terminalCtrlCCopiesWhenSelected
+        self.syncMetadata = loaded.syncMetadata
+        self.profileSyncMeta = loaded.profileSyncMeta
+        self.cardSyncMeta = loaded.cardSyncMeta
+        self.customThemeSyncMeta = loaded.customThemeSyncMeta
+        self.portableSettingsSyncMeta = loaded.portableSettingsSyncMeta
+        let conflicts = persistence.fetchUnreviewedConflicts()
+        self.conflictDeviceNameByCardId = conflicts
+        self.unreviewedConflictCardIds = Set(conflicts.keys)
 
         if let loadErr = loaded.loadError {
             self.errorBanner = loadErr
@@ -206,6 +294,8 @@ public final class CanvasStore {
 
         rebuildAllDerivedIndexes()
         rebuildActiveProfileCaches()
+
+        self.syncCoordinator.attach(to: self, startBackgroundObservers: startSyncObservers ?? !isXCTest)
     }
 
     // MARK: - Computed Helpers
@@ -330,9 +420,12 @@ public final class CanvasStore {
         if let persistenceError {
             errorBanner = "Unsaved changes: \(persistenceError)"
         }
+        // Strictly detached background pull — never delays < 150 ms overlay summon.
+        syncCoordinator.triggerNonBlockingSummonPull()
     }
 
     public func endOverlayInvocation() {
+        sealActiveEditingRevisionIfNeeded()
         cancelPendingCopy()
         commitPendingSaveAsyncIfDirty()
         isOverlayVisible = false
@@ -340,7 +433,7 @@ public final class CanvasStore {
         currentInvocationToken = UUID()
     }
 
-    private func clearTransientStateForOverview() {
+    internal func clearTransientStateForOverview() {
         editingCardId = nil
         editorBackStack.removeAll()
         currentEditorCaretLocation = 0
@@ -353,6 +446,10 @@ public final class CanvasStore {
         isNewProfilePromptOpen = false
         deleteBlockedParents = nil
         deleteConfirmationCardId = nil
+        historyModalCardId = nil
+        isWorkspaceTrashOpen = false
+        pendingSyncOffTarget = nil
+        activeBasicLimitPrompt = nil
         highlightedCardId = nil
         activeDescriptionCardId = nil
         isShiftSnappingActive = false
@@ -362,13 +459,18 @@ public final class CanvasStore {
         toastDismissTask = nil
     }
 
-    /// Handles Escape key strictly in innermost-first order (§4.2).
+    /// Handles Escape key strictly in innermost-first order (§4.2, UI Blueprint §4.3).
     /// Returns `true` if Escape was consumed internally (overlay stays open); `false` if overlay should hide.
     public func handleEscapeKey() -> Bool {
         if isAtPickerOpen { isAtPickerOpen = false; return true }
         if isIconPickerOpen { isIconPickerOpen = false; return true }
         if isThemePickerOpen { isThemePickerOpen = false; return true }
         if isNewCardTypePickerOpen { isNewCardTypePickerOpen = false; return true }
+        if pendingSyncOffTarget != nil { pendingSyncOffTarget = nil; return true }
+        if activeBasicLimitPrompt != nil { activeBasicLimitPrompt = nil; return true }
+        if pendingFirstSignIn != nil { pendingFirstSignIn = nil; return true }
+        if historyModalCardId != nil { historyModalCardId = nil; return true }
+        if isWorkspaceTrashOpen { isWorkspaceTrashOpen = false; return true }
         if deleteBlockedParents != nil { deleteBlockedParents = nil; return true }
         if deleteConfirmationCardId != nil { deleteConfirmationCardId = nil; return true }
         if isNewProfilePromptOpen { isNewProfilePromptOpen = false; return true }
@@ -403,6 +505,10 @@ public final class CanvasStore {
 
     @discardableResult
     public func createProfile(named rawName: String) -> Result<Profile, ProfileValidationError> {
+        if enforcePlanLimits && !syncMetadata.entitlement.isProOrTrial && profiles.count >= BasicLimitKind.maxBasicWorkspaces {
+            activeBasicLimitPrompt = .workspaces(limit: BasicLimitKind.maxBasicWorkspaces)
+            return .failure(.basicLimitReached(limit: BasicLimitKind.maxBasicWorkspaces))
+        }
         switch validateProfileName(rawName) {
         case .failure(let err):
             return .failure(err)
@@ -419,6 +525,9 @@ public final class CanvasStore {
             )
             profiles.append(newProfile)
             cardIdsByProfile[newProfile.id] = []
+            profileSyncMeta[newProfile.id] = SyncEntityMeta(syncEnabled: true, serverRev: 0)
+            dirtyProfileIds.insert(newProfile.id)
+            enqueueWorkspaceUpsertIfSynced(newProfile, changedFields: ["name", "creationOrder", "masterListFrame"])
             markPortableDirtyOnly()
             switchProfile(to: newProfile.id)
             return .success(newProfile)
@@ -435,6 +544,9 @@ public final class CanvasStore {
             return .failure(err)
         case .success(let validName):
             profiles[idx].name = validName
+            dirtyProfileIds.insert(id)
+            recordActivity(profileId: id, eventType: .renamed, targetCardId: nil, targetTitle: validName)
+            enqueueWorkspaceUpsertIfSynced(profiles[idx], changedFields: ["name"])
             markDirtyAndCommitAsync()
             return .success(profiles[idx])
         }
@@ -449,6 +561,7 @@ public final class CanvasStore {
             return .failure(.profileNotFound)
         }
 
+        let removedProfile = profiles[idx]
         let wasActive = (id == activeProfileId)
         if wasActive {
             cancelPendingCopy()
@@ -460,16 +573,23 @@ public final class CanvasStore {
         searchIndexByProfile.removeValue(forKey: id)
         creationCounterByProfile.removeValue(forKey: id)
 
+        var removedCards: [Card] = []
+        removedCards.reserveCapacity(removedCardIds.count)
         var touchedLocal = wasActive
         for cardId in removedCardIds {
             if let removedCard = cardsById.removeValue(forKey: cardId) {
+                removedCards.append(removedCard)
                 removeBacklinks(from: removedCard)
             }
             backlinksByTarget.removeValue(forKey: cardId)
+            cardSyncMeta.removeValue(forKey: cardId)
+            dirtyCardIds.remove(cardId)
             if draftsByCardId.removeValue(forKey: cardId) != nil {
+                deletedDraftCardIds.insert(cardId)
                 touchedLocal = true
             }
             if localCardOverrides.removeValue(forKey: cardId) != nil {
+                deletedOverrideCardIds.insert(cardId)
                 touchedLocal = true
             }
             terminalManager.terminateSession(for: cardId)
@@ -477,7 +597,11 @@ public final class CanvasStore {
         }
         backlinkVersion += 1
 
-        pruneUnreferencedImageAssets()
+        stageProfileTrashSnapshot(profile: removedProfile, cards: removedCards)
+        enqueueWorkspaceDeleteIfSynced(profileId: id)
+        profileSyncMeta.removeValue(forKey: id)
+        dirtyProfileIds.remove(id)
+        deletedProfileIds.insert(id)
 
         if wasActive {
             let oldest = profiles.sorted { $0.creationOrder < $1.creationOrder }.first!
@@ -490,6 +614,9 @@ public final class CanvasStore {
             markDirtyAndCommitAsync(portable: true, local: true)
         } else {
             markDirtyAndCommitAsync()
+        }
+        if removedCards.contains(where: { $0.imageAssetId != nil }) {
+            pruneUnreferencedImageAssets()
         }
         return .success(())
     }
@@ -576,6 +703,11 @@ public final class CanvasStore {
 
         cardsById[card.id] = card
         cardIdsByProfile[card.profileId, default: []].insert(card.id)
+        let profileSynced = profileSyncMeta[card.profileId]?.syncEnabled ?? true
+        cardSyncMeta[card.id] = SyncEntityMeta(syncEnabled: profileSynced, serverRev: 0)
+        dirtyCardIds.insert(card.id)
+        recordInitialRevisionAndActivity(for: card)
+        enqueueCardUpsertIfSynced(card, changedFields: CardFieldGroup.allCases)
         searchIndexByProfile.removeValue(forKey: card.profileId)
         rebuildActiveProfileCaches()
         markDirtyAndScheduleSave()
@@ -584,6 +716,17 @@ public final class CanvasStore {
             openEditor(for: card.id, pushCurrentToBackStack: false)
         }
         return card
+    }
+
+    /// Plan-limit-aware creation entry point used by interactive UI triggers (`New Card`).
+    @discardableResult
+    public func tryCreateCard(ofType cardType: CardType = .snippet, openInEditor: Bool = true) -> Result<Card, BasicLimitReachedError> {
+        if enforcePlanLimits && !syncMetadata.entitlement.isProOrTrial && totalCardCount >= BasicLimitKind.maxBasicCards {
+            let limit = BasicLimitKind.cards(limit: BasicLimitKind.maxBasicCards)
+            activeBasicLimitPrompt = limit
+            return .failure(BasicLimitReachedError(kind: limit))
+        }
+        return .success(createCard(ofType: cardType, openInEditor: openInEditor))
     }
 
     /// Primary click action on any card (canvas or master list), dispatched by immutable `CardType`.
@@ -672,8 +815,12 @@ public final class CanvasStore {
         current.terminalDirectoryOverride = nextValue
         if current.isEmpty {
             localCardOverrides.removeValue(forKey: cardId)
+            dirtyOverrideCardIds.remove(cardId)
+            deletedOverrideCardIds.insert(cardId)
         } else {
             localCardOverrides[cardId] = current
+            deletedOverrideCardIds.remove(cardId)
+            dirtyOverrideCardIds.insert(cardId)
         }
         markDirtyAndCommitAsync(portable: false, local: true)
     }
@@ -777,6 +924,9 @@ public final class CanvasStore {
             settings.customThemes.insert(created, at: 0)
             settings.themeId = created.id
             settings.hasUnsavedThemeEdits = false
+            dirtyCustomThemeIds.insert(created.id)
+            dirtyPortableSettingsFlag = true
+            enqueueCustomThemeUpsertIfSignedIn(created)
             markDirtyAndCommitAsync()
             return created
         }
@@ -793,6 +943,9 @@ public final class CanvasStore {
             existing.updatedAt = now
             settings.customThemes[idx] = existing
             settings.hasUnsavedThemeEdits = false
+            dirtyCustomThemeIds.insert(existing.id)
+            dirtyPortableSettingsFlag = true
+            enqueueCustomThemeUpsertIfSignedIn(existing)
             markDirtyAndCommitAsync()
             return existing
         }
@@ -808,12 +961,17 @@ public final class CanvasStore {
               let idx = settings.customThemes.firstIndex(where: { $0.id == id }) else { return }
         settings.customThemes[idx].name = trimmed
         settings.customThemes[idx].updatedAt = Date()
+        dirtyCustomThemeIds.insert(id)
+        enqueueCustomThemeUpsertIfSignedIn(settings.customThemes[idx])
         markDirtyAndCommitAsync()
     }
 
     public func deleteCustomTheme(id: String) {
         guard let idx = settings.customThemes.firstIndex(where: { $0.id == id }) else { return }
         let removed = settings.customThemes.remove(at: idx)
+        dirtyCustomThemeIds.remove(id)
+        deletedCustomThemeIds.insert(id)
+        enqueueCustomThemeDeleteIfSignedIn(themeId: id)
         if settings.themeId == removed.id {
             updateTheme(id: removed.baseThemeId)
         } else {
@@ -860,6 +1018,8 @@ public final class CanvasStore {
     public func insertCard(_ card: Card) {
         cardsById[card.id] = card
         cardIdsByProfile[card.profileId, default: []].insert(card.id)
+        cardSyncMeta[card.id] = SyncEntityMeta(syncEnabled: profileSyncMeta[card.profileId]?.syncEnabled ?? true, serverRev: 0)
+        dirtyCardIds.insert(card.id)
         addBacklinks(from: card)
         backlinkVersion += 1
         searchIndexByProfile.removeValue(forKey: card.profileId)
@@ -875,6 +1035,8 @@ public final class CanvasStore {
         for card in newCards {
             cardsById[card.id] = card
             cardIdsByProfile[card.profileId, default: []].insert(card.id)
+            cardSyncMeta[card.id] = SyncEntityMeta(syncEnabled: profileSyncMeta[card.profileId]?.syncEnabled ?? true, serverRev: 0)
+            dirtyCardIds.insert(card.id)
             addBacklinks(from: card)
             affectedProfiles.insert(card.profileId)
         }
@@ -890,6 +1052,7 @@ public final class CanvasStore {
 
     public func openEditor(for cardId: UUID, pushCurrentToBackStack: Bool = false) {
         guard let target = cardsById[cardId], target.profileId == activeProfileId else { return }
+        sealActiveEditingRevisionIfNeeded()
         commitPendingSaveAsyncIfDirty()
         isNewCardTypePickerOpen = false
         isAtPickerOpen = false
@@ -910,6 +1073,7 @@ public final class CanvasStore {
         editingCardId = cardId
         currentEditorCaretLocation = 0
         editorReloadVersion += 1
+        warmLatestRevisionCacheAsync(for: cardId)
     }
 
     public func navigateEditorBack() {
@@ -918,6 +1082,7 @@ public final class CanvasStore {
             editorBackStack.removeAll()
             return
         }
+        sealActiveEditingRevisionIfNeeded()
         commitPendingSaveAsyncIfDirty()
         isNewCardTypePickerOpen = false
         isAtPickerOpen = false
@@ -928,6 +1093,8 @@ public final class CanvasStore {
     }
 
     public func closeEditor() {
+        let closingCardId = editingCardId
+        sealActiveEditingRevisionIfNeeded()
         commitPendingSaveAsyncIfDirty()
         editingCardId = nil
         editorBackStack.removeAll()
@@ -938,6 +1105,9 @@ public final class CanvasStore {
         deleteBlockedParents = nil
         deleteConfirmationCardId = nil
         highlightedCardId = nil
+        if let closingCardId {
+            applyDeferredRemoteUpdateIfAny(for: closingCardId)
+        }
     }
 
     /// Updates card title; an empty/blank input is stored as a recoverable draft without corrupting canonical `Card.title` (§7.2, A30, A36).
@@ -953,12 +1123,16 @@ public final class CanvasStore {
                 unfinishedTitle: rawInput,
                 updatedAt: Date()
             )
+            deletedDraftCardIds.remove(cardId)
+            dirtyDraftCardIds.insert(cardId)
             markDirtyAndScheduleSave(portable: false, local: true)
             return
         }
 
         let hadDraft = draftsByCardId.removeValue(forKey: cardId) != nil
         if hadDraft {
+            dirtyDraftCardIds.remove(cardId)
+            deletedDraftCardIds.insert(cardId)
             markLocalDirtyOnly()
         }
         if existing.title == rawInput {
@@ -1026,11 +1200,14 @@ public final class CanvasStore {
     }
 
     public func setCardImageAsset(cardId: UUID, assetId: String) {
+        let previousAssetId = cardsById[cardId]?.imageAssetId
         mutateCard(cardId) { card in
             card.imageAssetId = assetId
             card.labelMode = .image
         }
-        pruneUnreferencedImageAssets()
+        if let previousAssetId, previousAssetId != assetId {
+            pruneUnreferencedImageAssets()
+        }
     }
 
     /// Removes label image and returns label mode to Text (§6.5).
@@ -1131,6 +1308,8 @@ public final class CanvasStore {
     public func commitMasterListFrame(_ frame: CGRect) {
         guard let idx = profiles.firstIndex(where: { $0.id == activeProfileId }) else { return }
         profiles[idx].masterListFrame = StoredRect(frame)
+        dirtyProfileIds.insert(profiles[idx].id)
+        enqueueWorkspaceUpsertIfSynced(profiles[idx], changedFields: ["masterListFrame"])
         markDirtyAndCommitAsync()
     }
 
@@ -1138,12 +1317,14 @@ public final class CanvasStore {
         guard let idx = profiles.firstIndex(where: { $0.id == activeProfileId }) else { return }
         if abs(profiles[idx].masterListScrollOffset - offset) > 1.0 {
             profiles[idx].masterListScrollOffset = max(0, offset)
+            dirtyProfileIds.insert(profiles[idx].id)
             markDirtyAndScheduleSave()
         }
     }
 
     public func commitEditorFrame(_ frame: CGRect) {
         settings.editorFrame = StoredRect(frame)
+        dirtyPortableSettingsFlag = true
         markDirtyAndScheduleSave()
     }
 
@@ -1172,13 +1353,28 @@ public final class CanvasStore {
         terminalManager.terminateSession(for: cardId)
         browserManager.close(cardId: cardId)
 
+        // Capture pre_delete revision + 30-day Trash snapshot BEFORE removing live card
+        stageCardTrashAndPreDeleteRevision(for: target)
+        enqueueCardDeleteIfSynced(card: target)
+
         cardsById.removeValue(forKey: cardId)
         cardIdsByProfile[target.profileId]?.remove(cardId)
+        cardSyncMeta.removeValue(forKey: cardId)
+        dirtyCardIds.remove(cardId)
+        deletedCardIds.insert(cardId)
         removeBacklinks(from: target)
         backlinksByTarget.removeValue(forKey: cardId)
         backlinkVersion += 1
         let removedDraft = draftsByCardId.removeValue(forKey: cardId) != nil
+        if removedDraft {
+            dirtyDraftCardIds.remove(cardId)
+            deletedDraftCardIds.insert(cardId)
+        }
         let removedOverride = localCardOverrides.removeValue(forKey: cardId) != nil
+        if removedOverride {
+            dirtyOverrideCardIds.remove(cardId)
+            deletedOverrideCardIds.insert(cardId)
+        }
         searchIndexByProfile.removeValue(forKey: target.profileId)
 
         if editingCardId == cardId {
@@ -1190,11 +1386,13 @@ public final class CanvasStore {
         deleteConfirmationCardId = nil
         deleteBlockedParents = nil
 
-        pruneUnreferencedImageAssets()
         if target.profileId == activeProfileId {
             rebuildActiveProfileCaches()
         }
         markDirtyAndCommitAsync(portable: true, local: removedDraft || removedOverride)
+        if target.imageAssetId != nil {
+            pruneUnreferencedImageAssets()
+        }
         return .success(())
     }
 
@@ -1336,12 +1534,18 @@ public final class CanvasStore {
 
     public func updateShortcut(_ shortcut: GlobalShortcut) {
         settings.shortcut = shortcut
+        if !syncMetadata.shortcutLocalOverride {
+            enqueuePreferencesUpsertIfSynced()
+        }
         markDirtyAndCommitAsync(portable: false, local: true)
         onShortcutChanged?(shortcut)
     }
 
     public func updateAppearance(_ preference: AppearancePreference) {
         settings.appearancePreference = preference
+        if syncMetadata.syncActiveAppearance {
+            enqueuePreferencesUpsertIfSynced()
+        }
         markDirtyAndCommitAsync()
         onAppearanceChanged?(preference)
     }
@@ -1359,6 +1563,9 @@ public final class CanvasStore {
         settings.surfaceEffect = .themeDefault
         settings.themeOverrides = ThemeOverrides()
         settings.hasUnsavedThemeEdits = false
+        if syncMetadata.syncActiveAppearance {
+            enqueuePreferencesUpsertIfSynced()
+        }
         markDirtyAndCommitAsync()
     }
 
@@ -1373,6 +1580,9 @@ public final class CanvasStore {
         guard settings.surfaceEffect != canonical else { return }
         settings.surfaceEffect = canonical
         settings.hasUnsavedThemeEdits = true
+        if syncMetadata.syncActiveAppearance {
+            enqueuePreferencesUpsertIfSynced()
+        }
         markDirtyAndCommitAsync()
     }
 
@@ -1382,6 +1592,9 @@ public final class CanvasStore {
 
     public func updateReadingTextScale(_ scale: ReadingTextScale) {
         settings.readingTextScale = scale
+        if syncMetadata.syncActiveAppearance {
+            enqueuePreferencesUpsertIfSynced()
+        }
         markDirtyAndCommitAsync()
     }
 
@@ -1430,6 +1643,33 @@ public final class CanvasStore {
         let envelope = payload.envelope
         guard !envelope.profiles.isEmpty else {
             throw WorkspaceExchangeError.emptyProfiles
+        }
+
+        // Enforce Basic tier caps (`3` workspaces / `50` cards total) before mutating any state.
+        if enforcePlanLimits && !syncMetadata.entitlement.isProOrTrial {
+            let resultingProfiles: Int
+            let resultingCards: Int
+            switch options.mode {
+            case .importAsNewProfiles:
+                resultingProfiles = profiles.count + envelope.profiles.count
+                resultingCards = totalCardCount + envelope.cards.count
+            case .addIntoActiveProfile:
+                resultingProfiles = profiles.count
+                resultingCards = totalCardCount + envelope.cards.count
+            case .replaceWorkspace:
+                resultingProfiles = envelope.profiles.count
+                resultingCards = envelope.cards.count
+            }
+            if resultingProfiles > BasicLimitKind.maxBasicWorkspaces {
+                let kind = BasicLimitKind.workspaces(limit: BasicLimitKind.maxBasicWorkspaces)
+                activeBasicLimitPrompt = kind
+                throw WorkspaceExchangeError.basicPlanLimitReached(kind.headline)
+            }
+            if resultingCards > BasicLimitKind.maxBasicCards {
+                let kind = BasicLimitKind.cards(limit: BasicLimitKind.maxBasicCards)
+                activeBasicLimitPrompt = kind
+                throw WorkspaceExchangeError.basicPlanLimitReached(kind.headline)
+            }
         }
 
         switch options.mode {
@@ -1501,10 +1741,16 @@ public final class CanvasStore {
         profiles.append(contentsOf: newProfiles)
         for profile in newProfiles {
             cardIdsByProfile[profile.id] = []
+            profileSyncMeta[profile.id] = SyncEntityMeta(syncEnabled: true, serverRev: 0)
+            dirtyProfileIds.insert(profile.id)
+            enqueueWorkspaceUpsertIfSynced(profile, changedFields: ["name", "creationOrder", "masterListFrame"])
         }
         for card in importedCards {
             cardsById[card.id] = card
             cardIdsByProfile[card.profileId, default: []].insert(card.id)
+            cardSyncMeta[card.id] = SyncEntityMeta(syncEnabled: true, serverRev: 0)
+            dirtyCardIds.insert(card.id)
+            enqueueCardUpsertIfSynced(card, changedFields: CardFieldGroup.allCases)
             addBacklinks(from: card)
         }
         backlinkVersion += 1
@@ -1561,6 +1807,10 @@ public final class CanvasStore {
         for card in importedCards {
             cardsById[card.id] = card
             cardIdsByProfile[activeProfileId, default: []].insert(card.id)
+            let profileSynced = profileSyncMeta[activeProfileId]?.syncEnabled ?? true
+            cardSyncMeta[card.id] = SyncEntityMeta(syncEnabled: profileSynced, serverRev: 0)
+            dirtyCardIds.insert(card.id)
+            enqueueCardUpsertIfSynced(card, changedFields: CardFieldGroup.allCases)
             addBacklinks(from: card)
         }
         backlinkVersion += 1
@@ -1657,13 +1907,15 @@ public final class CanvasStore {
 
         searchIndexByProfile.removeAll(keepingCapacity: true)
         creationCounterByProfile.removeAll(keepingCapacity: true)
-        pruneUnreferencedImageAssets()
         rebuildAllDerivedIndexes()
         rebuildActiveProfileCaches()
 
+        needsFullPortableReplace = true
+        needsFullLocalReplace = true
         markPortableDirtyOnly()
         markLocalDirtyOnly()
         _ = flushPendingSave()
+        pruneUnreferencedImageAssets()
         onAppearanceChanged?(settings.appearancePreference)
 
         return ImportCommitResult(
@@ -1787,19 +2039,22 @@ public final class CanvasStore {
         flushPendingSave()
     }
 
-    private func markPortableDirtyOnly() {
+    internal func markPortableDirtyOnly() {
         hasUnsavedChanges = true
         latestPortableGeneration &+= 1
     }
 
-    private func markLocalDirtyOnly() {
+    internal func markLocalDirtyOnly() {
         hasUnsavedChanges = true
         latestLocalGeneration &+= 1
     }
 
     public func markDirtyAndScheduleSave(portable: Bool = true, local: Bool = false) {
         if portable { latestPortableGeneration &+= 1 }
-        if local { latestLocalGeneration &+= 1 }
+        if local {
+            latestLocalGeneration &+= 1
+            dirtyLocalDeviceStateFlag = true
+        }
         guard portable || local else { return }
         hasUnsavedChanges = true
         pendingSaveTask?.cancel()
@@ -1813,9 +2068,12 @@ public final class CanvasStore {
         }
     }
 
-    private func markDirtyAndCommitAsync(portable: Bool = true, local: Bool = false) {
+    internal func markDirtyAndCommitAsync(portable: Bool = true, local: Bool = false) {
         if portable { latestPortableGeneration &+= 1 }
-        if local { latestLocalGeneration &+= 1 }
+        if local {
+            latestLocalGeneration &+= 1
+            dirtyLocalDeviceStateFlag = true
+        }
         guard portable || local else { return }
         hasUnsavedChanges = true
         pendingSaveTask?.cancel()
@@ -1823,14 +2081,14 @@ public final class CanvasStore {
         enqueueBackgroundSave()
     }
 
-    private func commitPendingSaveAsyncIfDirty() {
+    internal func commitPendingSaveAsyncIfDirty() {
         guard hasUnsavedChanges || persistenceError != nil else { return }
         pendingSaveTask?.cancel()
         pendingSaveTask = nil
         enqueueBackgroundSave()
     }
 
-    private func makeCurrentPortableSnapshot() -> PortableStoreSnapshot {
+    internal func makeCurrentPortableSnapshot() -> PortableStoreSnapshot {
         PortableStoreSnapshot(
             schemaVersion: CanvasStoreSnapshot.currentSchemaVersion,
             profiles: profiles,
@@ -1839,7 +2097,7 @@ public final class CanvasStore {
         )
     }
 
-    private func makeCurrentLocalSettings() -> LocalDeviceSettings {
+    internal func makeCurrentLocalSettings() -> LocalDeviceSettings {
         LocalDeviceSettings(
             schemaVersion: LocalDeviceSettings.currentSchemaVersion,
             shortcutsByOS: ShortcutsByOS(
@@ -1862,17 +2120,17 @@ public final class CanvasStore {
         let targetLocalGen = latestLocalGeneration
         let needPortable = targetPortableGen > persistedPortableGeneration
         let needLocal = targetLocalGen > persistedLocalGeneration
-        guard needPortable || needLocal else {
+        let batch = drainGranularSQLiteWriteBatch(needPortable: needPortable, needLocal: needLocal)
+        guard !batch.isEmpty else {
             hasUnsavedChanges = false
             isSaving = false
             return
         }
 
-        let portablePayload: PortableStoreSnapshot? = needPortable ? makeCurrentPortableSnapshot() : nil
-        let localPayload: LocalDeviceSettings? = needLocal ? makeCurrentLocalSettings() : nil
         isSaving = true
+        let hadOutbox = !batch.enqueueOutbox.isEmpty
 
-        persistence.saveWorkspaceAsync(portable: portablePayload, local: localPayload) { [weak self] result in
+        persistence.commitBatchAsync(batch) { [weak self] result in
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 switch result {
@@ -1891,7 +2149,14 @@ public final class CanvasStore {
                         self.isSaving = false
                         self.onPersistenceHealthChanged?(true)
                     }
+                    if hadOutbox {
+                        self.syncCoordinator.scheduleDebouncedPush()
+                    }
                 case .failure(let error):
+                    // Preserve full-replace fallback AND failed cold/outbox queues so retries never drop data!
+                    self.requeueFailedBatchQueues(batch)
+                    self.needsFullPortableReplace = true
+                    self.needsFullLocalReplace = true
                     self.isSaving = false
                     self.hasUnsavedChanges = true
                     self.persistenceError = error.localizedDescription
@@ -1904,28 +2169,33 @@ public final class CanvasStore {
 
     /// Synchronous blocking save flush used on orderly Quit, Retry Save, Replace Workspace import, and persistence tests.
     @discardableResult
-    public func flushPendingSave() -> Bool {
+    public func flushPendingSave(checkpointForQuit: Bool = false) -> Bool {
         pendingSaveTask?.cancel()
         pendingSaveTask = nil
+
+        if checkpointForQuit {
+            sealActiveEditingRevisionIfNeeded()
+        }
 
         let targetPortableGen = latestPortableGeneration
         let targetLocalGen = latestLocalGeneration
         let needPortable = targetPortableGen > persistedPortableGeneration
         let needLocal = targetLocalGen > persistedLocalGeneration
+        let batch = drainGranularSQLiteWriteBatch(needPortable: needPortable || persistenceError != nil, needLocal: needLocal || persistenceError != nil)
 
-        guard needPortable || needLocal || persistenceError != nil else {
-            persistence.drainPendingWrites()
+        guard !batch.isEmpty else {
+            persistence.drainPendingWrites(checkpoint: checkpointForQuit)
             return true
         }
-
-        let portablePayload: PortableStoreSnapshot? = needPortable ? makeCurrentPortableSnapshot() : nil
-        let localPayload: LocalDeviceSettings? = needLocal ? makeCurrentLocalSettings() : nil
 
         isSaving = true
         defer { isSaving = false }
 
         do {
-            try persistence.saveWorkspace(portable: portablePayload, local: localPayload)
+            try persistence.commitBatch(batch)
+            if checkpointForQuit {
+                persistence.drainPendingWrites(checkpoint: true)
+            }
             if needPortable { persistedPortableGeneration = targetPortableGen }
             if needLocal { persistedLocalGeneration = targetLocalGen }
             hasUnsavedChanges = false
@@ -1933,6 +2203,9 @@ public final class CanvasStore {
             onPersistenceHealthChanged?(true)
             return true
         } catch {
+            requeueFailedBatchQueues(batch)
+            needsFullPortableReplace = true
+            needsFullLocalReplace = true
             hasUnsavedChanges = true
             persistenceError = error.localizedDescription
             errorBanner = "Unsaved changes: \(error.localizedDescription)"
@@ -1943,12 +2216,19 @@ public final class CanvasStore {
 
     // MARK: - Private O(1) Mutation & Index Maintenance
 
-    private func mutateCard(_ cardId: UUID, _ mutation: (inout Card) -> Void) {
+    internal func mutateCard(_ cardId: UUID, _ mutation: (inout Card) -> Void) {
         guard let previous = cardsById[cardId] else { return }
         var updated = previous
         mutation(&updated)
         updated.updatedAt = Date()
         cardsById[cardId] = updated
+
+        let changedFields = detectChangedCardFieldGroups(from: previous, to: updated)
+        if !changedFields.isEmpty {
+            dirtyCardIds.insert(cardId)
+            deletedCardIds.remove(cardId)
+            recordCardFieldTimestampsAndSync(updated, changedFields: changedFields)
+        }
 
         // Incrementally maintain derived backlink index if segments changed
         if previous.segments != updated.segments {
@@ -1993,7 +2273,7 @@ public final class CanvasStore {
         markDirtyAndScheduleSave()
     }
 
-    private func rebuildAllDerivedIndexes() {
+    internal func rebuildAllDerivedIndexes() {
         cardIdsByProfile.removeAll(keepingCapacity: true)
         for profile in profiles {
             cardIdsByProfile[profile.id] = []
@@ -2006,7 +2286,7 @@ public final class CanvasStore {
         backlinkVersion += 1
     }
 
-    private func addBacklinks(from parent: Card) {
+    internal func addBacklinks(from parent: Card) {
         var counts: [UUID: Int] = [:]
         for segment in parent.segments {
             if case .reference(let ref) = segment {
@@ -2018,7 +2298,7 @@ public final class CanvasStore {
         }
     }
 
-    private func removeBacklinks(from parent: Card) {
+    internal func removeBacklinks(from parent: Card) {
         var seen = Set<UUID>()
         for segment in parent.segments {
             if case .reference(let ref) = segment, seen.insert(ref.targetCardId).inserted {
@@ -2030,7 +2310,7 @@ public final class CanvasStore {
         }
     }
 
-    private func rebuildActiveProfileCaches() {
+    internal func rebuildActiveProfileCaches() {
         let ids = cardIdsByProfile[activeProfileId] ?? []
         var profileCards: [Card] = []
         profileCards.reserveCapacity(ids.count)
@@ -2053,8 +2333,36 @@ public final class CanvasStore {
             }
     }
 
-    private func pruneUnreferencedImageAssets() {
-        let referenced = Set(cardsById.values.compactMap(\.imageAssetId))
-        imageStore.pruneUnusedAssets(keeping: referenced)
+    /// Prunes unused PNG files off `@MainActor` keeping the union of committed SQLite refs
+    /// (`cards` ∪ `card_revisions` ∪ `trash_items` ∪ `sync_outbox`) AND in-memory / unflushed refs
+    /// so debounced saves can never race with pruning to delete a newly attached or trashed image.
+    internal func pruneUnreferencedImageAssets() {
+        var protectedIds = Set<String>()
+        for card in cardsById.values {
+            if let assetId = card.imageAssetId {
+                protectedIds.insert(assetId)
+            }
+        }
+        for rev in pendingRevisions {
+            if let assetId = rev.snapshot.imageAssetId {
+                protectedIds.insert(assetId)
+            }
+        }
+        for trash in pendingTrashItems where trash.snapshotJSON.contains("imageAssetId") {
+            if let data = trash.snapshotJSON.data(using: .utf8),
+               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                if let assetId = obj["imageAssetId"] as? String {
+                    protectedIds.insert(assetId)
+                }
+                if let nestedCards = obj["cards"] as? [[String: Any]] {
+                    for cardObj in nestedCards {
+                        if let assetId = cardObj["imageAssetId"] as? String {
+                            protectedIds.insert(assetId)
+                        }
+                    }
+                }
+            }
+        }
+        persistence.pruneUnreferencedAssetsAsync(in: imageStore, extraProtectedIds: protectedIds)
     }
 }

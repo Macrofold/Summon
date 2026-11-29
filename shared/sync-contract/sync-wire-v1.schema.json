@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://getsummon.app/schemas/sync-wire-v1.schema.json",
+  "title": "Summon Personal Cloud Sync Wire Protocol v1",
+  "type": "object",
+  "$defs": {
+    "entityType": {
+      "type": "string",
+      "enum": ["workspace", "card", "custom_theme", "preferences", "revision", "trash"]
+    },
+    "mutationOperation": {
+      "type": "string",
+      "enum": ["upsert", "delete", "pin"]
+    },
+    "cardFieldGroup": {
+      "type": "string",
+      "enum": [
+        "title",
+        "cardDescription",
+        "segments",
+        "appearance",
+        "frame",
+        "terminalConfig",
+        "browserConfig"
+      ]
+    },
+    "revisionKind": {
+      "type": "string",
+      "enum": ["auto", "named", "pre_restore", "conflict_backup", "pre_delete"]
+    },
+    "syncMutation": {
+      "type": "object",
+      "required": [
+        "mutationId",
+        "entityType",
+        "entityId",
+        "operation",
+        "baseRev",
+        "clientTimestamp",
+        "changedFields",
+        "payload"
+      ],
+      "properties": {
+        "mutationId": { "type": "string", "minLength": 1 },
+        "entityType": { "$ref": "#/$defs/entityType" },
+        "entityId": { "type": "string", "minLength": 1 },
+        "operation": { "$ref": "#/$defs/mutationOperation" },
+        "baseRev": { "type": "integer", "minimum": 0 },
+        "clientTimestamp": { "type": "string", "format": "date-time" },
+        "changedFields": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "payload": { "type": "object" }
+      }
+    },
+    "pushRequest": {
+      "type": "object",
+      "required": ["mutations"],
+      "properties": {
+        "mutations": {
+          "type": "array",
+          "maxItems": 100,
+          "items": { "$ref": "#/$defs/syncMutation" }
+        }
+      }
+    },
+    "pushResultItem": {
+      "type": "object",
+      "required": ["mutationId", "status", "serverRev"],
+      "properties": {
+        "mutationId": { "type": "string" },
+        "status": {
+          "type": "string",
+          "enum": ["applied", "merged", "conflict_backup_saved", "revived"]
+        },
+        "serverRev": { "type": "integer", "minimum": 1 },
+        "conflictRevisionId": { "type": ["string", "null"] }
+      }
+    },
+    "pushResponse": {
+      "type": "object",
+      "required": ["results", "latestCursor"],
+      "properties": {
+        "results": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/pushResultItem" }
+        },
+        "latestCursor": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "pullResponse": {
+      "type": "object",
+      "required": ["changes", "nextCursor", "hasMore"],
+      "properties": {
+        "changes": {
+          "type": "object",
+          "required": ["workspaces", "cards", "customThemes", "preferences", "revisions", "trash"],
+          "properties": {
+            "workspaces": { "type": "array", "items": { "type": "object" } },
+            "cards": { "type": "array", "items": { "type": "object" } },
+            "customThemes": { "type": "array", "items": { "type": "object" } },
+            "preferences": { "type": ["object", "null"] },
+            "revisions": { "type": "array", "items": { "type": "object" } },
+            "trash": { "type": "array", "items": { "type": "object" } }
+          }
+        },
+        "nextCursor": { "type": "integer", "minimum": 0 },
+        "hasMore": { "type": "boolean" }
+      }
+    },
+    "errorEnvelope": {
+      "type": "object",
+      "required": ["error"],
+      "properties": {
+        "error": {
+          "type": "object",
+          "required": ["code", "message"],
+          "properties": {
+            "code": { "type": "string" },
+            "message": { "type": "string" },
+            "retryAfterSeconds": { "type": ["integer", "null"] }
+          }
+        }
+      }
+    }
+  }
+}

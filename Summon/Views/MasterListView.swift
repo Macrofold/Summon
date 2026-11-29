@@ -434,6 +434,14 @@ private struct MasterListRowView: View {
             .help("Edit “\(card.title)”")
             .accessibilityLabel("Edit \(card.title)")
 
+            if !store.isCardEffectivelySynced(card) {
+                Image(systemName: "icloud.slash")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(theme.textTertiary)
+                    .help("Local Only — stays on this computer")
+                    .accessibilityLabel("Local Only")
+            }
+
             // Persistent in-row Show dedicated card toggle — never copies, deletes, or opens Edit (§11, A25)
             Button {
                 store.toggleDedicatedVisibility(cardId: card.id)
@@ -476,6 +484,15 @@ private struct MasterListRowView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(card.hasDescription ? "\(card.title). \(card.cardDescription)" : card.title)
+        .contextMenu {
+            Button("Version History…") {
+                store.historyModalCardId = card.id
+            }
+            Button(store.isCardSyncEnabled(card.id) ? "Turn Off Sync…" : "Turn On Sync") {
+                store.requestToggleCardSync(cardId: card.id, enabled: !store.isCardSyncEnabled(card.id))
+            }
+            .disabled(!store.isProfileSyncEnabled(card.profileId))
+        }
     }
 
     private func updateCanvasHighlight(active: Bool) {

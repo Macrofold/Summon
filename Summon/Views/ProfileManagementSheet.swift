@@ -327,6 +327,30 @@ struct ManageProfilesModalView: View {
                     Spacer()
 
                     Button {
+                        let nextSync = !store.isProfileSyncEnabled(profile.id)
+                        store.requestToggleProfileSync(profileId: profile.id, enabled: nextSync)
+                    } label: {
+                        Image(systemName: store.isProfileSyncEnabled(profile.id) ? "icloud" : "icloud.slash")
+                            .font(.system(size: 12))
+                            .foregroundStyle(store.isProfileSyncEnabled(profile.id) ? theme.textSecondary : .orange)
+                    }
+                    .controlSize(.small)
+                    .help(store.isProfileSyncEnabled(profile.id) ? "Synced — click to turn off sync" : "Local Only — click to enable sync")
+                    .accessibilityLabel("Toggle sync for \(profile.name)")
+
+                    Button {
+                        onDismiss()
+                        store.switchProfile(to: profile.id)
+                        store.isWorkspaceTrashOpen = true
+                    } label: {
+                        Image(systemName: "clock.arrow.circlepath")
+                            .font(.system(size: 12))
+                    }
+                    .controlSize(.small)
+                    .help("History & Trash for \(profile.name)")
+                    .accessibilityLabel("History and Trash for \(profile.name)")
+
+                    Button {
                         exportStatusMessage = nil
                         exportingProfile = profile
                     } label: {

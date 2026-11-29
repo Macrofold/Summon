@@ -88,8 +88,8 @@ private struct OverlayThemedCanvasView: View {
             // 9. Top HUD Pill, Copy Confirmation & Status Banners
             OverlayTopChromeLayer(store: store, onOpenSettings: onOpenSettings)
 
-            // 10. Floating Modals (Card Type Picker, New Profile, Manage Profiles, Delete Confirmation / Blocked)
-            OverlayModalsLayer(store: store)
+            // 10. Floating Modals (Card Type Picker, New Profile, Manage Profiles, Delete, History, Trash, Sync)
+            OverlayModalsLayer(store: store, onOpenSettings: onOpenSettings)
         }
         .frame(width: usableSize.width, height: usableSize.height, alignment: .topLeading)
         .coordinateSpace(name: "canvasSpace")
@@ -443,6 +443,20 @@ private struct OverlayTopChromeLayer: View {
 
                     // Direct Quit / App menu right in the HUD pill (always reachable even on notched MacBooks)
                     Menu {
+                        if store.accountUIState != .signedOut {
+                            Text(store.syncStatus.statusLine)
+                            if store.hasSyncAttentionIndicator {
+                                Button("Review in Settings…", action: onOpenSettings)
+                            } else if store.canRunCloudSync {
+                                Button("Sync Now") {
+                                    Task { await store.syncCoordinator.syncNow() }
+                                }
+                            }
+                            Divider()
+                        }
+                        Button("History & Trash…") {
+                            store.isWorkspaceTrashOpen = true
+                        }
                         Button("Settings…", action: onOpenSettings)
                         if AutoPasteService.isSupportedInBuild {
                             Toggle("Auto-Paste into Active App", isOn: Binding(
@@ -459,17 +473,26 @@ private struct OverlayTopChromeLayer: View {
                             NSApp.terminate(nil)
                         }
                     } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(theme.textSecondary)
-                            .frame(width: 22, height: 22)
-                            .contentShape(Circle())
+                        ZStack(alignment: .topTrailing) {
+                            Image(systemName: "ellipsis")
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(theme.textSecondary)
+                                .frame(width: 22, height: 22)
+                                .contentShape(Circle())
+                            if store.hasSyncAttentionIndicator {
+                                Circle()
+                                    .fill(Color.orange)
+                                    .frame(width: 6, height: 6)
+                                    .offset(x: -1, y: 1)
+                            }
+                        }
                     }
                     .menuStyle(.borderlessButton)
                     .menuIndicator(.hidden)
                     .fixedSize()
-                    .help("App menu")
+                    .help(store.hasSyncAttentionIndicator ? "App menu (sync attention needed)" : "App menu")
                     .accessibilityLabel("Summon menu")
+                    .accessibilityValue(store.hasSyncAttentionIndicator ? "Sync attention needed" : "")
                 }
                 .padding(.horizontal, 13)
                 .padding(.vertical, 6)
@@ -509,6 +532,25 @@ private struct OverlayTopChromeLayer: View {
                 .padding(.vertical, 8)
                 .adaptiveGlassControl(cornerRadius: 999)
                 .accessibilityLabel("\(willAutoPaste ? "Pasting" : "Copied") \(toast.cardTitle)")
+            }
+
+            if let undoToast = store.undoRestoreToast {
+                HStack(spacing: 10) {
+                    Image(systemName: "clock.arrow.circlepath")
+                        .foregroundStyle(theme.accent)
+                    Text(undoToast.message)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(theme.textPrimary)
+                    Button("Undo") {
+                        store.undoLastRevisionRestore()
+                    }
+                    .controlSize(.small)
+                    .buttonStyle(.borderedProminent)
+                    .tint(theme.accent)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .adaptiveGlassControl(cornerRadius: 999)
             }
 
             if let errorBanner = store.errorBanner {
@@ -552,6 +594,7 @@ private struct OverlayTopChromeLayer: View {
 
 private struct OverlayModalsLayer: View {
     let store: CanvasStore
+    let onOpenSettings: () -> Void
 
     var body: some View {
         Group {
@@ -563,7 +606,7 @@ private struct OverlayModalsLayer: View {
                         store: store,
                         onSelectType: { selectedType in
                             store.isNewCardTypePickerOpen = false
-                            _ = store.createCard(ofType: selectedType, openInEditor: true)
+                            _ = store.tryCreateCard(ofType: selectedType, openInEditor: true)
                         },
                         onDismiss: {
                             store.isNewCardTypePickerOpen = false
@@ -628,6 +671,83 @@ private struct OverlayModalsLayer: View {
                         },
                         onCancel: {
                             store.deleteConfirmationCardId = nil
+                        }
+                    )
+                }
+            }
+
+            if store.isWorkspaceTrashOpen {
+                modalScrim {
+                    store.isWorkspaceTrashOpen = false
+                } content: {
+                    WorkspaceTrashModalView(
+                        profileId: store.activeProfileId,
+                        store: store,
+                        onDismiss: { store.isWorkspaceTrashOpen = false }
+                    )
+                }
+            }
+
+            if let historyCardId = store.historyModalCardId {
+                modalScrim {
+                    store.historyModalCardId = nil
+                } content: {
+                    VersionHistoryModalView(
+                        cardId: historyCardId,
+                        store: store,
+                        onDismiss: { store.historyModalCardId = nil }
+                    )
+                }
+            }
+
+            if let syncOffTarget = store.pendingSyncOffTarget {
+                modalScrim {
+                    store.pendingSyncOffTarget = nil
+                } content: {
+                    SyncOffConfirmationModalView(
+                        target: syncOffTarget,
+                        onConfirm: { choice in
+                            store.confirmSyncOffChoice(choice)
+                        },
+                        onCancel: {
+                            store.pendingSyncOffTarget = nil
+                        }
+                    )
+                }
+            }
+
+            if let limitKind = store.activeBasicLimitPrompt {
+                modalScrim {
+                    store.activeBasicLimitPrompt = nil
+                } content: {
+                    BasicLimitModalView(
+                        limitKind: limitKind,
+                        isSignedOut: store.accountUIState == .signedOut,
+                        onUpgrade: {
+                            store.activeBasicLimitPrompt = nil
+                            onOpenSettings()
+                        },
+                        onDismiss: {
+                            store.activeBasicLimitPrompt = nil
+                        }
+                    )
+                }
+            }
+
+            if let firstSignIn = store.pendingFirstSignIn {
+                modalScrim {
+                    store.pendingFirstSignIn = nil
+                } content: {
+                    FirstSignInMergeModalView(
+                        context: firstSignIn,
+                        onMergeChoice: { choice in
+                            Task { await store.applyFirstSignInMergeChoice(choice) }
+                        },
+                        onSwitchChoice: { choice in
+                            Task { await store.applyAccountSwitchChoice(choice) }
+                        },
+                        onCancel: {
+                            store.pendingFirstSignIn = nil
                         }
                     )
                 }

@@ -56,6 +56,11 @@ private struct SettingsThemedContent: View {
                 .tabItem {
                     Label("Privacy & Storage", systemImage: "lock.shield")
                 }
+
+            AccountSettingsTabView(store: store)
+                .tabItem {
+                    Label("Account", systemImage: "person.crop.circle")
+                }
         }
         .padding(20)
         .frame(minWidth: 640, idealWidth: 700, minHeight: 580, idealHeight: 680)
@@ -260,10 +265,10 @@ private struct SettingsThemedContent: View {
                         .font(.system(size: 24))
                         .foregroundStyle(resolvedTheme.accent)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("100% Local & Sandboxed")
+                        Text("Local-First & Sandboxed")
                             .font(AppTypography.title(.standard, traits: resolvedTheme.traits))
                             .foregroundStyle(resolvedTheme.textPrimary)
-                        Text("No accounts, no network connections, no background app scanning, and no telemetry.")
+                        Text("Works 100% locally without an account. Zero telemetry, zero background app scanning, and optional Pro Cloud Sync only when you sign in.")
                             .font(.system(size: 12))
                             .foregroundStyle(resolvedTheme.textSecondary)
                     }
@@ -303,8 +308,8 @@ private struct SettingsThemedContent: View {
                             .frame(maxWidth: 320, alignment: .trailing)
 
                         Button("Reveal in Finder") {
-                            let target = FileManager.default.fileExists(atPath: store.persistence.storeFileURL.path)
-                                ? store.persistence.storeFileURL
+                            let target = FileManager.default.fileExists(atPath: store.persistence.databaseFileURL.path)
+                                ? store.persistence.databaseFileURL
                                 : store.persistence.baseDirectory
                             NSWorkspace.shared.activateFileViewerSelecting([target])
                         }

@@ -15,9 +15,26 @@ import {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+async function logTrashChange(
+  tx: QueryExecutor,
+  ownerUserId: string,
+  entityId: string,
+  serverRev: number,
+  now: Date
+): Promise<void> {
+  await tx.query(
+    `/* query:sync_changes.insert */
+     INSERT INTO sync_changes (owner_user_id, entity_type, entity_id, server_rev, created_at)
+     VALUES ($1, $2, $3, $4, $5)
+     RETURNING seq`,
+    [ownerUserId, 'trash', entityId, serverRev, now.toISOString()]
+  );
+}
+
 /**
  * Shared helper: revives a soft-deleted workspace (edit-wins-over-delete / card restore) and emits
- * its `'workspace'` `sync_changes` entry so other signed-in devices restore the workspace before its cards.
+ * its `'workspace'` and `'trash'` `sync_changes` entries so other signed-in devices restore the workspace
+ * and drop any stale Trash entry for it.
  */
 export async function reviveWorkspaceIfDeleted(
   tx: QueryExecutor,
@@ -42,6 +59,7 @@ export async function reviveWorkspaceIfDeleted(
      RETURNING seq`,
     [ownerUserId, 'workspace', workspaceId, revivedRev, now.toISOString()]
   );
+  await logTrashChange(tx, ownerUserId, workspaceId, revivedRev, now);
   return Number(seqRes.rows[0]?.seq ?? 0);
 }
 
@@ -236,6 +254,7 @@ export async function handleRestoreTrashItem(params: {
          RETURNING seq`,
         [params.ctx.userId, 'card', targetId, nextRev, now.toISOString()]
       );
+      await logTrashChange(tx, params.ctx.userId, targetId, nextRev, now);
 
       await tx.query(
         `/* query:workspace_activity.insert */
@@ -303,6 +322,7 @@ export async function handleRestoreTrashItem(params: {
        RETURNING seq`,
       [params.ctx.userId, 'workspace', targetId, nextWsRev, now.toISOString()]
     );
+    await logTrashChange(tx, params.ctx.userId, targetId, nextWsRev, now);
 
     for (const c of restoredCards.rows) {
       await tx.query(
@@ -312,6 +332,7 @@ export async function handleRestoreTrashItem(params: {
          RETURNING seq`,
         [params.ctx.userId, 'card', c.id, Number(c.server_rev), now.toISOString()]
       );
+      await logTrashChange(tx, params.ctx.userId, c.id, Number(c.server_rev), now);
     }
 
     return {
@@ -348,6 +369,8 @@ export async function handleDeleteTrashItem(params: {
         [params.ctx.userId, -freedBytes, now.toISOString()]
       );
     }
+
+    await logTrashChange(tx, params.ctx.userId, targetId, 1, now);
 
     return { deleted: true, freedBytes };
   });
@@ -408,6 +431,13 @@ export async function handleEmptyTrash(params: {
          UPDATE users SET storage_bytes_used = GREATEST(0, storage_bytes_used + $2), updated_at = $3 WHERE id = $1`,
         [params.ctx.userId, -freedBytes, now.toISOString()]
       );
+    }
+
+    for (const c of deletedCards.rows) {
+      await logTrashChange(tx, params.ctx.userId, c.id, 1, now);
+    }
+    for (const w of deletedWorkspaces.rows) {
+      await logTrashChange(tx, params.ctx.userId, w.id, 1, now);
     }
 
     return {

@@ -887,7 +887,7 @@ describe('Windows SYN06: Shared Golden Vectors, SQLite WAL, Auth0 Loopback & Syn
           },
         ],
         customThemes: [],
-        embeddedImages: {
+        embeddedAssets: {
           [pngHash]: validPngBase64,
         },
       }),
@@ -935,6 +935,20 @@ describe('Windows SYN06: Shared Golden Vectors, SQLite WAL, Auth0 Loopback & Syn
     expect(addOutbox).toHaveLength(1);
     expect(addOutbox[0].entityType).toBe('card');
     expect(addOutbox[0].operation).toBe('upsert');
+
+    // 4. replaceWorkspace with importCustomThemes=true enqueues deletes for removed custom themes
+    sqlite.removeOutboxMutations(sqlite.fetchReadyOutbox().map((m) => m.mutationId));
+    controller.commitValidatedImport(validated, {
+      mode: 'replaceWorkspace',
+      importCustomThemes: true,
+      applyImportedActiveTheme: false,
+    });
+    expect(controller.getPortableSettings().customThemes).toHaveLength(0);
+    expect(
+      sqlite
+        .fetchReadyOutbox()
+        .some((m) => m.entityType === 'custom_theme' && m.entityId === 'CUSTOM-KEEP-1' && m.operation === 'delete')
+    ).toBe(true);
     sqlite.closeAndCheckpoint();
   });
 
@@ -1063,8 +1077,16 @@ describe('Windows SYN06: Shared Golden Vectors, SQLite WAL, Auth0 Loopback & Syn
           { status: 200 }
         );
       }
-      if (url.endsWith(`/assets/${validAssetId}/presign-download`)) {
-        return new Response(JSON.stringify({ downloadUrl: 'https://s3.mock.local/asset.png' }), { status: 200 });
+      if (url.endsWith('/assets/presign-download') && init?.method === 'POST') {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { hashes?: string[] };
+        expect(body.hashes).toContain(validAssetId);
+        return new Response(
+          JSON.stringify({
+            downloadUrls: [{ sha256: validAssetId, getUrl: 'https://s3.mock.local/asset.png', expiresInSeconds: 300 }],
+            missing: [],
+          }),
+          { status: 200 }
+        );
       }
       if (url === 'https://s3.mock.local/asset.png') {
         return new Response(new Uint8Array(validPng), { status: 200 });
@@ -1144,6 +1166,180 @@ describe('Windows SYN06: Shared Golden Vectors, SQLite WAL, Auth0 Loopback & Syn
     expect(sqlite.getCardServerRev(remoteCardId)).toBe(0);
     // Local card stays preserved on disk
     expect(sqlite.loadWorkspace().portable.cards.some((c) => c.id === remoteCardId)).toBe(true);
+    sqlite.closeAndCheckpoint();
+  });
+
+  it('batches asset presign-upload, clears purged Trash on pull, normalizes terminal paths & drafts, falls back to baseThemeId, and enqueues preferences/revision/trash outbox mutations', async () => {
+    const dir = makeTempDir();
+    const sqlite = new SummonSqliteStore(dir);
+    const images = new ImageAssetStore(dir);
+    const controller = new WorkspaceController(new StorePersistence(dir), images, {
+      sqliteStore: sqlite,
+      isSyncOutboxEnabled: () => true,
+    });
+    const usable = { width: 1280, height: 800 };
+
+    // 1. Store a real PNG asset, create a card referencing it, normalize home terminalDirectory, and auto-clear draft on title commit.
+    const validPng = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64'
+    );
+    const assetHash = crypto.createHash('sha256').update(validPng).digest('hex');
+    expect(images.storeVerifiedAsset(assetHash, validPng)).toBe(true);
+
+    const created = controller.applyMutation({
+      type: 'createCard',
+      cardType: 'terminal',
+      usableSize: usable,
+      initialTitle: 'Draft Terminal',
+    });
+    const cardId = created.createdCardId!;
+    const activeProfileId = controller.getActiveProfileId();
+    controller.applyMutation({
+      type: 'setDraft',
+      draft: { cardId, profileId: activeProfileId, unfinishedTitle: 'Unsaved Title', updatedAt: '2026-12-01T00:00:00Z' },
+    });
+    expect(controller.getLocalSettings().drafts).toHaveLength(1);
+
+    const homeSubdir = path.join(os.homedir(), 'projects', 'summon-app');
+    controller.applyMutation({
+      type: 'updateCard',
+      cardId,
+      patch: { title: 'Committed Terminal', terminalDirectory: homeSubdir, imageAssetId: assetHash, labelMode: 'image' },
+    });
+    expect(controller.getCard(cardId)?.terminalDirectory).toBe('~/projects/summon-app');
+    expect(controller.getLocalSettings().drafts).toHaveLength(0);
+
+    // 2. Named revision, pin toggle, portable settings, shortcut update, custom theme fallback, and Trash purge all enqueue outbox mutations.
+    expect(controller.saveNamedRevision(cardId, 'V1').ok).toBe(true);
+    const namedRev = sqlite.fetchRevisions(cardId, true)[0];
+    expect(controller.setRevisionPinned(namedRev.id, false, 'Unpinned').ok).toBe(true);
+
+    const customTheme: CustomTheme = {
+      id: 'CUSTOM-NORD-1',
+      name: 'My Nord',
+      baseThemeId: 'nordic',
+      surfaceEffect: 'frostedGlass',
+      backdropBlurStyle: 'softMist',
+      backdropBlurIntensity: 0.4,
+      backdropTintLight: 0.2,
+      backdropTintDark: 0.4,
+      runningGlowColorHex: '#34D399',
+      overrides: {},
+      createdAt: '2026-12-01T00:00:00Z',
+      updatedAt: '2026-12-01T00:00:00Z',
+    };
+    expect(controller.applyMutation({ type: 'saveCustomTheme', theme: customTheme }).ok).toBe(true);
+    expect(controller.applyMutation({ type: 'deleteCustomTheme', themeId: 'CUSTOM-NORD-1' }).ok).toBe(true);
+    expect(controller.getPortableSettings().themeId).toBe('nordic');
+
+    expect(
+      controller.applyMutation({
+        type: 'updateLocalSettings',
+        patch: { shortcutsByOS: { windows: { accelerator: 'Alt+Space' } } },
+      }).ok
+    ).toBe(true);
+
+    // Seed a local Trash item and verify permanent delete enqueues 'trash' 'delete'
+    const purgedId = '55555555-5555-4555-8555-555555555555';
+    sqlite.upsertTrashItem({
+      id: purgedId,
+      itemType: 'card',
+      profileId: activeProfileId,
+      title: 'Trash Me',
+      cardType: 'snippet',
+      snapshotJSON: '{}',
+      deletedByDevice: 'WinPC',
+      deletedAtMs: Date.now(),
+      expiresAtMs: Date.now() + 86_400_000,
+      syncedToCloud: true,
+    });
+    expect(controller.deleteTrashItemPermanently(purgedId).ok).toBe(true);
+
+    const outbox = sqlite.fetchReadyOutbox();
+    expect(outbox.some((m) => m.entityType === 'preferences' && m.operation === 'upsert')).toBe(true);
+    expect(outbox.some((m) => m.entityType === 'revision' && m.operation === 'upsert')).toBe(true);
+    expect(outbox.some((m) => m.entityType === 'revision' && m.operation === 'pin')).toBe(true);
+    expect(outbox.some((m) => m.entityType === 'trash' && m.entityId === purgedId && m.operation === 'delete')).toBe(true);
+
+    // 3. Seed another Trash row that gets purged remotely, then run syncNow() to verify batched POST /assets/presign-upload + purged Trash pull removal.
+    const remotelyPurgedId = '66666666-6666-4666-8666-666666666666';
+    sqlite.upsertTrashItem({
+      id: remotelyPurgedId,
+      itemType: 'card',
+      profileId: activeProfileId,
+      title: 'Remotely Purged',
+      cardType: 'snippet',
+      snapshotJSON: '{}',
+      deletedByDevice: 'Mac',
+      deletedAtMs: Date.now(),
+      expiresAtMs: Date.now() + 86_400_000,
+      syncedToCloud: true,
+    });
+
+    let presignUploadBody: { assets?: Array<{ sha256: string; byteSize: number }> } | null = null;
+    let uploadedBytesCount = 0;
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/assets/presign-upload') && init?.method === 'POST') {
+        presignUploadBody = JSON.parse(String(init?.body ?? '{}')) as {
+          assets?: Array<{ sha256: string; byteSize: number }>;
+        };
+        return new Response(
+          JSON.stringify({
+            alreadyExists: [],
+            uploadUrls: [{ sha256: assetHash, putUrl: 'https://s3.mock.local/upload.png', expiresInSeconds: 300 }],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url === 'https://s3.mock.local/upload.png' && init?.method === 'PUT') {
+        uploadedBytesCount = init.body ? (init.body as Uint8Array).byteLength : 0;
+        return new Response('', { status: 200 });
+      }
+      if (url.endsWith('/sync/push')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { mutations: Array<{ mutationId: string }> };
+        return new Response(
+          JSON.stringify({
+            results: body.mutations.map((m) => ({ mutationId: m.mutationId, status: 'applied', serverRev: 2 })),
+            latestCursor: 15,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/sync/pull')) {
+        return new Response(
+          JSON.stringify({
+            changes: {
+              trash: [{ id: remotelyPurgedId, purged: true }],
+            },
+            nextCursor: 16,
+            hasMore: false,
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    };
+
+    const auth = new WindowsAuthSessionManager({ baseDirectory: dir, fetchImpl: mockFetch });
+    auth.saveSession({
+      accessToken: 'live-jwt',
+      refreshToken: 'live-ref',
+      idToken: null,
+      expiresAtMs: Date.now() + 600_000,
+    });
+    const coordinator = new WindowsSyncCoordinator({
+      sqlite,
+      auth,
+      imageStore: images,
+      fetchImpl: mockFetch,
+    });
+
+    await coordinator.syncNow();
+    expect(presignUploadBody).toEqual({ assets: [{ sha256: assetHash, byteSize: validPng.byteLength }] });
+    expect(uploadedBytesCount).toBe(validPng.byteLength);
+    expect(sqlite.getTrashItemById(remotelyPurgedId)).toBeNull();
     sqlite.closeAndCheckpoint();
   });
 });

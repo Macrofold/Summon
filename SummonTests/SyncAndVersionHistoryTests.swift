@@ -707,6 +707,71 @@ final class SyncAndVersionHistoryTests: XCTestCase {
         XCTAssertEqual(prefStore.settings.themeId, ThemeCatalog.nord.id)
     }
 
+    func testMixedDirtyPortableSettingsPersistencePurgedTrashAndAccountReset() throws {
+        let dir = tempDir.appendingPathComponent("mixed_dirty_and_reset", isDirectory: true)
+        let persistence = CanvasStorePersistence(baseDirectory: dir)
+        let store = CanvasStore(persistence: persistence, clipboard: MockClipboard(), enforcePlanLimits: false, startSyncObservers: false)
+        store.autosaveDebounceNanoseconds = 0
+
+        // 1. Mixed dirty batch: edit a card AND change Theme Studio appearance in the same flush.
+        //    Portable settings must persist even when dirtyCardIds is non-empty!
+        let card = try store.tryCreateCard(ofType: .snippet, openInEditor: false).get()
+        store.updateCardTitle(cardId: card.id, rawInput: "Mixed Batch Card")
+        store.updateTheme(id: ThemeCatalog.nord.id)
+        store.updateBackdropBlurIntensity(0.75)
+        store.updateBackdropTintDark(0.42)
+        XCTAssertTrue(store.flushPendingSave(checkpointForQuit: true))
+        persistence.closeForQuit()
+
+        let reloadedPersistence = CanvasStorePersistence(baseDirectory: dir)
+        let reloaded = CanvasStore(persistence: reloadedPersistence, clipboard: MockClipboard(), enforcePlanLimits: false, startSyncObservers: false)
+        reloaded.autosaveDebounceNanoseconds = 0
+        XCTAssertEqual(reloaded.settings.themeId, ThemeCatalog.nord.id)
+        XCTAssertEqual(reloaded.settings.backdropBlurIntensity, 0.75, accuracy: 0.001)
+        XCTAssertEqual(reloaded.settings.backdropTintDark, 0.42, accuracy: 0.001)
+
+        // 2. Pulled `{ id, purged: true }` Trash tombstone decodes cleanly and removes stale local Trash row.
+        reloaded.deleteCard(cardId: card.id)
+        XCTAssertTrue(reloaded.flushPendingSave())
+        XCTAssertTrue(reloadedPersistence.fetchTrashItems().contains(where: { $0.id == card.id }))
+
+        let pullWireJSON = """
+        {
+          "changes": {
+            "trash": [{ "id": "\(card.id.uuidString)", "purged": true }]
+          },
+          "nextCursor": 99,
+          "hasMore": false
+        }
+        """
+        let decodedPull = try SummonJSONCoding.makeDecoder().decode(SyncPullResponse.self, from: Data(pullWireJSON.utf8))
+        XCTAssertEqual(decodedPull.changes.purgedTrashIds, [card.id])
+        reloaded.applyRemotePullChanges(decodedPull.changes, nextCursor: decodedPull.nextCursor)
+        XCTAssertTrue(reloaded.flushPendingSave())
+        XCTAssertFalse(reloadedPersistence.fetchTrashItems().contains(where: { $0.id == card.id }))
+
+        // 3. Account deletion with wipeLocalData clears custom themes & conflict state cleanly.
+        let theme = CustomTheme(
+            id: "custom-wipe-check",
+            name: "Wipe Theme",
+            baseThemeId: ThemeCatalog.studio.id,
+            surfaceEffect: .frostedGlass,
+            backdropBlurStyle: AppSettings.defaultBackdropBlurStyle,
+            backdropBlurIntensity: 0.5,
+            backdropTintLight: 0.2,
+            backdropTintDark: 0.3,
+            runningGlowColorHex: "#3B82F6",
+            overrides: ThemeOverrides()
+        )
+        reloaded.settings.customThemes.append(theme)
+        reloaded.unreviewedConflictCardIds.insert(UUID())
+        reloaded.handleCompletedAccountDeletion(wipeLocalData: true)
+        XCTAssertTrue(reloaded.settings.customThemes.isEmpty)
+        XCTAssertTrue(reloaded.unreviewedConflictCardIds.isEmpty)
+        XCTAssertEqual(reloaded.totalCardCount, 0)
+        reloadedPersistence.closeForQuit()
+    }
+
     // MARK: - 5. Isolated Performance Experiments (EXP-SYNC-SQLITE-PERF & EXP-SYNC-DIFF-SCALE)
 
     func testExpSyncSQLitePerf3000Cards() throws {

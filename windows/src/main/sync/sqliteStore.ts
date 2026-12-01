@@ -1262,6 +1262,13 @@ export class SummonSqliteStore {
     return Number(row?.server_rev ?? 0);
   }
 
+  public getPortableSettingsServerRev(): number {
+    const row = this.stmt('SELECT server_rev FROM portable_settings WHERE singleton_id = 1;').get() as
+      | { server_rev?: number }
+      | undefined;
+    return Number(row?.server_rev ?? 0);
+  }
+
   public updateEntityServerRev(
     entityType: SyncEntityType,
     entityId: string,

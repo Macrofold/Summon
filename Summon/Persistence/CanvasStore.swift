@@ -233,7 +233,7 @@ public final class CanvasStore {
     @ObservationIgnored private var latestCopyRequestId: UUID?
     @ObservationIgnored private var activeCopyTask: Task<Void, Never>?
     @ObservationIgnored private var toastDismissTask: Task<Void, Never>?
-    @ObservationIgnored private var creationCounterByProfile: [UUID: Int] = [:]
+    @ObservationIgnored internal var creationCounterByProfile: [UUID: Int] = [:]
 
     /// Optional test hook for simulating slow large-card copy resolution (A41).
     @ObservationIgnored public var simulatedCopyDelayNanoseconds: UInt64 = 0
@@ -436,6 +436,10 @@ public final class CanvasStore {
     }
 
     internal func clearTransientStateForOverview() {
+        let closingCardId = editingCardId
+        if closingCardId != nil {
+            sealActiveEditingRevisionIfNeeded()
+        }
         editingCardId = nil
         editorBackStack.removeAll()
         currentEditorCaretLocation = 0
@@ -459,6 +463,9 @@ public final class CanvasStore {
         copiedToast = nil
         toastDismissTask?.cancel()
         toastDismissTask = nil
+        if let closingCardId {
+            applyDeferredRemoteUpdateIfAny(for: closingCardId)
+        }
     }
 
     /// Handles Escape key strictly in innermost-first order (§4.2, UI Blueprint §4.3).
@@ -657,7 +664,11 @@ public final class CanvasStore {
         // Record card type as most recently used
         var updatedRecents = settings.recentCardTypes.filter { $0 != cardType }
         updatedRecents.insert(cardType, at: 0)
-        settings.recentCardTypes = updatedRecents
+        if settings.recentCardTypes != updatedRecents {
+            settings.recentCardTypes = updatedRecents
+            dirtyPortableSettingsFlag = true
+            enqueuePreferencesUpsertIfSynced()
+        }
 
         let masterFrame = GeometryAdapter.adaptedMasterListFrame(
             stored: activeProfile.masterListFrame.cgRect,
@@ -857,12 +868,24 @@ public final class CanvasStore {
         commitPendingSaveAsyncIfDirty()
     }
 
+    private func markPortableSettingsDirty(syncAppearance: Bool = true, immediate: Bool = true) {
+        dirtyPortableSettingsFlag = true
+        if syncAppearance && syncMetadata.syncActiveAppearance {
+            enqueuePreferencesUpsertIfSynced()
+        }
+        if immediate {
+            markDirtyAndCommitAsync()
+        } else {
+            markDirtyAndScheduleSave()
+        }
+    }
+
     public func updateBackdropTintLight(_ value: Double) {
         let clamped = max(0.0, min(0.60, (value * 1000).rounded() / 1000))
         guard abs(settings.backdropTintLight - clamped) > 0.0005 else { return }
         settings.backdropTintLight = clamped
         settings.hasUnsavedThemeEdits = true
-        markDirtyAndCommitAsync()
+        markPortableSettingsDirty(immediate: false)
     }
 
     public func updateBackdropTintDark(_ value: Double) {
@@ -870,14 +893,14 @@ public final class CanvasStore {
         guard abs(settings.backdropTintDark - clamped) > 0.0005 else { return }
         settings.backdropTintDark = clamped
         settings.hasUnsavedThemeEdits = true
-        markDirtyAndCommitAsync()
+        markPortableSettingsDirty(immediate: false)
     }
 
     public func updateBackdropBlurStyle(_ style: BackdropBlurStyle) {
         guard settings.backdropBlurStyle != style else { return }
         settings.backdropBlurStyle = style
         settings.hasUnsavedThemeEdits = true
-        markDirtyAndCommitAsync()
+        markPortableSettingsDirty()
     }
 
     public func updateBackdropBlurIntensity(_ value: Double) {
@@ -885,7 +908,7 @@ public final class CanvasStore {
         guard abs(settings.backdropBlurIntensity - clamped) > 0.0005 else { return }
         settings.backdropBlurIntensity = clamped
         settings.hasUnsavedThemeEdits = true
-        markDirtyAndCommitAsync()
+        markPortableSettingsDirty(immediate: false)
     }
 
     public func updateRunningGlowColor(hex: String) {
@@ -893,7 +916,7 @@ public final class CanvasStore {
         guard settings.runningGlowColorHex != normalized else { return }
         settings.runningGlowColorHex = normalized
         settings.hasUnsavedThemeEdits = true
-        markDirtyAndCommitAsync()
+        markPortableSettingsDirty()
     }
 
     public func updateThemeOverrides(_ mutate: (inout ThemeOverrides) -> Void) {
@@ -902,7 +925,7 @@ public final class CanvasStore {
         guard copy != settings.themeOverrides else { return }
         settings.themeOverrides = copy
         settings.hasUnsavedThemeEdits = true
-        markDirtyAndCommitAsync()
+        markPortableSettingsDirty()
     }
 
     /// Saves the current edited theme configuration either back into the active "My Themes" entry
@@ -996,7 +1019,7 @@ public final class CanvasStore {
             settings.backdropTintDark = AppSettings.defaultBackdropTintDark
             settings.runningGlowColorHex = "#3B82F6"
             settings.hasUnsavedThemeEdits = false
-            markDirtyAndCommitAsync()
+            markPortableSettingsDirty()
         }
     }
 
@@ -1014,7 +1037,7 @@ public final class CanvasStore {
 
     private func applySavedCustomTheme(_ custom: CustomTheme) {
         applyCustomThemeFields(custom)
-        markDirtyAndCommitAsync()
+        markPortableSettingsDirty()
     }
 
     /// Inserts a pre-constructed card (used for tests / benchmarks).
@@ -1055,6 +1078,7 @@ public final class CanvasStore {
 
     public func openEditor(for cardId: UUID, pushCurrentToBackStack: Bool = false) {
         guard let target = cardsById[cardId], target.profileId == activeProfileId else { return }
+        let previousEditingId = editingCardId
         sealActiveEditingRevisionIfNeeded()
         commitPendingSaveAsyncIfDirty()
         isNewCardTypePickerOpen = false
@@ -1063,7 +1087,7 @@ public final class CanvasStore {
         deleteBlockedParents = nil
         deleteConfirmationCardId = nil
 
-        if pushCurrentToBackStack, let currentId = editingCardId, currentId != cardId {
+        if pushCurrentToBackStack, let currentId = previousEditingId, currentId != cardId {
             editorBackStack.append(EditorHistoryEntry(
                 cardId: currentId,
                 profileId: activeProfileId,
@@ -1076,6 +1100,9 @@ public final class CanvasStore {
         editingCardId = cardId
         currentEditorCaretLocation = 0
         editorReloadVersion += 1
+        if let previousEditingId, previousEditingId != cardId {
+            applyDeferredRemoteUpdateIfAny(for: previousEditingId)
+        }
         warmLatestRevisionCacheAsync(for: cardId)
     }
 
@@ -1085,6 +1112,7 @@ public final class CanvasStore {
             editorBackStack.removeAll()
             return
         }
+        let leavingCardId = editingCardId
         sealActiveEditingRevisionIfNeeded()
         commitPendingSaveAsyncIfDirty()
         isNewCardTypePickerOpen = false
@@ -1093,6 +1121,10 @@ public final class CanvasStore {
         editingCardId = previous.cardId
         currentEditorCaretLocation = previous.caretLocation
         editorReloadVersion += 1
+        if let leavingCardId, leavingCardId != previous.cardId {
+            applyDeferredRemoteUpdateIfAny(for: leavingCardId)
+        }
+        warmLatestRevisionCacheAsync(for: previous.cardId)
     }
 
     public func closeEditor() {
@@ -1328,6 +1360,7 @@ public final class CanvasStore {
     public func commitEditorFrame(_ frame: CGRect) {
         settings.editorFrame = StoredRect(frame)
         dirtyPortableSettingsFlag = true
+        enqueuePreferencesUpsertIfSynced()
         markDirtyAndScheduleSave()
     }
 
@@ -1549,10 +1582,7 @@ public final class CanvasStore {
 
     public func updateAppearance(_ preference: AppearancePreference) {
         settings.appearancePreference = preference
-        if syncMetadata.syncActiveAppearance {
-            enqueuePreferencesUpsertIfSynced()
-        }
-        markDirtyAndCommitAsync()
+        markPortableSettingsDirty()
         onAppearanceChanged?(preference)
     }
 
@@ -1569,10 +1599,7 @@ public final class CanvasStore {
         settings.surfaceEffect = .themeDefault
         settings.themeOverrides = ThemeOverrides()
         settings.hasUnsavedThemeEdits = false
-        if syncMetadata.syncActiveAppearance {
-            enqueuePreferencesUpsertIfSynced()
-        }
-        markDirtyAndCommitAsync()
+        markPortableSettingsDirty()
     }
 
     public func updateSurfaceEffect(_ effect: SurfaceEffectPreference) {
@@ -1586,10 +1613,7 @@ public final class CanvasStore {
         guard settings.surfaceEffect != canonical else { return }
         settings.surfaceEffect = canonical
         settings.hasUnsavedThemeEdits = true
-        if syncMetadata.syncActiveAppearance {
-            enqueuePreferencesUpsertIfSynced()
-        }
-        markDirtyAndCommitAsync()
+        markPortableSettingsDirty()
     }
 
     public func updateSurfaceMaterial(_ material: ThemeMaterialStyle) {
@@ -1598,10 +1622,7 @@ public final class CanvasStore {
 
     public func updateReadingTextScale(_ scale: ReadingTextScale) {
         settings.readingTextScale = scale
-        if syncMetadata.syncActiveAppearance {
-            enqueuePreferencesUpsertIfSynced()
-        }
-        markDirtyAndCommitAsync()
+        markPortableSettingsDirty()
     }
 
     public func updateLaunchAtLogin(_ enabled: Bool) {
@@ -1673,7 +1694,8 @@ public final class CanvasStore {
     public func commitValidatedImport(
         _ payload: ValidatedImportPayload,
         options: ImportOptions,
-        stagedAssets: StagedImportAssets = .empty
+        stagedAssets: StagedImportAssets = .empty,
+        preImportBackupAlreadySaved: Bool = false
     ) throws -> ImportCommitResult {
         let envelope = payload.envelope
         guard !envelope.profiles.isEmpty else {
@@ -1706,7 +1728,8 @@ public final class CanvasStore {
                 envelope: envelope,
                 skippedInvalidAssetCount: payload.summary.skippedInvalidAssetCount,
                 options: options,
-                stagedAssets: stagedAssets
+                stagedAssets: stagedAssets,
+                preImportBackupAlreadySaved: preImportBackupAlreadySaved
             )
         }
     }
@@ -1848,13 +1871,17 @@ public final class CanvasStore {
         envelope: SummonExportEnvelope,
         skippedInvalidAssetCount: Int,
         options: ImportOptions,
-        stagedAssets: StagedImportAssets
+        stagedAssets: StagedImportAssets,
+        preImportBackupAlreadySaved: Bool
     ) throws -> ImportCommitResult {
-        // Safety gate: write summon.pre-import.sqlite BEFORE mutating any live workspace state.
-        do {
-            try persistence.writePreImportBackup()
-        } catch {
-            throw WorkspaceExchangeError.preImportBackupFailed(error.localizedDescription)
+        // Safety gate: write summon.pre-import.sqlite BEFORE mutating any live workspace state
+        // (skipped only when the caller already completed the backup off-main-actor).
+        if !preImportBackupAlreadySaved {
+            do {
+                try persistence.writePreImportBackup()
+            } catch {
+                throw WorkspaceExchangeError.preImportBackupFailed(error.localizedDescription)
+            }
         }
 
         cancelPendingCopy()

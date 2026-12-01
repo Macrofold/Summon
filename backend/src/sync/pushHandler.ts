@@ -428,7 +428,10 @@ async function applyWorkspaceMutation(
     });
   }
 
-  const seq = await logSyncChange(tx, ctx.userId, 'workspace', workspaceId, outcome.nextServerRev, now);
+  let seq = await logSyncChange(tx, ctx.userId, 'workspace', workspaceId, outcome.nextServerRev, now);
+  if (outcome.revived) {
+    seq = Math.max(seq, await logSyncChange(tx, ctx.userId, 'trash', workspaceId, outcome.nextServerRev, now));
+  }
   return {
     result: {
       mutationId: mutation.mutationId,
@@ -946,6 +949,10 @@ async function applyCardMutation(
   );
 
   if (outcome.revived) {
+    latestSeq = Math.max(
+      latestSeq,
+      await logSyncChange(tx, ctx.userId, 'trash', cardId, outcome.nextServerRev, now)
+    );
     await logWorkspaceActivity(tx, {
       workspaceId: existing.workspace_id,
       ownerUserId: ctx.userId,

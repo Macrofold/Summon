@@ -1129,13 +1129,35 @@ extension CanvasStore {
     }
 
     private func resetWorkspaceToFreshLocal() {
+        cancelPendingCopy()
+        terminalManager.terminateAllSessions()
+        browserManager.closeAllSessions()
+        editingRevisionIdleTask?.cancel()
+        editingRevisionIdleTask = nil
+        editingCardDirtySinceMs.removeAll()
+        editingCardDirtyFields.removeAll()
+        deferredRemoteCardUpdates.removeAll()
+        latestRevisionCacheByCardId.removeAll()
+        unreviewedConflictCardIds.removeAll()
+        conflictDeviceNameByCardId.removeAll()
+        crossBoundaryHintsByCardId.removeAll()
+        searchIndexByProfile.removeAll(keepingCapacity: true)
+        creationCounterByProfile.removeAll(keepingCapacity: true)
+        clearTransientStateForOverview()
+
         let fresh = Profile(name: "Personal", creationOrder: 0)
         profiles = [fresh]
         cardsById = [:]
         draftsByCardId = [:]
         localCardOverrides = [:]
+        settings.customThemes = []
+        if !ThemeCatalog.allThemes.contains(where: { $0.id == settings.themeId }) {
+            settings.themeId = ThemeCatalog.defaultThemeId
+        }
         profileSyncMeta = [fresh.id: SyncEntityMeta(syncEnabled: true, serverRev: 0)]
         cardSyncMeta = [:]
+        customThemeSyncMeta = [:]
+        portableSettingsSyncMeta = SyncEntityMeta(syncEnabled: true, serverRev: 0)
         activeProfileId = fresh.id
         settings.lastSelectedProfileId = fresh.id
         needsFullPortableReplace = true
@@ -1506,9 +1528,13 @@ extension CanvasStore {
             didMutatePortable = true
         }
 
-        // 6. Trash items
+        // 6. Trash items & purged Trash tombstones (permanent delete or remote restore)
         for trash in changes.trash {
             pendingTrashItems.append(trash)
+            didMutatePortable = true
+        }
+        for purgedId in changes.purgedTrashIds {
+            pendingDeletedTrashIds.append(purgedId)
             didMutatePortable = true
         }
 

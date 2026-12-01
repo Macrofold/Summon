@@ -156,13 +156,15 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
 
   // MARK: - Terminal PTY
 
-  ipcMain.handle(IPC_CHANNELS.TERM_ENSURE_STARTED, (_e, cfg: TerminalStartConfig) =>
-    ctx.terminal.ensureStarted(cfg)
-  );
+  ipcMain.handle(IPC_CHANNELS.TERM_ENSURE_STARTED, async (_e, cfg: TerminalStartConfig) => {
+    await ctx.terminal.listAvailableShellsAsync(false);
+    return ctx.terminal.ensureStarted(cfg);
+  });
 
-  ipcMain.handle(IPC_CHANNELS.TERM_RUN_IF_IDLE, (_e, req: TerminalRunRequest) =>
-    ctx.terminal.runIfIdle(req)
-  );
+  ipcMain.handle(IPC_CHANNELS.TERM_RUN_IF_IDLE, async (_e, req: TerminalRunRequest) => {
+    await ctx.terminal.listAvailableShellsAsync(false);
+    return ctx.terminal.runIfIdle(req);
+  });
 
   ipcMain.handle(IPC_CHANNELS.TERM_WRITE, (_e, cardId: string, data: string) => {
     ctx.terminal.write(cardId, data);
@@ -180,9 +182,10 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
     ctx.terminal.clear(cardId);
   });
 
-  ipcMain.handle(IPC_CHANNELS.TERM_RESTART, (_e, cfg: TerminalStartConfig) =>
-    ctx.terminal.restart(cfg)
-  );
+  ipcMain.handle(IPC_CHANNELS.TERM_RESTART, async (_e, cfg: TerminalStartConfig) => {
+    await ctx.terminal.listAvailableShellsAsync(false);
+    return ctx.terminal.restart(cfg);
+  });
 
   ipcMain.handle(IPC_CHANNELS.TERM_TERMINATE, (_e, cardId: string) => {
     ctx.terminal.terminate(cardId);
@@ -435,17 +438,24 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
   ipcMain.handle(IPC_CHANNELS.SYNC_LIST_REVISIONS, (_e, cardId: string, pinnedOnly = false) =>
     ctx.sync?.listRevisions(cardId, pinnedOnly) ?? []
   );
-  ipcMain.handle(IPC_CHANNELS.SYNC_SAVE_NAMED_REVISION, (_e, cardId: string, label: string) =>
-    ctx.workspace.saveNamedRevision(cardId, label)
-  );
+  ipcMain.handle(IPC_CHANNELS.SYNC_SAVE_NAMED_REVISION, (_e, cardId: string, label: string) => {
+    const res = ctx.workspace.saveNamedRevision(cardId, label);
+    if (res.ok) ctx.sync?.scheduleDebouncedSync();
+    return res;
+  });
   ipcMain.handle(
     IPC_CHANNELS.SYNC_PIN_REVISION,
-    (_e, revisionId: string, isPinned: boolean, label?: string | null) =>
-      ctx.workspace.setRevisionPinned(revisionId, Boolean(isPinned), label)
+    (_e, revisionId: string, isPinned: boolean, label?: string | null) => {
+      const res = ctx.workspace.setRevisionPinned(revisionId, Boolean(isPinned), label);
+      if (res.ok) ctx.sync?.scheduleDebouncedSync();
+      return res;
+    }
   );
-  ipcMain.handle(IPC_CHANNELS.SYNC_RESTORE_REVISION, (_e, cardId: string, revisionId: string) =>
-    ctx.workspace.restoreRevision(cardId, revisionId)
-  );
+  ipcMain.handle(IPC_CHANNELS.SYNC_RESTORE_REVISION, (_e, cardId: string, revisionId: string) => {
+    const res = ctx.workspace.restoreRevision(cardId, revisionId);
+    if (res.ok) ctx.sync?.scheduleDebouncedSync();
+    return res;
+  });
   ipcMain.handle(IPC_CHANNELS.SYNC_LIST_TRASH, (_e, profileId?: string) =>
     ctx.sync?.listTrash(profileId) ?? []
   );
@@ -457,12 +467,16 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
     }
     return res;
   });
-  ipcMain.handle(IPC_CHANNELS.SYNC_DELETE_TRASH, (_e, trashId: string) =>
-    ctx.workspace.deleteTrashItemPermanently(trashId)
-  );
-  ipcMain.handle(IPC_CHANNELS.SYNC_EMPTY_TRASH, (_e, profileId?: string) =>
-    ctx.workspace.emptyTrash(profileId)
-  );
+  ipcMain.handle(IPC_CHANNELS.SYNC_DELETE_TRASH, (_e, trashId: string) => {
+    const res = ctx.workspace.deleteTrashItemPermanently(trashId);
+    if (res.ok) ctx.sync?.scheduleDebouncedSync();
+    return res;
+  });
+  ipcMain.handle(IPC_CHANNELS.SYNC_EMPTY_TRASH, (_e, profileId?: string) => {
+    const res = ctx.workspace.emptyTrash(profileId);
+    if (res.ok) ctx.sync?.scheduleDebouncedSync();
+    return res;
+  });
   ipcMain.handle(IPC_CHANNELS.SYNC_LIST_ACTIVITY, (_e, profileId: string) =>
     ctx.sync?.listActivity(profileId) ?? []
   );

@@ -295,7 +295,7 @@ export class BrowserManager {
     const snapshots: Record<string, string | null> = {};
 
     if (occluded) {
-      const expanded = [...this.sessions.values()].filter((s) => s.isExpanded);
+      const expanded = [...this.sessions.values()].filter((s) => s.isExpanded && s.isAttached);
       const captured = await Promise.all(
         expanded.map(async (managed) => ({
           managed,

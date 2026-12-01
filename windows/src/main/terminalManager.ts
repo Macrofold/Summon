@@ -562,7 +562,7 @@ export class TerminalManager {
     const cols = Math.max(10, Math.round(cfg.cols || 80));
     const rows = Math.max(3, Math.round(cfg.rows || 24));
     const safeCwd =
-      cfg.effectiveDirectory && fs.existsSync(cfg.effectiveDirectory)
+      cfg.effectiveDirectory && this.directoryExistsCached(cfg.effectiveDirectory)
         ? cfg.effectiveDirectory
         : os.homedir();
 

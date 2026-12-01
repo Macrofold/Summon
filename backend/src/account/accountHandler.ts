@@ -406,13 +406,32 @@ export async function handleAccountExport(params: {
       [params.ctx.userId, assetHashes]
     );
 
-    for (const asset of assetsRes.rows) {
-      const buf = await params.storage.getObjectBuffer(asset.s3_key);
-      if (buf) {
-        embeddedAssets[asset.sha256.trim().toLowerCase()] = buf.toString('base64');
+    // Fetch S3 PNG buffers with bounded concurrency (10 at a time) so large icon libraries avoid serial timeout stalls.
+    const CONCURRENCY = 10;
+    for (let i = 0; i < assetsRes.rows.length; i += CONCURRENCY) {
+      const slice = assetsRes.rows.slice(i, i + CONCURRENCY);
+      const buffers = await Promise.all(
+        slice.map(async (asset) => ({
+          hash: asset.sha256.trim().toLowerCase(),
+          buf: await params.storage.getObjectBuffer(asset.s3_key)
+        }))
+      );
+      for (const item of buffers) {
+        if (item.buf) {
+          embeddedAssets[item.hash] = item.buf.toString('base64');
+        }
       }
     }
   }
+
+  const rawActiveAppearance = prefsRes.rows[0]?.active_appearance ?? {};
+  const rawErgonomics = prefsRes.rows[0]?.ergonomics ?? {};
+  const mergedAppearance = {
+    ...rawActiveAppearance,
+    ...rawErgonomics
+  };
+  const appearancePayload =
+    Object.keys(mergedAppearance).length > 0 ? mergedAppearance : null;
 
   return {
     format: 'summon-export',
@@ -438,7 +457,7 @@ export async function handleAccountExport(params: {
       delete wire.deletedByDeviceId;
       return wire;
     }),
-    appearance: prefsRes.rows[0]?.active_appearance ?? {},
+    appearance: appearancePayload,
     customThemes: themesRes.rows.map((t) => {
       const wire = serializeCustomThemeWire(t);
       delete wire.serverRev;

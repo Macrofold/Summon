@@ -506,10 +506,20 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
   applyDelta: (delta) => {
     set((s) => {
       switch (delta.kind) {
-        case 'fullReset':
+        case 'fullReset': {
+          const hydrated = hydrateBootstrap(delta.state);
+          const nextCards = hydrated.cardsById ?? {};
+          const nextEditingId = s.editingCardId && nextCards[s.editingCardId] ? s.editingCardId : null;
           return {
-            ...hydrateBootstrap(delta.state),
+            ...hydrated,
+            editingCardId: nextEditingId,
+            editorBackStack: nextEditingId
+              ? s.editorBackStack.filter((e) => Boolean(nextCards[e.cardId]))
+              : [],
+            deleteConfirmCardId:
+              s.deleteConfirmCardId && nextCards[s.deleteConfirmCardId] ? s.deleteConfirmCardId : null,
           };
+        }
 
         case 'cardUpserted': {
           const prevCard = s.cardsById[delta.card.id];
@@ -618,6 +628,7 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
           return { local: { ...s.local, drafts: delta.drafts as CardDraft[] } };
       }
     });
+    void get().syncBrowserOcclusion();
   },
 
   mutate: async (cmd) => {
@@ -902,20 +913,26 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
       }
       return true;
     }
-    // 6. Browser History popover
-    const openHistoryCard = Object.entries(s.browserHistoryOpenByCardId).find(([, open]) => open)?.[0];
+    // 6. Browser History popover (active profile only)
+    const openHistoryCard = Object.entries(s.browserHistoryOpenByCardId).find(
+      ([cardId, open]) => open && s.cardsById[cardId]?.profileId === s.activeProfileId
+    )?.[0];
     if (openHistoryCard) {
       s.setBrowserHistoryOpen(openHistoryCard, false);
       return true;
     }
-    // 7. Browser Find bar
-    const openFindCard = Object.entries(s.browserFindOpenByCardId).find(([, open]) => open)?.[0];
+    // 7. Browser Find bar (active profile only)
+    const openFindCard = Object.entries(s.browserFindOpenByCardId).find(
+      ([cardId, open]) => open && s.cardsById[cardId]?.profileId === s.activeProfileId
+    )?.[0];
     if (openFindCard) {
       s.setBrowserFindOpen(openFindCard, false);
       return true;
     }
-    // 8. Expanded Browser cards -> minimize back to canvas card
-    const expandedBrowser = Object.values(s.browserStatesByCardId).find((b) => b.isExpanded);
+    // 8. Expanded Browser cards in the active profile -> minimize back to canvas card
+    const expandedBrowser = Object.values(s.browserStatesByCardId).find(
+      (b) => b.isExpanded && s.cardsById[b.cardId]?.profileId === s.activeProfileId
+    );
     if (expandedBrowser) {
       void window.summon.browserMinimize(expandedBrowser.cardId);
       return true;

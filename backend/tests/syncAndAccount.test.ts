@@ -1658,4 +1658,145 @@ describe('Summon Personal Cloud Sync Backend API', () => {
     expect(delAccountRes.status).toBe(200);
     expect(delAccountRes.json.deleted).toBe(true);
   });
+
+  it('emits purged Trash tombstones on /sync/pull after permanent delete & restore, and exports null empty appearance with concurrent S3 PNGs', async () => {
+    const now = new Date('2026-12-01T10:00:00Z');
+    const h = createHarness();
+    h.setNow(now);
+    const devA = 'D8000000-0000-4000-8000-000000000001';
+    const wsId = 'E8000000-0000-4000-8000-000000000001';
+    const cardPurge = 'F8000000-0000-4000-8000-000000000001';
+    const cardRestore = 'F8000000-0000-4000-8000-000000000002';
+
+    h.setClaims('tok-tomb', {
+      sub: 'auth0|tomb-user',
+      email: 'tomb@example.com',
+      emailVerified: true,
+      displayName: 'Tomb User',
+      authTimeSeconds: Math.floor(now.getTime() / 1000) - 10
+    });
+
+    const me = await h.request({ method: 'GET', path: '/v1/me', token: 'tok-tomb' });
+    const userId = String((me.json.user as Record<string, unknown>).id);
+    await h.request({
+      method: 'POST',
+      path: '/v1/devices/register',
+      token: 'tok-tomb',
+      deviceId: devA,
+      body: { deviceId: devA, deviceName: 'Mac A', platform: 'macos', edition: 'Summon', osVersion: '15.0', appVersion: '1.5.0' }
+    });
+
+    // Seed workspace + 2 cards with distinct PNG assets
+    const hash1 = '1'.repeat(64);
+    const hash2 = '2'.repeat(64);
+    const key1 = `users/${userId}/assets/${hash1}.png`;
+    const key2 = `users/${userId}/assets/${hash2}.png`;
+    h.s3Objects.set(key1, Buffer.from('PNG_ONE'));
+    h.s3Objects.set(key2, Buffer.from('PNG_TWO'));
+    h.db.state.assets.push(
+      { owner_user_id: userId, sha256: hash1, byte_size: 7, s3_key: key1, uploaded_at: now.toISOString() },
+      { owner_user_id: userId, sha256: hash2, byte_size: 7, s3_key: key2, uploaded_at: now.toISOString() }
+    );
+
+    const pushCreate = await h.request({
+      method: 'POST',
+      path: '/v1/sync/push',
+      token: 'tok-tomb',
+      deviceId: devA,
+      body: {
+        mutations: [
+          {
+            mutationId: '30000000-0000-4000-8000-000000000001',
+            entityType: 'workspace',
+            entityId: wsId,
+            operation: 'upsert',
+            baseRev: 0,
+            clientTimestamp: now.toISOString(),
+            changedFields: ['name', 'creationOrder', 'masterListFrame'],
+            payload: { name: 'Main', creationOrder: 0, masterListFrame: { x: 0, y: 0, width: 320, height: 500 } }
+          },
+          {
+            mutationId: '30000000-0000-4000-8000-000000000002',
+            entityType: 'card',
+            entityId: cardPurge,
+            operation: 'upsert',
+            baseRev: 0,
+            clientTimestamp: now.toISOString(),
+            changedFields: ['title', 'appearance'],
+            payload: { profileId: wsId, cardType: 'snippet', title: 'To Purge', imageAssetId: hash1, segments: [] }
+          },
+          {
+            mutationId: '30000000-0000-4000-8000-000000000003',
+            entityType: 'card',
+            entityId: cardRestore,
+            operation: 'upsert',
+            baseRev: 0,
+            clientTimestamp: now.toISOString(),
+            changedFields: ['title', 'appearance'],
+            payload: { profileId: wsId, cardType: 'snippet', title: 'To Restore', imageAssetId: hash2, segments: [] }
+          }
+        ]
+      }
+    });
+    expect(pushCreate.status).toBe(200);
+
+    // Account export before any preferences push returns appearance: null and embeds both S3 PNGs concurrently
+    const exported = await h.request({ method: 'GET', path: '/v1/account/export', token: 'tok-tomb' });
+    expect(exported.status).toBe(200);
+    expect(exported.json.appearance).toBeNull();
+    const embedded = exported.json.embeddedAssets as Record<string, string>;
+    expect(Buffer.from(embedded[hash1], 'base64').toString('utf8')).toBe('PNG_ONE');
+    expect(Buffer.from(embedded[hash2], 'base64').toString('utf8')).toBe('PNG_TWO');
+
+    // Soft-delete both cards into Trash
+    const pushDelete = await h.request({
+      method: 'POST',
+      path: '/v1/sync/push',
+      token: 'tok-tomb',
+      deviceId: devA,
+      body: {
+        mutations: [
+          {
+            mutationId: '30000000-0000-4000-8000-000000000004',
+            entityType: 'card',
+            entityId: cardPurge,
+            operation: 'delete',
+            baseRev: 1,
+            clientTimestamp: now.toISOString(),
+            changedFields: ['deleted'],
+            payload: {}
+          },
+          {
+            mutationId: '30000000-0000-4000-8000-000000000005',
+            entityType: 'card',
+            entityId: cardRestore,
+            operation: 'delete',
+            baseRev: 1,
+            clientTimestamp: now.toISOString(),
+            changedFields: ['deleted'],
+            payload: {}
+          }
+        ]
+      }
+    });
+    expect(pushDelete.status).toBe(200);
+    const cursorAfterSoftDelete = Number(pushDelete.json.latestCursor);
+
+    // Permanently purge cardPurge and restore cardRestore
+    expect((await h.request({ method: 'DELETE', path: `/v1/trash/${cardPurge}`, token: 'tok-tomb', deviceId: devA })).status).toBe(200);
+    expect((await h.request({ method: 'POST', path: `/v1/trash/${cardRestore}/restore`, token: 'tok-tomb', deviceId: devA })).status).toBe(200);
+
+    // Pulling since soft-delete must emit `{ id, purged: true }` for BOTH cards so other devices clear stale Trash rows
+    const pullRes = await h.request({
+      method: 'GET',
+      path: '/v1/sync/pull',
+      query: { cursor: String(cursorAfterSoftDelete), limit: '100' },
+      token: 'tok-tomb',
+      deviceId: devA
+    });
+    expect(pullRes.status).toBe(200);
+    const pulledTrash = (pullRes.json.changes as { trash: Array<{ id: string; purged?: boolean }> }).trash;
+    expect(pulledTrash).toContainEqual({ id: cardPurge, purged: true });
+    expect(pulledTrash).toContainEqual({ id: cardRestore, purged: true });
+  });
 });

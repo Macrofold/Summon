@@ -18,8 +18,13 @@ import { formatRejectionDetailed, validateSegments } from '../shared/referenceGr
 import {
   ALL_CARD_FIELD_GROUPS,
   CardFieldGroup,
+  CardRevisionRecord,
+  SyncEntityType,
+  SyncMutationOperation,
+  WorkspaceActivityRecord,
   WorkspaceFieldGroup,
 } from '../shared/syncConflictResolver';
+import { normalizeForStorage } from '../shared/terminalPathNormalizer';
 import {
   ALL_CARD_TYPES,
   CURRENT_SCHEMA_VERSION,
@@ -86,7 +91,9 @@ export class WorkspaceController {
   // O(1) derived workspace indexes kept in sync with `cardsById`
   private readonly maxZByProfile = new Map<string, number>();
   private readonly cardCountByProfile = new Map<string, number>();
+  private readonly cardIdsByProfile = new Map<string, Set<string>>();
   private readonly backlinksByTarget = new Map<string, Map<string, number>>();
+  private totalCardCount = 0;
 
   private readonly deltaListeners = new Set<DeltaListener>();
   private readonly healthListeners = new Set<HealthListener>();
@@ -362,7 +369,7 @@ export class WorkspaceController {
     if (!trimmed) {
       return { ok: false, error: 'Profile name cannot be empty.' };
     }
-    const planErr = this.checkBasicPlanLimits(this.profiles.length + 1, Object.keys(this.cardsById).length);
+    const planErr = this.checkBasicPlanLimits(this.profiles.length + 1, this.totalCardCount);
     if (planErr) return { ok: false, error: planErr };
 
     const maxOrder = this.profiles.reduce((max, p) => Math.max(max, p.creationOrder), -1);
@@ -409,15 +416,18 @@ export class WorkspaceController {
     const updated: Profile = { ...this.profiles[idx], name: trimmed };
     this.profiles = [...this.profiles.slice(0, idx), updated, ...this.profiles.slice(idx + 1)];
     if (this.sqlite) {
-      this.sqlite.upsertProfileRow(updated);
-      this.enqueueSyncMutation(
-        'workspace',
-        updated.id,
-        'upsert',
-        ['name'],
-        updated,
-        this.sqlite.getProfileServerRev(updated.id)
-      );
+      this.sqlite.runInTransaction(() => {
+        this.sqlite!.upsertProfileRow(updated);
+        this.recordActivity(updated.id, 'renamed', null, updated.name);
+        this.enqueueSyncMutation(
+          'workspace',
+          updated.id,
+          'upsert',
+          ['name'],
+          updated,
+          this.sqlite!.getProfileServerRev(updated.id)
+        );
+      });
     } else {
       this.markDirty({ portable: true });
     }
@@ -434,10 +444,13 @@ export class WorkspaceController {
       return { ok: false, error: 'Profile not found.' };
     }
 
-    // Terminate live Terminal/Browser sessions belonging to cards in this profile
+    // Terminate live Terminal/Browser sessions belonging to cards in this profile (O(k) via cardIdsByProfile)
     const deletedCards: Card[] = [];
-    for (const card of Object.values(this.cardsById)) {
-      if (card.profileId === profileId) {
+    const profileCardIds = this.cardIdsByProfile.get(profileId);
+    if (profileCardIds) {
+      for (const cardId of profileCardIds) {
+        const card = this.cardsById[cardId];
+        if (!card) continue;
         deletedCards.push(card);
         if (card.cardType === 'terminal') this.hooks.onTerminateTerminal?.(card.id);
         if (card.cardType === 'browser') this.hooks.onCloseBrowser?.(card.id);
@@ -446,9 +459,11 @@ export class WorkspaceController {
 
     const baseRev = this.sqlite ? this.sqlite.getProfileServerRev(profileId) : 0;
     for (const card of deletedCards) {
+      this.indexCardRemove(card);
       delete this.cardsById[card.id];
     }
-    this.rebuildIndexes();
+    this.cardIdsByProfile.delete(profileId);
+    this.maxZByProfile.delete(profileId);
 
     this.profiles = this.profiles.filter((p) => p.id !== profileId);
     const nextActive =
@@ -538,7 +553,7 @@ export class WorkspaceController {
     const activeProfile = this.profiles.find((p) => p.id === this.activeProfileId);
     if (!activeProfile) return { ok: false, error: 'No active profile.' };
 
-    const planErr = this.checkBasicPlanLimits(this.profiles.length, Object.keys(this.cardsById).length + 1);
+    const planErr = this.checkBasicPlanLimits(this.profiles.length, this.totalCardCount + 1);
     if (planErr) return { ok: false, error: planErr };
 
     const profileCardCount = this.cardCountByProfile.get(activeProfile.id) ?? 0;
@@ -602,6 +617,7 @@ export class WorkspaceController {
         this.recordRevisionIfApplicable(card, 'auto', null);
         this.recordActivity(card.profileId, 'card_created', card.id, card.title);
         this.enqueueSyncMutation('card', card.id, 'upsert', ALL_CARD_FIELD_GROUPS, card, 0);
+        this.enqueuePreferencesSyncMutation();
       });
     } else {
       this.markDirty({ portable: true });
@@ -632,9 +648,15 @@ export class WorkspaceController {
       nextSegments = normalized;
     }
 
+    const normalizedTerminalDirectory =
+      patch.terminalDirectory !== undefined
+        ? normalizeForStorage(patch.terminalDirectory, os.homedir())
+        : existing.terminalDirectory;
+
     const updated: Card = {
       ...existing,
       ...patch,
+      terminalDirectory: normalizedTerminalDirectory,
       segments: nextSegments,
       backgroundColorHex: patch.backgroundColorHex
         ? normalizeHex(patch.backgroundColorHex)
@@ -653,11 +675,24 @@ export class WorkspaceController {
       this.maxZByProfile.set(updated.profileId, updated.zIndex);
     }
 
+    // Committing a valid title clears any unfinished title draft atomically in the same transaction.
+    let clearedDraft = false;
+    if (patch.title !== undefined && this.localSettings.drafts.some((d) => d.cardId === cardId)) {
+      this.localSettings = {
+        ...this.localSettings,
+        drafts: this.localSettings.drafts.filter((d) => d.cardId !== cardId),
+      };
+      clearedDraft = true;
+    }
+
     this.cardsById[cardId] = updated;
     if (this.sqlite) {
       const changedGroups = detectChangedCardFieldGroups(patch);
       this.sqlite.runInTransaction(() => {
         this.sqlite!.upsertCardRow(updated);
+        if (clearedDraft) {
+          this.sqlite!.deleteCardDraftRow(cardId);
+        }
         if (
           changedGroups.some(
             (g) =>
@@ -682,12 +717,15 @@ export class WorkspaceController {
         }
       });
     } else {
-      this.markDirty({ portable: true });
+      this.markDirty({ portable: true, local: clearedDraft });
     }
     if (patch.imageAssetId !== undefined && patch.imageAssetId !== existing.imageAssetId) {
       this.pruneUnusedImages();
     }
     this.emitDelta({ kind: 'cardUpserted', card: updated });
+    if (clearedDraft) {
+      this.emitDelta({ kind: 'draftUpdated', drafts: this.localSettings.drafts });
+    }
     return { ok: true };
   }
 
@@ -881,7 +919,10 @@ export class WorkspaceController {
           : this.portableSettings.runningGlowColorHex,
     };
     if (this.sqlite) {
-      this.sqlite.savePortableSettingsRow(this.portableSettings);
+      this.sqlite.runInTransaction(() => {
+        this.sqlite!.savePortableSettingsRow(this.portableSettings);
+        this.enqueuePreferencesSyncMutation();
+      });
     } else {
       this.markDirty({ portable: true });
     }
@@ -928,6 +969,7 @@ export class WorkspaceController {
         this.sqlite!.upsertCustomThemeRow(clean);
         this.sqlite!.savePortableSettingsRow(this.portableSettings);
         this.enqueueSyncMutation('custom_theme', clean.id, 'upsert', ['payload'], clean, rev);
+        this.enqueuePreferencesSyncMutation();
       });
     } else {
       this.markDirty({ portable: true });
@@ -980,9 +1022,12 @@ export class WorkspaceController {
   }
 
   private deleteCustomTheme(themeId: string): WorkspaceMutationResult {
+    const removed = this.portableSettings.customThemes.find((t) => t.id === themeId);
     const nextList = this.portableSettings.customThemes.filter((t) => t.id !== themeId);
-    const nextThemeId =
-      this.portableSettings.themeId === themeId ? 'studio' : this.portableSettings.themeId;
+    const activeThemeChanged = this.portableSettings.themeId === themeId;
+    const nextThemeId = activeThemeChanged
+      ? removed?.baseThemeId || 'studio'
+      : this.portableSettings.themeId;
     this.portableSettings = {
       ...this.portableSettings,
       customThemes: nextList,
@@ -994,6 +1039,9 @@ export class WorkspaceController {
         this.sqlite!.deleteCustomThemeRow(themeId);
         this.sqlite!.savePortableSettingsRow(this.portableSettings);
         this.enqueueSyncMutation('custom_theme', themeId, 'delete', [], {}, rev);
+        if (activeThemeChanged) {
+          this.enqueuePreferencesSyncMutation();
+        }
       });
     } else {
       this.markDirty({ portable: true });
@@ -1006,7 +1054,14 @@ export class WorkspaceController {
     const prev = this.localSettings;
     this.localSettings = { ...prev, ...patch };
     if (this.sqlite) {
-      this.sqlite.saveLocalDeviceSettingsRow(this.localSettings);
+      if (patch.shortcutsByOS !== undefined) {
+        this.sqlite.runInTransaction(() => {
+          this.sqlite!.saveLocalDeviceSettingsRow(this.localSettings);
+          this.enqueuePreferencesSyncMutation();
+        });
+      } else {
+        this.sqlite.saveLocalDeviceSettingsRow(this.localSettings);
+      }
     } else {
       this.markDirty({ local: true });
     }
@@ -1086,14 +1141,33 @@ export class WorkspaceController {
     if (!card) return { ok: false, error: 'Card not found.' };
     const label = rawLabel.trim();
     if (!label) return { ok: false, error: 'Version label cannot be empty.' };
-    this.recordRevisionIfApplicable(card, 'named', label);
-    this.recordActivity(card.profileId, 'version_saved', card.id, `${card.title} (${label})`);
+    this.sqlite.runInTransaction(() => {
+      const saved = this.recordRevisionIfApplicable(card, 'named', label);
+      this.recordActivity(card.profileId, 'version_saved', card.id, `${card.title} (${label})`);
+      if (saved) {
+        this.enqueueSyncMutation('revision', saved.id, 'upsert', ['snapshot', 'label', 'isPinned'], saved, 0);
+      }
+    });
     return { ok: true };
   }
 
   public setRevisionPinned(revisionId: string, isPinned: boolean, label?: string | null): WorkspaceMutationResult {
     if (!this.sqlite) return { ok: false, error: 'Version History requires SQLite storage.' };
-    const ok = this.sqlite.setRevisionPinned(revisionId, isPinned, label);
+    let ok = false;
+    this.sqlite.runInTransaction(() => {
+      ok = this.sqlite!.setRevisionPinned(revisionId, isPinned, label);
+      if (ok) {
+        const updated = this.sqlite!.getRevisionById(revisionId);
+        this.enqueueSyncMutation(
+          'revision',
+          revisionId,
+          'pin',
+          ['isPinned', 'label'],
+          updated ?? { isPinned, label: label ?? null },
+          0
+        );
+      }
+    });
     return ok ? { ok: true } : { ok: false, error: 'Version not found.' };
   }
 
@@ -1166,7 +1240,7 @@ export class WorkspaceController {
     if (!item) return { ok: false, error: 'Deleted item not found or expired.' };
 
     if (item.itemType === 'card') {
-      const planErr = this.checkBasicPlanLimits(this.profiles.length, Object.keys(this.cardsById).length + 1);
+      const planErr = this.checkBasicPlanLimits(this.profiles.length, this.totalCardCount + 1);
       if (planErr) return { ok: false, error: planErr };
       let parsed: unknown;
       try {
@@ -1220,7 +1294,7 @@ export class WorkspaceController {
 
     const planErr = this.checkBasicPlanLimits(
       this.profiles.length + 1,
-      Object.keys(this.cardsById).length + decodedCards.length
+      this.totalCardCount + decodedCards.length
     );
     if (planErr) return { ok: false, error: planErr };
 
@@ -1285,14 +1359,28 @@ export class WorkspaceController {
 
   public deleteTrashItemPermanently(trashId: string): WorkspaceMutationResult {
     if (!this.sqlite) return { ok: false, error: 'Trash requires SQLite storage.' };
-    this.sqlite.deleteTrashItem(trashId);
+    this.sqlite.runInTransaction(() => {
+      const existing = this.sqlite!.getTrashItemById(trashId);
+      if (existing) {
+        this.enqueueSyncMutation('trash', existing.id, 'delete', ['purged'], {}, 0);
+      }
+      this.sqlite!.deleteTrashItem(trashId);
+    });
     this.pruneUnusedImages();
     return { ok: true };
   }
 
   public emptyTrash(profileId?: string): WorkspaceMutationResult {
     if (!this.sqlite) return { ok: false, error: 'Trash requires SQLite storage.' };
-    this.sqlite.emptyTrash(profileId);
+    this.sqlite.runInTransaction(() => {
+      const itemsToPurge = this.sqlite!
+        .fetchTrashItems(profileId)
+        .filter((item) => !profileId || item.profileId === profileId);
+      for (const item of itemsToPurge) {
+        this.enqueueSyncMutation('trash', item.id, 'delete', ['purged'], {}, 0);
+      }
+      this.sqlite!.emptyTrash(profileId);
+    });
     this.pruneUnusedImages();
     return { ok: true };
   }
@@ -1321,7 +1409,7 @@ export class WorkspaceController {
     const resultingCards =
       options.mode === 'replaceWorkspace'
         ? envelope.cards.length
-        : Object.keys(this.cardsById).length + envelope.cards.length;
+        : this.totalCardCount + envelope.cards.length;
     const preflightPlanErr = this.checkBasicPlanLimits(resultingProfiles, resultingCards);
     if (preflightPlanErr) {
       throw new WorkspaceExchangeError('invalidFormat', preflightPlanErr);
@@ -1361,6 +1449,10 @@ export class WorkspaceController {
       const prevCardIds = Object.keys(this.cardsById).map((id) => ({
         id,
         rev: this.sqlite ? this.sqlite.getCardServerRev(id) : 0,
+      }));
+      const prevThemeIds = this.portableSettings.customThemes.map((t) => ({
+        id: t.id,
+        rev: this.sqlite ? this.sqlite.getCustomThemeServerRev(t.id) : 0,
       }));
 
       const nextProfiles = [...envelope.profiles].sort((a, b) => a.creationOrder - b.creationOrder);
@@ -1414,6 +1506,7 @@ export class WorkspaceController {
       if (this.sqlite) {
         const survivingProfileIds = new Set(nextProfiles.map((p) => p.id));
         const survivingCardIds = new Set(Object.keys(nextCardsById));
+        const survivingThemeIds = new Set(nextSettings.customThemes.map((t) => t.id));
         this.sqlite.runInTransaction(() => {
           this.sqlite!.replaceWorkspaceAtomic(
             this.getPortableSnapshot(),
@@ -1428,6 +1521,11 @@ export class WorkspaceController {
           for (const old of prevProfileIds) {
             if (!survivingProfileIds.has(old.id)) {
               this.enqueueSyncMutation('workspace', old.id, 'delete', [], {}, old.rev);
+            }
+          }
+          for (const old of prevThemeIds) {
+            if (!survivingThemeIds.has(old.id)) {
+              this.enqueueSyncMutation('custom_theme', old.id, 'delete', [], {}, old.rev);
             }
           }
           for (const p of nextProfiles) {
@@ -1459,6 +1557,9 @@ export class WorkspaceController {
               ct,
               this.sqlite!.getCustomThemeServerRev(ct.id)
             );
+          }
+          if (options.applyImportedActiveTheme) {
+            this.enqueuePreferencesSyncMutation();
           }
         });
       } else {
@@ -1582,6 +1683,9 @@ export class WorkspaceController {
           }
           if (addedThemes.length > 0 || options.applyImportedActiveTheme) {
             this.sqlite!.savePortableSettingsRow(this.portableSettings);
+            if (options.applyImportedActiveTheme) {
+              this.enqueuePreferencesSyncMutation();
+            }
           }
         });
       } else {
@@ -1667,6 +1771,9 @@ export class WorkspaceController {
         }
         if (addedThemes.length > 0 || options.applyImportedActiveTheme) {
           this.sqlite!.savePortableSettingsRow(this.portableSettings);
+          if (options.applyImportedActiveTheme) {
+            this.enqueuePreferencesSyncMutation();
+          }
         }
         this.sqlite!.saveLocalDeviceSettingsRow(this.localSettings);
       });
@@ -1690,7 +1797,9 @@ export class WorkspaceController {
   private rebuildIndexes(): void {
     this.maxZByProfile.clear();
     this.cardCountByProfile.clear();
+    this.cardIdsByProfile.clear();
     this.backlinksByTarget.clear();
+    this.totalCardCount = 0;
     for (const card of Object.values(this.cardsById)) {
       this.indexCardAdd(card);
     }
@@ -1702,6 +1811,13 @@ export class WorkspaceController {
       this.maxZByProfile.set(card.profileId, card.zIndex);
     }
     this.cardCountByProfile.set(card.profileId, (this.cardCountByProfile.get(card.profileId) ?? 0) + 1);
+    let ids = this.cardIdsByProfile.get(card.profileId);
+    if (!ids) {
+      ids = new Set<string>();
+      this.cardIdsByProfile.set(card.profileId, ids);
+    }
+    ids.add(card.id);
+    this.totalCardCount += 1;
     this.addCardBacklinks(card);
   }
 
@@ -1712,6 +1828,14 @@ export class WorkspaceController {
     } else {
       this.cardCountByProfile.set(card.profileId, prevCount - 1);
     }
+    const ids = this.cardIdsByProfile.get(card.profileId);
+    if (ids) {
+      ids.delete(card.id);
+      if (ids.size === 0) {
+        this.cardIdsByProfile.delete(card.profileId);
+      }
+    }
+    this.totalCardCount = Math.max(0, this.totalCardCount - 1);
     this.removeCardBacklinks(card);
     this.backlinksByTarget.delete(card.id);
   }
@@ -1817,20 +1941,14 @@ export class WorkspaceController {
     card: Card,
     kind: 'auto' | 'named' | 'pre_restore',
     label: string | null
-  ): void {
-    if (!this.sqlite) return;
-    this.sqlite.recordCardRevision(card, kind, label, Boolean(this.hooks.isProEntitled?.()));
+  ): CardRevisionRecord | null {
+    if (!this.sqlite) return null;
+    return this.sqlite.recordCardRevision(card, kind, label, Boolean(this.hooks.isProEntitled?.()));
   }
 
   private recordActivity(
     profileId: string,
-    eventType:
-      | 'card_created'
-      | 'card_deleted'
-      | 'card_restored'
-      | 'workspace_restored'
-      | 'version_saved'
-      | 'version_restored',
+    eventType: WorkspaceActivityRecord['eventType'],
     targetCardId: string | null,
     targetTitle: string
   ): void {
@@ -1844,6 +1962,34 @@ export class WorkspaceController {
       targetTitle,
       createdAtMs: Date.now(),
     });
+  }
+
+  private enqueuePreferencesSyncMutation(): void {
+    if (!this.sqlite || !this.hooks.isSyncOutboxEnabled?.()) return;
+    const meta = this.sqlite.getSyncMetadata();
+    const ergonomics = {
+      editorFrame: this.portableSettings.editorFrame,
+      recentCardTypes: this.portableSettings.recentCardTypes,
+    };
+    const activeAppearance = meta.syncActiveAppearance
+      ? { ...this.portableSettings, customThemes: [] }
+      : undefined;
+    const shortcutsByOS = meta.shortcutLocalOverride ? undefined : this.localSettings.shortcutsByOS;
+    const changedFields: string[] = ['ergonomics'];
+    if (activeAppearance !== undefined) changedFields.push('activeAppearance');
+    if (shortcutsByOS !== undefined) changedFields.push('shortcutsByOS');
+    const payload: Record<string, unknown> = { ergonomics };
+    if (activeAppearance !== undefined) payload.activeAppearance = activeAppearance;
+    if (shortcutsByOS !== undefined) payload.shortcutsByOS = shortcutsByOS;
+
+    this.enqueueSyncMutation(
+      'preferences',
+      'singleton',
+      'upsert',
+      changedFields,
+      payload,
+      this.sqlite.getPortableSettingsServerRev()
+    );
   }
 
   private enqueueSyncMutation(
@@ -1871,9 +2017,17 @@ export class WorkspaceController {
     baseRev: number
   ): void;
   private enqueueSyncMutation(
-    entityType: 'workspace' | 'card' | 'custom_theme',
+    entityType: 'preferences' | 'revision' | 'trash',
     entityId: string,
-    operation: 'upsert' | 'delete',
+    operation: SyncMutationOperation,
+    changedFields: readonly string[],
+    payload: unknown,
+    baseRev: number
+  ): void;
+  private enqueueSyncMutation(
+    entityType: SyncEntityType,
+    entityId: string,
+    operation: SyncMutationOperation,
     changedFields: readonly string[],
     payload: unknown,
     baseRev: number

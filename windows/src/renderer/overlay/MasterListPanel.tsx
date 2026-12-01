@@ -61,8 +61,9 @@ export const MasterListPanel: React.FC = () => {
     overscan: 8,
   });
 
-  // Restore saved scroll offset when switching profiles and clear any pending scroll-save debounce
+  // Restore saved scroll offset, reset search filter, and clear pending scroll-save debounce on profile switch
   useEffect(() => {
+    setQuery('');
     if (scrollSaveTimerRef.current) {
       clearTimeout(scrollSaveTimerRef.current);
       scrollSaveTimerRef.current = null;
@@ -127,11 +128,13 @@ export const MasterListPanel: React.FC = () => {
       // Ignore
     }
     setLiveFrame(null);
-    void mutate({
-      type: 'updateProfileMasterListFrame',
-      profileId: activeProfile.id,
-      frame: drag.latest,
-    });
+    if (drag.latest.x !== drag.originX || drag.latest.y !== drag.originY) {
+      void mutate({
+        type: 'updateProfileMasterListFrame',
+        profileId: activeProfile.id,
+        frame: drag.latest,
+      });
+    }
   };
 
   const cancelDrag = (e: React.PointerEvent<HTMLDivElement>) => {

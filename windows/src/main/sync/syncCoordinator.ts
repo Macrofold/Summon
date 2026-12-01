@@ -347,15 +347,18 @@ export class WindowsSyncCoordinator {
         this.status.syncLine = `Syncing ${ready.length} changes…`;
         try {
           const parsedPayloads = ready.map((r) => JSON.parse(r.payloadJSON) as Record<string, unknown>);
-          // Upload any referenced local PNG assets before pushing card metadata
+          // Batch-upload any referenced local PNG assets before pushing card metadata (100/request matching backend contract)
           if (this.imageStore) {
+            const pendingUploadIds = new Set<string>();
             for (let i = 0; i < ready.length; i++) {
               if (ready[i].entityType !== 'card' || ready[i].operation !== 'upsert') continue;
               const assetId = parsedPayloads[i]?.imageAssetId;
               if (typeof assetId === 'string' && isValidAssetId(assetId) && !uploadedAssetsThisRun.has(assetId)) {
-                await this.uploadAssetIfPresent(assetId, token, meta.deviceId);
-                uploadedAssetsThisRun.add(assetId);
+                pendingUploadIds.add(assetId);
               }
+            }
+            if (pendingUploadIds.size > 0) {
+              await this.uploadMissingAssets([...pendingUploadIds], token, meta.deviceId, uploadedAssetsThisRun);
             }
           }
 
@@ -541,6 +544,11 @@ export class WindowsSyncCoordinator {
           }
 
           for (const trashRaw of pulled.changes.trash ?? []) {
+            if (trashRaw.purged === true && typeof trashRaw.id === 'string' && trashRaw.id.trim()) {
+              this.sqlite.deleteTrashItem(trashRaw.id.trim().toUpperCase());
+              appliedRemoteEntities += 1;
+              continue;
+            }
             const deletedAtMs =
               typeof trashRaw.deletedAtMs === 'number'
                 ? trashRaw.deletedAtMs
@@ -584,10 +592,9 @@ export class WindowsSyncCoordinator {
       }
 
       if (this.imageStore && missingAssetIds.size > 0) {
-        for (const assetId of missingAssetIds) {
-          if (await this.downloadVerifiedAsset(assetId, token, meta.deviceId)) {
-            appliedRemoteEntities += 1;
-          }
+        const downloaded = await this.downloadMissingAssets([...missingAssetIds], token, meta.deviceId);
+        if (downloaded > 0) {
+          appliedRemoteEntities += downloaded;
         }
       }
 
@@ -608,56 +615,108 @@ export class WindowsSyncCoordinator {
     }
   }
 
-  private async uploadAssetIfPresent(assetId: string, token: string, deviceId: string): Promise<void> {
-    if (!this.imageStore) return;
-    const bytes = this.imageStore.readAssetBytes(assetId);
-    if (!bytes || bytes.byteLength === 0) return;
-    const presignRes = await this.apiFetch(
-      '/assets/presign-upload',
-      {
-        method: 'POST',
-        body: JSON.stringify({ sha256: assetId, byteSize: bytes.byteLength }),
-      },
-      token,
-      deviceId
-    );
-    const presign = (await presignRes.json()) as {
-      alreadyExists?: boolean;
-      uploadUrl?: string | null;
-      headers?: Record<string, string>;
-    };
-    if (presign.alreadyExists || !presign.uploadUrl) return;
-    const putRes = await this.fetchImpl(presign.uploadUrl, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'image/png',
-        ...(presign.headers ?? {}),
-      },
-      body: new Uint8Array(bytes),
-    });
-    if (!putRes.ok) {
-      throw new Error(`Asset upload failed (HTTP ${putRes.status})`);
+  /**
+   * Batches `POST /v1/assets/presign-upload` (`{ assets: [{ sha256, byteSize }] }`, up to 100/request)
+   * matching `backend/src/sync/assetsHandler.ts` and macOS `SyncCoordinator`.
+   */
+  private async uploadMissingAssets(
+    assetIds: string[],
+    token: string,
+    deviceId: string,
+    confirmedSet: Set<string>
+  ): Promise<void> {
+    if (!this.imageStore || assetIds.length === 0) return;
+    const localBytesByHash = new Map<string, Buffer>();
+    for (const assetId of assetIds) {
+      const bytes = this.imageStore.readAssetBytes(assetId);
+      if (bytes && bytes.byteLength > 0 && bytes.byteLength <= 5 * 1024 * 1024) {
+        localBytesByHash.set(assetId, bytes);
+      }
     }
-  }
-
-  private async downloadVerifiedAsset(assetId: string, token: string, deviceId: string): Promise<boolean> {
-    if (!this.imageStore) return false;
-    try {
+    const descriptors = [...localBytesByHash.entries()].map(([sha256, bytes]) => ({
+      sha256,
+      byteSize: bytes.byteLength,
+    }));
+    for (let i = 0; i < descriptors.length; i += 100) {
+      const chunk = descriptors.slice(i, i + 100);
       const presignRes = await this.apiFetch(
-        `/assets/${encodeURIComponent(assetId)}/presign-download`,
-        { method: 'GET' },
+        '/assets/presign-upload',
+        {
+          method: 'POST',
+          body: JSON.stringify({ assets: chunk }),
+        },
         token,
         deviceId
       );
-      const presign = (await presignRes.json()) as { downloadUrl?: string | null };
-      if (!presign.downloadUrl) return false;
-      const dlRes = await this.fetchImpl(presign.downloadUrl, { method: 'GET' });
-      if (!dlRes.ok) return false;
-      const bytes = Buffer.from(await dlRes.arrayBuffer());
-      return this.imageStore.storeVerifiedAsset(assetId, bytes);
-    } catch {
-      return false;
+      const presign = (await presignRes.json()) as {
+        alreadyExists?: string[];
+        uploadUrls?: Array<{ sha256: string; putUrl: string }>;
+      };
+      for (const existingHash of presign.alreadyExists ?? []) {
+        confirmedSet.add(existingHash.trim().toLowerCase());
+      }
+      for (const item of presign.uploadUrls ?? []) {
+        const hash = item.sha256.trim().toLowerCase();
+        const bytes = localBytesByHash.get(hash);
+        if (!bytes || !item.putUrl) continue;
+        const putRes = await this.fetchImpl(item.putUrl, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'image/png' },
+          body: new Uint8Array(bytes),
+        });
+        if (!putRes.ok) {
+          throw new Error(`Asset upload failed (HTTP ${putRes.status})`);
+        }
+        confirmedSet.add(hash);
+      }
     }
+  }
+
+  /**
+   * Batches `POST /v1/assets/presign-download` (`{ hashes: [...] }`, up to 200/request)
+   * matching `backend/src/sync/assetsHandler.ts` and verifies PNG headers + SHA-256 before writing.
+   */
+  private async downloadMissingAssets(
+    assetIds: string[],
+    token: string,
+    deviceId: string
+  ): Promise<number> {
+    if (!this.imageStore || assetIds.length === 0) return 0;
+    let downloadedCount = 0;
+    for (let i = 0; i < assetIds.length; i += 200) {
+      const chunk = assetIds.slice(i, i + 200);
+      try {
+        const presignRes = await this.apiFetch(
+          '/assets/presign-download',
+          {
+            method: 'POST',
+            body: JSON.stringify({ hashes: chunk }),
+          },
+          token,
+          deviceId
+        );
+        const presign = (await presignRes.json()) as {
+          downloadUrls?: Array<{ sha256: string; getUrl: string }>;
+        };
+        for (const item of presign.downloadUrls ?? []) {
+          const hash = item.sha256.trim().toLowerCase();
+          if (!item.getUrl) continue;
+          try {
+            const dlRes = await this.fetchImpl(item.getUrl, { method: 'GET' });
+            if (!dlRes.ok) continue;
+            const bytes = Buffer.from(await dlRes.arrayBuffer());
+            if (this.imageStore.storeVerifiedAsset(hash, bytes)) {
+              downloadedCount += 1;
+            }
+          } catch {
+            // Non-fatal: retry on next sync cycle
+          }
+        }
+      } catch {
+        // Non-fatal: retry missing assets on next sync cycle
+      }
+    }
+    return downloadedCount;
   }
 
   public recordCardRevision(

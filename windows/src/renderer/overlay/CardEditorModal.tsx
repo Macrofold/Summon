@@ -64,6 +64,15 @@ export const CardEditorModal: React.FC = () => {
     setHistoryOpen(false);
   }, [card?.id]);
 
+  // Keep title input aligned when card title changes externally (cloud sync pull or Version History restore)
+  useEffect(() => {
+    if (!card) return;
+    const hasDraft = drafts.some((d) => d.cardId === card.id);
+    if (!hasDraft) {
+      setTitleInput((prev) => (prev === card.title ? prev : card.title));
+    }
+  }, [card?.id, card?.title, drafts]);
+
   // Fetch installed shells once per opened Terminal card (cached 30 s & async in Main)
   useEffect(() => {
     if (card?.cardType !== 'terminal') return;
@@ -136,7 +145,7 @@ export const CardEditorModal: React.FC = () => {
         },
       });
     } else {
-      void mutate({ type: 'clearDraft', cardId: card.id });
+      // Main WorkspaceController.updateCard clears any unfinished draft atomically with the title update.
       void mutate({ type: 'updateCard', cardId: card.id, patch: { title: val } });
     }
   };

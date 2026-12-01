@@ -436,21 +436,34 @@ public struct PulledRevisionWire: Codable, Equatable, Sendable {
     }
 }
 
-/// Tolerant wire decoder for `changes.trash` from `GET /v1/sync/pull` (maps `itemType: "workspace"` -> `.profile` and ISO dates).
+/// Tolerant wire decoder for `changes.trash` from `GET /v1/sync/pull` (maps `itemType: "workspace"` -> `.profile`,
+/// ISO dates, and `{ id, purged: true }` tombstones for permanently deleted or remotely restored Trash items).
 public struct PulledTrashWire: Codable, Equatable, Sendable {
-    public var record: TrashItemRecord
+    public var record: TrashItemRecord?
+    public var purgedId: UUID?
 
     public init(record: TrashItemRecord) {
         self.record = record
+        self.purgedId = nil
+    }
+
+    public init(purgedId: UUID) {
+        self.record = nil
+        self.purgedId = purgedId
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, itemType, profileId, title, cardType, snapshot, snapshotJSON, deletedByDevice, deletedByDeviceId, deletedAt, deletedAtMs, expiresAt, expiresAtMs
+        case id, purged, itemType, profileId, title, cardType, snapshot, snapshotJSON, deletedByDevice, deletedByDeviceId, deletedAt, deletedAtMs, expiresAt, expiresAtMs
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let id = (try? c.decode(UUID.self, forKey: .id)) ?? UUID()
+        if (try? c.decodeIfPresent(Bool.self, forKey: .purged)) == true {
+            self.record = nil
+            self.purgedId = id
+            return
+        }
         let rawType = (try? c.decode(String.self, forKey: .itemType)) ?? "card"
         let itemType: TrashItemType = (rawType == "workspace" || rawType == "profile") ? .profile : .card
         let profileId = (try? c.decode(UUID.self, forKey: .profileId)) ?? id
@@ -484,6 +497,7 @@ public struct PulledTrashWire: Codable, Equatable, Sendable {
         } else {
             expiresAtMs = deletedAtMs + TrashItemRecord.retentionMs
         }
+        self.purgedId = nil
         self.record = TrashItemRecord(
             id: id,
             itemType: itemType,
@@ -499,7 +513,13 @@ public struct PulledTrashWire: Codable, Equatable, Sendable {
     }
 
     public func encode(to encoder: Encoder) throws {
-        try record.encode(to: encoder)
+        if let record {
+            try record.encode(to: encoder)
+        } else if let purgedId {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode(purgedId, forKey: .id)
+            try c.encode(true, forKey: .purged)
+        }
     }
 }
 
@@ -510,6 +530,7 @@ public struct SyncPullChanges: Codable, Equatable, Sendable {
     public var preferences: PulledPreferencesDelta?
     public var revisions: [CardRevisionRecord]
     public var trash: [TrashItemRecord]
+    public var purgedTrashIds: [UUID]
 
     public init(
         workspaces: [PulledWorkspaceDelta] = [],
@@ -517,7 +538,8 @@ public struct SyncPullChanges: Codable, Equatable, Sendable {
         customThemes: [PulledCustomThemeDelta] = [],
         preferences: PulledPreferencesDelta? = nil,
         revisions: [CardRevisionRecord] = [],
-        trash: [TrashItemRecord] = []
+        trash: [TrashItemRecord] = [],
+        purgedTrashIds: [UUID] = []
     ) {
         self.workspaces = workspaces
         self.cards = cards
@@ -525,6 +547,7 @@ public struct SyncPullChanges: Codable, Equatable, Sendable {
         self.preferences = preferences
         self.revisions = revisions
         self.trash = trash
+        self.purgedTrashIds = purgedTrashIds
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -540,7 +563,8 @@ public struct SyncPullChanges: Codable, Equatable, Sendable {
         let revWires = (try? c.decode([PulledRevisionWire].self, forKey: .revisions)) ?? []
         self.revisions = revWires.compactMap(\.record)
         let trashWires = (try? c.decode([PulledTrashWire].self, forKey: .trash)) ?? []
-        self.trash = trashWires.map(\.record)
+        self.trash = trashWires.compactMap(\.record)
+        self.purgedTrashIds = trashWires.compactMap(\.purgedId)
     }
 }
 

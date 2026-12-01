@@ -168,12 +168,15 @@ export async function handleSyncPull(params: {
        SELECT * FROM cards WHERE owner_user_id = $1 AND id = ANY($2::uuid[])`,
       [params.ctx.userId, idList]
     );
+    const emittedTrashIds = new Set<string>();
     for (const card of trashedCards.rows) {
       if (card.deleted_at) {
+        const cardIdUpper = card.id.toUpperCase();
+        emittedTrashIds.add(cardIdUpper);
         const deletedDate = new Date(card.deleted_at);
         const deletedDeviceId = card.deleted_by_device_id ? card.deleted_by_device_id.toUpperCase() : null;
         trash.push({
-          id: card.id.toUpperCase(),
+          id: cardIdUpper,
           itemType: 'card',
           profileId: card.workspace_id.toUpperCase(),
           title: card.title,
@@ -212,6 +215,7 @@ export async function handleSyncPull(params: {
       const deletedDate = new Date(ws.deleted_at!);
       const deletedDeviceId = ws.deleted_by_device_id ? ws.deleted_by_device_id.toUpperCase() : null;
       const wsIdUpper = ws.id.toUpperCase();
+      emittedTrashIds.add(wsIdUpper);
       trash.push({
         id: wsIdUpper,
         itemType: 'workspace',
@@ -228,6 +232,15 @@ export async function handleSyncPull(params: {
         deletedAt: toIsoWholeSecond(deletedDate),
         expiresAt: toIsoWholeSecond(new Date(deletedDate.getTime() + retentionMs))
       });
+    }
+
+    // Any `trash` sync_changes ID no longer soft-deleted (permanently purged or restored) emits a purge tombstone
+    // so other signed-in devices remove the stale row from local `trash_items`.
+    for (const rawId of idList) {
+      const idUpper = rawId.toUpperCase();
+      if (!emittedTrashIds.has(idUpper)) {
+        trash.push({ id: idUpper, purged: true });
+      }
     }
   }
 

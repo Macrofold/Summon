@@ -485,6 +485,8 @@ struct ImportPreviewSheet: View {
 
         let embeddedAssets = payload.envelope.embeddedAssets
         let imageStore = store.imageStore
+        let persistence = store.persistence
+        let needsPreImportBackup = (mode == .replaceWorkspace)
         let chosenOptions = ImportOptions(
             mode: mode,
             importCustomThemes: importCustomThemes,
@@ -492,13 +494,26 @@ struct ImportPreviewSheet: View {
         )
 
         Task.detached(priority: .userInitiated) {
+            if needsPreImportBackup {
+                do {
+                    try persistence.writePreImportBackup()
+                } catch {
+                    let message = WorkspaceExchangeError.preImportBackupFailed(error.localizedDescription).localizedDescription
+                    await MainActor.run {
+                        isImporting = false
+                        errorMessage = message
+                    }
+                    return
+                }
+            }
             let staged = WorkspaceExchangeService.stageEmbeddedImages(embeddedAssets, into: imageStore)
             await MainActor.run {
                 do {
                     let result = try store.commitValidatedImport(
                         payload,
                         options: chosenOptions,
-                        stagedAssets: staged
+                        stagedAssets: staged,
+                        preImportBackupAlreadySaved: needsPreImportBackup
                     )
                     isImporting = false
                     onCompleted(result)

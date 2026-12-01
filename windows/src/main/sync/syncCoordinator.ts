@@ -6,12 +6,10 @@ import {
   CardRevisionRecord,
   TrashItemRecord,
   WorkspaceActivityRecord,
-  decideCoalescingAction,
-  makeCardRevisionSnapshot,
 } from '../../shared/syncConflictResolver';
-import { Card, CustomTheme, decodeCard, decodeProfile, newUpperUUID } from '../../shared/types';
+import { Card, decodeCard, decodeCustomTheme, decodeProfile, newUpperUUID } from '../../shared/types';
 import { WindowsAuthSessionManager } from './authSession';
-import { LocalSyncDeviceMetadata, SummonSqliteStore, computeRevisionContentHash } from './sqliteStore';
+import { LocalSyncDeviceMetadata, SummonSqliteStore } from './sqliteStore';
 
 export interface WindowsSyncStatusSnapshot {
   accountState: 'signedOut' | 'verificationPending' | 'activePro' | 'syncPausedBasic' | 'sessionExpired';
@@ -42,6 +40,7 @@ export class WindowsSyncCoordinator {
   private readonly fetchImpl: typeof fetch;
   private readonly onRemoteChangesApplied?: () => void;
   private status: WindowsSyncStatusSnapshot;
+  private activeSyncPromise: Promise<WindowsSyncStatusSnapshot> | null = null;
 
   constructor(opts: {
     sqlite: SummonSqliteStore;
@@ -247,7 +246,17 @@ export class WindowsSyncCoordinator {
     }
   }
 
-  public async syncNow(): Promise<WindowsSyncStatusSnapshot> {
+  public syncNow(): Promise<WindowsSyncStatusSnapshot> {
+    if (this.activeSyncPromise) {
+      return this.activeSyncPromise;
+    }
+    this.activeSyncPromise = this.runSyncNowInternal().finally(() => {
+      this.activeSyncPromise = null;
+    });
+    return this.activeSyncPromise;
+  }
+
+  private async runSyncNowInternal(): Promise<WindowsSyncStatusSnapshot> {
     try {
       const token = await this.auth.validAccessToken();
       const meta = this.sqlite.getSyncMetadata();
@@ -278,10 +287,24 @@ export class WindowsSyncCoordinator {
             token,
             meta.deviceId
           );
-          const pushed = (await pushRes.json()) as { results: Array<{ mutationId: string }> };
-          const ackedIds = (pushed.results ?? []).map((r) => r.mutationId);
+          const pushed = (await pushRes.json()) as {
+            results: Array<{ mutationId: string; status?: string; serverRev?: number }>;
+          };
+          const readyById = new Map(ready.map((r) => [r.mutationId, r]));
+          const ackedIds: string[] = [];
+          this.sqlite.runInTransaction(() => {
+            for (const res of pushed.results ?? []) {
+              ackedIds.push(res.mutationId);
+              const src = readyById.get(res.mutationId);
+              if (src && typeof res.serverRev === 'number' && res.serverRev > 0) {
+                this.sqlite.updateEntityServerRev(src.entityType, src.entityId, res.serverRev);
+              }
+            }
+            if (ackedIds.length > 0) {
+              this.sqlite.removeOutboxMutations(ackedIds);
+            }
+          });
           if (ackedIds.length === 0) break;
-          this.sqlite.removeOutboxMutations(ackedIds);
           if (ready.length < 100) break;
         } catch (pushErr) {
           const maxRetry = Math.max(...ready.map((r) => r.retryCount), 0);
@@ -294,7 +317,7 @@ export class WindowsSyncCoordinator {
         }
       }
 
-      // 2. Paginate `/sync/pull` until `hasMore === false` and persist all deltas into SQLite.
+      // 2. Paginate `/sync/pull` until `hasMore === false` and persist each page inside ONE atomic transaction.
       let cursor = meta.syncCursor;
       let appliedRemoteEntities = 0;
       for (let page = 0; page < 100; page++) {
@@ -316,102 +339,105 @@ export class WindowsSyncCoordinator {
           hasMore?: boolean;
         };
 
-        for (const wsRaw of pulled.changes.workspaces ?? []) {
-          const profile = decodeProfile(wsRaw);
-          if (!profile) continue;
-          this.sqlite.applyPulledProfile(profile, {
-            serverRev: Number(wsRaw.serverRev ?? 1),
-            fieldTimestamps:
-              wsRaw.fieldTimestamps && typeof wsRaw.fieldTimestamps === 'object'
-                ? (wsRaw.fieldTimestamps as Record<string, number>)
-                : {},
-            deletedAtMs: typeof wsRaw.deletedAt === 'string' ? Date.parse(wsRaw.deletedAt) : null,
-          });
-          appliedRemoteEntities += 1;
-        }
+        this.sqlite.runInTransaction(() => {
+          for (const wsRaw of pulled.changes.workspaces ?? []) {
+            const profile = decodeProfile(wsRaw);
+            if (!profile) continue;
+            this.sqlite.applyPulledProfile(profile, {
+              serverRev: Number(wsRaw.serverRev ?? 1),
+              fieldTimestamps:
+                wsRaw.fieldTimestamps && typeof wsRaw.fieldTimestamps === 'object'
+                  ? (wsRaw.fieldTimestamps as Record<string, number>)
+                  : {},
+              deletedAtMs: typeof wsRaw.deletedAt === 'string' ? Date.parse(wsRaw.deletedAt) : null,
+            });
+            appliedRemoteEntities += 1;
+          }
 
-        for (const cardRaw of pulled.changes.cards ?? []) {
-          const card = decodeCard(cardRaw);
-          if (!card) continue;
-          this.sqlite.applyPulledCard(card, {
-            serverRev: Number(cardRaw.serverRev ?? 1),
-            fieldTimestamps:
-              cardRaw.fieldTimestamps && typeof cardRaw.fieldTimestamps === 'object'
-                ? (cardRaw.fieldTimestamps as Record<string, number>)
-                : {},
-            deletedAtMs: typeof cardRaw.deletedAt === 'string' ? Date.parse(cardRaw.deletedAt) : null,
-          });
-          appliedRemoteEntities += 1;
-        }
+          for (const cardRaw of pulled.changes.cards ?? []) {
+            const card = decodeCard(cardRaw);
+            if (!card) continue;
+            this.sqlite.applyPulledCard(card, {
+              serverRev: Number(cardRaw.serverRev ?? 1),
+              fieldTimestamps:
+                cardRaw.fieldTimestamps && typeof cardRaw.fieldTimestamps === 'object'
+                  ? (cardRaw.fieldTimestamps as Record<string, number>)
+                  : {},
+              deletedAtMs: typeof cardRaw.deletedAt === 'string' ? Date.parse(cardRaw.deletedAt) : null,
+            });
+            appliedRemoteEntities += 1;
+          }
 
-        for (const themeRaw of pulled.changes.customThemes ?? []) {
-          if (typeof themeRaw.id !== 'string' || typeof themeRaw.name !== 'string') continue;
-          this.sqlite.applyPulledCustomTheme(themeRaw as unknown as CustomTheme, {
-            serverRev: Number(themeRaw.serverRev ?? 1),
-            deletedAtMs: typeof themeRaw.deletedAt === 'string' ? Date.parse(themeRaw.deletedAt) : null,
-          });
-          appliedRemoteEntities += 1;
-        }
+          for (const themeRaw of pulled.changes.customThemes ?? []) {
+            const decodedTheme = decodeCustomTheme(themeRaw);
+            if (!decodedTheme) continue;
+            this.sqlite.applyPulledCustomTheme(decodedTheme, {
+              serverRev: Number(themeRaw.serverRev ?? 1),
+              deletedAtMs: typeof themeRaw.deletedAt === 'string' ? Date.parse(themeRaw.deletedAt) : null,
+            });
+            appliedRemoteEntities += 1;
+          }
 
-        for (const revRaw of pulled.changes.revisions ?? []) {
-          if (!revRaw.snapshot || typeof revRaw.snapshot !== 'object') continue;
-          const createdAtMs =
-            typeof revRaw.createdAtMs === 'number'
-              ? revRaw.createdAtMs
-              : typeof revRaw.createdAt === 'string'
-                ? Date.parse(revRaw.createdAt) || Date.now()
-                : Date.now();
-          this.sqlite.upsertRevision({
-            id: String(revRaw.id ?? newUpperUUID()),
-            cardId: String(revRaw.cardId ?? ''),
-            profileId: String(revRaw.profileId ?? ''),
-            actorDeviceId: String(revRaw.actorDeviceId ?? ''),
-            actorDeviceName: String(revRaw.actorDeviceName ?? 'Another Computer'),
-            revisionKind: String(revRaw.revisionKind ?? 'auto') as CardRevisionRecord['revisionKind'],
-            label: typeof revRaw.label === 'string' ? revRaw.label : null,
-            isPinned: Boolean(revRaw.isPinned),
-            summary: String(revRaw.summary ?? 'Edited card'),
-            contentHash: String(revRaw.contentHash ?? ''),
-            snapshot: revRaw.snapshot as CardRevisionRecord['snapshot'],
-            conflictDismissed: Boolean(revRaw.conflictDismissed),
-            syncedToCloud: true,
-            createdAtMs,
-          });
-        }
+          for (const revRaw of pulled.changes.revisions ?? []) {
+            if (!revRaw.snapshot || typeof revRaw.snapshot !== 'object') continue;
+            const createdAtMs =
+              typeof revRaw.createdAtMs === 'number'
+                ? revRaw.createdAtMs
+                : typeof revRaw.createdAt === 'string'
+                  ? Date.parse(revRaw.createdAt) || Date.now()
+                  : Date.now();
+            this.sqlite.upsertRevision({
+              id: String(revRaw.id ?? newUpperUUID()),
+              cardId: String(revRaw.cardId ?? ''),
+              profileId: String(revRaw.profileId ?? ''),
+              actorDeviceId: String(revRaw.actorDeviceId ?? ''),
+              actorDeviceName: String(revRaw.actorDeviceName ?? 'Another Computer'),
+              revisionKind: String(revRaw.revisionKind ?? 'auto') as CardRevisionRecord['revisionKind'],
+              label: typeof revRaw.label === 'string' ? revRaw.label : null,
+              isPinned: Boolean(revRaw.isPinned),
+              summary: String(revRaw.summary ?? 'Edited card'),
+              contentHash: String(revRaw.contentHash ?? ''),
+              snapshot: revRaw.snapshot as CardRevisionRecord['snapshot'],
+              conflictDismissed: Boolean(revRaw.conflictDismissed),
+              syncedToCloud: true,
+              createdAtMs,
+            });
+          }
 
-        for (const trashRaw of pulled.changes.trash ?? []) {
-          const deletedAtMs =
-            typeof trashRaw.deletedAtMs === 'number'
-              ? trashRaw.deletedAtMs
-              : typeof trashRaw.deletedAt === 'string'
-                ? Date.parse(trashRaw.deletedAt) || Date.now()
-                : Date.now();
-          const expiresAtMs =
-            typeof trashRaw.expiresAtMs === 'number'
-              ? trashRaw.expiresAtMs
-              : typeof trashRaw.expiresAt === 'string'
-                ? Date.parse(trashRaw.expiresAt) || deletedAtMs + 30 * 86_400_000
-                : deletedAtMs + 30 * 86_400_000;
-          const rawType = String(trashRaw.itemType ?? 'card');
-          const snapshotJSON =
-            typeof trashRaw.snapshotJSON === 'string'
-              ? trashRaw.snapshotJSON
-              : trashRaw.snapshot && typeof trashRaw.snapshot === 'object'
-                ? JSON.stringify(trashRaw.snapshot)
-                : '{}';
-          this.sqlite.upsertTrashItem({
-            id: String(trashRaw.id ?? newUpperUUID()),
-            itemType: rawType === 'workspace' || rawType === 'profile' ? 'profile' : 'card',
-            profileId: String(trashRaw.profileId ?? trashRaw.id ?? ''),
-            title: String(trashRaw.title ?? 'Deleted Item'),
-            cardType: typeof trashRaw.cardType === 'string' ? (trashRaw.cardType as Card['cardType']) : null,
-            snapshotJSON,
-            deletedByDevice: String(trashRaw.deletedByDevice ?? 'Another Computer'),
-            deletedAtMs,
-            expiresAtMs,
-            syncedToCloud: true,
-          });
-        }
+          for (const trashRaw of pulled.changes.trash ?? []) {
+            const deletedAtMs =
+              typeof trashRaw.deletedAtMs === 'number'
+                ? trashRaw.deletedAtMs
+                : typeof trashRaw.deletedAt === 'string'
+                  ? Date.parse(trashRaw.deletedAt) || Date.now()
+                  : Date.now();
+            const expiresAtMs =
+              typeof trashRaw.expiresAtMs === 'number'
+                ? trashRaw.expiresAtMs
+                : typeof trashRaw.expiresAt === 'string'
+                  ? Date.parse(trashRaw.expiresAt) || deletedAtMs + 30 * 86_400_000
+                  : deletedAtMs + 30 * 86_400_000;
+            const rawType = String(trashRaw.itemType ?? 'card');
+            const snapshotJSON =
+              typeof trashRaw.snapshotJSON === 'string'
+                ? trashRaw.snapshotJSON
+                : trashRaw.snapshot && typeof trashRaw.snapshot === 'object'
+                  ? JSON.stringify(trashRaw.snapshot)
+                  : '{}';
+            this.sqlite.upsertTrashItem({
+              id: String(trashRaw.id ?? newUpperUUID()),
+              itemType: rawType === 'workspace' || rawType === 'profile' ? 'profile' : 'card',
+              profileId: String(trashRaw.profileId ?? trashRaw.id ?? ''),
+              title: String(trashRaw.title ?? 'Deleted Item'),
+              cardType: typeof trashRaw.cardType === 'string' ? (trashRaw.cardType as Card['cardType']) : null,
+              snapshotJSON,
+              deletedByDevice: String(trashRaw.deletedByDevice ?? 'Another Computer'),
+              deletedAtMs,
+              expiresAtMs,
+              syncedToCloud: true,
+            });
+          }
+        });
 
         const nextCursor = Math.max(cursor, Number(pulled.nextCursor ?? cursor));
         if (!pulled.hasMore || nextCursor <= cursor) {
@@ -437,48 +463,12 @@ export class WindowsSyncCoordinator {
     }
   }
 
-  public recordCardRevision(card: Card, kind: CardRevisionRecord['revisionKind'] = 'auto', label: string | null = null): CardRevisionRecord | null {
-    const meta = this.sqlite.getSyncMetadata();
-    const snapshot = makeCardRevisionSnapshot(card);
-    const hash = computeRevisionContentHash(snapshot);
-    const existing = this.sqlite.fetchRevisions(card.id, false, 1)[0] ?? null;
-    const nowMs = Date.now();
-
-    const action = decideCoalescingAction({
-      lastRevision: existing
-        ? {
-            kind: existing.revisionKind,
-            deviceId: existing.actorDeviceId,
-            createdAtMs: existing.createdAtMs,
-            contentHash: existing.contentHash,
-          }
-        : null,
-      newDeviceId: meta.deviceId,
-      newTimestampMs: nowMs,
-      newContentHash: hash,
-      requestedKind: kind,
-    });
-    if (action === 'skip_noop') return null;
-
-    const record: CardRevisionRecord = {
-      id: action === 'update_in_place' && existing ? existing.id : newUpperUUID(),
-      cardId: card.id,
-      profileId: card.profileId,
-      actorDeviceId: meta.deviceId,
-      actorDeviceName: os.hostname(),
-      revisionKind: kind,
-      label: label ?? (action === 'update_in_place' ? existing?.label ?? null : null),
-      isPinned: kind === 'named' || (action === 'update_in_place' && Boolean(existing?.isPinned)),
-      summary: kind === 'pre_restore' ? 'Saved automatically before restore' : 'Edited card',
-      contentHash: hash,
-      snapshot,
-      conflictDismissed: false,
-      syncedToCloud: false,
-      createdAtMs: nowMs,
-    };
-    this.sqlite.upsertRevision(record);
-    this.sqlite.pruneRevisionsForCard(card.id, this.isProEntitled());
-    return record;
+  public recordCardRevision(
+    card: Card,
+    kind: CardRevisionRecord['revisionKind'] = 'auto',
+    label: string | null = null
+  ): CardRevisionRecord | null {
+    return this.sqlite.recordCardRevision(card, kind, label, this.isProEntitled());
   }
 
   public listRevisions(cardId: string, pinnedOnly = false): CardRevisionRecord[] {

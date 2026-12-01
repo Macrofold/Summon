@@ -5,8 +5,9 @@
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync, StatementSync } from 'node:sqlite';
 import {
   CardRevisionRecord,
   CardRevisionSnapshot,
@@ -15,6 +16,8 @@ import {
   SyncMutationOperation,
   TrashItemRecord,
   WorkspaceActivityRecord,
+  decideCoalescingAction,
+  makeCardRevisionSnapshot,
 } from '../../shared/syncConflictResolver';
 import {
   CURRENT_SCHEMA_VERSION,
@@ -243,6 +246,9 @@ export class SummonSqliteStore {
   public recoveredFromCorruption = false;
 
   private db: DatabaseSync;
+  private readonly stmtCache = new Map<string, StatementSync>();
+  private txDepth = 0;
+  private cachedDeviceId: string | null = null;
 
   constructor(baseDirectory: string) {
     this.baseDirectory = baseDirectory;
@@ -250,6 +256,54 @@ export class SummonSqliteStore {
     this.preImportBackupPath = path.join(baseDirectory, 'summon.pre-import.sqlite');
     fs.mkdirSync(baseDirectory, { recursive: true, mode: 0o700 });
     this.db = this.openWithRecovery();
+  }
+
+  /** Returns a cached compiled SQLite prepared statement so hot row upserts/queries never re-parse SQL. */
+  private stmt(sql: string): StatementSync {
+    let cached = this.stmtCache.get(sql);
+    if (!cached) {
+      cached = this.db.prepare(sql);
+      this.stmtCache.set(sql, cached);
+    }
+    return cached;
+  }
+
+  /**
+   * Executes `fn` inside an atomic `BEGIN IMMEDIATE` transaction (re-entrant via `txDepth`
+   * so multi-row mutations, imports, and sync pulls compose safely into one WAL commit).
+   */
+  public runInTransaction<T>(fn: () => T): T {
+    const isOutermost = this.txDepth === 0;
+    if (isOutermost) {
+      this.db.exec('BEGIN IMMEDIATE;');
+    }
+    this.txDepth += 1;
+    try {
+      const result = fn();
+      this.txDepth -= 1;
+      if (isOutermost) {
+        this.db.exec('COMMIT;');
+      }
+      return result;
+    } catch (err) {
+      this.txDepth -= 1;
+      if (isOutermost) {
+        try {
+          this.db.exec('ROLLBACK;');
+        } catch {
+          // Ignore rollback failure after closed/damaged handle
+        }
+      }
+      throw err;
+    }
+  }
+
+  /** Returns this machine's stable `deviceId` (cached in RAM after first read). */
+  public getDeviceId(): string {
+    if (this.cachedDeviceId) return this.cachedDeviceId;
+    const id = this.getSyncMetadata().deviceId;
+    this.cachedDeviceId = id;
+    return id;
   }
 
   private openWithRecovery(): DatabaseSync {
@@ -323,6 +377,7 @@ export class SummonSqliteStore {
 
   public closeAndCheckpoint(): void {
     this.checkpointWal();
+    this.stmtCache.clear();
     this.db.close();
   }
 
@@ -385,11 +440,10 @@ export class SummonSqliteStore {
     syncMeta: LocalSyncDeviceMetadata
   ): void {
     const nowMs = Date.now();
-    this.db.exec('BEGIN IMMEDIATE;');
-    try {
+    this.runInTransaction(() => {
       // Upsert surviving rows before pruning removed IDs so ON DELETE CASCADE never wipes
       // machine-local card_local_overrides or card_drafts for cards that still exist.
-      const upsertProfile = this.db.prepare(`
+      const upsertProfile = this.stmt(`
         INSERT INTO profiles (id, name, created_at_ms, updated_at_ms, creation_order, master_list_frame_json, master_list_scroll_offset, sync_enabled, server_rev, field_timestamps_json)
         VALUES (?, ?, ?, ?, ?, ?, ?, 1, 0, '{}')
         ON CONFLICT(id) DO UPDATE SET
@@ -413,7 +467,7 @@ export class SummonSqliteStore {
         );
       }
 
-      const upsertCard = this.db.prepare(`
+      const upsertCard = this.stmt(`
         INSERT INTO cards (
           id, profile_id, card_type, title, card_description, segments_json,
           label_mode, show_title_on_card, symbol_name, image_asset_id,
@@ -556,11 +610,26 @@ export class SummonSqliteStore {
         if (!survivingCardIds.has(d.cardId) || !survivingProfileIds.has(d.profileId)) continue;
         upsertDraft.run(d.cardId, d.profileId, d.unfinishedTitle ?? null, Date.parse(d.updatedAt) || nowMs);
       }
+    });
+  }
 
-      this.db.exec('COMMIT;');
-    } catch (err) {
-      this.db.exec('ROLLBACK;');
-      throw err;
+  /**
+   * Drops the untouched first-launch default `"Personal"` placeholder before live cloud workspaces
+   * hydrate so cloud workspaces keep their exact original names and active selection.
+   */
+  public dropUntouchedDefaultPlaceholderIfNeeded(incomingLiveProfileIds: ReadonlySet<string>): void {
+    if (incomingLiveProfileIds.size === 0) return;
+    const profiles = this.stmt('SELECT id, name FROM profiles;').all() as Array<{ id: string; name: string }>;
+    if (profiles.length !== 1 || profiles[0].name !== 'Personal') return;
+    if (incomingLiveProfileIds.has(profiles[0].id)) return;
+    const cardCount = Number(
+      (this.stmt('SELECT COUNT(*) AS c FROM cards;').get() as { c?: number } | undefined)?.c ?? 0
+    );
+    const themeCount = Number(
+      (this.stmt('SELECT COUNT(*) AS c FROM custom_themes;').get() as { c?: number } | undefined)?.c ?? 0
+    );
+    if (cardCount === 0 && themeCount === 0) {
+      this.stmt('DELETE FROM profiles WHERE id = ?;').run(profiles[0].id);
     }
   }
 
@@ -570,38 +639,36 @@ export class SummonSqliteStore {
     meta: { serverRev: number; fieldTimestamps: Record<string, number>; deletedAtMs: number | null }
   ): void {
     if (meta.deletedAtMs !== null) {
-      this.db.prepare('DELETE FROM profiles WHERE id = ?;').run(profile.id);
+      this.stmt('DELETE FROM profiles WHERE id = ?;').run(profile.id);
       return;
     }
     const nowMs = Date.now();
-    this.db
-      .prepare(`
-        INSERT INTO profiles (
-          id, name, created_at_ms, updated_at_ms, creation_order,
-          master_list_frame_json, master_list_scroll_offset,
-          sync_enabled, server_rev, field_timestamps_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
-        ON CONFLICT(id) DO UPDATE SET
-          name = excluded.name,
-          updated_at_ms = excluded.updated_at_ms,
-          creation_order = excluded.creation_order,
-          master_list_frame_json = excluded.master_list_frame_json,
-          master_list_scroll_offset = excluded.master_list_scroll_offset,
-          sync_enabled = 1,
-          server_rev = excluded.server_rev,
-          field_timestamps_json = excluded.field_timestamps_json;
-      `)
-      .run(
-        profile.id,
-        profile.name,
-        Date.parse(profile.createdAt) || nowMs,
-        nowMs,
-        profile.creationOrder,
-        JSON.stringify(profile.masterListFrame),
-        profile.masterListScrollOffset,
-        meta.serverRev,
-        JSON.stringify(meta.fieldTimestamps)
-      );
+    this.stmt(`
+      INSERT INTO profiles (
+        id, name, created_at_ms, updated_at_ms, creation_order,
+        master_list_frame_json, master_list_scroll_offset,
+        sync_enabled, server_rev, field_timestamps_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        name = excluded.name,
+        updated_at_ms = excluded.updated_at_ms,
+        creation_order = excluded.creation_order,
+        master_list_frame_json = excluded.master_list_frame_json,
+        master_list_scroll_offset = excluded.master_list_scroll_offset,
+        sync_enabled = 1,
+        server_rev = excluded.server_rev,
+        field_timestamps_json = excluded.field_timestamps_json;
+    `).run(
+      profile.id,
+      profile.name,
+      Date.parse(profile.createdAt) || nowMs,
+      nowMs,
+      profile.creationOrder,
+      JSON.stringify(profile.masterListFrame),
+      profile.masterListScrollOffset,
+      meta.serverRev,
+      JSON.stringify(meta.fieldTimestamps)
+    );
   }
 
   /** Persists a pulled remote card delta directly into `cards` (or deletes it on remote soft-delete). */
@@ -610,80 +677,78 @@ export class SummonSqliteStore {
     meta: { serverRev: number; fieldTimestamps: Record<string, number>; deletedAtMs: number | null }
   ): void {
     if (meta.deletedAtMs !== null) {
-      this.db.prepare('DELETE FROM cards WHERE id = ?;').run(card.id);
+      this.stmt('DELETE FROM cards WHERE id = ?;').run(card.id);
       return;
     }
-    const parent = this.db.prepare('SELECT 1 FROM profiles WHERE id = ?;').get(card.profileId);
+    const parent = this.stmt('SELECT 1 FROM profiles WHERE id = ?;').get(card.profileId);
     if (!parent) return;
     const nowMs = Date.now();
-    this.db
-      .prepare(`
-        INSERT INTO cards (
-          id, profile_id, card_type, title, card_description, segments_json,
-          label_mode, show_title_on_card, symbol_name, image_asset_id,
-          terminal_directory, terminal_command, terminal_shell, show_mini_terminal,
-          browser_url, browser_expanded_frame_json,
-          background_color_hex, foreground_color_hex, color_preset_id,
-          is_dedicated_visible, has_been_displayed, frame_json, z_index,
-          sync_mode, server_rev, field_timestamps_json, created_at_ms, updated_at_ms
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced', ?, ?, ?, ?)
-        ON CONFLICT(id) DO UPDATE SET
-          profile_id = excluded.profile_id,
-          card_type = excluded.card_type,
-          title = excluded.title,
-          card_description = excluded.card_description,
-          segments_json = excluded.segments_json,
-          label_mode = excluded.label_mode,
-          show_title_on_card = excluded.show_title_on_card,
-          symbol_name = excluded.symbol_name,
-          image_asset_id = excluded.image_asset_id,
-          terminal_directory = excluded.terminal_directory,
-          terminal_command = excluded.terminal_command,
-          terminal_shell = excluded.terminal_shell,
-          show_mini_terminal = excluded.show_mini_terminal,
-          browser_url = excluded.browser_url,
-          browser_expanded_frame_json = excluded.browser_expanded_frame_json,
-          background_color_hex = excluded.background_color_hex,
-          foreground_color_hex = excluded.foreground_color_hex,
-          color_preset_id = excluded.color_preset_id,
-          is_dedicated_visible = excluded.is_dedicated_visible,
-          has_been_displayed = excluded.has_been_displayed,
-          frame_json = excluded.frame_json,
-          z_index = excluded.z_index,
-          sync_mode = 'synced',
-          server_rev = excluded.server_rev,
-          field_timestamps_json = excluded.field_timestamps_json,
-          updated_at_ms = excluded.updated_at_ms;
-      `)
-      .run(
-        card.id,
-        card.profileId,
-        card.cardType,
-        card.title,
-        card.cardDescription,
-        JSON.stringify(card.segments),
-        card.labelMode,
-        card.showTitleOnCard ? 1 : 0,
-        card.symbolName ?? null,
-        card.imageAssetId ?? null,
-        card.terminalDirectory,
-        card.terminalCommand,
-        card.terminalShell ?? null,
-        card.showMiniTerminalOnCard ? 1 : 0,
-        card.browserURL,
-        card.browserExpandedFrame ? JSON.stringify(card.browserExpandedFrame) : null,
-        card.backgroundColorHex,
-        card.foregroundColorHex,
-        card.colorPresetId ?? null,
-        card.isDedicatedVisible ? 1 : 0,
-        card.hasBeenDisplayedOnCanvas ? 1 : 0,
-        JSON.stringify(card.frame),
-        card.zIndex,
-        meta.serverRev,
-        JSON.stringify(meta.fieldTimestamps),
-        Date.parse(card.createdAt) || nowMs,
-        Date.parse(card.updatedAt) || nowMs
-      );
+    this.stmt(`
+      INSERT INTO cards (
+        id, profile_id, card_type, title, card_description, segments_json,
+        label_mode, show_title_on_card, symbol_name, image_asset_id,
+        terminal_directory, terminal_command, terminal_shell, show_mini_terminal,
+        browser_url, browser_expanded_frame_json,
+        background_color_hex, foreground_color_hex, color_preset_id,
+        is_dedicated_visible, has_been_displayed, frame_json, z_index,
+        sync_mode, server_rev, field_timestamps_json, created_at_ms, updated_at_ms
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced', ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        profile_id = excluded.profile_id,
+        card_type = excluded.card_type,
+        title = excluded.title,
+        card_description = excluded.card_description,
+        segments_json = excluded.segments_json,
+        label_mode = excluded.label_mode,
+        show_title_on_card = excluded.show_title_on_card,
+        symbol_name = excluded.symbol_name,
+        image_asset_id = excluded.image_asset_id,
+        terminal_directory = excluded.terminal_directory,
+        terminal_command = excluded.terminal_command,
+        terminal_shell = excluded.terminal_shell,
+        show_mini_terminal = excluded.show_mini_terminal,
+        browser_url = excluded.browser_url,
+        browser_expanded_frame_json = excluded.browser_expanded_frame_json,
+        background_color_hex = excluded.background_color_hex,
+        foreground_color_hex = excluded.foreground_color_hex,
+        color_preset_id = excluded.color_preset_id,
+        is_dedicated_visible = excluded.is_dedicated_visible,
+        has_been_displayed = excluded.has_been_displayed,
+        frame_json = excluded.frame_json,
+        z_index = excluded.z_index,
+        sync_mode = 'synced',
+        server_rev = excluded.server_rev,
+        field_timestamps_json = excluded.field_timestamps_json,
+        updated_at_ms = excluded.updated_at_ms;
+    `).run(
+      card.id,
+      card.profileId,
+      card.cardType,
+      card.title,
+      card.cardDescription,
+      JSON.stringify(card.segments),
+      card.labelMode,
+      card.showTitleOnCard ? 1 : 0,
+      card.symbolName ?? null,
+      card.imageAssetId ?? null,
+      card.terminalDirectory,
+      card.terminalCommand,
+      card.terminalShell ?? null,
+      card.showMiniTerminalOnCard ? 1 : 0,
+      card.browserURL,
+      card.browserExpandedFrame ? JSON.stringify(card.browserExpandedFrame) : null,
+      card.backgroundColorHex,
+      card.foregroundColorHex,
+      card.colorPresetId ?? null,
+      card.isDedicatedVisible ? 1 : 0,
+      card.hasBeenDisplayedOnCanvas ? 1 : 0,
+      JSON.stringify(card.frame),
+      card.zIndex,
+      meta.serverRev,
+      JSON.stringify(meta.fieldTimestamps),
+      Date.parse(card.createdAt) || nowMs,
+      Date.parse(card.updatedAt) || nowMs
+    );
   }
 
   /** Persists a pulled remote custom theme delta directly into `custom_themes` (or removes it on delete). */
@@ -692,28 +757,112 @@ export class SummonSqliteStore {
     meta: { serverRev: number; deletedAtMs: number | null }
   ): void {
     if (meta.deletedAtMs !== null) {
-      this.db.prepare('DELETE FROM custom_themes WHERE id = ?;').run(theme.id);
+      const existingRow = this.stmt('SELECT payload_json FROM custom_themes WHERE id = ?;').get(theme.id) as
+        | { payload_json?: string }
+        | undefined;
+      this.stmt('DELETE FROM custom_themes WHERE id = ?;').run(theme.id);
+      const settingsRow = this.stmt('SELECT payload_json FROM portable_settings WHERE singleton_id = 1;').get() as
+        | { payload_json?: string }
+        | undefined;
+      if (settingsRow?.payload_json) {
+        try {
+          const parsed = JSON.parse(settingsRow.payload_json) as Record<string, unknown>;
+          if (parsed.themeId === theme.id) {
+            let fallbackBase = 'studio';
+            if (existingRow?.payload_json) {
+              const removed = JSON.parse(existingRow.payload_json) as { baseThemeId?: string };
+              if (typeof removed.baseThemeId === 'string' && removed.baseThemeId) {
+                fallbackBase = removed.baseThemeId;
+              }
+            }
+            parsed.themeId = fallbackBase;
+            this.stmt('UPDATE portable_settings SET payload_json = ?, updated_at_ms = ? WHERE singleton_id = 1;').run(
+              JSON.stringify(parsed),
+              Date.now()
+            );
+          }
+        } catch {
+          // Ignore malformed settings JSON
+        }
+      }
       return;
     }
     const nowMs = Date.now();
-    this.db
-      .prepare(`
-        INSERT INTO custom_themes (id, name, payload_json, server_rev, field_timestamps_json, created_at_ms, updated_at_ms)
-        VALUES (?, ?, ?, ?, '{}', ?, ?)
-        ON CONFLICT(id) DO UPDATE SET
-          name = excluded.name,
-          payload_json = excluded.payload_json,
-          server_rev = excluded.server_rev,
-          updated_at_ms = excluded.updated_at_ms;
-      `)
-      .run(
-        theme.id,
-        theme.name,
-        JSON.stringify(theme),
-        meta.serverRev,
-        Date.parse(theme.createdAt) || nowMs,
-        Date.parse(theme.updatedAt) || nowMs
+    this.stmt(`
+      INSERT INTO custom_themes (id, name, payload_json, server_rev, field_timestamps_json, created_at_ms, updated_at_ms)
+      VALUES (?, ?, ?, ?, '{}', ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        name = excluded.name,
+        payload_json = excluded.payload_json,
+        server_rev = excluded.server_rev,
+        updated_at_ms = excluded.updated_at_ms;
+    `).run(
+      theme.id,
+      theme.name,
+      JSON.stringify(theme),
+      meta.serverRev,
+      Date.parse(theme.createdAt) || nowMs,
+      Date.parse(theme.updatedAt) || nowMs
+    );
+  }
+
+  /** Applies pulled remote preferences (ergonomics always, activeAppearance when opted in, Windows shortcut). */
+  public applyPulledPreferences(pref: {
+    ergonomics?: Record<string, unknown> | null;
+    activeAppearance?: Record<string, unknown> | null;
+    shortcutsByOS?: Record<string, unknown> | null;
+    serverRev?: number;
+  }): void {
+    const meta = this.getSyncMetadata();
+    const row = this.stmt('SELECT payload_json FROM portable_settings WHERE singleton_id = 1;').get() as
+      | { payload_json?: string }
+      | undefined;
+    let current: Record<string, unknown> = {};
+    if (row?.payload_json) {
+      try {
+        current = JSON.parse(row.payload_json) as Record<string, unknown>;
+      } catch {
+        current = {};
+      }
+    }
+    let updatedPortable = false;
+    if (meta.syncActiveAppearance && pref.activeAppearance && typeof pref.activeAppearance === 'object' && Object.keys(pref.activeAppearance).length > 0) {
+      current = { ...current, ...pref.activeAppearance, customThemes: [] };
+      updatedPortable = true;
+    }
+    if (pref.ergonomics && typeof pref.ergonomics === 'object') {
+      if (pref.ergonomics.editorFrame !== undefined) {
+        current.editorFrame = pref.ergonomics.editorFrame;
+        updatedPortable = true;
+      }
+      if (Array.isArray(pref.ergonomics.recentCardTypes) && pref.ergonomics.recentCardTypes.length > 0) {
+        current.recentCardTypes = pref.ergonomics.recentCardTypes;
+        updatedPortable = true;
+      }
+    }
+    if (updatedPortable) {
+      const serverRev = Number(pref.serverRev ?? 0);
+      this.stmt(`
+        UPDATE portable_settings
+        SET payload_json = ?, server_rev = MAX(server_rev, ?), updated_at_ms = ?
+        WHERE singleton_id = 1;
+      `).run(JSON.stringify(current), serverRev, Date.now());
+    }
+    if (!meta.shortcutLocalOverride && pref.shortcutsByOS && typeof pref.shortcutsByOS === 'object') {
+      const localRow = this.stmt('SELECT shortcuts_by_os_json FROM local_device_state WHERE singleton_id = 1;').get() as
+        | { shortcuts_by_os_json?: string }
+        | undefined;
+      let existingShortcuts: Record<string, unknown> = {};
+      try {
+        existingShortcuts = JSON.parse(localRow?.shortcuts_by_os_json || '{}') as Record<string, unknown>;
+      } catch {
+        existingShortcuts = {};
+      }
+      const merged = { ...existingShortcuts, ...pref.shortcutsByOS };
+      this.stmt('UPDATE local_device_state SET shortcuts_by_os_json = ? WHERE singleton_id = 1;').run(
+        JSON.stringify(merged)
       );
+    }
   }
 
   public loadWorkspace(): {
@@ -771,10 +920,17 @@ export class SummonSqliteStore {
       updatedAt: new Date(Number(r.updated_at_ms)).toISOString(),
     }));
 
-    const themeRows = this.db
-      .prepare('SELECT payload_json FROM custom_themes ORDER BY created_at_ms ASC;')
-      .all() as Array<{ payload_json: string }>;
-    const customThemes: CustomTheme[] = themeRows.map((r) => JSON.parse(r.payload_json));
+    const themeRows = this.stmt(
+      'SELECT payload_json FROM custom_themes ORDER BY created_at_ms ASC;'
+    ).all() as Array<{ payload_json: string }>;
+    const customThemes: CustomTheme[] = [];
+    for (const r of themeRows) {
+      try {
+        customThemes.push(JSON.parse(r.payload_json) as CustomTheme);
+      } catch {
+        // Tolerate one damaged custom theme row without blocking workspace boot.
+      }
+    }
 
     const settingsRow = this.db
       .prepare('SELECT payload_json FROM portable_settings WHERE singleton_id = 1;')
@@ -869,47 +1025,59 @@ export class SummonSqliteStore {
   }
 
   public updateSyncMetadata(meta: LocalSyncDeviceMetadata): void {
-    this.db
-      .prepare(`
-        INSERT INTO local_device_state (
-          singleton_id, device_id, owner_user_id, shortcuts_by_os_json, shortcut_local_override,
-          sync_cursor, last_synced_at_ms, cached_plan, cached_trial_ends_at_ms,
-          cached_entitlement_status, cached_entitlement_source, cached_archive_until_ms
-        ) VALUES (1, ?, ?, '{}', ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(singleton_id) DO UPDATE SET
-          owner_user_id = excluded.owner_user_id,
-          shortcut_local_override = excluded.shortcut_local_override,
-          sync_cursor = excluded.sync_cursor,
-          last_synced_at_ms = excluded.last_synced_at_ms,
-          cached_plan = excluded.cached_plan,
-          cached_trial_ends_at_ms = excluded.cached_trial_ends_at_ms,
-          cached_entitlement_status = excluded.cached_entitlement_status,
-          cached_entitlement_source = excluded.cached_entitlement_source,
-          cached_archive_until_ms = excluded.cached_archive_until_ms;
-      `)
-      .run(
-        meta.deviceId,
-        meta.ownerUserId,
-        meta.shortcutLocalOverride ? 1 : 0,
-        meta.syncCursor,
-        meta.lastSyncedAtMs,
-        meta.cachedPlan,
-        meta.cachedTrialEndsAtMs,
-        meta.cachedEntitlementStatus,
-        meta.cachedEntitlementSource,
-        meta.cachedArchiveUntilMs
-      );
-    this.db
-      .prepare('UPDATE portable_settings SET sync_active_appearance = ? WHERE singleton_id = 1;')
-      .run(meta.syncActiveAppearance ? 1 : 0);
+    this.cachedDeviceId = meta.deviceId;
+    this.stmt(`
+      INSERT INTO local_device_state (
+        singleton_id, device_id, owner_user_id, shortcuts_by_os_json, shortcut_local_override,
+        sync_cursor, last_synced_at_ms, cached_plan, cached_trial_ends_at_ms,
+        cached_entitlement_status, cached_entitlement_source, cached_archive_until_ms
+      ) VALUES (1, ?, ?, '{}', ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(singleton_id) DO UPDATE SET
+        device_id = excluded.device_id,
+        owner_user_id = excluded.owner_user_id,
+        shortcut_local_override = excluded.shortcut_local_override,
+        sync_cursor = excluded.sync_cursor,
+        last_synced_at_ms = excluded.last_synced_at_ms,
+        cached_plan = excluded.cached_plan,
+        cached_trial_ends_at_ms = excluded.cached_trial_ends_at_ms,
+        cached_entitlement_status = excluded.cached_entitlement_status,
+        cached_entitlement_source = excluded.cached_entitlement_source,
+        cached_archive_until_ms = excluded.cached_archive_until_ms;
+    `).run(
+      meta.deviceId,
+      meta.ownerUserId,
+      meta.shortcutLocalOverride ? 1 : 0,
+      meta.syncCursor,
+      meta.lastSyncedAtMs,
+      meta.cachedPlan,
+      meta.cachedTrialEndsAtMs,
+      meta.cachedEntitlementStatus,
+      meta.cachedEntitlementSource,
+      meta.cachedArchiveUntilMs
+    );
+    this.stmt('UPDATE portable_settings SET sync_active_appearance = ? WHERE singleton_id = 1;').run(
+      meta.syncActiveAppearance ? 1 : 0
+    );
+  }
+
+  public clearAllOutbox(): void {
+    this.stmt('DELETE FROM sync_outbox;').run();
+  }
+
+  public resetAllSyncRevisionsToZero(): void {
+    this.runInTransaction(() => {
+      this.stmt("UPDATE profiles SET server_rev = 0, field_timestamps_json = '{}';").run();
+      this.stmt("UPDATE cards SET server_rev = 0, field_timestamps_json = '{}';").run();
+      this.stmt("UPDATE custom_themes SET server_rev = 0, field_timestamps_json = '{}';").run();
+      this.stmt("UPDATE portable_settings SET server_rev = 0, field_timestamps_json = '{}';").run();
+    });
   }
 
   // MARK: - Granular Row-Level Persistence (Sub-millisecond WAL writes for WorkspaceController)
 
   public upsertProfileRow(profile: Profile): void {
     const nowMs = Date.now();
-    this.db
-      .prepare(`
+    this.stmt(`
         INSERT INTO profiles (
           id, name, created_at_ms, updated_at_ms, creation_order,
           master_list_frame_json, master_list_scroll_offset,
@@ -921,26 +1089,24 @@ export class SummonSqliteStore {
           creation_order = excluded.creation_order,
           master_list_frame_json = excluded.master_list_frame_json,
           master_list_scroll_offset = excluded.master_list_scroll_offset;
-      `)
-      .run(
-        profile.id,
-        profile.name,
-        Date.parse(profile.createdAt) || nowMs,
-        nowMs,
-        profile.creationOrder,
-        JSON.stringify(profile.masterListFrame),
-        profile.masterListScrollOffset
-      );
+      `).run(
+      profile.id,
+      profile.name,
+      Date.parse(profile.createdAt) || nowMs,
+      nowMs,
+      profile.creationOrder,
+      JSON.stringify(profile.masterListFrame),
+      profile.masterListScrollOffset
+    );
   }
 
   public deleteProfileRow(profileId: string): void {
-    this.db.prepare('DELETE FROM profiles WHERE id = ?;').run(profileId);
+    this.stmt('DELETE FROM profiles WHERE id = ?;').run(profileId);
   }
 
   public upsertCardRow(card: Card): void {
     const nowMs = Date.now();
-    this.db
-      .prepare(`
+    this.stmt(`
         INSERT INTO cards (
           id, profile_id, card_type, title, card_description, segments_json,
           label_mode, show_title_on_card, symbol_name, image_asset_id,
@@ -974,70 +1140,71 @@ export class SummonSqliteStore {
           frame_json = excluded.frame_json,
           z_index = excluded.z_index,
           updated_at_ms = excluded.updated_at_ms;
-      `)
-      .run(
-        card.id,
-        card.profileId,
-        card.cardType,
-        card.title,
-        card.cardDescription,
-        JSON.stringify(card.segments),
-        card.labelMode,
-        card.showTitleOnCard ? 1 : 0,
-        card.symbolName ?? null,
-        card.imageAssetId ?? null,
-        card.terminalDirectory,
-        card.terminalCommand,
-        card.terminalShell ?? null,
-        card.showMiniTerminalOnCard ? 1 : 0,
-        card.browserURL,
-        card.browserExpandedFrame ? JSON.stringify(card.browserExpandedFrame) : null,
-        card.backgroundColorHex,
-        card.foregroundColorHex,
-        card.colorPresetId ?? null,
-        card.isDedicatedVisible ? 1 : 0,
-        card.hasBeenDisplayedOnCanvas ? 1 : 0,
-        JSON.stringify(card.frame),
-        card.zIndex,
-        Date.parse(card.createdAt) || nowMs,
-        Date.parse(card.updatedAt) || nowMs
-      );
+      `).run(
+      card.id,
+      card.profileId,
+      card.cardType,
+      card.title,
+      card.cardDescription,
+      JSON.stringify(card.segments),
+      card.labelMode,
+      card.showTitleOnCard ? 1 : 0,
+      card.symbolName ?? null,
+      card.imageAssetId ?? null,
+      card.terminalDirectory,
+      card.terminalCommand,
+      card.terminalShell ?? null,
+      card.showMiniTerminalOnCard ? 1 : 0,
+      card.browserURL,
+      card.browserExpandedFrame ? JSON.stringify(card.browserExpandedFrame) : null,
+      card.backgroundColorHex,
+      card.foregroundColorHex,
+      card.colorPresetId ?? null,
+      card.isDedicatedVisible ? 1 : 0,
+      card.hasBeenDisplayedOnCanvas ? 1 : 0,
+      JSON.stringify(card.frame),
+      card.zIndex,
+      Date.parse(card.createdAt) || nowMs,
+      Date.parse(card.updatedAt) || nowMs
+    );
   }
 
   public deleteCardRow(cardId: string): void {
-    this.db.prepare('DELETE FROM cards WHERE id = ?;').run(cardId);
+    this.stmt('DELETE FROM cards WHERE id = ?;').run(cardId);
   }
 
   public savePortableSettingsRow(settings: PortableSettings): void {
     const nowMs = Date.now();
     const meta = this.getSyncMetadata();
-    this.db
-      .prepare(`
+    this.stmt(`
         INSERT INTO portable_settings (singleton_id, payload_json, sync_active_appearance, server_rev, field_timestamps_json, updated_at_ms)
         VALUES (1, ?, ?, 0, '{}', ?)
         ON CONFLICT(singleton_id) DO UPDATE SET
           payload_json = excluded.payload_json,
           updated_at_ms = excluded.updated_at_ms;
-      `)
-      .run(JSON.stringify({ ...settings, customThemes: [] }), meta.syncActiveAppearance ? 1 : 0, nowMs);
+      `).run(JSON.stringify({ ...settings, customThemes: [] }), meta.syncActiveAppearance ? 1 : 0, nowMs);
   }
 
   public upsertCustomThemeRow(theme: CustomTheme): void {
     const nowMs = Date.now();
-    this.db
-      .prepare(`
+    this.stmt(`
         INSERT INTO custom_themes (id, name, payload_json, server_rev, field_timestamps_json, created_at_ms, updated_at_ms)
         VALUES (?, ?, ?, 0, '{}', ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           name = excluded.name,
           payload_json = excluded.payload_json,
           updated_at_ms = excluded.updated_at_ms;
-      `)
-      .run(theme.id, theme.name, JSON.stringify(theme), Date.parse(theme.createdAt) || nowMs, Date.parse(theme.updatedAt) || nowMs);
+      `).run(
+      theme.id,
+      theme.name,
+      JSON.stringify(theme),
+      Date.parse(theme.createdAt) || nowMs,
+      Date.parse(theme.updatedAt) || nowMs
+    );
   }
 
   public deleteCustomThemeRow(themeId: string): void {
-    this.db.prepare('DELETE FROM custom_themes WHERE id = ?;').run(themeId);
+    this.stmt('DELETE FROM custom_themes WHERE id = ?;').run(themeId);
   }
 
   public saveLocalDeviceSettingsRow(local: LocalDeviceSettings): void {
@@ -1047,109 +1214,195 @@ export class SummonSqliteStore {
 
   public upsertCardLocalOverrideRow(cardId: string, override: CardLocalOverride | null): void {
     if (!override || (!override.terminalDirectoryOverride && !override.terminalShellOverride)) {
-      this.db.prepare('DELETE FROM card_local_overrides WHERE card_id = ?;').run(cardId);
+      this.stmt('DELETE FROM card_local_overrides WHERE card_id = ?;').run(cardId);
       return;
     }
-    this.db
-      .prepare(`
+    this.stmt(`
         INSERT INTO card_local_overrides (card_id, terminal_directory_override, terminal_shell_override)
         VALUES (?, ?, ?)
         ON CONFLICT(card_id) DO UPDATE SET
           terminal_directory_override = excluded.terminal_directory_override,
           terminal_shell_override = excluded.terminal_shell_override;
-      `)
-      .run(cardId, override.terminalDirectoryOverride ?? null, override.terminalShellOverride ?? null);
+      `).run(cardId, override.terminalDirectoryOverride ?? null, override.terminalShellOverride ?? null);
   }
 
   public upsertCardDraftRow(draft: CardDraft): void {
-    this.db
-      .prepare(`
+    this.stmt(`
         INSERT INTO card_drafts (card_id, profile_id, unfinished_title, updated_at_ms)
         VALUES (?, ?, ?, ?)
         ON CONFLICT(card_id) DO UPDATE SET
           profile_id = excluded.profile_id,
           unfinished_title = excluded.unfinished_title,
           updated_at_ms = excluded.updated_at_ms;
-      `)
-      .run(draft.cardId, draft.profileId, draft.unfinishedTitle ?? null, Date.parse(draft.updatedAt) || Date.now());
+      `).run(draft.cardId, draft.profileId, draft.unfinishedTitle ?? null, Date.parse(draft.updatedAt) || Date.now());
   }
 
   public deleteCardDraftRow(cardId: string): void {
-    this.db.prepare('DELETE FROM card_drafts WHERE card_id = ?;').run(cardId);
+    this.stmt('DELETE FROM card_drafts WHERE card_id = ?;').run(cardId);
   }
 
   public getCardServerRev(cardId: string): number {
-    const row = this.db.prepare('SELECT server_rev FROM cards WHERE id = ?;').get(cardId) as
+    const row = this.stmt('SELECT server_rev FROM cards WHERE id = ?;').get(cardId) as
       | { server_rev?: number }
       | undefined;
     return Number(row?.server_rev ?? 0);
   }
 
   public getProfileServerRev(profileId: string): number {
-    const row = this.db.prepare('SELECT server_rev FROM profiles WHERE id = ?;').get(profileId) as
+    const row = this.stmt('SELECT server_rev FROM profiles WHERE id = ?;').get(profileId) as
       | { server_rev?: number }
       | undefined;
     return Number(row?.server_rev ?? 0);
   }
 
+  public getCustomThemeServerRev(themeId: string): number {
+    const row = this.stmt('SELECT server_rev FROM custom_themes WHERE id = ?;').get(themeId) as
+      | { server_rev?: number }
+      | undefined;
+    return Number(row?.server_rev ?? 0);
+  }
+
+  public updateEntityServerRev(
+    entityType: SyncEntityType,
+    entityId: string,
+    serverRev: number
+  ): void {
+    if (!Number.isFinite(serverRev) || serverRev <= 0) return;
+    if (entityType === 'card') {
+      this.stmt('UPDATE cards SET server_rev = MAX(server_rev, ?) WHERE id = ?;').run(serverRev, entityId);
+    } else if (entityType === 'workspace') {
+      this.stmt('UPDATE profiles SET server_rev = MAX(server_rev, ?) WHERE id = ?;').run(serverRev, entityId);
+    } else if (entityType === 'custom_theme') {
+      this.stmt('UPDATE custom_themes SET server_rev = MAX(server_rev, ?) WHERE id = ?;').run(serverRev, entityId);
+    } else if (entityType === 'preferences') {
+      this.stmt('UPDATE portable_settings SET server_rev = MAX(server_rev, ?) WHERE singleton_id = 1;').run(serverRev);
+    }
+  }
+
+  /**
+   * Single canonical Version History recorder shared by `WorkspaceController` and `WindowsSyncCoordinator`.
+   * Coalesces rapid edits in-place and prunes old unpinned revisions ONLY when inserting a new revision row.
+   */
+  public recordCardRevision(
+    card: Card,
+    kind: CardRevisionRecord['revisionKind'] = 'auto',
+    label: string | null = null,
+    isPro = false
+  ): CardRevisionRecord | null {
+    const deviceId = this.getDeviceId();
+    const snapshot = makeCardRevisionSnapshot(card);
+    const hash = computeRevisionContentHash(snapshot);
+    const existing = this.fetchRevisions(card.id, false, 1)[0] ?? null;
+    const nowMs = Date.now();
+
+    const action = decideCoalescingAction({
+      lastRevision: existing
+        ? {
+            kind: existing.revisionKind,
+            deviceId: existing.actorDeviceId,
+            createdAtMs: existing.createdAtMs,
+            contentHash: existing.contentHash,
+          }
+        : null,
+      newDeviceId: deviceId,
+      newTimestampMs: nowMs,
+      newContentHash: hash,
+      requestedKind: kind,
+    });
+    if (action === 'skip_noop') return null;
+
+    const record: CardRevisionRecord = {
+      id: action === 'update_in_place' && existing ? existing.id : newUpperUUID(),
+      cardId: card.id,
+      profileId: card.profileId,
+      actorDeviceId: deviceId,
+      actorDeviceName: os.hostname(),
+      revisionKind: kind,
+      label: label ?? (action === 'update_in_place' ? existing?.label ?? null : null),
+      isPinned: kind === 'named' || (action === 'update_in_place' && Boolean(existing?.isPinned)),
+      summary:
+        kind === 'pre_restore'
+          ? 'Saved automatically before restore'
+          : kind === 'named'
+            ? `Saved version: ${label}`
+            : 'Edited card',
+      contentHash: hash,
+      snapshot,
+      conflictDismissed: false,
+      syncedToCloud: false,
+      createdAtMs: nowMs,
+    };
+    this.upsertRevision(record);
+    if (action === 'insert_new') {
+      this.pruneRevisionsForCard(card.id, isPro);
+    }
+    return record;
+  }
+
   // MARK: - Revisions, Trash, Activity, Outbox & Safe Asset Pruning Union
 
   public upsertRevision(rev: CardRevisionRecord): void {
-    this.db
-      .prepare(`
-        INSERT INTO card_revisions (
-          id, card_id, profile_id, actor_device_id, actor_device_name, revision_kind,
-          label, is_pinned, summary, content_hash, snapshot_json, conflict_dismissed, synced_to_cloud, created_at_ms
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(id) DO UPDATE SET
-          label = excluded.label,
-          is_pinned = excluded.is_pinned,
-          summary = excluded.summary,
-          content_hash = excluded.content_hash,
-          snapshot_json = excluded.snapshot_json,
-          conflict_dismissed = excluded.conflict_dismissed,
-          synced_to_cloud = excluded.synced_to_cloud,
-          created_at_ms = excluded.created_at_ms;
-      `)
-      .run(
-        rev.id,
-        rev.cardId,
-        rev.profileId,
-        rev.actorDeviceId,
-        rev.actorDeviceName,
-        rev.revisionKind,
-        rev.label,
-        rev.isPinned ? 1 : 0,
-        rev.summary,
-        rev.contentHash,
-        JSON.stringify(rev.snapshot),
-        rev.conflictDismissed ? 1 : 0,
-        rev.syncedToCloud ? 1 : 0,
-        rev.createdAtMs
-      );
+    this.stmt(`
+      INSERT INTO card_revisions (
+        id, card_id, profile_id, actor_device_id, actor_device_name, revision_kind,
+        label, is_pinned, summary, content_hash, snapshot_json, conflict_dismissed, synced_to_cloud, created_at_ms
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        label = excluded.label,
+        is_pinned = excluded.is_pinned,
+        summary = excluded.summary,
+        content_hash = excluded.content_hash,
+        snapshot_json = excluded.snapshot_json,
+        conflict_dismissed = excluded.conflict_dismissed,
+        synced_to_cloud = excluded.synced_to_cloud,
+        created_at_ms = excluded.created_at_ms;
+    `).run(
+      rev.id,
+      rev.cardId,
+      rev.profileId,
+      rev.actorDeviceId,
+      rev.actorDeviceName,
+      rev.revisionKind,
+      rev.label,
+      rev.isPinned ? 1 : 0,
+      rev.summary,
+      rev.contentHash,
+      JSON.stringify(rev.snapshot),
+      rev.conflictDismissed ? 1 : 0,
+      rev.syncedToCloud ? 1 : 0,
+      rev.createdAtMs
+    );
   }
 
   public fetchRevisions(cardId: string, pinnedOnly = false, limit = 200): CardRevisionRecord[] {
     const sql = pinnedOnly
       ? 'SELECT * FROM card_revisions WHERE card_id = ? AND is_pinned = 1 ORDER BY created_at_ms DESC LIMIT ?;'
       : 'SELECT * FROM card_revisions WHERE card_id = ? ORDER BY created_at_ms DESC LIMIT ?;';
-    const rows = this.db.prepare(sql).all(cardId, limit) as Array<Record<string, unknown>>;
-    return rows.map((r) => ({
-      id: String(r.id),
-      cardId: String(r.card_id),
-      profileId: String(r.profile_id),
-      actorDeviceId: String(r.actor_device_id),
-      actorDeviceName: String(r.actor_device_name),
-      revisionKind: String(r.revision_kind) as RevisionKind,
-      label: r.label ? String(r.label) : null,
-      isPinned: Number(r.is_pinned) !== 0,
-      summary: String(r.summary),
-      contentHash: String(r.content_hash),
-      snapshot: JSON.parse(String(r.snapshot_json)),
-      conflictDismissed: Number(r.conflict_dismissed) !== 0,
-      syncedToCloud: Number(r.synced_to_cloud) !== 0,
-      createdAtMs: Number(r.created_at_ms),
-    }));
+    const rows = this.stmt(sql).all(cardId, limit) as Array<Record<string, unknown>>;
+    const results: CardRevisionRecord[] = [];
+    for (const r of rows) {
+      try {
+        results.push({
+          id: String(r.id),
+          cardId: String(r.card_id),
+          profileId: String(r.profile_id),
+          actorDeviceId: String(r.actor_device_id),
+          actorDeviceName: String(r.actor_device_name),
+          revisionKind: String(r.revision_kind) as RevisionKind,
+          label: r.label ? String(r.label) : null,
+          isPinned: Number(r.is_pinned) !== 0,
+          summary: String(r.summary),
+          contentHash: String(r.content_hash),
+          snapshot: JSON.parse(String(r.snapshot_json)),
+          conflictDismissed: Number(r.conflict_dismissed) !== 0,
+          syncedToCloud: Number(r.synced_to_cloud) !== 0,
+          createdAtMs: Number(r.created_at_ms),
+        });
+      } catch {
+        // Tolerate one damaged revision snapshot without hiding remaining card history.
+      }
+    }
+    return results;
   }
 
   public upsertTrashItem(item: TrashItemRecord): void {
@@ -1277,40 +1530,36 @@ export class SummonSqliteStore {
   }
 
   public deleteTrashItem(id: string): void {
-    this.db.prepare('DELETE FROM trash_items WHERE id = ?;').run(id);
+    this.stmt('DELETE FROM trash_items WHERE id = ?;').run(id);
   }
 
   public emptyTrash(profileId?: string): number {
     const res = profileId
-      ? this.db.prepare('DELETE FROM trash_items WHERE profile_id = ?;').run(profileId)
-      : this.db.prepare('DELETE FROM trash_items;').run();
+      ? this.stmt('DELETE FROM trash_items WHERE profile_id = ?;').run(profileId)
+      : this.stmt('DELETE FROM trash_items;').run();
     return Number(res.changes ?? 0);
   }
 
   public insertActivity(entry: WorkspaceActivityRecord): void {
-    this.db
-      .prepare(`
-        INSERT OR IGNORE INTO workspace_activity (id, profile_id, actor_device_name, event_type, target_card_id, target_title, created_at_ms)
-        VALUES (?, ?, ?, ?, ?, ?, ?);
-      `)
-      .run(entry.id, entry.profileId, entry.actorDeviceName, entry.eventType, entry.targetCardId, entry.targetTitle, entry.createdAtMs);
-    this.db
-      .prepare(`
-        DELETE FROM workspace_activity
-        WHERE profile_id = ? AND id NOT IN (
-          SELECT id FROM workspace_activity
-          WHERE profile_id = ?
-          ORDER BY created_at_ms DESC
-          LIMIT 500
-        );
-      `)
-      .run(entry.profileId, entry.profileId);
+    this.stmt(`
+      INSERT OR IGNORE INTO workspace_activity (id, profile_id, actor_device_name, event_type, target_card_id, target_title, created_at_ms)
+      VALUES (?, ?, ?, ?, ?, ?, ?);
+    `).run(entry.id, entry.profileId, entry.actorDeviceName, entry.eventType, entry.targetCardId, entry.targetTitle, entry.createdAtMs);
+    this.stmt(`
+      DELETE FROM workspace_activity
+      WHERE profile_id = ? AND id NOT IN (
+        SELECT id FROM workspace_activity
+        WHERE profile_id = ?
+        ORDER BY created_at_ms DESC
+        LIMIT 500
+      );
+    `).run(entry.profileId, entry.profileId);
   }
 
   public fetchActivity(profileId: string, limit = 100): WorkspaceActivityRecord[] {
-    const rows = this.db
-      .prepare('SELECT * FROM workspace_activity WHERE profile_id = ? ORDER BY created_at_ms DESC LIMIT ?;')
-      .all(profileId, limit) as Array<Record<string, unknown>>;
+    const rows = this.stmt(
+      'SELECT * FROM workspace_activity WHERE profile_id = ? ORDER BY created_at_ms DESC LIMIT ?;'
+    ).all(profileId, limit) as Array<Record<string, unknown>>;
     return rows.map((r) => ({
       id: String(r.id),
       profileId: String(r.profile_id),
@@ -1329,11 +1578,9 @@ export class SummonSqliteStore {
    * - Never coalesces across a `delete` boundary so offline `upsert -> delete -> upsert` preserves order.
    */
   public enqueueOutbox(rec: Omit<SyncOutboxRecord, 'seq'>): void {
-    const latest = this.db
-      .prepare(
-        'SELECT seq, operation, changed_fields_json, base_rev FROM sync_outbox WHERE entity_type = ? AND entity_id = ? ORDER BY seq DESC LIMIT 1;'
-      )
-      .get(rec.entityType, rec.entityId) as
+    const latest = this.stmt(
+      'SELECT seq, operation, changed_fields_json, base_rev FROM sync_outbox WHERE entity_type = ? AND entity_id = ? ORDER BY seq DESC LIMIT 1;'
+    ).get(rec.entityType, rec.entityId) as
       | { seq: number; operation: string; changed_fields_json: string; base_rev: number }
       | undefined;
 
@@ -1341,54 +1588,50 @@ export class SummonSqliteStore {
       if (rec.operation === 'upsert' && latest.operation === 'upsert') {
         const existingFields: string[] = JSON.parse(latest.changed_fields_json || '[]');
         const mergedFields = Array.from(new Set([...existingFields, ...rec.changedFields])).sort();
-        this.db
-          .prepare(`
+        this.stmt(`
             UPDATE sync_outbox
             SET mutation_id = ?, changed_fields_json = ?, payload_json = ?,
                 base_rev = MAX(base_rev, ?), client_ts_ms = ?, retry_count = 0, next_retry_at_ms = 0
             WHERE seq = ?;
-          `)
-          .run(
-            rec.mutationId,
-            JSON.stringify(mergedFields),
-            rec.payloadJSON,
-            rec.baseRev,
-            rec.clientTimestampMs,
-            latest.seq
-          );
+          `).run(
+          rec.mutationId,
+          JSON.stringify(mergedFields),
+          rec.payloadJSON,
+          rec.baseRev,
+          rec.clientTimestampMs,
+          latest.seq
+        );
         return;
       }
       if (rec.operation === 'delete' && latest.operation === 'upsert' && Number(latest.base_rev) === 0) {
-        this.db.prepare('DELETE FROM sync_outbox WHERE seq = ?;').run(latest.seq);
+        this.stmt('DELETE FROM sync_outbox WHERE seq = ?;').run(latest.seq);
         return;
       }
     }
 
-    this.db
-      .prepare(`
+    this.stmt(`
         INSERT INTO sync_outbox (
           mutation_id, entity_type, entity_id, operation, changed_fields_json,
           payload_json, base_rev, client_ts_ms, retry_count, next_retry_at_ms
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
-      `)
-      .run(
-        rec.mutationId,
-        rec.entityType,
-        rec.entityId,
-        rec.operation,
-        JSON.stringify(rec.changedFields),
-        rec.payloadJSON,
-        rec.baseRev,
-        rec.clientTimestampMs,
-        rec.retryCount,
-        rec.nextRetryAtMs
-      );
+      `).run(
+      rec.mutationId,
+      rec.entityType,
+      rec.entityId,
+      rec.operation,
+      JSON.stringify(rec.changedFields),
+      rec.payloadJSON,
+      rec.baseRev,
+      rec.clientTimestampMs,
+      rec.retryCount,
+      rec.nextRetryAtMs
+    );
   }
 
   public fetchReadyOutbox(limit = 100): SyncOutboxRecord[] {
-    const rows = this.db
-      .prepare('SELECT * FROM sync_outbox WHERE next_retry_at_ms <= ? ORDER BY seq ASC LIMIT ?;')
-      .all(Date.now(), limit) as Array<Record<string, unknown>>;
+    const rows = this.stmt(
+      'SELECT * FROM sync_outbox WHERE next_retry_at_ms <= ? ORDER BY seq ASC LIMIT ?;'
+    ).all(Date.now(), limit) as Array<Record<string, unknown>>;
     return rows.map((r) => ({
       seq: Number(r.seq),
       mutationId: String(r.mutation_id),
@@ -1405,16 +1648,22 @@ export class SummonSqliteStore {
   }
 
   public removeOutboxMutations(mutationIds: string[]): void {
-    const stmt = this.db.prepare('DELETE FROM sync_outbox WHERE mutation_id = ?;');
-    for (const id of mutationIds) stmt.run(id);
+    if (mutationIds.length === 0) return;
+    const stmt = this.stmt('DELETE FROM sync_outbox WHERE mutation_id = ?;');
+    this.runInTransaction(() => {
+      for (const id of mutationIds) stmt.run(id);
+    });
   }
 
   public markOutboxRetry(mutationIds: string[], delayMs: number): void {
+    if (mutationIds.length === 0) return;
     const nextRetryAtMs = Date.now() + Math.max(1000, delayMs);
-    const stmt = this.db.prepare(
+    const stmt = this.stmt(
       'UPDATE sync_outbox SET retry_count = retry_count + 1, next_retry_at_ms = ? WHERE mutation_id = ?;'
     );
-    for (const id of mutationIds) stmt.run(nextRetryAtMs, id);
+    this.runInTransaction(() => {
+      for (const id of mutationIds) stmt.run(nextRetryAtMs, id);
+    });
   }
 
   /** Returns the union of every SHA-256 `imageAssetId` across live `cards`, `card_revisions`, `trash_items`, and `sync_outbox`. */
@@ -1468,50 +1717,50 @@ export class SummonSqliteStore {
   }
 
   private saveLocalAndSyncMetaInternal(local: LocalDeviceSettings, meta: LocalSyncDeviceMetadata): void {
-    this.db
-      .prepare(`
-        INSERT INTO local_device_state (
-          singleton_id, device_id, owner_user_id, shortcuts_by_os_json, shortcut_local_override,
-          launch_at_login, show_in_dock_or_taskbar, auto_paste_enabled, default_terminal_shell,
-          terminal_ctrl_c_copies_selected, last_selected_profile_id, sync_cursor, last_synced_at_ms,
-          cached_plan, cached_trial_ends_at_ms, cached_entitlement_status, cached_entitlement_source, cached_archive_until_ms
-        ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(singleton_id) DO UPDATE SET
-          owner_user_id = excluded.owner_user_id,
-          shortcuts_by_os_json = excluded.shortcuts_by_os_json,
-          shortcut_local_override = excluded.shortcut_local_override,
-          launch_at_login = excluded.launch_at_login,
-          show_in_dock_or_taskbar = excluded.show_in_dock_or_taskbar,
-          auto_paste_enabled = excluded.auto_paste_enabled,
-          default_terminal_shell = excluded.default_terminal_shell,
-          terminal_ctrl_c_copies_selected = excluded.terminal_ctrl_c_copies_selected,
-          last_selected_profile_id = excluded.last_selected_profile_id,
-          sync_cursor = excluded.sync_cursor,
-          last_synced_at_ms = excluded.last_synced_at_ms,
-          cached_plan = excluded.cached_plan,
-          cached_trial_ends_at_ms = excluded.cached_trial_ends_at_ms,
-          cached_entitlement_status = excluded.cached_entitlement_status,
-          cached_entitlement_source = excluded.cached_entitlement_source,
-          cached_archive_until_ms = excluded.cached_archive_until_ms;
-      `)
-      .run(
-        meta.deviceId,
-        meta.ownerUserId,
-        JSON.stringify(local.shortcutsByOS),
-        meta.shortcutLocalOverride ? 1 : 0,
-        local.launchAtLogin ? 1 : 0,
-        local.showInDockOrTaskbar ? 1 : 0,
-        local.autoPasteEnabled ? 1 : 0,
-        local.defaultTerminalShell,
-        local.terminalCtrlCCopiesWhenSelected ? 1 : 0,
-        local.lastSelectedProfileId,
-        meta.syncCursor,
-        meta.lastSyncedAtMs,
-        meta.cachedPlan,
-        meta.cachedTrialEndsAtMs,
-        meta.cachedEntitlementStatus,
-        meta.cachedEntitlementSource,
-        meta.cachedArchiveUntilMs
-      );
+    this.cachedDeviceId = meta.deviceId;
+    this.stmt(`
+      INSERT INTO local_device_state (
+        singleton_id, device_id, owner_user_id, shortcuts_by_os_json, shortcut_local_override,
+        launch_at_login, show_in_dock_or_taskbar, auto_paste_enabled, default_terminal_shell,
+        terminal_ctrl_c_copies_selected, last_selected_profile_id, sync_cursor, last_synced_at_ms,
+        cached_plan, cached_trial_ends_at_ms, cached_entitlement_status, cached_entitlement_source, cached_archive_until_ms
+      ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(singleton_id) DO UPDATE SET
+        device_id = excluded.device_id,
+        owner_user_id = excluded.owner_user_id,
+        shortcuts_by_os_json = excluded.shortcuts_by_os_json,
+        shortcut_local_override = excluded.shortcut_local_override,
+        launch_at_login = excluded.launch_at_login,
+        show_in_dock_or_taskbar = excluded.show_in_dock_or_taskbar,
+        auto_paste_enabled = excluded.auto_paste_enabled,
+        default_terminal_shell = excluded.default_terminal_shell,
+        terminal_ctrl_c_copies_selected = excluded.terminal_ctrl_c_copies_selected,
+        last_selected_profile_id = excluded.last_selected_profile_id,
+        sync_cursor = excluded.sync_cursor,
+        last_synced_at_ms = excluded.last_synced_at_ms,
+        cached_plan = excluded.cached_plan,
+        cached_trial_ends_at_ms = excluded.cached_trial_ends_at_ms,
+        cached_entitlement_status = excluded.cached_entitlement_status,
+        cached_entitlement_source = excluded.cached_entitlement_source,
+        cached_archive_until_ms = excluded.cached_archive_until_ms;
+    `).run(
+      meta.deviceId,
+      meta.ownerUserId,
+      JSON.stringify(local.shortcutsByOS),
+      meta.shortcutLocalOverride ? 1 : 0,
+      local.launchAtLogin ? 1 : 0,
+      local.showInDockOrTaskbar ? 1 : 0,
+      local.autoPasteEnabled ? 1 : 0,
+      local.defaultTerminalShell,
+      local.terminalCtrlCCopiesWhenSelected ? 1 : 0,
+      local.lastSelectedProfileId,
+      meta.syncCursor,
+      meta.lastSyncedAtMs,
+      meta.cachedPlan,
+      meta.cachedTrialEndsAtMs,
+      meta.cachedEntitlementStatus,
+      meta.cachedEntitlementSource,
+      meta.cachedArchiveUntilMs
+    );
   }
 }

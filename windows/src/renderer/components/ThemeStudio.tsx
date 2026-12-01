@@ -895,6 +895,7 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
               onKeyDown={(e) => {
                 if (e.key === 'Enter') confirmNamePrompt();
                 if (e.key === 'Escape') {
+                  e.preventDefault();
                   e.stopPropagation();
                   setNamePrompt(null);
                 }

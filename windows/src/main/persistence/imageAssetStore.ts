@@ -262,6 +262,12 @@ export class ImageAssetStore {
     return path.join(this.assetsDirectory, `${assetId}.png`);
   }
 
+  /** Returns true only when `assetId` is a valid SHA-256 hex ID AND its sanitized PNG file exists on disk. */
+  public hasAsset(assetId: string): boolean {
+    const p = this.assetPath(assetId);
+    return Boolean(p && fs.existsSync(p));
+  }
+
   public readAssetBytes(assetId: string): Buffer | null {
     const p = this.assetPath(assetId);
     if (!p || !fs.existsSync(p)) return null;

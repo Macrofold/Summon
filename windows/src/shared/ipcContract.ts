@@ -466,9 +466,21 @@ export interface SummonPreloadAPI {
   syncListActivity(profileId: string): Promise<unknown[]>;
   onSyncStatusChanged(listener: (status: unknown) => void): () => void;
 
-  // Deferred Auto-Update (WIN03)
-  updateGetStatus(): Promise<{ enabled: boolean; state: string; availableVersion: string | null; message: string | null }>;
-  updateCheck(): Promise<{ enabled: boolean; state: string; availableVersion: string | null; message: string | null }>;
+  // Update Check (WIN03)
+  updateGetStatus(): Promise<{
+    enabled: boolean;
+    state: string;
+    availableVersion: string | null;
+    releaseUrl: string | null;
+    message: string | null;
+  }>;
+  updateCheck(): Promise<{
+    enabled: boolean;
+    state: string;
+    availableVersion: string | null;
+    releaseUrl: string | null;
+    message: string | null;
+  }>;
 }
 
 declare global {

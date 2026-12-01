@@ -366,6 +366,11 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
             }
             // KeyCode 53 = Escape
             if event.keyCode == 53, event.modifierFlags.intersection([.command, .option, .control]).isEmpty {
+                // Escape inside a linked Browser OAuth popup closes ONLY that popup window, never the overlay underneath
+                if let eventWindow = event.window, eventWindow.identifier == BrowserSession.oauthPopupWindowIdentifier {
+                    eventWindow.close()
+                    return nil
+                }
                 // Allow native NSOpenPanel / NSColorPanel or IME composition to handle Escape normally
                 if self.store.isPresentingAuxiliaryModal {
                     return event

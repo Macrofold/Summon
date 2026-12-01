@@ -414,12 +414,12 @@ export const OverlayRoot: React.FC = () => {
 
   const resolvedTheme = useResolvedTheme();
 
-  // Global Shift & 11-tier Escape keyboard listeners
+  // Global Shift & innermost-first Escape keyboard listeners (bubble phase lets inner @ picker / name prompts / find bar consume Escape first)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Shift') {
         setShiftHeld(true);
-      } else if (e.key === 'Escape') {
+      } else if (e.key === 'Escape' && !e.defaultPrevented) {
         if (handleEscapeKey()) {
           e.preventDefault();
           e.stopPropagation();
@@ -434,12 +434,12 @@ export const OverlayRoot: React.FC = () => {
     const onWindowBlur = () => {
       setShiftHeld(false);
     };
-    window.addEventListener('keydown', onKeyDown, true);
-    window.addEventListener('keyup', onKeyUp, true);
+    window.addEventListener('keydown', onKeyDown, false);
+    window.addEventListener('keyup', onKeyUp, false);
     window.addEventListener('blur', onWindowBlur);
     return () => {
-      window.removeEventListener('keydown', onKeyDown, true);
-      window.removeEventListener('keyup', onKeyUp, true);
+      window.removeEventListener('keydown', onKeyDown, false);
+      window.removeEventListener('keyup', onKeyUp, false);
       window.removeEventListener('blur', onWindowBlur);
     };
   }, [setShiftHeld, handleEscapeKey]);

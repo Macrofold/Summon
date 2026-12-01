@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { resolveBlurExperimentStrategy } from '../../src/main/backdropBlurService';
 import { ImageAssetStore } from '../../src/main/persistence/imageAssetStore';
 import { StorePersistence } from '../../src/main/persistence/storePersistence';
+import { inspectImportBytes } from '../../src/main/persistence/workspaceExchange';
 import {
   SafeStorageLike,
   WindowsAuthSessionManager,
@@ -16,6 +17,7 @@ import { WindowsSyncCoordinator } from '../../src/main/sync/syncCoordinator';
 import { WindowsUpdateService, compareSemver } from '../../src/main/updateService';
 import { WorkspaceController } from '../../src/main/workspaceController';
 import {
+  ALL_CARD_FIELD_GROUPS,
   CardFieldGroup,
   decideCoalescingAction,
   duplicateCardAsLocalOnly,
@@ -26,7 +28,14 @@ import {
   ALL_BACKDROP_BLUR_STYLES,
   resolveBackdropBlurFilterSpec,
 } from '../../src/shared/themes';
-import { Card, CustomTheme, createFirstLaunchSnapshot } from '../../src/shared/types';
+import {
+  CANONICAL_EXPORT_FORMAT,
+  CURRENT_EXPORT_VERSION,
+  CURRENT_SCHEMA_VERSION,
+  Card,
+  CustomTheme,
+  createFirstLaunchSnapshot,
+} from '../../src/shared/types';
 
 const VECTORS_PATH = path.resolve(__dirname, '../../../shared/sync-contract/conflict-test-vectors.json');
 const FIXTURES_DIR = path.resolve(__dirname, '../../../shared/test-fixtures');
@@ -606,16 +615,325 @@ describe('Windows SYN06: Shared Golden Vectors, SQLite WAL, Auth0 Loopback & Syn
     expect(disabledStatus.state).toBe('disabled');
     expect(networkCalls).toBe(0);
 
-    // Configured HTTPS update feed detects newer release for deferred install-on-quit
+    // Configured HTTPS update feed detects newer release, strictly validates HTTPS downloadUrl, and never falsely arms install-on-quit
     const enabledUpdater = new WindowsUpdateService({
       currentVersion: '1.0.0',
       feedUrl: 'https://updates.getsummon.app/windows/latest.json',
       fetchImpl: async () =>
-        new Response(JSON.stringify({ version: '1.2.0', notes: 'Windows W3 polish' }), { status: 200 }),
+        new Response(
+          JSON.stringify({
+            version: '1.2.0',
+            downloadUrl: 'https://updates.getsummon.app/releases/Summon-1.2.0.exe',
+            notes: 'Windows W3 polish',
+          }),
+          { status: 200 }
+        ),
     });
     const availableStatus = await enabledUpdater.checkForUpdates();
     expect(availableStatus.enabled).toBe(true);
     expect(availableStatus.state).toBe('updateAvailable');
     expect(availableStatus.availableVersion).toBe('1.2.0');
+    expect(availableStatus.releaseUrl).toBe('https://updates.getsummon.app/releases/Summon-1.2.0.exe');
+    expect(availableStatus.deferredInstallArmed).toBe(false);
+
+    // Non-HTTPS downloadUrl (javascript:, http:) is stripped to null
+    const unsafeUrlUpdater = new WindowsUpdateService({
+      currentVersion: '1.0.0',
+      feedUrl: 'https://updates.getsummon.app/windows/latest.json',
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({ version: '1.2.0', downloadUrl: 'javascript:alert(1)' }),
+          { status: 200 }
+        ),
+    });
+    const unsafeStatus = await unsafeUrlUpdater.checkForUpdates();
+    expect(unsafeStatus.state).toBe('updateAvailable');
+    expect(unsafeStatus.releaseUrl).toBeNull();
+  });
+
+  it('emits canonical sync outbox field groups, updates serverRev on push ack, and deduplicates concurrent syncNow()', async () => {
+    const dir = makeTempDir();
+    const sqlite = new SummonSqliteStore(dir);
+    const controller = new WorkspaceController(new StorePersistence(dir), new ImageAssetStore(dir), {
+      sqliteStore: sqlite,
+      isSyncOutboxEnabled: () => true,
+    });
+    const usable = { width: 1280, height: 800 };
+    const created = controller.applyMutation({
+      type: 'createCard',
+      cardType: 'snippet',
+      usableSize: usable,
+      initialTitle: 'Sync Canonical',
+    });
+    const cardId = created.createdCardId!;
+    controller.applyMutation({
+      type: 'updateCard',
+      cardId,
+      patch: {
+        cardDescription: 'Updated desc',
+        segments: [{ type: 'text', text: 'Updated body' }],
+        frame: { x: 100, y: 120, width: 260, height: 150 },
+        terminalDirectory: '~/dev',
+        browserURL: 'https://example.com',
+      },
+    });
+
+    const outbox = sqlite.fetchReadyOutbox().filter((m) => m.entityType === 'card' && m.entityId === cardId);
+    expect(outbox).toHaveLength(1);
+    const validCardGroups = new Set<string>(ALL_CARD_FIELD_GROUPS);
+    for (const fg of outbox[0].changedFields) {
+      expect(validCardGroups.has(fg), `invalid field group "${fg}"`).toBe(true);
+    }
+    expect(outbox[0].changedFields).toContain('frame');
+    expect(outbox[0].changedFields).toContain('segments');
+    expect(outbox[0].changedFields).toContain('cardDescription');
+    expect(outbox[0].changedFields).toContain('terminalConfig');
+    expect(outbox[0].changedFields).toContain('browserConfig');
+
+    let pushCount = 0;
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/sync/push')) {
+        pushCount += 1;
+        await new Promise((r) => setTimeout(r, 25));
+        const body = JSON.parse(String(init?.body ?? '{}')) as { mutations: Array<{ mutationId: string }> };
+        return new Response(
+          JSON.stringify({
+            results: body.mutations.map((m) => ({ mutationId: m.mutationId, status: 'applied', serverRev: 7 })),
+            latestCursor: 5,
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({ changes: {}, nextCursor: 5, hasMore: false }), { status: 200 });
+    };
+
+    const auth = new WindowsAuthSessionManager({ baseDirectory: dir, fetchImpl: mockFetch });
+    auth.saveSession({
+      accessToken: 'live-jwt',
+      refreshToken: 'live-ref',
+      idToken: null,
+      expiresAtMs: Date.now() + 600_000,
+    });
+    const coordinator = new WindowsSyncCoordinator({ sqlite, auth, fetchImpl: mockFetch });
+
+    // Single-flight deduplication: two overlapping syncNow() calls execute only ONE /sync/push
+    await Promise.all([coordinator.syncNow(), coordinator.syncNow()]);
+    expect(pushCount).toBe(1);
+    expect(sqlite.fetchReadyOutbox()).toHaveLength(0);
+    expect(sqlite.getCardServerRev(cardId)).toBe(7);
+    sqlite.closeAndCheckpoint();
+  });
+
+  it('rejects cyclic Version History restores and handles colliding Trash card restore IDs safely', () => {
+    const dir = makeTempDir();
+    const sqlite = new SummonSqliteStore(dir);
+    const controller = new WorkspaceController(new StorePersistence(dir), new ImageAssetStore(dir), {
+      sqliteStore: sqlite,
+      isSyncOutboxEnabled: () => true,
+    });
+    const usable = { width: 1280, height: 800 };
+
+    const cardAId = controller.applyMutation({
+      type: 'createCard',
+      cardType: 'snippet',
+      usableSize: usable,
+      initialTitle: 'Card A',
+    }).createdCardId!;
+    const cardBId = controller.applyMutation({
+      type: 'createCard',
+      cardType: 'snippet',
+      usableSize: usable,
+      initialTitle: 'Card B',
+    }).createdCardId!;
+
+    // A -> B, save named revision on A
+    expect(
+      controller.applyMutation({
+        type: 'updateCard',
+        cardId: cardAId,
+        patch: { segments: [{ type: 'reference', reference: { targetCardId: cardBId, occurrenceId: 'OCC-1' } }] },
+      }).ok
+    ).toBe(true);
+    expect(controller.saveNamedRevision(cardAId, 'A points to B').ok).toBe(true);
+    const revId = sqlite.fetchRevisions(cardAId, true)[0].id;
+
+    // Remove A -> B, then add B -> A
+    expect(
+      controller.applyMutation({
+        type: 'updateCard',
+        cardId: cardAId,
+        patch: { segments: [{ type: 'text', text: 'Plain A' }] },
+      }).ok
+    ).toBe(true);
+    expect(
+      controller.applyMutation({
+        type: 'updateCard',
+        cardId: cardBId,
+        patch: { segments: [{ type: 'reference', reference: { targetCardId: cardAId, occurrenceId: 'OCC-2' } }] },
+      }).ok
+    ).toBe(true);
+
+    // Attempting to restore A's older revision (A -> B) must fail because B -> A now exists
+    const restoreRes = controller.restoreRevision(cardAId, revId);
+    expect(restoreRes.ok).toBe(false);
+    expect(restoreRes.error).toMatch(/circular reference/i);
+    expect(controller.getCard(cardAId)?.segments).toEqual([{ type: 'text', text: 'Plain A' }]);
+
+    // Trash restore with colliding card ID allocates a fresh ID cleanly and enqueues it
+    const activeProfileId = controller.getActiveProfileId();
+    const existingCardB = controller.getCard(cardBId)!;
+    sqlite.upsertTrashItem({
+      id: 'TRASH-COLLIDE-1',
+      itemType: 'card',
+      profileId: activeProfileId,
+      title: 'Colliding Clone',
+      cardType: 'snippet',
+      snapshotJSON: JSON.stringify({ ...existingCardB, title: 'Restored From Collision' }),
+      deletedByDevice: 'WinPC',
+      deletedAtMs: Date.now(),
+      expiresAtMs: Date.now() + 86_400_000,
+      syncedToCloud: false,
+    });
+    const trashRes = controller.restoreTrashItem('TRASH-COLLIDE-1');
+    expect(trashRes.ok).toBe(true);
+    const allCards = controller.getPortableSnapshot().cards;
+    const restoredClone = allCards.find((c) => c.title === 'Restored From Collision');
+    expect(restoredClone).toBeDefined();
+    expect(restoredClone!.id).not.toBe(cardBId);
+    expect(sqlite.fetchReadyOutbox().some((m) => m.entityType === 'card' && m.entityId === restoredClone!.id)).toBe(true);
+    sqlite.closeAndCheckpoint();
+  });
+
+  it('pre-validates imports before staging PNGs, preserves customThemes on replaceWorkspace when unchecked, and enqueues additive imports', () => {
+    const dir = makeTempDir();
+    const sqlite = new SummonSqliteStore(dir);
+    const images = new ImageAssetStore(dir);
+    let proEntitled = false;
+
+    const controller = new WorkspaceController(new StorePersistence(dir), images, {
+      sqliteStore: sqlite,
+      enforcePlanLimits: true,
+      isProEntitled: () => proEntitled,
+      isSyncOutboxEnabled: () => true,
+    });
+
+    const existingTheme: CustomTheme = {
+      id: 'CUSTOM-KEEP-1',
+      name: 'Keep Me',
+      baseThemeId: 'studio',
+      surfaceEffect: 'prismGlass',
+      backdropBlurStyle: 'softMist',
+      backdropBlurIntensity: 0.4,
+      backdropTintLight: 0.2,
+      backdropTintDark: 0.4,
+      runningGlowColorHex: '#34D399',
+      overrides: {},
+      createdAt: '2026-11-30T00:00:00Z',
+      updatedAt: '2026-11-30T00:00:00Z',
+    };
+    expect(controller.applyMutation({ type: 'saveCustomTheme', theme: existingTheme }).ok).toBe(true);
+    expect(controller.applyMutation({ type: 'updatePortableSettings', patch: { themeId: 'nordic' } }).ok).toBe(true);
+
+    // Construct an export payload with 4 profiles (exceeds Basic cap of 3) + embedded 16x16 PNG
+    const validPngBase64 =
+      'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGUlEQVR4nGOwbvr2nxLMMGrAqAGjBgwXAwCGGLIfFYFKqwAAAABJRU5ErkJggg==';
+    const pngHash = '8a45727c554848f4072b3f11420b103b8e593abc464861977b3273a815b737e1';
+    const fourProfiles = [0, 1, 2, 3].map((i) => ({
+      id: `00000000-0000-4000-8000-00000000000${i + 1}`,
+      name: `Imported ${i + 1}`,
+      creationOrder: i,
+      masterListFrame: { x: 20, y: 20, width: 320, height: 520 },
+      masterListScrollOffset: 0,
+      createdAt: '2026-11-30T00:00:00Z',
+    }));
+    const rawPayload = Buffer.from(
+      JSON.stringify({
+        format: CANONICAL_EXPORT_FORMAT,
+        exportVersion: CURRENT_EXPORT_VERSION,
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        exportedAt: '2026-11-30T00:00:00Z',
+        sourceOS: 'macos',
+        scope: 'workspace',
+        profiles: fourProfiles,
+        cards: [
+          {
+            id: '10000000-0000-4000-8000-000000000001',
+            profileId: fourProfiles[0].id,
+            cardType: 'snippet',
+            title: 'With Missing Image',
+            cardDescription: '',
+            segments: [{ type: 'text', text: 'Hello' }],
+            labelMode: 'image',
+            showTitleOnCard: true,
+            symbolName: null,
+            imageAssetId: 'f'.repeat(64), // missing from embeddedImages -> must fall back to 'text'
+            terminalDirectory: '',
+            terminalCommand: '',
+            terminalShell: null,
+            showMiniTerminalOnCard: false,
+            browserURL: 'https://google.com',
+            browserExpandedFrame: null,
+            backgroundColorHex: '#FFFFFF',
+            foregroundColorHex: '#111111',
+            colorPresetId: null,
+            isDedicatedVisible: true,
+            hasBeenDisplayedOnCanvas: true,
+            frame: { x: 40, y: 40, width: 240, height: 144 },
+            zIndex: 1,
+            createdAt: '2026-11-30T00:00:00Z',
+            updatedAt: '2026-11-30T00:00:00Z',
+          },
+        ],
+        customThemes: [],
+        embeddedImages: {
+          [pngHash]: validPngBase64,
+        },
+      }),
+      'utf8'
+    );
+    const validated = inspectImportBytes(rawPayload);
+
+    // 1. Basic plan cap MUST reject BEFORE staging PNGs (zero orphan files written to assets/)
+    expect(() =>
+      controller.commitValidatedImport(validated, {
+        mode: 'importAsNewProfiles',
+        importCustomThemes: false,
+        applyImportedActiveTheme: false,
+      })
+    ).toThrow(/3 workspaces/i);
+    const assetsDir = path.join(dir, 'assets');
+    expect(fs.existsSync(assetsDir) ? fs.readdirSync(assetsDir) : []).toHaveLength(0);
+
+    // 2. Unlock Pro: replaceWorkspace with importCustomThemes=false & applyImportedActiveTheme=false
+    //    preserves existing customThemes & themeId, falls back missing-image labelMode to 'text', and enqueues outbox.
+    proEntitled = true;
+    sqlite.removeOutboxMutations(sqlite.fetchReadyOutbox().map((m) => m.mutationId));
+    const replaceRes = controller.commitValidatedImport(validated, {
+      mode: 'replaceWorkspace',
+      importCustomThemes: false,
+      applyImportedActiveTheme: false,
+    });
+    expect(replaceRes.importedProfileCount).toBe(4);
+    expect(controller.getPortableSettings().customThemes.some((t) => t.id === 'CUSTOM-KEEP-1')).toBe(true);
+    expect(controller.getPortableSettings().themeId).toBe('nordic');
+    const replacedCard = controller.getCard('10000000-0000-4000-8000-000000000001');
+    expect(replacedCard?.labelMode).toBe('text');
+    expect(replacedCard?.imageAssetId).toBeNull();
+    expect(sqlite.fetchReadyOutbox().some((m) => m.entityType === 'card' && m.operation === 'upsert')).toBe(true);
+
+    // 3. Additive mode enqueues ONLY newly added cards into outbox without deleting existing cards
+    sqlite.removeOutboxMutations(sqlite.fetchReadyOutbox().map((m) => m.mutationId));
+    const addRes = controller.commitValidatedImport(validated, {
+      mode: 'addIntoActiveProfile',
+      importCustomThemes: false,
+      applyImportedActiveTheme: false,
+    });
+    expect(addRes.importedCardCount).toBe(1);
+    const addOutbox = sqlite.fetchReadyOutbox();
+    expect(addOutbox).toHaveLength(1);
+    expect(addOutbox[0].entityType).toBe('card');
+    expect(addOutbox[0].operation).toBe('upsert');
+    sqlite.closeAndCheckpoint();
   });
 });

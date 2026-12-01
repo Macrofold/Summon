@@ -54,6 +54,7 @@ export const SettingsApp: React.FC = () => {
     enabled: boolean;
     state: string;
     availableVersion: string | null;
+    releaseUrl: string | null;
     message: string | null;
   } | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
@@ -355,30 +356,41 @@ export const SettingsApp: React.FC = () => {
             <div style={{ borderTop: '1px solid var(--border)', paddingTop: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
                 <div>
-                  <div style={{ fontWeight: 600, fontSize: 13.5 }}>App Updates (Deferred Install on Quit)</div>
+                  <div style={{ fontWeight: 600, fontSize: 13.5 }}>App Updates</div>
                   <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
                     {updateStatus?.message ||
                       (updateStatus?.enabled
-                        ? 'Updates install cleanly when you quit Summon so active terminals and browsers are never interrupted.'
+                        ? 'Check for signed Windows releases on demand without interrupting open terminals or browsers.'
                         : 'Update feed not configured in this build — zero background network calls.')}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  className="summon-btn"
-                  disabled={checkingUpdate}
-                  onClick={async () => {
-                    setCheckingUpdate(true);
-                    try {
-                      const next = await window.summon.updateCheck();
-                      setUpdateStatus(next);
-                    } finally {
-                      setCheckingUpdate(false);
-                    }
-                  }}
-                >
-                  {checkingUpdate ? 'Checking…' : 'Check for Updates'}
-                </button>
+                <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                  {updateStatus?.releaseUrl && (
+                    <button
+                      type="button"
+                      className="summon-btn primary"
+                      onClick={() => void window.summon.browserOpenExternal(updateStatus.releaseUrl!)}
+                    >
+                      Download Update ↗
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="summon-btn"
+                    disabled={checkingUpdate}
+                    onClick={async () => {
+                      setCheckingUpdate(true);
+                      try {
+                        const next = await window.summon.updateCheck();
+                        setUpdateStatus(next);
+                      } finally {
+                        setCheckingUpdate(false);
+                      }
+                    }}
+                  >
+                    {checkingUpdate ? 'Checking…' : 'Check for Updates'}
+                  </button>
+                </div>
               </div>
             </div>
           </div>

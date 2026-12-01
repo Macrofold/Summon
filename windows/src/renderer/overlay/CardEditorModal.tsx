@@ -45,7 +45,15 @@ export const CardEditorModal: React.FC = () => {
   const [availableShells, setAvailableShells] = useState<AvailableShellInfo[]>([]);
   const [termResolution, setTermResolution] = useState<ResolvedTerminalConfigResponse | null>(null);
 
-  const dragRef = useRef<{ startX: number; startY: number; originX: number; originY: number } | null>(null);
+  const dragRef = useRef<{
+    startX: number;
+    startY: number;
+    originX: number;
+    originY: number;
+    width: number;
+    height: number;
+    latest: StoredRect | null;
+  } | null>(null);
   const lastResolvedCardIdRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -181,6 +189,9 @@ export const CardEditorModal: React.FC = () => {
       startY: e.clientY,
       originX: activeFrame.x,
       originY: activeFrame.y,
+      width: activeFrame.width,
+      height: activeFrame.height,
+      latest: null,
     };
   };
 
@@ -192,24 +203,37 @@ export const CardEditorModal: React.FC = () => {
         x: drag.originX + (e.clientX - drag.startX),
         y: drag.originY + (e.clientY - drag.startY),
       },
-      { width: activeFrame.width, height: activeFrame.height },
+      { width: drag.width, height: drag.height },
       usableSize
     );
-    setLiveFrame({ ...activeFrame, x: clamped.x, y: clamped.y });
+    const next: StoredRect = { x: clamped.x, y: clamped.y, width: drag.width, height: drag.height };
+    drag.latest = next;
+    setLiveFrame(next);
   };
 
   const endDrag = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragRef.current) return;
+    const drag = dragRef.current;
+    if (!drag) return;
     dragRef.current = null;
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
     } catch {
       // Ignore
     }
-    if (liveFrame) {
-      const committed = liveFrame;
-      setLiveFrame(null);
-      void mutate({ type: 'updatePortableSettings', patch: { editorFrame: committed } });
+    setLiveFrame(null);
+    if (drag.latest) {
+      void mutate({ type: 'updatePortableSettings', patch: { editorFrame: drag.latest } });
+    }
+  };
+
+  const cancelDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current) return;
+    dragRef.current = null;
+    setLiveFrame(null);
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore
     }
   };
 
@@ -247,7 +271,7 @@ export const CardEditorModal: React.FC = () => {
         onPointerDown={startDrag}
         onPointerMove={moveDrag}
         onPointerUp={endDrag}
-        onPointerCancel={endDrag}
+        onPointerCancel={cancelDrag}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           {editorBackStack.length > 0 && (

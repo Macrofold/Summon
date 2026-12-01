@@ -1,6 +1,6 @@
-// Privacy-preserving deferred auto-update manager for Windows Direct (`WIN03`).
-// Makes ZERO background network calls unless an explicit release feed URL (`SUMMON_UPDATE_FEED_URL`) is configured.
-// When an update is detected, stages deferred install-on-quit metadata without interrupting active work.
+// Privacy-preserving on-demand update checker for Windows Direct (`WIN03`).
+// Makes ZERO background network calls unless an explicit HTTPS release feed URL (`SUMMON_UPDATE_FEED_URL`) is configured.
+// When an update is detected, exposes a validated HTTPS download URL so the user can open the installer on their schedule.
 
 export interface WindowsUpdateStatus {
   enabled: boolean;
@@ -45,8 +45,8 @@ export class WindowsUpdateService {
       availableVersion: null,
       releaseUrl: null,
       message: this.feedUrl
-        ? 'Updates install cleanly when you quit Summon.'
-        : 'Local-first build: automatic update checks are off unless a release feed is configured.',
+        ? 'Check for signed Windows releases on demand without interrupting open terminals or browsers.'
+        : 'Local-first build: update checks are off unless an HTTPS release feed is configured.',
       deferredInstallArmed: false,
     };
   }
@@ -76,13 +76,15 @@ export class WindowsUpdateService {
         throw new Error('Update manifest is missing version metadata.');
       }
       if (compareSemver(remoteVersion, this.currentVersion) > 0) {
+        const rawUrl = typeof data.downloadUrl === 'string' ? data.downloadUrl.trim() : '';
+        const safeReleaseUrl = /^https:\/\//i.test(rawUrl) ? rawUrl : null;
         this.status = {
           ...this.status,
           state: 'updateAvailable',
           availableVersion: remoteVersion,
-          releaseUrl: typeof data.downloadUrl === 'string' ? data.downloadUrl : null,
-          message: `Summon ${remoteVersion} is available and will install when you quit.`,
-          deferredInstallArmed: true,
+          releaseUrl: safeReleaseUrl,
+          message: `Summon ${remoteVersion} is available.`,
+          deferredInstallArmed: false,
         };
       } else {
         this.status = {

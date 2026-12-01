@@ -23,6 +23,8 @@ export type CardFieldGroup =
   | 'terminalConfig'
   | 'browserConfig';
 
+export type WorkspaceFieldGroup = 'name' | 'creationOrder' | 'masterListFrame';
+
 export type RevisionKind = 'auto' | 'named' | 'pre_restore' | 'conflict_backup' | 'pre_delete';
 
 export type CoalescingAction = 'skip_noop' | 'update_in_place' | 'insert_new';

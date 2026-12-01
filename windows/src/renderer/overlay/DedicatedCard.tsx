@@ -23,7 +23,6 @@ export interface DedicatedCardProps {
 export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId }) => {
   const card = useCanvasStore((s) => s.cardsById[cardId]);
   const usableSize = useCanvasStore((s) => s.usableSize);
-  const shiftHeld = useCanvasStore((s) => s.shiftHeld);
   const highContrast = useCanvasStore((s) => s.highContrast);
   const isHighlighted = useCanvasStore((s) => s.highlightedCardId === cardId);
   const termState = useCanvasStore((s) => s.terminalStatesByCardId[cardId]);
@@ -38,6 +37,7 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
   const [liveFrame, setLiveFrame] = useState<StoredRect | null>(null);
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
 
+  const shiftUnsubRef = useRef<(() => void) | null>(null);
   const dragRef = useRef<{
     pointerId: number;
     startX: number;
@@ -51,6 +51,15 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
     hasCrossedThreshold: boolean;
     latestFrame: StoredRect;
   } | null>(null);
+
+  const stopShiftSubscription = () => {
+    if (shiftUnsubRef.current) {
+      shiftUnsubRef.current();
+      shiftUnsubRef.current = null;
+    }
+  };
+
+  useEffect(() => stopShiftSubscription, []);
 
   // Load label image lazily via cached Main IPC
   useEffect(() => {
@@ -66,22 +75,6 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
       active = false;
     };
   }, [card?.labelMode, card?.imageAssetId]);
-
-  // Re-evaluate live Shift snap mid-drag even when pointer is stationary
-  useEffect(() => {
-    const drag = dragRef.current;
-    if (!drag || !drag.hasCrossedThreshold) return;
-    const rawOrigin = {
-      x: drag.originX + (drag.lastX - drag.startX),
-      y: drag.originY + (drag.lastY - drag.startY),
-    };
-    const proposed = shiftHeld ? snapToGrid(rawOrigin) : rawOrigin;
-    const clamped = clampedDragOrigin(proposed, { width: drag.width, height: drag.height }, usableSize);
-    const next: StoredRect = { x: clamped.x, y: clamped.y, width: drag.width, height: drag.height };
-    drag.latestFrame = next;
-    setLiveFrame(next);
-    setActiveSnapGuide(shiftHeld ? { x: next.x, y: next.y } : null);
-  }, [shiftHeld, usableSize, setActiveSnapGuide]);
 
   if (!card || !card.isDedicatedVisible) return null;
 
@@ -114,6 +107,24 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
       hasCrossedThreshold: false,
       latestFrame: { ...adapted },
     };
+
+    // Subscribe to Shift ONLY while actively dragging so pressing Shift never re-renders 150 idle cards!
+    stopShiftSubscription();
+    shiftUnsubRef.current = useCanvasStore.subscribe((state, prev) => {
+      if (state.shiftHeld === prev.shiftHeld) return;
+      const drag = dragRef.current;
+      if (!drag || !drag.hasCrossedThreshold) return;
+      const rawOrigin = {
+        x: drag.originX + (drag.lastX - drag.startX),
+        y: drag.originY + (drag.lastY - drag.startY),
+      };
+      const proposed = state.shiftHeld ? snapToGrid(rawOrigin) : rawOrigin;
+      const clamped = clampedDragOrigin(proposed, { width: drag.width, height: drag.height }, state.usableSize);
+      const next: StoredRect = { x: clamped.x, y: clamped.y, width: drag.width, height: drag.height };
+      drag.latestFrame = next;
+      setLiveFrame(next);
+      setActiveSnapGuide(state.shiftHeld ? { x: next.x, y: next.y } : null);
+    });
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -143,6 +154,7 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
     const drag = dragRef.current;
     if (!drag) return;
     dragRef.current = null;
+    stopShiftSubscription();
     setActiveSnapGuide(null);
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
@@ -156,6 +168,19 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
       void mutate({ type: 'updateCard', cardId: card.id, patch: { frame: committed } });
     } else {
       void activateCard(card.id, { skipAutoPaste: e.altKey });
+    }
+  };
+
+  const handlePointerCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current) return;
+    dragRef.current = null;
+    stopShiftSubscription();
+    setActiveSnapGuide(null);
+    setLiveFrame(null);
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore
     }
   };
 
@@ -180,7 +205,7 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
-      onPointerCancel={handlePointerUp}
+      onPointerCancel={handlePointerCancel}
       onMouseEnter={() => {
         if (!dragRef.current && card.cardDescription.trim().length > 0) {
           setHoveredCardId(card.id);

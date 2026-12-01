@@ -480,13 +480,20 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
   // MARK: - Deferred Auto-Update (WIN03)
 
   ipcMain.handle(IPC_CHANNELS.UPDATE_GET_STATUS, () =>
-    ctx.updates?.getStatus() ?? { enabled: false, state: 'disabled', availableVersion: null, message: null }
+    ctx.updates?.getStatus() ?? {
+      enabled: false,
+      state: 'disabled',
+      availableVersion: null,
+      releaseUrl: null,
+      message: null,
+    }
   );
   ipcMain.handle(IPC_CHANNELS.UPDATE_CHECK, async () =>
     (await ctx.updates?.checkForUpdates()) ?? {
       enabled: false,
       state: 'disabled',
       availableVersion: null,
+      releaseUrl: null,
       message: null,
     }
   );

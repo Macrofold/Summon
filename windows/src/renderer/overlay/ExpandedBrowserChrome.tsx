@@ -39,7 +39,15 @@ export const ExpandedBrowserChrome: React.FC<ExpandedBrowserChromeProps> = ({
   const [findQuery, setFindQuery] = useState('');
 
   const viewportHostRef = useRef<HTMLDivElement | null>(null);
-  const dragRef = useRef<{ startX: number; startY: number; originX: number; originY: number } | null>(null);
+  const dragRef = useRef<{
+    startX: number;
+    startY: number;
+    originX: number;
+    originY: number;
+    width: number;
+    height: number;
+    latest: StoredRect | null;
+  } | null>(null);
 
   useEffect(() => {
     if (!addressFocused) {
@@ -66,9 +74,13 @@ export const ExpandedBrowserChrome: React.FC<ExpandedBrowserChromeProps> = ({
     return () => cancelAnimationFrame(raf);
   }, [activeFrame.x, activeFrame.y, activeFrame.width, activeFrame.height, findOpen, historyOpen, syncViewportBounds]);
 
-  // Ctrl+F shortcut inside expanded browser chrome
+  // Ctrl+F shortcut inside expanded browser chrome (disabled when occluded by modals or focused in terminal)
   useEffect(() => {
+    if (isOccluded) return;
     const onKeyDown = (e: KeyboardEvent) => {
+      if (document.activeElement instanceof HTMLElement && document.activeElement.closest('.xterm')) {
+        return;
+      }
       if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') {
         e.preventDefault();
         setBrowserFindOpen(card.id, true);
@@ -76,7 +88,7 @@ export const ExpandedBrowserChrome: React.FC<ExpandedBrowserChromeProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [card.id, setBrowserFindOpen]);
+  }, [card.id, isOccluded, setBrowserFindOpen]);
 
   const startHeaderDrag = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || (e.target as HTMLElement).closest('button, input')) return;
@@ -87,6 +99,9 @@ export const ExpandedBrowserChrome: React.FC<ExpandedBrowserChromeProps> = ({
       startY: e.clientY,
       originX: activeFrame.x,
       originY: activeFrame.y,
+      width: activeFrame.width,
+      height: activeFrame.height,
+      latest: null,
     };
   };
 
@@ -98,24 +113,37 @@ export const ExpandedBrowserChrome: React.FC<ExpandedBrowserChromeProps> = ({
         x: drag.originX + (e.clientX - drag.startX),
         y: drag.originY + (e.clientY - drag.startY),
       },
-      { width: activeFrame.width, height: activeFrame.height },
+      { width: drag.width, height: drag.height },
       usableSize
     );
-    setLiveFrame({ ...activeFrame, x: clamped.x, y: clamped.y });
+    const next: StoredRect = { x: clamped.x, y: clamped.y, width: drag.width, height: drag.height };
+    drag.latest = next;
+    setLiveFrame(next);
   };
 
   const endHeaderDrag = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragRef.current) return;
+    const drag = dragRef.current;
+    if (!drag) return;
     dragRef.current = null;
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
     } catch {
       // Ignore
     }
-    if (liveFrame) {
-      const committed = liveFrame;
-      setLiveFrame(null);
-      void mutate({ type: 'updateCard', cardId: card.id, patch: { browserExpandedFrame: committed } });
+    setLiveFrame(null);
+    if (drag.latest) {
+      void mutate({ type: 'updateCard', cardId: card.id, patch: { browserExpandedFrame: drag.latest } });
+    }
+  };
+
+  const cancelHeaderDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current) return;
+    dragRef.current = null;
+    setLiveFrame(null);
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore
     }
   };
 
@@ -154,7 +182,7 @@ export const ExpandedBrowserChrome: React.FC<ExpandedBrowserChromeProps> = ({
         onPointerDown={startHeaderDrag}
         onPointerMove={moveHeaderDrag}
         onPointerUp={endHeaderDrag}
-        onPointerCancel={endHeaderDrag}
+        onPointerCancel={cancelHeaderDrag}
       >
         <button
           type="button"

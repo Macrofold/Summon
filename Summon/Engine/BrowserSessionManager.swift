@@ -32,6 +32,8 @@ public final class BrowserSession: NSObject, WKNavigationDelegate, WKUIDelegate,
     @ObservationIgnored private var popupWindows: [NSWindow] = []
     @ObservationIgnored private var popupWebViewsByWindow: [ObjectIdentifier: WKWebView] = [:]
 
+    nonisolated public static let oauthPopupWindowIdentifier = NSUserInterfaceItemIdentifier("com.summon.browser.oauthPopup")
+
     private static let desktopUserAgent =
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Safari/605.1.15"
     private static let mobileUserAgent =
@@ -272,6 +274,7 @@ public final class BrowserSession: NSObject, WKNavigationDelegate, WKUIDelegate,
         popupWebViewsByWindow.removeAll()
         for window in windows {
             window.delegate = nil
+            window.parent?.removeChildWindow(window)
             if let popupWV = window.contentView as? WKWebView {
                 popupWV.stopLoading()
                 popupWV.navigationDelegate = nil
@@ -311,6 +314,7 @@ public final class BrowserSession: NSObject, WKNavigationDelegate, WKUIDelegate,
             if let idx = popupWindows.firstIndex(where: { ObjectIdentifier($0) == targetId }) {
                 let win = popupWindows.remove(at: idx)
                 win.delegate = nil
+                win.parent?.removeChildWindow(win)
                 webView.stopLoading()
                 webView.navigationDelegate = nil
                 webView.uiDelegate = nil
@@ -321,6 +325,7 @@ public final class BrowserSession: NSObject, WKNavigationDelegate, WKUIDelegate,
 
     public func windowWillClose(_ notification: Notification) {
         guard let closingWindow = notification.object as? NSWindow else { return }
+        closingWindow.parent?.removeChildWindow(closingWindow)
         let key = ObjectIdentifier(closingWindow)
         if let popupWV = popupWebViewsByWindow.removeValue(forKey: key) {
             popupWV.stopLoading()
@@ -354,13 +359,17 @@ public final class BrowserSession: NSObject, WKNavigationDelegate, WKUIDelegate,
             backing: .buffered,
             defer: false
         )
+        panel.identifier = Self.oauthPopupWindowIdentifier
         panel.title = initialURL?.host ?? "Sign In"
         panel.contentView = popupWebView
         panel.isReleasedWhenClosed = false
+        panel.hidesOnDeactivate = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.delegate = self
         let parentLevel = parentWebView.window?.level.rawValue ?? NSWindow.Level.floating.rawValue
         panel.level = NSWindow.Level(rawValue: max(NSWindow.Level.floating.rawValue, parentLevel + 1))
         panel.center()
+        parentWebView.window?.addChildWindow(panel, ordered: .above)
         panel.makeKeyAndOrderFront(nil)
 
         popupWindows.append(panel)

@@ -16,9 +16,9 @@ import {
 } from '../shared/ipcContract';
 import { formatRejectionDetailed, validateSegments } from '../shared/referenceGraph';
 import {
+  ALL_CARD_FIELD_GROUPS,
   CardFieldGroup,
-  decideCoalescingAction,
-  makeCardRevisionSnapshot,
+  WorkspaceFieldGroup,
 } from '../shared/syncConflictResolver';
 import {
   ALL_CARD_TYPES,
@@ -48,7 +48,7 @@ import { CARD_COLOR_PRESETS, PRESET_PORCELAIN, normalizeHex } from '../shared/co
 import { ImageAssetStore } from './persistence/imageAssetStore';
 import { StorePersistence } from './persistence/storePersistence';
 import { WorkspaceExchangeError, stageEmbeddedImages } from './persistence/workspaceExchange';
-import { SummonSqliteStore, computeRevisionContentHash } from './sync/sqliteStore';
+import { SummonSqliteStore } from './sync/sqliteStore';
 
 const BASIC_MAX_WORKSPACES = 3;
 const BASIC_MAX_CARDS = 50;
@@ -378,9 +378,18 @@ export class WorkspaceController {
     this.activeProfileId = profile.id;
     this.localSettings = { ...this.localSettings, lastSelectedProfileId: profile.id };
     if (this.sqlite) {
-      this.sqlite.upsertProfileRow(profile);
-      this.sqlite.saveLocalDeviceSettingsRow(this.localSettings);
-      this.enqueueSyncMutation('workspace', profile.id, 'upsert', ['name', 'layout'], profile, 0);
+      this.sqlite.runInTransaction(() => {
+        this.sqlite!.upsertProfileRow(profile);
+        this.sqlite!.saveLocalDeviceSettingsRow(this.localSettings);
+        this.enqueueSyncMutation(
+          'workspace',
+          profile.id,
+          'upsert',
+          ['name', 'creationOrder', 'masterListFrame'],
+          profile,
+          0
+        );
+      });
     } else {
       this.markDirty({ portable: true, local: true });
     }
@@ -453,21 +462,23 @@ export class WorkspaceController {
 
     if (this.sqlite) {
       const nowMs = Date.now();
-      this.sqlite.upsertTrashItem({
-        id: targetProfile.id,
-        itemType: 'profile',
-        profileId: targetProfile.id,
-        title: targetProfile.name,
-        cardType: null,
-        snapshotJSON: JSON.stringify({ profile: targetProfile, cards: deletedCards }),
-        deletedByDevice: os.hostname(),
-        deletedAtMs: nowMs,
-        expiresAtMs: nowMs + TRASH_RETENTION_MS,
-        syncedToCloud: false,
+      this.sqlite.runInTransaction(() => {
+        this.sqlite!.upsertTrashItem({
+          id: targetProfile.id,
+          itemType: 'profile',
+          profileId: targetProfile.id,
+          title: targetProfile.name,
+          cardType: null,
+          snapshotJSON: JSON.stringify({ profile: targetProfile, cards: deletedCards }),
+          deletedByDevice: os.hostname(),
+          deletedAtMs: nowMs,
+          expiresAtMs: nowMs + TRASH_RETENTION_MS,
+          syncedToCloud: false,
+        });
+        this.sqlite!.deleteProfileRow(profileId);
+        this.sqlite!.saveLocalDeviceSettingsRow(this.localSettings);
+        this.enqueueSyncMutation('workspace', profileId, 'delete', [], {}, baseRev);
       });
-      this.sqlite.deleteProfileRow(profileId);
-      this.sqlite.saveLocalDeviceSettingsRow(this.localSettings);
-      this.enqueueSyncMutation('workspace', profileId, 'delete', [], {}, baseRev);
     } else {
       this.markDirty({ portable: true, local: true });
     }
@@ -487,15 +498,17 @@ export class WorkspaceController {
     const updated: Profile = { ...this.profiles[idx], masterListFrame: { ...frame } };
     this.profiles = [...this.profiles.slice(0, idx), updated, ...this.profiles.slice(idx + 1)];
     if (this.sqlite) {
-      this.sqlite.upsertProfileRow(updated);
-      this.enqueueSyncMutation(
-        'workspace',
-        updated.id,
-        'upsert',
-        ['layout'],
-        updated,
-        this.sqlite.getProfileServerRev(updated.id)
-      );
+      this.sqlite.runInTransaction(() => {
+        this.sqlite!.upsertProfileRow(updated);
+        this.enqueueSyncMutation(
+          'workspace',
+          updated.id,
+          'upsert',
+          ['masterListFrame'],
+          updated,
+          this.sqlite!.getProfileServerRev(updated.id)
+        );
+      });
     } else {
       this.markDirty({ portable: true });
     }
@@ -583,18 +596,13 @@ export class WorkspaceController {
     this.portableSettings = { ...this.portableSettings, recentCardTypes: nextRecents };
 
     if (this.sqlite) {
-      this.sqlite.upsertCardRow(card);
-      this.sqlite.savePortableSettingsRow(this.portableSettings);
-      this.recordRevisionIfApplicable(card, 'auto', null);
-      this.recordActivity(card.profileId, 'card_created', card.id, card.title);
-      this.enqueueSyncMutation(
-        'card',
-        card.id,
-        'upsert',
-        ['title', 'description', 'content', 'appearance', 'layout'],
-        card,
-        0
-      );
+      this.sqlite.runInTransaction(() => {
+        this.sqlite!.upsertCardRow(card);
+        this.sqlite!.savePortableSettingsRow(this.portableSettings);
+        this.recordRevisionIfApplicable(card, 'auto', null);
+        this.recordActivity(card.profileId, 'card_created', card.id, card.title);
+        this.enqueueSyncMutation('card', card.id, 'upsert', ALL_CARD_FIELD_GROUPS, card, 0);
+      });
     } else {
       this.markDirty({ portable: true });
     }
@@ -647,30 +655,32 @@ export class WorkspaceController {
 
     this.cardsById[cardId] = updated;
     if (this.sqlite) {
-      this.sqlite.upsertCardRow(updated);
       const changedGroups = detectChangedCardFieldGroups(patch);
-      if (
-        changedGroups.some(
-          (g) =>
-            g === 'title' ||
-            g === 'cardDescription' ||
-            g === 'segments' ||
-            g === 'terminalConfig' ||
-            g === 'browserConfig'
-        )
-      ) {
-        this.recordRevisionIfApplicable(updated, 'auto', null);
-      }
-      if (changedGroups.length > 0) {
-        this.enqueueSyncMutation(
-          'card',
-          updated.id,
-          'upsert',
-          changedGroups,
-          updated,
-          this.sqlite.getCardServerRev(updated.id)
-        );
-      }
+      this.sqlite.runInTransaction(() => {
+        this.sqlite!.upsertCardRow(updated);
+        if (
+          changedGroups.some(
+            (g) =>
+              g === 'title' ||
+              g === 'cardDescription' ||
+              g === 'segments' ||
+              g === 'terminalConfig' ||
+              g === 'browserConfig'
+          )
+        ) {
+          this.recordRevisionIfApplicable(updated, 'auto', null);
+        }
+        if (changedGroups.length > 0) {
+          this.enqueueSyncMutation(
+            'card',
+            updated.id,
+            'upsert',
+            changedGroups,
+            updated,
+            this.sqlite!.getCardServerRev(updated.id)
+          );
+        }
+      });
     } else {
       this.markDirty({ portable: true });
     }
@@ -693,7 +703,17 @@ export class WorkspaceController {
     this.cardsById[cardId] = updated;
     this.maxZByProfile.set(existing.profileId, nextZ);
     if (this.sqlite) {
-      this.sqlite.upsertCardRow(updated);
+      this.sqlite.runInTransaction(() => {
+        this.sqlite!.upsertCardRow(updated);
+        this.enqueueSyncMutation(
+          'card',
+          updated.id,
+          'upsert',
+          ['frame'],
+          updated,
+          this.sqlite!.getCardServerRev(updated.id)
+        );
+      });
     } else {
       this.markDirty({ portable: true });
     }
@@ -736,15 +756,17 @@ export class WorkspaceController {
     };
     this.cardsById[cardId] = updated;
     if (this.sqlite) {
-      this.sqlite.upsertCardRow(updated);
-      this.enqueueSyncMutation(
-        'card',
-        updated.id,
-        'upsert',
-        ['layout'],
-        updated,
-        this.sqlite.getCardServerRev(updated.id)
-      );
+      this.sqlite.runInTransaction(() => {
+        this.sqlite!.upsertCardRow(updated);
+        this.enqueueSyncMutation(
+          'card',
+          updated.id,
+          'upsert',
+          ['frame'],
+          updated,
+          this.sqlite!.getCardServerRev(updated.id)
+        );
+      });
     } else {
       this.markDirty({ portable: true });
     }
@@ -791,28 +813,37 @@ export class WorkspaceController {
 
     if (this.sqlite) {
       const nowMs = Date.now();
-      for (const p of updatedParents) {
-        this.sqlite.upsertCardRow(p);
-        this.enqueueSyncMutation('card', p.id, 'upsert', ['content'], p, this.sqlite.getCardServerRev(p.id));
-      }
-      this.sqlite.upsertTrashItem({
-        id: existing.id,
-        itemType: 'card',
-        profileId: existing.profileId,
-        title: existing.title,
-        cardType: existing.cardType,
-        snapshotJSON: JSON.stringify(existing),
-        deletedByDevice: os.hostname(),
-        deletedAtMs: nowMs,
-        expiresAtMs: nowMs + TRASH_RETENTION_MS,
-        syncedToCloud: false,
+      this.sqlite.runInTransaction(() => {
+        for (const p of updatedParents) {
+          this.sqlite!.upsertCardRow(p);
+          this.enqueueSyncMutation(
+            'card',
+            p.id,
+            'upsert',
+            ['segments'],
+            p,
+            this.sqlite!.getCardServerRev(p.id)
+          );
+        }
+        this.sqlite!.upsertTrashItem({
+          id: existing.id,
+          itemType: 'card',
+          profileId: existing.profileId,
+          title: existing.title,
+          cardType: existing.cardType,
+          snapshotJSON: JSON.stringify(existing),
+          deletedByDevice: os.hostname(),
+          deletedAtMs: nowMs,
+          expiresAtMs: nowMs + TRASH_RETENTION_MS,
+          syncedToCloud: false,
+        });
+        this.recordActivity(existing.profileId, 'card_deleted', existing.id, existing.title);
+        this.sqlite!.deleteCardRow(cardId);
+        if (localChanged) {
+          this.sqlite!.saveLocalDeviceSettingsRow(this.localSettings);
+        }
+        this.enqueueSyncMutation('card', cardId, 'delete', [], {}, baseRev);
       });
-      this.recordActivity(existing.profileId, 'card_deleted', existing.id, existing.title);
-      this.sqlite.deleteCardRow(cardId);
-      if (localChanged) {
-        this.sqlite.saveLocalDeviceSettingsRow(this.localSettings);
-      }
-      this.enqueueSyncMutation('card', cardId, 'delete', [], {}, baseRev);
     } else {
       this.markDirty({ portable: true, local: localChanged });
     }
@@ -892,9 +923,12 @@ export class WorkspaceController {
       hasUnsavedThemeEdits: false,
     };
     if (this.sqlite) {
-      this.sqlite.upsertCustomThemeRow(clean);
-      this.sqlite.savePortableSettingsRow(this.portableSettings);
-      this.enqueueSyncMutation('custom_theme', clean.id, 'upsert', ['payload'], clean, 0);
+      this.sqlite.runInTransaction(() => {
+        const rev = this.sqlite!.getCustomThemeServerRev(clean.id);
+        this.sqlite!.upsertCustomThemeRow(clean);
+        this.sqlite!.savePortableSettingsRow(this.portableSettings);
+        this.enqueueSyncMutation('custom_theme', clean.id, 'upsert', ['payload'], clean, rev);
+      });
     } else {
       this.markDirty({ portable: true });
     }
@@ -919,8 +953,11 @@ export class WorkspaceController {
     ];
     this.portableSettings = { ...this.portableSettings, customThemes: nextList };
     if (this.sqlite) {
-      this.sqlite.upsertCustomThemeRow(updated);
-      this.enqueueSyncMutation('custom_theme', updated.id, 'upsert', ['payload'], updated, 0);
+      this.sqlite.runInTransaction(() => {
+        const rev = this.sqlite!.getCustomThemeServerRev(updated.id);
+        this.sqlite!.upsertCustomThemeRow(updated);
+        this.enqueueSyncMutation('custom_theme', updated.id, 'upsert', ['payload'], updated, rev);
+      });
     } else {
       this.markDirty({ portable: true });
     }
@@ -952,9 +989,12 @@ export class WorkspaceController {
       themeId: nextThemeId,
     };
     if (this.sqlite) {
-      this.sqlite.deleteCustomThemeRow(themeId);
-      this.sqlite.savePortableSettingsRow(this.portableSettings);
-      this.enqueueSyncMutation('custom_theme', themeId, 'delete', [], {}, 0);
+      this.sqlite.runInTransaction(() => {
+        const rev = this.sqlite!.getCustomThemeServerRev(themeId);
+        this.sqlite!.deleteCustomThemeRow(themeId);
+        this.sqlite!.savePortableSettingsRow(this.portableSettings);
+        this.enqueueSyncMutation('custom_theme', themeId, 'delete', [], {}, rev);
+      });
     } else {
       this.markDirty({ portable: true });
     }
@@ -1064,18 +1104,30 @@ export class WorkspaceController {
     const rev = this.sqlite.getRevisionById(revisionId);
     if (!rev || rev.cardId !== cardId) return { ok: false, error: 'Version not found.' };
 
-    // Always capture a safety `pre_restore` snapshot before rolling back card content
-    this.recordRevisionIfApplicable(existing, 'pre_restore', null);
+    const normalizedSegments = normalizeSegments(rev.snapshot.segments);
+    // Validate every still-existing reference target so restoring an older snapshot cannot reintroduce
+    // a cycle, self-reference, or cross-profile edge even when an earlier segment points to a deleted card.
+    const liveRefSegments = normalizedSegments.filter(
+      (seg) => seg.type === 'reference' && Boolean(this.cardsById[seg.reference.targetCardId])
+    );
+    const rejection = validateSegments(liveRefSegments, cardId, existing.profileId, this.cardsById);
+    if (rejection) {
+      return { ok: false, error: formatRejectionDetailed(rejection) };
+    }
 
+    const restoredImageId =
+      rev.snapshot.imageAssetId && this.imageStore.hasAsset(rev.snapshot.imageAssetId)
+        ? rev.snapshot.imageAssetId
+        : null;
     const restored: Card = {
       ...existing,
       title: rev.snapshot.title || existing.title,
       cardDescription: rev.snapshot.cardDescription,
-      segments: normalizeSegments(rev.snapshot.segments),
-      labelMode: rev.snapshot.labelMode,
+      segments: normalizedSegments,
+      labelMode: rev.snapshot.labelMode === 'image' && !restoredImageId ? 'text' : rev.snapshot.labelMode,
       showTitleOnCard: rev.snapshot.showTitleOnCard,
       symbolName: rev.snapshot.symbolName,
-      imageAssetId: rev.snapshot.imageAssetId,
+      imageAssetId: restoredImageId,
       terminalDirectory: rev.snapshot.terminalDirectory,
       terminalCommand: rev.snapshot.terminalCommand,
       terminalShell: rev.snapshot.terminalShell,
@@ -1090,16 +1142,20 @@ export class WorkspaceController {
     this.removeCardBacklinks(existing);
     this.addCardBacklinks(restored);
     this.cardsById[cardId] = restored;
-    this.sqlite.upsertCardRow(restored);
-    this.recordActivity(restored.profileId, 'version_restored', restored.id, restored.title);
-    this.enqueueSyncMutation(
-      'card',
-      restored.id,
-      'upsert',
-      ['title', 'description', 'content', 'terminal', 'browser', 'appearance'],
-      restored,
-      this.sqlite.getCardServerRev(restored.id)
-    );
+    this.sqlite.runInTransaction(() => {
+      // Always capture a safety `pre_restore` snapshot before rolling back card content
+      this.recordRevisionIfApplicable(existing, 'pre_restore', null);
+      this.sqlite!.upsertCardRow(restored);
+      this.recordActivity(restored.profileId, 'version_restored', restored.id, restored.title);
+      this.enqueueSyncMutation(
+        'card',
+        restored.id,
+        'upsert',
+        ['title', 'cardDescription', 'segments', 'terminalConfig', 'browserConfig', 'appearance'],
+        restored,
+        this.sqlite!.getCardServerRev(restored.id)
+      );
+    });
     this.emitDelta({ kind: 'cardUpserted', card: restored });
     return { ok: true };
   }
@@ -1126,24 +1182,30 @@ export class WorkspaceController {
         : this.activeProfileId;
       const cardId = this.cardsById[decoded.id] ? newUpperUUID() : decoded.id;
       const nextZ = (this.maxZByProfile.get(targetProfileId) ?? 0) + 1;
+      const restoredImageId =
+        decoded.imageAssetId && this.imageStore.hasAsset(decoded.imageAssetId) ? decoded.imageAssetId : null;
       const restored: Card = {
         ...decoded,
         id: cardId,
         profileId: targetProfileId,
+        imageAssetId: restoredImageId,
+        labelMode: decoded.labelMode === 'image' && !restoredImageId ? 'text' : decoded.labelMode,
         zIndex: nextZ,
         updatedAt: formatIso8601UtcSeconds(),
       };
       this.cardsById[restored.id] = restored;
       this.indexCardAdd(restored);
-      this.sqlite.upsertCardRow(restored);
-      this.sqlite.deleteTrashItem(trashId);
-      this.recordActivity(restored.profileId, 'card_restored', restored.id, restored.title);
-      this.enqueueSyncMutation('card', restored.id, 'upsert', ['title', 'description', 'content', 'appearance', 'layout'], restored, 0);
+      this.sqlite.runInTransaction(() => {
+        this.sqlite!.upsertCardRow(restored);
+        this.sqlite!.deleteTrashItem(trashId);
+        this.recordActivity(restored.profileId, 'card_restored', restored.id, restored.title);
+        this.enqueueSyncMutation('card', restored.id, 'upsert', ALL_CARD_FIELD_GROUPS, restored, 0);
+      });
       this.emitDelta({ kind: 'cardUpserted', card: restored });
       return { ok: true, createdCardId: restored.id };
     }
 
-    // Restore deleted workspace + its cards
+    // Restore deleted workspace + its cards (remapping any colliding card IDs & internal @ references)
     let parsed: { profile?: unknown; cards?: unknown[] };
     try {
       parsed = JSON.parse(item.snapshotJSON) as { profile?: unknown; cards?: unknown[] };
@@ -1171,20 +1233,52 @@ export class WorkspaceController {
       id: newProfileId,
       creationOrder: maxOrder + 1,
     };
-    this.profiles = [...this.profiles, restoredProfile];
-    this.sqlite.upsertProfileRow(restoredProfile);
+
+    const cardIdMap = new Map<string, string>();
     for (const c of decodedCards) {
-      const cid = this.cardsById[c.id] ? newUpperUUID() : c.id;
-      const restoredCard: Card = { ...c, id: cid, profileId: newProfileId, updatedAt: formatIso8601UtcSeconds() };
-      this.cardsById[cid] = restoredCard;
-      this.sqlite.upsertCardRow(restoredCard);
+      cardIdMap.set(c.id, this.cardsById[c.id] ? newUpperUUID() : c.id);
+    }
+    const now = formatIso8601UtcSeconds();
+    const restoredCards: Card[] = decodedCards.map((c) => {
+      const cid = cardIdMap.get(c.id)!;
+      const img = c.imageAssetId && this.imageStore.hasAsset(c.imageAssetId) ? c.imageAssetId : null;
+      return {
+        ...c,
+        id: cid,
+        profileId: newProfileId,
+        imageAssetId: img,
+        labelMode: c.labelMode === 'image' && !img ? 'text' : c.labelMode,
+        segments: remapSegmentsCardIds(c.segments, cardIdMap),
+        updatedAt: now,
+      };
+    });
+
+    this.profiles = [...this.profiles, restoredProfile];
+    for (const restoredCard of restoredCards) {
+      this.cardsById[restoredCard.id] = restoredCard;
     }
     this.rebuildIndexes();
-    this.sqlite.deleteTrashItem(trashId);
     this.activeProfileId = restoredProfile.id;
     this.localSettings = { ...this.localSettings, lastSelectedProfileId: restoredProfile.id };
-    this.sqlite.saveLocalDeviceSettingsRow(this.localSettings);
-    this.recordActivity(restoredProfile.id, 'workspace_restored', null, restoredProfile.name);
+
+    this.sqlite.runInTransaction(() => {
+      this.sqlite!.upsertProfileRow(restoredProfile);
+      this.enqueueSyncMutation(
+        'workspace',
+        restoredProfile.id,
+        'upsert',
+        ['name', 'creationOrder', 'masterListFrame'],
+        restoredProfile,
+        0
+      );
+      for (const restoredCard of restoredCards) {
+        this.sqlite!.upsertCardRow(restoredCard);
+        this.enqueueSyncMutation('card', restoredCard.id, 'upsert', ALL_CARD_FIELD_GROUPS, restoredCard, 0);
+      }
+      this.sqlite!.deleteTrashItem(trashId);
+      this.sqlite!.saveLocalDeviceSettingsRow(this.localSettings);
+      this.recordActivity(restoredProfile.id, 'workspace_restored', null, restoredProfile.name);
+    });
     this.emitDelta({ kind: 'fullReset', state: this.getBootstrapState() });
     return { ok: true, createdProfileId: restoredProfile.id };
   }
@@ -1211,29 +1305,40 @@ export class WorkspaceController {
   ): ImportCommitResult {
     const { envelope } = payload;
 
+    // Validate mode eligibility & Basic plan limits BEFORE staging any embedded PNG files to disk
+    if (options.mode === 'replaceWorkspace' && !payload.summary.canReplaceWorkspace) {
+      throw new WorkspaceExchangeError(
+        'invalidFormat',
+        'Replace Entire Workspace is only available for full workspace exports.'
+      );
+    }
+    const resultingProfiles =
+      options.mode === 'replaceWorkspace'
+        ? envelope.profiles.length
+        : options.mode === 'addIntoActiveProfile'
+          ? this.profiles.length
+          : this.profiles.length + envelope.profiles.length;
+    const resultingCards =
+      options.mode === 'replaceWorkspace'
+        ? envelope.cards.length
+        : Object.keys(this.cardsById).length + envelope.cards.length;
+    const preflightPlanErr = this.checkBasicPlanLimits(resultingProfiles, resultingCards);
+    if (preflightPlanErr) {
+      throw new WorkspaceExchangeError('invalidFormat', preflightPlanErr);
+    }
+
     // Stage 3A: Sanitize & stage all embedded PNGs through pixel-bomb + EXIF-stripping pipeline
     const staged = stageEmbeddedImages(envelope.embeddedAssets, this.imageStore);
 
     const remapAsset = (assetId: string | null): string | null => {
       if (!assetId) return null;
-      return staged.assetIdRemap[assetId] ?? (this.imageStore.assetPath(assetId) ? assetId : null);
+      return staged.assetIdRemap[assetId] ?? (this.imageStore.hasAsset(assetId) ? assetId : null);
     };
 
     const now = formatIso8601UtcSeconds();
 
     if (options.mode === 'replaceWorkspace') {
-      if (!payload.summary.canReplaceWorkspace) {
-        throw new WorkspaceExchangeError(
-          'invalidFormat',
-          'Replace Entire Workspace is only available for full workspace exports.'
-        );
-      }
-
       // Mandatory pre-import backup (`summon.pre-import.sqlite` via VACUUM INTO or `store.pre-import.bak`) before mutating live state!
-      const planErr = this.checkBasicPlanLimits(envelope.profiles.length, envelope.cards.length);
-      if (planErr) {
-        throw new WorkspaceExchangeError('invalidFormat', planErr);
-      }
       try {
         if (this.sqlite) {
           this.sqlite.vacuumInto();
@@ -1249,12 +1354,23 @@ export class WorkspaceController {
 
       this.hooks.onTerminateAllSessions?.();
 
+      const prevProfileIds = this.profiles.map((p) => ({
+        id: p.id,
+        rev: this.sqlite ? this.sqlite.getProfileServerRev(p.id) : 0,
+      }));
+      const prevCardIds = Object.keys(this.cardsById).map((id) => ({
+        id,
+        rev: this.sqlite ? this.sqlite.getCardServerRev(id) : 0,
+      }));
+
       const nextProfiles = [...envelope.profiles].sort((a, b) => a.creationOrder - b.creationOrder);
       const nextCardsById: Record<string, Card> = {};
       for (const card of envelope.cards) {
+        const mappedImg = remapAsset(card.imageAssetId);
         nextCardsById[card.id] = {
           ...card,
-          imageAssetId: remapAsset(card.imageAssetId),
+          imageAssetId: mappedImg,
+          labelMode: card.labelMode === 'image' && !mappedImg ? 'text' : card.labelMode,
         };
       }
 
@@ -1264,16 +1380,25 @@ export class WorkspaceController {
       if (options.importCustomThemes) {
         nextSettings.customThemes = [...envelope.customThemes];
       } else {
-        nextSettings.customThemes = [];
-        if (nextSettings.themeId.startsWith('custom-')) {
-          nextSettings.themeId = 'studio';
-        }
+        // Preserve existing custom themes when user leaves "Import custom themes" unchecked (macOS parity)
+        nextSettings.customThemes = [...this.portableSettings.customThemes];
       }
       if (!options.applyImportedActiveTheme) {
         nextSettings.themeId = this.portableSettings.themeId;
         nextSettings.appearancePreference = this.portableSettings.appearancePreference;
         nextSettings.surfaceEffect = this.portableSettings.surfaceEffect;
+        nextSettings.backdropTintLight = this.portableSettings.backdropTintLight;
+        nextSettings.backdropTintDark = this.portableSettings.backdropTintDark;
+        nextSettings.backdropBlurStyle = this.portableSettings.backdropBlurStyle;
+        nextSettings.backdropBlurIntensity = this.portableSettings.backdropBlurIntensity;
+        nextSettings.runningGlowColorHex = this.portableSettings.runningGlowColorHex;
         nextSettings.themeOverrides = this.portableSettings.themeOverrides;
+        nextSettings.hasUnsavedThemeEdits = this.portableSettings.hasUnsavedThemeEdits;
+      } else if (
+        nextSettings.themeId.startsWith('custom-') &&
+        !nextSettings.customThemes.some((t) => t.id === nextSettings.themeId)
+      ) {
+        nextSettings.themeId = 'studio';
       }
 
       this.profiles = nextProfiles;
@@ -1287,11 +1412,55 @@ export class WorkspaceController {
       this.localSettings = { ...this.localSettings, lastSelectedProfileId: this.activeProfileId };
 
       if (this.sqlite) {
-        this.sqlite.replaceWorkspaceAtomic(
-          this.getPortableSnapshot(),
-          this.localSettings,
-          this.sqlite.getSyncMetadata()
-        );
+        const survivingProfileIds = new Set(nextProfiles.map((p) => p.id));
+        const survivingCardIds = new Set(Object.keys(nextCardsById));
+        this.sqlite.runInTransaction(() => {
+          this.sqlite!.replaceWorkspaceAtomic(
+            this.getPortableSnapshot(),
+            this.localSettings,
+            this.sqlite!.getSyncMetadata()
+          );
+          for (const old of prevCardIds) {
+            if (!survivingCardIds.has(old.id)) {
+              this.enqueueSyncMutation('card', old.id, 'delete', [], {}, old.rev);
+            }
+          }
+          for (const old of prevProfileIds) {
+            if (!survivingProfileIds.has(old.id)) {
+              this.enqueueSyncMutation('workspace', old.id, 'delete', [], {}, old.rev);
+            }
+          }
+          for (const p of nextProfiles) {
+            this.enqueueSyncMutation(
+              'workspace',
+              p.id,
+              'upsert',
+              ['name', 'creationOrder', 'masterListFrame'],
+              p,
+              this.sqlite!.getProfileServerRev(p.id)
+            );
+          }
+          for (const c of Object.values(nextCardsById)) {
+            this.enqueueSyncMutation(
+              'card',
+              c.id,
+              'upsert',
+              ALL_CARD_FIELD_GROUPS,
+              c,
+              this.sqlite!.getCardServerRev(c.id)
+            );
+          }
+          for (const ct of nextSettings.customThemes) {
+            this.enqueueSyncMutation(
+              'custom_theme',
+              ct.id,
+              'upsert',
+              ['payload'],
+              ct,
+              this.sqlite!.getCustomThemeServerRev(ct.id)
+            );
+          }
+        });
       } else {
         this.persistence.commitImmediateSync(this.getPortableSnapshot(), this.localSettings);
       }
@@ -1310,6 +1479,7 @@ export class WorkspaceController {
 
     // Additive modes: allocate fresh uppercase UUIDs & remap `@` references safely
     let importedThemeCount = 0;
+    const addedThemes: CustomTheme[] = [];
     const themeIdRemap = new Map<string, string>();
     let nextSettings = { ...this.portableSettings };
 
@@ -1323,12 +1493,14 @@ export class WorkspaceController {
         const uniqueName = disambiguateImportedName(theme.name, existingNames);
         existingNames.add(uniqueName.toLowerCase());
         themeIdRemap.set(theme.id, newThemeId);
-        mergedThemes.push({
+        const clonedTheme: CustomTheme = {
           ...theme,
           id: newThemeId,
           name: uniqueName,
           updatedAt: now,
-        });
+        };
+        mergedThemes.push(clonedTheme);
+        addedThemes.push(clonedTheme);
         importedThemeCount += 1;
       }
       nextSettings.customThemes = mergedThemes;
@@ -1356,54 +1528,45 @@ export class WorkspaceController {
       cardIdMap.set(card.id, newUpperUUID());
     }
 
-    const remapCardSegments = (card: Card) =>
-      normalizeSegments(
-        card.segments.map((seg) =>
-          seg.type === 'reference'
-            ? {
-                type: 'reference',
-                reference: {
-                  occurrenceId: newUpperUUID(),
-                  targetCardId: cardIdMap.get(seg.reference.targetCardId) ?? seg.reference.targetCardId,
-                },
-              }
-            : seg
-        )
-      );
-
     if (options.mode === 'addIntoActiveProfile') {
-      const planErr = this.checkBasicPlanLimits(
-        this.profiles.length,
-        Object.keys(this.cardsById).length + envelope.cards.length
-      );
-      if (planErr) {
-        throw new WorkspaceExchangeError('invalidFormat', planErr);
-      }
       const targetProfileId = this.activeProfileId;
       let maxZ = this.maxZByProfile.get(targetProfileId) ?? 0;
+      const insertedCards: Card[] = [];
 
       for (const card of envelope.cards) {
         const newId = cardIdMap.get(card.id)!;
+        const mappedImg = remapAsset(card.imageAssetId);
         maxZ += 1;
-        this.cardsById[newId] = {
+        const cloned: Card = {
           ...card,
           id: newId,
           profileId: targetProfileId,
-          segments: remapCardSegments(card),
-          imageAssetId: remapAsset(card.imageAssetId),
+          segments: remapSegmentsCardIds(card.segments, cardIdMap),
+          imageAssetId: mappedImg,
+          labelMode: card.labelMode === 'image' && !mappedImg ? 'text' : card.labelMode,
           zIndex: maxZ,
           updatedAt: now,
         };
+        this.cardsById[newId] = cloned;
+        this.indexCardAdd(cloned);
+        insertedCards.push(cloned);
       }
 
-      this.rebuildIndexes();
       this.portableSettings = nextSettings;
       if (this.sqlite) {
-        this.sqlite.replaceWorkspaceAtomic(
-          this.getPortableSnapshot(),
-          this.localSettings,
-          this.sqlite.getSyncMetadata()
-        );
+        this.sqlite.runInTransaction(() => {
+          for (const card of insertedCards) {
+            this.sqlite!.upsertCardRow(card);
+            this.enqueueSyncMutation('card', card.id, 'upsert', ALL_CARD_FIELD_GROUPS, card, 0);
+          }
+          for (const ct of addedThemes) {
+            this.sqlite!.upsertCustomThemeRow(ct);
+            this.enqueueSyncMutation('custom_theme', ct.id, 'upsert', ['payload'], ct, 0);
+          }
+          if (addedThemes.length > 0 || options.applyImportedActiveTheme) {
+            this.sqlite!.savePortableSettingsRow(this.portableSettings);
+          }
+        });
       } else {
         this.markDirty({ portable: true });
       }
@@ -1411,7 +1574,7 @@ export class WorkspaceController {
 
       return {
         importedProfileCount: 0,
-        importedCardCount: envelope.cards.length,
+        importedCardCount: insertedCards.length,
         importedImageCount: staged.importedCount,
         skippedImageCount: staged.skippedCount,
         importedThemeCount,
@@ -1420,13 +1583,6 @@ export class WorkspaceController {
     }
 
     // Default Mode: importAsNewProfiles
-    const planErr = this.checkBasicPlanLimits(
-      this.profiles.length + envelope.profiles.length,
-      Object.keys(this.cardsById).length + envelope.cards.length
-    );
-    if (planErr) {
-      throw new WorkspaceExchangeError('invalidFormat', planErr);
-    }
     const existingProfileNames = new Set(this.profiles.map((p) => p.name.trim().toLowerCase()));
     let nextOrder = this.profiles.reduce((m, p) => Math.max(m, p.creationOrder), -1) + 1;
     const profileIdMap = new Map<string, string>();
@@ -1445,33 +1601,58 @@ export class WorkspaceController {
       });
     }
 
+    const insertedCards: Card[] = [];
     for (const card of envelope.cards) {
       const newProfileId = profileIdMap.get(card.profileId);
       if (!newProfileId) continue;
       const newId = cardIdMap.get(card.id)!;
-      this.cardsById[newId] = {
+      const mappedImg = remapAsset(card.imageAssetId);
+      const cloned: Card = {
         ...card,
         id: newId,
         profileId: newProfileId,
-        segments: remapCardSegments(card),
-        imageAssetId: remapAsset(card.imageAssetId),
+        segments: remapSegmentsCardIds(card.segments, cardIdMap),
+        imageAssetId: mappedImg,
+        labelMode: card.labelMode === 'image' && !mappedImg ? 'text' : card.labelMode,
         updatedAt: now,
       };
+      this.cardsById[newId] = cloned;
+      this.indexCardAdd(cloned);
+      insertedCards.push(cloned);
     }
 
     this.profiles = [...this.profiles, ...createdProfiles];
-    this.rebuildIndexes();
     this.portableSettings = nextSettings;
     const firstImportedProfileId = createdProfiles[0]?.id ?? this.activeProfileId;
     this.activeProfileId = firstImportedProfileId;
     this.localSettings = { ...this.localSettings, lastSelectedProfileId: firstImportedProfileId };
 
     if (this.sqlite) {
-      this.sqlite.replaceWorkspaceAtomic(
-        this.getPortableSnapshot(),
-        this.localSettings,
-        this.sqlite.getSyncMetadata()
-      );
+      this.sqlite.runInTransaction(() => {
+        for (const p of createdProfiles) {
+          this.sqlite!.upsertProfileRow(p);
+          this.enqueueSyncMutation(
+            'workspace',
+            p.id,
+            'upsert',
+            ['name', 'creationOrder', 'masterListFrame'],
+            p,
+            0
+          );
+        }
+        for (const card of insertedCards) {
+          this.sqlite!.upsertCardRow(card);
+          this.enqueueSyncMutation('card', card.id, 'upsert', ALL_CARD_FIELD_GROUPS, card, 0);
+        }
+        for (const ct of addedThemes) {
+          this.sqlite!.upsertCustomThemeRow(ct);
+          this.enqueueSyncMutation('custom_theme', ct.id, 'upsert', ['payload'], ct, 0);
+        }
+        if (addedThemes.length > 0 || options.applyImportedActiveTheme) {
+          this.sqlite!.savePortableSettingsRow(this.portableSettings);
+        }
+        this.sqlite!.saveLocalDeviceSettingsRow(this.localSettings);
+      });
     } else {
       this.markDirty({ portable: true, local: true });
     }
@@ -1479,7 +1660,7 @@ export class WorkspaceController {
 
     return {
       importedProfileCount: createdProfiles.length,
-      importedCardCount: envelope.cards.length,
+      importedCardCount: insertedCards.length,
       importedImageCount: staged.importedCount,
       skippedImageCount: staged.skippedCount,
       importedThemeCount,
@@ -1621,49 +1802,7 @@ export class WorkspaceController {
     label: string | null
   ): void {
     if (!this.sqlite) return;
-    const meta = this.sqlite.getSyncMetadata();
-    const snapshot = makeCardRevisionSnapshot(card);
-    const hash = computeRevisionContentHash(snapshot);
-    const existing = this.sqlite.fetchRevisions(card.id, false, 1)[0] ?? null;
-    const nowMs = Date.now();
-    const action = decideCoalescingAction({
-      lastRevision: existing
-        ? {
-            kind: existing.revisionKind,
-            deviceId: existing.actorDeviceId,
-            createdAtMs: existing.createdAtMs,
-            contentHash: existing.contentHash,
-          }
-        : null,
-      newDeviceId: meta.deviceId,
-      newTimestampMs: nowMs,
-      newContentHash: hash,
-      requestedKind: kind,
-    });
-    if (action === 'skip_noop') return;
-
-    this.sqlite.upsertRevision({
-      id: action === 'update_in_place' && existing ? existing.id : newUpperUUID(),
-      cardId: card.id,
-      profileId: card.profileId,
-      actorDeviceId: meta.deviceId,
-      actorDeviceName: os.hostname(),
-      revisionKind: kind,
-      label: label ?? (action === 'update_in_place' ? existing?.label ?? null : null),
-      isPinned: kind === 'named' || (action === 'update_in_place' && Boolean(existing?.isPinned)),
-      summary:
-        kind === 'pre_restore'
-          ? 'Saved automatically before restore'
-          : kind === 'named'
-            ? `Saved version: ${label}`
-            : 'Edited card',
-      contentHash: hash,
-      snapshot,
-      conflictDismissed: false,
-      syncedToCloud: false,
-      createdAtMs: nowMs,
-    });
-    this.sqlite.pruneRevisionsForCard(card.id, Boolean(this.hooks.isProEntitled?.()));
+    this.sqlite.recordCardRevision(card, kind, label, Boolean(this.hooks.isProEntitled?.()));
   }
 
   private recordActivity(
@@ -1691,10 +1830,34 @@ export class WorkspaceController {
   }
 
   private enqueueSyncMutation(
+    entityType: 'card',
+    entityId: string,
+    operation: 'upsert' | 'delete',
+    changedFields: readonly CardFieldGroup[],
+    payload: unknown,
+    baseRev: number
+  ): void;
+  private enqueueSyncMutation(
+    entityType: 'workspace',
+    entityId: string,
+    operation: 'upsert' | 'delete',
+    changedFields: readonly WorkspaceFieldGroup[],
+    payload: unknown,
+    baseRev: number
+  ): void;
+  private enqueueSyncMutation(
+    entityType: 'custom_theme',
+    entityId: string,
+    operation: 'upsert' | 'delete',
+    changedFields: readonly ('payload')[],
+    payload: unknown,
+    baseRev: number
+  ): void;
+  private enqueueSyncMutation(
     entityType: 'workspace' | 'card' | 'custom_theme',
     entityId: string,
     operation: 'upsert' | 'delete',
-    changedFields: string[],
+    changedFields: readonly string[],
     payload: unknown,
     baseRev: number
   ): void {
@@ -1704,7 +1867,7 @@ export class WorkspaceController {
       entityType,
       entityId,
       operation,
-      changedFields,
+      changedFields: [...changedFields],
       payloadJSON: JSON.stringify(payload),
       baseRev,
       clientTimestampMs: Date.now(),
@@ -1768,6 +1931,25 @@ function detectChangedCardFieldGroups(
     groups.add('frame');
   }
   return [...groups];
+}
+
+function remapSegmentsCardIds(
+  segments: Card['segments'],
+  cardIdMap: ReadonlyMap<string, string>
+): Card['segments'] {
+  return normalizeSegments(
+    segments.map((seg) =>
+      seg.type === 'reference'
+        ? {
+            type: 'reference',
+            reference: {
+              occurrenceId: newUpperUUID(),
+              targetCardId: cardIdMap.get(seg.reference.targetCardId) ?? seg.reference.targetCardId,
+            },
+          }
+        : seg
+    )
+  );
 }
 
 function disambiguateImportedName(baseName: string, existingLowercase: ReadonlySet<string>): string {

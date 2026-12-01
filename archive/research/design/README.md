@@ -60,3 +60,7 @@ This archive is the requested home for the research. The maintained research ind
 ## Maintained next decision
 
 The requested research is complete. The choice of final visual direction and subsequent design/implementation are tracked as [`THM05`](../../../docs/maintainers/appearance-and-themes.md#thm05--design-language-and-marketing-research) / [`OQ-VIS-01`](../../../docs/maintainers/needs-design.md#visual-language-and-marketing-direction-oq-vis-01). This archive does not close the existing app-release, cloud-provisioning or physical-hardware verification gates.
+
+## Verification scope
+
+The corpus received evidence review, relative-link/anchor and citation checks, image provenance/hash/dimension checks, and visual inspection of the 48 references and six rendered SVG concepts. The atlas JavaScript passes syntax checking and its local assets/links resolve. Browser rendering and interaction were not exercised in this environment. No native application, production website, performance or accessibility-conformance result is claimed by this research.

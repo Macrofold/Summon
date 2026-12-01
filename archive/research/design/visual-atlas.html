@@ -1,0 +1,925 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="An illustrated research atlas for Summon: 24 companies, 48 attributed references, and six original visual directions.">
+  <meta name="color-scheme" content="light">
+  <title>Summon — Design research atlas</title>
+  <style>
+    :root{--paper:#f5f5ef;--ink:#1d2b25;--muted:#55635b;--line:#c7cfc6;--soft:#e8ede4;--green:#245b49;--white:#fff;--radius:18px}
+    *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--paper);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;line-height:1.55;-webkit-font-smoothing:antialiased}
+    a{color:inherit;text-decoration-thickness:1px;text-underline-offset:4px}a:hover{text-decoration-thickness:2px}button,input,select{font:inherit}button,a,input,select{-webkit-tap-highlight-color:transparent}button{cursor:pointer}button:disabled{cursor:default;opacity:.45}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--green);outline-offset:4px}[hidden]{display:none!important}
+    .skip{position:fixed;z-index:30;left:12px;top:-90px;background:var(--ink);color:white;padding:12px 20px;border-radius:8px}.skip:focus{top:12px}.shell{max-width:1512px;margin:0 auto;padding:0 56px}
+    .masthead{display:flex;align-items:center;justify-content:space-between;gap:24px;padding-top:29px;padding-bottom:29px;border-bottom:1px solid var(--line)}.wordmark{font-size:21px;font-weight:740;letter-spacing:-.7px;display:flex;gap:12px;align-items:center;text-decoration:none}.mark{display:grid;grid-template-columns:repeat(2,7px);gap:3px;transform:rotate(-8deg)}.mark i{width:7px;height:7px;background:var(--ink);border-radius:2px}.mark i:last-child{opacity:.35}.masthead nav{display:flex;gap:26px;font-size:13px;font-weight:600;flex-wrap:wrap}.masthead nav a{text-decoration:none;min-height:32px;display:flex;align-items:center}.edition{font-size:11px;text-transform:uppercase;letter-spacing:.13em;color:var(--muted)}
+    .hero{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(280px,.75fr);gap:70px;padding:62px 0 56px;align-items:end}.eyebrow{font-size:11px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;margin:0 0 20px;color:var(--green)}h1{font-size:clamp(45px,5.3vw,78px);font-weight:570;line-height:1.035;letter-spacing:-.055em;margin:0;max-width:820px}h1 em{font-family:Georgia,"Times New Roman",serif;font-weight:400;letter-spacing:-.04em}.intro{font-size:16px;line-height:1.7;color:var(--muted);max-width:480px;margin:0 0 28px}.stats{display:flex;gap:24px;padding-top:24px;border-top:1px solid var(--line)}.stat strong{display:block;font-size:30px;font-weight:570;letter-spacing:-.04em;line-height:1.15}.stat span{display:block;font-size:11px;line-height:1.4;color:var(--muted);margin-top:5px}
+    .notice{border-top:1px solid var(--line);border-bottom:1px solid var(--line);display:grid;grid-template-columns:1fr 1fr;gap:36px;padding:22px 0;margin-bottom:38px;font-size:13px}.notice p{margin:0;color:var(--muted)}.notice strong{color:var(--ink);font-weight:650}.notice .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--green);margin-right:8px}.notice .outline-dot{background:transparent;border:1.5px solid var(--green)}
+    .tools{margin-bottom:28px;display:none}.js .tools{display:block}.search-row{display:grid;grid-template-columns:minmax(220px,1fr) minmax(220px,330px) auto;align-items:end;gap:16px}.field label{display:block;font-size:11px;font-weight:650;text-transform:uppercase;letter-spacing:.1em;margin-bottom:9px;color:var(--muted)}input,select{width:100%;min-height:49px;background:var(--white);border:1px solid #8d9d90;color:var(--ink);border-radius:9px;padding:11px 14px}input::placeholder{color:#637268}.reset{min-height:49px;background:transparent;border:1px solid #8d9d90;border-radius:9px;padding:10px 18px;color:var(--ink);font-size:13px}.filters{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}.filter{min-height:41px;border-radius:25px;border:1px solid #a6b3a9;padding:8px 16px;background:transparent;color:var(--ink);font-size:12px;font-weight:600}.filter[aria-pressed="true"]{background:var(--ink);color:white;border-color:var(--ink)}.filter:hover,.reset:hover{box-shadow:0 0 0 1px var(--ink)}
+    .collection-header{display:flex;justify-content:space-between;align-items:center;gap:16px;margin:0 0 20px;padding-top:8px}.collection-header h2{font-size:14px;font-weight:650;margin:0;letter-spacing:-.01em}.result-count{font-size:12px;color:var(--muted);margin:0}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:25px;align-items:stretch}.image-card{background:var(--white);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;min-width:0;display:flex;flex-direction:column}.image-link{aspect-ratio:1.6;display:block;background:#eeefeb;position:relative;overflow:hidden;text-decoration:none;border-bottom:1px solid var(--line)}.image-link img{width:100%;height:100%;object-fit:contain;display:block}.image-link:hover .zoom-label,.image-link:focus-visible .zoom-label{background:var(--ink);color:white}.zoom-label{position:absolute;bottom:10px;right:10px;display:flex;gap:16px;align-items:center;background:#fff;color:var(--ink);font-size:10px;font-weight:650;padding:6px 9px;border-radius:6px;box-shadow:0 1px 6px #0002}.zoom-label span{font-size:15px}.card-copy{padding:21px 22px 16px;display:flex;flex-direction:column;flex:1}.card-meta{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 10px;font-size:9px;font-weight:650;text-transform:uppercase;letter-spacing:.055em;color:var(--muted);line-height:1.5}.category{color:var(--green)}.concept-card .category{background:var(--soft);padding:1px 5px;border-radius:3px}.card-copy h3{font-size:21px;letter-spacing:-.025em;line-height:1.2;font-weight:600;margin:12px 0 11px}.card-copy p{font-size:13px;line-height:1.6;margin:0 0 14px}.card-copy .lesson{font-size:12px;color:var(--muted);padding-top:12px;border-top:1px solid #e3e8e1}.card-links{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;margin-top:auto;font-size:11px;font-weight:600}.card-links a{min-height:30px;display:inline-flex;align-items:center;gap:6px}.proposal-label{font-size:10px;color:var(--muted);align-self:center;font-weight:400}.card-copy .credit{font-size:10px;line-height:1.4;color:var(--muted);margin:8px 0 0}.empty{padding:60px 24px;border:1px dashed #8d9d90;border-radius:18px;text-align:center}.empty h3{font-size:23px;letter-spacing:-.03em;margin:0 0 8px}.empty p{color:var(--muted);font-size:14px;margin:0}
+    .closing{margin:60px 0 0;padding:34px 0;border-top:1px solid var(--line);display:grid;grid-template-columns:1fr 1fr;gap:60px}.closing h2{font-size:27px;font-weight:550;letter-spacing:-.035em;line-height:1.15;margin:0 0 14px}.closing p{font-size:13px;color:var(--muted);max-width:550px}.closing-links{display:flex;gap:20px;flex-wrap:wrap;font-size:12px;font-weight:600}.footer{padding:30px 0 40px;border-top:1px solid var(--line);font-size:11px;display:flex;justify-content:space-between;gap:20px;color:var(--muted)}.footer p{margin:0}.noscript{padding:16px 20px;border:1px solid var(--line);font-size:13px;border-radius:9px;margin-bottom:25px}
+    dialog{border:0;border-radius:16px;padding:0;max-width:min(96vw,1500px);width:max-content;max-height:94dvh;background:#f6f7f3;color:var(--ink);box-shadow:0 20px 100px #0006}dialog::backdrop{background:#102018d9}.viewer{display:flex;flex-direction:column;width:min(1450px,94vw);max-height:92dvh}.viewer-top{padding:14px 18px;display:flex;gap:16px;align-items:center;border-bottom:1px solid var(--line)}.viewer-title{margin:0;font-size:15px;font-weight:650;flex:1}.viewer-controls{display:flex;gap:7px}.viewer button{min-width:44px;min-height:42px;padding:7px 12px;border:1px solid #8d9d90;background:white;border-radius:8px;color:var(--ink);font-size:13px}.viewer button:hover:not(:disabled){background:var(--soft)}.viewer-image-wrap{background:#e2e5df;display:flex;align-items:center;justify-content:center;min-height:0;flex:1;overflow:auto}.viewer-image{display:block;max-width:100%;max-height:65dvh;object-fit:contain;width:auto;height:auto}.viewer-info{padding:16px 20px;max-height:22dvh;overflow:auto;font-size:13px}.viewer-info p{margin:0 0 6px}.viewer-status{font-size:11px;color:var(--muted)}.viewer-links{display:flex;gap:20px;flex-wrap:wrap;font-size:12px;margin-top:10px}.viewer-links a{min-height:26px}.modal-open{overflow:hidden}
+    @media(min-width:1700px){.grid{grid-template-columns:repeat(4,minmax(0,1fr))}.shell{max-width:1780px}}
+    @media(max-width:1100px){.shell{padding:0 34px}.hero{gap:40px;grid-template-columns:1.3fr 1fr}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.masthead nav{gap:18px}.edition{display:none}}
+    @media(max-width:700px){.shell{padding:0 20px}.masthead{align-items:flex-start;padding-top:22px;padding-bottom:20px}.masthead nav{gap:8px 15px;justify-content:flex-end;font-size:11px;max-width:180px}.wordmark{font-size:20px}.hero{grid-template-columns:1fr;gap:25px;padding:39px 0 33px}.eyebrow{margin-bottom:17px}h1{font-size:clamp(43px,10vw,65px)}.intro{font-size:14px;max-width:100%;margin-bottom:20px}.stats{gap:32px;padding-top:18px}.notice{grid-template-columns:1fr;gap:12px;padding:18px 0;margin-bottom:27px;font-size:12px}.search-row{grid-template-columns:1fr auto;gap:13px}.field:first-child{grid-column:1/-1}.field label{font-size:10px}.reset{padding:10px 13px}.filters{gap:7px;margin-top:17px}.filter{font-size:11px;padding:7px 12px;min-height:39px}.grid{grid-template-columns:1fr;gap:22px}.card-copy{padding:20px}.card-copy h3{font-size:23px}.card-copy p{font-size:14px}.card-copy .lesson{font-size:13px}.card-meta{font-size:10px}.collection-header{align-items:flex-start}.result-count{text-align:right;max-width:170px;font-size:11px}.closing{grid-template-columns:1fr;gap:22px;margin-top:38px;padding:28px 0}.closing h2{font-size:26px}.footer{flex-direction:column;gap:12px}.viewer-top{padding:10px;gap:8px}.viewer-title{font-size:12px}.viewer button{min-width:40px;padding:7px 9px}.viewer-info{padding:13px;max-height:30dvh}.viewer-image{max-height:58dvh}.viewer-links{gap:14px}.viewer-status{font-size:10px}}
+    @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important;animation:none!important}}
+    @media print{.tools,.masthead nav,.zoom-label,.closing-links,dialog{display:none!important}.shell{padding:0}.hero{padding:20px 0}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.image-card{break-inside:avoid}.card-copy{padding:12px}.footer{padding:15px 0}.image-card[hidden]{display:flex!important}}
+  </style>
+</head>
+<body>
+  <a href="#collection" class="skip">Skip to the image collection</a>
+  <div class="shell">
+    <header class="masthead">
+      <a class="wordmark" href="README.md"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Summon<span class="edition"> / Research atlas</span></a>
+      <nav aria-label="Research documents"><a href="02-design-principles.md">Principles</a><a href="04-design-directions.md">Directions</a><a href="08-source-register.md">Sources</a></nav>
+    </header>
+    <main>
+      <section class="hero" aria-labelledby="page-title">
+        <div><p class="eyebrow">Design research · 01 December 2026</p><h1>A language for work<br>that <em>appears.</em></h1></div>
+        <div><p class="intro">Explore how exceptional software balances character, clarity, and control. Then compare six possible visual directions for Summon’s spatial workbench.</p><div class="stats" aria-label="Research scope"><div class="stat"><strong>24</strong><span>companies studied</span></div><div class="stat"><strong>48</strong><span>visual references</span></div><div class="stat"><strong>6</strong><span>original directions</span></div></div></div>
+      </section>
+      <div class="notice"><p><span class="dot" aria-hidden="true"></span><strong>References are evidence.</strong> Official product, brand, and design-system imagery; each has a source and date/status. Historical work is labeled.</p><p><span class="dot outline-dot" aria-hidden="true"></span><strong>Directions are proposals.</strong> Original, comparable studies for discussion. They are not current Summon screens or a selected final design.</p></div>
+      <section id="collection" aria-labelledby="collection-title">
+        <noscript><p class="noscript">All images are available below. Select an image to open it at full size. Enable JavaScript for search, filters, and the keyboard image viewer.</p></noscript>
+        <div class="tools" role="search" aria-label="Filter the research collection">
+          <div class="search-row"><div class="field"><label for="search">Search the collection</label><input id="search" type="search" placeholder="Try typography, materials, Linear…" autocomplete="off"></div><div class="field"><label for="company">Company or concept</label><select id="company"><option value="all">Every company &amp; concept</option><option value="summon-concepts">Summon concepts</option><option value="adobe">Adobe</option><option value="anthropic">Anthropic</option><option value="apple">Apple</option><option value="atlassian">Atlassian</option><option value="canva">Canva</option><option value="craft">Craft</option><option value="things">Cultured Code (Things)</option><option value="todoist">Doist (Todoist)</option><option value="dropbox">Dropbox</option><option value="figma">Figma</option><option value="framer">Framer</option><option value="google">Google</option><option value="ibm">IBM</option><option value="linear">Linear</option><option value="microsoft">Microsoft</option><option value="notion">Notion</option><option value="openai">OpenAI</option><option value="raycast">Raycast</option><option value="spark">Readdle (Spark)</option><option value="bear">Shiny Frog (Bear)</option><option value="slack">Slack</option><option value="squarespace">Squarespace</option><option value="vercel">Vercel</option><option value="webflow">Webflow</option></select></div><button class="reset" id="reset" type="button">Reset filters</button></div>
+          <div class="filters" role="group" aria-label="Research groups"><button type="button" class="filter" data-group="all" aria-pressed="true">All images <span aria-hidden="true">54</span></button><button type="button" class="filter" data-group="concepts" aria-pressed="false">Original directions <span aria-hidden="true">6</span></button><button type="button" class="filter" data-group="systems" aria-pressed="false">Platforms &amp; systems</button><button type="button" class="filter" data-group="productivity" aria-pressed="false">Desktop &amp; productivity</button><button type="button" class="filter" data-group="brands" aria-pressed="false">Brand &amp; marketing</button></div>
+        </div>
+        <div class="collection-header"><h2 id="collection-title">The visual collection</h2><p class="result-count" id="result-count" role="status" aria-live="polite" aria-atomic="true">54 images · 48 references / 6 proposals</p></div>
+        <div class="grid" id="image-grid">
+        <article class="image-card concept-card" data-index="0" data-group="concepts" data-company="summon-concepts" data-search="summon concepts a · quiet studio warm neutral surfaces, restrained detail, and spacious editorial hierarchy. balanced default; risk: needs a memorable signature to avoid generic minimalism. summon directions original proposal · 2026">
+          <a class="image-link" href="images/concepts/a-quiet-studio.svg" data-index="0" aria-label="Enlarge: A · Quiet Studio. Original proposal pairing a Summon app composition with a marketing hero. Warm neutral surfaces, restrained detail, and spacious editorial hierarchy.">
+            <img src="images/concepts/a-quiet-studio.svg" alt="A · Quiet Studio. Original proposal pairing a Summon app composition with a marketing hero. Warm neutral surfaces, restrained detail, and spacious editorial hierarchy." width="1600" height="1000" loading="eager" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Original proposal</span><span>Original proposal · 2026</span></div>
+            <h3>A · Quiet Studio</h3>
+            <p>Warm neutral surfaces, restrained detail, and spacious editorial hierarchy.</p>
+            <p class="lesson">Balanced default; risk: needs a memorable signature to avoid generic minimalism.</p>
+            <div class="card-links"><a href="04-design-directions.md">Direction rationale <span aria-hidden="true">↗</span></a><span class="proposal-label">Exploration, not a product screenshot</span></div>
+            <p class="credit">Original Summon design research concept; AI-assisted vector study</p>
+          </div>
+        </article>
+
+        <article class="image-card concept-card" data-index="1" data-group="concepts" data-company="summon-concepts" data-search="summon concepts b · editorial workbench an expressive editorial voice paired with a quiet, readable workspace. distinctive public identity; risk: display typography must not leak into dense controls. summon directions original proposal · 2026">
+          <a class="image-link" href="images/concepts/b-editorial-workbench.svg" data-index="1" aria-label="Enlarge: B · Editorial Workbench. Original proposal pairing a Summon app composition with a marketing hero. An expressive editorial voice paired with a quiet, readable workspace.">
+            <img src="images/concepts/b-editorial-workbench.svg" alt="B · Editorial Workbench. Original proposal pairing a Summon app composition with a marketing hero. An expressive editorial voice paired with a quiet, readable workspace." width="1600" height="1000" loading="eager" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Original proposal</span><span>Original proposal · 2026</span></div>
+            <h3>B · Editorial Workbench</h3>
+            <p>An expressive editorial voice paired with a quiet, readable workspace.</p>
+            <p class="lesson">Distinctive public identity; risk: display typography must not leak into dense controls.</p>
+            <div class="card-links"><a href="04-design-directions.md">Direction rationale <span aria-hidden="true">↗</span></a><span class="proposal-label">Exploration, not a product screenshot</span></div>
+            <p class="credit">Original Summon design research concept; AI-assisted vector study</p>
+          </div>
+        </article>
+
+        <article class="image-card concept-card" data-index="2" data-group="concepts" data-company="summon-concepts" data-search="summon concepts c · precision instrument technical clarity, compact hierarchy, and deliberate alignment. strong for builders; risk: can feel narrow or severe to a broader audience. summon directions original proposal · 2026">
+          <a class="image-link" href="images/concepts/c-precision-instrument.svg" data-index="2" aria-label="Enlarge: C · Precision Instrument. Original proposal pairing a Summon app composition with a marketing hero. Technical clarity, compact hierarchy, and deliberate alignment.">
+            <img src="images/concepts/c-precision-instrument.svg" alt="C · Precision Instrument. Original proposal pairing a Summon app composition with a marketing hero. Technical clarity, compact hierarchy, and deliberate alignment." width="1600" height="1000" loading="eager" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Original proposal</span><span>Original proposal · 2026</span></div>
+            <h3>C · Precision Instrument</h3>
+            <p>Technical clarity, compact hierarchy, and deliberate alignment.</p>
+            <p class="lesson">Strong for builders; risk: can feel narrow or severe to a broader audience.</p>
+            <div class="card-links"><a href="04-design-directions.md">Direction rationale <span aria-hidden="true">↗</span></a><span class="proposal-label">Exploration, not a product screenshot</span></div>
+            <p class="credit">Original Summon design research concept; AI-assisted vector study</p>
+          </div>
+        </article>
+
+        <article class="image-card concept-card" data-index="3" data-group="concepts" data-company="summon-concepts" data-search="summon concepts d · playful modular friendly modular forms and purposeful color make the card model approachable. invites exploration; risk: color and variation can compete with working content. summon directions original proposal · 2026">
+          <a class="image-link" href="images/concepts/d-playful-modular.svg" data-index="3" aria-label="Enlarge: D · Playful Modular. Original proposal pairing a Summon app composition with a marketing hero. Friendly modular forms and purposeful color make the card model approachable.">
+            <img src="images/concepts/d-playful-modular.svg" alt="D · Playful Modular. Original proposal pairing a Summon app composition with a marketing hero. Friendly modular forms and purposeful color make the card model approachable." width="1600" height="1000" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Original proposal</span><span>Original proposal · 2026</span></div>
+            <h3>D · Playful Modular</h3>
+            <p>Friendly modular forms and purposeful color make the card model approachable.</p>
+            <p class="lesson">Invites exploration; risk: color and variation can compete with working content.</p>
+            <div class="card-links"><a href="04-design-directions.md">Direction rationale <span aria-hidden="true">↗</span></a><span class="proposal-label">Exploration, not a product screenshot</span></div>
+            <p class="credit">Original Summon design research concept; AI-assisted vector study</p>
+          </div>
+        </article>
+
+        <article class="image-card concept-card" data-index="4" data-group="concepts" data-company="summon-concepts" data-search="summon concepts e · natural focus gentle organic color and tactile restraint create a calmer sense of place. warm and personal; risk: atmosphere must preserve contrast and state meaning. summon directions original proposal · 2026">
+          <a class="image-link" href="images/concepts/e-natural-focus.svg" data-index="4" aria-label="Enlarge: E · Natural Focus. Original proposal pairing a Summon app composition with a marketing hero. Gentle organic color and tactile restraint create a calmer sense of place.">
+            <img src="images/concepts/e-natural-focus.svg" alt="E · Natural Focus. Original proposal pairing a Summon app composition with a marketing hero. Gentle organic color and tactile restraint create a calmer sense of place." width="1600" height="1000" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Original proposal</span><span>Original proposal · 2026</span></div>
+            <h3>E · Natural Focus</h3>
+            <p>Gentle organic color and tactile restraint create a calmer sense of place.</p>
+            <p class="lesson">Warm and personal; risk: atmosphere must preserve contrast and state meaning.</p>
+            <div class="card-links"><a href="04-design-directions.md">Direction rationale <span aria-hidden="true">↗</span></a><span class="proposal-label">Exploration, not a product screenshot</span></div>
+            <p class="credit">Original Summon design research concept; AI-assisted vector study</p>
+          </div>
+        </article>
+
+        <article class="image-card concept-card" data-index="5" data-group="concepts" data-company="summon-concepts" data-search="summon concepts f · luminous field light, translucency, and layered depth emphasize a surface above the desktop. memorable spatial expression; risk: transparency and motion need strong fallbacks. summon directions original proposal · 2026">
+          <a class="image-link" href="images/concepts/f-luminous-field.svg" data-index="5" aria-label="Enlarge: F · Luminous Field. Original proposal pairing a Summon app composition with a marketing hero. Light, translucency, and layered depth emphasize a surface above the desktop.">
+            <img src="images/concepts/f-luminous-field.svg" alt="F · Luminous Field. Original proposal pairing a Summon app composition with a marketing hero. Light, translucency, and layered depth emphasize a surface above the desktop." width="1600" height="1000" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Original proposal</span><span>Original proposal · 2026</span></div>
+            <h3>F · Luminous Field</h3>
+            <p>Light, translucency, and layered depth emphasize a surface above the desktop.</p>
+            <p class="lesson">Memorable spatial expression; risk: transparency and motion need strong fallbacks.</p>
+            <div class="card-links"><a href="04-design-directions.md">Direction rationale <span aria-hidden="true">↗</span></a><span class="proposal-label">Exploration, not a product screenshot</span></div>
+            <p class="credit">Original Summon design research concept; AI-assisted vector study</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="6" data-group="systems" data-company="apple" data-search="apple apple mail content and controls in apple’s current macos 27 presentation. material should explain hierarchy and preserve context. platforms &amp; systems 2026 reference">
+          <a class="image-link" href="images/references/apple-macos27-materials.jpg" data-index="6" aria-label="Enlarge: Apple: Mail content and controls in Apple’s current macOS 27 presentation.">
+            <img src="images/references/apple-macos27-materials.jpg" alt="Apple: Mail content and controls in Apple’s current macOS 27 presentation." width="1260" height="680" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>2026 reference</span></div>
+            <h3>Apple</h3>
+            <p>Mail content and controls in Apple’s current macOS 27 presentation.</p>
+            <p class="lesson">Material should explain hierarchy and preserve context.</p>
+            <div class="card-links"><a href="company-studies/01-platform-and-system-design.md">Company study <span aria-hidden="true">↗</span></a><a href="https://www.apple.com/os/macos/">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Apple</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="7" data-group="systems" data-company="apple" data-search="apple apple contextual visual intelligence actions next to a selected image. material should explain hierarchy and preserve context. platforms &amp; systems 2026 reference">
+          <a class="image-link" href="images/references/apple-macos27-contextual-overlay.jpg" data-index="7" aria-label="Enlarge: Apple: Contextual Visual Intelligence actions next to a selected image.">
+            <img src="images/references/apple-macos27-contextual-overlay.jpg" alt="Apple: Contextual Visual Intelligence actions next to a selected image." width="696" height="452" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>2026 reference</span></div>
+            <h3>Apple</h3>
+            <p>Contextual Visual Intelligence actions next to a selected image.</p>
+            <p class="lesson">Material should explain hierarchy and preserve context.</p>
+            <div class="card-links"><a href="company-studies/01-platform-and-system-design.md">Company study <span aria-hidden="true">↗</span></a><a href="https://www.apple.com/os/macos/">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Apple</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="8" data-group="systems" data-company="google" data-search="google google material 3 expressive mobile component and screen examples. expressive shapes and color can direct attention when their roles stay consistent. platforms &amp; systems 2025 reference">
+          <a class="image-link" href="images/references/google-m3-expressive-components.jpg" data-index="8" aria-label="Enlarge: Google: Material 3 Expressive mobile component and screen examples.">
+            <img src="images/references/google-m3-expressive-components.jpg" alt="Google: Material 3 Expressive mobile component and screen examples." width="1600" height="800" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>2025 reference</span></div>
+            <h3>Google</h3>
+            <p>Material 3 Expressive mobile component and screen examples.</p>
+            <p class="lesson">Expressive shapes and color can direct attention when their roles stay consistent.</p>
+            <div class="card-links"><a href="company-studies/01-platform-and-system-design.md">Company study <span aria-hidden="true">↗</span></a><a href="https://design.google/library/expressive-material-design-google-research">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Google</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="9" data-group="systems" data-company="google" data-search="google google expressive email concept from google’s 2025 research. its “4x faster” badge is a publisher study claim, not a measured result for summon or a universal outcome. expressive shapes and color can direct attention when their roles stay consistent. platforms &amp; systems 2025 reference">
+          <a class="image-link" href="images/references/google-expressive-email.jpg" data-index="9" aria-label="Enlarge: Google: Expressive email concept from Google’s 2025 research. Its “4x faster” badge is a publisher study claim, not a measured result for Summon or a universal outcome.">
+            <img src="images/references/google-expressive-email.jpg" alt="Google: Expressive email concept from Google’s 2025 research. Its “4x faster” badge is a publisher study claim, not a measured result for Summon or a universal outcome." width="1280" height="1600" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>2025 reference</span></div>
+            <h3>Google</h3>
+            <p>Expressive email concept from Google’s 2025 research. Its “4x faster” badge is a publisher study claim, not a measured result for Summon or a universal outcome.</p>
+            <p class="lesson">Expressive shapes and color can direct attention when their roles stay consistent.</p>
+            <div class="card-links"><a href="company-studies/01-platform-and-system-design.md">Company study <span aria-hidden="true">↗</span></a><a href="https://design.google/library/expressive-material-design-google-research">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Google</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="10" data-group="systems" data-company="microsoft" data-search="microsoft microsoft fluent acrylic material example. distinguish the window foundation from transient overlay materials. platforms &amp; systems undated source">
+          <a class="image-link" href="images/references/microsoft-fluent-acrylic.jpg" data-index="10" aria-label="Enlarge: Microsoft: Fluent Acrylic material example.">
+            <img src="images/references/microsoft-fluent-acrylic.jpg" alt="Microsoft: Fluent Acrylic material example." width="1536" height="940" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>Undated source</span></div>
+            <h3>Microsoft</h3>
+            <p>Fluent Acrylic material example.</p>
+            <p class="lesson">Distinguish the window foundation from transient overlay materials.</p>
+            <div class="card-links"><a href="company-studies/01-platform-and-system-design.md">Company study <span aria-hidden="true">↗</span></a><a href="https://fluent2.microsoft.design/material">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Microsoft</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="11" data-group="systems" data-company="microsoft" data-search="microsoft microsoft fluent’s empty dark and light mica panels illustrating wallpaper-tinted opaque material. distinguish the window foundation from transient overlay materials. platforms &amp; systems undated source">
+          <a class="image-link" href="images/references/microsoft-fluent-mica.jpg" data-index="11" aria-label="Enlarge: Microsoft: Fluent’s empty dark and light Mica panels illustrating wallpaper-tinted opaque material.">
+            <img src="images/references/microsoft-fluent-mica.jpg" alt="Microsoft: Fluent’s empty dark and light Mica panels illustrating wallpaper-tinted opaque material." width="1536" height="940" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>Undated source</span></div>
+            <h3>Microsoft</h3>
+            <p>Fluent’s empty dark and light Mica panels illustrating wallpaper-tinted opaque material.</p>
+            <p class="lesson">Distinguish the window foundation from transient overlay materials.</p>
+            <div class="card-links"><a href="company-studies/01-platform-and-system-design.md">Company study <span aria-hidden="true">↗</span></a><a href="https://fluent2.microsoft.design/material">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Microsoft</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="12" data-group="systems" data-company="adobe" data-search="adobe adobe spectrum 2 introductory component montage, published december 12, 2023; historical system rationale paired here with current spectrum guidance. a broad tool family needs shared, accessible semantic roles. platforms &amp; systems 2023 reference · historical">
+          <a class="image-link" href="images/references/adobe-spectrum2-components.jpg" data-index="12" aria-label="Enlarge: Adobe: Spectrum 2 introductory component montage, published December 12, 2023; historical system rationale paired here with current Spectrum guidance.">
+            <img src="images/references/adobe-spectrum2-components.jpg" alt="Adobe: Spectrum 2 introductory component montage, published December 12, 2023; historical system rationale paired here with current Spectrum guidance." width="1400" height="1050" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>2023 reference · historical</span></div>
+            <h3>Adobe</h3>
+            <p>Spectrum 2 introductory component montage, published December 12, 2023; historical system rationale paired here with current Spectrum guidance.</p>
+            <p class="lesson">A broad tool family needs shared, accessible semantic roles.</p>
+            <div class="card-links"><a href="company-studies/01-platform-and-system-design.md">Company study <span aria-hidden="true">↗</span></a><a href="https://adobe.design/ideas/introducing-spectrum-2">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Adobe</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="13" data-group="systems" data-company="adobe" data-search="adobe adobe current spectrum component typography roles: pills, input and toast. a broad tool family needs shared, accessible semantic roles. platforms &amp; systems undated source">
+          <a class="image-link" href="images/references/adobe-spectrum2-type-roles.jpg" data-index="13" aria-label="Enlarge: Adobe: Current Spectrum component typography roles: pills, input and toast.">
+            <img src="images/references/adobe-spectrum2-type-roles.jpg" alt="Adobe: Current Spectrum component typography roles: pills, input and toast." width="1200" height="600" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>Undated source</span></div>
+            <h3>Adobe</h3>
+            <p>Current Spectrum component typography roles: pills, input and toast.</p>
+            <p class="lesson">A broad tool family needs shared, accessible semantic roles.</p>
+            <div class="card-links"><a href="company-studies/01-platform-and-system-design.md">Company study <span aria-hidden="true">↗</span></a><a href="https://spectrum.adobe.com/page/body">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Adobe</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="14" data-group="systems" data-company="ibm" data-search="ibm ibm carbon dashboard in its white theme. density and expressive identity can coexist with measured readability. platforms &amp; systems 2026 reference">
+          <a class="image-link" href="images/references/ibm-carbon-light.jpg" data-index="14" aria-label="Enlarge: IBM: Carbon dashboard in its White theme.">
+            <img src="images/references/ibm-carbon-light.jpg" alt="IBM: Carbon dashboard in its White theme." width="1600" height="1066" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>2026 reference</span></div>
+            <h3>IBM</h3>
+            <p>Carbon dashboard in its White theme.</p>
+            <p class="lesson">Density and expressive identity can coexist with measured readability.</p>
+            <div class="card-links"><a href="company-studies/01-platform-and-system-design.md">Company study <span aria-hidden="true">↗</span></a><a href="https://www.carbondesignsystem.com/building-blocks/foundations/color/overview">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">IBM</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="15" data-group="systems" data-company="ibm" data-search="ibm ibm the corresponding carbon dashboard in gray 90. density and expressive identity can coexist with measured readability. platforms &amp; systems 2026 reference">
+          <a class="image-link" href="images/references/ibm-carbon-dark.jpg" data-index="15" aria-label="Enlarge: IBM: The corresponding Carbon dashboard in Gray 90.">
+            <img src="images/references/ibm-carbon-dark.jpg" alt="IBM: The corresponding Carbon dashboard in Gray 90." width="1600" height="1066" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>2026 reference</span></div>
+            <h3>IBM</h3>
+            <p>The corresponding Carbon dashboard in Gray 90.</p>
+            <p class="lesson">Density and expressive identity can coexist with measured readability.</p>
+            <div class="card-links"><a href="company-studies/01-platform-and-system-design.md">Company study <span aria-hidden="true">↗</span></a><a href="https://www.carbondesignsystem.com/building-blocks/foundations/color/overview">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">IBM</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="16" data-group="systems" data-company="atlassian" data-search="atlassian atlassian jira screen illustrating the refreshed atlassian typography, icons and controls. shared typography and interaction primitives create family resemblance. platforms &amp; systems 2025 reference">
+          <a class="image-link" href="images/references/atlassian-jira-refresh.jpg" data-index="16" aria-label="Enlarge: Atlassian: Jira screen illustrating the refreshed Atlassian typography, icons and controls.">
+            <img src="images/references/atlassian-jira-refresh.jpg" alt="Atlassian: Jira screen illustrating the refreshed Atlassian typography, icons and controls." width="1404" height="748" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>2025 reference</span></div>
+            <h3>Atlassian</h3>
+            <p>Jira screen illustrating the refreshed Atlassian typography, icons and controls.</p>
+            <p class="lesson">Shared typography and interaction primitives create family resemblance.</p>
+            <div class="card-links"><a href="company-studies/01-platform-and-system-design.md">Company study <span aria-hidden="true">↗</span></a><a href="https://atlassian.design/whats-new/atlassian-ui-refresh-updates/">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Atlassian</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="17" data-group="systems" data-company="atlassian" data-search="atlassian atlassian comparison of previous typography and atlassian sans/mono. shared typography and interaction primitives create family resemblance. platforms &amp; systems 2025 reference">
+          <a class="image-link" href="images/references/atlassian-type-refresh.jpg" data-index="17" aria-label="Enlarge: Atlassian: Comparison of previous typography and Atlassian Sans/Mono.">
+            <img src="images/references/atlassian-type-refresh.jpg" alt="Atlassian: Comparison of previous typography and Atlassian Sans/Mono." width="1404" height="740" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>2025 reference</span></div>
+            <h3>Atlassian</h3>
+            <p>Comparison of previous typography and Atlassian Sans/Mono.</p>
+            <p class="lesson">Shared typography and interaction primitives create family resemblance.</p>
+            <div class="card-links"><a href="company-studies/01-platform-and-system-design.md">Company study <span aria-hidden="true">↗</span></a><a href="https://atlassian.design/whats-new/atlassian-ui-refresh-updates/">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Atlassian</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="18" data-group="systems" data-company="slack" data-search="slack slack slack activity interface from the activity 2.0 design account. quiet structure makes large volumes of changing information manageable. platforms &amp; systems 2026 reference">
+          <a class="image-link" href="images/references/slack-activity-overview.jpg" data-index="18" aria-label="Enlarge: Slack: Slack Activity interface from the Activity 2.0 design account.">
+            <img src="images/references/slack-activity-overview.jpg" alt="Slack: Slack Activity interface from the Activity 2.0 design account." width="1400" height="787" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>2026 reference</span></div>
+            <h3>Slack</h3>
+            <p>Slack Activity interface from the Activity 2.0 design account.</p>
+            <p class="lesson">Quiet structure makes large volumes of changing information manageable.</p>
+            <div class="card-links"><a href="company-studies/01-platform-and-system-design.md">Company study <span aria-hidden="true">↗</span></a><a href="https://slack.design/articles/no-small-task-evolving-the-way-millions-catch-up-in-slack/">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Slack</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="19" data-group="systems" data-company="slack" data-search="slack slack saved views controls in the activity design case study. quiet structure makes large volumes of changing information manageable. platforms &amp; systems 2026 reference">
+          <a class="image-link" href="images/references/slack-activity-saved-views.jpg" data-index="19" aria-label="Enlarge: Slack: Saved Views controls in the Activity design case study.">
+            <img src="images/references/slack-activity-saved-views.jpg" alt="Slack: Saved Views controls in the Activity design case study." width="1200" height="900" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>2026 reference</span></div>
+            <h3>Slack</h3>
+            <p>Saved Views controls in the Activity design case study.</p>
+            <p class="lesson">Quiet structure makes large volumes of changing information manageable.</p>
+            <div class="card-links"><a href="company-studies/01-platform-and-system-design.md">Company study <span aria-hidden="true">↗</span></a><a href="https://slack.design/articles/no-small-task-evolving-the-way-millions-catch-up-in-slack/">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Slack</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="20" data-group="systems" data-company="canva" data-search="canva canva canva’s 2025 visual suite launch composition showing content, format choices and collaborator cursors; a marketing illustration, not a current live-app capture. contextual tools can connect diverse content types inside one workspace. platforms &amp; systems 2025 reference">
+          <a class="image-link" href="images/references/canva-visual-suite.jpg" data-index="20" aria-label="Enlarge: Canva: Canva’s 2025 Visual Suite launch composition showing content, format choices and collaborator cursors; a marketing illustration, not a current live-app capture.">
+            <img src="images/references/canva-visual-suite.jpg" alt="Canva: Canva’s 2025 Visual Suite launch composition showing content, format choices and collaborator cursors; a marketing illustration, not a current live-app capture." width="1600" height="900" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>2025 reference</span></div>
+            <h3>Canva</h3>
+            <p>Canva’s 2025 Visual Suite launch composition showing content, format choices and collaborator cursors; a marketing illustration, not a current live-app capture.</p>
+            <p class="lesson">Contextual tools can connect diverse content types inside one workspace.</p>
+            <div class="card-links"><a href="company-studies/01-platform-and-system-design.md">Company study <span aria-hidden="true">↗</span></a><a href="https://www.canva.com/newsroom/news/canva-create-2025/">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Canva</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="21" data-group="systems" data-company="canva" data-search="canva canva canva editor with contextual image tools beside a fashion design. contextual tools can connect diverse content types inside one workspace. platforms &amp; systems 2026 reference">
+          <a class="image-link" href="images/references/canva-editor-tools-2026.jpg" data-index="21" aria-label="Enlarge: Canva: Canva editor with contextual image tools beside a fashion design.">
+            <img src="images/references/canva-editor-tools-2026.jpg" alt="Canva: Canva editor with contextual image tools beside a fashion design." width="1600" height="900" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>2026 reference</span></div>
+            <h3>Canva</h3>
+            <p>Canva editor with contextual image tools beside a fashion design.</p>
+            <p class="lesson">Contextual tools can connect diverse content types inside one workspace.</p>
+            <div class="card-links"><a href="company-studies/01-platform-and-system-design.md">Company study <span aria-hidden="true">↗</span></a><a href="https://www.canva.com/newsroom/news/ai-controls-canva/">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Canva</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="22" data-group="productivity" data-company="linear" data-search="linear linear before-and-after sidebar study: reduced icon prominence and muted navigation. quiet structure for serious work desktop &amp; productivity 2026 reference">
+          <a class="image-link" href="images/references/linear-2026-sidebar.webp" data-index="22" aria-label="Enlarge: Linear: Before-and-after sidebar study: reduced icon prominence and muted navigation.">
+            <img src="images/references/linear-2026-sidebar.webp" alt="Linear: Before-and-after sidebar study: reduced icon prominence and muted navigation." width="1400" height="975" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>2026 reference</span></div>
+            <h3>Linear</h3>
+            <p>Before-and-after sidebar study: reduced icon prominence and muted navigation.</p>
+            <p class="lesson">Quiet structure for serious work</p>
+            <div class="card-links"><a href="company-studies/02-productivity-and-desktop-craft.md">Company study <span aria-hidden="true">↗</span></a><a href="https://linear.app/now/behind-the-latest-design-refresh">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Linear</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="23" data-group="productivity" data-company="linear" data-search="linear linear before-and-after surface study: softer separators between work areas. quiet structure for serious work desktop &amp; productivity 2026 reference">
+          <a class="image-link" href="images/references/linear-2026-surfaces.webp" data-index="23" aria-label="Enlarge: Linear: Before-and-after surface study: softer separators between work areas.">
+            <img src="images/references/linear-2026-surfaces.webp" alt="Linear: Before-and-after surface study: softer separators between work areas." width="1400" height="975" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>2026 reference</span></div>
+            <h3>Linear</h3>
+            <p>Before-and-after surface study: softer separators between work areas.</p>
+            <p class="lesson">Quiet structure for serious work</p>
+            <div class="card-links"><a href="company-studies/02-productivity-and-desktop-craft.md">Company study <span aria-hidden="true">↗</span></a><a href="https://linear.app/now/behind-the-latest-design-refresh">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Linear</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="24" data-group="productivity" data-company="notion" data-search="notion notion project kickoff page illustrating reading rhythm and content hierarchy. composable building blocks and contextual spacing desktop &amp; productivity 2026 reference">
+          <a class="image-link" href="images/references/notion-2026-page-rhythm.webp" data-index="24" aria-label="Enlarge: Notion: Project kickoff page illustrating reading rhythm and content hierarchy.">
+            <img src="images/references/notion-2026-page-rhythm.webp" alt="Notion: Project kickoff page illustrating reading rhythm and content hierarchy." width="958" height="1500" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>2026 reference</span></div>
+            <h3>Notion</h3>
+            <p>Project kickoff page illustrating reading rhythm and content hierarchy.</p>
+            <p class="lesson">Composable building blocks and contextual spacing</p>
+            <div class="card-links"><a href="company-studies/02-productivity-and-desktop-craft.md">Company study <span aria-hidden="true">↗</span></a><a href="https://www.notion.com/blog/updating-the-design-of-notion-pages">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Notion</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="25" data-group="productivity" data-company="notion" data-search="notion notion mixed paragraphs and lists illustrating context-sensitive spacing. composable building blocks and contextual spacing desktop &amp; productivity 2026 reference">
+          <a class="image-link" href="images/references/notion-2026-adjacent-spacing.webp" data-index="25" aria-label="Enlarge: Notion: Mixed paragraphs and lists illustrating context-sensitive spacing.">
+            <img src="images/references/notion-2026-adjacent-spacing.webp" alt="Notion: Mixed paragraphs and lists illustrating context-sensitive spacing." width="1628" height="1392" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>2026 reference</span></div>
+            <h3>Notion</h3>
+            <p>Mixed paragraphs and lists illustrating context-sensitive spacing.</p>
+            <p class="lesson">Composable building blocks and contextual spacing</p>
+            <div class="card-links"><a href="company-studies/02-productivity-and-desktop-craft.md">Company study <span aria-hidden="true">↗</span></a><a href="https://www.notion.com/blog/updating-the-design-of-notion-pages">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Notion</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="26" data-group="productivity" data-company="raycast" data-search="raycast raycast raycast new launcher interface shown over a desktop background. fast summonable interaction with native-feeling detail desktop &amp; productivity 2026 reference">
+          <a class="image-link" href="images/references/raycast-2026-launcher.webp" data-index="26" aria-label="Enlarge: Raycast: Raycast new launcher interface shown over a desktop background.">
+            <img src="images/references/raycast-2026-launcher.webp" alt="Raycast: Raycast new launcher interface shown over a desktop background." width="1600" height="872" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>2026 reference</span></div>
+            <h3>Raycast</h3>
+            <p>Raycast new launcher interface shown over a desktop background.</p>
+            <p class="lesson">Fast summonable interaction with native-feeling detail</p>
+            <div class="card-links"><a href="company-studies/02-productivity-and-desktop-craft.md">Company study <span aria-hidden="true">↗</span></a><a href="https://www.raycast.com/blog/the-new-raycast">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Raycast</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="27" data-group="productivity" data-company="raycast" data-search="raycast raycast compact mode reduces launcher chrome around the immediate action. fast summonable interaction with native-feeling detail desktop &amp; productivity undated source">
+          <a class="image-link" href="images/references/raycast-2026-compact.webp" data-index="27" aria-label="Enlarge: Raycast: Compact mode reduces launcher chrome around the immediate action.">
+            <img src="images/references/raycast-2026-compact.webp" alt="Raycast: Compact mode reduces launcher chrome around the immediate action." width="1600" height="453" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>Undated source</span></div>
+            <h3>Raycast</h3>
+            <p>Compact mode reduces launcher chrome around the immediate action.</p>
+            <p class="lesson">Fast summonable interaction with native-feeling detail</p>
+            <div class="card-links"><a href="company-studies/02-productivity-and-desktop-craft.md">Company study <span aria-hidden="true">↗</span></a><a href="https://manual.raycast.com/new-in-v2">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Raycast</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="28" data-group="productivity" data-company="things" data-search="cultured code (things) cultured code (things) things on macos: calm task rows and a subtly translucent sidebar. native polish and input-adaptive density desktop &amp; productivity 2025 reference">
+          <a class="image-link" href="images/references/things-os26-mac.jpg" data-index="28" aria-label="Enlarge: Cultured Code (Things): Things on macOS: calm task rows and a subtly translucent sidebar.">
+            <img src="images/references/things-os26-mac.jpg" alt="Cultured Code (Things): Things on macOS: calm task rows and a subtly translucent sidebar." width="1800" height="1200" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>2025 reference</span></div>
+            <h3>Cultured Code (Things)</h3>
+            <p>Things on macOS: calm task rows and a subtly translucent sidebar.</p>
+            <p class="lesson">Native polish and input-adaptive density</p>
+            <div class="card-links"><a href="company-studies/02-productivity-and-desktop-craft.md">Company study <span aria-hidden="true">↗</span></a><a href="https://culturedcode.com/things/blog/2025/09/things-for-os-26/">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Cultured Code (Things)</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="29" data-group="productivity" data-company="things" data-search="cultured code (things) cultured code (things) things on ipad: multiple windows and exposed menu commands. native polish and input-adaptive density desktop &amp; productivity 2025 reference">
+          <a class="image-link" href="images/references/things-os26-ipad.jpg" data-index="29" aria-label="Enlarge: Cultured Code (Things): Things on iPad: multiple windows and exposed menu commands.">
+            <img src="images/references/things-os26-ipad.jpg" alt="Cultured Code (Things): Things on iPad: multiple windows and exposed menu commands." width="1360" height="978" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>2025 reference</span></div>
+            <h3>Cultured Code (Things)</h3>
+            <p>Things on iPad: multiple windows and exposed menu commands.</p>
+            <p class="lesson">Native polish and input-adaptive density</p>
+            <div class="card-links"><a href="company-studies/02-productivity-and-desktop-craft.md">Company study <span aria-hidden="true">↗</span></a><a href="https://culturedcode.com/things/blog/2025/09/things-for-os-26/">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Cultured Code (Things)</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="30" data-group="productivity" data-company="craft" data-search="craft craft craft document and sidebars after the september 2026 visual refinements. expressive surfaces around clear content desktop &amp; productivity 2026 reference">
+          <a class="image-link" href="images/references/craft-2026-document-and-sidebar.webp" data-index="30" aria-label="Enlarge: Craft: Craft document and sidebars after the September 2026 visual refinements.">
+            <img src="images/references/craft-2026-document-and-sidebar.webp" alt="Craft: Craft document and sidebars after the September 2026 visual refinements." width="1600" height="900" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>2026 reference</span></div>
+            <h3>Craft</h3>
+            <p>Craft document and sidebars after the September 2026 visual refinements.</p>
+            <p class="lesson">Expressive surfaces around clear content</p>
+            <div class="card-links"><a href="company-studies/02-productivity-and-desktop-craft.md">Company study <span aria-hidden="true">↗</span></a><a href="https://www.craft.do/blog/craft-update-3-6-5">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Craft</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="31" data-group="productivity" data-company="craft" data-search="craft craft craft document browser with rounded glass toolbar controls. expressive surfaces around clear content desktop &amp; productivity 2026 reference">
+          <a class="image-link" href="images/references/craft-2026-toolbar.webp" data-index="31" aria-label="Enlarge: Craft: Craft document browser with rounded glass toolbar controls.">
+            <img src="images/references/craft-2026-toolbar.webp" alt="Craft: Craft document browser with rounded glass toolbar controls." width="1600" height="900" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>2026 reference</span></div>
+            <h3>Craft</h3>
+            <p>Craft document browser with rounded glass toolbar controls.</p>
+            <p class="lesson">Expressive surfaces around clear content</p>
+            <div class="card-links"><a href="company-studies/02-productivity-and-desktop-craft.md">Company study <span aria-hidden="true">↗</span></a><a href="https://www.craft.do/blog/craft-update-3-6-5">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Craft</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="32" data-group="productivity" data-company="bear" data-search="shiny frog (bear) shiny frog (bear) bear mac editor with tags, note list, and a readable central writing surface. personal themes and invisible editing polish desktop &amp; productivity undated source">
+          <a class="image-link" href="images/references/bear-current-editor.jpg" data-index="32" aria-label="Enlarge: Shiny Frog (Bear): Bear Mac editor with tags, note list, and a readable central writing surface.">
+            <img src="images/references/bear-current-editor.jpg" alt="Shiny Frog (Bear): Bear Mac editor with tags, note list, and a readable central writing surface." width="1258" height="919" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>Undated source</span></div>
+            <h3>Shiny Frog (Bear)</h3>
+            <p>Bear Mac editor with tags, note list, and a readable central writing surface.</p>
+            <p class="lesson">Personal themes and invisible editing polish</p>
+            <div class="card-links"><a href="company-studies/02-productivity-and-desktop-craft.md">Company study <span aria-hidden="true">↗</span></a><a href="https://bear.app/">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Shiny Frog (Bear)</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="33" data-group="productivity" data-company="bear" data-search="shiny frog (bear) shiny frog (bear) bear theme examples with english, chinese, and arabic text. personal themes and invisible editing polish desktop &amp; productivity undated source">
+          <a class="image-link" href="images/references/bear-current-themes.png" data-index="33" aria-label="Enlarge: Shiny Frog (Bear): Bear theme examples with English, Chinese, and Arabic text.">
+            <img src="images/references/bear-current-themes.png" alt="Shiny Frog (Bear): Bear theme examples with English, Chinese, and Arabic text." width="617" height="594" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>Undated source</span></div>
+            <h3>Shiny Frog (Bear)</h3>
+            <p>Bear theme examples with English, Chinese, and Arabic text.</p>
+            <p class="lesson">Personal themes and invisible editing polish</p>
+            <div class="card-links"><a href="company-studies/02-productivity-and-desktop-craft.md">Company study <span aria-hidden="true">↗</span></a><a href="https://bear.app/">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Shiny Frog (Bear)</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="34" data-group="productivity" data-company="todoist" data-search="doist (todoist) doist (todoist) todoist quick add before and after its 2026 progressive-disclosure redesign. capture first, progressive disclosure second desktop &amp; productivity 2026 reference">
+          <a class="image-link" href="images/references/todoist-2026-quick-add.png" data-index="34" aria-label="Enlarge: Doist (Todoist): Todoist Quick Add before and after its 2026 progressive-disclosure redesign.">
+            <img src="images/references/todoist-2026-quick-add.png" alt="Doist (Todoist): Todoist Quick Add before and after its 2026 progressive-disclosure redesign." width="800" height="224" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>2026 reference</span></div>
+            <h3>Doist (Todoist)</h3>
+            <p>Todoist Quick Add before and after its 2026 progressive-disclosure redesign.</p>
+            <p class="lesson">Capture first, progressive disclosure second</p>
+            <div class="card-links"><a href="company-studies/02-productivity-and-desktop-craft.md">Company study <span aria-hidden="true">↗</span></a><a href="https://www.todoist.com/help/todoist/product-updates/2026-changelog-HD3jJAtLd">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Doist (Todoist)</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="35" data-group="productivity" data-company="todoist" data-search="doist (todoist) doist (todoist) todoist recurring task entry with recognized date and schedule controls. capture first, progressive disclosure second desktop &amp; productivity undated source">
+          <a class="image-link" href="images/references/todoist-2026-recurring-tasks.png" data-index="35" aria-label="Enlarge: Doist (Todoist): Todoist recurring task entry with recognized date and schedule controls.">
+            <img src="images/references/todoist-2026-recurring-tasks.png" alt="Doist (Todoist): Todoist recurring task entry with recognized date and schedule controls." width="1180" height="1100" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>Undated source</span></div>
+            <h3>Doist (Todoist)</h3>
+            <p>Todoist recurring task entry with recognized date and schedule controls.</p>
+            <p class="lesson">Capture first, progressive disclosure second</p>
+            <div class="card-links"><a href="company-studies/02-productivity-and-desktop-craft.md">Company study <span aria-hidden="true">↗</span></a><a href="https://www.todoist.com/features">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Doist (Todoist)</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="36" data-group="productivity" data-company="spark" data-search="readdle (spark) readdle (spark) spark desktop email list and reading pane with collaboration comments visible beside the message. explicit priorities and account context desktop &amp; productivity undated source">
+          <a class="image-link" href="images/references/spark-current-priority-inbox.png" data-index="36" aria-label="Enlarge: Readdle (Spark): Spark desktop email list and reading pane with collaboration comments visible beside the message.">
+            <img src="images/references/spark-current-priority-inbox.png" alt="Readdle (Spark): Spark desktop email list and reading pane with collaboration comments visible beside the message." width="1200" height="675" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>Undated source</span></div>
+            <h3>Readdle (Spark)</h3>
+            <p>Spark desktop email list and reading pane with collaboration comments visible beside the message.</p>
+            <p class="lesson">Explicit priorities and account context</p>
+            <div class="card-links"><a href="company-studies/02-productivity-and-desktop-craft.md">Company study <span aria-hidden="true">↗</span></a><a href="https://sparkmailapp.com/">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Readdle (Spark)</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="37" data-group="productivity" data-company="spark" data-search="readdle (spark) readdle (spark) spark desktop with compact navigation rail, inbox list, and large reading pane, from the classic migration guide. explicit priorities and account context desktop &amp; productivity 2026 reference">
+          <a class="image-link" href="images/references/spark-2026-inbox-choices.webp" data-index="37" aria-label="Enlarge: Readdle (Spark): Spark desktop with compact navigation rail, inbox list, and large reading pane, from the Classic migration guide.">
+            <img src="images/references/spark-2026-inbox-choices.webp" alt="Readdle (Spark): Spark desktop with compact navigation rail, inbox list, and large reading pane, from the Classic migration guide." width="1920" height="1080" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>2026 reference</span></div>
+            <h3>Readdle (Spark)</h3>
+            <p>Spark desktop with compact navigation rail, inbox list, and large reading pane, from the Classic migration guide.</p>
+            <p class="lesson">Explicit priorities and account context</p>
+            <div class="card-links"><a href="company-studies/02-productivity-and-desktop-craft.md">Company study <span aria-hidden="true">↗</span></a><a href="https://sparkmailapp.com/blog/spark-vs-spark-classic">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Readdle (Spark)</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="38" data-group="brands" data-company="openai" data-search="openai openai descending type sizes demonstrate a controlled hierarchy on a white poster. a precise editorial identity can surround a familiar, restrained product shell. brand &amp; marketing undated source">
+          <a class="image-link" href="images/references/openai-type-scale.webp" data-index="38" aria-label="Enlarge: OpenAI: Descending type sizes demonstrate a controlled hierarchy on a white poster.">
+            <img src="images/references/openai-type-scale.webp" alt="OpenAI: Descending type sizes demonstrate a controlled hierarchy on a white poster." width="1080" height="1350" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>Undated source</span></div>
+            <h3>OpenAI</h3>
+            <p>Descending type sizes demonstrate a controlled hierarchy on a white poster.</p>
+            <p class="lesson">A precise editorial identity can surround a familiar, restrained product shell.</p>
+            <div class="card-links"><a href="company-studies/03-brand-and-marketing-craft.md">Company study <span aria-hidden="true">↗</span></a><a href="https://openai.com/brand/">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">OpenAI</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="39" data-group="brands" data-company="openai" data-search="openai openai pastel research covers share a precise typographic structure while varying color. a precise editorial identity can surround a familiar, restrained product shell. brand &amp; marketing undated source">
+          <a class="image-link" href="images/references/openai-research-covers.webp" data-index="39" aria-label="Enlarge: OpenAI: Pastel research covers share a precise typographic structure while varying color.">
+            <img src="images/references/openai-research-covers.webp" alt="OpenAI: Pastel research covers share a precise typographic structure while varying color." width="1080" height="1350" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>Undated source</span></div>
+            <h3>OpenAI</h3>
+            <p>Pastel research covers share a precise typographic structure while varying color.</p>
+            <p class="lesson">A precise editorial identity can surround a familiar, restrained product shell.</p>
+            <div class="card-links"><a href="company-studies/03-brand-and-marketing-craft.md">Company study <span aria-hidden="true">↗</span></a><a href="https://openai.com/brand/">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">OpenAI</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="40" data-group="brands" data-company="anthropic" data-search="anthropic anthropic a design preview is shown beside theme, density, color, font, and scale controls. warm editorial character and direct artifact controls serve different jobs. brand &amp; marketing 2026 reference">
+          <a class="image-link" href="images/references/anthropic-design-controls.webp" data-index="40" aria-label="Enlarge: Anthropic: A design preview is shown beside theme, density, color, font, and scale controls.">
+            <img src="images/references/anthropic-design-controls.webp" alt="Anthropic: A design preview is shown beside theme, density, color, font, and scale controls." width="1600" height="898" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>2026 reference</span></div>
+            <h3>Anthropic</h3>
+            <p>A design preview is shown beside theme, density, color, font, and scale controls.</p>
+            <p class="lesson">Warm editorial character and direct artifact controls serve different jobs.</p>
+            <div class="card-links"><a href="company-studies/03-brand-and-marketing-craft.md">Company study <span aria-hidden="true">↗</span></a><a href="https://www.anthropic.com/news/claude-design-anthropic-labs">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Anthropic</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="41" data-group="brands" data-company="anthropic" data-search="anthropic anthropic warm illustrated article cards show terracotta, cream, and gray surfaces; the cards contain 2023 dates. warm editorial character and direct artifact controls serve different jobs. brand &amp; marketing 2023 reference · historical">
+          <a class="image-link" href="images/references/anthropic-identity-article-grid.webp" data-index="41" aria-label="Enlarge: Anthropic: Warm illustrated article cards show terracotta, cream, and gray surfaces; the cards contain 2023 dates.">
+            <img src="images/references/anthropic-identity-article-grid.webp" alt="Anthropic: Warm illustrated article cards show terracotta, cream, and gray surfaces; the cards contain 2023 dates." width="1600" height="900" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>2023 reference · historical</span></div>
+            <h3>Anthropic</h3>
+            <p>Warm illustrated article cards show terracotta, cream, and gray surfaces; the cards contain 2023 dates.</p>
+            <p class="lesson">Warm editorial character and direct artifact controls serve different jobs.</p>
+            <div class="card-links"><a href="company-studies/03-brand-and-marketing-craft.md">Company study <span aria-hidden="true">↗</span></a><a href="https://geist.co/work/anthropic">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Geist Studio / Anthropic</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="42" data-group="brands" data-company="squarespace" data-search="squarespace squarespace a dense dark gallery frames a diverse collection of creative brand work. let typography and the work itself carry a confident marketing identity. brand &amp; marketing 2026 reference">
+          <a class="image-link" href="images/references/squarespace-foundations-work.webp" data-index="42" aria-label="Enlarge: Squarespace: A dense dark gallery frames a diverse collection of creative brand work.">
+            <img src="images/references/squarespace-foundations-work.webp" alt="Squarespace: A dense dark gallery frames a diverse collection of creative brand work." width="1600" height="1024" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>2026 reference</span></div>
+            <h3>Squarespace</h3>
+            <p>A dense dark gallery frames a diverse collection of creative brand work.</p>
+            <p class="lesson">Let typography and the work itself carry a confident marketing identity.</p>
+            <div class="card-links"><a href="company-studies/03-brand-and-marketing-craft.md">Company study <span aria-hidden="true">↗</span></a><a href="https://www.squarespace.com/blog/squarespace-foundations-build">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Squarespace</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="43" data-group="brands" data-company="squarespace" data-search="squarespace squarespace oversized black letterforms occupy a sparse white specimen with compact navigation. let typography and the work itself carry a confident marketing identity. brand &amp; marketing 2026 reference">
+          <a class="image-link" href="images/references/squarespace-foundations-type.webp" data-index="43" aria-label="Enlarge: Squarespace: Oversized black letterforms occupy a sparse white specimen with compact navigation.">
+            <img src="images/references/squarespace-foundations-type.webp" alt="Squarespace: Oversized black letterforms occupy a sparse white specimen with compact navigation." width="1600" height="1024" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>2026 reference</span></div>
+            <h3>Squarespace</h3>
+            <p>Oversized black letterforms occupy a sparse white specimen with compact navigation.</p>
+            <p class="lesson">Let typography and the work itself carry a confident marketing identity.</p>
+            <div class="card-links"><a href="company-studies/03-brand-and-marketing-craft.md">Company study <span aria-hidden="true">↗</span></a><a href="https://www.squarespace.com/blog/squarespace-foundations-build">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Squarespace</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="44" data-group="brands" data-company="figma" data-search="figma figma subdued ui3 panels surround a colorful creative canvas in a promotional composition. canvas tools earn their placement through repeated use and user feedback. brand &amp; marketing 2024 reference · historical">
+          <a class="image-link" href="images/references/figma-ui3-overview.webp" data-index="44" aria-label="Enlarge: Figma: Subdued UI3 panels surround a colorful creative canvas in a promotional composition.">
+            <img src="images/references/figma-ui3-overview.webp" alt="Figma: Subdued UI3 panels surround a colorful creative canvas in a promotional composition." width="1440" height="811" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>2024 reference · historical</span></div>
+            <h3>Figma</h3>
+            <p>Subdued UI3 panels surround a colorful creative canvas in a promotional composition.</p>
+            <p class="lesson">Canvas tools earn their placement through repeated use and user feedback.</p>
+            <div class="card-links"><a href="company-studies/03-brand-and-marketing-craft.md">Company study <span aria-hidden="true">↗</span></a><a href="https://www.figma.com/blog/our-approach-to-designing-ui3/">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Figma</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="45" data-group="brands" data-company="figma" data-search="figma figma a close-up shows the left navigation panel attached to the canvas edge after feedback. canvas tools earn their placement through repeated use and user feedback. brand &amp; marketing 2024 reference · historical">
+          <a class="image-link" href="images/references/figma-ui3-docked-panel.webp" data-index="45" aria-label="Enlarge: Figma: A close-up shows the left navigation panel attached to the canvas edge after feedback.">
+            <img src="images/references/figma-ui3-docked-panel.webp" alt="Figma: A close-up shows the left navigation panel attached to the canvas edge after feedback." width="780" height="1168" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>2024 reference · historical</span></div>
+            <h3>Figma</h3>
+            <p>A close-up shows the left navigation panel attached to the canvas edge after feedback.</p>
+            <p class="lesson">Canvas tools earn their placement through repeated use and user feedback.</p>
+            <div class="card-links"><a href="company-studies/03-brand-and-marketing-craft.md">Company study <span aria-hidden="true">↗</span></a><a href="https://www.figma.com/blog/our-approach-to-designing-ui3/">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Figma</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="46" data-group="brands" data-company="framer" data-search="framer framer dark editor panels frame a studio website with an agent conversation panel at right. expressive output benefits from a stable, compact authoring interface. brand &amp; marketing undated source">
+          <a class="image-link" href="images/references/framer-canvas-agent.webp" data-index="46" aria-label="Enlarge: Framer: Dark editor panels frame a studio website with an agent conversation panel at right.">
+            <img src="images/references/framer-canvas-agent.webp" alt="Framer: Dark editor panels frame a studio website with an agent conversation panel at right." width="1600" height="1103" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>Undated source</span></div>
+            <h3>Framer</h3>
+            <p>Dark editor panels frame a studio website with an agent conversation panel at right.</p>
+            <p class="lesson">Expressive output benefits from a stable, compact authoring interface.</p>
+            <div class="card-links"><a href="company-studies/03-brand-and-marketing-craft.md">Company study <span aria-hidden="true">↗</span></a><a href="https://www.framer.com/">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Framer</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="47" data-group="brands" data-company="framer" data-search="framer framer a compact dark cms collection table uses restrained chrome and a blue selected row. expressive output benefits from a stable, compact authoring interface. brand &amp; marketing undated source">
+          <a class="image-link" href="images/references/framer-cms-agent.webp" data-index="47" aria-label="Enlarge: Framer: A compact dark CMS collection table uses restrained chrome and a blue selected row.">
+            <img src="images/references/framer-cms-agent.webp" alt="Framer: A compact dark CMS collection table uses restrained chrome and a blue selected row." width="1500" height="960" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>Undated source</span></div>
+            <h3>Framer</h3>
+            <p>A compact dark CMS collection table uses restrained chrome and a blue selected row.</p>
+            <p class="lesson">Expressive output benefits from a stable, compact authoring interface.</p>
+            <div class="card-links"><a href="company-studies/03-brand-and-marketing-craft.md">Company study <span aria-hidden="true">↗</span></a><a href="https://www.framer.com/">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Framer</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="48" data-group="brands" data-company="webflow" data-search="webflow webflow a form element is selected and edited directly inside the webflow canvas. direct manipulation should expose the connection between control and result. brand &amp; marketing 2026 reference">
+          <a class="image-link" href="images/references/webflow-visual-code-editing.webp" data-index="48" aria-label="Enlarge: Webflow: A form element is selected and edited directly inside the Webflow canvas.">
+            <img src="images/references/webflow-visual-code-editing.webp" alt="Webflow: A form element is selected and edited directly inside the Webflow canvas." width="1095" height="626" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>2026 reference</span></div>
+            <h3>Webflow</h3>
+            <p>A form element is selected and edited directly inside the Webflow canvas.</p>
+            <p class="lesson">Direct manipulation should expose the connection between control and result.</p>
+            <div class="card-links"><a href="company-studies/03-brand-and-marketing-craft.md">Company study <span aria-hidden="true">↗</span></a><a href="https://webflow.com/blog/2026-builder-keynote">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Webflow</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="49" data-group="brands" data-company="webflow" data-search="webflow webflow several responsive layouts appear side by side inside one dark editor interface. direct manipulation should expose the connection between control and result. brand &amp; marketing 2026 reference">
+          <a class="image-link" href="images/references/webflow-breakpoint-canvas.webp" data-index="49" aria-label="Enlarge: Webflow: Several responsive layouts appear side by side inside one dark editor interface.">
+            <img src="images/references/webflow-breakpoint-canvas.webp" alt="Webflow: Several responsive layouts appear side by side inside one dark editor interface." width="1600" height="900" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>2026 reference</span></div>
+            <h3>Webflow</h3>
+            <p>Several responsive layouts appear side by side inside one dark editor interface.</p>
+            <p class="lesson">Direct manipulation should expose the connection between control and result.</p>
+            <div class="card-links"><a href="company-studies/03-brand-and-marketing-craft.md">Company study <span aria-hidden="true">↗</span></a><a href="https://webflow.com/blog/2026-builder-keynote">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Webflow</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="50" data-group="brands" data-company="vercel" data-search="vercel vercel a grid of high-contrast serif posters shows vercel’s newer editorial display voice. separate expressive display typography from durable product semantics. brand &amp; marketing 2026 reference">
+          <a class="image-link" href="images/references/vercel-geist-serif.webp" data-index="50" aria-label="Enlarge: Vercel: A grid of high-contrast serif posters shows Vercel’s newer editorial display voice.">
+            <img src="images/references/vercel-geist-serif.webp" alt="Vercel: A grid of high-contrast serif posters shows Vercel’s newer editorial display voice." width="1600" height="1414" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>2026 reference</span></div>
+            <h3>Vercel</h3>
+            <p>A grid of high-contrast serif posters shows Vercel’s newer editorial display voice.</p>
+            <p class="lesson">Separate expressive display typography from durable product semantics.</p>
+            <div class="card-links"><a href="company-studies/03-brand-and-marketing-craft.md">Company study <span aria-hidden="true">↗</span></a><a href="https://vercel.com/blog/introducing-geist-serif">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Vercel</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="51" data-group="brands" data-company="vercel" data-search="vercel vercel light dashboard interface uses a left sidebar and deployment details. separate expressive display typography from durable product semantics. brand &amp; marketing 2026 reference">
+          <a class="image-link" href="images/references/vercel-dashboard-2026.webp" data-index="51" aria-label="Enlarge: Vercel: Light dashboard interface uses a left sidebar and deployment details.">
+            <img src="images/references/vercel-dashboard-2026.webp" alt="Vercel: Light dashboard interface uses a left sidebar and deployment details." width="1200" height="628" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>2026 reference</span></div>
+            <h3>Vercel</h3>
+            <p>Light dashboard interface uses a left sidebar and deployment details.</p>
+            <p class="lesson">Separate expressive display typography from durable product semantics.</p>
+            <div class="card-links"><a href="company-studies/03-brand-and-marketing-craft.md">Company study <span aria-hidden="true">↗</span></a><a href="https://vercel.com/changelog/dashboard-navigation-redesign-rollout">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Vercel</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="52" data-group="brands" data-company="dropbox" data-search="dropbox dropbox oversized blue and orange letterforms appear with a labeled collaborator cursor. a colorful brand can support a calmer operational interface. brand &amp; marketing undated source">
+          <a class="image-link" href="images/references/dropbox-variable-type.webp" data-index="52" aria-label="Enlarge: Dropbox: Oversized blue and orange letterforms appear with a labeled collaborator cursor.">
+            <img src="images/references/dropbox-variable-type.webp" alt="Dropbox: Oversized blue and orange letterforms appear with a labeled collaborator cursor." width="814" height="604" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>Undated source</span></div>
+            <h3>Dropbox</h3>
+            <p>Oversized blue and orange letterforms appear with a labeled collaborator cursor.</p>
+            <p class="lesson">A colorful brand can support a calmer operational interface.</p>
+            <div class="card-links"><a href="company-studies/03-brand-and-marketing-craft.md">Company study <span aria-hidden="true">↗</span></a><a href="https://brand.dropbox.com/typography">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Dropbox</p>
+          </div>
+        </article>
+
+        <article class="image-card " data-index="53" data-group="brands" data-company="dropbox" data-search="dropbox dropbox a light grid combines letterforms, bright color fields, motion curves, icons, and image motifs. a colorful brand can support a calmer operational interface. brand &amp; marketing undated source">
+          <a class="image-link" href="images/references/dropbox-brand-framework.webp" data-index="53" aria-label="Enlarge: Dropbox: A light grid combines letterforms, bright color fields, motion curves, icons, and image motifs.">
+            <img src="images/references/dropbox-brand-framework.webp" alt="Dropbox: A light grid combines letterforms, bright color fields, motion curves, icons, and image motifs." width="1200" height="630" loading="lazy" decoding="async">
+            <span class="zoom-label" aria-hidden="true">View full image <span>↗</span></span>
+          </a>
+          <div class="card-copy">
+            <div class="card-meta"><span class="category">Third-party reference</span><span>Undated source</span></div>
+            <h3>Dropbox</h3>
+            <p>A light grid combines letterforms, bright color fields, motion curves, icons, and image motifs.</p>
+            <p class="lesson">A colorful brand can support a calmer operational interface.</p>
+            <div class="card-links"><a href="company-studies/03-brand-and-marketing-craft.md">Company study <span aria-hidden="true">↗</span></a><a href="https://brand.dropbox.com/">Source page <span aria-hidden="true">↗</span></a></div>
+            <p class="credit">Dropbox</p>
+          </div>
+        </article></div>
+        <div class="empty" id="empty" hidden><h3>No images match these filters.</h3><p>Try a broader term, another company, or reset the filters.</p></div>
+      </section>
+      <section class="closing" aria-label="How to use this research"><div><h2>Borrow the principle.<br>Build Summon’s own expression.</h2><p>Compare what each image makes easy to recognize, what stays quiet, and where personality appears. The company studies separate observation from recommendations and describe the tradeoffs.</p><div class="closing-links"><a href="01-research-method-and-findings.md">Research findings ↗</a><a href="06-marketing-site-strategy.md">Marketing strategy ↗</a></div></div><div><h2>Modern is a moving target.</h2><p>Retrieval date does not establish release date. A current design-system page can be undated; a useful case study can be historical. All 97 source records and the complete image provenance are preserved separately.</p><div class="closing-links"><a href="08-source-register.md">Read source register ↗</a><a href="sources.json">View structured provenance ↗</a></div></div></section>
+    </main>
+    <footer class="footer"><p>Macrofold / Summon · Design research · 2026</p><p>Third-party imagery is for attributed research, not cleared for shipping. <a href="images/README.md">Image use notes</a></p></footer>
+  </div>
+  <dialog id="viewer" aria-labelledby="viewer-title" aria-describedby="viewer-caption"><div class="viewer"><div class="viewer-top"><h2 class="viewer-title" id="viewer-title"></h2><div class="viewer-controls"><button id="previous" type="button" aria-label="Previous visible image">←</button><button id="next" type="button" aria-label="Next visible image">→</button><button id="close" type="button" autofocus>Close</button></div></div><div class="viewer-image-wrap"><img class="viewer-image" id="viewer-image" alt=""></div><div class="viewer-info"><p id="viewer-caption"></p><p id="viewer-status" class="viewer-status"></p><div class="viewer-links"><a id="viewer-study" href="README.md">Read study</a><a id="viewer-source" href="08-source-register.md">Source page ↗</a><a id="viewer-file" href="images/README.md">Open image file ↗</a></div></div></div></dialog>
+  <script>
+  (()=>{
+    'use strict';
+    const items=[{"company": "Summon concepts", "company_slug": "summon-concepts", "group": "concepts", "title": "A · Quiet Studio", "path": "images/concepts/a-quiet-studio.svg", "alt": "A · Quiet Studio. Original proposal pairing a Summon app composition with a marketing hero. Warm neutral surfaces, restrained detail, and spacious editorial hierarchy.", "caption": "Warm neutral surfaces, restrained detail, and spacious editorial hierarchy.", "lesson": "Balanced default; risk: needs a memorable signature to avoid generic minimalism.", "credit": "Original Summon design research concept; AI-assisted vector study", "date": "Original proposal · 2026", "status": "Exploratory concept; not a current product screenshot or approved final design", "study": "04-design-directions.md", "source": null, "width": 1600, "height": 1000, "category": "Original proposal", "group_label": "Summon directions"}, {"company": "Summon concepts", "company_slug": "summon-concepts", "group": "concepts", "title": "B · Editorial Workbench", "path": "images/concepts/b-editorial-workbench.svg", "alt": "B · Editorial Workbench. Original proposal pairing a Summon app composition with a marketing hero. An expressive editorial voice paired with a quiet, readable workspace.", "caption": "An expressive editorial voice paired with a quiet, readable workspace.", "lesson": "Distinctive public identity; risk: display typography must not leak into dense controls.", "credit": "Original Summon design research concept; AI-assisted vector study", "date": "Original proposal · 2026", "status": "Exploratory concept; not a current product screenshot or approved final design", "study": "04-design-directions.md", "source": null, "width": 1600, "height": 1000, "category": "Original proposal", "group_label": "Summon directions"}, {"company": "Summon concepts", "company_slug": "summon-concepts", "group": "concepts", "title": "C · Precision Instrument", "path": "images/concepts/c-precision-instrument.svg", "alt": "C · Precision Instrument. Original proposal pairing a Summon app composition with a marketing hero. Technical clarity, compact hierarchy, and deliberate alignment.", "caption": "Technical clarity, compact hierarchy, and deliberate alignment.", "lesson": "Strong for builders; risk: can feel narrow or severe to a broader audience.", "credit": "Original Summon design research concept; AI-assisted vector study", "date": "Original proposal · 2026", "status": "Exploratory concept; not a current product screenshot or approved final design", "study": "04-design-directions.md", "source": null, "width": 1600, "height": 1000, "category": "Original proposal", "group_label": "Summon directions"}, {"company": "Summon concepts", "company_slug": "summon-concepts", "group": "concepts", "title": "D · Playful Modular", "path": "images/concepts/d-playful-modular.svg", "alt": "D · Playful Modular. Original proposal pairing a Summon app composition with a marketing hero. Friendly modular forms and purposeful color make the card model approachable.", "caption": "Friendly modular forms and purposeful color make the card model approachable.", "lesson": "Invites exploration; risk: color and variation can compete with working content.", "credit": "Original Summon design research concept; AI-assisted vector study", "date": "Original proposal · 2026", "status": "Exploratory concept; not a current product screenshot or approved final design", "study": "04-design-directions.md", "source": null, "width": 1600, "height": 1000, "category": "Original proposal", "group_label": "Summon directions"}, {"company": "Summon concepts", "company_slug": "summon-concepts", "group": "concepts", "title": "E · Natural Focus", "path": "images/concepts/e-natural-focus.svg", "alt": "E · Natural Focus. Original proposal pairing a Summon app composition with a marketing hero. Gentle organic color and tactile restraint create a calmer sense of place.", "caption": "Gentle organic color and tactile restraint create a calmer sense of place.", "lesson": "Warm and personal; risk: atmosphere must preserve contrast and state meaning.", "credit": "Original Summon design research concept; AI-assisted vector study", "date": "Original proposal · 2026", "status": "Exploratory concept; not a current product screenshot or approved final design", "study": "04-design-directions.md", "source": null, "width": 1600, "height": 1000, "category": "Original proposal", "group_label": "Summon directions"}, {"company": "Summon concepts", "company_slug": "summon-concepts", "group": "concepts", "title": "F · Luminous Field", "path": "images/concepts/f-luminous-field.svg", "alt": "F · Luminous Field. Original proposal pairing a Summon app composition with a marketing hero. Light, translucency, and layered depth emphasize a surface above the desktop.", "caption": "Light, translucency, and layered depth emphasize a surface above the desktop.", "lesson": "Memorable spatial expression; risk: transparency and motion need strong fallbacks.", "credit": "Original Summon design research concept; AI-assisted vector study", "date": "Original proposal · 2026", "status": "Exploratory concept; not a current product screenshot or approved final design", "study": "04-design-directions.md", "source": null, "width": 1600, "height": 1000, "category": "Original proposal", "group_label": "Summon directions"}, {"company": "Apple", "company_slug": "apple", "group": "systems", "title": "Apple", "path": "images/references/apple-macos27-materials.jpg", "alt": "Apple: Mail content and controls in Apple’s current macOS 27 presentation.", "caption": "Mail content and controls in Apple’s current macOS 27 presentation.", "lesson": "Material should explain hierarchy and preserve context.", "credit": "Apple", "date": "2026 reference", "status": "2026 · retrieved 2026-12-01", "study": "company-studies/01-platform-and-system-design.md", "source": "https://www.apple.com/os/macos/", "width": 1260, "height": 680, "category": "Third-party reference", "group_label": "Platforms & systems"}, {"company": "Apple", "company_slug": "apple", "group": "systems", "title": "Apple", "path": "images/references/apple-macos27-contextual-overlay.jpg", "alt": "Apple: Contextual Visual Intelligence actions next to a selected image.", "caption": "Contextual Visual Intelligence actions next to a selected image.", "lesson": "Material should explain hierarchy and preserve context.", "credit": "Apple", "date": "2026 reference", "status": "2026 · retrieved 2026-12-01", "study": "company-studies/01-platform-and-system-design.md", "source": "https://www.apple.com/os/macos/", "width": 696, "height": 452, "category": "Third-party reference", "group_label": "Platforms & systems"}, {"company": "Google", "company_slug": "google", "group": "systems", "title": "Google", "path": "images/references/google-m3-expressive-components.jpg", "alt": "Google: Material 3 Expressive mobile component and screen examples.", "caption": "Material 3 Expressive mobile component and screen examples.", "lesson": "Expressive shapes and color can direct attention when their roles stay consistent.", "credit": "Google", "date": "2025 reference", "status": "2025 · retrieved 2026-12-01", "study": "company-studies/01-platform-and-system-design.md", "source": "https://design.google/library/expressive-material-design-google-research", "width": 1600, "height": 800, "category": "Third-party reference", "group_label": "Platforms & systems"}, {"company": "Google", "company_slug": "google", "group": "systems", "title": "Google", "path": "images/references/google-expressive-email.jpg", "alt": "Google: Expressive email concept from Google’s 2025 research. Its “4x faster” badge is a publisher study claim, not a measured result for Summon or a universal outcome.", "caption": "Expressive email concept from Google’s 2025 research. Its “4x faster” badge is a publisher study claim, not a measured result for Summon or a universal outcome.", "lesson": "Expressive shapes and color can direct attention when their roles stay consistent.", "credit": "Google", "date": "2025 reference", "status": "2025 · retrieved 2026-12-01", "study": "company-studies/01-platform-and-system-design.md", "source": "https://design.google/library/expressive-material-design-google-research", "width": 1280, "height": 1600, "category": "Third-party reference", "group_label": "Platforms & systems"}, {"company": "Microsoft", "company_slug": "microsoft", "group": "systems", "title": "Microsoft", "path": "images/references/microsoft-fluent-acrylic.jpg", "alt": "Microsoft: Fluent Acrylic material example.", "caption": "Fluent Acrylic material example.", "lesson": "Distinguish the window foundation from transient overlay materials.", "credit": "Microsoft", "date": "Undated source", "status": "Undated live page / asset; publication date not established · retrieved 2026-12-01", "study": "company-studies/01-platform-and-system-design.md", "source": "https://fluent2.microsoft.design/material", "width": 1536, "height": 940, "category": "Third-party reference", "group_label": "Platforms & systems"}, {"company": "Microsoft", "company_slug": "microsoft", "group": "systems", "title": "Microsoft", "path": "images/references/microsoft-fluent-mica.jpg", "alt": "Microsoft: Fluent’s empty dark and light Mica panels illustrating wallpaper-tinted opaque material.", "caption": "Fluent’s empty dark and light Mica panels illustrating wallpaper-tinted opaque material.", "lesson": "Distinguish the window foundation from transient overlay materials.", "credit": "Microsoft", "date": "Undated source", "status": "Undated live page / asset; publication date not established · retrieved 2026-12-01", "study": "company-studies/01-platform-and-system-design.md", "source": "https://fluent2.microsoft.design/material", "width": 1536, "height": 940, "category": "Third-party reference", "group_label": "Platforms & systems"}, {"company": "Adobe", "company_slug": "adobe", "group": "systems", "title": "Adobe", "path": "images/references/adobe-spectrum2-components.jpg", "alt": "Adobe: Spectrum 2 introductory component montage, published December 12, 2023; historical system rationale paired here with current Spectrum guidance.", "caption": "Spectrum 2 introductory component montage, published December 12, 2023; historical system rationale paired here with current Spectrum guidance.", "lesson": "A broad tool family needs shared, accessible semantic roles.", "credit": "Adobe", "date": "2023 reference · historical", "status": "2023-12-12 · retrieved 2026-12-01", "study": "company-studies/01-platform-and-system-design.md", "source": "https://adobe.design/ideas/introducing-spectrum-2", "width": 1400, "height": 1050, "category": "Third-party reference", "group_label": "Platforms & systems"}, {"company": "Adobe", "company_slug": "adobe", "group": "systems", "title": "Adobe", "path": "images/references/adobe-spectrum2-type-roles.jpg", "alt": "Adobe: Current Spectrum component typography roles: pills, input and toast.", "caption": "Current Spectrum component typography roles: pills, input and toast.", "lesson": "A broad tool family needs shared, accessible semantic roles.", "credit": "Adobe", "date": "Undated source", "status": "Undated live page / asset; publication date not established · retrieved 2026-12-01", "study": "company-studies/01-platform-and-system-design.md", "source": "https://spectrum.adobe.com/page/body", "width": 1200, "height": 600, "category": "Third-party reference", "group_label": "Platforms & systems"}, {"company": "IBM", "company_slug": "ibm", "group": "systems", "title": "IBM", "path": "images/references/ibm-carbon-light.jpg", "alt": "IBM: Carbon dashboard in its White theme.", "caption": "Carbon dashboard in its White theme.", "lesson": "Density and expressive identity can coexist with measured readability.", "credit": "IBM", "date": "2026 reference", "status": "2026-09-25 (page update) · retrieved 2026-12-01", "study": "company-studies/01-platform-and-system-design.md", "source": "https://www.carbondesignsystem.com/building-blocks/foundations/color/overview", "width": 1600, "height": 1066, "category": "Third-party reference", "group_label": "Platforms & systems"}, {"company": "IBM", "company_slug": "ibm", "group": "systems", "title": "IBM", "path": "images/references/ibm-carbon-dark.jpg", "alt": "IBM: The corresponding Carbon dashboard in Gray 90.", "caption": "The corresponding Carbon dashboard in Gray 90.", "lesson": "Density and expressive identity can coexist with measured readability.", "credit": "IBM", "date": "2026 reference", "status": "2026-09-25 (page update) · retrieved 2026-12-01", "study": "company-studies/01-platform-and-system-design.md", "source": "https://www.carbondesignsystem.com/building-blocks/foundations/color/overview", "width": 1600, "height": 1066, "category": "Third-party reference", "group_label": "Platforms & systems"}, {"company": "Atlassian", "company_slug": "atlassian", "group": "systems", "title": "Atlassian", "path": "images/references/atlassian-jira-refresh.jpg", "alt": "Atlassian: Jira screen illustrating the refreshed Atlassian typography, icons and controls.", "caption": "Jira screen illustrating the refreshed Atlassian typography, icons and controls.", "lesson": "Shared typography and interaction primitives create family resemblance.", "credit": "Atlassian", "date": "2025 reference", "status": "2025-04-22 · retrieved 2026-12-01", "study": "company-studies/01-platform-and-system-design.md", "source": "https://atlassian.design/whats-new/atlassian-ui-refresh-updates/", "width": 1404, "height": 748, "category": "Third-party reference", "group_label": "Platforms & systems"}, {"company": "Atlassian", "company_slug": "atlassian", "group": "systems", "title": "Atlassian", "path": "images/references/atlassian-type-refresh.jpg", "alt": "Atlassian: Comparison of previous typography and Atlassian Sans/Mono.", "caption": "Comparison of previous typography and Atlassian Sans/Mono.", "lesson": "Shared typography and interaction primitives create family resemblance.", "credit": "Atlassian", "date": "2025 reference", "status": "2025-04-22 · retrieved 2026-12-01", "study": "company-studies/01-platform-and-system-design.md", "source": "https://atlassian.design/whats-new/atlassian-ui-refresh-updates/", "width": 1404, "height": 740, "category": "Third-party reference", "group_label": "Platforms & systems"}, {"company": "Slack", "company_slug": "slack", "group": "systems", "title": "Slack", "path": "images/references/slack-activity-overview.jpg", "alt": "Slack: Slack Activity interface from the Activity 2.0 design account.", "caption": "Slack Activity interface from the Activity 2.0 design account.", "lesson": "Quiet structure makes large volumes of changing information manageable.", "credit": "Slack", "date": "2026 reference", "status": "2026 (article; asset path April) · retrieved 2026-12-01", "study": "company-studies/01-platform-and-system-design.md", "source": "https://slack.design/articles/no-small-task-evolving-the-way-millions-catch-up-in-slack/", "width": 1400, "height": 787, "category": "Third-party reference", "group_label": "Platforms & systems"}, {"company": "Slack", "company_slug": "slack", "group": "systems", "title": "Slack", "path": "images/references/slack-activity-saved-views.jpg", "alt": "Slack: Saved Views controls in the Activity design case study.", "caption": "Saved Views controls in the Activity design case study.", "lesson": "Quiet structure makes large volumes of changing information manageable.", "credit": "Slack", "date": "2026 reference", "status": "2026 (article; asset path April) · retrieved 2026-12-01", "study": "company-studies/01-platform-and-system-design.md", "source": "https://slack.design/articles/no-small-task-evolving-the-way-millions-catch-up-in-slack/", "width": 1200, "height": 900, "category": "Third-party reference", "group_label": "Platforms & systems"}, {"company": "Canva", "company_slug": "canva", "group": "systems", "title": "Canva", "path": "images/references/canva-visual-suite.jpg", "alt": "Canva: Canva’s 2025 Visual Suite launch composition showing content, format choices and collaborator cursors; a marketing illustration, not a current live-app capture.", "caption": "Canva’s 2025 Visual Suite launch composition showing content, format choices and collaborator cursors; a marketing illustration, not a current live-app capture.", "lesson": "Contextual tools can connect diverse content types inside one workspace.", "credit": "Canva", "date": "2025 reference", "status": "2025 · retrieved 2026-12-01", "study": "company-studies/01-platform-and-system-design.md", "source": "https://www.canva.com/newsroom/news/canva-create-2025/", "width": 1600, "height": 900, "category": "Third-party reference", "group_label": "Platforms & systems"}, {"company": "Canva", "company_slug": "canva", "group": "systems", "title": "Canva", "path": "images/references/canva-editor-tools-2026.jpg", "alt": "Canva: Canva editor with contextual image tools beside a fashion design.", "caption": "Canva editor with contextual image tools beside a fashion design.", "lesson": "Contextual tools can connect diverse content types inside one workspace.", "credit": "Canva", "date": "2026 reference", "status": "2026-11-19 · retrieved 2026-12-01", "study": "company-studies/01-platform-and-system-design.md", "source": "https://www.canva.com/newsroom/news/ai-controls-canva/", "width": 1600, "height": 900, "category": "Third-party reference", "group_label": "Platforms & systems"}, {"company": "Linear", "company_slug": "linear", "group": "productivity", "title": "Linear", "path": "images/references/linear-2026-sidebar.webp", "alt": "Linear: Before-and-after sidebar study: reduced icon prominence and muted navigation.", "caption": "Before-and-after sidebar study: reduced icon prominence and muted navigation.", "lesson": "Quiet structure for serious work", "credit": "Linear", "date": "2026 reference", "status": "2026-03-12 · retrieved 2026-12-01", "study": "company-studies/02-productivity-and-desktop-craft.md", "source": "https://linear.app/now/behind-the-latest-design-refresh", "width": 1400, "height": 975, "category": "Third-party reference", "group_label": "Desktop & productivity"}, {"company": "Linear", "company_slug": "linear", "group": "productivity", "title": "Linear", "path": "images/references/linear-2026-surfaces.webp", "alt": "Linear: Before-and-after surface study: softer separators between work areas.", "caption": "Before-and-after surface study: softer separators between work areas.", "lesson": "Quiet structure for serious work", "credit": "Linear", "date": "2026 reference", "status": "2026-03-12 · retrieved 2026-12-01", "study": "company-studies/02-productivity-and-desktop-craft.md", "source": "https://linear.app/now/behind-the-latest-design-refresh", "width": 1400, "height": 975, "category": "Third-party reference", "group_label": "Desktop & productivity"}, {"company": "Notion", "company_slug": "notion", "group": "productivity", "title": "Notion", "path": "images/references/notion-2026-page-rhythm.webp", "alt": "Notion: Project kickoff page illustrating reading rhythm and content hierarchy.", "caption": "Project kickoff page illustrating reading rhythm and content hierarchy.", "lesson": "Composable building blocks and contextual spacing", "credit": "Notion", "date": "2026 reference", "status": "2026-03-18 · retrieved 2026-12-01", "study": "company-studies/02-productivity-and-desktop-craft.md", "source": "https://www.notion.com/blog/updating-the-design-of-notion-pages", "width": 958, "height": 1500, "category": "Third-party reference", "group_label": "Desktop & productivity"}, {"company": "Notion", "company_slug": "notion", "group": "productivity", "title": "Notion", "path": "images/references/notion-2026-adjacent-spacing.webp", "alt": "Notion: Mixed paragraphs and lists illustrating context-sensitive spacing.", "caption": "Mixed paragraphs and lists illustrating context-sensitive spacing.", "lesson": "Composable building blocks and contextual spacing", "credit": "Notion", "date": "2026 reference", "status": "2026-03-18 · retrieved 2026-12-01", "study": "company-studies/02-productivity-and-desktop-craft.md", "source": "https://www.notion.com/blog/updating-the-design-of-notion-pages", "width": 1628, "height": 1392, "category": "Third-party reference", "group_label": "Desktop & productivity"}, {"company": "Raycast", "company_slug": "raycast", "group": "productivity", "title": "Raycast", "path": "images/references/raycast-2026-launcher.webp", "alt": "Raycast: Raycast new launcher interface shown over a desktop background.", "caption": "Raycast new launcher interface shown over a desktop background.", "lesson": "Fast summonable interaction with native-feeling detail", "credit": "Raycast", "date": "2026 reference", "status": "2026-05-14 · retrieved 2026-12-01", "study": "company-studies/02-productivity-and-desktop-craft.md", "source": "https://www.raycast.com/blog/the-new-raycast", "width": 1600, "height": 872, "category": "Third-party reference", "group_label": "Desktop & productivity"}, {"company": "Raycast", "company_slug": "raycast", "group": "productivity", "title": "Raycast", "path": "images/references/raycast-2026-compact.webp", "alt": "Raycast: Compact mode reduces launcher chrome around the immediate action.", "caption": "Compact mode reduces launcher chrome around the immediate action.", "lesson": "Fast summonable interaction with native-feeling detail", "credit": "Raycast", "date": "Undated source", "status": "Undated live page / asset; publication date not established · retrieved 2026-12-01", "study": "company-studies/02-productivity-and-desktop-craft.md", "source": "https://manual.raycast.com/new-in-v2", "width": 1600, "height": 453, "category": "Third-party reference", "group_label": "Desktop & productivity"}, {"company": "Cultured Code (Things)", "company_slug": "things", "group": "productivity", "title": "Cultured Code (Things)", "path": "images/references/things-os26-mac.jpg", "alt": "Cultured Code (Things): Things on macOS: calm task rows and a subtly translucent sidebar.", "caption": "Things on macOS: calm task rows and a subtly translucent sidebar.", "lesson": "Native polish and input-adaptive density", "credit": "Cultured Code (Things)", "date": "2025 reference", "status": "2025-09-15 · retrieved 2026-12-01", "study": "company-studies/02-productivity-and-desktop-craft.md", "source": "https://culturedcode.com/things/blog/2025/09/things-for-os-26/", "width": 1800, "height": 1200, "category": "Third-party reference", "group_label": "Desktop & productivity"}, {"company": "Cultured Code (Things)", "company_slug": "things", "group": "productivity", "title": "Cultured Code (Things)", "path": "images/references/things-os26-ipad.jpg", "alt": "Cultured Code (Things): Things on iPad: multiple windows and exposed menu commands.", "caption": "Things on iPad: multiple windows and exposed menu commands.", "lesson": "Native polish and input-adaptive density", "credit": "Cultured Code (Things)", "date": "2025 reference", "status": "2025-09-15 · retrieved 2026-12-01", "study": "company-studies/02-productivity-and-desktop-craft.md", "source": "https://culturedcode.com/things/blog/2025/09/things-for-os-26/", "width": 1360, "height": 978, "category": "Third-party reference", "group_label": "Desktop & productivity"}, {"company": "Craft", "company_slug": "craft", "group": "productivity", "title": "Craft", "path": "images/references/craft-2026-document-and-sidebar.webp", "alt": "Craft: Craft document and sidebars after the September 2026 visual refinements.", "caption": "Craft document and sidebars after the September 2026 visual refinements.", "lesson": "Expressive surfaces around clear content", "credit": "Craft", "date": "2026 reference", "status": "2026-09-15 · retrieved 2026-12-01", "study": "company-studies/02-productivity-and-desktop-craft.md", "source": "https://www.craft.do/blog/craft-update-3-6-5", "width": 1600, "height": 900, "category": "Third-party reference", "group_label": "Desktop & productivity"}, {"company": "Craft", "company_slug": "craft", "group": "productivity", "title": "Craft", "path": "images/references/craft-2026-toolbar.webp", "alt": "Craft: Craft document browser with rounded glass toolbar controls.", "caption": "Craft document browser with rounded glass toolbar controls.", "lesson": "Expressive surfaces around clear content", "credit": "Craft", "date": "2026 reference", "status": "2026-09-15 · retrieved 2026-12-01", "study": "company-studies/02-productivity-and-desktop-craft.md", "source": "https://www.craft.do/blog/craft-update-3-6-5", "width": 1600, "height": 900, "category": "Third-party reference", "group_label": "Desktop & productivity"}, {"company": "Shiny Frog (Bear)", "company_slug": "bear", "group": "productivity", "title": "Shiny Frog (Bear)", "path": "images/references/bear-current-editor.jpg", "alt": "Shiny Frog (Bear): Bear Mac editor with tags, note list, and a readable central writing surface.", "caption": "Bear Mac editor with tags, note list, and a readable central writing surface.", "lesson": "Personal themes and invisible editing polish", "credit": "Shiny Frog (Bear)", "date": "Undated source", "status": "Undated live page / asset; publication date not established · retrieved 2026-12-01", "study": "company-studies/02-productivity-and-desktop-craft.md", "source": "https://bear.app/", "width": 1258, "height": 919, "category": "Third-party reference", "group_label": "Desktop & productivity"}, {"company": "Shiny Frog (Bear)", "company_slug": "bear", "group": "productivity", "title": "Shiny Frog (Bear)", "path": "images/references/bear-current-themes.png", "alt": "Shiny Frog (Bear): Bear theme examples with English, Chinese, and Arabic text.", "caption": "Bear theme examples with English, Chinese, and Arabic text.", "lesson": "Personal themes and invisible editing polish", "credit": "Shiny Frog (Bear)", "date": "Undated source", "status": "Undated live page / asset; publication date not established · retrieved 2026-12-01", "study": "company-studies/02-productivity-and-desktop-craft.md", "source": "https://bear.app/", "width": 617, "height": 594, "category": "Third-party reference", "group_label": "Desktop & productivity"}, {"company": "Doist (Todoist)", "company_slug": "todoist", "group": "productivity", "title": "Doist (Todoist)", "path": "images/references/todoist-2026-quick-add.png", "alt": "Doist (Todoist): Todoist Quick Add before and after its 2026 progressive-disclosure redesign.", "caption": "Todoist Quick Add before and after its 2026 progressive-disclosure redesign.", "lesson": "Capture first, progressive disclosure second", "credit": "Doist (Todoist)", "date": "2026 reference", "status": "2026-08-20 · retrieved 2026-12-01", "study": "company-studies/02-productivity-and-desktop-craft.md", "source": "https://www.todoist.com/help/todoist/product-updates/2026-changelog-HD3jJAtLd", "width": 800, "height": 224, "category": "Third-party reference", "group_label": "Desktop & productivity"}, {"company": "Doist (Todoist)", "company_slug": "todoist", "group": "productivity", "title": "Doist (Todoist)", "path": "images/references/todoist-2026-recurring-tasks.png", "alt": "Doist (Todoist): Todoist recurring task entry with recognized date and schedule controls.", "caption": "Todoist recurring task entry with recognized date and schedule controls.", "lesson": "Capture first, progressive disclosure second", "credit": "Doist (Todoist)", "date": "Undated source", "status": "Undated live page / asset; publication date not established · retrieved 2026-12-01", "study": "company-studies/02-productivity-and-desktop-craft.md", "source": "https://www.todoist.com/features", "width": 1180, "height": 1100, "category": "Third-party reference", "group_label": "Desktop & productivity"}, {"company": "Readdle (Spark)", "company_slug": "spark", "group": "productivity", "title": "Readdle (Spark)", "path": "images/references/spark-current-priority-inbox.png", "alt": "Readdle (Spark): Spark desktop email list and reading pane with collaboration comments visible beside the message.", "caption": "Spark desktop email list and reading pane with collaboration comments visible beside the message.", "lesson": "Explicit priorities and account context", "credit": "Readdle (Spark)", "date": "Undated source", "status": "Undated live page / asset; publication date not established · retrieved 2026-12-01", "study": "company-studies/02-productivity-and-desktop-craft.md", "source": "https://sparkmailapp.com/", "width": 1200, "height": 675, "category": "Third-party reference", "group_label": "Desktop & productivity"}, {"company": "Readdle (Spark)", "company_slug": "spark", "group": "productivity", "title": "Readdle (Spark)", "path": "images/references/spark-2026-inbox-choices.webp", "alt": "Readdle (Spark): Spark desktop with compact navigation rail, inbox list, and large reading pane, from the Classic migration guide.", "caption": "Spark desktop with compact navigation rail, inbox list, and large reading pane, from the Classic migration guide.", "lesson": "Explicit priorities and account context", "credit": "Readdle (Spark)", "date": "2026 reference", "status": "2026-04-27 · retrieved 2026-12-01", "study": "company-studies/02-productivity-and-desktop-craft.md", "source": "https://sparkmailapp.com/blog/spark-vs-spark-classic", "width": 1920, "height": 1080, "category": "Third-party reference", "group_label": "Desktop & productivity"}, {"company": "OpenAI", "company_slug": "openai", "group": "brands", "title": "OpenAI", "path": "images/references/openai-type-scale.webp", "alt": "OpenAI: Descending type sizes demonstrate a controlled hierarchy on a white poster.", "caption": "Descending type sizes demonstrate a controlled hierarchy on a white poster.", "lesson": "A precise editorial identity can surround a familiar, restrained product shell.", "credit": "OpenAI", "date": "Undated source", "status": "Undated live page / asset; publication date not established · retrieved 2026-12-01", "study": "company-studies/03-brand-and-marketing-craft.md", "source": "https://openai.com/brand/", "width": 1080, "height": 1350, "category": "Third-party reference", "group_label": "Brand & marketing"}, {"company": "OpenAI", "company_slug": "openai", "group": "brands", "title": "OpenAI", "path": "images/references/openai-research-covers.webp", "alt": "OpenAI: Pastel research covers share a precise typographic structure while varying color.", "caption": "Pastel research covers share a precise typographic structure while varying color.", "lesson": "A precise editorial identity can surround a familiar, restrained product shell.", "credit": "OpenAI", "date": "Undated source", "status": "Undated live page / asset; publication date not established · retrieved 2026-12-01", "study": "company-studies/03-brand-and-marketing-craft.md", "source": "https://openai.com/brand/", "width": 1080, "height": 1350, "category": "Third-party reference", "group_label": "Brand & marketing"}, {"company": "Anthropic", "company_slug": "anthropic", "group": "brands", "title": "Anthropic", "path": "images/references/anthropic-design-controls.webp", "alt": "Anthropic: A design preview is shown beside theme, density, color, font, and scale controls.", "caption": "A design preview is shown beside theme, density, color, font, and scale controls.", "lesson": "Warm editorial character and direct artifact controls serve different jobs.", "credit": "Anthropic", "date": "2026 reference", "status": "2026-04-17 · retrieved 2026-12-01", "study": "company-studies/03-brand-and-marketing-craft.md", "source": "https://www.anthropic.com/news/claude-design-anthropic-labs", "width": 1600, "height": 898, "category": "Third-party reference", "group_label": "Brand & marketing"}, {"company": "Anthropic", "company_slug": "anthropic", "group": "brands", "title": "Anthropic", "path": "images/references/anthropic-identity-article-grid.webp", "alt": "Anthropic: Warm illustrated article cards show terracotta, cream, and gray surfaces; the cards contain 2023 dates.", "caption": "Warm illustrated article cards show terracotta, cream, and gray surfaces; the cards contain 2023 dates.", "lesson": "Warm editorial character and direct artifact controls serve different jobs.", "credit": "Geist Studio / Anthropic", "date": "2023 reference · historical", "status": "2023 launch-era identity; case study undated · retrieved 2026-12-01", "study": "company-studies/03-brand-and-marketing-craft.md", "source": "https://geist.co/work/anthropic", "width": 1600, "height": 900, "category": "Third-party reference", "group_label": "Brand & marketing"}, {"company": "Squarespace", "company_slug": "squarespace", "group": "brands", "title": "Squarespace", "path": "images/references/squarespace-foundations-work.webp", "alt": "Squarespace: A dense dark gallery frames a diverse collection of creative brand work.", "caption": "A dense dark gallery frames a diverse collection of creative brand work.", "lesson": "Let typography and the work itself carry a confident marketing identity.", "credit": "Squarespace", "date": "2026 reference", "status": "2026-05-20 · retrieved 2026-12-01", "study": "company-studies/03-brand-and-marketing-craft.md", "source": "https://www.squarespace.com/blog/squarespace-foundations-build", "width": 1600, "height": 1024, "category": "Third-party reference", "group_label": "Brand & marketing"}, {"company": "Squarespace", "company_slug": "squarespace", "group": "brands", "title": "Squarespace", "path": "images/references/squarespace-foundations-type.webp", "alt": "Squarespace: Oversized black letterforms occupy a sparse white specimen with compact navigation.", "caption": "Oversized black letterforms occupy a sparse white specimen with compact navigation.", "lesson": "Let typography and the work itself carry a confident marketing identity.", "credit": "Squarespace", "date": "2026 reference", "status": "2026-05-20 · retrieved 2026-12-01", "study": "company-studies/03-brand-and-marketing-craft.md", "source": "https://www.squarespace.com/blog/squarespace-foundations-build", "width": 1600, "height": 1024, "category": "Third-party reference", "group_label": "Brand & marketing"}, {"company": "Figma", "company_slug": "figma", "group": "brands", "title": "Figma", "path": "images/references/figma-ui3-overview.webp", "alt": "Figma: Subdued UI3 panels surround a colorful creative canvas in a promotional composition.", "caption": "Subdued UI3 panels surround a colorful creative canvas in a promotional composition.", "lesson": "Canvas tools earn their placement through repeated use and user feedback.", "credit": "Figma", "date": "2024 reference · historical", "status": "2024-10-01 · retrieved 2026-12-01", "study": "company-studies/03-brand-and-marketing-craft.md", "source": "https://www.figma.com/blog/our-approach-to-designing-ui3/", "width": 1440, "height": 811, "category": "Third-party reference", "group_label": "Brand & marketing"}, {"company": "Figma", "company_slug": "figma", "group": "brands", "title": "Figma", "path": "images/references/figma-ui3-docked-panel.webp", "alt": "Figma: A close-up shows the left navigation panel attached to the canvas edge after feedback.", "caption": "A close-up shows the left navigation panel attached to the canvas edge after feedback.", "lesson": "Canvas tools earn their placement through repeated use and user feedback.", "credit": "Figma", "date": "2024 reference · historical", "status": "2024-10-01 · retrieved 2026-12-01", "study": "company-studies/03-brand-and-marketing-craft.md", "source": "https://www.figma.com/blog/our-approach-to-designing-ui3/", "width": 780, "height": 1168, "category": "Third-party reference", "group_label": "Brand & marketing"}, {"company": "Framer", "company_slug": "framer", "group": "brands", "title": "Framer", "path": "images/references/framer-canvas-agent.webp", "alt": "Framer: Dark editor panels frame a studio website with an agent conversation panel at right.", "caption": "Dark editor panels frame a studio website with an agent conversation panel at right.", "lesson": "Expressive output benefits from a stable, compact authoring interface.", "credit": "Framer", "date": "Undated source", "status": "Undated live page / asset; publication date not established · retrieved 2026-12-01", "study": "company-studies/03-brand-and-marketing-craft.md", "source": "https://www.framer.com/", "width": 1600, "height": 1103, "category": "Third-party reference", "group_label": "Brand & marketing"}, {"company": "Framer", "company_slug": "framer", "group": "brands", "title": "Framer", "path": "images/references/framer-cms-agent.webp", "alt": "Framer: A compact dark CMS collection table uses restrained chrome and a blue selected row.", "caption": "A compact dark CMS collection table uses restrained chrome and a blue selected row.", "lesson": "Expressive output benefits from a stable, compact authoring interface.", "credit": "Framer", "date": "Undated source", "status": "Undated live page / asset; publication date not established · retrieved 2026-12-01", "study": "company-studies/03-brand-and-marketing-craft.md", "source": "https://www.framer.com/", "width": 1500, "height": 960, "category": "Third-party reference", "group_label": "Brand & marketing"}, {"company": "Webflow", "company_slug": "webflow", "group": "brands", "title": "Webflow", "path": "images/references/webflow-visual-code-editing.webp", "alt": "Webflow: A form element is selected and edited directly inside the Webflow canvas.", "caption": "A form element is selected and edited directly inside the Webflow canvas.", "lesson": "Direct manipulation should expose the connection between control and result.", "credit": "Webflow", "date": "2026 reference", "status": "2026 builder keynote · retrieved 2026-12-01", "study": "company-studies/03-brand-and-marketing-craft.md", "source": "https://webflow.com/blog/2026-builder-keynote", "width": 1095, "height": 626, "category": "Third-party reference", "group_label": "Brand & marketing"}, {"company": "Webflow", "company_slug": "webflow", "group": "brands", "title": "Webflow", "path": "images/references/webflow-breakpoint-canvas.webp", "alt": "Webflow: Several responsive layouts appear side by side inside one dark editor interface.", "caption": "Several responsive layouts appear side by side inside one dark editor interface.", "lesson": "Direct manipulation should expose the connection between control and result.", "credit": "Webflow", "date": "2026 reference", "status": "2026 builder keynote · retrieved 2026-12-01", "study": "company-studies/03-brand-and-marketing-craft.md", "source": "https://webflow.com/blog/2026-builder-keynote", "width": 1600, "height": 900, "category": "Third-party reference", "group_label": "Brand & marketing"}, {"company": "Vercel", "company_slug": "vercel", "group": "brands", "title": "Vercel", "path": "images/references/vercel-geist-serif.webp", "alt": "Vercel: A grid of high-contrast serif posters shows Vercel’s newer editorial display voice.", "caption": "A grid of high-contrast serif posters shows Vercel’s newer editorial display voice.", "lesson": "Separate expressive display typography from durable product semantics.", "credit": "Vercel", "date": "2026 reference", "status": "2026-10-30 · retrieved 2026-12-01", "study": "company-studies/03-brand-and-marketing-craft.md", "source": "https://vercel.com/blog/introducing-geist-serif", "width": 1600, "height": 1414, "category": "Third-party reference", "group_label": "Brand & marketing"}, {"company": "Vercel", "company_slug": "vercel", "group": "brands", "title": "Vercel", "path": "images/references/vercel-dashboard-2026.webp", "alt": "Vercel: Light dashboard interface uses a left sidebar and deployment details.", "caption": "Light dashboard interface uses a left sidebar and deployment details.", "lesson": "Separate expressive display typography from durable product semantics.", "credit": "Vercel", "date": "2026 reference", "status": "2026-02-26 · retrieved 2026-12-01", "study": "company-studies/03-brand-and-marketing-craft.md", "source": "https://vercel.com/changelog/dashboard-navigation-redesign-rollout", "width": 1200, "height": 628, "category": "Third-party reference", "group_label": "Brand & marketing"}, {"company": "Dropbox", "company_slug": "dropbox", "group": "brands", "title": "Dropbox", "path": "images/references/dropbox-variable-type.webp", "alt": "Dropbox: Oversized blue and orange letterforms appear with a labeled collaborator cursor.", "caption": "Oversized blue and orange letterforms appear with a labeled collaborator cursor.", "lesson": "A colorful brand can support a calmer operational interface.", "credit": "Dropbox", "date": "Undated source", "status": "Undated live page / asset; publication date not established · retrieved 2026-12-01", "study": "company-studies/03-brand-and-marketing-craft.md", "source": "https://brand.dropbox.com/typography", "width": 814, "height": 604, "category": "Third-party reference", "group_label": "Brand & marketing"}, {"company": "Dropbox", "company_slug": "dropbox", "group": "brands", "title": "Dropbox", "path": "images/references/dropbox-brand-framework.webp", "alt": "Dropbox: A light grid combines letterforms, bright color fields, motion curves, icons, and image motifs.", "caption": "A light grid combines letterforms, bright color fields, motion curves, icons, and image motifs.", "lesson": "A colorful brand can support a calmer operational interface.", "credit": "Dropbox", "date": "Undated source", "status": "Undated live page / asset; publication date not established · retrieved 2026-12-01", "study": "company-studies/03-brand-and-marketing-craft.md", "source": "https://brand.dropbox.com/", "width": 1200, "height": 630, "category": "Third-party reference", "group_label": "Brand & marketing"}];
+    const cards=[...document.querySelectorAll('.image-card')];
+    const search=document.getElementById('search');
+    const company=document.getElementById('company');
+    const filters=[...document.querySelectorAll('.filter')];
+    const status=document.getElementById('result-count');
+    const empty=document.getElementById('empty');
+    const dialog=document.getElementById('viewer');
+    const viewerImage=document.getElementById('viewer-image');
+    const previous=document.getElementById('previous');
+    const next=document.getElementById('next');
+    let group='all', currentIndex=-1, returnFocus=null;
+    document.documentElement.classList.add('js');
+    function selectGroup(value){group=value;filters.forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.group===value)));}
+    function update(){
+      const terms=search.value.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
+      let shown=0, proposals=0;
+      cards.forEach(card=>{
+        const matches=(group==='all'||card.dataset.group===group)&&(company.value==='all'||card.dataset.company===company.value)&&terms.every(term=>card.dataset.search.includes(term));
+        card.hidden=!matches;
+        if(matches){shown++;if(card.dataset.group==='concepts')proposals++;}
+      });
+      empty.hidden=shown!==0;
+      status.textContent=`${shown} ${shown===1?'image':'images'} · ${shown-proposals} references / ${proposals} proposals`;
+    }
+    search.addEventListener('input',update);
+    company.addEventListener('change',()=>{selectGroup('all');update();});
+    filters.forEach(button=>button.addEventListener('click',()=>{selectGroup(button.dataset.group);company.value='all';update();}));
+    document.getElementById('reset').addEventListener('click',()=>{search.value='';company.value='all';selectGroup('all');update();search.focus();});
+    function visibleIndices(){return cards.filter(card=>!card.hidden).map(card=>Number(card.dataset.index));}
+    function showImage(index){
+      currentIndex=index;
+      const item=items[index];
+      const visible=visibleIndices();
+      const position=visible.indexOf(index);
+      viewerImage.src=item.path;viewerImage.alt=item.alt;
+      document.getElementById('viewer-title').textContent=item.title+' · '+(position+1)+' of '+visible.length;
+      document.getElementById('viewer-caption').textContent=item.caption;
+      document.getElementById('viewer-status').textContent=item.category+' · '+item.status+' · Credit: '+item.credit;
+      document.getElementById('viewer-study').href=item.study;
+      const source=document.getElementById('viewer-source');source.hidden=!item.source;if(item.source)source.href=item.source;
+      document.getElementById('viewer-file').href=item.path;
+      previous.disabled=position===0;next.disabled=position===visible.length-1;
+    }
+    function step(delta){const visible=visibleIndices();const position=visible.indexOf(currentIndex);const target=visible[position+delta];if(target!==undefined)showImage(target);}
+    document.querySelectorAll('.image-link').forEach(link=>link.addEventListener('click',event=>{
+      if(typeof dialog.showModal!=='function'||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+      event.preventDefault();returnFocus=link;showImage(Number(link.dataset.index));dialog.showModal();document.body.classList.add('modal-open');
+    }));
+    document.getElementById('close').addEventListener('click',()=>dialog.close());
+    previous.addEventListener('click',()=>step(-1));next.addEventListener('click',()=>step(1));
+    dialog.addEventListener('click',event=>{if(event.target===dialog)dialog.close();});
+    dialog.addEventListener('keydown',event=>{if(event.key==='ArrowLeft'){event.preventDefault();step(-1);}if(event.key==='ArrowRight'){event.preventDefault();step(1);}});
+    dialog.addEventListener('close',()=>{document.body.classList.remove('modal-open');if(returnFocus&&returnFocus.isConnected)returnFocus.focus();});
+  })();
+  </script>
+</body>
+</html>

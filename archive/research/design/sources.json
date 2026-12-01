@@ -356,10 +356,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md",
-      "retrieval_reference_ids": [
-        "turn787934594view1"
-      ]
+      "study": "company-studies/01-platform-and-system-design.md"
     },
     {
       "id": "SYS-A2",
@@ -373,10 +370,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md",
-      "retrieval_reference_ids": [
-        "turn205446268view3"
-      ]
+      "study": "company-studies/01-platform-and-system-design.md"
     },
     {
       "id": "SYS-A3",
@@ -390,10 +384,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md",
-      "retrieval_reference_ids": [
-        "turn787934594view0"
-      ]
+      "study": "company-studies/01-platform-and-system-design.md"
     },
     {
       "id": "SYS-A4",
@@ -407,10 +398,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md",
-      "retrieval_reference_ids": [
-        "turn225752140search0"
-      ]
+      "study": "company-studies/01-platform-and-system-design.md"
     },
     {
       "id": "SYS-G1",
@@ -424,10 +412,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md",
-      "retrieval_reference_ids": [
-        "turn225752140search2"
-      ]
+      "study": "company-studies/01-platform-and-system-design.md"
     },
     {
       "id": "SYS-G2",
@@ -441,10 +426,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md",
-      "retrieval_reference_ids": [
-        "turn408406566search3"
-      ]
+      "study": "company-studies/01-platform-and-system-design.md"
     },
     {
       "id": "SYS-G3",
@@ -458,10 +440,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md",
-      "retrieval_reference_ids": [
-        "turn408406566search0"
-      ]
+      "study": "company-studies/01-platform-and-system-design.md"
     },
     {
       "id": "SYS-G4",
@@ -475,10 +454,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md",
-      "retrieval_reference_ids": [
-        "turn205651544view2"
-      ]
+      "study": "company-studies/01-platform-and-system-design.md"
     },
     {
       "id": "SYS-M1",
@@ -492,10 +468,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md",
-      "retrieval_reference_ids": [
-        "turn707383448view3"
-      ]
+      "study": "company-studies/01-platform-and-system-design.md"
     },
     {
       "id": "SYS-M2",
@@ -509,10 +482,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md",
-      "retrieval_reference_ids": [
-        "turn579209631search7"
-      ]
+      "study": "company-studies/01-platform-and-system-design.md"
     },
     {
       "id": "SYS-M3",
@@ -526,10 +496,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md",
-      "retrieval_reference_ids": [
-        "turn225752140search3"
-      ]
+      "study": "company-studies/01-platform-and-system-design.md"
     },
     {
       "id": "SYS-M4",
@@ -543,10 +510,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md",
-      "retrieval_reference_ids": [
-        "turn579209631search8"
-      ]
+      "study": "company-studies/01-platform-and-system-design.md"
     },
     {
       "id": "SYS-AD1",
@@ -560,10 +524,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md",
-      "retrieval_reference_ids": [
-        "turn225752140search4"
-      ]
+      "study": "company-studies/01-platform-and-system-design.md"
     },
     {
       "id": "SYS-AD2",
@@ -577,10 +538,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md",
-      "retrieval_reference_ids": [
-        "turn579209631search5"
-      ]
+      "study": "company-studies/01-platform-and-system-design.md"
     },
     {
       "id": "SYS-AD3",
@@ -594,10 +552,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md",
-      "retrieval_reference_ids": [
-        "turn205651544view1"
-      ]
+      "study": "company-studies/01-platform-and-system-design.md"
     },
     {
       "id": "SYS-AD4",
@@ -611,10 +566,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md",
-      "retrieval_reference_ids": [
-        "turn205651544view0"
-      ]
+      "study": "company-studies/01-platform-and-system-design.md"
     },
     {
       "id": "SYS-I1",
@@ -628,10 +580,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md",
-      "retrieval_reference_ids": [
-        "turn885848162search1"
-      ]
+      "study": "company-studies/01-platform-and-system-design.md"
     },
     {
       "id": "SYS-I2",
@@ -645,10 +594,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md",
-      "retrieval_reference_ids": [
-        "turn885848162search2"
-      ]
+      "study": "company-studies/01-platform-and-system-design.md"
     },
     {
       "id": "SYS-I3",
@@ -662,10 +608,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md",
-      "retrieval_reference_ids": [
-        "turn885848162search0"
-      ]
+      "study": "company-studies/01-platform-and-system-design.md"
     },
     {
       "id": "SYS-I4",
@@ -679,10 +622,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md",
-      "retrieval_reference_ids": [
-        "turn885848162search3"
-      ]
+      "study": "company-studies/01-platform-and-system-design.md"
     },
     {
       "id": "SYS-AT1",
@@ -696,10 +636,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md",
-      "retrieval_reference_ids": [
-        "turn885848162search5"
-      ]
+      "study": "company-studies/01-platform-and-system-design.md"
     },
     {
       "id": "SYS-AT2",
@@ -713,10 +650,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md",
-      "retrieval_reference_ids": [
-        "turn885848162search6"
-      ]
+      "study": "company-studies/01-platform-and-system-design.md"
     },
     {
       "id": "SYS-AT3",
@@ -730,10 +664,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md",
-      "retrieval_reference_ids": [
-        "turn805439570view2"
-      ]
+      "study": "company-studies/01-platform-and-system-design.md"
     },
     {
       "id": "SYS-AT4",
@@ -747,10 +678,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md",
-      "retrieval_reference_ids": [
-        "turn885848162search7"
-      ]
+      "study": "company-studies/01-platform-and-system-design.md"
     },
     {
       "id": "SYS-S1",
@@ -764,10 +692,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md",
-      "retrieval_reference_ids": [
-        "turn579209631search1"
-      ]
+      "study": "company-studies/01-platform-and-system-design.md"
     },
     {
       "id": "SYS-S2",
@@ -781,10 +706,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md",
-      "retrieval_reference_ids": [
-        "turn520599043view0"
-      ]
+      "study": "company-studies/01-platform-and-system-design.md"
     },
     {
       "id": "SYS-S3",
@@ -798,10 +720,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md",
-      "retrieval_reference_ids": [
-        "turn579209631search2"
-      ]
+      "study": "company-studies/01-platform-and-system-design.md"
     },
     {
       "id": "SYS-S4",
@@ -815,10 +734,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md",
-      "retrieval_reference_ids": [
-        "turn885848162search8"
-      ]
+      "study": "company-studies/01-platform-and-system-design.md"
     },
     {
       "id": "SYS-C1",
@@ -832,10 +748,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md",
-      "retrieval_reference_ids": [
-        "turn885848162search9"
-      ]
+      "study": "company-studies/01-platform-and-system-design.md"
     },
     {
       "id": "SYS-C2",
@@ -849,10 +762,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md",
-      "retrieval_reference_ids": [
-        "turn239528361search5"
-      ]
+      "study": "company-studies/01-platform-and-system-design.md"
     },
     {
       "id": "SYS-C3",
@@ -866,10 +776,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md",
-      "retrieval_reference_ids": [
-        "turn520599043view1"
-      ]
+      "study": "company-studies/01-platform-and-system-design.md"
     },
     {
       "id": "SYS-C4",
@@ -883,10 +790,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md",
-      "retrieval_reference_ids": [
-        "turn579209631search3"
-      ]
+      "study": "company-studies/01-platform-and-system-design.md"
     },
     {
       "id": "DES-L1",
@@ -900,10 +804,7 @@
       "status_note": "Dated source",
       "retrieved_date": "2026-12-01",
       "kind": "primary official",
-      "study": "company-studies/02-productivity-and-desktop-craft.md",
-      "retrieval_reference_ids": [
-        "turn833590746view0"
-      ]
+      "study": "company-studies/02-productivity-and-desktop-craft.md"
     },
     {
       "id": "DES-L2",
@@ -917,10 +818,7 @@
       "status_note": "Historical foundation",
       "retrieved_date": "2026-12-01",
       "kind": "primary official",
-      "study": "company-studies/02-productivity-and-desktop-craft.md",
-      "retrieval_reference_ids": [
-        "turn833590746view1"
-      ]
+      "study": "company-studies/02-productivity-and-desktop-craft.md"
     },
     {
       "id": "DES-L3",
@@ -934,10 +832,7 @@
       "status_note": "Dated source",
       "retrieved_date": "2026-12-01",
       "kind": "primary official",
-      "study": "company-studies/02-productivity-and-desktop-craft.md",
-      "retrieval_reference_ids": [
-        "turn368620579search5"
-      ]
+      "study": "company-studies/02-productivity-and-desktop-craft.md"
     },
     {
       "id": "DES-N1",
@@ -951,10 +846,7 @@
       "status_note": "Dated source",
       "retrieved_date": "2026-12-01",
       "kind": "primary official",
-      "study": "company-studies/02-productivity-and-desktop-craft.md",
-      "retrieval_reference_ids": [
-        "turn833590746view2"
-      ]
+      "study": "company-studies/02-productivity-and-desktop-craft.md"
     },
     {
       "id": "DES-N2",
@@ -968,10 +860,7 @@
       "status_note": "Undated current page; checked on retrieval date",
       "retrieved_date": "2026-12-01",
       "kind": "primary official",
-      "study": "company-studies/02-productivity-and-desktop-craft.md",
-      "retrieval_reference_ids": [
-        "turn455238178view0"
-      ]
+      "study": "company-studies/02-productivity-and-desktop-craft.md"
     },
     {
       "id": "DES-N3",
@@ -985,10 +874,7 @@
       "status_note": "Undated current page; checked on retrieval date",
       "retrieved_date": "2026-12-01",
       "kind": "primary official",
-      "study": "company-studies/02-productivity-and-desktop-craft.md",
-      "retrieval_reference_ids": [
-        "turn930832240view3"
-      ]
+      "study": "company-studies/02-productivity-and-desktop-craft.md"
     },
     {
       "id": "DES-R1",
@@ -1002,10 +888,7 @@
       "status_note": "Dated source",
       "retrieved_date": "2026-12-01",
       "kind": "primary official",
-      "study": "company-studies/02-productivity-and-desktop-craft.md",
-      "retrieval_reference_ids": [
-        "turn833590746view4"
-      ]
+      "study": "company-studies/02-productivity-and-desktop-craft.md"
     },
     {
       "id": "DES-R2",
@@ -1019,10 +902,7 @@
       "status_note": "Dated source",
       "retrieved_date": "2026-12-01",
       "kind": "primary official",
-      "study": "company-studies/02-productivity-and-desktop-craft.md",
-      "retrieval_reference_ids": [
-        "turn955250330view2"
-      ]
+      "study": "company-studies/02-productivity-and-desktop-craft.md"
     },
     {
       "id": "DES-R3",
@@ -1036,10 +916,7 @@
       "status_note": "Undated current page; checked on retrieval date",
       "retrieved_date": "2026-12-01",
       "kind": "primary official",
-      "study": "company-studies/02-productivity-and-desktop-craft.md",
-      "retrieval_reference_ids": [
-        "turn833590746view5"
-      ]
+      "study": "company-studies/02-productivity-and-desktop-craft.md"
     },
     {
       "id": "DES-T1",
@@ -1053,10 +930,7 @@
       "status_note": "Historical foundation",
       "retrieved_date": "2026-12-01",
       "kind": "primary official",
-      "study": "company-studies/02-productivity-and-desktop-craft.md",
-      "retrieval_reference_ids": [
-        "turn409892551search0"
-      ]
+      "study": "company-studies/02-productivity-and-desktop-craft.md"
     },
     {
       "id": "DES-T2",
@@ -1070,10 +944,7 @@
       "status_note": "Dated source",
       "retrieved_date": "2026-12-01",
       "kind": "primary official",
-      "study": "company-studies/02-productivity-and-desktop-craft.md",
-      "retrieval_reference_ids": [
-        "turn297651394search2"
-      ]
+      "study": "company-studies/02-productivity-and-desktop-craft.md"
     },
     {
       "id": "DES-T3",
@@ -1087,10 +958,7 @@
       "status_note": "Undated current page; checked on retrieval date",
       "retrieved_date": "2026-12-01",
       "kind": "primary official",
-      "study": "company-studies/02-productivity-and-desktop-craft.md",
-      "retrieval_reference_ids": [
-        "turn833590746view6"
-      ]
+      "study": "company-studies/02-productivity-and-desktop-craft.md"
     },
     {
       "id": "DES-T4",
@@ -1104,10 +972,7 @@
       "status_note": "Undated current page; checked on retrieval date",
       "retrieved_date": "2026-12-01",
       "kind": "primary official",
-      "study": "company-studies/02-productivity-and-desktop-craft.md",
-      "retrieval_reference_ids": [
-        "turn930832240view1"
-      ]
+      "study": "company-studies/02-productivity-and-desktop-craft.md"
     },
     {
       "id": "DES-C1",
@@ -1121,10 +986,7 @@
       "status_note": "Dated source",
       "retrieved_date": "2026-12-01",
       "kind": "primary official",
-      "study": "company-studies/02-productivity-and-desktop-craft.md",
-      "retrieval_reference_ids": [
-        "turn930832240view2"
-      ]
+      "study": "company-studies/02-productivity-and-desktop-craft.md"
     },
     {
       "id": "DES-C2",
@@ -1138,10 +1000,7 @@
       "status_note": "Historical foundation",
       "retrieved_date": "2026-12-01",
       "kind": "primary official",
-      "study": "company-studies/02-productivity-and-desktop-craft.md",
-      "retrieval_reference_ids": [
-        "turn455238178view1"
-      ]
+      "study": "company-studies/02-productivity-and-desktop-craft.md"
     },
     {
       "id": "DES-B1",
@@ -1155,10 +1014,7 @@
       "status_note": "Dated source",
       "retrieved_date": "2026-12-01",
       "kind": "primary official",
-      "study": "company-studies/02-productivity-and-desktop-craft.md",
-      "retrieval_reference_ids": [
-        "turn297651394search5"
-      ]
+      "study": "company-studies/02-productivity-and-desktop-craft.md"
     },
     {
       "id": "DES-B2",
@@ -1172,10 +1028,7 @@
       "status_note": "Undated current page; checked on retrieval date",
       "retrieved_date": "2026-12-01",
       "kind": "primary official",
-      "study": "company-studies/02-productivity-and-desktop-craft.md",
-      "retrieval_reference_ids": [
-        "turn833590746view7"
-      ]
+      "study": "company-studies/02-productivity-and-desktop-craft.md"
     },
     {
       "id": "DES-B3",
@@ -1189,10 +1042,7 @@
       "status_note": "Undated current page; checked on retrieval date",
       "retrieved_date": "2026-12-01",
       "kind": "primary official",
-      "study": "company-studies/02-productivity-and-desktop-craft.md",
-      "retrieval_reference_ids": [
-        "turn877911488search7"
-      ]
+      "study": "company-studies/02-productivity-and-desktop-craft.md"
     },
     {
       "id": "DES-B4",
@@ -1206,10 +1056,7 @@
       "status_note": "Historical foundation",
       "retrieved_date": "2026-12-01",
       "kind": "primary official",
-      "study": "company-studies/02-productivity-and-desktop-craft.md",
-      "retrieval_reference_ids": [
-        "turn955250330view3"
-      ]
+      "study": "company-studies/02-productivity-and-desktop-craft.md"
     },
     {
       "id": "DES-D1",
@@ -1223,10 +1070,7 @@
       "status_note": "Dated source",
       "retrieved_date": "2026-12-01",
       "kind": "primary official",
-      "study": "company-studies/02-productivity-and-desktop-craft.md",
-      "retrieval_reference_ids": [
-        "turn833590746view8"
-      ]
+      "study": "company-studies/02-productivity-and-desktop-craft.md"
     },
     {
       "id": "DES-D2",
@@ -1240,10 +1084,7 @@
       "status_note": "Undated current page; checked on retrieval date",
       "retrieved_date": "2026-12-01",
       "kind": "primary official",
-      "study": "company-studies/02-productivity-and-desktop-craft.md",
-      "retrieval_reference_ids": [
-        "turn833590746view9"
-      ]
+      "study": "company-studies/02-productivity-and-desktop-craft.md"
     },
     {
       "id": "DES-D3",
@@ -1257,10 +1098,7 @@
       "status_note": "Undated current page; checked on retrieval date",
       "retrieved_date": "2026-12-01",
       "kind": "primary official",
-      "study": "company-studies/02-productivity-and-desktop-craft.md",
-      "retrieval_reference_ids": [
-        "turn455238178view2"
-      ]
+      "study": "company-studies/02-productivity-and-desktop-craft.md"
     },
     {
       "id": "DES-S1",
@@ -1274,10 +1112,7 @@
       "status_note": "Undated current page; checked on retrieval date",
       "retrieved_date": "2026-12-01",
       "kind": "primary official",
-      "study": "company-studies/02-productivity-and-desktop-craft.md",
-      "retrieval_reference_ids": [
-        "turn955250330view4"
-      ]
+      "study": "company-studies/02-productivity-and-desktop-craft.md"
     },
     {
       "id": "DES-S2",
@@ -1291,10 +1126,7 @@
       "status_note": "Dated source",
       "retrieved_date": "2026-12-01",
       "kind": "primary official",
-      "study": "company-studies/02-productivity-and-desktop-craft.md",
-      "retrieval_reference_ids": [
-        "turn877911488search2"
-      ]
+      "study": "company-studies/02-productivity-and-desktop-craft.md"
     },
     {
       "id": "DES-S3",
@@ -1308,10 +1140,7 @@
       "status_note": "Undated current page; checked on retrieval date",
       "retrieved_date": "2026-12-01",
       "kind": "primary official",
-      "study": "company-studies/02-productivity-and-desktop-craft.md",
-      "retrieval_reference_ids": [
-        "turn455238178view3"
-      ]
+      "study": "company-studies/02-productivity-and-desktop-craft.md"
     },
     {
       "id": "BR-OA1",
@@ -1325,10 +1154,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md",
-      "retrieval_reference_ids": [
-        "turn134027920view0"
-      ]
+      "study": "company-studies/03-brand-and-marketing-craft.md"
     },
     {
       "id": "BR-OA2",
@@ -1342,10 +1168,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md",
-      "retrieval_reference_ids": [
-        "turn941946912search1"
-      ]
+      "study": "company-studies/03-brand-and-marketing-craft.md"
     },
     {
       "id": "BR-OA3",
@@ -1359,10 +1182,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md",
-      "retrieval_reference_ids": [
-        "turn660700330search4"
-      ]
+      "study": "company-studies/03-brand-and-marketing-craft.md"
     },
     {
       "id": "BR-AN1",
@@ -1376,10 +1196,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md",
-      "retrieval_reference_ids": [
-        "turn595660365view3"
-      ]
+      "study": "company-studies/03-brand-and-marketing-craft.md"
     },
     {
       "id": "BR-AN2",
@@ -1393,10 +1210,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md",
-      "retrieval_reference_ids": [
-        "turn134027920view1"
-      ]
+      "study": "company-studies/03-brand-and-marketing-craft.md"
     },
     {
       "id": "BR-AN3",
@@ -1410,10 +1224,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md",
-      "retrieval_reference_ids": [
-        "turn327558202search1"
-      ]
+      "study": "company-studies/03-brand-and-marketing-craft.md"
     },
     {
       "id": "BR-AN4",
@@ -1427,10 +1238,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md",
-      "retrieval_reference_ids": [
-        "turn327558202search0"
-      ]
+      "study": "company-studies/03-brand-and-marketing-craft.md"
     },
     {
       "id": "BR-SQ1",
@@ -1444,10 +1252,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md",
-      "retrieval_reference_ids": [
-        "turn830465935view0"
-      ]
+      "study": "company-studies/03-brand-and-marketing-craft.md"
     },
     {
       "id": "BR-SQ2",
@@ -1461,10 +1266,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md",
-      "retrieval_reference_ids": [
-        "turn506300615view0"
-      ]
+      "study": "company-studies/03-brand-and-marketing-craft.md"
     },
     {
       "id": "BR-SQ3",
@@ -1478,10 +1280,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md",
-      "retrieval_reference_ids": [
-        "turn327558202search15"
-      ]
+      "study": "company-studies/03-brand-and-marketing-craft.md"
     },
     {
       "id": "BR-FI1",
@@ -1495,10 +1294,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md",
-      "retrieval_reference_ids": [
-        "turn134027920view3"
-      ]
+      "study": "company-studies/03-brand-and-marketing-craft.md"
     },
     {
       "id": "BR-FI2",
@@ -1512,10 +1308,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md",
-      "retrieval_reference_ids": [
-        "turn449986248search0"
-      ]
+      "study": "company-studies/03-brand-and-marketing-craft.md"
     },
     {
       "id": "BR-FI3",
@@ -1529,10 +1322,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md",
-      "retrieval_reference_ids": [
-        "turn941946912search7"
-      ]
+      "study": "company-studies/03-brand-and-marketing-craft.md"
     },
     {
       "id": "BR-FR1",
@@ -1546,10 +1336,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md",
-      "retrieval_reference_ids": [
-        "turn830465935view3"
-      ]
+      "study": "company-studies/03-brand-and-marketing-craft.md"
     },
     {
       "id": "BR-FR2",
@@ -1563,10 +1350,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md",
-      "retrieval_reference_ids": [
-        "turn218467473search8"
-      ]
+      "study": "company-studies/03-brand-and-marketing-craft.md"
     },
     {
       "id": "BR-FR3",
@@ -1580,10 +1364,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md",
-      "retrieval_reference_ids": [
-        "turn218467473search6"
-      ]
+      "study": "company-studies/03-brand-and-marketing-craft.md"
     },
     {
       "id": "BR-FR4",
@@ -1597,10 +1378,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md",
-      "retrieval_reference_ids": [
-        "turn933128802search1"
-      ]
+      "study": "company-studies/03-brand-and-marketing-craft.md"
     },
     {
       "id": "BR-WE1",
@@ -1614,10 +1392,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md",
-      "retrieval_reference_ids": [
-        "turn933128802search3"
-      ]
+      "study": "company-studies/03-brand-and-marketing-craft.md"
     },
     {
       "id": "BR-WE2",
@@ -1631,10 +1406,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md",
-      "retrieval_reference_ids": [
-        "turn595660365view2"
-      ]
+      "study": "company-studies/03-brand-and-marketing-craft.md"
     },
     {
       "id": "BR-WE3",
@@ -1648,10 +1420,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md",
-      "retrieval_reference_ids": [
-        "turn506300615view1"
-      ]
+      "study": "company-studies/03-brand-and-marketing-craft.md"
     },
     {
       "id": "BR-VE1",
@@ -1665,10 +1434,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md",
-      "retrieval_reference_ids": [
-        "turn830465935view1"
-      ]
+      "study": "company-studies/03-brand-and-marketing-craft.md"
     },
     {
       "id": "BR-VE2",
@@ -1682,10 +1448,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md",
-      "retrieval_reference_ids": [
-        "turn933128802search5"
-      ]
+      "study": "company-studies/03-brand-and-marketing-craft.md"
     },
     {
       "id": "BR-VE3",
@@ -1699,10 +1462,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md",
-      "retrieval_reference_ids": [
-        "turn536355556view4"
-      ]
+      "study": "company-studies/03-brand-and-marketing-craft.md"
     },
     {
       "id": "BR-VE4",
@@ -1716,10 +1476,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md",
-      "retrieval_reference_ids": [
-        "turn536355556view3"
-      ]
+      "study": "company-studies/03-brand-and-marketing-craft.md"
     },
     {
       "id": "BR-VE5",
@@ -1733,10 +1490,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md",
-      "retrieval_reference_ids": [
-        "turn595660365view0"
-      ]
+      "study": "company-studies/03-brand-and-marketing-craft.md"
     },
     {
       "id": "BR-VE6",
@@ -1750,10 +1504,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md",
-      "retrieval_reference_ids": [
-        "turn595660365view1"
-      ]
+      "study": "company-studies/03-brand-and-marketing-craft.md"
     },
     {
       "id": "BR-DR1",
@@ -1767,10 +1518,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md",
-      "retrieval_reference_ids": [
-        "turn536355556view0"
-      ]
+      "study": "company-studies/03-brand-and-marketing-craft.md"
     },
     {
       "id": "BR-DR2",
@@ -1784,10 +1532,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md",
-      "retrieval_reference_ids": [
-        "turn536355556view1"
-      ]
+      "study": "company-studies/03-brand-and-marketing-craft.md"
     },
     {
       "id": "BR-DR3",
@@ -1801,10 +1546,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md",
-      "retrieval_reference_ids": [
-        "turn536355556view2"
-      ]
+      "study": "company-studies/03-brand-and-marketing-craft.md"
     },
     {
       "id": "BR-DR4",
@@ -1818,10 +1560,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md",
-      "retrieval_reference_ids": [
-        "turn941946912search5"
-      ]
+      "study": "company-studies/03-brand-and-marketing-craft.md"
     },
     {
       "id": "X-R01",
@@ -1835,10 +1574,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "Primary standard explanation",
-      "study": "02-design-principles.md",
-      "retrieval_reference_ids": [
-        "turn312676973view3"
-      ]
+      "study": "02-design-principles.md"
     },
     {
       "id": "X-R02",
@@ -1852,10 +1588,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "Primary standard explanation",
-      "study": "02-design-principles.md",
-      "retrieval_reference_ids": [
-        "turn322102031view1"
-      ]
+      "study": "02-design-principles.md"
     },
     {
       "id": "X-R03",
@@ -1869,10 +1602,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "Primary standard explanation",
-      "study": "02-design-principles.md",
-      "retrieval_reference_ids": [
-        "turn312676973view0"
-      ]
+      "study": "02-design-principles.md"
     },
     {
       "id": "X-R04",
@@ -1886,10 +1616,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "Primary standard explanation",
-      "study": "02-design-principles.md",
-      "retrieval_reference_ids": [
-        "turn312676973view1"
-      ]
+      "study": "02-design-principles.md"
     },
     {
       "id": "X-R05",
@@ -1903,10 +1630,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "Primary standard explanation",
-      "study": "02-design-principles.md",
-      "retrieval_reference_ids": [
-        "turn312676973view2"
-      ]
+      "study": "02-design-principles.md"
     },
     {
       "id": "X-R06",
@@ -1920,10 +1644,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "Primary standard explanation",
-      "study": "02-design-principles.md",
-      "retrieval_reference_ids": [
-        "turn322102031view2"
-      ]
+      "study": "02-design-principles.md"
     },
     {
       "id": "X-R07",
@@ -1937,10 +1658,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "Primary research",
-      "study": "02-design-principles.md",
-      "retrieval_reference_ids": [
-        "turn481026568search4"
-      ]
+      "study": "02-design-principles.md"
     },
     {
       "id": "X-R08",
@@ -1954,10 +1672,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "Primary practitioner guidance",
-      "study": "02-design-principles.md",
-      "retrieval_reference_ids": [
-        "turn481026568search5"
-      ]
+      "study": "02-design-principles.md"
     },
     {
       "id": "X-R09",
@@ -1971,10 +1686,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "Primary practitioner guidance",
-      "study": "02-design-principles.md",
-      "retrieval_reference_ids": [
-        "turn322102031view3"
-      ]
+      "study": "02-design-principles.md"
     },
     {
       "id": "X-R10",
@@ -1988,10 +1700,7 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "Official performance guidance",
-      "study": "02-design-principles.md",
-      "retrieval_reference_ids": [
-        "turn322102031view0"
-      ]
+      "study": "02-design-principles.md"
     }
   ],
   "images": [
@@ -3514,8 +3223,8 @@
       "evidence_category": "Original proposal",
       "study": "04-design-directions.md",
       "status": "Exploratory concept; not a current product screenshot or approved final design",
-      "bytes": 17817,
-      "sha256": "a4ba56cccac25f8654c1263b68151f959ae1c0a7ce0f2231a8305e1e055d577a",
+      "bytes": 17931,
+      "sha256": "8af1342284db7dce86e07322a041587c79f91c48e85dfcc8cebfbed46d9daa0c",
       "processing": "Original SVG; no third-party reference image embedded."
     },
     {
@@ -3531,8 +3240,8 @@
       "evidence_category": "Original proposal",
       "study": "04-design-directions.md",
       "status": "Exploratory concept; not a current product screenshot or approved final design",
-      "bytes": 18203,
-      "sha256": "0d12f631a5a8a20e3489274dc6d2c7221c7b8fe0d16a769cd00f5ad73362d2a9",
+      "bytes": 18317,
+      "sha256": "689dcb80aea1db36c0b9fe89bca96f02b56f628cd2a4328c477afb8224202365",
       "processing": "Original SVG; no third-party reference image embedded."
     },
     {
@@ -3548,8 +3257,8 @@
       "evidence_category": "Original proposal",
       "study": "04-design-directions.md",
       "status": "Exploratory concept; not a current product screenshot or approved final design",
-      "bytes": 21386,
-      "sha256": "a8ddc48994d8365dcabd7026c8326ae4afc48827934afcdbc85e6a6e1f1b07eb",
+      "bytes": 21500,
+      "sha256": "52ef4eedcbf85aba60eceb8ad9a9e695f09296550fdbf1a0c1fd4f2c3c8af201",
       "processing": "Original SVG; no third-party reference image embedded."
     },
     {
@@ -3565,8 +3274,8 @@
       "evidence_category": "Original proposal",
       "study": "04-design-directions.md",
       "status": "Exploratory concept; not a current product screenshot or approved final design",
-      "bytes": 17532,
-      "sha256": "0e7b92b6b4364fdcbcb962d007544453075f356ca94d34dc7b61c4aad42fd659",
+      "bytes": 17646,
+      "sha256": "2e9d1991627effdac6647e179ce94c0a090fe64b430796255d01bd0d94c1b55b",
       "processing": "Original SVG; no third-party reference image embedded."
     },
     {
@@ -3582,8 +3291,8 @@
       "evidence_category": "Original proposal",
       "study": "04-design-directions.md",
       "status": "Exploratory concept; not a current product screenshot or approved final design",
-      "bytes": 17851,
-      "sha256": "6c151aabf9b44821ab5e583fda5084fa9e1b25f0b30ec72d041ced670d3a786c",
+      "bytes": 17965,
+      "sha256": "bfda82c963d505d6aab8dad600147fa466c0f3ce80e65635b9a15a8a9c10fe86",
       "processing": "Original SVG; no third-party reference image embedded."
     },
     {
@@ -3599,9 +3308,29 @@
       "evidence_category": "Original proposal",
       "study": "04-design-directions.md",
       "status": "Exploratory concept; not a current product screenshot or approved final design",
-      "bytes": 17264,
-      "sha256": "eb28a0a9e3b8dbea5e364c97d54f2685fb4e17f9f55a07e21f36354da5b1d011",
+      "bytes": 17378,
+      "sha256": "1a2f58dd2a95d511d485a8cdf81ac5a2b243ef94d702b13ec3934390c07ad22a",
       "processing": "Original SVG; no third-party reference image embedded."
     }
-  ]
+  ],
+  "concept_overview": {
+    "local_path": "images/concepts/directions-overview.png",
+    "width": 2400,
+    "height": 2250,
+    "bytes": 1410018,
+    "sha256": "b0e06295b86e8ab6824de171e1b630dbc5e73421a07e25251ded4da490b53460",
+    "credit": "Original Summon design research concepts; AI-assisted vector studies",
+    "created_date": "2026-12-01",
+    "evidence_category": "Original proposal overview",
+    "processing": "Raster overview composed from the six original concept SVGs; a browsing aid, not a seventh direction.",
+    "composed_from": [
+      "a-quiet-studio",
+      "b-editorial-workbench",
+      "c-precision-instrument",
+      "d-playful-modular",
+      "e-natural-focus",
+      "f-luminous-field"
+    ],
+    "study": "04-design-directions.md"
+  }
 }

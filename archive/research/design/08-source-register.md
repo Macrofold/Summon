@@ -745,6 +745,8 @@ These six deliberately comparable studies show the same Summon content with diff
 - [E · Natural Focus](images/concepts/e-natural-focus.svg): Gentle organic color and tactile restraint create a calmer sense of place. Warm and personal; risk: atmosphere must preserve contrast and state meaning.
 - [F · Luminous Field](images/concepts/f-luminous-field.svg): Light, translucency, and layered depth emphasize a surface above the desktop. Memorable spatial expression; risk: transparency and motion need strong fallbacks.
 
+The [directions overview](images/concepts/directions-overview.png) is a 2400 × 2250 px raster contact sheet of those same six original boards. It is a convenience artifact, not a seventh direction; its dimensions, file size, hash, and composition provenance are recorded separately in `sources.json`.
+
 ## Verification and limits
 
 The register normalizes metadata from three parallel primary-source studies. URLs were deduplicated by normalized full URL; source-local IDs remain traceable. The combined JSON records all image file hashes and processing notes. It does not assert ownership of third-party material, verify a signed-in product interaction, measure the products’ performance, or establish that a visual pattern caused a commercial outcome.

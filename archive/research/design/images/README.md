@@ -20,7 +20,7 @@ Publication dates belong to the source page or asset where known. Retrieval date
 
 ## `concepts/`
 
-Six original 1600 × 1000 SVG studies pair an app composition with a marketing hero: A Quiet Studio, B Editorial Workbench, C Precision Instrument, D Playful Modular, E Natural Focus, and F Luminous Field. They share comparable content so the visual differences can be assessed. The artwork is AI-assisted research, clearly labeled as a proposal; it is not a current Summon screenshot, an approved brand, or a tested UI.
+Six original 1600 × 1000 SVG studies pair an app composition with a marketing hero: A Quiet Studio, B Editorial Workbench, C Precision Instrument, D Playful Modular, E Natural Focus, and F Luminous Field. They share comparable content so the visual differences can be assessed. The artwork is AI-assisted research, clearly labeled as a proposal; it is not a current Summon screenshot, an approved brand, or a tested UI. `directions-overview.png` is a raster contact sheet of the same six boards, recorded separately in the manifest rather than counted as another direction.
 
 The boards use system/font-family fallbacks and do not bundle third-party font software. Rendering may vary by installed fonts. They illustrate direction, not final typography licensing, token values, platform behavior, responsive implementation, or accessibility conformance. Their rationale lives in [Design directions](../04-design-directions.md).
 

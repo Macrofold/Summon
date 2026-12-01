@@ -43,7 +43,7 @@ Prototype with available system or appropriately licensed fonts. Do not ship ano
 
 ## Motion: task feedback, continuity and atmosphere
 
-These are different roles and should have different budgets. Task feedback should be immediate. Continuity can be brief and interruptible. Atmosphere belongs mainly to marketing or a user-selected theme. Summon's existing approximately 120–150-ms transitions and under-150-ms interactive target are product constraints, not permission to stack several sequential animations. Reduced Motion should remove nonessential movement and preserve the information through static states. [UI rules](../../../.agents/rules/ui-ux.md).
+These are different roles and should have different budgets. Task feedback should be immediate. Continuity can be brief and interruptible. Atmosphere belongs mainly to marketing or a user-selected theme. Summon's existing approximately 120–150-ms transitions and under-150-ms interactive target are product constraints, not permission to stack several sequential animations. Under the existing Reduced Motion contract, the overlay transition becomes instant, drag/hover springs are disabled, and a pulsing indicator becomes a steady state. [UI rules](../../../.agents/rules/ui-ux.md) · [Accessibility contract](../../../docs/features/platform/accessibility-and-performance.md).
 
 For a marketing demonstration, let the viewer start/replay the sequence, understand it without audio, and see the same meaning in a static storyboard. Avoid scroll hijacking, cursor-following effects that interfere with selection, and a page that remains blank until animation initializes.
 

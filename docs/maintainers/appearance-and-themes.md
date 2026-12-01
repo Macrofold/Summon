@@ -9,6 +9,11 @@ Core macOS appearance work (`THM01`, `THM02`) and Windows Phase W2 visual craft 
 
 ## Tasks & Verification Gates
 
+### `THM05` — Design Language and Marketing Research
+- **Research complete — December 1, 2026; subsequent design and implementation remain proposed.** The [design research archive](../../archive/research/design/README.md) contains 24 company studies, sourced visual references, recommended principles, six original direction studies, and guidance for the app, account surfaces and future marketing site. Existing appearance contracts and all 18 themes remain controlling.
+- **Next decision:** Mike selects a shared visual direction and initial audience emphasis using the [direction comparison](../../archive/research/design/04-design-directions.md); see [`OQ-VIS-01`](needs-design.md#visual-language-and-marketing-direction-oq-vis-01).
+- **Proposed follow-through:** After selection, define the compact token/component kit and app/site examples described in the [blueprint](../../archive/research/design/05-design-system-blueprint.md), then evaluate them with the [validation tasks](../../archive/research/design/07-validation-and-adoption.md). Completion means an adopted direction, representative states across themes/platforms, and an implementation scope approved by Mike. Research does not authorize runtime changes, remove existing human/hardware gates, or establish a live marketing site.
+
 ### `THM01` — Backdrop Blur, Independent Light/Dark Tint, Hover Glow & Theme Studio
 - [x] **Completed November 28, 2026 (implementation & automated checks).**
   - Fixed Reduce Transparency opaque backdrop wall in `OverlayRootView.swift`; added independent Light (`20%` default) and Dark (`25%` default) tint sliders.
@@ -34,3 +39,4 @@ Core macOS appearance work (`THM01`, `THM02`) and Windows Phase W2 visual craft 
   - [x] Delivered all 18 dual-mode themes (with automated WCAG 2.1 AA contrast verification), all 7 surface materials (`clearGlass` through `crtPhosphor` CSS/SVG treatments), shared 3-route `ThemeStudio.tsx` (`Overview` / `Edit Theme` / `Change Theme` + `My Themes` CRUD) in Settings and Floating HUD Popover, configurable running-process glow color, Reading Text Scale, and Windows Reduce Transparency / High Contrast reactivity.
   - [x] Implemented isolated [`EXP-W2-BLUR`](../projects/windows-direct-parity-design.md#exp-w2-blur--windows-dynamic-behind-overlay-backdrop-blur-phase-w2) service (`backdropBlurService.ts` + `resolveBackdropBlurFilterSpec` + `OverlayRoot.tsx`) supporting `dwm-acrylic` and `snapshot-filter` across all 6 `BackdropBlurStyle` presets with Reduce Transparency fallback (unit-tested in `windows/tests/unit/syncAndSqlite.test.ts`).
   - [ ] **Human / Physical Windows Verification (`EXP-W2-BLUR` hardware A/B + visual audit):** Benchmark `dwm-acrylic` vs. `snapshot-filter` (`< 150 ms` p95 summon, `0 px` multi-DPI drift, zero focus-loss grey-out) and visually verify all 6 blur styles, 7 surface materials, Light/Dark tint sliders, Theme Studio focus borders, and Windows Transparency/Animation/High Contrast settings on physical Windows 10/11 hardware.
+

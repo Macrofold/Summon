@@ -62,7 +62,7 @@ Material's expressive work, Canva's editor, Dropbox's brand system and Framer's 
 
 ## Finding 7: trust is visible in recovery and scope
 
-For a local-first tool that may later execute actions and share work, visual polish includes understandable consequences. The source systems repeatedly distinguish state, hierarchy and scope; Summon's own sync designs already make these operational concerns concrete. A quiet interface must still surface an unsaved edit or unresolved conflict. [Existing sync UI owner](../../../docs/projects/personal-cloud-sync-ui-design.md).
+For a local-first tool that already runs Terminal commands and may later add broader action chains and sharing, visual polish includes understandable consequences. The source systems repeatedly distinguish state, hierarchy and scope; Summon's own sync designs already make these operational concerns concrete. A quiet interface must still surface an unsaved edit or unresolved conflict. [Existing sync UI owner](../../../docs/projects/personal-cloud-sync-ui-design.md).
 
 **Summon application:** Keep local-only, synced, shared, running and failed states distinguishable without permanent noise. Explain what an action touches before it can surprise the user. Retain undo/history where the existing product supports them; do not use calming language to conceal uncertainty.
 

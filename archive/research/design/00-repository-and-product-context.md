@@ -36,6 +36,16 @@ Current source and specifications describe:
 
 These are source/spec observations, not a claim that this research ran either desktop app. See [card specifications](../../../docs/features/cards/README.md), [workspace specifications](../../../docs/features/workspace/README.md), [appearance specification](../../../docs/features/appearance/themes-and-theme-studio.md), and [sync tracker](../../../docs/maintainers/personal-cloud-sync.md).
 
+### Existing visual evidence
+
+![Existing Summon Studio canvas with reusable cards and Master List](../../../AppStore/Screenshots/01_studio_light_canvas.png)
+
+*Existing repository App Store image: Studio canvas, reusable cards and Master List. This shows the product's spatial starting point; it was not captured live during this research.*
+
+![Existing Summon editor showing reusable references and backlinks](../../../AppStore/Screenshots/02_tokyo_night_editor_backlinks.png)
+
+*Existing repository App Store image: editor and “Used by” relationships in the Tokyo Night presentation. Some listing images predate the latest Theme Studio and account work; current specifications and source remain the behavior evidence.*
+
 ## 3. The ambition beyond snippets
 
 [PRODUCT_IDEAS.md](../../../PRODUCT_IDEAS.md) presents a progression toward a summonable spatial action surface and composable widget environment. Its proposed families include fill-in templates, actions and macros, conditional checklists, scratchpads, drag-and-drop shelves, timers and live information, AI transformations, pinning and peek mode, reference/counter tools, and context-aware profiles. It also explores personal continuity, team sharing, community boards and a companion touch surface.

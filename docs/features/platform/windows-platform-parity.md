@@ -48,6 +48,11 @@ All in-app keyboard shortcuts follow native Windows conventions (`Ctrl` instead 
 | Interrupt Active Terminal Process | `Ctrl+C` (inside terminal) | `Ctrl+C` (inside terminal) |
 | Copy / Paste Inside Embedded Terminal | `⌘C` / `⌘V` | `Ctrl+Shift+C` / `Ctrl+Shift+V` (and `Ctrl+C` copies only when text is selected, otherwise sends `SIGINT`!) |
 | Grid Snap While Dragging / Resizing | Hold `Shift` | Hold `Shift` |
+| Overlay Quick-Jump Command Palette *(Target)* | `⌘K` | `Ctrl+K` |
+| Quick Profile Switch (`1`–`9` / Prev / Next) *(Target)* | `⌘1`–`⌘9`, `⌘[` / `⌘]` | `Ctrl+1`–`Ctrl+9`, `Ctrl+[` / `Ctrl+]` |
+| Copy Snippet Without Auto-Paste | `⌥+Click` / `⌥+Enter` | `Alt+Click` / `Alt+Enter` |
+| Insert Timestamp Header in Scratchpad *(Target)* | `⌘⇧D` | `Ctrl+Shift+D` |
+| Temporarily Unlock Click-Through Pinned Card *(Target)* | Hold `Option` | Hold `Alt` |
 | Close / Dismiss Innermost Layer | `Esc` | `Esc` |
 
 > **Critical Windows Terminal Copy/Paste Rule:** Inside an interactive Terminal card on Windows, `Ctrl+C` **MUST send `SIGINT`** (interrupt running command) whenever there is no active text selection in the terminal. `Ctrl+Shift+C` always copies selected terminal text, and `Ctrl+Shift+V` (plus right-click paste) pastes into the terminal. If text *is* selected inside the terminal, an optional Settings toggle (default: **Ctrl+C copies when text is selected, otherwise sends interrupt**, matching Windows Terminal) makes both muscle memories work effortlessly.

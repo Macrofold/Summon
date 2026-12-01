@@ -1,8 +1,8 @@
 # Feature Spec: Browser Cards (Expandable Persistent-Cookie Web Cards)
 
 - **Applies To:** macOS (App Store & Direct), Windows (Direct — Phase W1)
-- **Status:** Canonical Specification
-- **Related Specs:** [Card Creation & Type System](../workspace/card-creation-and-type-system.md), [Spatial Canvas & Layout](../workspace/spatial-canvas-and-layout.md), [Overlay Lifecycle & Focus](../platform/overlay-lifecycle-and-focus.md)
+- **Status:** Canonical Specification *(Core Browser card implemented; parameterized Home URLs, `@Browser` URL composition, and Tear-Off Pinning are Target Additions)*
+- **Related Specs:** [Card Creation & Type System](../workspace/card-creation-and-type-system.md), [Spatial Canvas & Layout](../workspace/spatial-canvas-and-layout.md), [Dynamic Variables & Live System Tokens](../composition/dynamic-variables-and-tokens.md), [Composable Card Outputs & Token Metrics](../composition/composable-outputs-and-token-metrics.md), [Tear-Off Pinning & Hold-to-Peek](../workspace/tear-off-pinning-and-hold-to-peek.md), [Overlay Lifecycle & Focus](../platform/overlay-lifecycle-and-focus.md)
 
 ---
 
@@ -47,6 +47,9 @@ Every Browser card operates across three clean, explicit states:
 
 ### 4.1 Home URL & Smart URL Resolution
 - Each Browser card stores a configured **Home URL** (`browserURL`, default `https://google.com`), editable in the Card Editor or updated in 1 click via **"Set current page as Home URL"** in the browser's `•••` menu.
+- **Dynamic Variables, Tear-Off Pinning & `@` URL Composition *(Target — Pro)*:**
+  - `Home URL` may include `{{variables}}` and `{{clipboard}}` (e.g., `https://linear.app/acme/issue/{{Ticket={{clipboard}}}}`), prompting via the inline Fill-In Popover when opening from the Closed state (see [Dynamic Variables & Live System Tokens §5](../composition/dynamic-variables-and-tokens.md#5-cross-card-usage-rules)).
+  - Any Browser card can be pinned independently onto the desktop via [Tear-Off Pinning](../workspace/tear-off-pinning-and-hold-to-peek.md#33-card-type-behavior-when-pinned) while preserving its live session, and referenced via `@BrowserCard` inside Snippets to emit its current live URL (or Home URL when closed) per [Composable Card Outputs §2](../composition/composable-outputs-and-token-metrics.md#2-generalized--reference-output-matrix).
 - **Smart Input Normalization** (for both Home URL and the live Address Bar):
   - Full URLs with scheme (`https://…`, `http://…`) load directly.
   - Local dev addresses (`localhost:3000`, `127.0.0.1:8080`, `[::1]:5173`) automatically prepend `http://`.

@@ -1,8 +1,8 @@
 # Feature Spec: Snippet Cards, Live `@` Composition, Backlinks & Auto-Paste
 
 - **Applies To:** macOS (App Store & Direct), Windows (Direct — Phase W1)
-- **Status:** Canonical Specification
-- **Related Specs:** [Card Creation & Type System](../workspace/card-creation-and-type-system.md), [Profiles & Master List](../workspace/profiles-and-master-list.md), [Overlay Lifecycle & Focus](../platform/overlay-lifecycle-and-focus.md), [Windows Platform Parity](../platform/windows-platform-parity.md)
+- **Status:** Canonical Specification *(Core `@` Snippet composition & Auto-Paste implemented; dynamic `{{variables}}`, cross-type `@` outputs, and live Token metrics are Target Additions — see [`composition/`](../composition/README.md))*
+- **Related Specs:** [Card Creation & Type System](../workspace/card-creation-and-type-system.md), [Dynamic Variables & Live System Tokens](../composition/dynamic-variables-and-tokens.md), [Composable Card Outputs & Token Metrics](../composition/composable-outputs-and-token-metrics.md), [Profiles & Master List](../workspace/profiles-and-master-list.md), [Overlay Lifecycle & Focus](../platform/overlay-lifecycle-and-focus.md), [Windows Platform Parity](../platform/windows-platform-parity.md)
 
 ---
 
@@ -21,7 +21,10 @@ Snippet cards turn repetitive prompts, code templates, checklists, and replies i
   - A card MAY reference another card multiple times (each occurrence has its own `occurrenceId`).
   - A card MAY reference cards across arbitrary nesting depths (A → B → C → D …) with **no artificial depth limit**.
   - **Self-references** (`A → A`), **circular references** (`A → B → A` or transitive `A → B → C → A`), and **cross-profile references** are strictly disallowed.
-  - Only cards of type `snippet` are valid `@` reference targets. *(Note: Future composable card types from [`PRODUCT_IDEAS.md`](../../../PRODUCT_IDEAS.md) can opt into text-output composability later without changing the segment model.)*
+  - **Eligible `@` Reference Targets:** In Basic (Free), Snippet cards reference other `snippet` cards. Under the generalized [Composable Card Outputs](../composition/composable-outputs-and-token-metrics.md) specification (Pro), Snippet cards may also embed live references to **`checklist`** (checked clauses), **`scratchpad`** (live notes), **`reference`** (Markdown / Color Palette), **`terminal`** (last `N` ANSI-stripped lines, Direct/Windows), **`shelf`** (AI Context Pack checked text files), **`timer`** (status/elapsed summary), **`browser`** (live URL), and **`ai_transform`** (most recent output) cards within the same profile—using the exact same cycle checks, backlinks, and deletion guards!
+- **Dynamic Variables, Live Tokens & Resolved Metrics *(Target Addition — Pro)*:**
+  - Literal text segments may contain `{{variable}}` placeholders and live system tokens (`{{clipboard}}`, `{{date:...}}`, `{{select:...}}`, `{{toggle:...}}`, etc.), deduplicated across the full `@` reference graph and prompted cleanly via the inline Fill-In Popover per [Dynamic Variables & Live System Tokens](../composition/dynamic-variables-and-tokens.md).
+  - The Shared Card Editor footer displays live resolved **Word & Character** counts (Basic) and **Estimated AI Token** counts with per-child breakdown & optional budget warning (Pro) per [Composable Card Outputs & Token Metrics §4](../composition/composable-outputs-and-token-metrics.md#4-live-resolved-token-word--character-counter).
 
 ---
 

@@ -1,8 +1,8 @@
 # Feature Spec: Independent Profiles & Movable Master List
 
 - **Applies To:** macOS (App Store & Direct), Windows (Direct — Phase W1)
-- **Status:** Canonical Specification
-- **Related Specs:** [Spatial Canvas & Layout](./spatial-canvas-and-layout.md), [Card Creation & Type System](./card-creation-and-type-system.md), [Snippet Cards & Composition](../cards/snippet-cards-and-composition.md), [JSON Import & Export](../storage/json-import-export.md)
+- **Status:** Canonical Specification *(Core Profiles & Master List implemented; Auto-Profile Switching, `⌘1`–`⌘9` hotkeys, Quick-Jump & Starter Gallery entry points are Target Additions)*
+- **Related Specs:** [Spatial Canvas & Layout](./spatial-canvas-and-layout.md), [Card Creation & Type System](./card-creation-and-type-system.md), [Context Switching, Zones & Quick-Jump](./context-switching-zones-and-quick-jump.md), [Onboarding & Starter Boards](./onboarding-and-starter-boards.md), [Snippet Cards & Composition](../cards/snippet-cards-and-composition.md), [JSON Import & Export](../storage/json-import-export.md)
 
 ---
 
@@ -43,7 +43,7 @@ Switching from Profile A to Profile B MUST execute cleanly in under `200 ms` wit
 4. Activate Profile B, restoring Profile B's dedicated cards, Master List frame, and Master List scroll position.
 5. Persist `lastSelectedProfileId` so Summon reopens directly into Profile B on next launch.
 
-*(Note: Live Terminal processes and minimized Browser sessions in Profile A continue running silently in the background when switching to Profile B; switching back to Profile A immediately reflects their live running state and glowing badges.)*
+*(Note: Live Terminal processes, minimized Browser sessions, ticking Focus Timers, running Macro/AI tasks, and Tear-Off Pinned cards in Profile A continue running silently in the background when switching to Profile B; switching back to Profile A immediately reflects their live running state and glowing badges. Profiles may also switch automatically by frontmost host application or via `⌘1`–`⌘9` / `Ctrl+1`–`Ctrl+9` hotkeys per [Context Switching, Zones & Quick-Jump](./context-switching-zones-and-quick-jump.md).)*
 
 ---
 
@@ -54,22 +54,22 @@ Switching from Profile A to Profile B MUST execute cleanly in under `200 ms` wit
 - **Movable:** Dragging the Master List header bar repositions the panel freely (with live `Shift`-to-grid 16-pt snapping and usable-bounds clamping) and saves per-profile.
 - **8-Edge Resizable:** Supports full 8-edge & corner window-style resizing with `Shift`-to-grid snapping and non-destructive clamping on smaller displays.
 - **Header Controls:**
-  - Compact **Profile Switcher** button (shows active profile name; opens keyboard-navigable switcher with Create Profile & Manage Profiles actions).
-  - **`+ New`** button (opens the New Card Type Picker modal).
-  - Search input bar for instant live filtering of all cards in the active profile.
+  - Compact **Profile Switcher** button (shows active profile name + optional `Auto · <App>` badge when auto-switched; opens keyboard-navigable switcher with **Create Profile**, **Manage Profiles**, **Lock Profile**, and **Browse Starter Boards…** actions).
+  - **`+ New`** button (opens the New Card Type Picker modal; subtle secondary **`+ Zone`** action in the Master List footer or canvas context menu).
+  - Search input bar for instant live filtering of all cards in the active profile (plus optional compact card-type filter chips when browsing large boards; cross-profile keyboard jump is available anytime via **`⌘K` / `Ctrl+K`** Quick-Jump).
 
 ### 3.2 List Behavior & Row Capabilities
 - **Canonical Ordering:** When the search bar is empty, all cards in the active profile are listed in **case-insensitive title order** with a stable ID tie-breaker.
 - **Live Search:** Typing in the Master List search bar filters cards using the exact same **3-tier field-priority search engine** as the `@` Mention Picker (Tier 1: Canonical Title → Tier 2: Description → Tier 3: Own Literal Content; prefix matches precede substring matches; matched excerpts highlight exact original substrings).
 - **Virtualized Performance:** Supports `3,000+` cards smoothly via row virtualization while preserving exact per-profile vertical scroll offset across profile switches and overlay dismissals.
 - **Per-Row Presentation & Actions:**
-  - **Card Type Icon** (pulsating with the configured running glow color if that Terminal or Browser card is currently running!).
+  - **Card Type Icon** (pulsating with the configured running glow color if that Terminal, Browser, Focus Timer, Macro Stack, or AI Transform card is currently active/running!).
   - **Title** + optional subtle subtitle (description or matched search excerpt).
-  - **Click Row:** Executes the card's primary action (copies/auto-pastes Snippet, runs Terminal command if idle, or expands Browser card).
+  - **Click Row:** Executes the card's primary action (copies/auto-pastes Snippet, runs Terminal command if idle, expands Browser card, runs Action/Macro/AI Transform, starts/pauses Timer, or opens Checklist/Scratchpad/Reference/Drop Shelf).
   - **Dedicated Visibility Toggle (`Eye` icon):** Toggles `isDedicatedVisible` directly from the row without opening the editor:
     - Turning **OFF** hides the card from the freeform canvas while keeping it fully accessible in the Master List, `@` references, and backlinks (and preserving its stored canvas coordinates!).
     - Turning **ON** restores the card to its saved canvas frame (or assigns a clean cascading frame if it had never been displayed on the canvas before) and brings it to the front.
-  - **Edit Button (`✎`):** Opens the Shared Card Editor for that card.
+  - **Edit Button (`✎`):** Opens the Shared Card Editor for that card (row context menu also provides **Pin / Unpin Card** and **Duplicate**).
 
 ### 3.3 Soft Ambient Target Highlighting
 - Hovering or keyboard-focusing a Master List row whose card is visible on the canvas (or hovering a **Used by** backlink row in the Card Editor) radiates a **soft, non-interactive ambient glow highlight** around that target card on the canvas (tinted with the user's configured highlight/glow color).

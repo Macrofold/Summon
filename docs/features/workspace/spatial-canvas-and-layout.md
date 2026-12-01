@@ -1,8 +1,8 @@
 # Feature Spec: Spatial Canvas, Freeform Layout & Card Geometry
 
 - **Applies To:** macOS (App Store & Direct), Windows (Direct — Phase W1)
-- **Status:** Canonical Specification
-- **Related Specs:** [Overlay Lifecycle & Focus](../platform/overlay-lifecycle-and-focus.md), [Profiles & Master List](./profiles-and-master-list.md), [Card Creation & Type System](./card-creation-and-type-system.md), [Terminal Cards](../cards/terminal-cards.md), [Browser Cards](../cards/browser-cards.md)
+- **Status:** Canonical Specification *(Core canvas, 8-edge resize & Shift-grid implemented; Spatial Zones, inline interactive cards & Tear-Off Pin chrome are Target Additions)*
+- **Related Specs:** [Overlay Lifecycle & Focus](../platform/overlay-lifecycle-and-focus.md), [Profiles & Master List](./profiles-and-master-list.md), [Card Creation & Type System](./card-creation-and-type-system.md), [Tear-Off Pinning & Hold-to-Peek](./tear-off-pinning-and-hold-to-peek.md), [Context Switching, Zones & Quick-Jump](./context-switching-zones-and-quick-jump.md), [Card-Type Specs](../cards/README.md)
 
 ---
 
@@ -34,14 +34,15 @@ When a new card is created in the active profile:
 - Canvas layering strictly separates functional tiers (bottom to top):
   1. Backdrop blur & subtle tint veil
   2. Shift-to-grid visual dot grid & alignment crosshairs (visible only while Shift-snapping)
-  3. Dedicated Canvas Cards (ordered by `zIndex`)
-  4. Soft ambient target highlight glow (non-interactive, radiates around highlighted card)
-  5. Floating hover description popover
-  6. Floating Master List panel
-  7. Expanded Browser Card windows
-  8. Shared Floating Card Editor
-  9. Top HUD pill & status/error banners
-  10. Floating modals (Card Type Picker, Profile modals, Delete confirmation/blocked alerts)
+  3. **Spatial Zones** *(Target — translucent visual grouping frames behind cards; see [Context Switching, Zones & Quick-Jump §3](./context-switching-zones-and-quick-jump.md#3-spatial-zones-visual-grouping-frames))*
+  4. Dedicated Canvas Cards (ordered by `zIndex`)
+  5. Soft ambient target highlight glow (non-interactive, radiates around highlighted card)
+  6. Floating hover description popover
+  7. Floating Master List panel
+  8. Expanded Browser Card windows
+  9. Shared Floating Card Editor
+  10. Top HUD pill & status/error banners
+  11. Floating popovers & modals (Fill-In Variable Popover, AI Transform Result Popover, Quick-Jump `⌘K`/`Ctrl+K`, Card Type Picker, Profile modals, Delete confirmation/blocked alerts, Onboarding Welcome Card)
 
 ---
 
@@ -94,9 +95,11 @@ A user frequently creates a layout on a large external monitor (e.g., `2560 × 1
 
 ---
 
-## 5. Clean Header-Only Card Presentation
+## 5. Clean Header-Only & Inline Interactive Card Presentation
 
-To keep the canvas serene, scannable, and free of visual clutter, dedicated cards on the canvas display a clean header surface (except Terminal cards that explicitly toggle on the interactive mini-terminal):
+To keep the canvas serene, scannable, and free of visual clutter:
+- **Action-Button Cards (`Snippet`, closed/minimized `Browser`, non-mini `Terminal`, `Action`, `Macro Stack`, `AI Transform`):** Always render a clean **header-only surface**—NEVER dumping raw multiline prompt body text onto the canvas tile.
+- **Purpose-Built Inline Surface Cards (`Checklist`, `Scratchpad`, `Reference`, `Focus Timer`, `Drop Shelf`, and mini-terminal-enabled `Terminal`):** Render their clean, purpose-built interactive/glanceable interior whenever sized above their minimum inline threshold (collapsing cleanly to a compact header + summary pill when resized tiny), while reserving the **top header strip** for dragging and the **8 outer edges** for window-style resizing!
 
 ### 5.1 Visual Modes on Canvas
 - **No Body-Text Clutter:** Snippet cards NEVER dump raw multiline snippet body text onto the canvas tile.
@@ -113,7 +116,8 @@ To keep the canvas serene, scannable, and free of visual clutter, dedicated card
 - **Top-Left Corner:** Always displays the **Card Type Corner Badge** (Snippet copy icon, Terminal icon, or Browser globe icon), glowing with a soft pulsating halo whenever a Terminal or Browser card has an active running process/session. (See [Card Creation & Type System](./card-creation-and-type-system.md).)
 - **Top-Right Corner:**
   - **Browser Cards:** Always display the **Open in System Browser (`↗`)** circular button (when not dragging/resizing).
-  - **All Cards (On Hover or Keyboard Focus):** Reveal a crisp circular **Edit (`✎`)** button in the top-right corner. Clicking it opens the Shared Card Editor for that card without triggering the card's primary click action.
+  - **All Cards (On Hover or Keyboard Focus):** Reveal crisp circular **Pin (`📌`)** *(Target — Tear-Off Pinning, Pro)* and **Edit (`✎`)** buttons in the top-right corner. Clicking either performs its action cleanly without triggering the card's primary click action.
+  - **Currently Pinned Cards *(Target)*:** Show a calm **`Pinned`** status pill on the main canvas slot so users know the card is floating independently on the desktop.
 - **Copy Confirmation Badge:** When a Snippet card is clicked, a centered accent-colored pill (`✓ Copied`) appears briefly over the card during dismissal.
 
 ### 5.3 Floating Hover Description Popover

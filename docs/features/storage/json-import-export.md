@@ -56,13 +56,19 @@ Summon uses **one self-contained, versioned, pretty-printed UTF-8 JSON format** 
 
 ### 2.4 Privacy Exclusions & "Sanitize for Sharing"
 - **ALWAYS Excluded (Never Exported):**
-  - Strictly local machine settings (global OS shortcut keycodes, Launch at Login, Show in Dock/Taskbar, Auto-Paste setting, device-local terminal overrides).
+  - Strictly local machine settings (global OS shortcut keycodes, Hold-to-Peek hotkey, Launch at Login, Show in Dock/Taskbar, Auto-Paste setting, device-local terminal/action/shelf path overrides, active Tear-Off Pin geometry).
+  - **BYOK AI Provider API Keys, local Ollama/custom AI endpoint URLs, and cached AI Transform last-output text.**
+  - Per-card recent variable-input history (`{{var}}` recall values) and macOS security-scoped file bookmarks.
+  - Live ticking Timer/Stopwatch runtime state.
   - Embedded browser cookies, sign-in sessions, browsing history, and cache.
   - Live terminal scrollback, environment variables, and running process state.
   - Unfinished blank-title drafts.
-- **Optional `"Sanitize for Sharing"` Toggle** *(Default: OFF for Full Workspace migration/backup)*:
-  - Clears `terminalDirectory` on all Terminal cards so local filesystem paths are never exposed.
-  - Optional sub-checkboxes to also clear `terminalCommand` and replace private/localhost `browserURL` entries (`localhost`, `127.0.0.1`, private IPs).
+- **Optional Export Asset Controls:**
+  - **"Omit label & reference images (text-only JSON)"** checkbox for ultra-clean Git diffs.
+  - **"Omit managed Drop Shelf files"** checkbox (auto-defaulted ON when managed shelf payloads exceed `10 MB` so exports stay compact and within the `100 MB` import cap).
+- **Optional `"Sanitize for Sharing"` Toggle** *(Default: OFF for Full Workspace migration/backup; recommended when sharing community Starter Boards per [Onboarding & Starter Boards](../workspace/onboarding-and-starter-boards.md))*:
+  - Clears `terminalDirectory` on all Terminal cards, local file paths on Action `open_target` cards, and live `reference` file paths on Drop Shelf cards so local filesystem paths are never exposed.
+  - Optional sub-checkboxes to also clear `terminalCommand` and replace private/localhost `browserURL` / `action` URL entries (`localhost`, `127.0.0.1`, private IPs).
   - Marks `"sanitized": true` in the export envelope.
 
 ---

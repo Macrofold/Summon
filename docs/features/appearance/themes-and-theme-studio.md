@@ -1,8 +1,8 @@
 # Feature Spec: Dual-Mode Themes, Surface Materiality, Backdrop Blur & Theme Studio
 
 - **Applies To:** macOS (App Store & Direct), Windows (Direct — Phase W1 core Light/Dark + presets, Phase W2 full 18-theme Studio & blur parity)
-- **Status:** Canonical Specification
-- **Related Specs:** [Accessibility & Performance](../platform/accessibility-and-performance.md), [Card Creation & Type System](../workspace/card-creation-and-type-system.md), [Spatial Canvas & Layout](../workspace/spatial-canvas-and-layout.md), [JSON Import & Export](../storage/json-import-export.md)
+- **Status:** Canonical Specification *(Core 18 themes, Theme Studio & blur implemented; Open-Core Basic 4-theme / Pro full-Studio entitlement gating is Target — see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
+- **Related Specs:** [Accessibility & Performance](../platform/accessibility-and-performance.md), [Card Creation & Type System](../workspace/card-creation-and-type-system.md), [Spatial Canvas & Layout](../workspace/spatial-canvas-and-layout.md), [JSON Import & Export](../storage/json-import-export.md), [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md)
 
 ---
 
@@ -24,7 +24,7 @@ Because Summon floats over the user's entire workspace dozens of times a day, it
 
 ## 3. Built-In Theme Library (18 Dual-Mode Curated Themes)
 
-Every built-in theme defines **both a complete Light palette and a complete Dark palette** (all verified `≥ 4.5:1` WCAG 2.1 AA body-text contrast), plus its own signature surface material, title typography style, and corner geometry:
+Every built-in theme defines **both a complete Light palette and a complete Dark palette** (all verified `≥ 4.5:1` WCAG 2.1 AA body-text contrast), plus its own signature surface material, title typography style, and corner geometry. Under Summon's Open-Core tier model ([Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md)), **4 curated themes** (**`Studio`**, **`Tokyo Night`**, **`Kyoto Washi`**, and **`Catppuccin`**) are permanently included in **Basic (Free)**, while all **18+ curated themes** and custom **Theme Studio (`My Themes`)** editing unlock with **Pro** (with non-destructive downgrade guarantees). All newer surfaces—including **Spatial Zones**, **Tear-Off Pinned cards**, **Quick-Jump**, **Fill-In Variable popovers**, and inline interactive cards (`Checklist`, `Scratchpad`, `Reference`, `Focus Timer`, `Drop Shelf`)—inherit their surfaces, borders, focus rings, and WCAG AA text contrast directly from the active resolved theme.
 
 | Category | Built-In Themes |
 | --- | --- |

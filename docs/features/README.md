@@ -8,7 +8,7 @@
 
 ## 1. Product Vision & Core Principles
 
-**Summon** is a fast, local-first, summonable spatial HUD and composable workbench for macOS and Windows. Invoked above any active application via a global keyboard shortcut, Summon presents an instant 2D canvas of reusable **Snippet**, **Terminal**, and **Browser** cards organized into independent profiles—allowing users to copy/auto-paste composable prompts, run and monitor live terminal workflows, and access persistent web pages without breaking flow.
+**Summon** is a fast, local-first, open-source summonable spatial HUD and composable workbench for macOS and Windows. Invoked above any active application via a global keyboard shortcut, Summon presents an instant 2D canvas of reusable composable cards—spanning **Snippet**, **Terminal**, **Browser**, **Checklist**, **Scratchpad**, **Reference**, **Action**, **Macro Stack**, **Focus Timer**, **File Drop Shelf**, and **On-Device/BYOK AI Transform** cards—organized into independent profiles and optional Spatial Zones so AI developers, builders, visual thinkers, and knowledge workers stay in flow without context switching.
 
 Every feature decision across Summon MUST adhere to six core principles:
 
@@ -28,11 +28,13 @@ Every feature decision across Summon MUST adhere to six core principles:
 | Folder | Role | Key Specifications |
 | --- | --- | --- |
 | [`platform/`](./platform/README.md) | OS lifecycle, overlay presentation, focus, Windows parity, accessibility & performance | [Overlay Lifecycle & Focus](./platform/overlay-lifecycle-and-focus.md), [Windows Platform Parity](./platform/windows-platform-parity.md), [Accessibility & Performance](./platform/accessibility-and-performance.md) |
-| [`workspace/`](./workspace/README.md) | Spatial canvas mechanics, profiles, Master List, and the generalized card type system | [Spatial Canvas & Layout](./workspace/spatial-canvas-and-layout.md), [Profiles & Master List](./workspace/profiles-and-master-list.md), [Card Creation & Type System](./workspace/card-creation-and-type-system.md) |
-| [`cards/`](./cards/README.md) | Complete behavioral specs for every card type | [Snippet Cards & Composition](./cards/snippet-cards-and-composition.md), [Terminal Cards](./cards/terminal-cards.md), [Browser Cards](./cards/browser-cards.md) |
+| [`workspace/`](./workspace/README.md) | Spatial canvas mechanics, profiles, Master List, generalized card types, tear-off pinning, Hold-to-Peek, auto-switching, zones, Quick-Jump, and starter boards | [Spatial Canvas & Layout](./workspace/spatial-canvas-and-layout.md), [Profiles & Master List](./workspace/profiles-and-master-list.md), [Card Creation & Type System](./workspace/card-creation-and-type-system.md), [Tear-Off Pinning & Hold-to-Peek](./workspace/tear-off-pinning-and-hold-to-peek.md), [Context Switching, Zones & Quick-Jump](./workspace/context-switching-zones-and-quick-jump.md), [Onboarding & Starter Boards](./workspace/onboarding-and-starter-boards.md) |
+| [`composition/`](./composition/README.md) | Generalized `{{variable}}` / live token engine, cross-card `@` output contracts, and live resolved Token/Word/Char counters | [Dynamic Variables & Live System Tokens](./composition/dynamic-variables-and-tokens.md), [Composable Card Outputs & Token Metrics](./composition/composable-outputs-and-token-metrics.md) |
+| [`cards/`](./cards/README.md) | Complete behavioral specs for all 11 immutable card types | [Snippet Cards & Composition](./cards/snippet-cards-and-composition.md), [Terminal Cards](./cards/terminal-cards.md), [Browser Cards](./cards/browser-cards.md), [Checklist Cards](./cards/checklist-cards.md), [Scratchpad & Reference Cards](./cards/scratchpad-and-reference-cards.md), [Action & Macro Cards](./cards/action-and-macro-cards.md), [Timer Cards](./cards/timer-cards.md), [File Drop Shelf Cards](./cards/file-drop-shelf-cards.md), [AI Transform Cards](./cards/ai-transform-cards.md) |
 | [`appearance/`](./appearance/README.md) | Dual-mode themes, tactile materials, backdrop blur, and Theme Studio | [Themes & Theme Studio](./appearance/themes-and-theme-studio.md) |
 | [`storage/`](./storage/README.md) | Local storage unification, portable vs machine-local data split, and JSON export/import | [Local Storage & Unification](./storage/local-storage-and-unification.md), [JSON Import & Export](./storage/json-import-export.md) |
 | [`sync/`](./sync/README.md) | Opt-in personal cloud sync, accounts/authentication, granular workspace/widget sync toggles, and version history | [Accounts & Authentication](./sync/accounts-and-authentication.md), [Personal Cloud Sync](./sync/personal-cloud-sync.md), [Version History](./sync/version-history.md) |
+| [`distribution/`](./distribution/README.md) | Open-Core Basic vs. Pro tiers, non-destructive downgrade guarantees, and Apache 2.0 open-source vs. official build rules | [Open-Core Tiers, Entitlements & Open-Source Distribution](./distribution/open-core-tiers-and-entitlements.md) |
 
 ---
 
@@ -44,13 +46,19 @@ Summon ships as **two macOS editions** (to accommodate Mac App Store sandbox rul
 | --- | --- | --- | --- |
 | **Distribution Model** | App-Sandboxed (Mac App Store) | Unsandboxed (Direct Download) | Unsandboxed (Direct Installer) |
 | **Floating Overlay & Global Hotkey** | Full (`⌃Space` default) | Full (`⌃Space` default) | Full (`Ctrl+Space` default) |
-| **Snippet Cards (`@` References & Copy)** | Copy to clipboard (manual `⌘V`) | Copy + optional Auto-Paste (`⌘V`) | Copy + optional Auto-Paste (`Ctrl+V` + elevated fallback toast) |
-| **Terminal Cards (Live Interactive PTY)** | Unavailable (explains Direct edition) | Full (login shell, interactive mini-terminal) | Full (per-card Shell Selector: Default / PowerShell / WSL / Git Bash / CMD) |
+| **Snippet Cards (`@` References, Variables & Copy)** | Copy to clipboard (manual `⌘V`) + dynamic `{{variables}}` & token counts | Copy + optional Auto-Paste (`⌘V`) + dynamic `{{variables}}` & token counts | Copy + optional Auto-Paste (`Ctrl+V` + elevated fallback toast) + dynamic `{{variables}}` & token counts |
+| **Terminal Cards (Live Interactive PTY & `@` Output)** | Unavailable (explains Direct edition) | Full (login shell, interactive mini-terminal, `@` output composition) | Full (per-card Shell Selector: Default / PowerShell / WSL / Git Bash / CMD, `@` output composition) |
 | **Browser Cards (Persistent Cookies)** | Full | Full | Full |
-| **18 Themes, Theme Studio & Backdrop Blur** | Full | Full | Full (phased rollout; see §4) |
+| **Checklist, Scratchpad, Reference & Focus Timer Cards** *(Target)* | Full | Full | Full |
+| **Action & Composable Macro Stack Cards** *(Target)* | Full (URLs, deep links, Apple Shortcuts, Macros; Terminal steps gracefully skipped) | Full (incl. Terminal steps) | Full (URLs, launchers, Macros incl. Terminal steps; Apple Shortcut cards support local Windows overrides) |
+| **File Drop Shelf & AI Context Packs** *(Target)* | Full (Managed Vault + security-scoped file references) | Full (Managed Vault + live local file references) | Full (Managed Vault + live local file references) |
+| **On-Device & BYOK AI Transform Cards** *(Target)* | Full (On-Device Apple Foundation Models on macOS 26+, local Ollama, BYOK via Keychain) | Full (On-Device Apple Foundation Models on macOS 26+, local Ollama, BYOK via Keychain) | Full (Local Ollama & BYOK via Windows Credential Manager) |
+| **Hold-to-Peek, Tear-Off Pinning, Spatial Zones, Auto-Profile Switching & Quick-Jump** *(Target)* | Full | Full | Full |
+| **18 Themes, Theme Studio & Backdrop Blur** | Full (Basic: 4 themes; Pro: all 18 + Theme Studio) | Full (Basic: 4 themes; Pro: all 18 + Theme Studio + optical blur) | Full (Basic: 4 themes; Pro: all 18 + Theme Studio; phased rollout §4) |
 | **Same-Machine Unified Storage** | Shared macOS App Group with Direct | Shared macOS App Group with App Store | Single unified Windows local data directory |
-| **Portable JSON Export / Import (`.summon.json`)** | Full | Full | Full |
+| **Portable JSON Export / Import (`.summon.json`) & Starter Boards** | Full | Full | Full |
 | **Personal Cloud Sync & Version History** | Opt-in ([`sync/`](./sync/README.md)) | Opt-in ([`sync/`](./sync/README.md)) | Opt-in ([`sync/`](./sync/README.md)) |
+| **Open-Core Tier Model & License** | Basic (Free) / Pro (StoreKit 2 IAP); Apache 2.0 source | Basic (Free) / Pro (Stripe via Account); Apache 2.0 source | Basic (Free) / Pro (Stripe via Account); Apache 2.0 source |
 
 ---
 
@@ -79,6 +87,5 @@ While every specification in `docs/features/` defines **full 1:1 target parity**
 
 ## 6. Open Questions Status
 
-All product and UX decisions across this specification suite (`platform/`, `workspace/`, `cards/`, `appearance/`, and `storage/`) are **resolved and incorporated directly into each specification**.
-
-*(The v1.5 Personal Cloud Sync workstream in [`sync/`](./sync/README.md#6-decisions--open-design-items) also has all product decisions, [technical architecture](../projects/personal-cloud-sync-design.md), and [UI/web design blueprints](../projects/personal-cloud-sync-ui-design.md) complete.)*
+- **v1.0–v1.5 Foundation & Sync Specs (`platform/`, core `workspace/`, core `cards/`, `appearance/`, `storage/`, `sync/`):** All product and UX decisions are **resolved and incorporated directly into each specification**.
+- **Target Expansion & Open-Core Distribution Specs (`composition/`, expanded `cards/`, `workspace/` flow multipliers & onboarding, `distribution/`):** Open product decisions and technical-design follow-ups (`OQ-COMP-*`, `OQ-CARD-*`, `OQ-FLOW-*`, `OQ-DIST-*`) are tracked in each owning spec and rolled up in [`docs/maintainers/needs-design.md`](../maintainers/needs-design.md) and [`docs/maintainers/open-source-and-v2-expansion.md`](../maintainers/open-source-and-v2-expansion.md).

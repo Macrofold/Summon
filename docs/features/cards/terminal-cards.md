@@ -1,8 +1,8 @@
 # Feature Spec: Terminal Cards (Interactive Embedded PTY & Per-Card Shell)
 
 - **Applies To:** macOS Direct Edition, Windows Direct Edition (Phase W1) *(macOS App Store Edition displays an honest informational notice explaining that live local shells require the Direct edition)*
-- **Status:** Canonical Specification
-- **Related Specs:** [Card Creation & Type System](../workspace/card-creation-and-type-system.md), [Spatial Canvas & Layout](../workspace/spatial-canvas-and-layout.md), [Windows Platform Parity](../platform/windows-platform-parity.md), [Local Storage & Unification](../storage/local-storage-and-unification.md)
+- **Status:** Canonical Specification *(Core PTY, shell selector & mini-terminal implemented; parameterized `{{vars}}`, `@Terminal` output composition, and Tear-Off Pinning are Target Additions)*
+- **Related Specs:** [Card Creation & Type System](../workspace/card-creation-and-type-system.md), [Spatial Canvas & Layout](../workspace/spatial-canvas-and-layout.md), [Dynamic Variables & Live System Tokens](../composition/dynamic-variables-and-tokens.md), [Composable Card Outputs & Token Metrics](../composition/composable-outputs-and-token-metrics.md), [Tear-Off Pinning & Hold-to-Peek](../workspace/tear-off-pinning-and-hold-to-peek.md), [Action & Macro Cards](./action-and-macro-cards.md), [Windows Platform Parity](../platform/windows-platform-parity.md), [Local Storage & Unification](../storage/local-storage-and-unification.md)
 
 ---
 
@@ -39,8 +39,10 @@ Each Terminal card configures:
    - **Unavailable Shell Fallback:** If a card's explicitly chosen shell is unavailable on the current machine (e.g., Git Bash or a specific WSL distro was uninstalled, or a Windows card was imported onto macOS), Summon falls back cleanly to the machine's **Global Default Shell** and shows a subtle non-blocking notice in the Card Editor (`"<Shell> not found on this device — using <Default Shell>"`).
 3. **Command on Card Click (`terminalCommand`):**
    - Arbitrary command string executed when the user triggers the card while idle (e.g., `npm run dev`, `git status`, `claude`, `python3 -m http.server 8000`).
+   - **Dynamic Variables *(Target — Pro)*:** May include `{{variables}}`, `{{clipboard}}`, and `{{shellquote: arg}}` placeholders evaluated through the inline Fill-In Popover right before command execution (see [Dynamic Variables & Live System Tokens §5](../composition/dynamic-variables-and-tokens.md#5-cross-card-usage-rules)).
 4. **Show Interactive Terminal on Canvas Card (`showMiniTerminalOnCard`):**
    - Toggle (default `false`). When `true`, embeds the live interactive terminal directly on the main canvas card tile (whenever the card is at least `150 × 100` logical points).
+   - **Tear-Off Pinning & `@` Output Composition *(Target — Pro)*:** Any Terminal card can be detached and pinned independently onto the desktop without restarting its live PTY session ([Tear-Off Pinning](../workspace/tear-off-pinning-and-hold-to-peek.md#33-card-type-behavior-when-pinned)), and referenced via `@TerminalCard` inside Snippet or AI Transform cards to pull the last `N` ANSI-stripped lines of live output ([Composable Card Outputs §2](../composition/composable-outputs-and-token-metrics.md#2-generalized--reference-output-matrix)).
 
 ---
 

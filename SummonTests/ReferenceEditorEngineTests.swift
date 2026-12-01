@@ -110,7 +110,7 @@ final class ReferenceEditorEngineTests: XCTestCase {
         ])
 
         var overlayDismissed = false
-        store.onCopyConfirmedShouldDismiss = { _, _ in overlayDismissed = true }
+        store.onCopyConfirmedShouldDismiss = { _, _, _ in overlayDismissed = true }
 
         let session = AtMentionSession()
         let tv = makeTextView(for: parent.id, session: session)

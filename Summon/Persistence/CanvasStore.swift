@@ -239,7 +239,8 @@ public final class CanvasStore {
     @ObservationIgnored public var simulatedCopyDelayNanoseconds: UInt64 = 0
 
     /// Callbacks bridging store state transitions to AppKit controllers.
-    @ObservationIgnored public var onCopyConfirmedShouldDismiss: ((UUID, UUID) -> Void)?
+    /// `onCopyConfirmedShouldDismiss` receives `(invocationToken, profileId, skipAutoPaste)`.
+    @ObservationIgnored public var onCopyConfirmedShouldDismiss: ((UUID, UUID, Bool) -> Void)?
     @ObservationIgnored public var onPersistenceHealthChanged: ((Bool) -> Void)?
     @ObservationIgnored public var onShortcutChanged: ((GlobalShortcut) -> Void)?
     @ObservationIgnored public var onAppearanceChanged: ((AppearancePreference) -> Void)?
@@ -731,11 +732,12 @@ public final class CanvasStore {
     }
 
     /// Primary click action on any card (canvas or master list), dispatched by immutable `CardType`.
-    public func activateCard(cardId: UUID) {
+    /// Passing `skipAutoPaste: true` (e.g., `⌥+Click`) copies a Snippet without sending synthetic `⌘V`.
+    public func activateCard(cardId: UUID, skipAutoPaste: Bool = false) {
         guard let card = cardsById[cardId], card.profileId == activeProfileId else { return }
         switch card.cardType {
         case .snippet:
-            copyWholeCard(cardId: cardId)
+            copyWholeCard(cardId: cardId, skipAutoPaste: skipAutoPaste)
         case .terminal:
             let effectiveDir = effectiveTerminalConfig(for: card).effectiveDirectory
             terminalManager.runConfiguredCommandIfIdle(for: card, workingDirectoryOverride: effectiveDir)
@@ -1407,7 +1409,7 @@ public final class CanvasStore {
     }
 
     /// Initiates a whole-card copy from a dedicated card, master-list row, or editor Copy card button.
-    public func copyWholeCard(cardId: UUID) {
+    public func copyWholeCard(cardId: UUID, skipAutoPaste: Bool = false) {
         // Trigger non-blocking persistence if dirty; copy always resolves from validated coherent in-memory snapshot (§7.2, §9.2)
         commitPendingSaveAsyncIfDirty()
 
@@ -1445,6 +1447,7 @@ public final class CanvasStore {
                 originatingProfileId: originatingProfileId,
                 cardId: cardId,
                 cardTitle: cardTitle,
+                skipAutoPaste: skipAutoPaste,
                 result: result
             )
             return
@@ -1471,6 +1474,7 @@ public final class CanvasStore {
                     originatingProfileId: originatingProfileId,
                     cardId: cardId,
                     cardTitle: cardTitle,
+                    skipAutoPaste: skipAutoPaste,
                     result: result
                 )
             }
@@ -1484,6 +1488,7 @@ public final class CanvasStore {
         originatingProfileId: UUID,
         cardId: UUID,
         cardTitle: String,
+        skipAutoPaste: Bool,
         result: Result<String, ResolutionError>
     ) {
         guard latestCopyRequestId == requestId,
@@ -1526,7 +1531,7 @@ public final class CanvasStore {
                       self.isOverlayVisible else {
                     return
                 }
-                dismissCallback?(originatingInvocation, originatingProfileId)
+                dismissCallback?(originatingInvocation, originatingProfileId, skipAutoPaste)
             }
         }
     }

@@ -171,12 +171,12 @@ struct DedicatedCardView: View {
         }
         .onKeyPress(.return) {
             if TerminalSession.isAnyTerminalFocused { return .ignored }
-            store.activateCard(cardId: card.id)
+            store.activateCard(cardId: card.id, skipAutoPaste: NSEvent.modifierFlags.contains(.option))
             return .handled
         }
         .onKeyPress(.space) {
             if TerminalSession.isAnyTerminalFocused { return .ignored }
-            store.activateCard(cardId: card.id)
+            store.activateCard(cardId: card.id, skipAutoPaste: NSEvent.modifierFlags.contains(.option))
             return .handled
         }
         .accessibilityElement(children: .contain)
@@ -505,7 +505,7 @@ struct DedicatedCardView: View {
                     store.activeSnapPoint = nil
                     store.isShiftSnappingActive = false
                 } else {
-                    store.activateCard(cardId: card.id)
+                    store.activateCard(cardId: card.id, skipAutoPaste: NSEvent.modifierFlags.contains(.option))
                 }
             }
     }

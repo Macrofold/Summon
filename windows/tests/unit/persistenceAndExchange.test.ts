@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ImageAssetError,
   ImageAssetStore,
@@ -279,5 +279,65 @@ describe('Persistence, Image Sanitizer & Cross-OS .summon.json Golden Fixtures',
     // Round-trip inspect our own Windows export
     const rechecked = inspectImportBytes(json);
     expect(rechecked.summary.totalCardCount).toBe(2);
+  });
+
+  it('coalesces rapid mutations behind async debounce, flushes synchronously on quit, and prevents stale debounce overwrite on replaceWorkspace', async () => {
+    const dir = makeTempDir();
+    const persistence = new StorePersistence(dir, undefined, { saveDebounceMs: 60 });
+    const imageStore = new ImageAssetStore(dir);
+    const controller = new WorkspaceController(persistence, imageStore);
+
+    const saveAsyncSpy = vi.spyOn(persistence, 'savePortableAsync');
+
+    // Rapid burst of 15 mutations should coalesce into a single async disk write
+    const cId = controller.applyMutation({
+      type: 'createCard',
+      cardType: 'snippet',
+      usableSize: { width: 1280, height: 800 },
+      initialTitle: 'Draft 0',
+    }).createdCardId!;
+    for (let i = 1; i <= 14; i++) {
+      controller.applyMutation({ type: 'updateCard', cardId: cId, patch: { title: `Draft ${i}` } });
+    }
+    expect(persistence.hasPendingWrites()).toBe(true);
+    expect(saveAsyncSpy).toHaveBeenCalledTimes(0);
+
+    await new Promise((r) => setTimeout(r, 110));
+    await persistence.waitForIdle();
+    expect(saveAsyncSpy).toHaveBeenCalledTimes(1);
+    const savedAfterBurst = JSON.parse(fs.readFileSync(persistence.storePath, 'utf8'));
+    expect(savedAfterBurst.cards.find((c: { id: string }) => c.id === cId)?.title).toBe('Draft 14');
+
+    // Queue another debounced edit, then immediately commit a `replaceWorkspace` import:
+    // the older debounced timer MUST be cancelled so it never overwrites the newly imported workspace!
+    controller.applyMutation({ type: 'updateCard', cardId: cId, patch: { title: 'Stale Pre-Import Edit' } });
+    expect(persistence.hasPendingWrites()).toBe(true);
+
+    const payload = inspectImportFile(path.join(FIXTURES_DIR, 'windows-workspace-v1.summon.json'), {
+      homeDirectory: 'C:\\Users\\alex',
+      directoryExists: () => false,
+    });
+    controller.commitValidatedImport(payload, {
+      mode: 'replaceWorkspace',
+      importCustomThemes: false,
+      applyImportedActiveTheme: false,
+    });
+
+    await new Promise((r) => setTimeout(r, 110));
+    const afterWait = JSON.parse(fs.readFileSync(persistence.storePath, 'utf8'));
+    expect(afterWait.cards.some((c: { title: string }) => c.title === 'Stale Pre-Import Edit')).toBe(false);
+    expect(afterWait.cards.some((c: { title: string }) => c.title === 'Base Prompt')).toBe(true);
+
+    // Orderly quit flush writes pending state synchronously before exit
+    const nextCardId = controller.applyMutation({
+      type: 'createCard',
+      cardType: 'snippet',
+      usableSize: { width: 1280, height: 800 },
+      initialTitle: 'Flush On Quit',
+    }).createdCardId!;
+    controller.flushSync();
+    expect(persistence.hasPendingWrites()).toBe(false);
+    const flushed = JSON.parse(fs.readFileSync(persistence.storePath, 'utf8'));
+    expect(flushed.cards.some((c: { id: string }) => c.id === nextCardId)).toBe(true);
   });
 });

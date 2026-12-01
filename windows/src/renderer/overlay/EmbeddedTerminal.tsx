@@ -39,6 +39,8 @@ export const EmbeddedTerminal: React.FC<EmbeddedTerminalProps> = ({
   const ctrlCCopiesWhenSelected = useCanvasStore((s) => s.local.terminalCtrlCCopiesWhenSelected);
   const ctrlCCopiesRef = useRef(ctrlCCopiesWhenSelected);
   ctrlCCopiesRef.current = ctrlCCopiesWhenSelected;
+  const autoFocusRef = useRef(autoFocus);
+  autoFocusRef.current = autoFocus;
 
   useEffect(() => {
     const el = containerRef.current;
@@ -101,14 +103,15 @@ export const EmbeddedTerminal: React.FC<EmbeddedTerminalProps> = ({
       void window.summon.termWrite(cardId, data);
     });
 
+    let cancelled = false;
+    let readyForLiveOutput = false;
+    let resizeDebounce: ReturnType<typeof setTimeout> | null = null;
+
     const unsubOutput = window.summon.onTermData((ev) => {
-      if (ev.cardId === cardId) {
+      if (readyForLiveOutput && ev.cardId === cardId) {
         term.write(ev.chunk);
       }
     });
-
-    let cancelled = false;
-    let resizeDebounce: ReturnType<typeof setTimeout> | null = null;
 
     const startOrResize = async () => {
       if (cancelled || !containerRef.current) return;
@@ -142,7 +145,9 @@ export const EmbeddedTerminal: React.FC<EmbeddedTerminalProps> = ({
         if (res.replayBuffer) {
           term.write(res.replayBuffer);
         }
-        if (autoFocus) {
+        // Enable live stream strictly AFTER replayBuffer is applied so in-flight chunks never print twice
+        readyForLiveOutput = true;
+        if (autoFocusRef.current) {
           term.focus();
         }
       } else {
@@ -168,6 +173,7 @@ export const EmbeddedTerminal: React.FC<EmbeddedTerminalProps> = ({
 
     return () => {
       cancelled = true;
+      readyForLiveOutput = false;
       if (resizeDebounce) clearTimeout(resizeDebounce);
       observer.disconnect();
       unsubOutput();
@@ -177,7 +183,7 @@ export const EmbeddedTerminal: React.FC<EmbeddedTerminalProps> = ({
       fitRef.current = null;
       startedRef.current = false;
     };
-  }, [cardId, autoFocus]);
+  }, [cardId]);
 
   // Update ANSI colors live on Light/Dark switch without restarting PTY
   useEffect(() => {

@@ -439,6 +439,29 @@ export class StorePersistence {
     return this.writeChain;
   }
 
+  /**
+   * Cancels any queued debounced save and writes exact authoritative snapshots immediately.
+   * Used by `replaceWorkspace` import so an earlier debounced timer can never overwrite the newly committed workspace.
+   */
+  public commitImmediateSync(portable: PortableStoreSnapshot, local: LocalDeviceSettings): void {
+    if (this.debounceTimer) {
+      clearTimeout(this.debounceTimer);
+      this.debounceTimer = null;
+    }
+    const resolve = this.resolvePendingFlush;
+    this.pendingFlushPromise = null;
+    this.resolvePendingFlush = null;
+    this.pendingPortable = null;
+    this.pendingLocal = null;
+
+    try {
+      this.savePortableSync(portable);
+      this.saveLocalSync(local);
+    } finally {
+      resolve?.();
+    }
+  }
+
   /** Synchronous flush called during `before-quit` so the exact latest state hits disk cleanly. */
   public flushPendingSync(fallbackPortable?: PortableStoreSnapshot, fallbackLocal?: LocalDeviceSettings): void {
     if (this.debounceTimer) {

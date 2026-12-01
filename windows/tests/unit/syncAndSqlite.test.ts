@@ -2,6 +2,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { resolveBlurExperimentStrategy } from '../../src/main/backdropBlurService';
+import { ImageAssetStore } from '../../src/main/persistence/imageAssetStore';
+import { StorePersistence } from '../../src/main/persistence/storePersistence';
 import {
   SafeStorageLike,
   WindowsAuthSessionManager,
@@ -10,6 +13,8 @@ import {
 } from '../../src/main/sync/authSession';
 import { SummonSqliteStore } from '../../src/main/sync/sqliteStore';
 import { WindowsSyncCoordinator } from '../../src/main/sync/syncCoordinator';
+import { WindowsUpdateService, compareSemver } from '../../src/main/updateService';
+import { WorkspaceController } from '../../src/main/workspaceController';
 import {
   CardFieldGroup,
   decideCoalescingAction,
@@ -17,7 +22,11 @@ import {
   makeCardRevisionSnapshot,
   mergeCardDeterministic,
 } from '../../src/shared/syncConflictResolver';
-import { Card, createFirstLaunchSnapshot } from '../../src/shared/types';
+import {
+  ALL_BACKDROP_BLUR_STYLES,
+  resolveBackdropBlurFilterSpec,
+} from '../../src/shared/themes';
+import { Card, CustomTheme, createFirstLaunchSnapshot } from '../../src/shared/types';
 
 const VECTORS_PATH = path.resolve(__dirname, '../../../shared/sync-contract/conflict-test-vectors.json');
 const FIXTURES_DIR = path.resolve(__dirname, '../../../shared/test-fixtures');
@@ -457,5 +466,156 @@ describe('Windows SYN06: Shared Golden Vectors, SQLite WAL, Auth0 Loopback & Syn
     expect(loaded.portable.cards.some((c) => c.id === pulledCardId && c.title === 'Pulled From Cloud')).toBe(true);
     expect(loaded.syncMetadata.syncCursor).toBe(11);
     sqlite.closeAndCheckpoint();
+  });
+
+  it('runs WorkspaceController live on summon.sqlite with plan caps, version history restore, 30-day trash, outbox, and custom theme CRUD', () => {
+    const dir = makeTempDir();
+    const sqlite = new SummonSqliteStore(dir);
+    const persistence = new StorePersistence(dir);
+    const images = new ImageAssetStore(dir);
+    let proEntitled = false;
+    let outboxEnabled = true;
+    const deltas: string[] = [];
+
+    const controller = new WorkspaceController(persistence, images, {
+      sqliteStore: sqlite,
+      enforcePlanLimits: true,
+      isProEntitled: () => proEntitled,
+      isSyncOutboxEnabled: () => outboxEnabled,
+    });
+    controller.subscribeDelta((d) => deltas.push(d.kind));
+
+    const usable = { width: 1280, height: 800 };
+
+    // 1. Basic workspace cap (max 3)
+    const p2 = controller.applyMutation({ type: 'createProfile', name: 'Work', usableSize: usable });
+    const p3 = controller.applyMutation({ type: 'createProfile', name: 'Ops', usableSize: usable });
+    const p4Blocked = controller.applyMutation({ type: 'createProfile', name: 'Fourth', usableSize: usable });
+    expect(p2.ok).toBe(true);
+    expect(p3.ok).toBe(true);
+    expect(p4Blocked.ok).toBe(false);
+    expect(p4Blocked.error).toMatch(/3 workspaces/i);
+
+    // 2. Create card, edit, save named revision, edit again, restore -> pre_restore snapshot created
+    const created = controller.applyMutation({
+      type: 'createCard',
+      cardType: 'snippet',
+      usableSize: usable,
+      initialTitle: 'Prompt V1',
+    });
+    expect(created.ok && created.createdCardId).toBeTruthy();
+    const cardId = created.createdCardId!;
+    controller.applyMutation({
+      type: 'updateCard',
+      cardId,
+      patch: { segments: [{ type: 'text', text: 'Original body text' }] },
+    });
+    const named = controller.saveNamedRevision(cardId, 'Milestone 1');
+    expect(named.ok).toBe(true);
+
+    const revs = sqlite.fetchRevisions(cardId, true);
+    expect(revs).toHaveLength(1);
+    expect(revs[0].label).toBe('Milestone 1');
+
+    controller.applyMutation({
+      type: 'updateCard',
+      cardId,
+      patch: { title: 'Prompt V2', segments: [{ type: 'text', text: 'Edited body text' }] },
+    });
+    expect(controller.getCard(cardId)?.title).toBe('Prompt V2');
+
+    const restored = controller.restoreRevision(cardId, revs[0].id);
+    expect(restored.ok).toBe(true);
+    expect(controller.getCard(cardId)?.title).toBe('Prompt V1');
+    expect(sqlite.fetchRevisions(cardId, false).some((r) => r.revisionKind === 'pre_restore')).toBe(true);
+
+    // 3. Soft-delete into 30-day Trash & restore back onto canvas
+    const deleted = controller.applyMutation({ type: 'deleteCard', cardId, forceRemoveReferences: false });
+    expect(deleted.ok).toBe(true);
+    expect(controller.getCard(cardId)).toBeUndefined();
+    const trashItems = sqlite.fetchTrashItems();
+    expect(trashItems.some((t) => t.title === 'Prompt V1')).toBe(true);
+    const restoreTrash = controller.restoreTrashItem(trashItems[0].id);
+    expect(restoreTrash.ok).toBe(true);
+    expect(controller.getCard(cardId)?.title).toBe('Prompt V1');
+
+    // 4. Custom theme save, rename & duplicate round-trip
+    const customTheme: CustomTheme = {
+      id: 'CUSTOM-TEST-1',
+      name: 'Studio Midnight',
+      baseThemeId: 'studio',
+      surfaceEffect: 'prismGlass',
+      backdropBlurStyle: 'etchedGlass',
+      backdropBlurIntensity: 0.6,
+      backdropTintLight: 0.2,
+      backdropTintDark: 0.45,
+      runningGlowColorHex: '#34D399',
+      overrides: { darkAccentHex: '#22D3EE' },
+      createdAt: '2026-11-30T00:00:00Z',
+      updatedAt: '2026-11-30T00:00:00Z',
+    };
+    expect(controller.applyMutation({ type: 'saveCustomTheme', theme: customTheme }).ok).toBe(true);
+    expect(controller.applyMutation({ type: 'renameCustomTheme', themeId: 'CUSTOM-TEST-1', name: 'Renamed Glass' }).ok).toBe(true);
+    expect(controller.applyMutation({ type: 'duplicateCustomTheme', themeId: 'CUSTOM-TEST-1' }).ok).toBe(true);
+    expect(controller.getPortableSettings().customThemes).toHaveLength(2);
+    expect(controller.getPortableSettings().customThemes[0].name).toBe('Renamed Glass');
+
+    // 5. Outbox received mutations & Activity Log recorded entries
+    expect(sqlite.fetchReadyOutbox().length).toBeGreaterThan(0);
+    expect(sqlite.fetchActivity(controller.getActiveProfileId()).length).toBeGreaterThan(0);
+
+    // 6. Pro entitlement unlocks > 3 workspaces & reloadFromSqlite emits fullReset
+    proEntitled = true;
+    outboxEnabled = false;
+    expect(controller.applyMutation({ type: 'createProfile', name: 'Fourth Pro', usableSize: usable }).ok).toBe(true);
+    controller.reloadFromSqlite();
+    expect(deltas).toContain('fullReset');
+
+    sqlite.closeAndCheckpoint();
+  });
+
+  it('resolves EXP-W2-BLUR filter specs across all 6 presets with Reduce Transparency fallback & validates WindowsUpdateService', async () => {
+    for (const style of ALL_BACKDROP_BLUR_STYLES) {
+      const reduced = resolveBackdropBlurFilterSpec(style, 0.8, true);
+      expect(reduced.blurPx, style).toBe(0);
+      expect(reduced.hasEtchedGrain, style).toBe(false);
+    }
+    expect(resolveBackdropBlurFilterSpec('none', 1, false).blurPx).toBe(0);
+    expect(resolveBackdropBlurFilterSpec('cinemaBokeh', 1, false).blurPx).toBeGreaterThan(
+      resolveBackdropBlurFilterSpec('softMist', 1, false).blurPx
+    );
+    expect(resolveBackdropBlurFilterSpec('etchedGlass', 0.5, false).hasEtchedGrain).toBe(true);
+    expect(resolveBlurExperimentStrategy('snapshot-filter')).toBe('snapshot-filter');
+    expect(resolveBlurExperimentStrategy(undefined)).toBe('dwm-acrylic');
+
+    expect(compareSemver('1.2.0', '1.1.9')).toBeGreaterThan(0);
+    expect(compareSemver('1.0.0', '1.0.0')).toBe(0);
+
+    // Privacy invariant: unconfigured update service makes ZERO network calls
+    let networkCalls = 0;
+    const disabledUpdater = new WindowsUpdateService({
+      currentVersion: '1.0.0',
+      feedUrl: null,
+      fetchImpl: async () => {
+        networkCalls += 1;
+        return new Response('{}', { status: 200 });
+      },
+    });
+    const disabledStatus = await disabledUpdater.checkForUpdates();
+    expect(disabledStatus.enabled).toBe(false);
+    expect(disabledStatus.state).toBe('disabled');
+    expect(networkCalls).toBe(0);
+
+    // Configured HTTPS update feed detects newer release for deferred install-on-quit
+    const enabledUpdater = new WindowsUpdateService({
+      currentVersion: '1.0.0',
+      feedUrl: 'https://updates.getsummon.app/windows/latest.json',
+      fetchImpl: async () =>
+        new Response(JSON.stringify({ version: '1.2.0', notes: 'Windows W3 polish' }), { status: 200 }),
+    });
+    const availableStatus = await enabledUpdater.checkForUpdates();
+    expect(availableStatus.enabled).toBe(true);
+    expect(availableStatus.state).toBe('updateAvailable');
+    expect(availableStatus.availableVersion).toBe('1.2.0');
   });
 });

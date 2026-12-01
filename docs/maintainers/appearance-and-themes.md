@@ -5,7 +5,7 @@
 
 ## Current Progress
 
-Core macOS appearance work (`THM01` and `THM02`) is implemented, verified by automated tests (including 18-theme WCAG 2.1 AA Light/Dark contrast checks), and running live in `/Applications/Summon Direct.app`. Open items are human visual polish sign-off (`THM03`) and future Windows Phase W2 parity (`THM04`).
+Core macOS appearance work (`THM01`, `THM02`) and Windows Phase W2 visual craft & Theme Studio implementation (`THM04` code & automated tests) are implemented and verified by automated checks (including 18-theme WCAG 2.1 AA Light/Dark contrast audits on both Swift and TypeScript). Open items are human visual polish sign-off (`THM03`) and physical Windows 10/11 hardware verification & `EXP-W2-BLUR` benchmarking (`THM04`).
 
 ## Tasks & Verification Gates
 
@@ -30,7 +30,7 @@ Core macOS appearance work (`THM01` and `THM02`) is implemented, verified by aut
   - [ ] Decide whether to regenerate `AppStore/Screenshots/03_kyoto_washi_themes_gallery.png` (via `AppStoreScreenshotGeneratorTests`) so App Store listing screenshots showcase the new Theme Studio UI and updated backdrop styling.
 
 ### `THM04` — Windows Phase W2 Visual Craft & Theme Studio Parity
-- [ ] **Not started — Technical design ready ([Windows Direct Parity Design](../projects/windows-direct-parity-design.md#phase-w2--full-visual-craft--theme-studio-parity-win02--thm04)); depends on `WIN01`.**
-  - [ ] Deliver full 18 dual-mode themes (with automated WCAG 2.1 AA contrast verification), 7 surface materials, full Theme Studio (`My Themes`), configurable running-process glow color, Reading Text Scale and Windows accessibility overrides.
-  - [ ] Execute isolated experiment [`EXP-W2-BLUR`](../projects/windows-direct-parity-design.md#exp-w2-blur--windows-dynamic-behind-overlay-backdrop-blur-phase-w2) (DWM Acrylic vs. one-shot summon-time monitor snapshot + GPU CSS `filter: blur()/saturate()`) with before/after benchmarks (`< 150 ms` p95 summon, `0 px` multi-DPI drift, zero focus-loss grey-out) before adopting behind-overlay optical blur for all 6 `BackdropBlurStyle` presets.
-  - [ ] **Human / Physical Windows Verification:** Visually verify all 6 blur styles, Light/Dark tint sliders, Theme Studio focus borders, and Windows Transparency/Animation/High Contrast settings on physical Windows 10/11 hardware.
+- [ ] **In progress — Implementation & automated checks complete November 30, 2026; physical Windows 10/11 `EXP-W2-BLUR` benchmark & visual audit open ([Windows Direct Parity Design](../projects/windows-direct-parity-design.md#phase-w2--full-visual-craft--theme-studio-parity-win02--thm04)).**
+  - [x] Delivered all 18 dual-mode themes (with automated WCAG 2.1 AA contrast verification), all 7 surface materials (`clearGlass` through `crtPhosphor` CSS/SVG treatments), shared 3-route `ThemeStudio.tsx` (`Overview` / `Edit Theme` / `Change Theme` + `My Themes` CRUD) in Settings and Floating HUD Popover, configurable running-process glow color, Reading Text Scale, and Windows Reduce Transparency / High Contrast reactivity.
+  - [x] Implemented isolated [`EXP-W2-BLUR`](../projects/windows-direct-parity-design.md#exp-w2-blur--windows-dynamic-behind-overlay-backdrop-blur-phase-w2) service (`backdropBlurService.ts` + `resolveBackdropBlurFilterSpec` + `OverlayRoot.tsx`) supporting `dwm-acrylic` and `snapshot-filter` across all 6 `BackdropBlurStyle` presets with Reduce Transparency fallback (unit-tested in `windows/tests/unit/syncAndSqlite.test.ts`).
+  - [ ] **Human / Physical Windows Verification (`EXP-W2-BLUR` hardware A/B + visual audit):** Benchmark `dwm-acrylic` vs. `snapshot-filter` (`< 150 ms` p95 summon, `0 px` multi-DPI drift, zero focus-loss grey-out) and visually verify all 6 blur styles, 7 surface materials, Light/Dark tint sliders, Theme Studio focus borders, and Windows Transparency/Animation/High Contrast settings on physical Windows 10/11 hardware.

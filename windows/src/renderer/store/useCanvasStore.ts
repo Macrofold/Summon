@@ -2,6 +2,8 @@
 // Owns per-profile cached search index (for < 5 ms 3,000-card @ search) and 11-tier innermost-first Escape stack.
 
 import { create } from 'zustand';
+import type { WindowsSyncStatusSnapshot } from '../../main/sync/syncCoordinator';
+import { adaptedBrowserExpandedFrame } from '../../shared/geometryAdapter';
 import {
   BrowserStateEvent,
   HotkeyRegistrationStatus,
@@ -12,6 +14,7 @@ import {
   WorkspaceMutation,
   WorkspaceMutationResult,
 } from '../../shared/ipcContract';
+import { BacklinkEntry } from '../../shared/referenceGraph';
 import {
   IndexedCardSearchEntry,
   buildSearchIndex,
@@ -60,11 +63,15 @@ export interface CanvasMirrorState {
   systemColorScheme: 'light' | 'dark';
   reducedMotion: boolean;
   highContrast: boolean;
+  reduceTransparency: boolean;
   hotkeyStatus: HotkeyRegistrationStatus;
+  syncStatus: WindowsSyncStatusSnapshot | null;
 
-  // Cached per-profile search index for sub-5 ms 3,000-card @ search
+  // Cached per-profile derived indexes for sub-5 ms 3,000-card @ search, O(1) backlinks & zero-scan canvas
   searchIndexProfileId: string;
   searchIndex: IndexedCardSearchEntry[];
+  visibleCardIds: string[];
+  backlinksByTarget: Record<string, Record<string, number>>;
 
   // Live Terminal & Browser runtime statuses from Main
   terminalStatesByCardId: Record<string, TerminalProcessStateEvent>;
@@ -77,6 +84,7 @@ export interface CanvasMirrorState {
   // Overlay & Transient UI state (local to Overlay renderer)
   isOverlayVisible: boolean;
   invocationToken: number;
+  backdropSnapshotDataUrl: string | null;
   usableSize: Size;
   shiftHeld: boolean;
   activeSnapGuide: SnapGuidePoint | null;
@@ -89,6 +97,8 @@ export interface CanvasMirrorState {
   editorRestoreCaretPos: number | null;
   cardTypePickerOpen: boolean;
   profileModalOpen: boolean;
+  themePopoverOpen: boolean;
+  trashModalOpen: boolean;
   exportModalScope: ExportScope | null;
   importModalPayload: ValidatedImportPayload | null;
   deleteConfirmCardId: string | null;
@@ -111,9 +121,12 @@ export interface CanvasMirrorState {
   closeCardEditor: () => void;
   setCardTypePickerOpen: (open: boolean) => void;
   setProfileModalOpen: (open: boolean) => void;
+  setThemePopoverOpen: (open: boolean) => void;
+  setTrashModalOpen: (open: boolean) => void;
   setExportModalScope: (scope: ExportScope | null) => void;
   setImportModalPayload: (payload: ValidatedImportPayload | null) => void;
   setDeleteConfirmCardId: (cardId: string | null) => void;
+  refreshSyncStatus: () => Promise<void>;
 
   setBrowserFindOpen: (cardId: string, open: boolean) => void;
   setBrowserHistoryOpen: (cardId: string, open: boolean) => void;
@@ -121,6 +134,8 @@ export interface CanvasMirrorState {
   syncBrowserOcclusion: () => Promise<void>;
 
   createCardAndEdit: (cardType: CardType) => Promise<void>;
+  activateCard: (cardId: string, opts?: { skipAutoPaste?: boolean }) => Promise<void>;
+  expandBrowserCard: (cardId: string) => Promise<void>;
   handleEscapeKey: () => boolean;
 }
 
@@ -128,24 +143,191 @@ let toastSeq = 0;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 let subscriptionsWired = false;
 let lastOccludedState = false;
+let occlusionSeq = 0;
 
 function indexFromCards(profileId: string, cardsById: Record<string, Card>): IndexedCardSearchEntry[] {
   return buildSearchIndex(profileId, Object.values(cardsById));
 }
 
-function upsertInSearchIndex(
+function buildVisibleCardIds(profileId: string, cardsById: Record<string, Card>): string[] {
+  const ids: string[] = [];
+  for (const card of Object.values(cardsById)) {
+    if (card.profileId === profileId && card.isDedicatedVisible) {
+      ids.push(card.id);
+    }
+  }
+  return ids;
+}
+
+function extractRefCounts(card: Card | undefined, activeProfileId: string): Map<string, number> {
+  const counts = new Map<string, number>();
+  if (!card || card.profileId !== activeProfileId) return counts;
+  for (const seg of card.segments) {
+    if (seg.type === 'reference' && seg.reference.targetCardId !== card.id) {
+      const targetId = seg.reference.targetCardId;
+      counts.set(targetId, (counts.get(targetId) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
+function mapsEqual(a: Map<string, number>, b: Map<string, number>): boolean {
+  if (a.size !== b.size) return false;
+  for (const [k, v] of a) {
+    if (b.get(k) !== v) return false;
+  }
+  return true;
+}
+
+export function buildBacklinksForProfile(
+  profileId: string,
+  cardsById: Readonly<Record<string, Card>>
+): Record<string, Record<string, number>> {
+  const map: Record<string, Record<string, number>> = {};
+  for (const card of Object.values(cardsById)) {
+    if (card.profileId !== profileId) continue;
+    for (const seg of card.segments) {
+      if (seg.type !== 'reference' || seg.reference.targetCardId === card.id) continue;
+      const targetId = seg.reference.targetCardId;
+      let parents = map[targetId];
+      if (!parents) {
+        parents = {};
+        map[targetId] = parents;
+      }
+      parents[card.id] = (parents[card.id] ?? 0) + 1;
+    }
+  }
+  return map;
+}
+
+export function updateBacklinksOnCardChange(
+  prevMap: Record<string, Record<string, number>>,
+  prevCard: Card | undefined,
+  nextCard: Card | undefined,
+  activeProfileId: string
+): Record<string, Record<string, number>> {
+  const oldRefs = extractRefCounts(prevCard, activeProfileId);
+  const newRefs = extractRefCounts(nextCard, activeProfileId);
+  const deletedId = !nextCard && prevCard ? prevCard.id : null;
+  const hasDeletedTarget = Boolean(deletedId && prevMap[deletedId]);
+
+  if (mapsEqual(oldRefs, newRefs) && !hasDeletedTarget) {
+    return prevMap;
+  }
+
+  const nextMap: Record<string, Record<string, number>> = { ...prevMap };
+  const ownerId = nextCard?.id ?? prevCard?.id ?? '';
+
+  for (const targetId of oldRefs.keys()) {
+    if (newRefs.has(targetId)) continue;
+    const existing = nextMap[targetId];
+    if (!existing) continue;
+    const cloned = { ...existing };
+    delete cloned[ownerId];
+    if (Object.keys(cloned).length === 0) {
+      delete nextMap[targetId];
+    } else {
+      nextMap[targetId] = cloned;
+    }
+  }
+
+  for (const [targetId, count] of newRefs.entries()) {
+    const existing = nextMap[targetId];
+    nextMap[targetId] = existing ? { ...existing, [ownerId]: count } : { [ownerId]: count };
+  }
+
+  if (deletedId) {
+    delete nextMap[deletedId];
+  }
+  return nextMap;
+}
+
+export function getSortedBacklinksForCard(
+  targetCardId: string,
+  backlinksByTarget: Readonly<Record<string, Readonly<Record<string, number>>>>,
+  cardsById: Readonly<Record<string, Card>>
+): BacklinkEntry[] {
+  const parents = backlinksByTarget[targetCardId];
+  if (!parents) return [];
+  const entries: BacklinkEntry[] = [];
+  for (const [parentId, occurrenceCount] of Object.entries(parents)) {
+    const parentCard = cardsById[parentId];
+    if (parentCard) {
+      entries.push({ parentCard, occurrenceCount });
+    }
+  }
+  entries.sort((a, b) => compareCardsByTitleAndId(a.parentCard, b.parentCard));
+  return entries;
+}
+
+function didSearchOrMasterListFieldsChange(prev: Card, next: Card): boolean {
+  return (
+    prev.title !== next.title ||
+    prev.cardDescription !== next.cardDescription ||
+    prev.segments !== next.segments ||
+    prev.cardType !== next.cardType ||
+    prev.terminalDirectory !== next.terminalDirectory ||
+    prev.terminalCommand !== next.terminalCommand ||
+    prev.browserURL !== next.browserURL ||
+    prev.isDedicatedVisible !== next.isDedicatedVisible ||
+    prev.backgroundColorHex !== next.backgroundColorHex ||
+    prev.foregroundColorHex !== next.foregroundColorHex ||
+    prev.labelMode !== next.labelMode ||
+    prev.symbolName !== next.symbolName
+  );
+}
+
+/**
+ * Incrementally maintains the `(title, id)`-sorted search index without O(N log N) re-sorts:
+ * - Geometry/zIndex/editor-flag updates return the exact same array reference (zero Master List re-render).
+ * - In-place updates (same title) replace 1 element with zero sorting.
+ * - Inserts/renames use O(log N) binary search placement.
+ */
+export function upsertInSearchIndex(
   index: IndexedCardSearchEntry[],
+  prevCard: Card | undefined,
   card: Card,
   activeProfileId: string
 ): IndexedCardSearchEntry[] {
   if (card.profileId !== activeProfileId) {
+    if (!prevCard || prevCard.profileId !== activeProfileId) {
+      return index;
+    }
     return index.filter((e) => e.card.id !== card.id);
   }
+
+  if (prevCard && prevCard.profileId === activeProfileId) {
+    if (!didSearchOrMasterListFieldsChange(prevCard, card)) {
+      return index;
+    }
+    if (prevCard.title === card.title) {
+      const existingIdx = index.findIndex((e) => e.card.id === card.id);
+      if (existingIdx >= 0) {
+        const next = index.slice();
+        next[existingIdx] = buildSearchIndexEntry(card);
+        return next;
+      }
+    }
+  }
+
   const entry = buildSearchIndexEntry(card);
-  const filtered = index.filter((e) => e.card.id !== card.id);
-  filtered.push(entry);
-  filtered.sort((a, b) => compareCardsByTitleAndId(a.card, b.card));
-  return filtered;
+  const withoutOld =
+    prevCard && prevCard.profileId === activeProfileId
+      ? index.filter((e) => e.card.id !== card.id)
+      : index.slice();
+
+  let lo = 0;
+  let hi = withoutOld.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (compareCardsByTitleAndId(withoutOld[mid].card, card) < 0) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  withoutOld.splice(lo, 0, entry);
+  return withoutOld;
 }
 
 function hydrateBootstrap(data: WorkspaceBootstrapState): Partial<CanvasMirrorState> {
@@ -162,9 +344,12 @@ function hydrateBootstrap(data: WorkspaceBootstrapState): Partial<CanvasMirrorSt
     systemColorScheme: data.systemColorScheme,
     reducedMotion: data.reducedMotion,
     highContrast: data.highContrast,
+    reduceTransparency: Boolean(data.reduceTransparency),
     hotkeyStatus: data.hotkeyStatus,
     searchIndexProfileId: data.activeProfileId,
     searchIndex: indexFromCards(data.activeProfileId, cardsById),
+    visibleCardIds: buildVisibleCardIds(data.activeProfileId, cardsById),
+    backlinksByTarget: buildBacklinksForProfile(data.activeProfileId, cardsById),
   };
 }
 
@@ -179,15 +364,19 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
   systemColorScheme: 'dark',
   reducedMotion: false,
   highContrast: false,
+  reduceTransparency: false,
   hotkeyStatus: {
     accelerator: 'Control+Space',
     registered: false,
     conflictMessage: null,
     suggestedAlternates: [],
   },
+  syncStatus: null,
 
   searchIndexProfileId: '',
   searchIndex: [],
+  visibleCardIds: [],
+  backlinksByTarget: {},
 
   terminalStatesByCardId: {},
   browserStatesByCardId: {},
@@ -198,6 +387,7 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
 
   isOverlayVisible: true,
   invocationToken: 0,
+  backdropSnapshotDataUrl: null,
   usableSize: {
     width: typeof window !== 'undefined' ? window.innerWidth : 1280,
     height: typeof window !== 'undefined' ? window.innerHeight : 800,
@@ -212,6 +402,8 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
   editorRestoreCaretPos: null,
   cardTypePickerOpen: false,
   profileModalOpen: false,
+  themePopoverOpen: false,
+  trashModalOpen: false,
   exportModalScope: null,
   importModalPayload: null,
   deleteConfirmCardId: null,
@@ -231,8 +423,10 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
           systemColorScheme: ap.colorScheme,
           reducedMotion: ap.reducedMotion,
           highContrast: ap.highContrast,
+          reduceTransparency: Boolean(ap.reduceTransparency),
         })
       );
+      api.onSyncStatusChanged((st) => set({ syncStatus: st as WindowsSyncStatusSnapshot | null }));
       api.onOverlayShown((payload) => {
         if (document.activeElement instanceof HTMLElement) {
           document.activeElement.blur();
@@ -240,17 +434,24 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
         set({
           isOverlayVisible: true,
           invocationToken: payload.invocationToken,
+          backdropSnapshotDataUrl: payload.backdropSnapshotDataUrl ?? null,
           usableSize: { width: payload.workArea.width, height: payload.workArea.height },
           shiftHeld: false,
           activeSnapGuide: null,
         });
       });
       api.onOverlayHidden(() => {
+        occlusionSeq += 1;
+        lastOccludedState = false;
         set({
           isOverlayVisible: false,
+          backdropSnapshotDataUrl: null,
+          themePopoverOpen: false,
+          trashModalOpen: false,
           shiftHeld: false,
           activeSnapGuide: null,
           hoveredCardId: null,
+          browserSnapshotsByCardId: {},
         });
       });
       api.onTermProcessState((ev) => {
@@ -287,9 +488,10 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
       });
     }
 
-    const [snap, browserStates] = await Promise.all([
+    const [snap, browserStates, syncSt] = await Promise.all([
       api.getSnapshot(),
       api.browserGetAllStates().catch(() => [] as BrowserStateEvent[]),
+      api.syncGetStatus().catch(() => null),
     ]);
     const browserMap: Record<string, BrowserStateEvent> = {};
     for (const b of browserStates) {
@@ -298,6 +500,7 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
     set({
       ...hydrateBootstrap(snap),
       browserStatesByCardId: browserMap,
+      syncStatus: syncSt as WindowsSyncStatusSnapshot | null,
     });
   },
 
@@ -305,25 +508,64 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
     set((s) => {
       switch (delta.kind) {
         case 'fullReset':
-          return hydrateBootstrap(delta.state);
+          occlusionSeq += 1;
+          lastOccludedState = false;
+          return {
+            ...hydrateBootstrap(delta.state),
+            browserSnapshotsByCardId: {},
+          };
 
         case 'cardUpserted': {
+          const prevCard = s.cardsById[delta.card.id];
           const cardsById = { ...s.cardsById, [delta.card.id]: delta.card };
+
+          const wasVisible = Boolean(
+            prevCard && prevCard.profileId === s.activeProfileId && prevCard.isDedicatedVisible
+          );
+          const isVisible = delta.card.profileId === s.activeProfileId && delta.card.isDedicatedVisible;
+          let visibleCardIds = s.visibleCardIds;
+          if (!wasVisible && isVisible) {
+            visibleCardIds = [...s.visibleCardIds, delta.card.id];
+          } else if (wasVisible && !isVisible) {
+            visibleCardIds = s.visibleCardIds.filter((id) => id !== delta.card.id);
+          }
+
           return {
             cardsById,
-            searchIndex: upsertInSearchIndex(s.searchIndex, delta.card, s.activeProfileId),
+            visibleCardIds,
+            searchIndex: upsertInSearchIndex(s.searchIndex, prevCard, delta.card, s.activeProfileId),
+            backlinksByTarget: updateBacklinksOnCardChange(
+              s.backlinksByTarget,
+              prevCard,
+              delta.card,
+              s.activeProfileId
+            ),
           };
         }
 
         case 'cardDeleted': {
+          const prevCard = s.cardsById[delta.cardId];
           const cardsById = { ...s.cardsById };
           delete cardsById[delta.cardId];
           const editingCardId = s.editingCardId === delta.cardId ? null : s.editingCardId;
+          const visibleCardIds = s.visibleCardIds.includes(delta.cardId)
+            ? s.visibleCardIds.filter((id) => id !== delta.cardId)
+            : s.visibleCardIds;
           return {
             cardsById,
+            visibleCardIds,
             editingCardId,
             editorBackStack: s.editorBackStack.filter((e) => e.cardId !== delta.cardId),
-            searchIndex: s.searchIndex.filter((e) => e.card.id !== delta.cardId),
+            searchIndex:
+              prevCard?.profileId === s.activeProfileId
+                ? s.searchIndex.filter((e) => e.card.id !== delta.cardId)
+                : s.searchIndex,
+            backlinksByTarget: updateBacklinksOnCardChange(
+              s.backlinksByTarget,
+              prevCard,
+              undefined,
+              s.activeProfileId
+            ),
           };
         }
 
@@ -351,6 +593,8 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
             editorBackStack: [],
             searchIndexProfileId: activeProfileId,
             searchIndex: indexFromCards(activeProfileId, cardsById),
+            visibleCardIds: buildVisibleCardIds(activeProfileId, cardsById),
+            backlinksByTarget: buildBacklinksForProfile(activeProfileId, cardsById),
           };
         }
 
@@ -363,6 +607,8 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
             highlightedCardId: null,
             searchIndexProfileId: delta.profileId,
             searchIndex: indexFromCards(delta.profileId, s.cardsById),
+            visibleCardIds: buildVisibleCardIds(delta.profileId, s.cardsById),
+            backlinksByTarget: buildBacklinksForProfile(delta.profileId, s.cardsById),
           };
         }
 
@@ -462,6 +708,21 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
     void get().syncBrowserOcclusion();
   },
 
+  setThemePopoverOpen: (open) => {
+    set({ themePopoverOpen: open });
+    void get().syncBrowserOcclusion();
+  },
+
+  setTrashModalOpen: (open) => {
+    set({ trashModalOpen: open });
+    void get().syncBrowserOcclusion();
+  },
+
+  refreshSyncStatus: async () => {
+    const st = (await window.summon.syncGetStatus().catch(() => null)) as WindowsSyncStatusSnapshot | null;
+    set({ syncStatus: st });
+  },
+
   setExportModalScope: (scope) => {
     set({ exportModalScope: scope });
     void get().syncBrowserOcclusion();
@@ -490,7 +751,6 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
     set((s) => ({
       browserHistoryOpenByCardId: { ...s.browserHistoryOpenByCardId, [cardId]: open },
     }));
-    void get().syncBrowserOcclusion();
   },
 
   setBrowserClearConfirmCardId: (cardId) => {
@@ -500,20 +760,22 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
 
   syncBrowserOcclusion: async () => {
     const s = get();
-    const anyHistoryOpen = Object.values(s.browserHistoryOpenByCardId).some(Boolean);
     const shouldOcclude = Boolean(
       s.editingCardId ||
         s.cardTypePickerOpen ||
         s.profileModalOpen ||
+        s.themePopoverOpen ||
+        s.trashModalOpen ||
         s.exportModalScope ||
         s.importModalPayload ||
         s.deleteConfirmCardId ||
-        s.browserClearConfirmCardId ||
-        anyHistoryOpen
+        s.browserClearConfirmCardId
     );
     if (shouldOcclude === lastOccludedState) return;
+    const seq = ++occlusionSeq;
     lastOccludedState = shouldOcclude;
     const snapshots = await window.summon.browserSetOccluded(shouldOcclude);
+    if (occlusionSeq !== seq) return;
     if (shouldOcclude) {
       set({ browserSnapshotsByCardId: snapshots });
     } else {
@@ -527,6 +789,65 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
     const res = await mutate({ type: 'createCard', cardType, usableSize });
     if (res.ok && res.createdCardId) {
       openCardEditor(res.createdCardId);
+    }
+  },
+
+  expandBrowserCard: async (cardId) => {
+    const { cardsById, usableSize } = get();
+    const card = cardsById[cardId];
+    if (!card || card.cardType !== 'browser') return;
+    const exp = adaptedBrowserExpandedFrame(card.browserExpandedFrame, usableSize);
+    await window.summon.browserExpand(card.id, card.browserURL, {
+      x: Math.round(exp.x),
+      y: Math.round(exp.y + 44),
+      width: Math.round(exp.width),
+      height: Math.round(Math.max(120, exp.height - 44)),
+    });
+  },
+
+  activateCard: async (cardId, opts) => {
+    const { cardsById, terminalStatesByCardId, browserStatesByCardId, showToast, expandBrowserCard } = get();
+    const card = cardsById[cardId];
+    if (!card) return;
+
+    if (card.cardType === 'snippet') {
+      const res = await window.summon.copySnippetAndDismiss({
+        cardId: card.id,
+        profileId: card.profileId,
+        skipAutoPaste: Boolean(opts?.skipAutoPaste),
+      });
+      if (!res.ok && res.errorMessage) {
+        showToast(res.errorMessage, 'error');
+      }
+      return;
+    }
+
+    if (card.cardType === 'terminal') {
+      const cfg = await window.summon.termResolveConfig(card.id);
+      const res = await window.summon.termRunIfIdle({
+        cardId: card.id,
+        effectiveDirectory: cfg.effectiveDirectory,
+        effectiveShell: cfg.effectiveShell,
+        command: card.terminalCommand,
+      });
+      if (!res.ok && res.error) {
+        showToast(res.error, 'error');
+      } else if (res.busy) {
+        const procName = terminalStatesByCardId[card.id]?.processName;
+        showToast(
+          procName ? `“${card.title}” is already running (${procName}).` : `“${card.title}” is already running.`,
+          'info'
+        );
+      }
+      return;
+    }
+
+    if (card.cardType === 'browser') {
+      if (browserStatesByCardId[card.id]?.isExpanded) {
+        await window.summon.browserMinimize(card.id);
+      } else {
+        await expandBrowserCard(card.id);
+      }
     }
   },
 
@@ -558,7 +879,15 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
       s.setExportModalScope(null);
       return true;
     }
-    // 3. Profile management modal
+    // 3. Profile management, Theme Studio popover & Workspace Trash modal
+    if (s.trashModalOpen) {
+      s.setTrashModalOpen(false);
+      return true;
+    }
+    if (s.themePopoverOpen) {
+      s.setThemePopoverOpen(false);
+      return true;
+    }
     if (s.profileModalOpen) {
       s.setProfileModalOpen(false);
       return true;

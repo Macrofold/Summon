@@ -9,7 +9,7 @@ import Observation
 /// Zoom, Desktop/Mobile user-agent toggle, Print, Screenshot-to-clipboard, and Clear browsing data.
 @MainActor
 @Observable
-public final class BrowserSession: NSObject, WKNavigationDelegate, WKUIDelegate {
+public final class BrowserSession: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindowDelegate {
     public let cardId: UUID
 
     public var isExpanded: Bool = false
@@ -29,6 +29,8 @@ public final class BrowserSession: NSObject, WKNavigationDelegate, WKUIDelegate 
     @ObservationIgnored public private(set) var webView: WKWebView?
     @ObservationIgnored private var observations: [NSKeyValueObservation] = []
     @ObservationIgnored private var toastTask: Task<Void, Never>?
+    @ObservationIgnored private var popupWindows: [NSWindow] = []
+    @ObservationIgnored private var popupWebViewsByWindow: [ObjectIdentifier: WKWebView] = [:]
 
     private static let desktopUserAgent =
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Safari/605.1.15"
@@ -156,12 +158,19 @@ public final class BrowserSession: NSObject, WKNavigationDelegate, WKUIDelegate 
     }
 
     public func clearBrowsingData() {
+        Self.clearAllBrowsingData { [weak self] in
+            self?.flashToast("Browsing data cleared")
+            self?.webView?.reload()
+        }
+    }
+
+    /// Clears persistent cookies, localStorage, and caches shared by all embedded Browser cards.
+    public static func clearAllBrowsingData(completion: (@MainActor @Sendable () -> Void)? = nil) {
         let dataStore = WKWebsiteDataStore.default()
         let types = WKWebsiteDataStore.allWebsiteDataTypes()
-        dataStore.removeData(ofTypes: types, modifiedSince: .distantPast) { [weak self] in
-            Task { @MainActor [weak self] in
-                self?.flashToast("Browsing data cleared")
-                self?.webView?.reload()
+        dataStore.removeData(ofTypes: types, modifiedSince: .distantPast) {
+            Task { @MainActor in
+                completion?()
             }
         }
     }
@@ -248,6 +257,7 @@ public final class BrowserSession: NSObject, WKNavigationDelegate, WKUIDelegate 
     }
 
     private func teardownWebView() {
+        closeAllPopupWindows()
         observations.removeAll()
         webView?.stopLoading()
         webView?.loadHTMLString("", baseURL: nil)
@@ -256,7 +266,22 @@ public final class BrowserSession: NSObject, WKNavigationDelegate, WKUIDelegate 
         webView = nil
     }
 
-    // MARK: - WKUIDelegate (Open target=_blank links inside this card cleanly)
+    private func closeAllPopupWindows() {
+        let windows = popupWindows
+        popupWindows.removeAll()
+        popupWebViewsByWindow.removeAll()
+        for window in windows {
+            window.delegate = nil
+            if let popupWV = window.contentView as? WKWebView {
+                popupWV.stopLoading()
+                popupWV.navigationDelegate = nil
+                popupWV.uiDelegate = nil
+            }
+            window.close()
+        }
+    }
+
+    // MARK: - WKUIDelegate (Linked OAuth/SSO popups + clean target=_blank handling)
 
     public func webView(
         _ webView: WKWebView,
@@ -264,10 +289,127 @@ public final class BrowserSession: NSObject, WKNavigationDelegate, WKUIDelegate 
         for navigationAction: WKNavigationAction,
         windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
+        let hasExplicitFeatures = windowFeatures.width != nil || windowFeatures.height != nil
+        if Self.isOAuthOrPopupNavigation(url: navigationAction.request.url, hasExplicitWindowFeatures: hasExplicitFeatures) {
+            return openLinkedPopupWindow(
+                parentWebView: webView,
+                configuration: configuration,
+                initialURL: navigationAction.request.url,
+                windowFeatures: windowFeatures
+            )
+        }
         if navigationAction.targetFrame == nil, let url = navigationAction.request.url {
             webView.load(URLRequest(url: url))
         }
         return nil
+    }
+
+    public func webViewDidClose(_ webView: WKWebView) {
+        if let entry = popupWebViewsByWindow.first(where: { $0.value === webView }) {
+            let targetId = entry.key
+            popupWebViewsByWindow.removeValue(forKey: targetId)
+            if let idx = popupWindows.firstIndex(where: { ObjectIdentifier($0) == targetId }) {
+                let win = popupWindows.remove(at: idx)
+                win.delegate = nil
+                webView.stopLoading()
+                webView.navigationDelegate = nil
+                webView.uiDelegate = nil
+                win.close()
+            }
+        }
+    }
+
+    public func windowWillClose(_ notification: Notification) {
+        guard let closingWindow = notification.object as? NSWindow else { return }
+        let key = ObjectIdentifier(closingWindow)
+        if let popupWV = popupWebViewsByWindow.removeValue(forKey: key) {
+            popupWV.stopLoading()
+            popupWV.navigationDelegate = nil
+            popupWV.uiDelegate = nil
+        }
+        popupWindows.removeAll { $0 === closingWindow }
+    }
+
+    private func openLinkedPopupWindow(
+        parentWebView: WKWebView,
+        configuration: WKWebViewConfiguration,
+        initialURL: URL?,
+        windowFeatures: WKWindowFeatures
+    ) -> WKWebView {
+        let requestedWidth = windowFeatures.width?.doubleValue ?? 520
+        let requestedHeight = windowFeatures.height?.doubleValue ?? 680
+        let width = min(max(requestedWidth, 420), 900)
+        let height = min(max(requestedHeight, 520), 820)
+        let frame = NSRect(x: 0, y: 0, width: width, height: height)
+
+        // MUST reuse WebKit's passed-in `configuration` so `window.opener`, postMessage, and persistent cookies stay linked.
+        let popupWebView = WKWebView(frame: frame, configuration: configuration)
+        popupWebView.navigationDelegate = self
+        popupWebView.uiDelegate = self
+        popupWebView.customUserAgent = Self.desktopUserAgent
+
+        let panel = NSPanel(
+            contentRect: frame,
+            styleMask: [.titled, .closable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        panel.title = initialURL?.host ?? "Sign In"
+        panel.contentView = popupWebView
+        panel.isReleasedWhenClosed = false
+        panel.delegate = self
+        let parentLevel = parentWebView.window?.level.rawValue ?? NSWindow.Level.floating.rawValue
+        panel.level = NSWindow.Level(rawValue: max(NSWindow.Level.floating.rawValue, parentLevel + 1))
+        panel.center()
+        panel.makeKeyAndOrderFront(nil)
+
+        popupWindows.append(panel)
+        popupWebViewsByWindow[ObjectIdentifier(panel)] = popupWebView
+        return popupWebView
+    }
+
+    /// Distinguishes JavaScript OAuth/SSO/sized popups (which require a linked child `WKWebView` to preserve
+    /// `window.opener`) from ordinary `<a target="_blank">` links (which load cleanly inside the Browser card).
+    nonisolated public static func isOAuthOrPopupNavigation(
+        url: URL?,
+        hasExplicitWindowFeatures: Bool
+    ) -> Bool {
+        if hasExplicitWindowFeatures { return true }
+        guard let url else { return true }
+        let raw = url.absoluteString.lowercased()
+        if raw.isEmpty || raw == "about:blank" { return true }
+
+        let host = (url.host ?? "").lowercased()
+        let path = url.path.lowercased()
+
+        let oauthHosts = [
+            "accounts.google.com",
+            "appleid.apple.com",
+            "login.microsoftonline.com",
+            "login.live.com",
+            "auth0.com",
+            "okta.com",
+        ]
+        if oauthHosts.contains(host)
+            || host.hasSuffix(".auth0.com")
+            || host.hasSuffix(".okta.com")
+            || host.hasSuffix(".onelogin.com")
+            || host.hasPrefix("sso.")
+        {
+            return true
+        }
+        if host == "github.com" && (path.hasPrefix("/login") || path.hasPrefix("/sessions")) {
+            return true
+        }
+        if path.contains("/oauth")
+            || path.contains("/authorize")
+            || path.contains("/signin")
+            || path.contains("/sso")
+            || path.contains("/openid")
+        {
+            return true
+        }
+        return false
     }
 
     // MARK: - URL Normalization

@@ -1,5 +1,10 @@
 appId: com.summon.direct
 productName: Summon
+copyright: Copyright © Summon Contributors
+protocols:
+  - name: Summon Auth Callback
+    schemes:
+      - summon
 directories:
   output: release
 files:
@@ -16,9 +21,15 @@ win:
       arch:
         - x64
         - arm64
+  # Azure Trusted Signing (`WIN03` release builds): configure AZURE_SIGN_ENDPOINT, AZURE_SIGN_ACCOUNT,
+  # and AZURE_SIGN_CERT_PROFILE in CI/release environment without breaking unsigned local packaging.
+  verifyUpdateCodeSignature: false
 nsis:
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
+  shortcutName: Summon
+  uninstallDisplayName: Summon
+  deleteAppDataOnUninstall: false

@@ -100,6 +100,31 @@ const api: SummonPreloadAPI = {
   pickAndInspectImport: () => ipcRenderer.invoke(IPC_CHANNELS.EXCHANGE_PICK_AND_INSPECT),
   commitImport: (payload, options) => ipcRenderer.invoke(IPC_CHANNELS.EXCHANGE_COMMIT_IMPORT, payload, options),
   pickDirectory: (defaultPath) => ipcRenderer.invoke(IPC_CHANNELS.DIALOG_PICK_DIRECTORY, defaultPath),
+
+  // Personal Cloud Sync & Version History (SYN06)
+  syncGetStatus: () => ipcRenderer.invoke(IPC_CHANNELS.SYNC_GET_STATUS),
+  syncSignIn: () => ipcRenderer.invoke(IPC_CHANNELS.SYNC_SIGN_IN),
+  syncSignOut: () => ipcRenderer.invoke(IPC_CHANNELS.SYNC_SIGN_OUT),
+  syncNow: () => ipcRenderer.invoke(IPC_CHANNELS.SYNC_NOW),
+  syncResendVerification: () => ipcRenderer.invoke(IPC_CHANNELS.SYNC_RESEND_VERIFICATION),
+  syncDeleteAccount: () => ipcRenderer.invoke(IPC_CHANNELS.SYNC_DELETE_ACCOUNT),
+  syncSetActiveAppearance: (enabled) => ipcRenderer.invoke(IPC_CHANNELS.SYNC_SET_ACTIVE_APPEARANCE, enabled),
+  syncListRevisions: (cardId, pinnedOnly) => ipcRenderer.invoke(IPC_CHANNELS.SYNC_LIST_REVISIONS, cardId, pinnedOnly ?? false),
+  syncSaveNamedRevision: (cardId, label) => ipcRenderer.invoke(IPC_CHANNELS.SYNC_SAVE_NAMED_REVISION, cardId, label),
+  syncPinRevision: (revisionId, isPinned, label) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SYNC_PIN_REVISION, revisionId, isPinned, label),
+  syncRestoreRevision: (cardId, revisionId) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SYNC_RESTORE_REVISION, cardId, revisionId),
+  syncListTrash: (profileId) => ipcRenderer.invoke(IPC_CHANNELS.SYNC_LIST_TRASH, profileId),
+  syncRestoreTrash: (trashId) => ipcRenderer.invoke(IPC_CHANNELS.SYNC_RESTORE_TRASH, trashId),
+  syncDeleteTrash: (trashId) => ipcRenderer.invoke(IPC_CHANNELS.SYNC_DELETE_TRASH, trashId),
+  syncEmptyTrash: (profileId) => ipcRenderer.invoke(IPC_CHANNELS.SYNC_EMPTY_TRASH, profileId),
+  syncListActivity: (profileId) => ipcRenderer.invoke(IPC_CHANNELS.SYNC_LIST_ACTIVITY, profileId),
+  onSyncStatusChanged: (listener) => subscribe<unknown>(IPC_CHANNELS.SYNC_STATUS_CHANGED, listener),
+
+  // Deferred Auto-Update (WIN03)
+  updateGetStatus: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATE_GET_STATUS),
+  updateCheck: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATE_CHECK),
 };
 
 contextBridge.exposeInMainWorld('summon', api);

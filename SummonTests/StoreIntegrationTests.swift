@@ -230,7 +230,7 @@ final class StoreIntegrationTests: XCTestCase {
         store.updateCardSegments(cardId: parent.id, segments: [.reference(CardReference(targetCardId: child.id))])
 
         var dismissCalled = false
-        store.onCopyConfirmedShouldDismiss = { _, _ in
+        store.onCopyConfirmedShouldDismiss = { _, _, _ in
             dismissCalled = true
         }
 
@@ -256,7 +256,7 @@ final class StoreIntegrationTests: XCTestCase {
         store.updateCardSegments(cardId: card.id, segments: [.text("Important prompt")])
 
         var dismissed = false
-        store.onCopyConfirmedShouldDismiss = { _, _ in dismissed = true }
+        store.onCopyConfirmedShouldDismiss = { _, _, _ in dismissed = true }
         clipboard.shouldFailPublish = true
 
         store.copyWholeCard(cardId: card.id)
@@ -332,5 +332,55 @@ final class StoreIntegrationTests: XCTestCase {
         // Remove all occurrences -> backlink index is empty
         store.updateCardSegments(cardId: parent.id, segments: [.text("Removed")])
         XCTAssertTrue(store.directParents(of: child.id).isEmpty)
+    }
+
+    // GEN05: Option+Click (skipAutoPaste: true) copies text & dismisses overlay while suppressing Auto-Paste
+    func testOptionClickSkipAutoPastePropagatesToDismissCallback() async throws {
+        let card = store.createCard(openInEditor: false)
+        store.updateCardTitle(cardId: card.id, rawInput: "Quick Snippet")
+        store.updateCardSegments(cardId: card.id, segments: [.text("Hello without paste")])
+        store.beginOverlayInvocation(usableSize: CGSize(width: 1440, height: 900))
+
+        var recordedSkipFlags: [Bool] = []
+        store.onCopyConfirmedShouldDismiss = { _, _, skipAutoPaste in
+            recordedSkipFlags.append(skipAutoPaste)
+        }
+
+        store.activateCard(cardId: card.id, skipAutoPaste: true)
+        try await Task.sleep(nanoseconds: 220_000_000)
+        XCTAssertEqual(clipboard.plainText, "Hello without paste")
+        XCTAssertEqual(recordedSkipFlags, [true])
+
+        store.activateCard(cardId: card.id)
+        try await Task.sleep(nanoseconds: 220_000_000)
+        XCTAssertEqual(recordedSkipFlags, [true, false])
+    }
+
+    // GEN04: OAuth / sized window.open() popups use linked child window while regular target=_blank loads in-card
+    func testBrowserOAuthPopupClassification() {
+        XCTAssertTrue(BrowserSession.isOAuthOrPopupNavigation(
+            url: URL(string: "https://accounts.google.com/o/oauth2/v2/auth?client_id=abc"),
+            hasExplicitWindowFeatures: false
+        ))
+        XCTAssertTrue(BrowserSession.isOAuthOrPopupNavigation(
+            url: URL(string: "https://github.com/login/oauth/authorize?scope=read:user"),
+            hasExplicitWindowFeatures: false
+        ))
+        XCTAssertTrue(BrowserSession.isOAuthOrPopupNavigation(
+            url: URL(string: "https://app.example.com/custom-dialog"),
+            hasExplicitWindowFeatures: true
+        ))
+        XCTAssertTrue(BrowserSession.isOAuthOrPopupNavigation(
+            url: URL(string: "about:blank"),
+            hasExplicitWindowFeatures: false
+        ))
+        XCTAssertFalse(BrowserSession.isOAuthOrPopupNavigation(
+            url: URL(string: "https://developer.apple.com/documentation/webkit"),
+            hasExplicitWindowFeatures: false
+        ))
+        XCTAssertFalse(BrowserSession.isOAuthOrPopupNavigation(
+            url: URL(string: "https://github.com/apple/swift"),
+            hasExplicitWindowFeatures: false
+        ))
     }
 }

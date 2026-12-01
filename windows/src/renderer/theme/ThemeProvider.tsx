@@ -16,12 +16,16 @@ const ThemeContext = createContext<ResolvedTheme | null>(null);
 export interface ThemeProviderProps {
   settings: PortableSettings;
   systemColorScheme: ColorSchemeMode;
+  reduceTransparency?: boolean;
+  highContrast?: boolean;
   children: React.ReactNode;
 }
 
 export const ThemeProvider: React.FC<ThemeProviderProps> = ({
   settings,
   systemColorScheme,
+  reduceTransparency = false,
+  highContrast = false,
   children,
 }) => {
   const resolved = useMemo(() => {
@@ -46,6 +50,7 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({
     const scale = READING_TEXT_SCALE_MULTIPLIER[settings.readingTextScale] ?? 1.0;
 
     root.style.setProperty('--bg-panel', palette.panelSurfaceHex);
+    root.style.setProperty('--bg-panel-glass', hexToRgba(palette.panelSurfaceHex, reduceTransparency ? 0.98 : 0.84));
     root.style.setProperty('--bg-header', palette.panelHeaderHex);
     root.style.setProperty('--bg-input', palette.inputBackgroundHex);
     root.style.setProperty('--bg-subtle', palette.subtleFillHex);
@@ -56,19 +61,23 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({
     root.style.setProperty('--text-tertiary', palette.textTertiaryHex);
     root.style.setProperty('--accent', palette.accentHex);
     root.style.setProperty('--accent-text', palette.accentTextHex);
+    root.style.setProperty('--glass-tint', hexToRgba(palette.glassTintHex, resolved.isDark ? 0.16 : 0.22));
     root.style.setProperty('--grid-dot', palette.gridDotHex);
     root.style.setProperty('--shadow-opacity', String(palette.shadowOpacity));
     root.style.setProperty('--radius-panel', `${theme.traits.panelCornerRadius}px`);
     root.style.setProperty('--radius-card', `${theme.traits.cardCornerRadius}px`);
     root.style.setProperty('--radius-control', `${theme.traits.controlCornerRadius}px`);
-    root.style.setProperty('--border-width', `${theme.traits.borderWidth}px`);
+    root.style.setProperty('--border-width', `${highContrast ? Math.max(1.5, theme.traits.borderWidth) : theme.traits.borderWidth}px`);
     root.style.setProperty('--font-title', FONT_FAMILY_MAP[theme.traits.titleFont]);
     root.style.setProperty('--font-body', FONT_FAMILY_MAP[theme.traits.bodyFont]);
     root.style.setProperty('--text-scale', String(scale));
     root.style.setProperty('--glow-color', settings.runningGlowColorHex);
     root.style.setProperty('--glow-color-soft', hexToRgba(settings.runningGlowColorHex, 0.38));
     root.dataset.colorScheme = resolved.colorScheme;
-  }, [resolved, settings.readingTextScale, settings.runningGlowColorHex]);
+    root.dataset.materialStyle = resolved.effectiveMaterialStyle;
+    root.dataset.reduceTransparency = reduceTransparency ? 'true' : 'false';
+    root.dataset.highContrast = highContrast ? 'true' : 'false';
+  }, [resolved, settings.readingTextScale, settings.runningGlowColorHex, reduceTransparency, highContrast]);
 
   return <ThemeContext.Provider value={resolved}>{children}</ThemeContext.Provider>;
 };

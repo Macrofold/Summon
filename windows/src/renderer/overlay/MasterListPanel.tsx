@@ -4,13 +4,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
-  adaptedBrowserExpandedFrame,
   adaptedMasterListFrame,
   clampedDragOrigin,
   snapToGrid,
 } from '../../shared/geometryAdapter';
 import { SEARCH_TIER_LABEL, searchIndexedCards } from '../../shared/searchEngine';
-import { CARD_TYPE_META, Card, MIN_MASTER_LIST_SIZE, StoredRect } from '../../shared/types';
+import { CARD_TYPE_META, MIN_MASTER_LIST_SIZE, StoredRect } from '../../shared/types';
 import { IconGlyph } from '../components/IconGlyph';
 import { useCanvasStore } from '../store/useCanvasStore';
 import { EdgeResizeOverlay } from './EdgeResizeOverlay';
@@ -23,20 +22,25 @@ export const MasterListPanel: React.FC = () => {
   const highContrast = useCanvasStore((s) => s.highContrast);
   const terminalStates = useCanvasStore((s) => s.terminalStatesByCardId);
   const browserStates = useCanvasStore((s) => s.browserStatesByCardId);
+  const syncStatus = useCanvasStore((s) => s.syncStatus);
+  const themePopoverOpen = useCanvasStore((s) => s.themePopoverOpen);
 
   const mutate = useCanvasStore((s) => s.mutate);
+  const activateCard = useCanvasStore((s) => s.activateCard);
   const openCardEditor = useCanvasStore((s) => s.openCardEditor);
   const setCardTypePickerOpen = useCanvasStore((s) => s.setCardTypePickerOpen);
   const setProfileModalOpen = useCanvasStore((s) => s.setProfileModalOpen);
+  const setThemePopoverOpen = useCanvasStore((s) => s.setThemePopoverOpen);
+  const setTrashModalOpen = useCanvasStore((s) => s.setTrashModalOpen);
   const setActiveSnapGuide = useCanvasStore((s) => s.setActiveSnapGuide);
   const setHighlightedCardId = useCanvasStore((s) => s.setHighlightedCardId);
-  const showToast = useCanvasStore((s) => s.showToast);
 
   const activeProfile = profiles.find((p) => p.id === activeProfileId);
   const [query, setQuery] = useState('');
   const [liveFrame, setLiveFrame] = useState<StoredRect | null>(null);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const scrollSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dragRef = useRef<{
     startX: number;
     startY: number;
@@ -57,55 +61,27 @@ export const MasterListPanel: React.FC = () => {
     overscan: 8,
   });
 
-  // Restore saved scroll offset when switching profiles
+  // Restore saved scroll offset when switching profiles and clear any pending scroll-save debounce
   useEffect(() => {
+    if (scrollSaveTimerRef.current) {
+      clearTimeout(scrollSaveTimerRef.current);
+      scrollSaveTimerRef.current = null;
+    }
     if (scrollRef.current && activeProfile) {
       scrollRef.current.scrollTop = activeProfile.masterListScrollOffset || 0;
     }
+    return () => {
+      if (scrollSaveTimerRef.current) {
+        clearTimeout(scrollSaveTimerRef.current);
+        scrollSaveTimerRef.current = null;
+      }
+    };
   }, [activeProfileId]);
 
   if (!activeProfile) return null;
 
   const adapted = adaptedMasterListFrame(activeProfile.masterListFrame, usableSize);
   const activeFrame = liveFrame ?? adapted;
-
-  const activateCardFromRow = async (card: Card, altKey: boolean) => {
-    if (card.cardType === 'snippet') {
-      const res = await window.summon.copySnippetAndDismiss({
-        cardId: card.id,
-        profileId: card.profileId,
-        skipAutoPaste: altKey,
-      });
-      if (!res.ok && res.errorMessage) showToast(res.errorMessage, 'error');
-      return;
-    }
-    if (card.cardType === 'terminal') {
-      const cfg = await window.summon.termResolveConfig(card.id);
-      const res = await window.summon.termRunIfIdle({
-        cardId: card.id,
-        effectiveDirectory: cfg.effectiveDirectory,
-        effectiveShell: cfg.effectiveShell,
-        command: card.terminalCommand,
-      });
-      if (!res.ok && res.error) showToast(res.error, 'error');
-      else if (res.busy) showToast(`“${card.title}” is already running.`, 'info');
-      return;
-    }
-    if (card.cardType === 'browser') {
-      const bs = browserStates[card.id];
-      if (bs?.isExpanded) {
-        await window.summon.browserMinimize(card.id);
-      } else {
-        const exp = adaptedBrowserExpandedFrame(card.browserExpandedFrame, usableSize);
-        await window.summon.browserExpand(card.id, card.browserURL, {
-          x: Math.round(exp.x),
-          y: Math.round(exp.y + 44),
-          width: Math.round(exp.width),
-          height: Math.round(Math.max(120, exp.height - 44)),
-        });
-      }
-    }
-  };
 
   const beginDrag = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || (e.target as HTMLElement).closest('button, select, input')) return;
@@ -218,6 +194,25 @@ export const MasterListPanel: React.FC = () => {
 
           <button
             type="button"
+            className="summon-icon-btn"
+            title="Quick Theme Studio"
+            onClick={() => setThemePopoverOpen(!themePopoverOpen)}
+            style={themePopoverOpen ? { background: 'var(--bg-subtle)', color: 'var(--accent)' } : undefined}
+          >
+            <IconGlyph lucideName="Palette" size={15} />
+          </button>
+
+          <button
+            type="button"
+            className="summon-icon-btn"
+            title="Workspace History & 30-Day Trash"
+            onClick={() => setTrashModalOpen(true)}
+          >
+            <IconGlyph lucideName="Trash2" size={14} />
+          </button>
+
+          <button
+            type="button"
             className="summon-btn primary"
             title="Create new card"
             onClick={() => setCardTypePickerOpen(true)}
@@ -230,10 +225,34 @@ export const MasterListPanel: React.FC = () => {
           <button
             type="button"
             className="summon-icon-btn"
-            title="Open Settings"
+            title={
+              syncStatus && syncStatus.accountState !== 'signedOut'
+                ? `Settings · ${syncStatus.syncLine}`
+                : 'Open Settings'
+            }
             onClick={() => void window.summon.openSettings()}
+            style={{ position: 'relative' }}
           >
             <IconGlyph lucideName="Settings" size={15} />
+            {syncStatus && syncStatus.accountState !== 'signedOut' && (
+              <span
+                aria-hidden="true"
+                style={{
+                  position: 'absolute',
+                  right: 3,
+                  bottom: 3,
+                  width: 6,
+                  height: 6,
+                  borderRadius: '50%',
+                  background:
+                    syncStatus.errorMessage || syncStatus.accountState === 'verificationPending'
+                      ? '#f59e0b'
+                      : syncStatus.accountState === 'syncPausedBasic'
+                        ? '#94a3b8'
+                        : '#22c55e',
+                }}
+              />
+            )}
           </button>
         </div>
 
@@ -264,14 +283,17 @@ export const MasterListPanel: React.FC = () => {
         ref={scrollRef}
         style={{ flex: 1, overflowY: 'auto', padding: '6px 6px' }}
         onScroll={(e) => {
-          const top = e.currentTarget.scrollTop;
-          if (Math.abs(top - (activeProfile.masterListScrollOffset || 0)) > 24) {
+          const top = Math.round(e.currentTarget.scrollTop);
+          const profileId = activeProfile.id;
+          if (scrollSaveTimerRef.current) clearTimeout(scrollSaveTimerRef.current);
+          scrollSaveTimerRef.current = setTimeout(() => {
+            scrollSaveTimerRef.current = null;
             void mutate({
               type: 'updateProfileMasterListScroll',
-              profileId: activeProfile.id,
+              profileId,
               scrollOffset: top,
             });
-          }
+          }, 300);
         }}
       >
         {results.length === 0 ? (
@@ -323,11 +345,11 @@ export const MasterListPanel: React.FC = () => {
                   <div
                     role="button"
                     tabIndex={0}
-                    onClick={(e) => void activateCardFromRow(card, e.altKey)}
+                    onClick={(e) => void activateCard(card.id, { skipAutoPaste: e.altKey })}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
-                        void activateCardFromRow(card, e.altKey);
+                        void activateCard(card.id, { skipAutoPaste: e.altKey });
                       }
                     }}
                     onMouseEnter={() => setHighlightedCardId(card.id)}

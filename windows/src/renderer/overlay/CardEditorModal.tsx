@@ -1,15 +1,15 @@
 // Shared movable & 8-edge-resizable Card Editor Modal supporting Snippet (TipTap @ pills + backlinks),
 // Terminal (dynamic shell selector, missing-path amber local override, live ConPTY embed), and Browser cards.
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CARD_COLOR_PRESETS, isLowContrast } from '../../shared/colorPalette';
-import { adaptedBrowserExpandedFrame, adaptedEditorFrame, clampedDragOrigin } from '../../shared/geometryAdapter';
+import { adaptedEditorFrame, clampedDragOrigin } from '../../shared/geometryAdapter';
 import { ResolvedTerminalConfigResponse } from '../../shared/ipcContract';
-import { directParentsOf } from '../../shared/referenceGraph';
 import { AvailableShellInfo, normalizeForStorage } from '../../shared/terminalPathNormalizer';
 import { CARD_TYPE_META, LabelMode, StoredRect } from '../../shared/types';
 import { IconGlyph, SymbolPicker } from '../components/IconGlyph';
-import { useCanvasStore } from '../store/useCanvasStore';
+import { CardVersionHistoryList } from '../components/SyncAndHistoryViews';
+import { getSortedBacklinksForCard, useCanvasStore } from '../store/useCanvasStore';
 import { EdgeResizeOverlay } from './EdgeResizeOverlay';
 import { EmbeddedTerminal } from './EmbeddedTerminal';
 import { SnippetEditor } from './SnippetEditor';
@@ -18,6 +18,7 @@ export const CardEditorModal: React.FC = () => {
   const editingCardId = useCanvasStore((s) => s.editingCardId);
   const card = useCanvasStore((s) => (s.editingCardId ? s.cardsById[s.editingCardId] : undefined));
   const cardsById = useCanvasStore((s) => s.cardsById);
+  const backlinksByTarget = useCanvasStore((s) => s.backlinksByTarget);
   const usableSize = useCanvasStore((s) => s.usableSize);
   const storedEditorFrame = useCanvasStore((s) => s.settings.editorFrame);
   const drafts = useCanvasStore((s) => s.local.drafts);
@@ -32,6 +33,7 @@ export const CardEditorModal: React.FC = () => {
   const closeCardEditor = useCanvasStore((s) => s.closeCardEditor);
   const navigateEditorBack = useCanvasStore((s) => s.navigateEditorBack);
   const openCardEditor = useCanvasStore((s) => s.openCardEditor);
+  const expandBrowserCard = useCanvasStore((s) => s.expandBrowserCard);
   const setHighlightedCardId = useCanvasStore((s) => s.setHighlightedCardId);
   const setDeleteConfirmCardId = useCanvasStore((s) => s.setDeleteConfirmCardId);
   const showToast = useCanvasStore((s) => s.showToast);
@@ -39,34 +41,59 @@ export const CardEditorModal: React.FC = () => {
   const [liveFrame, setLiveFrame] = useState<StoredRect | null>(null);
   const [titleInput, setTitleInput] = useState('');
   const [symbolPickerOpen, setSymbolPickerOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [availableShells, setAvailableShells] = useState<AvailableShellInfo[]>([]);
   const [termResolution, setTermResolution] = useState<ResolvedTerminalConfigResponse | null>(null);
 
   const dragRef = useRef<{ startX: number; startY: number; originX: number; originY: number } | null>(null);
-
-  const refreshTerminalMeta = useCallback(async (cardId: string) => {
-    const [shells, res] = await Promise.all([
-      window.summon.termListShells(),
-      window.summon.termResolveConfig(cardId),
-    ]);
-    setAvailableShells(shells);
-    setTermResolution(res);
-  }, []);
+  const lastResolvedCardIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!card) return;
     const draft = drafts.find((d) => d.cardId === card.id);
     setTitleInput(draft?.unfinishedTitle ?? card.title);
     setSymbolPickerOpen(false);
-    if (card.cardType === 'terminal') {
-      void refreshTerminalMeta(card.id);
-    }
+    setHistoryOpen(false);
   }, [card?.id]);
 
+  // Fetch installed shells once per opened Terminal card (cached 30 s & async in Main)
   useEffect(() => {
-    if (card?.cardType === 'terminal') {
-      void refreshTerminalMeta(card.id);
+    if (card?.cardType !== 'terminal') return;
+    let cancelled = false;
+    void window.summon.termListShells().then((shells) => {
+      if (!cancelled) setAvailableShells(shells);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [card?.id, card?.cardType]);
+
+  // Resolve effective directory/shell immediately on open, debounced 150 ms while typing paths
+  useEffect(() => {
+    if (!card || card.cardType !== 'terminal') return;
+    let cancelled = false;
+    const cardId = card.id;
+    const isInitialOpen = lastResolvedCardIdRef.current !== cardId;
+    lastResolvedCardIdRef.current = cardId;
+
+    const run = () => {
+      void window.summon.termResolveConfig(cardId).then((res) => {
+        if (!cancelled) setTermResolution(res);
+      });
+    };
+
+    if (isInitialOpen) {
+      run();
+      return () => {
+        cancelled = true;
+      };
     }
+
+    const timer = setTimeout(run, 150);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [
     card?.id,
     card?.cardType,
@@ -74,13 +101,12 @@ export const CardEditorModal: React.FC = () => {
     card?.terminalShell,
     localOverride?.terminalDirectoryOverride,
     localOverride?.terminalShellOverride,
-    refreshTerminalMeta,
   ]);
 
   const backlinks = useMemo(() => {
-    if (!card || card.cardType !== 'snippet') return [];
-    return directParentsOf(card.id, card.profileId, Object.values(cardsById));
-  }, [card, cardsById]);
+    if (!card) return [];
+    return getSortedBacklinksForCard(card.id, backlinksByTarget, cardsById);
+  }, [card, backlinksByTarget, cardsById]);
 
   if (!editingCardId || !card) return null;
 
@@ -597,14 +623,8 @@ export const CardEditorModal: React.FC = () => {
                 type="button"
                 className="summon-btn primary"
                 onClick={async () => {
-                  const exp = adaptedBrowserExpandedFrame(card.browserExpandedFrame, usableSize);
                   closeCardEditor();
-                  await window.summon.browserExpand(card.id, card.browserURL, {
-                    x: Math.round(exp.x),
-                    y: Math.round(exp.y + 44),
-                    width: Math.round(exp.width),
-                    height: Math.round(Math.max(120, exp.height - 44)),
-                  });
+                  await expandBrowserCard(card.id);
                 }}
               >
                 Open Expanded Browser
@@ -791,6 +811,37 @@ export const CardEditorModal: React.FC = () => {
             <div style={{ fontSize: 11.5, color: '#fbbf24' }}>
               Low text contrast (&lt; 4.5:1 WCAG AA). Consider choosing a darker ink or lighter background.
             </div>
+          )}
+        </div>
+
+        {/* Version History (Collapsible) */}
+        <div
+          style={{
+            borderTop: '1px solid var(--border)',
+            paddingTop: 10,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+          }}
+        >
+          <button
+            type="button"
+            className="summon-btn"
+            style={{ alignSelf: 'flex-start', padding: '4px 9px', fontSize: 12 }}
+            onClick={() => setHistoryOpen((o) => !o)}
+          >
+            <IconGlyph lucideName="Clock" size={14} />
+            {historyOpen ? 'Hide Version History' : 'Version History…'}
+          </button>
+          {historyOpen && (
+            <CardVersionHistoryList
+              cardId={card.id}
+              onRestored={() => {
+                const refreshed = useCanvasStore.getState().cardsById[card.id];
+                if (refreshed) setTitleInput(refreshed.title);
+                showToast(`Restored previous version of “${card.title}”.`, 'info');
+              }}
+            />
           )}
         </div>
       </div>

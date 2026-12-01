@@ -4,7 +4,8 @@
 import path from 'node:path';
 import { BrowserWindow, screen } from 'electron';
 import { IPC_CHANNELS } from '../shared/ipcContract';
-import { StoredRect } from '../shared/types';
+import { BackdropBlurStyle, StoredRect } from '../shared/types';
+import { BackdropBlurService } from './backdropBlurService';
 import { WindowsNativeBridge } from './win32Native';
 
 const BLUR_GRACE_MS = 300;
@@ -15,6 +16,12 @@ export interface OverlayWindowOptions {
   rendererUrl: string | null; // Dev server URL if running under Vite dev, else null
   rendererHtmlPath: string;
   showInTaskbar: boolean;
+  backdropBlur?: BackdropBlurService;
+  getBlurConfig?: () => {
+    style: BackdropBlurStyle;
+    intensity: number;
+    reduceTransparency: boolean;
+  };
   getOwnHwnds?: () => ReadonlySet<bigint>;
   onShown?: () => void;
   onHidden?: () => void;
@@ -30,9 +37,51 @@ export class OverlayWindowController {
   private lastScaleFactor = 1;
   private lastWorkArea: StoredRect = { x: 0, y: 0, width: 1280, height: 800 };
   private auxiliaryModalCount = 0;
+  private displayChangeHandler: (() => void) | null = null;
 
   constructor(opts: OverlayWindowOptions) {
     this.opts = opts;
+  }
+
+  private bindDisplayHotplugListeners(): void {
+    if (this.displayChangeHandler) return;
+    const handleDisplayChange = () => {
+      if (!this.visible || !this.win || this.win.isDestroyed()) return;
+      const cursor = screen.getCursorScreenPoint();
+      const display = screen.getDisplayNearestPoint(cursor);
+      const workArea: StoredRect = {
+        x: display.workArea.x,
+        y: display.workArea.y,
+        width: display.workArea.width,
+        height: display.workArea.height,
+      };
+      this.win.setBounds(workArea, false);
+      if (display.scaleFactor !== this.lastScaleFactor) {
+        this.win.setBounds(workArea, false);
+      }
+      this.lastScaleFactor = display.scaleFactor;
+      this.lastWorkArea = workArea;
+      this.win.webContents.send(IPC_CHANNELS.OVERLAY_SHOWN, {
+        workArea,
+        invocationToken: this.invocationToken,
+        scaleFactor: display.scaleFactor,
+      });
+    };
+    this.displayChangeHandler = handleDisplayChange;
+    screen.on('display-metrics-changed', handleDisplayChange);
+    screen.on('display-removed', handleDisplayChange);
+    screen.on('display-added', handleDisplayChange);
+  }
+
+  public syncBackdropBlurMaterial(): void {
+    if (!this.opts.backdropBlur || !this.opts.getBlurConfig) return;
+    const cfg = this.opts.getBlurConfig();
+    this.opts.backdropBlur.applyNativeMaterial(
+      this.getWindow(),
+      cfg.style,
+      cfg.intensity,
+      cfg.reduceTransparency
+    );
   }
 
   public prewarm(): BrowserWindow {
@@ -69,6 +118,8 @@ export class OverlayWindowController {
 
     this.win.setAlwaysOnTop(true, 'screen-saver');
     this.win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    this.bindDisplayHotplugListeners();
+    this.syncBackdropBlurMaterial();
 
     this.win.on('blur', () => {
       if (!this.visible) return;
@@ -169,22 +220,37 @@ export class OverlayWindowController {
     this.lastScaleFactor = display.scaleFactor;
     this.lastWorkArea = workArea;
 
-    // Step 4: Increment token & notify renderer before present
-    this.invocationToken += 1;
+    // Step 4: Increment token, sync behind-overlay blur (`EXP-W2-BLUR`) & notify renderer before present
+    const expectedToken = ++this.invocationToken;
     this.lastShownAt = performance.now();
     this.visible = true;
+    this.syncBackdropBlurMaterial();
 
-    win.webContents.send(IPC_CHANNELS.OVERLAY_SHOWN, {
-      workArea,
-      invocationToken: this.invocationToken,
-      scaleFactor: display.scaleFactor,
-    });
+    const presentOverlay = (backdropSnapshotDataUrl: string | null) => {
+      if (!this.visible || this.invocationToken !== expectedToken || !this.win || this.win.isDestroyed()) return;
+      win.webContents.send(IPC_CHANNELS.OVERLAY_SHOWN, {
+        workArea,
+        invocationToken: expectedToken,
+        scaleFactor: display.scaleFactor,
+        backdropSnapshotDataUrl,
+      });
 
-    // Step 5: Present topmost without stealing virtual desktops
-    win.setAlwaysOnTop(true, 'screen-saver');
-    win.show();
-    win.focus();
-    this.opts.onShown?.();
+      // Step 5: Present topmost without stealing virtual desktops
+      win.setAlwaysOnTop(true, 'screen-saver');
+      win.show();
+      win.focus();
+      this.opts.onShown?.();
+    };
+
+    if (this.opts.backdropBlur?.strategy === 'snapshot-filter' && this.opts.getBlurConfig) {
+      const cfg = this.opts.getBlurConfig();
+      void this.opts.backdropBlur
+        .captureSummonSnapshotIfEnabled(display.id, workArea, cfg.style, cfg.intensity, cfg.reduceTransparency)
+        .catch(() => null)
+        .then(presentOverlay);
+    } else {
+      presentOverlay(null);
+    }
   }
 
   public hide(opts: { restoreFocus?: boolean; fastFade?: boolean } = {}): void {
@@ -202,6 +268,12 @@ export class OverlayWindowController {
   }
 
   public destroy(): void {
+    if (this.displayChangeHandler) {
+      screen.removeListener('display-metrics-changed', this.displayChangeHandler);
+      screen.removeListener('display-removed', this.displayChangeHandler);
+      screen.removeListener('display-added', this.displayChangeHandler);
+      this.displayChangeHandler = null;
+    }
     if (this.win && !this.win.isDestroyed()) {
       this.win.destroy();
     }

@@ -82,7 +82,15 @@ export interface WorkspaceActivityRecord {
   id: string;
   profileId: string;
   actorDeviceName: string;
-  eventType: 'renamed' | 'card_created' | 'card_deleted' | 'card_restored' | 'conflict_saved';
+  eventType:
+    | 'renamed'
+    | 'card_created'
+    | 'card_deleted'
+    | 'card_restored'
+    | 'conflict_saved'
+    | 'workspace_restored'
+    | 'version_saved'
+    | 'version_restored';
   targetCardId: string | null;
   targetTitle: string;
   createdAtMs: number;

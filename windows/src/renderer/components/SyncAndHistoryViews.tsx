@@ -1,9 +1,13 @@
-// Windows Settings → Account tab & Version History / Trash drawer harmonized with Summon's
-// ResolvedTheme CSS variables (`--bg-panel`, `--bg-subtle`, `--border`, `--text-primary`, `--accent`).
+// Windows Settings -> Account tab, Floating Workspace Trash/Activity Modal, and Card Version History drawer.
+// Harmonized with Summon's ResolvedTheme CSS variables (`--bg-panel`, `--bg-subtle`, `--border`, `--text-primary`, `--accent`).
 
-import React, { useEffect, useState } from 'react';
-import { CardRevisionRecord, TrashItemRecord, WorkspaceActivityRecord } from '../../shared/syncConflictResolver';
+import React, { useCallback, useEffect, useState } from 'react';
 import type { WindowsSyncStatusSnapshot } from '../../main/sync/syncCoordinator';
+import {
+  CardRevisionRecord,
+  TrashItemRecord,
+  WorkspaceActivityRecord,
+} from '../../shared/syncConflictResolver';
 
 export const AccountSettingsTab: React.FC<{
   profileCount: number;
@@ -13,18 +17,25 @@ export const AccountSettingsTab: React.FC<{
   const [status, setStatus] = useState<WindowsSyncStatusSnapshot | null>(null);
   const [busy, setBusy] = useState(false);
   const [showTrash, setShowTrash] = useState(false);
+  const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
 
-  const reload = async () => {
+  const reload = useCallback(async () => {
     const res = (await window.summon.syncGetStatus()) as WindowsSyncStatusSnapshot | null;
     setStatus(res);
-  };
+  }, []);
 
   useEffect(() => {
     void reload();
-  }, []);
+    const unsub = window.summon.onSyncStatusChanged((next) => {
+      setStatus(next as WindowsSyncStatusSnapshot | null);
+    });
+    return unsub;
+  }, [reload]);
 
   const handleSignIn = async () => {
     setBusy(true);
+    setNotice(null);
     try {
       const next = (await window.summon.syncSignIn()) as WindowsSyncStatusSnapshot | null;
       setStatus(next);
@@ -34,15 +45,47 @@ export const AccountSettingsTab: React.FC<{
   };
 
   const handleSignOut = async () => {
+    setNotice(null);
     const next = (await window.summon.syncSignOut()) as WindowsSyncStatusSnapshot | null;
     setStatus(next);
   };
 
   const handleSyncNow = async () => {
     setBusy(true);
+    setNotice(null);
     try {
       const next = (await window.summon.syncNow()) as WindowsSyncStatusSnapshot | null;
       setStatus(next);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleResendVerification = async () => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await window.summon.syncResendVerification();
+      setNotice(res.ok ? 'Verification email sent. Check your inbox.' : (res.error ?? 'Could not send email.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await window.summon.syncDeleteAccount();
+      setConfirmDeleteAccount(false);
+      if (res.status) {
+        setStatus(res.status as WindowsSyncStatusSnapshot);
+      }
+      setNotice(
+        res.ok
+          ? 'Account deletion scheduled. Your local workspaces remain safely on this PC.'
+          : (res.error ?? 'Could not delete account.')
+      );
     } finally {
       setBusy(false);
     }
@@ -59,7 +102,7 @@ export const AccountSettingsTab: React.FC<{
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14, maxWidth: 560 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14, maxWidth: 580 }}>
       {!status || status.accountState === 'signedOut' ? (
         <>
           <div style={cardStyle}>
@@ -87,15 +130,29 @@ export const AccountSettingsTab: React.FC<{
       ) : (
         <>
           <div style={cardStyle}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
               <div>
-                <div style={{ fontWeight: 600, fontSize: 14 }}>
-                  {status.displayName || status.email || 'Summon Account'}{' '}
-                  <span style={{ fontSize: 11, padding: '2px 7px', borderRadius: 99, background: 'var(--bg-header)', border: '1px solid var(--border)' }}>
-                    {status.trialDaysLeft ? `Pro Trial · ${status.trialDaysLeft}d left` : status.plan === 'pro' ? 'Pro' : 'Basic'}
+                <div style={{ fontWeight: 600, fontSize: 14, display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <span>{status.displayName || status.email || 'Summon Account'}</span>
+                  <span
+                    style={{
+                      fontSize: 11,
+                      padding: '2px 7px',
+                      borderRadius: 99,
+                      background: 'var(--bg-header)',
+                      border: '1px solid var(--border)',
+                    }}
+                  >
+                    {status.trialDaysLeft
+                      ? `Pro Trial · ${status.trialDaysLeft}d left`
+                      : status.plan === 'pro'
+                        ? 'Pro'
+                        : 'Basic'}
                   </span>
                 </div>
-                {status.email && <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{status.email}</div>}
+                {status.email && (
+                  <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{status.email}</div>
+                )}
               </div>
               <div style={{ display: 'flex', gap: 8 }}>
                 <button
@@ -112,8 +169,30 @@ export const AccountSettingsTab: React.FC<{
             </div>
           </div>
 
+          {status.accountState === 'verificationPending' && (
+            <div style={{ ...cardStyle, borderColor: '#f59e0b' }}>
+              <div style={{ fontSize: 13, fontWeight: 600 }}>Verify your email to enable Personal Cloud Sync</div>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                Your edits continue saving locally. Once verified, Sync starts automatically.
+              </div>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  type="button"
+                  className="summon-btn primary"
+                  disabled={busy}
+                  onClick={() => void handleResendVerification()}
+                >
+                  Resend Verification Email
+                </button>
+                <button type="button" className="summon-btn" disabled={busy} onClick={() => void handleSyncNow()}>
+                  Check Status
+                </button>
+              </div>
+            </div>
+          )}
+
           <div style={cardStyle}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
               <span style={{ fontSize: 13, fontWeight: 500 }}>{status.syncLine}</span>
               <button type="button" className="summon-btn" disabled={busy} onClick={() => void handleSyncNow()}>
                 Sync Now
@@ -125,7 +204,9 @@ export const AccountSettingsTab: React.FC<{
                 type="checkbox"
                 checked={status.syncActiveAppearance}
                 onChange={async (e) => {
-                  const next = (await window.summon.syncSetActiveAppearance(e.target.checked)) as WindowsSyncStatusSnapshot | null;
+                  const next = (await window.summon.syncSetActiveAppearance(
+                    e.target.checked
+                  )) as WindowsSyncStatusSnapshot | null;
                   setStatus(next);
                 }}
               />
@@ -144,7 +225,57 @@ export const AccountSettingsTab: React.FC<{
               </div>
             )}
           </div>
+
+          <div style={{ ...cardStyle, borderColor: 'rgba(239, 68, 68, 0.35)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 600 }}>Delete Summon Account</div>
+                <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                  Removes your cloud account and synced copies. Local workspaces on this PC are never deleted.
+                </div>
+              </div>
+              {!confirmDeleteAccount && (
+                <button
+                  type="button"
+                  className="summon-btn danger"
+                  disabled={busy}
+                  onClick={() => setConfirmDeleteAccount(true)}
+                >
+                  Delete Account…
+                </button>
+              )}
+            </div>
+            {confirmDeleteAccount && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'flex-end' }}>
+                <span style={{ fontSize: 12, color: '#f87171', marginRight: 'auto' }}>
+                  Permanently delete your cloud account?
+                </span>
+                <button
+                  type="button"
+                  className="summon-btn"
+                  disabled={busy}
+                  onClick={() => setConfirmDeleteAccount(false)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="summon-btn danger"
+                  disabled={busy}
+                  onClick={() => void handleDeleteAccount()}
+                >
+                  Confirm Delete Account
+                </button>
+              </div>
+            )}
+          </div>
         </>
+      )}
+
+      {notice && (
+        <div style={{ ...cardStyle, borderColor: 'var(--accent)', fontSize: 12 }}>
+          {notice}
+        </div>
       )}
 
       {status?.errorMessage && (
@@ -164,70 +295,421 @@ export const AccountSettingsTab: React.FC<{
   );
 };
 
-export const WorkspaceTrashPanel: React.FC<{ profileId: string }> = ({ profileId }) => {
+export const WorkspaceTrashPanel: React.FC<{
+  profileId: string;
+  onStatusToast?: (msg: string, tone?: 'info' | 'error') => void;
+}> = ({ profileId, onStatusToast }) => {
   const [tab, setTab] = useState<'trash' | 'activity'>('trash');
   const [trash, setTrash] = useState<TrashItemRecord[]>([]);
   const [activity, setActivity] = useState<WorkspaceActivityRecord[]>([]);
+  const [confirmEmpty, setConfirmEmpty] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [localMsg, setLocalMsg] = useState<string | null>(null);
 
-  useEffect(() => {
-    void window.summon.syncListTrash(profileId).then((r) => setTrash(r as TrashItemRecord[]));
-    void window.summon.syncListActivity(profileId).then((a) => setActivity(a as WorkspaceActivityRecord[]));
+  const reload = useCallback(async () => {
+    const [t, a] = await Promise.all([
+      window.summon.syncListTrash(),
+      window.summon.syncListActivity(profileId),
+    ]);
+    setTrash(t as TrashItemRecord[]);
+    setActivity(a as WorkspaceActivityRecord[]);
   }, [profileId]);
 
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  const report = (msg: string, tone: 'info' | 'error' = 'info') => {
+    setLocalMsg(msg);
+    onStatusToast?.(msg, tone);
+  };
+
+  const handleRestore = async (item: TrashItemRecord) => {
+    setBusyId(item.id);
+    try {
+      const res = await window.summon.syncRestoreTrash(item.id);
+      if (!res.ok) {
+        report(res.error ?? 'Could not restore item.', 'error');
+      } else {
+        report(`Restored “${item.title}”.`);
+        await reload();
+      }
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDeletePermanent = async (item: TrashItemRecord) => {
+    setBusyId(item.id);
+    try {
+      const res = await window.summon.syncDeleteTrash(item.id);
+      if (!res.ok) {
+        report(res.error ?? 'Could not delete item.', 'error');
+      } else {
+        report(`Permanently removed “${item.title}”.`);
+        await reload();
+      }
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleEmptyTrash = async () => {
+    setBusyId('__empty__');
+    try {
+      const res = await window.summon.syncEmptyTrash();
+      setConfirmEmpty(false);
+      if (!res.ok) {
+        report(res.error ?? 'Could not empty Trash.', 'error');
+      } else {
+        report('Emptied 30-day Trash.');
+        await reload();
+      }
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   return (
-    <div style={{ padding: 14, borderRadius: 10, border: '1px solid var(--border)', background: 'var(--bg-header)', display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <div style={{ display: 'flex', gap: 8 }}>
-        <button type="button" className={`summon-btn${tab === 'trash' ? ' primary' : ''}`} onClick={() => setTab('trash')}>
-          Recently Deleted ({trash.length})
-        </button>
-        <button type="button" className={`summon-btn${tab === 'activity' ? ' primary' : ''}`} onClick={() => setTab('activity')}>
-          Activity Log ({activity.length})
-        </button>
+    <div
+      style={{
+        padding: 14,
+        borderRadius: 10,
+        border: '1px solid var(--border)',
+        background: 'var(--bg-header)',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 10,
+      }}
+    >
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 6 }}>
+          <button
+            type="button"
+            className={`summon-btn${tab === 'trash' ? ' primary' : ''}`}
+            style={{ padding: '4px 10px', fontSize: 12 }}
+            onClick={() => setTab('trash')}
+          >
+            Recently Deleted ({trash.length})
+          </button>
+          <button
+            type="button"
+            className={`summon-btn${tab === 'activity' ? ' primary' : ''}`}
+            style={{ padding: '4px 10px', fontSize: 12 }}
+            onClick={() => setTab('activity')}
+          >
+            Activity Log ({activity.length})
+          </button>
+        </div>
+
+        {tab === 'trash' && trash.length > 0 && (
+          confirmEmpty ? (
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              <button
+                type="button"
+                className="summon-btn danger"
+                style={{ padding: '3px 8px', fontSize: 11.5 }}
+                disabled={busyId === '__empty__'}
+                onClick={() => void handleEmptyTrash()}
+              >
+                Confirm Empty
+              </button>
+              <button
+                type="button"
+                className="summon-btn"
+                style={{ padding: '3px 8px', fontSize: 11.5 }}
+                onClick={() => setConfirmEmpty(false)}
+              >
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="summon-btn danger"
+              style={{ padding: '3px 9px', fontSize: 11.5 }}
+              onClick={() => setConfirmEmpty(true)}
+            >
+              Empty Trash…
+            </button>
+          )
+        )}
       </div>
+
+      {localMsg && (
+        <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>{localMsg}</div>
+      )}
+
       {tab === 'trash' ? (
         trash.length === 0 ? (
-          <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Trash is empty.</div>
+          <div style={{ fontSize: 12, color: 'var(--text-secondary)', padding: '8px 0' }}>
+            Trash is empty. Deleted cards and workspaces stay recoverable here for 30 days.
+          </div>
         ) : (
-          trash.map((item) => (
-            <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5 }}>
-              <span>{item.title}</span>
-              <span style={{ color: 'var(--text-secondary)' }}>Deleted by {item.deletedByDevice}</span>
-            </div>
-          ))
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 280, overflowY: 'auto' }}>
+            {trash.map((item) => {
+              const daysLeft = Math.max(0, Math.ceil((item.expiresAtMs - Date.now()) / (24 * 3600 * 1000)));
+              return (
+                <div
+                  key={item.id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                    padding: '7px 9px',
+                    borderRadius: 8,
+                    background: 'var(--bg-subtle)',
+                    border: '1px solid var(--border)',
+                    fontSize: 12,
+                  }}
+                >
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {item.title}{' '}
+                      <span style={{ fontWeight: 400, fontSize: 11, color: 'var(--text-secondary)' }}>
+                        ({item.itemType})
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                      Deleted by {item.deletedByDevice} · {daysLeft}d left
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
+                    <button
+                      type="button"
+                      className="summon-btn primary"
+                      style={{ padding: '3px 8px', fontSize: 11 }}
+                      disabled={busyId === item.id}
+                      onClick={() => void handleRestore(item)}
+                    >
+                      Restore
+                    </button>
+                    <button
+                      type="button"
+                      className="summon-btn danger"
+                      style={{ padding: '3px 7px', fontSize: 11 }}
+                      disabled={busyId === item.id}
+                      onClick={() => void handleDeletePermanent(item)}
+                    >
+                      Delete
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         )
       ) : activity.length === 0 ? (
-        <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>No recent workspace activity.</div>
+        <div style={{ fontSize: 12, color: 'var(--text-secondary)', padding: '8px 0' }}>
+          No recent workspace activity yet.
+        </div>
       ) : (
-        activity.map((entry) => (
-          <div key={entry.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
-            <span>{entry.eventType}: {entry.targetTitle}</span>
-            <span style={{ color: 'var(--text-secondary)' }}>{entry.actorDeviceName}</span>
-          </div>
-        ))
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 280, overflowY: 'auto' }}>
+          {activity.map((entry) => (
+            <div
+              key={entry.id}
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 8,
+                padding: '6px 8px',
+                borderRadius: 7,
+                background: 'var(--bg-subtle)',
+                fontSize: 12,
+              }}
+            >
+              <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <strong>{entry.eventType}</strong>: {entry.targetTitle}
+              </span>
+              <span style={{ color: 'var(--text-secondary)', fontSize: 11, flexShrink: 0 }}>
+                {entry.actorDeviceName} · {new Date(entry.createdAtMs).toLocaleTimeString()}
+              </span>
+            </div>
+          ))}
+        </div>
       )}
     </div>
   );
 };
 
-export const CardVersionHistoryList: React.FC<{ cardId: string }> = ({ cardId }) => {
+export const CardVersionHistoryList: React.FC<{
+  cardId: string;
+  onRestored?: () => void;
+}> = ({ cardId, onRestored }) => {
   const [revisions, setRevisions] = useState<CardRevisionRecord[]>([]);
+  const [pinnedOnly, setPinnedOnly] = useState(false);
+  const [namedLabel, setNamedLabel] = useState('');
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const reload = useCallback(async () => {
+    const r = await window.summon.syncListRevisions(cardId, pinnedOnly);
+    setRevisions(r as CardRevisionRecord[]);
+  }, [cardId, pinnedOnly]);
 
   useEffect(() => {
-    void window.summon.syncListRevisions(cardId, false).then((r) => setRevisions(r as CardRevisionRecord[]));
-  }, [cardId]);
+    void reload();
+  }, [reload]);
 
-  if (revisions.length === 0) {
-    return <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>No saved versions yet.</div>;
-  }
+  const handleSaveNamed = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = namedLabel.trim();
+    if (!trimmed) return;
+    setBusyId('__save__');
+    setNotice(null);
+    try {
+      const res = await window.summon.syncSaveNamedRevision(cardId, trimmed);
+      if (!res.ok) {
+        setNotice(res.error ?? 'Could not save version.');
+      } else {
+        setNamedLabel('');
+        setNotice(`Saved pinned version “${trimmed}”.`);
+        await reload();
+      }
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleTogglePin = async (rev: CardRevisionRecord) => {
+    setBusyId(rev.id);
+    try {
+      const res = await window.summon.syncPinRevision(rev.id, !rev.isPinned, rev.label);
+      if (res.ok) await reload();
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleRestore = async (rev: CardRevisionRecord) => {
+    setBusyId(rev.id);
+    setNotice(null);
+    try {
+      const res = await window.summon.syncRestoreRevision(cardId, rev.id);
+      if (!res.ok) {
+        setNotice(res.error ?? 'Restore failed.');
+      } else {
+        setNotice('Version restored (previous state saved as a safety snapshot).');
+        await reload();
+        onRestored?.();
+      }
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-      {revisions.map((rev) => (
-        <div key={rev.id} style={{ padding: 8, borderRadius: 8, border: '1px solid var(--border)', fontSize: 12 }}>
-          <div style={{ fontWeight: 600 }}>{rev.label || new Date(rev.createdAtMs).toLocaleString()}</div>
-          <div style={{ color: 'var(--text-secondary)' }}>{rev.actorDeviceName} · {rev.summary}</div>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <form onSubmit={(e) => void handleSaveNamed(e)} style={{ display: 'flex', gap: 6 }}>
+        <input
+          className="summon-input"
+          value={namedLabel}
+          onChange={(e) => setNamedLabel(e.target.value)}
+          placeholder="Name a pinned snapshot (e.g. Before refactor)…"
+          style={{ flex: 1, fontSize: 12, padding: '4px 8px' }}
+        />
+        <button
+          type="submit"
+          className="summon-btn primary"
+          disabled={!namedLabel.trim() || busyId === '__save__'}
+          style={{ padding: '4px 9px', fontSize: 11.5 }}
+        >
+          Save Version
+        </button>
+      </form>
+
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: 6 }}>
+          <button
+            type="button"
+            className={`summon-btn${!pinnedOnly ? ' primary' : ''}`}
+            style={{ padding: '2px 8px', fontSize: 11 }}
+            onClick={() => setPinnedOnly(false)}
+          >
+            All ({revisions.length})
+          </button>
+          <button
+            type="button"
+            className={`summon-btn${pinnedOnly ? ' primary' : ''}`}
+            style={{ padding: '2px 8px', fontSize: 11 }}
+            onClick={() => setPinnedOnly(true)}
+          >
+            Pinned
+          </button>
         </div>
-      ))}
+        {notice && <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{notice}</span>}
+      </div>
+
+      {revisions.length === 0 ? (
+        <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+          {pinnedOnly ? 'No pinned versions yet.' : 'No saved versions yet — edits automatically snapshot here.'}
+        </div>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 200, overflowY: 'auto' }}>
+          {revisions.map((rev) => (
+            <div
+              key={rev.id}
+              style={{
+                padding: '7px 9px',
+                borderRadius: 8,
+                border: '1px solid var(--border)',
+                background: 'var(--bg-subtle)',
+                fontSize: 12,
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 8,
+              }}
+            >
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {rev.label || new Date(rev.createdAtMs).toLocaleString()}
+                  </span>
+                  {rev.isPinned && (
+                    <span
+                      style={{
+                        fontSize: 10,
+                        padding: '1px 5px',
+                        borderRadius: 4,
+                        background: 'var(--accent)',
+                        color: 'var(--accent-text)',
+                      }}
+                    >
+                      Pinned
+                    </span>
+                  )}
+                </div>
+                <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                  {rev.actorDeviceName} · {rev.summary} · {rev.revisionKind}
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
+                <button
+                  type="button"
+                  className="summon-btn"
+                  style={{ padding: '2px 7px', fontSize: 11 }}
+                  disabled={busyId === rev.id}
+                  onClick={() => void handleTogglePin(rev)}
+                >
+                  {rev.isPinned ? 'Unpin' : 'Pin'}
+                </button>
+                <button
+                  type="button"
+                  className="summon-btn primary"
+                  style={{ padding: '2px 7px', fontSize: 11 }}
+                  disabled={busyId === rev.id}
+                  onClick={() => void handleRestore(rev)}
+                >
+                  Restore
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 };

@@ -14,7 +14,11 @@ import {
   newUpperUUID,
   normalizeSegments,
 } from '../../shared/types';
-import { segmentsToTiptapDoc, tiptapDocToSegments } from '../../shared/tiptapCodec';
+import {
+  segmentsToTiptapDoc,
+  segmentsToTiptapInlineNodes,
+  tiptapDocToSegments,
+} from '../../shared/tiptapCodec';
 import { IconGlyph } from '../components/IconGlyph';
 import { useCanvasStore } from '../store/useCanvasStore';
 
@@ -200,18 +204,22 @@ export const SnippetEditor: React.FC<SnippetEditorProps> = ({
   onChangeSegments,
 }) => {
   const searchIndex = useCanvasStore((s) => s.searchIndex);
+  const backlinksByTarget = useCanvasStore((s) => s.backlinksByTarget);
   const cardsById = useCanvasStore((s) => s.cardsById);
   const showToast = useCanvasStore((s) => s.showToast);
 
   const [mention, setMention] = useState<MentionTriggerState | null>(null);
   const [selectedIdx, setSelectedIdx] = useState(0);
+  const lastCardIdRef = useRef<string>(cardId);
   const lastEmittedJsonRef = useRef<string>('');
   const suppressUpdateRef = useRef(false);
+  const escapedAtPosRef = useRef<number | null>(null);
+  const forcePlainPasteRef = useRef(false);
 
   const mentionResults = useMemo<CardSearchResult[]>(() => {
     if (!mention) return [];
-    return searchIndexedCards(mention.query, profileId, searchIndex, cardId).slice(0, 40);
-  }, [mention, profileId, searchIndex, cardId]);
+    return searchIndexedCards(mention.query, profileId, searchIndex, cardId, backlinksByTarget).slice(0, 40);
+  }, [mention, profileId, searchIndex, cardId, backlinksByTarget]);
 
   useEffect(() => {
     setSelectedIdx(0);
@@ -220,15 +228,26 @@ export const SnippetEditor: React.FC<SnippetEditorProps> = ({
   const detectMentionTrigger = useCallback((ed: Editor) => {
     const { from, empty } = ed.state.selection;
     if (!empty) {
+      escapedAtPosRef.current = null;
       setMention(null);
       return;
     }
+
+    // Suppress reopening the picker immediately after collapsing `@@` -> literal `@`
+    if (escapedAtPosRef.current !== null && from === escapedAtPosRef.current) {
+      escapedAtPosRef.current = null;
+      setMention(null);
+      return;
+    }
+    escapedAtPosRef.current = null;
+
     const $from = ed.state.doc.resolve(from);
     const parentStart = $from.start();
     const textBefore = ed.state.doc.textBetween(parentStart, from, '\n', '\0');
 
-    // `@@` literal escape immediately collapses to `@`
+    // `@@` literal escape immediately collapses to `@` without re-triggering the mention picker
     if (textBefore.endsWith('@@')) {
+      escapedAtPosRef.current = from - 1;
       ed.chain().deleteRange({ from: from - 2, to: from }).insertContent('@').run();
       setMention(null);
       return;
@@ -294,15 +313,24 @@ export const SnippetEditor: React.FC<SnippetEditorProps> = ({
     },
   });
 
-  // Sync editor content cleanly when navigating to a different card or receiving external updates
+  // Sync editor content cleanly when navigating to a different card (even between empty cards) or receiving external updates
   useEffect(() => {
     if (!editor) return;
+    const cardChanged = lastCardIdRef.current !== cardId;
     const serialized = JSON.stringify(normalizeSegments(segments));
-    if (serialized === lastEmittedJsonRef.current) return;
-    suppressUpdateRef.current = true;
-    editor.commands.setContent(segmentsToTiptapDoc(segments), false);
-    lastEmittedJsonRef.current = serialized;
-    suppressUpdateRef.current = false;
+
+    if (cardChanged) {
+      lastCardIdRef.current = cardId;
+      escapedAtPosRef.current = null;
+      setMention(null);
+    }
+
+    if (cardChanged || serialized !== lastEmittedJsonRef.current) {
+      suppressUpdateRef.current = true;
+      editor.commands.setContent(segmentsToTiptapDoc(segments), false);
+      lastEmittedJsonRef.current = serialized;
+      suppressUpdateRef.current = false;
+    }
 
     if (typeof restoreCaretPos === 'number') {
       const safePos = Math.max(1, Math.min(editor.state.doc.content.size, restoreCaretPos));
@@ -336,8 +364,15 @@ export const SnippetEditor: React.FC<SnippetEditorProps> = ({
     [editor, mention, showToast]
   );
 
-  // Keyboard navigation inside `@` mention picker
+  // Keyboard navigation inside `@` mention picker + `Ctrl+Shift+V` plain-text paste detection
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'v') {
+      forcePlainPasteRef.current = true;
+      setTimeout(() => {
+        forcePlainPasteRef.current = false;
+      }, 250);
+    }
+
     if (!mention) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
@@ -382,34 +417,34 @@ export const SnippetEditor: React.FC<SnippetEditorProps> = ({
   const handlePaste = (e: React.ClipboardEvent) => {
     if (!editor) return;
     e.preventDefault();
+    const forcePlain = forcePlainPasteRef.current;
+    forcePlainPasteRef.current = false;
+
+    const insertLiteralPlainText = (rawText: string) => {
+      const normalized = rawText.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+      if (!normalized) return;
+      const nodes = segmentsToTiptapInlineNodes([{ type: 'text', text: normalized }]) as JSONContent[];
+      if (nodes.length > 0) {
+        editor.chain().focus().insertContent(nodes).run();
+      }
+    };
+
+    if (forcePlain) {
+      void window.summon.readPlainClipboard().then(insertLiteralPlainText);
+      return;
+    }
+
     void window.summon.readPastePayload(profileId, cardId).then((res) => {
       if (res.rejectedReason) {
         showToast(res.rejectedReason, 'info');
       }
       if (res.mode === 'segments' && res.segments) {
-        const nodes: JSONContent[] = [];
-        for (const seg of res.segments) {
-          if (seg.type === 'text') {
-            const parts = seg.text.split('\n');
-            parts.forEach((part, idx) => {
-              if (idx > 0) nodes.push({ type: 'hardBreak' });
-              if (part) nodes.push({ type: 'text', text: part });
-            });
-          } else {
-            nodes.push({
-              type: 'cardReference',
-              attrs: {
-                occurrenceId: seg.reference.occurrenceId,
-                targetCardId: seg.reference.targetCardId,
-              },
-            });
-          }
-        }
+        const nodes = segmentsToTiptapInlineNodes(res.segments) as JSONContent[];
         if (nodes.length > 0) {
           editor.chain().focus().insertContent(nodes).run();
         }
       } else if (res.mode === 'plainText' && res.plainText) {
-        editor.chain().focus().insertContent(res.plainText).run();
+        insertLiteralPlainText(res.plainText);
       }
     });
   };

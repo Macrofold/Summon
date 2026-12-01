@@ -11,8 +11,9 @@ echo "============================================================"
 echo " Summon — Automated App Store Pre-Flight"
 echo "============================================================"
 
-echo "[1/6] Regenerating Xcode project via xcodegen..."
+echo "[1/6] Regenerating Xcode project via xcodegen & verifying doc links..."
 xcodegen generate
+python3 "$ROOT_DIR/scripts/check_docs_links.py"
 
 echo "[2/6] Running full Release (-O) test suite & WCAG AA 18-theme audit..."
 xcodebuild -project Summon.xcodeproj \

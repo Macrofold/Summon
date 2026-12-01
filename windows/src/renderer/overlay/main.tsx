@@ -8,6 +8,8 @@ import { OverlayRoot } from './OverlayRoot';
 const OverlayShell: React.FC = () => {
   const settings = useCanvasStore((s) => s.settings);
   const systemColorScheme = useCanvasStore((s) => s.systemColorScheme);
+  const reduceTransparency = useCanvasStore((s) => s.reduceTransparency);
+  const highContrast = useCanvasStore((s) => s.highContrast);
   const bootstrap = useCanvasStore((s) => s.bootstrap);
 
   useEffect(() => {
@@ -15,7 +17,12 @@ const OverlayShell: React.FC = () => {
   }, [bootstrap]);
 
   return (
-    <ThemeProvider settings={settings} systemColorScheme={systemColorScheme}>
+    <ThemeProvider
+      settings={settings}
+      systemColorScheme={systemColorScheme}
+      reduceTransparency={reduceTransparency}
+      highContrast={highContrast}
+    >
       <OverlayRoot />
     </ThemeProvider>
   );

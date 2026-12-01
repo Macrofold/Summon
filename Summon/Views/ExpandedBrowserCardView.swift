@@ -45,6 +45,7 @@ struct ExpandedBrowserCardView: View {
     @State private var addressInput: String = ""
     @State private var isEditingAddress: Bool = false
     @State private var isMenuPopoverOpen: Bool = false
+    @State private var isClearDataConfirmOpen: Bool = false
 
     @State private var isDragging = false
     @State private var dragStartOrigin: CGPoint?
@@ -175,6 +176,18 @@ struct ExpandedBrowserCardView: View {
             }
         }
         .offset(x: frame.minX, y: frame.minY)
+        .confirmationDialog(
+            "Clear Browser Cookies & Storage?",
+            isPresented: $isClearDataConfirmOpen,
+            titleVisibility: .visible
+        ) {
+            Button("Clear Browsing Data", role: .destructive) {
+                session.clearBrowsingData()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This signs you out of all websites opened inside Summon Browser cards and clears cached site data. Your cards, snippets, and saved Home URLs are not affected.")
+        }
     }
 
     // MARK: - Top Browser Chrome Bar
@@ -473,9 +486,9 @@ struct ExpandedBrowserCardView: View {
 
             Divider().padding(.vertical, 4)
 
-            menuRow("Clear browsing data", icon: "trash", isDestructive: true) {
+            menuRow("Clear browsing data…", icon: "trash", isDestructive: true) {
                 isMenuPopoverOpen = false
-                session.clearBrowsingData()
+                isClearDataConfirmOpen = true
             }
             menuRow("Edit card settings…", icon: "slider.horizontal.3") {
                 isMenuPopoverOpen = false

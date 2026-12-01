@@ -11,7 +11,7 @@ const sharedOptions = {
   target: 'node22',
   format: 'cjs',
   sourcemap: true,
-  external: ['electron', 'node-pty', 'koffi'],
+  external: ['electron', 'node-pty', 'koffi', 'node:sqlite'],
 };
 
 await Promise.all([

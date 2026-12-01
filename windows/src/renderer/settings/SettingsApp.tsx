@@ -4,22 +4,16 @@
 import React, { useEffect, useState } from 'react';
 import { AvailableShellInfo } from '../../shared/terminalPathNormalizer';
 import {
-  ALL_THEMES,
-  THEME_CATEGORIES,
-  ThemeCategory,
-  getThemesInCategory,
-} from '../../shared/themes';
-import {
-  AppearancePreference,
   ExportScope,
-  ReadingTextScale,
   ValidatedImportPayload,
 } from '../../shared/types';
 import { ExportModal, ImportPreviewModal } from '../components/ExchangeModals';
 import { IconGlyph } from '../components/IconGlyph';
+import { AccountSettingsTab } from '../components/SyncAndHistoryViews';
+import { ThemeStudio } from '../components/ThemeStudio';
 import { useCanvasStore } from '../store/useCanvasStore';
 
-type SettingsTab = 'appearance' | 'shortcut' | 'general' | 'storage';
+type SettingsTab = 'appearance' | 'shortcut' | 'general' | 'storage' | 'account';
 
 function keyboardEventToElectronAccelerator(e: KeyboardEvent): string | null {
   if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return null;
@@ -40,7 +34,6 @@ function keyboardEventToElectronAccelerator(e: KeyboardEvent): string | null {
 }
 
 export const SettingsApp: React.FC = () => {
-  const settings = useCanvasStore((s) => s.settings);
   const local = useCanvasStore((s) => s.local);
   const health = useCanvasStore((s) => s.health);
   const profiles = useCanvasStore((s) => s.profiles);
@@ -50,7 +43,6 @@ export const SettingsApp: React.FC = () => {
   const mutate = useCanvasStore((s) => s.mutate);
 
   const [tab, setTab] = useState<SettingsTab>('appearance');
-  const [themeCategory, setThemeCategory] = useState<ThemeCategory>('All');
   const [recordingShortcut, setRecordingShortcut] = useState(false);
   const [liveHotkeyStatus, setLiveHotkeyStatus] = useState(hotkeyStatus);
   const [shells, setShells] = useState<AvailableShellInfo[]>([]);
@@ -58,6 +50,13 @@ export const SettingsApp: React.FC = () => {
   const [importPayload, setImportPayload] = useState<ValidatedImportPayload | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [confirmClearBrowser, setConfirmClearBrowser] = useState(false);
+  const [updateStatus, setUpdateStatus] = useState<{
+    enabled: boolean;
+    state: string;
+    availableVersion: string | null;
+    message: string | null;
+  } | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
 
   useEffect(() => {
     setLiveHotkeyStatus(hotkeyStatus);
@@ -65,6 +64,7 @@ export const SettingsApp: React.FC = () => {
 
   useEffect(() => {
     void window.summon.termListShells().then(setShells);
+    void window.summon.updateGetStatus().then(setUpdateStatus).catch(() => null);
   }, []);
 
   useEffect(() => {
@@ -88,7 +88,6 @@ export const SettingsApp: React.FC = () => {
   }, [recordingShortcut]);
 
   const activeProfileName = profiles.find((p) => p.id === activeProfileId)?.name ?? 'Profile';
-  const visibleThemes = getThemesInCategory(themeCategory);
 
   const handleImportClick = async () => {
     const res = await window.summon.pickAndInspectImport();
@@ -133,6 +132,7 @@ export const SettingsApp: React.FC = () => {
             { id: 'shortcut', label: 'Global Shortcut', icon: 'Command' },
             { id: 'general', label: 'General & Terminal', icon: 'SlidersHorizontal' },
             { id: 'storage', label: 'Privacy & Storage', icon: 'HardDrive' },
+            { id: 'account', label: 'Account & Sync', icon: 'User' },
           ] as const
         ).map((item) => (
           <button
@@ -181,188 +181,7 @@ export const SettingsApp: React.FC = () => {
           </div>
         )}
 
-        {tab === 'appearance' && (
-          <>
-            <div>
-              <h2 style={{ margin: '0 0 8px', fontSize: 16 }}>Appearance Mode</h2>
-              <div style={{ display: 'flex', gap: 8 }}>
-                {(['system', 'light', 'dark'] as AppearancePreference[]).map((mode) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    className={`summon-btn${settings.appearancePreference === mode ? ' primary' : ''}`}
-                    style={{ textTransform: 'capitalize' }}
-                    onClick={() =>
-                      void mutate({
-                        type: 'updatePortableSettings',
-                        patch: { appearancePreference: mode },
-                      })
-                    }
-                  >
-                    {mode}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <h2 style={{ margin: '0 0 8px', fontSize: 16 }}>
-                Themes ({ALL_THEMES.length} Dual-Mode Curated)
-              </h2>
-              <div style={{ display: 'flex', gap: 6, marginBottom: 10, flexWrap: 'wrap' }}>
-                {THEME_CATEGORIES.map((cat) => (
-                  <button
-                    key={cat}
-                    type="button"
-                    className={`summon-btn${themeCategory === cat ? ' primary' : ''}`}
-                    style={{ padding: '4px 9px', fontSize: 12 }}
-                    onClick={() => setThemeCategory(cat)}
-                  >
-                    {cat}
-                  </button>
-                ))}
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))', gap: 10 }}>
-                {visibleThemes.map((t) => {
-                  const selected = settings.themeId === t.id;
-                  return (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() =>
-                        void mutate({ type: 'updatePortableSettings', patch: { themeId: t.id } })
-                      }
-                      style={{
-                        textAlign: 'left',
-                        padding: 10,
-                        borderRadius: 10,
-                        border: selected ? '2px solid var(--accent)' : '1px solid var(--border)',
-                        background: 'var(--bg-subtle)',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 6,
-                      }}
-                    >
-                      <div style={{ display: 'flex', gap: 4 }}>
-                        <span style={{ width: 16, height: 16, borderRadius: 4, background: t.light.panelSurfaceHex, border: '1px solid rgba(0,0,0,0.15)' }} />
-                        <span style={{ width: 16, height: 16, borderRadius: 4, background: t.dark.panelSurfaceHex, border: '1px solid rgba(255,255,255,0.15)' }} />
-                        <span style={{ width: 16, height: 16, borderRadius: 4, background: t.dark.accentHex }} />
-                      </div>
-                      <div style={{ fontWeight: 650, fontSize: 13 }}>{t.name}</div>
-                      <div style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.3 }}>
-                        {t.tagline}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {settings.customThemes.length > 0 && (
-              <div>
-                <h2 style={{ margin: '0 0 8px', fontSize: 15 }}>My Themes ({settings.customThemes.length})</h2>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                  {settings.customThemes.map((ct) => (
-                    <button
-                      key={ct.id}
-                      type="button"
-                      className={`summon-btn${settings.themeId === ct.id ? ' primary' : ''}`}
-                      onClick={() =>
-                        void mutate({ type: 'updatePortableSettings', patch: { themeId: ct.id } })
-                      }
-                    >
-                      {ct.name}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <span style={{ fontSize: 12, fontWeight: 600 }}>
-                  Light Backdrop Tint ({Math.round(settings.backdropTintLight * 100)}%)
-                </span>
-                <input
-                  type="range"
-                  min={0}
-                  max={0.6}
-                  step={0.02}
-                  value={settings.backdropTintLight}
-                  onChange={(e) =>
-                    void mutate({
-                      type: 'updatePortableSettings',
-                      patch: { backdropTintLight: Number(e.target.value) },
-                    })
-                  }
-                />
-              </label>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <span style={{ fontSize: 12, fontWeight: 600 }}>
-                  Dark Backdrop Tint ({Math.round(settings.backdropTintDark * 100)}%)
-                </span>
-                <input
-                  type="range"
-                  min={0}
-                  max={0.6}
-                  step={0.02}
-                  value={settings.backdropTintDark}
-                  onChange={(e) =>
-                    void mutate({
-                      type: 'updatePortableSettings',
-                      patch: { backdropTintDark: Number(e.target.value) },
-                    })
-                  }
-                />
-              </label>
-            </div>
-
-            <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
-              <div>
-                <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>Reading Text Scale</div>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  {(
-                    [
-                      { id: 'standard', label: 'Standard (1.0×)' },
-                      { id: 'large', label: 'Large (1.18×)' },
-                      { id: 'extraLarge', label: 'Extra Large (1.36×)' },
-                    ] as Array<{ id: ReadingTextScale; label: string }>
-                  ).map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className={`summon-btn${settings.readingTextScale === item.id ? ' primary' : ''}`}
-                      onClick={() =>
-                        void mutate({
-                          type: 'updatePortableSettings',
-                          patch: { readingTextScale: item.id },
-                        })
-                      }
-                    >
-                      {item.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <span style={{ fontSize: 12, fontWeight: 600 }}>Running Glow Color</span>
-                <input
-                  type="color"
-                  value={settings.runningGlowColorHex}
-                  onChange={(e) =>
-                    void mutate({
-                      type: 'updatePortableSettings',
-                      patch: { runningGlowColorHex: e.target.value },
-                    })
-                  }
-                  style={{ width: 44, height: 28, border: 'none', background: 'transparent' }}
-                />
-              </label>
-            </div>
-          </>
-        )}
+        {tab === 'appearance' && <ThemeStudio compact={false} />}
 
         {tab === 'shortcut' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -532,6 +351,36 @@ export const SettingsApp: React.FC = () => {
                 </div>
               </label>
             </div>
+
+            <div style={{ borderTop: '1px solid var(--border)', paddingTop: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                <div>
+                  <div style={{ fontWeight: 600, fontSize: 13.5 }}>App Updates (Deferred Install on Quit)</div>
+                  <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                    {updateStatus?.message ||
+                      (updateStatus?.enabled
+                        ? 'Updates install cleanly when you quit Summon so active terminals and browsers are never interrupted.'
+                        : 'Update feed not configured in this build — zero background network calls.')}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="summon-btn"
+                  disabled={checkingUpdate}
+                  onClick={async () => {
+                    setCheckingUpdate(true);
+                    try {
+                      const next = await window.summon.updateCheck();
+                      setUpdateStatus(next);
+                    } finally {
+                      setCheckingUpdate(false);
+                    }
+                  }}
+                >
+                  {checkingUpdate ? 'Checking…' : 'Check for Updates'}
+                </button>
+              </div>
+            </div>
           </div>
         )}
 
@@ -539,9 +388,9 @@ export const SettingsApp: React.FC = () => {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             <h2 style={{ margin: 0, fontSize: 16 }}>Local-First Storage &amp; Cross-OS Transfer</h2>
             <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)' }}>
-              All profiles, cards, themes, and label images live locally on your PC with zero telemetry or background
-              network calls. Machine-local settings stay in <code>local.json</code> separate from portable{' '}
-              <code>store.json</code>.
+              All profiles, cards, themes, version history, and 30-day trash live locally in{' '}
+              <code>summon.sqlite</code> with zero telemetry or background network calls. Machine-local settings and
+              per-PC terminal overrides stay separate from portable workspace data and <code>.summon.json</code> exports.
             </p>
 
             <div
@@ -617,6 +466,14 @@ export const SettingsApp: React.FC = () => {
               )}
             </div>
           </div>
+        )}
+
+        {tab === 'account' && (
+          <AccountSettingsTab
+            profileCount={profiles.length}
+            cardCount={Object.keys(cardsById).length}
+            activeProfileId={activeProfileId}
+          />
         )}
       </div>
 

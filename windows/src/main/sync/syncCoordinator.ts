@@ -40,6 +40,7 @@ export class WindowsSyncCoordinator {
   public readonly auth: WindowsAuthSessionManager;
   private readonly apiBaseUrl: string;
   private readonly fetchImpl: typeof fetch;
+  private readonly onRemoteChangesApplied?: () => void;
   private status: WindowsSyncStatusSnapshot;
 
   constructor(opts: {
@@ -47,28 +48,88 @@ export class WindowsSyncCoordinator {
     auth: WindowsAuthSessionManager;
     apiBaseUrl?: string;
     fetchImpl?: typeof fetch;
+    onRemoteChangesApplied?: () => void;
   }) {
     this.sqlite = opts.sqlite;
     this.auth = opts.auth;
     this.apiBaseUrl = (opts.apiBaseUrl ?? process.env.SUMMON_API_BASE_URL ?? 'https://api.getsummon.app/v1').replace(/\/$/, '');
     this.fetchImpl = opts.fetchImpl ?? fetch;
+    this.onRemoteChangesApplied = opts.onRemoteChangesApplied;
 
     const meta = this.sqlite.getSyncMetadata();
+    const hasSession = Boolean(this.auth.loadSession());
+    const initiallyPro =
+      (meta.cachedPlan === 'pro' &&
+        (meta.cachedEntitlementStatus === 'active' || meta.cachedEntitlementStatus === 'grace_period')) ||
+      (meta.cachedEntitlementSource === 'trial' &&
+        meta.cachedTrialEndsAtMs !== null &&
+        meta.cachedTrialEndsAtMs > Date.now());
     this.status = {
-      accountState: this.auth.loadSession() ? 'activePro' : 'signedOut',
+      accountState: hasSession ? (initiallyPro ? 'activePro' : 'syncPausedBasic') : 'signedOut',
       email: null,
       displayName: null,
       plan: meta.cachedPlan,
       trialDaysLeft: meta.cachedTrialEndsAtMs
         ? Math.max(0, Math.ceil((meta.cachedTrialEndsAtMs - Date.now()) / 86_400_000))
         : null,
-      syncLine: 'Ready to sync',
+      syncLine: hasSession ? (initiallyPro ? 'Ready to sync' : 'Sync paused on Basic plan') : 'Signed out',
       syncActiveAppearance: meta.syncActiveAppearance,
       storageBytesUsed: 0,
       storageBytesLimit: 2 * 1024 * 1024 * 1024,
       devices: [],
       errorMessage: null,
     };
+  }
+
+  public isProEntitled(): boolean {
+    const meta = this.sqlite.getSyncMetadata();
+    if (
+      meta.cachedPlan === 'pro' &&
+      (meta.cachedEntitlementStatus === 'active' || meta.cachedEntitlementStatus === 'grace_period')
+    ) {
+      return true;
+    }
+    return meta.cachedEntitlementSource === 'trial' && meta.cachedTrialEndsAtMs !== null && meta.cachedTrialEndsAtMs > Date.now();
+  }
+
+  public isSignedInAndPro(): boolean {
+    return Boolean(this.auth.loadSession()) && this.isProEntitled();
+  }
+
+  public async resendVerificationEmail(): Promise<{ ok: boolean; error?: string }> {
+    try {
+      const token = await this.auth.validAccessToken();
+      const meta = this.sqlite.getSyncMetadata();
+      await this.apiFetch('/account/resend-verification', { method: 'POST', body: '{}' }, token, meta.deviceId);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  /** Permanent cloud account deletion (Guideline 5.1.1(v) parity) keeping all local workspaces untouched. */
+  public async deleteAccount(): Promise<{ ok: boolean; status: WindowsSyncStatusSnapshot; error?: string }> {
+    try {
+      const token = await this.auth.validAccessToken();
+      const meta = this.sqlite.getSyncMetadata();
+      await this.apiFetch('/account', { method: 'DELETE' }, token, meta.deviceId);
+      meta.ownerUserId = null;
+      meta.syncCursor = 0;
+      meta.cachedPlan = 'basic';
+      meta.cachedEntitlementStatus = 'inactive';
+      meta.cachedEntitlementSource = 'none';
+      meta.cachedTrialEndsAtMs = null;
+      meta.cachedArchiveUntilMs = null;
+      this.sqlite.updateSyncMetadata(meta);
+      const nextStatus = this.signOut();
+      return { ok: true, status: nextStatus };
+    } catch (err) {
+      return {
+        ok: false,
+        status: this.getStatus(),
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
   }
 
   public getStatus(): WindowsSyncStatusSnapshot {
@@ -235,6 +296,7 @@ export class WindowsSyncCoordinator {
 
       // 2. Paginate `/sync/pull` until `hasMore === false` and persist all deltas into SQLite.
       let cursor = meta.syncCursor;
+      let appliedRemoteEntities = 0;
       for (let page = 0; page < 100; page++) {
         const pullRes = await this.apiFetch(
           `/sync/pull?cursor=${cursor}&limit=500`,
@@ -265,6 +327,7 @@ export class WindowsSyncCoordinator {
                 : {},
             deletedAtMs: typeof wsRaw.deletedAt === 'string' ? Date.parse(wsRaw.deletedAt) : null,
           });
+          appliedRemoteEntities += 1;
         }
 
         for (const cardRaw of pulled.changes.cards ?? []) {
@@ -278,6 +341,7 @@ export class WindowsSyncCoordinator {
                 : {},
             deletedAtMs: typeof cardRaw.deletedAt === 'string' ? Date.parse(cardRaw.deletedAt) : null,
           });
+          appliedRemoteEntities += 1;
         }
 
         for (const themeRaw of pulled.changes.customThemes ?? []) {
@@ -286,6 +350,7 @@ export class WindowsSyncCoordinator {
             serverRev: Number(themeRaw.serverRev ?? 1),
             deletedAtMs: typeof themeRaw.deletedAt === 'string' ? Date.parse(themeRaw.deletedAt) : null,
           });
+          appliedRemoteEntities += 1;
         }
 
         for (const revRaw of pulled.changes.revisions ?? []) {
@@ -360,6 +425,10 @@ export class WindowsSyncCoordinator {
       meta.lastSyncedAtMs = Date.now();
       this.sqlite.updateSyncMetadata(meta);
 
+      if (appliedRemoteEntities > 0) {
+        this.onRemoteChangesApplied?.();
+      }
+
       this.status.syncLine = 'Synced · Just now';
       this.status.errorMessage = null;
       return this.getStatus();
@@ -408,6 +477,7 @@ export class WindowsSyncCoordinator {
       createdAtMs: nowMs,
     };
     this.sqlite.upsertRevision(record);
+    this.sqlite.pruneRevisionsForCard(card.id, this.isProEntitled());
     return record;
   }
 

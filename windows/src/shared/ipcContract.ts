@@ -37,6 +37,7 @@ export interface WorkspaceBootstrapState {
   systemColorScheme: 'light' | 'dark';
   reducedMotion: boolean;
   highContrast: boolean;
+  reduceTransparency?: boolean;
   hotkeyStatus: HotkeyRegistrationStatus;
 }
 
@@ -87,6 +88,8 @@ export type WorkspaceMutation =
   | { type: 'deleteCard'; cardId: string; forceRemoveReferences?: boolean }
   | { type: 'updatePortableSettings'; patch: Partial<PortableSettings> }
   | { type: 'saveCustomTheme'; theme: CustomTheme }
+  | { type: 'renameCustomTheme'; themeId: string; name: string }
+  | { type: 'duplicateCustomTheme'; themeId: string }
   | { type: 'deleteCustomTheme'; themeId: string }
   | { type: 'updateLocalSettings'; patch: Partial<LocalDeviceSettings> }
   | { type: 'setCardLocalOverride'; cardId: string; override: CardLocalOverride | null }
@@ -117,12 +120,14 @@ export interface OverlayShownPayload {
   workArea: StoredRect;
   invocationToken: number;
   scaleFactor: number;
+  backdropSnapshotDataUrl?: string | null;
 }
 
 export interface SystemAppearancePayload {
   colorScheme: 'light' | 'dark';
   reducedMotion: boolean;
   highContrast: boolean;
+  reduceTransparency?: boolean;
 }
 
 export interface HotkeyRegistrationStatus {
@@ -334,6 +339,29 @@ export const IPC_CHANNELS = {
   EXCHANGE_PICK_AND_INSPECT: 'exchange:pickAndInspectImport',
   EXCHANGE_COMMIT_IMPORT: 'exchange:commitImport',
   DIALOG_PICK_DIRECTORY: 'dialog:pickDirectory',
+
+  // Personal Cloud Sync & Version History (SYN06)
+  SYNC_GET_STATUS: 'sync:getStatus',
+  SYNC_SIGN_IN: 'sync:signIn',
+  SYNC_SIGN_OUT: 'sync:signOut',
+  SYNC_NOW: 'sync:syncNow',
+  SYNC_RESEND_VERIFICATION: 'sync:resendVerification',
+  SYNC_DELETE_ACCOUNT: 'sync:deleteAccount',
+  SYNC_SET_ACTIVE_APPEARANCE: 'sync:setActiveAppearance',
+  SYNC_LIST_REVISIONS: 'sync:listRevisions',
+  SYNC_SAVE_NAMED_REVISION: 'sync:saveNamedRevision',
+  SYNC_PIN_REVISION: 'sync:pinRevision',
+  SYNC_RESTORE_REVISION: 'sync:restoreRevision',
+  SYNC_LIST_TRASH: 'sync:listTrash',
+  SYNC_RESTORE_TRASH: 'sync:restoreTrash',
+  SYNC_DELETE_TRASH: 'sync:deleteTrash',
+  SYNC_EMPTY_TRASH: 'sync:emptyTrash',
+  SYNC_LIST_ACTIVITY: 'sync:listActivity',
+  SYNC_STATUS_CHANGED: 'sync:statusChanged',
+
+  // Deferred Auto-Update (WIN03)
+  UPDATE_GET_STATUS: 'update:getStatus',
+  UPDATE_CHECK: 'update:check',
 } as const;
 
 // MARK: - Preload API Exposed on window.summon
@@ -418,6 +446,29 @@ export interface SummonPreloadAPI {
   pickAndInspectImport(): Promise<InspectImportResponse>;
   commitImport(payload: ValidatedImportPayload, options: ImportOptions): Promise<CommitImportResponse>;
   pickDirectory(defaultPath?: string): Promise<string | null>;
+
+  // Personal Cloud Sync & Version History (SYN06)
+  syncGetStatus(): Promise<unknown>;
+  syncSignIn(): Promise<unknown>;
+  syncSignOut(): Promise<unknown>;
+  syncNow(): Promise<unknown>;
+  syncResendVerification(): Promise<{ ok: boolean; error?: string }>;
+  syncDeleteAccount(): Promise<{ ok: boolean; status?: unknown; error?: string }>;
+  syncSetActiveAppearance(enabled: boolean): Promise<unknown>;
+  syncListRevisions(cardId: string, pinnedOnly?: boolean): Promise<unknown[]>;
+  syncSaveNamedRevision(cardId: string, label: string): Promise<WorkspaceMutationResult>;
+  syncPinRevision(revisionId: string, isPinned: boolean, label?: string | null): Promise<WorkspaceMutationResult>;
+  syncRestoreRevision(cardId: string, revisionId: string): Promise<WorkspaceMutationResult>;
+  syncListTrash(profileId?: string): Promise<unknown[]>;
+  syncRestoreTrash(trashId: string): Promise<WorkspaceMutationResult>;
+  syncDeleteTrash(trashId: string): Promise<WorkspaceMutationResult>;
+  syncEmptyTrash(profileId?: string): Promise<WorkspaceMutationResult>;
+  syncListActivity(profileId: string): Promise<unknown[]>;
+  onSyncStatusChanged(listener: (status: unknown) => void): () => void;
+
+  // Deferred Auto-Update (WIN03)
+  updateGetStatus(): Promise<{ enabled: boolean; state: string; availableVersion: string | null; message: string | null }>;
+  updateCheck(): Promise<{ enabled: boolean; state: string; availableVersion: string | null; message: string | null }>;
 }
 
 declare global {

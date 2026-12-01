@@ -9,11 +9,14 @@ import {
   clipboard,
   nativeImage,
   nativeTheme,
+  safeStorage,
+  shell,
   systemPreferences,
 } from 'electron';
 import { IPC_CHANNELS } from '../shared/ipcContract';
 import { DEFAULT_WINDOWS_ACCELERATOR } from '../shared/types';
 import { AutoPasteService } from './autoPasteService';
+import { BackdropBlurService } from './backdropBlurService';
 import { BrowserManager } from './browserManager';
 import { ClipboardService } from './clipboardService';
 import { ElevatedToastWindow } from './elevatedToastWindow';
@@ -23,7 +26,11 @@ import { OverlayWindowController, resolveRendererPaths } from './overlayWindow';
 import { ImageAssetStore } from './persistence/imageAssetStore';
 import { StorePersistence } from './persistence/storePersistence';
 import { SettingsWindowController } from './settingsWindow';
+import { WindowsAuthSessionManager } from './sync/authSession';
+import { SummonSqliteStore } from './sync/sqliteStore';
+import { WindowsSyncCoordinator } from './sync/syncCoordinator';
 import { TerminalManager } from './terminalManager';
+import { WindowsUpdateService } from './updateService';
 import { createWin32NativeBridge } from './win32Native';
 import { WorkspaceController } from './workspaceController';
 
@@ -41,6 +48,7 @@ let elevatedToast: ElevatedToastWindow | null = null;
 let hotkey: HotkeyManager | null = null;
 let terminalManager: TerminalManager | null = null;
 let browserManager: BrowserManager | null = null;
+let syncCoordinator: WindowsSyncCoordinator | null = null;
 
 function createTrayIcon() {
   // Crisp minimalist 16x16 monochrome Summon diamond-grid SVG data URL
@@ -58,14 +66,22 @@ function createTrayIcon() {
 function querySystemAppearance() {
   const colorScheme: 'light' | 'dark' = nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
   let reducedMotion = false;
+  let reduceTransparency = false;
   try {
     const anim = systemPreferences.getAnimationSettings();
     reducedMotion = anim.prefersReducedMotion || !anim.shouldRenderRichAnimation;
   } catch {
     reducedMotion = false;
   }
+  try {
+    if (process.platform === 'win32' && typeof systemPreferences.isAeroGlassEnabled === 'function') {
+      reduceTransparency = !systemPreferences.isAeroGlassEnabled();
+    }
+  } catch {
+    reduceTransparency = false;
+  }
   const highContrast = nativeTheme.shouldUseHighContrastColors;
-  return { colorScheme, reducedMotion, highContrast };
+  return { colorScheme, reducedMotion, highContrast, reduceTransparency };
 }
 
 function getOwnHwnds(): Set<bigint> {
@@ -75,6 +91,13 @@ function getOwnHwnds(): Set<bigint> {
   if (ov !== 0n) set.add(ov);
   if (st !== 0n) set.add(st);
   return set;
+}
+
+function sendToOverlayWindow(channel: string, payload: unknown): void {
+  const win = overlay?.getWindow();
+  if (win && !win.isDestroyed()) {
+    win.webContents.send(channel, payload);
+  }
 }
 
 function broadcastToAllWindows(channel: string, payload: unknown): void {
@@ -153,8 +176,26 @@ app.whenReady().then(() => {
     workspace?.reportSaveError(msg);
   });
   const imageStore = new ImageAssetStore(persistence.baseDirectory);
+  const sqliteStore = new SummonSqliteStore(persistence.baseDirectory);
+  const authManager = new WindowsAuthSessionManager({
+    baseDirectory: persistence.baseDirectory,
+    safeStorage,
+    openExternal: (url) => shell.openExternal(url),
+  });
+  syncCoordinator = new WindowsSyncCoordinator({
+    sqlite: sqliteStore,
+    auth: authManager,
+    onRemoteChangesApplied: () => {
+      workspace?.reloadFromSqlite();
+      rebuildTrayMenu();
+    },
+  });
 
   workspace = new WorkspaceController(persistence, imageStore, {
+    sqliteStore,
+    enforcePlanLimits: true,
+    isProEntitled: () => syncCoordinator?.isProEntitled() ?? false,
+    isSyncOutboxEnabled: () => syncCoordinator?.isSignedInAndPro() ?? false,
     onTerminateTerminal: (cardId) => terminalManager?.terminate(cardId),
     onCloseBrowser: (cardId) => browserManager?.close(cardId),
     onTerminateAllSessions: () => {
@@ -182,6 +223,8 @@ app.whenReady().then(() => {
   workspace.updateSystemAppearance(querySystemAppearance());
 
   elevatedToast = new ElevatedToastWindow();
+  const backdropBlur = new BackdropBlurService();
+  const updateService = new WindowsUpdateService({ currentVersion: app.getVersion() });
 
   overlay = new OverlayWindowController({
     win32,
@@ -189,6 +232,16 @@ app.whenReady().then(() => {
     rendererUrl: paths.devServerUrl,
     rendererHtmlPath: paths.overlayHtmlPath,
     showInTaskbar: workspace.getLocalSettings().showInDockOrTaskbar,
+    backdropBlur,
+    getBlurConfig: () => {
+      const s = workspace!.getPortableSettings();
+      return {
+        style: s.backdropBlurStyle,
+        intensity: s.backdropBlurIntensity,
+        reduceTransparency: querySystemAppearance().reduceTransparency,
+      };
+    },
+    getOwnHwnds,
     onShown: () => browserManager?.onOverlayShown(),
     onHidden: () => browserManager?.onOverlayHidden(),
   });
@@ -226,7 +279,8 @@ app.whenReady().then(() => {
   terminalManager = new TerminalManager({
     win32,
     callbacks: {
-      onData: (cardId, chunk) => broadcastToAllWindows(IPC_CHANNELS.TERM_DATA, { cardId, chunk }),
+      // Raw PTY streams are consumed strictly by the Overlay window; avoid serializing build logs to Settings
+      onData: (cardId, chunk) => sendToOverlayWindow(IPC_CHANNELS.TERM_DATA, { cardId, chunk }),
       onProcessState: (state) => broadcastToAllWindows(IPC_CHANNELS.TERM_PROCESS_STATE, state),
       onExited: (cardId) => broadcastToAllWindows(IPC_CHANNELS.TERM_EXITED, { cardId }),
     },
@@ -252,6 +306,9 @@ app.whenReady().then(() => {
   // Wire WorkspaceController delta + health events to all renderer windows and Tray
   workspace.subscribeDelta((delta) => {
     broadcastToAllWindows(IPC_CHANNELS.STORE_DELTA, delta);
+    if (delta.kind === 'portableSettingsUpdated' || delta.kind === 'fullReset') {
+      overlay?.syncBackdropBlurMaterial();
+    }
     if (
       delta.kind === 'profileUpserted' ||
       delta.kind === 'profileDeleted' ||
@@ -274,14 +331,17 @@ app.whenReady().then(() => {
     autoPaste: autoPasteService,
     terminal: terminalManager,
     browser: browserManager,
+    sync: syncCoordinator,
+    updates: updateService,
     broadcastToAllWindows,
     rebuildTrayMenu,
   });
 
-  // Listen to OS Light/Dark & High Contrast changes
+  // Listen to OS Light/Dark, High Contrast & Transparency changes
   nativeTheme.on('updated', () => {
     const appearance = querySystemAppearance();
     workspace?.updateSystemAppearance(appearance);
+    overlay?.syncBackdropBlurMaterial();
     broadcastToAllWindows(IPC_CHANNELS.SYSTEM_APPEARANCE_CHANGED, appearance);
   });
 
@@ -313,6 +373,7 @@ app.on('before-quit', () => {
   terminalManager?.terminateAll();
   browserManager?.closeAll();
   workspace?.flushSync();
+  syncCoordinator?.sqlite.closeAndCheckpoint();
   elevatedToast?.destroy();
   overlay?.destroy();
   settingsWindow?.destroy();

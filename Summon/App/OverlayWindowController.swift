@@ -46,9 +46,9 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
         super.init()
 
         // Bind context-guarded copy confirmation dismissal (§12.2, A41)
-        store.onCopyConfirmedShouldDismiss = { [weak self] originatingToken, originatingProfileId in
+        store.onCopyConfirmedShouldDismiss = { [weak self] originatingToken, originatingProfileId, skipAutoPaste in
             guard let self else { return }
-            let shouldAutoPaste = AutoPasteService.isSupportedInBuild && self.store.settings.autoPasteEnabled
+            let shouldAutoPaste = !skipAutoPaste && AutoPasteService.isSupportedInBuild && self.store.settings.autoPasteEnabled
             self.dismissOverlayIfMatching(
                 invocationToken: originatingToken,
                 profileId: originatingProfileId,

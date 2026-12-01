@@ -6,7 +6,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import { subtleBorderCss } from '../../shared/colorPalette';
 import {
   DRAG_THRESHOLD,
-  adaptedBrowserExpandedFrame,
   adaptedCardFrame,
   clampedDragOrigin,
   snapToGrid,
@@ -31,10 +30,10 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
   const browserState = useCanvasStore((s) => s.browserStatesByCardId[cardId]);
 
   const mutate = useCanvasStore((s) => s.mutate);
+  const activateCard = useCanvasStore((s) => s.activateCard);
   const openCardEditor = useCanvasStore((s) => s.openCardEditor);
   const setHoveredCardId = useCanvasStore((s) => s.setHoveredCardId);
   const setActiveSnapGuide = useCanvasStore((s) => s.setActiveSnapGuide);
-  const showToast = useCanvasStore((s) => s.showToast);
 
   const [liveFrame, setLiveFrame] = useState<StoredRect | null>(null);
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
@@ -92,50 +91,6 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
   const isLiveRunning =
     (card.cardType === 'terminal' && Boolean(termState?.running)) ||
     (card.cardType === 'browser' && Boolean(browserState?.isAlive));
-
-  const activateCard = async (altKey: boolean) => {
-    if (card.cardType === 'snippet') {
-      const res = await window.summon.copySnippetAndDismiss({
-        cardId: card.id,
-        profileId: card.profileId,
-        skipAutoPaste: altKey,
-      });
-      if (!res.ok && res.errorMessage) {
-        showToast(res.errorMessage, 'error');
-      }
-      return;
-    }
-
-    if (card.cardType === 'terminal') {
-      const cfg = await window.summon.termResolveConfig(card.id);
-      const res = await window.summon.termRunIfIdle({
-        cardId: card.id,
-        effectiveDirectory: cfg.effectiveDirectory,
-        effectiveShell: cfg.effectiveShell,
-        command: card.terminalCommand,
-      });
-      if (!res.ok && res.error) {
-        showToast(res.error, 'error');
-      } else if (res.busy) {
-        showToast(`“${card.title}” is already running (${termState?.processName ?? 'process'}).`, 'info');
-      }
-      return;
-    }
-
-    if (card.cardType === 'browser') {
-      if (browserState?.isExpanded) {
-        await window.summon.browserMinimize(card.id);
-      } else {
-        const exp = adaptedBrowserExpandedFrame(card.browserExpandedFrame, usableSize);
-        await window.summon.browserExpand(card.id, card.browserURL, {
-          x: Math.round(exp.x),
-          y: Math.round(exp.y + 44),
-          width: Math.round(exp.width),
-          height: Math.round(Math.max(120, exp.height - 44)),
-        });
-      }
-    }
-  };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
@@ -200,7 +155,7 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
       setLiveFrame(null);
       void mutate({ type: 'updateCard', cardId: card.id, patch: { frame: committed } });
     } else {
-      void activateCard(e.altKey);
+      void activateCard(card.id, { skipAutoPaste: e.altKey });
     }
   };
 
@@ -215,7 +170,8 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
         transform: `translate3d(${activeFrame.x}px, ${activeFrame.y}px, 0)`,
         width: activeFrame.width,
         height: activeFrame.height,
-        zIndex: 100 + Math.min(card.zIndex, 180),
+        zIndex: Math.max(0, card.zIndex),
+        pointerEvents: 'auto',
         background: card.backgroundColorHex,
         color: card.foregroundColorHex,
         border: `1px solid ${borderCss}`,

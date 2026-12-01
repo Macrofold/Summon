@@ -321,6 +321,10 @@ export const ExpandedBrowserChrome: React.FC<ExpandedBrowserChromeProps> = ({
                   forward: !e.shiftKey,
                   findNext: true,
                 });
+              } else if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                setBrowserFindOpen(card.id, false);
               }
             }}
             style={{ height: 24, maxWidth: 240, fontSize: 12, padding: '2px 8px' }}
@@ -361,48 +365,48 @@ export const ExpandedBrowserChrome: React.FC<ExpandedBrowserChromeProps> = ({
         </div>
       )}
 
-      {/* Native WebContentsView Viewport Host (or Snapshot Placeholder while Occluded) */}
-      <div
-        ref={viewportHostRef}
-        style={{
-          flex: 1,
-          position: 'relative',
-          background: browserState.isMobileMode ? 'var(--bg-subtle)' : 'var(--bg-input)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          overflow: 'hidden',
-        }}
-      >
-        {isOccluded &&
-          (occludedSnapshot ? (
-            <img
-              src={occludedSnapshot}
-              alt={browserState.title || card.title}
-              style={{ width: '100%', height: '100%', objectFit: 'contain', opacity: 0.92 }}
-            />
-          ) : (
-            <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-              {browserState.title || card.browserURL}
-            </div>
-          ))}
+      {/* Main Content Row: Native WebContentsView Viewport + Optional Side-by-Side History Drawer */}
+      <div style={{ flex: 1, display: 'flex', minHeight: 0, overflow: 'hidden' }}>
+        <div
+          ref={viewportHostRef}
+          style={{
+            flex: 1,
+            minWidth: 0,
+            position: 'relative',
+            background: browserState.isMobileMode ? 'var(--bg-subtle)' : 'var(--bg-input)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            overflow: 'hidden',
+          }}
+        >
+          {isOccluded &&
+            (occludedSnapshot ? (
+              <img
+                src={occludedSnapshot}
+                alt={browserState.title || card.title}
+                style={{ width: '100%', height: '100%', objectFit: 'contain', opacity: 0.92 }}
+              />
+            ) : (
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                {browserState.title || card.browserURL}
+              </div>
+            ))}
+        </div>
 
-        {/* Optional Navigation History Drawer */}
+        {/* Docked right side-by-side so WebContentsView cleanly shrinks without native z-order overlap */}
         {historyOpen && (
           <div
-            className="summon-panel"
             style={{
-              position: 'absolute',
-              top: 8,
-              right: 8,
-              width: 300,
-              maxHeight: '80%',
+              width: 280,
+              flexShrink: 0,
+              borderLeft: '1px solid var(--border)',
+              background: 'var(--bg-panel)',
               padding: 10,
               overflowY: 'auto',
               display: 'flex',
               flexDirection: 'column',
               gap: 4,
-              zIndex: 10,
             }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>

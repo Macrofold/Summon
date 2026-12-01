@@ -116,6 +116,58 @@ export const MATERIAL_STYLE_LABELS: Record<ThemeMaterialStyle, string> = {
   crtPhosphor: 'CRT Phosphor',
 };
 
+export const ALL_MATERIAL_STYLES: readonly ThemeMaterialStyle[] = [
+  'clearGlass',
+  'frostedGlass',
+  'luminousGlass',
+  'tactilePaper',
+  'industrialMatte',
+  'prismGlass',
+  'crtPhosphor',
+];
+
+export const ALL_BACKDROP_BLUR_STYLES: readonly BackdropBlurStyle[] = [
+  'none',
+  'clearFrost',
+  'appleVibrancy',
+  'softMist',
+  'cinemaBokeh',
+  'etchedGlass',
+];
+
+export interface BlurFilterCssSpec {
+  blurPx: number;
+  saturate: number;
+  hasEtchedGrain: boolean;
+}
+
+/**
+ * Maps Summon's 6 `BackdropBlurStyle` presets + `intensity` (`0..1`) into concrete GPU filter parameters.
+ * Pure shared helper used by both Main (`EXP-W2-BLUR`) and Overlay renderer scrim/blur layer.
+ */
+export function resolveBackdropBlurFilterSpec(
+  style: BackdropBlurStyle,
+  intensity: number,
+  reduceTransparency: boolean
+): BlurFilterCssSpec {
+  const clamped = Math.max(0, Math.min(1, Number.isFinite(intensity) ? intensity : 0.5));
+  if (reduceTransparency || style === 'none' || clamped <= 0.001) {
+    return { blurPx: 0, saturate: 1, hasEtchedGrain: false };
+  }
+  switch (style) {
+    case 'clearFrost':
+      return { blurPx: Math.round(clamped * 22 * 10) / 10, saturate: 1.05, hasEtchedGrain: false };
+    case 'appleVibrancy':
+      return { blurPx: Math.round(clamped * 26 * 10) / 10, saturate: 1 + clamped * 0.65, hasEtchedGrain: false };
+    case 'softMist':
+      return { blurPx: Math.round(clamped * 10 * 10) / 10, saturate: 1.02, hasEtchedGrain: false };
+    case 'cinemaBokeh':
+      return { blurPx: Math.round(clamped * 42 * 10) / 10, saturate: 1 + clamped * 0.25, hasEtchedGrain: false };
+    case 'etchedGlass':
+      return { blurPx: Math.round(clamped * 24 * 10) / 10, saturate: 1.12, hasEtchedGrain: true };
+  }
+}
+
 // Exact Tokyo Night / One Dark Pro 16-color Terminal ANSI palettes matching TerminalSessionManager.swift
 export interface TerminalAnsiPalette {
   background: string;

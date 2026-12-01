@@ -2,7 +2,7 @@
 
 | Status | Current progress | Last updated |
 | --- | --- | --- |
-| In progress | Phase W1 (`WIN01`) implemented & automated-verified in `windows/` (`tsc --noEmit`, 21/21 Vitest unit/golden-fixture/3,000-card benchmark tests, production Vite + Electron build); physical Windows 10/11 hardware gates, Playwright E2E, and Phases W2–W3 remain open. | 2026-11-28 |
+| In progress | Phases W1 (`WIN01`), W2 (`WIN02`/`THM04`), and W3 (`WIN03`/`SYN06`) implementation & automated verification complete in `windows/` (`tsc --noEmit`, `31/31` Vitest tests incl. live `summon.sqlite` WAL cutover, `EXP-W2-BLUR`, `WindowsUpdateService`, golden cross-OS fixtures & 3,000-card benchmarks, production Vite + Electron build); physical Windows 10/11 hardware gates, hardware benchmarks, Azure Trusted Signing, and optional Playwright E2E remain open. | 2026-11-30 |
 
 ## Maintained records
 
@@ -52,7 +52,7 @@ windows/
 │   │   ├── terminalPathNormalizer.ts # ~/ normalization, Windows/WSL path translation, quoting
 │   │   ├── themes.ts           # All 18 dual-mode Light/Dark themes (exact hex tokens)
 │   │   ├── colorPalette.ts     # 10 curated card presets + WCAG 2.1 AA contrast math
-│   │   ├── iconCatalog.ts      # 126 SymbolCatalog IDs + 3 badges -> Lucide icon names
+│   │   ├── iconCatalog.ts      # 142 SymbolCatalog IDs + 3 badges -> Lucide icon names
 │   │   └── ipcContract.ts      # Strictly typed IPC request/event channel schemas
 │   ├── preload/
 │   │   └── index.ts            # Minimal contextBridge.exposeInMainWorld('summon', ...) API
@@ -300,9 +300,9 @@ Per Summon's engineering standard, three platform-sensitive mechanisms carry rea
 ## 7. Verification Plan (Agent-Verifiable vs. Physical Windows Hardware)
 
 ### Agent-Verifiable Automated Checks (Run on Every Change)
-- [x] `vitest` unit suite: `geometryAdapter`, `searchEngine` (3-tier priority + hard reference boundary + diacritics), `referenceGraph`/`referenceResolver` (cycles + 50 MB cap + cancellation + TipTap codec), `terminalPathNormalizer` (macOS/Windows/`~/`/WSL quoting + UTF-16LE `wsl -l -q`), `colorPalette` + 18-theme WCAG 2.1 AA audit, `iconCatalog` (all 142 macOS `SymbolCatalog.swift` IDs verified 1:1 against `ICON_REGISTRY`), `storePersistence` (atomic write, `.bak` recovery, `local.json` split), `imageAssetStore` (pixel-bomb/format rejection), `workspaceExchange` (all 7 `.summon.json` cross-OS fixtures + UUID remapping), and mock `WindowsNativeBridge` Auto-Paste/UIPI/process-tree/OSC 633 tests (**21/21 passing**).
-- [x] `vitest` 3,000-card performance benchmark: warm `@` search **5.67 ms** (`< 100 ms`), cold search **27.87 ms** (`< 150 ms`), nested `> 1 MB` resolution **9.30 ms**, profile switch **1.22 ms** (`< 200 ms`), 250-card chain import inspection **8.18 ms**.
-- [x] `tsc --noEmit` strict TypeScript check (0 errors) + production Vite/Electron bundle build (`dist/` + `dist-electron/main.cjs` + `dist-electron/preload.cjs`; `electron-builder.yml` unpacks `node-pty` & `koffi`).
+- [x] `vitest` unit suite: `geometryAdapter`, `searchEngine`, `referenceGraph`/`referenceResolver`, `terminalPathNormalizer`, `colorPalette` + 18-theme WCAG 2.1 AA audit, `iconCatalog` (all 142 macOS `SymbolCatalog.swift` IDs verified 1:1 against `ICON_REGISTRY`), `storePersistence` + unified `SummonSqliteStore` live `WorkspaceController` WAL cutover (Basic plan caps, Version History restore, 30-day Trash restore, Activity Log, `sync_outbox`, custom theme CRUD), `imageAssetStore`, `workspaceExchange` (all 7 `.summon.json` cross-OS fixtures), `EXP-W2-BLUR` filter specs, `WindowsUpdateService`, and mock `WindowsNativeBridge` Auto-Paste/UIPI/process-tree/OSC 633 tests (**31/31 passing across 5 files**).
+- [x] `vitest` 3,000-card performance benchmark: warm `@` search **2.62 ms** (`< 100 ms`), cold search **22.22 ms** (`< 150 ms`), nested `> 1 MB` resolution **12.23 ms**, profile switch **0.21 ms** (`< 200 ms`), 250-card chain import inspection **3.73 ms**.
+- [x] `tsc --noEmit` strict TypeScript check (0 errors) + production Vite/Electron bundle build (`dist/` + `dist-electron/main.cjs` + `dist-electron/preload.cjs`; `electron-builder.yml` unpacks `node-pty` & `koffi` and registers `summon://`).
 - [ ] Playwright Electron E2E smoke test: app boots cleanly, creates all 3 card types, edits `@` reference, exports/imports `.summon.json`, verifies zero console/uncaught errors.
 
 ### Physical Windows 10/11 Human Verification Gates
@@ -317,6 +317,6 @@ Per Summon's engineering standard, three platform-sensitive mechanisms carry rea
 
 ## 8. Companion macOS Parity Follow-Ups (Tracked Without Bloat)
 
-While auditing macOS against the finalized cross-platform specs, two small macOS-side gaps surfaced that keep macOS 100% consistent with Windows (tracked cleanly in [docs/maintainers/TODO.md](../maintainers/TODO.md)):
-1. **macOS Browser OAuth Popups & Clear-Data Confirmation (`GEN04`):** Update `Summon/Engine/BrowserSessionManager.swift` (`webView(_:createWebViewWith:for:windowFeatures:)`) so JS-initiated auth popups open in a linked modal `NSPanel`/`NSWindow` sharing the same `WKWebViewConfiguration` (preserving `window.opener` for Google/SSO login!), and add a lightweight confirmation before **Clear browsing data** wipes cookies.
-2. **macOS `Option+Click` Copy-Without-Auto-Paste (`GEN05`):** Honor `NSEvent.modifierFlags.contains(.option)` on Snippet card activation to copy resolved text to the clipboard without dispatching `⌘V`.
+While auditing macOS against the finalized cross-platform specs, two small macOS-side gaps surfaced that keep macOS 100% consistent with Windows — **both completed and verified on November 30, 2026** ([docs/maintainers/TODO.md](../maintainers/TODO.md)):
+1. **macOS Browser OAuth Popups & Clear-Data Confirmation (`GEN04` — done):** Updated `Summon/Engine/BrowserSessionManager.swift` (`webView(_:createWebViewWith:for:windowFeatures:)`) so JS-initiated OAuth/SSO/sized popups open in a linked floating `NSPanel` sharing `WKWebViewConfiguration` (preserving `window.opener`), and added confirmation prompts before **Clear browsing data** in `ExpandedBrowserCardView.swift` and `SettingsView.swift`.
+2. **macOS `Option+Click` Copy-Without-Auto-Paste (`GEN05` — done):** Propagated `skipAutoPaste` via `NSEvent.modifierFlags.contains(.option)` on Snippet card activation across `CanvasStore`, `OverlayWindowController`, `DedicatedCardView`, `MasterListView`, and `CardEditorView`.

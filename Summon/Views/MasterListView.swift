@@ -370,7 +370,7 @@ private struct MasterListRowView: View {
         HStack(alignment: .center, spacing: 8) {
             // Clickable body activates the card (Copy/Paste, Run Terminal, or Open Browser)
             Button {
-                store.activateCard(cardId: card.id)
+                store.activateCard(cardId: card.id, skipAutoPaste: NSEvent.modifierFlags.contains(.option))
             } label: {
                 HStack(alignment: .top, spacing: 8) {
                     CardVisualBadgeView(card: card, imageStore: store.imageStore, style: .listRow)

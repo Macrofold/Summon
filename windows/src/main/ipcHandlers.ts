@@ -25,13 +25,18 @@ import { BrowserManager } from './browserManager';
 import { ClipboardService } from './clipboardService';
 import { HotkeyManager } from './hotkeyManager';
 import { OverlayWindowController } from './overlayWindow';
+import { writeAtomicTextAsync } from './persistence/storePersistence';
 import {
+  MAX_IMPORT_FILE_BYTES,
+  WorkspaceExchangeError,
   buildExportJson,
-  inspectImportFile,
+  inspectImportBytes,
   suggestedExportFilename,
 } from './persistence/workspaceExchange';
 import { SettingsWindowController } from './settingsWindow';
+import { WindowsSyncCoordinator } from './sync/syncCoordinator';
 import { TerminalManager } from './terminalManager';
+import { WindowsUpdateService } from './updateService';
 import { WorkspaceController } from './workspaceController';
 
 export interface IpcWiringContext {
@@ -43,6 +48,8 @@ export interface IpcWiringContext {
   autoPaste: AutoPasteService;
   terminal: TerminalManager;
   browser: BrowserManager;
+  sync?: WindowsSyncCoordinator;
+  updates?: WindowsUpdateService;
   broadcastToAllWindows: (channel: string, payload: unknown) => void;
   rebuildTrayMenu: () => void;
 }
@@ -52,6 +59,16 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
     const focused = BrowserWindow.getFocusedWindow();
     if (focused && !focused.isDestroyed()) return focused;
     return ctx.overlay.getWindow() ?? ctx.settingsWindow.getWindow() ?? undefined;
+  };
+
+  const showOpenDialogWithParent = (opts: Electron.OpenDialogOptions) => {
+    const parent = getParentForDialog();
+    return parent ? dialog.showOpenDialog(parent, opts) : dialog.showOpenDialog(opts);
+  };
+
+  const showSaveDialogWithParent = (opts: Electron.SaveDialogOptions) => {
+    const parent = getParentForDialog();
+    return parent ? dialog.showSaveDialog(parent, opts) : dialog.showSaveDialog(opts);
   };
 
   const withAuxiliaryModal = async <T>(fn: () => Promise<T>): Promise<T> => {
@@ -171,32 +188,30 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
     ctx.terminal.terminate(cardId);
   });
 
-  ipcMain.handle(IPC_CHANNELS.TERM_LIST_SHELLS, () => ctx.terminal.listAvailableShells(true));
+  ipcMain.handle(IPC_CHANNELS.TERM_LIST_SHELLS, () => ctx.terminal.listAvailableShellsAsync(false));
 
-  ipcMain.handle(IPC_CHANNELS.TERM_RESOLVE_CONFIG, (_e, cardId: string): ResolvedTerminalConfigResponse => {
-    const homeDirectory = os.homedir();
-    const card = ctx.workspace.getCard(cardId);
-    const local = ctx.workspace.getLocalSettings();
-    const override = local.cardLocalOverrides[cardId];
-    const resolved = resolveEffectiveTerminalConfig(
-      card ?? { terminalDirectory: '', terminalShell: null },
-      override,
-      {
-        homeDirectory,
-        defaultTerminalShell: local.defaultTerminalShell,
-        directoryExists: (p) => {
-          try {
-            return fs.existsSync(p) && fs.statSync(p).isDirectory();
-          } catch {
-            return false;
-          }
-        },
-        availableShellIds: ctx.terminal.getAvailableShellIdSet(),
-        targetPlatform: process.platform === 'win32' ? 'win32' : 'posix',
-      }
-    );
-    return { ...resolved, homeDirectory };
-  });
+  ipcMain.handle(
+    IPC_CHANNELS.TERM_RESOLVE_CONFIG,
+    async (_e, cardId: string): Promise<ResolvedTerminalConfigResponse> => {
+      const homeDirectory = os.homedir();
+      const card = ctx.workspace.getCard(cardId);
+      const local = ctx.workspace.getLocalSettings();
+      const override = local.cardLocalOverrides[cardId];
+      const availableShellIds = await ctx.terminal.getAvailableShellIdSetAsync();
+      const resolved = resolveEffectiveTerminalConfig(
+        card ?? { terminalDirectory: '', terminalShell: null },
+        override,
+        {
+          homeDirectory,
+          defaultTerminalShell: local.defaultTerminalShell,
+          directoryExists: (p) => ctx.terminal.directoryExistsCached(p),
+          availableShellIds,
+          targetPlatform: process.platform === 'win32' ? 'win32' : 'posix',
+        }
+      );
+      return { ...resolved, homeDirectory };
+    }
+  );
 
   // MARK: - Browser Cards
 
@@ -276,8 +291,7 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
 
   ipcMain.handle(IPC_CHANNELS.IMAGES_PICK_AND_IMPORT, async () => {
     return withAuxiliaryModal(async () => {
-      const parent = getParentForDialog();
-      const res = await dialog.showOpenDialog(parent ?? (undefined as unknown as BrowserWindow), {
+      const res = await showOpenDialogWithParent({
         title: 'Choose Card Label Image',
         properties: ['openFile'],
         filters: [
@@ -309,6 +323,18 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
             scope.kind === 'profile'
               ? ctx.workspace.getProfiles().find((p) => p.id === scope.profileId)?.name
               : undefined;
+          if (scope.kind === 'profile' && !profileName) {
+            return { ok: false, error: 'The selected profile could not be found.' };
+          }
+          const defaultFile = suggestedExportFilename(scope, profileName);
+          const saveRes = await showSaveDialogWithParent({
+            title: scope.kind === 'workspace' ? 'Export Summon Workspace' : `Export Profile “${profileName ?? ''}”`,
+            defaultPath: defaultFile,
+            filters: [{ name: 'Summon Export (.summon.json)', extensions: ['json'] }],
+          });
+          if (saveRes.canceled || !saveRes.filePath) {
+            return { ok: false, cancelled: true };
+          }
           const jsonText = buildExportJson({
             scope,
             profiles: ctx.workspace.getProfiles(),
@@ -317,17 +343,7 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
             imageStore: ctx.workspace.imageStore,
             options,
           });
-          const defaultFile = suggestedExportFilename(scope, profileName);
-          const parent = getParentForDialog();
-          const saveRes = await dialog.showSaveDialog(parent ?? (undefined as unknown as BrowserWindow), {
-            title: scope.kind === 'workspace' ? 'Export Summon Workspace' : `Export Profile “${profileName ?? ''}”`,
-            defaultPath: defaultFile,
-            filters: [{ name: 'Summon Export', extensions: ['summon.json', 'json'] }],
-          });
-          if (saveRes.canceled || !saveRes.filePath) {
-            return { ok: false, cancelled: true };
-          }
-          fs.writeFileSync(saveRes.filePath, jsonText, 'utf8');
+          await writeAtomicTextAsync(saveRes.filePath, jsonText, { keepBackup: false });
           return { ok: true, filePath: saveRes.filePath };
         } catch (err) {
           return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -338,8 +354,7 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
 
   ipcMain.handle(IPC_CHANNELS.EXCHANGE_PICK_AND_INSPECT, async () => {
     return withAuxiliaryModal(async () => {
-      const parent = getParentForDialog();
-      const openRes = await dialog.showOpenDialog(parent ?? (undefined as unknown as BrowserWindow), {
+      const openRes = await showOpenDialogWithParent({
         title: 'Import Summon Export (.summon.json)',
         properties: ['openFile'],
         filters: [{ name: 'Summon Export / JSON', extensions: ['json'] }],
@@ -349,8 +364,23 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
       }
       try {
         const filePath = openRes.filePaths[0];
-        const payload = inspectImportFile(filePath, {
-          availableShellIds: ctx.terminal.getAvailableShellIdSet(),
+        const stat = await fs.promises.stat(filePath);
+        if (!stat.isFile()) {
+          throw new WorkspaceExchangeError('unreadableFile', 'Selected item is not a regular file.');
+        }
+        if (stat.size > MAX_IMPORT_FILE_BYTES) {
+          throw new WorkspaceExchangeError(
+            'fileTooLarge',
+            `Import file exceeds the ${MAX_IMPORT_FILE_BYTES / (1024 * 1024)} MB safety limit.`
+          );
+        }
+        const [rawBytes, availableShellIds] = await Promise.all([
+          fs.promises.readFile(filePath),
+          ctx.terminal.getAvailableShellIdSetAsync(),
+        ]);
+        const payload = inspectImportBytes(rawBytes, {
+          availableShellIds,
+          directoryExists: (p) => ctx.terminal.directoryExistsCached(p),
         });
         return { ok: true, filePath, payload };
       } catch (err) {
@@ -374,14 +404,90 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
 
   ipcMain.handle(IPC_CHANNELS.DIALOG_PICK_DIRECTORY, async (_e, defaultPath?: string) => {
     return withAuxiliaryModal(async () => {
-      const parent = getParentForDialog();
-      const res = await dialog.showOpenDialog(parent ?? (undefined as unknown as BrowserWindow), {
+      const res = await showOpenDialogWithParent({
         title: 'Choose Working Directory',
-        defaultPath: defaultPath && fs.existsSync(defaultPath) ? defaultPath : os.homedir(),
+        defaultPath: defaultPath && ctx.terminal.directoryExistsCached(defaultPath) ? defaultPath : os.homedir(),
         properties: ['openDirectory'],
       });
       if (res.canceled || res.filePaths.length === 0) return null;
       return res.filePaths[0];
     });
   });
+
+  // MARK: - Personal Cloud Sync & Version History (SYN06)
+
+  const broadcastSyncStatus = (status: unknown) => {
+    if (status) {
+      ctx.broadcastToAllWindows(IPC_CHANNELS.SYNC_STATUS_CHANGED, status);
+    }
+    return status;
+  };
+
+  ipcMain.handle(IPC_CHANNELS.SYNC_GET_STATUS, () => ctx.sync?.getStatus() ?? null);
+  ipcMain.handle(IPC_CHANNELS.SYNC_SIGN_IN, async () =>
+    broadcastSyncStatus((await ctx.sync?.signIn()) ?? null)
+  );
+  ipcMain.handle(IPC_CHANNELS.SYNC_SIGN_OUT, () =>
+    broadcastSyncStatus(ctx.sync?.signOut() ?? null)
+  );
+  ipcMain.handle(IPC_CHANNELS.SYNC_NOW, async () =>
+    broadcastSyncStatus((await ctx.sync?.syncNow()) ?? null)
+  );
+  ipcMain.handle(IPC_CHANNELS.SYNC_RESEND_VERIFICATION, async () =>
+    (await ctx.sync?.resendVerificationEmail()) ?? { ok: false, error: 'Sync unavailable.' }
+  );
+  ipcMain.handle(IPC_CHANNELS.SYNC_DELETE_ACCOUNT, async () => {
+    if (!ctx.sync) return { ok: false, error: 'Sync unavailable.' };
+    const res = await ctx.sync.deleteAccount();
+    broadcastSyncStatus(res.status);
+    return res;
+  });
+  ipcMain.handle(IPC_CHANNELS.SYNC_SET_ACTIVE_APPEARANCE, (_e, enabled: boolean) =>
+    broadcastSyncStatus(ctx.sync?.setSyncActiveAppearance(Boolean(enabled)) ?? null)
+  );
+  ipcMain.handle(IPC_CHANNELS.SYNC_LIST_REVISIONS, (_e, cardId: string, pinnedOnly = false) =>
+    ctx.sync?.listRevisions(cardId, pinnedOnly) ?? []
+  );
+  ipcMain.handle(IPC_CHANNELS.SYNC_SAVE_NAMED_REVISION, (_e, cardId: string, label: string) =>
+    ctx.workspace.saveNamedRevision(cardId, label)
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.SYNC_PIN_REVISION,
+    (_e, revisionId: string, isPinned: boolean, label?: string | null) =>
+      ctx.workspace.setRevisionPinned(revisionId, Boolean(isPinned), label)
+  );
+  ipcMain.handle(IPC_CHANNELS.SYNC_RESTORE_REVISION, (_e, cardId: string, revisionId: string) =>
+    ctx.workspace.restoreRevision(cardId, revisionId)
+  );
+  ipcMain.handle(IPC_CHANNELS.SYNC_LIST_TRASH, (_e, profileId?: string) =>
+    ctx.sync?.listTrash(profileId) ?? []
+  );
+  ipcMain.handle(IPC_CHANNELS.SYNC_RESTORE_TRASH, (_e, trashId: string) => {
+    const res = ctx.workspace.restoreTrashItem(trashId);
+    if (res.ok) ctx.rebuildTrayMenu();
+    return res;
+  });
+  ipcMain.handle(IPC_CHANNELS.SYNC_DELETE_TRASH, (_e, trashId: string) =>
+    ctx.workspace.deleteTrashItemPermanently(trashId)
+  );
+  ipcMain.handle(IPC_CHANNELS.SYNC_EMPTY_TRASH, (_e, profileId?: string) =>
+    ctx.workspace.emptyTrash(profileId)
+  );
+  ipcMain.handle(IPC_CHANNELS.SYNC_LIST_ACTIVITY, (_e, profileId: string) =>
+    ctx.sync?.listActivity(profileId) ?? []
+  );
+
+  // MARK: - Deferred Auto-Update (WIN03)
+
+  ipcMain.handle(IPC_CHANNELS.UPDATE_GET_STATUS, () =>
+    ctx.updates?.getStatus() ?? { enabled: false, state: 'disabled', availableVersion: null, message: null }
+  );
+  ipcMain.handle(IPC_CHANNELS.UPDATE_CHECK, async () =>
+    (await ctx.updates?.checkForUpdates()) ?? {
+      enabled: false,
+      state: 'disabled',
+      availableVersion: null,
+      message: null,
+    }
+  );
 }

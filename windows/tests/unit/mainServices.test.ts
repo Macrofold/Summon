@@ -11,7 +11,15 @@ import { Osc633ProcessParser, PtyProcessLike, TerminalManager } from '../../src/
 import { WindowsNativeBridge, collectDescendants } from '../../src/main/win32Native';
 import { WorkspaceController } from '../../src/main/workspaceController';
 import { WorkspaceDeltaEvent } from '../../src/shared/ipcContract';
-import { newUpperUUID } from '../../src/shared/types';
+import { buildSearchIndex, searchIndexedCards } from '../../src/shared/searchEngine';
+import { segmentsToTiptapInlineNodes, tiptapDocToSegments } from '../../src/shared/tiptapCodec';
+import { Card, newUpperUUID } from '../../src/shared/types';
+import {
+  buildBacklinksForProfile,
+  getSortedBacklinksForCard,
+  updateBacklinksOnCardChange,
+  upsertInSearchIndex,
+} from '../../src/renderer/store/useCanvasStore';
 
 const tempDirs: string[] = [];
 function makeTempDir(): string {
@@ -356,5 +364,198 @@ describe('Main Process Services (WorkspaceController, Clipboard, Auto-Paste/UIPI
     expect(
       isOAuthOrPopupRequest({ url: 'https://developer.mozilla.org/en-US/', disposition: 'foreground-tab', features: '' })
     ).toBe(false);
+  });
+
+  it('WorkspaceController.updateCard rejects self-refs, indirect cycles, missing & cross-profile refs and supports unbounded zIndex', () => {
+    const dir = makeTempDir();
+    const controller = new WorkspaceController(new StorePersistence(dir), new ImageAssetStore(dir));
+
+    const aId = controller.applyMutation({
+      type: 'createCard',
+      cardType: 'snippet',
+      usableSize: { width: 1280, height: 800 },
+      initialTitle: 'Card A',
+    }).createdCardId!;
+    const bId = controller.applyMutation({
+      type: 'createCard',
+      cardType: 'snippet',
+      usableSize: { width: 1280, height: 800 },
+      initialTitle: 'Card B',
+    }).createdCardId!;
+
+    // Valid A -> B succeeds
+    expect(
+      controller.applyMutation({
+        type: 'updateCard',
+        cardId: aId,
+        patch: {
+          segments: [{ type: 'reference', reference: { occurrenceId: newUpperUUID(), targetCardId: bId } }],
+        },
+      }).ok
+    ).toBe(true);
+
+    // Self-reference A -> A rejected at Main boundary
+    const selfRes = controller.applyMutation({
+      type: 'updateCard',
+      cardId: aId,
+      patch: {
+        segments: [{ type: 'reference', reference: { occurrenceId: newUpperUUID(), targetCardId: aId } }],
+      },
+    });
+    expect(selfRes.ok).toBe(false);
+
+    // Cycle B -> A rejected at Main boundary
+    const cycleRes = controller.applyMutation({
+      type: 'updateCard',
+      cardId: bId,
+      patch: {
+        segments: [{ type: 'reference', reference: { occurrenceId: newUpperUUID(), targetCardId: aId } }],
+      },
+    });
+    expect(cycleRes.ok).toBe(false);
+    expect(controller.getCard(bId)?.segments).toEqual([]);
+
+    // Missing target rejected
+    const missingRes = controller.applyMutation({
+      type: 'updateCard',
+      cardId: bId,
+      patch: {
+        segments: [{ type: 'reference', reference: { occurrenceId: newUpperUUID(), targetCardId: newUpperUUID() } }],
+      },
+    });
+    expect(missingRes.ok).toBe(false);
+
+    // Cross-profile reference rejected
+    controller.applyMutation({
+      type: 'createProfile',
+      name: 'Other Profile',
+      usableSize: { width: 1280, height: 800 },
+    });
+    const otherId = controller.applyMutation({
+      type: 'createCard',
+      cardType: 'snippet',
+      usableSize: { width: 1280, height: 800 },
+      initialTitle: 'Other Card',
+    }).createdCardId!;
+    const crossRes = controller.applyMutation({
+      type: 'updateCard',
+      cardId: otherId,
+      patch: {
+        segments: [{ type: 'reference', reference: { occurrenceId: newUpperUUID(), targetCardId: aId } }],
+      },
+    });
+    expect(crossRes.ok).toBe(false);
+
+    // Unbounded O(1) bringCardToFront ordering past 200 clicks
+    for (let i = 0; i < 210; i++) {
+      const target = i % 2 === 0 ? aId : bId;
+      controller.applyMutation({ type: 'bringCardToFront', cardId: target });
+    }
+    const zA = controller.getCard(aId)!.zIndex;
+    const zB = controller.getCard(bId)!.zIndex;
+    expect(Math.max(zA, zB)).toBeGreaterThan(200);
+    expect(zB).toBeGreaterThan(zA);
+  });
+
+  it('TerminalManager shares a single Win32 process snapshot across multiple native sessions per poll tick', () => {
+    const snapshotAllProcesses = vi.fn(() => [
+      { pid: 100, parentPid: 1, exeName: 'pwsh.exe' },
+      { pid: 101, parentPid: 100, exeName: 'vite.exe' },
+      { pid: 200, parentPid: 1, exeName: 'pwsh.exe' },
+    ]);
+    let nextPid = 100;
+    const makePty = (): PtyProcessLike => {
+      const pid = nextPid;
+      nextPid += 100;
+      return {
+        pid,
+        write: vi.fn(),
+        resize: vi.fn(),
+        kill: vi.fn(),
+        onData: () => ({ dispose: () => undefined }),
+        onExit: () => ({ dispose: () => undefined }),
+      };
+    };
+
+    const manager = new TerminalManager({
+      win32: createMockWin32({ snapshotAllProcesses }),
+      callbacks: {
+        onData: () => undefined,
+        onProcessState: () => undefined,
+        onExited: () => undefined,
+      },
+      spawner: makePty,
+      shellDiscovery: () => [
+        { id: 'powershell', label: 'PowerShell 7', kind: 'powershell', executable: 'pwsh.exe', args: [] },
+      ],
+    });
+
+    manager.ensureStarted({ cardId: 'T1', effectiveDirectory: os.homedir(), effectiveShell: 'powershell', cols: 80, rows: 24 });
+    manager.ensureStarted({ cardId: 'T2', effectiveDirectory: os.homedir(), effectiveShell: 'powershell', cols: 80, rows: 24 });
+
+    manager.pollAllSessionsNow();
+    expect(snapshotAllProcesses).toHaveBeenCalledTimes(1);
+    expect(manager.getState('T1').running).toBe(true);
+    expect(manager.getState('T1').processName).toBe('vite');
+    expect(manager.getState('T2').running).toBe(false);
+
+    manager.terminateAll();
+  });
+
+  it('useCanvasStore incremental searchIndex & backlinks skip sorts on geometry edits and preserve TipTap inline paste fidelity', () => {
+    const dir = makeTempDir();
+    const controller = new WorkspaceController(new StorePersistence(dir), new ImageAssetStore(dir));
+    const profileId = controller.getActiveProfileId();
+
+    const alphaId = controller.applyMutation({
+      type: 'createCard',
+      cardType: 'snippet',
+      usableSize: { width: 1280, height: 800 },
+      initialTitle: 'Alpha',
+    }).createdCardId!;
+    const gammaId = controller.applyMutation({
+      type: 'createCard',
+      cardType: 'snippet',
+      usableSize: { width: 1280, height: 800 },
+      initialTitle: 'Gamma',
+    }).createdCardId!;
+
+    const cards = controller.getCardsById();
+    const idx0 = buildSearchIndex(profileId, Object.values(cards));
+    const alpha = cards[alphaId];
+
+    // 1. Geometry / zIndex change preserves exact `searchIndex` reference identity (zero copy, zero sort)
+    const movedAlpha: Card = { ...alpha, zIndex: 99, frame: { x: 400, y: 200, width: 220, height: 96 } };
+    const idxAfterMove = upsertInSearchIndex(idx0, alpha, movedAlpha, profileId);
+    expect(idxAfterMove).toBe(idx0);
+
+    // 2. Rename binary-inserts into exact sorted order (`Gamma` -> `Beta`, placed after `Alpha`)
+    const gamma = cards[gammaId];
+    const renamedBeta: Card = { ...gamma, title: 'Beta' };
+    const idxAfterRename = upsertInSearchIndex(idx0, gamma, renamedBeta, profileId);
+    expect(idxAfterRename.map((e) => e.card.title)).toEqual(['Alpha', 'Beta']);
+
+    // 3. Incremental backlinks stay exact and accelerate `searchIndexedCards` ancestor disabling
+    let backlinks = buildBacklinksForProfile(profileId, cards);
+    const updatedAlpha: Card = {
+      ...alpha,
+      segments: [{ type: 'reference', reference: { occurrenceId: newUpperUUID(), targetCardId: gammaId } }],
+    };
+    backlinks = updateBacklinksOnCardChange(backlinks, alpha, updatedAlpha, profileId);
+    const cardsAfterLink = { ...cards, [alphaId]: updatedAlpha };
+    const sortedParents = getSortedBacklinksForCard(gammaId, backlinks, cardsAfterLink);
+    expect(sortedParents.map((p) => p.parentCard.id)).toEqual([alphaId]);
+
+    // Searching from `gammaId` with precomputed `backlinks` disables `alphaId` as a circular ancestor
+    const idxLinked = upsertInSearchIndex(idx0, alpha, updatedAlpha, profileId);
+    const mentionResults = searchIndexedCards('Alpha', profileId, idxLinked, gammaId, backlinks);
+    expect(mentionResults[0].isSelectable).toBe(false);
+    expect(mentionResults[0].disabledReason?.kind).toBe('circularReference');
+
+    // 4. `segmentsToTiptapInlineNodes` preserves literal HTML tags & newlines losslessly
+    const rawHtmlLine = '<script>alert(1)</script>\nconst x: Array<string> = [];';
+    const inlineNodes = segmentsToTiptapInlineNodes([{ type: 'text', text: rawHtmlLine }]);
+    const roundTripped = tiptapDocToSegments({ type: 'doc', content: [{ type: 'paragraph', content: inlineNodes }] });
+    expect(roundTripped).toEqual([{ type: 'text', text: rawHtmlLine }]);
   });
 });

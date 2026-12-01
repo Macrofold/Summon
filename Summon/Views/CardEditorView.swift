@@ -334,7 +334,7 @@ struct CardEditorView: View {
             switch card.cardType {
             case .snippet:
                 Button {
-                    store.copyWholeCard(cardId: card.id)
+                    store.copyWholeCard(cardId: card.id, skipAutoPaste: NSEvent.modifierFlags.contains(.option))
                 } label: {
                     Label("Copy Card", systemImage: "doc.on.doc")
                         .font(.system(size: 12, weight: .medium))

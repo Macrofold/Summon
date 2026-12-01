@@ -33,6 +33,8 @@ private struct SettingsThemedContent: View {
     @State private var pendingImportPayload: ValidatedImportPayload?
     @State private var exchangeStatusMessage: String?
     @State private var exchangeErrorMessage: String?
+    @State private var isConfirmingClearBrowserData = false
+    @State private var browserDataStatusMessage: String?
     @Environment(\.resolvedTheme) private var resolvedTheme
 
     var body: some View {
@@ -201,7 +203,7 @@ private struct SettingsThemedContent: View {
                         get: { store.settings.autoPasteEnabled },
                         set: { store.updateAutoPasteEnabled($0) }
                     ))
-                    Text("Clicking a card copies its resolved text, restores focus to your previous app, and presses ⌘V automatically.")
+                    Text("Clicking a card copies its resolved text, restores focus to your previous app, and presses ⌘V automatically. Hold ⌥+Click anytime to copy without pasting.")
                         .font(.system(size: 11.5))
                         .foregroundStyle(resolvedTheme.textSecondary)
 
@@ -362,6 +364,48 @@ private struct SettingsThemedContent: View {
                         Label(exchangeErrorMessage, systemImage: "exclamationmark.triangle.fill")
                             .font(.system(size: 11.5))
                             .foregroundStyle(.orange)
+                    }
+                }
+
+                Divider()
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Embedded Browser Data")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(resolvedTheme.textPrimary)
+                    Text("Browser cards share a persistent WebKit cookie & storage session on this Mac (never exported or synced).")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(resolvedTheme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    if isConfirmingClearBrowserData {
+                        HStack(spacing: 8) {
+                            Text("Sign out of all Browser cards and clear cache?")
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundStyle(.red)
+                            Button("Confirm Clear", role: .destructive) {
+                                isConfirmingClearBrowserData = false
+                                BrowserSession.clearAllBrowsingData {
+                                    browserDataStatusMessage = "Browser cookies and cache cleared."
+                                }
+                            }
+                            .controlSize(.small)
+                            Button("Cancel") {
+                                isConfirmingClearBrowserData = false
+                            }
+                            .controlSize(.small)
+                        }
+                    } else {
+                        Button("Clear Browser Cookies & Cache…", role: .destructive) {
+                            browserDataStatusMessage = nil
+                            isConfirmingClearBrowserData = true
+                        }
+                    }
+
+                    if let browserDataStatusMessage {
+                        Label(browserDataStatusMessage, systemImage: "checkmark.circle.fill")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(.green)
                     }
                 }
 

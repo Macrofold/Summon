@@ -18,7 +18,12 @@ import {
   classifyWindowsShellKind,
   parseWslListOutput,
 } from '../shared/terminalPathNormalizer';
-import { WindowsNativeBridge, collectDescendants } from './win32Native';
+import {
+  DescendantProcessInfo,
+  WindowsNativeBridge,
+  buildProcessChildrenIndex,
+  collectDescendantsFromIndex,
+} from './win32Native';
 
 const MAX_REPLAY_BUFFER_CHARS = 128 * 1024; // 128 KB scrollback replay on card <-> editor handoff
 const PROCESS_POLL_INTERVAL_MS = 400;
@@ -200,6 +205,8 @@ interface ActiveTerminalSession {
   running: boolean;
   processName: string | null;
   oscParser: Osc633ProcessParser;
+  hasReceivedInput: boolean;
+  wslInitTimer: ReturnType<typeof setTimeout> | null;
   dataSub: PtyDisposable;
   exitSub: PtyDisposable;
 }
@@ -598,6 +605,8 @@ export class TerminalManager {
       running: false,
       processName: null,
       oscParser: new Osc633ProcessParser(),
+      hasReceivedInput: false,
+      wslInitTimer: null,
       dataSub: { dispose: () => undefined },
       exitSub: { dispose: () => undefined },
     };
@@ -638,10 +647,12 @@ export class TerminalManager {
     this.sessions.set(cfg.cardId, session);
     this.ensurePolling();
 
-    // Isolated experiment `EXP-W1-WSL-PROC`: inject lightweight OSC 633 shell hook once on WSL launch
+    // Isolated experiment `EXP-W1-WSL-PROC`: inject lightweight OSC 633 shell hook once on idle WSL launch.
+    // Skip if user typing or `runIfIdle` already wrote into stdin so we never corrupt a running command.
     if (session.shellInfo.kind === 'wsl' && this.enableWslOsc633) {
-      setTimeout(() => {
-        if (this.sessions.get(cfg.cardId) === session) {
+      session.wslInitTimer = setTimeout(() => {
+        session.wslInitTimer = null;
+        if (this.sessions.get(cfg.cardId) === session && !session.hasReceivedInput) {
           try {
             session.pty.write(WSL_OSC_633_INIT_SNIPPET);
           } catch {
@@ -690,6 +701,11 @@ export class TerminalManager {
     }
 
     try {
+      session.hasReceivedInput = true;
+      if (session.wslInitTimer) {
+        clearTimeout(session.wslInitTimer);
+        session.wslInitTimer = null;
+      }
       session.pty.write(line);
       return { ok: true, busy: false };
     } catch (err) {
@@ -700,6 +716,11 @@ export class TerminalManager {
   public write(cardId: string, data: string): void {
     const session = this.sessions.get(cardId);
     if (!session) return;
+    session.hasReceivedInput = true;
+    if (session.wslInitTimer) {
+      clearTimeout(session.wslInitTimer);
+      session.wslInitTimer = null;
+    }
     try {
       session.pty.write(data);
     } catch {
@@ -772,23 +793,24 @@ export class TerminalManager {
     }
     if (nativeSessions.length === 0) return;
 
-    // Share one kernel process snapshot across all active native terminals per tick when supported
+    // Share one kernel process snapshot and parent->children index across all active native terminals per tick
     const sharedSnapshot = this.win32.snapshotAllProcesses ? this.win32.snapshotAllProcesses() : null;
+    const sharedChildrenIndex = sharedSnapshot ? buildProcessChildrenIndex(sharedSnapshot) : null;
     for (const session of nativeSessions) {
-      this.refreshSessionRunningState(session, sharedSnapshot);
+      this.refreshSessionRunningState(session, sharedChildrenIndex);
     }
   }
 
   private refreshSessionRunningState(
     session: ActiveTerminalSession,
-    sharedSnapshot?: readonly { pid: number; parentPid: number; exeName: string }[] | null
+    sharedChildrenIndex?: ReadonlyMap<number, readonly DescendantProcessInfo[]> | null
   ): void {
     if (session.shellInfo.kind === 'wsl') {
       // WSL running state is updated reactively via OSC 633 markers in onData
       return;
     }
-    const descendants = sharedSnapshot
-      ? collectDescendants(session.pty.pid, sharedSnapshot)
+    const descendants = sharedChildrenIndex
+      ? collectDescendantsFromIndex(session.pty.pid, sharedChildrenIndex)
       : this.win32.listDescendantProcesses(session.pty.pid);
     const nextRunning = descendants.length > 0;
     const nextName = nextRunning
@@ -817,6 +839,10 @@ export class TerminalManager {
     const session = this.sessions.get(cardId);
     if (!session) return;
     this.sessions.delete(cardId);
+    if (session.wslInitTimer) {
+      clearTimeout(session.wslInitTimer);
+      session.wslInitTimer = null;
+    }
     try {
       session.dataSub.dispose();
       session.exitSub.dispose();

@@ -1638,8 +1638,37 @@ public final class CanvasStore {
         )
     }
 
+    /// Checks Basic tier caps (`3` workspaces / `50` cards total) before staging images or mutating live state.
+    public func importPlanLimitViolation(
+        for payload: ValidatedImportPayload,
+        mode: ImportMode
+    ) -> BasicLimitKind? {
+        guard enforcePlanLimits && !syncMetadata.entitlement.isProOrTrial else { return nil }
+        let envelope = payload.envelope
+        let resultingProfiles: Int
+        let resultingCards: Int
+        switch mode {
+        case .importAsNewProfiles:
+            resultingProfiles = profiles.count + envelope.profiles.count
+            resultingCards = totalCardCount + envelope.cards.count
+        case .addIntoActiveProfile:
+            resultingProfiles = profiles.count
+            resultingCards = totalCardCount + envelope.cards.count
+        case .replaceWorkspace:
+            resultingProfiles = envelope.profiles.count
+            resultingCards = envelope.cards.count
+        }
+        if resultingProfiles > BasicLimitKind.maxBasicWorkspaces {
+            return .workspaces(limit: BasicLimitKind.maxBasicWorkspaces)
+        }
+        if resultingCards > BasicLimitKind.maxBasicCards {
+            return .cards(limit: BasicLimitKind.maxBasicCards)
+        }
+        return nil
+    }
+
     /// Stage 3 atomic import commit on `@MainActor` after Stage 1 validation and Stage 3A off-main-actor image staging.
-    /// For `.replaceWorkspace`, saves `store.pre-import.bak` first and aborts with zero state change if backup fails.
+    /// For `.replaceWorkspace`, saves `summon.pre-import.sqlite` first and aborts with zero state change if backup fails.
     @discardableResult
     public func commitValidatedImport(
         _ payload: ValidatedImportPayload,
@@ -1652,30 +1681,9 @@ public final class CanvasStore {
         }
 
         // Enforce Basic tier caps (`3` workspaces / `50` cards total) before mutating any state.
-        if enforcePlanLimits && !syncMetadata.entitlement.isProOrTrial {
-            let resultingProfiles: Int
-            let resultingCards: Int
-            switch options.mode {
-            case .importAsNewProfiles:
-                resultingProfiles = profiles.count + envelope.profiles.count
-                resultingCards = totalCardCount + envelope.cards.count
-            case .addIntoActiveProfile:
-                resultingProfiles = profiles.count
-                resultingCards = totalCardCount + envelope.cards.count
-            case .replaceWorkspace:
-                resultingProfiles = envelope.profiles.count
-                resultingCards = envelope.cards.count
-            }
-            if resultingProfiles > BasicLimitKind.maxBasicWorkspaces {
-                let kind = BasicLimitKind.workspaces(limit: BasicLimitKind.maxBasicWorkspaces)
-                activeBasicLimitPrompt = kind
-                throw WorkspaceExchangeError.basicPlanLimitReached(kind.headline)
-            }
-            if resultingCards > BasicLimitKind.maxBasicCards {
-                let kind = BasicLimitKind.cards(limit: BasicLimitKind.maxBasicCards)
-                activeBasicLimitPrompt = kind
-                throw WorkspaceExchangeError.basicPlanLimitReached(kind.headline)
-            }
+        if let limitViolation = importPlanLimitViolation(for: payload, mode: options.mode) {
+            activeBasicLimitPrompt = limitViolation
+            throw WorkspaceExchangeError.basicPlanLimitReached(limitViolation.headline)
         }
 
         switch options.mode {
@@ -1842,7 +1850,7 @@ public final class CanvasStore {
         options: ImportOptions,
         stagedAssets: StagedImportAssets
     ) throws -> ImportCommitResult {
-        // Safety gate: write store.pre-import.bak BEFORE mutating any live workspace state.
+        // Safety gate: write summon.pre-import.sqlite BEFORE mutating any live workspace state.
         do {
             try persistence.writePreImportBackup()
         } catch {
@@ -1853,6 +1861,10 @@ public final class CanvasStore {
         clearTransientStateForOverview()
         terminalManager.terminateAllSessions()
         browserManager.closeAllSessions()
+
+        let previousProfiles = profiles
+        let previousCards = Array(cardsById.values)
+        let previousCustomThemeIds = settings.customThemes.map(\.id)
 
         let sortedProfiles = envelope.profiles.sorted { $0.creationOrder < $1.creationOrder }
         var replacedCardsById: [UUID: Card] = [:]
@@ -1868,10 +1880,32 @@ public final class CanvasStore {
             replacedCardsById[copy.id] = copy
         }
 
+        // Enqueue cloud deletes for removed synced entities while old sync metadata still holds serverRev.
+        let survivingCardIds = Set(replacedCardsById.keys)
+        for oldCard in previousCards where !survivingCardIds.contains(oldCard.id) {
+            enqueueCardDeleteIfSynced(card: oldCard)
+        }
+        for oldProfile in previousProfiles where !validProfileIds.contains(oldProfile.id) {
+            enqueueWorkspaceDeleteIfSynced(profileId: oldProfile.id)
+        }
+
         profiles = sortedProfiles
         cardsById = replacedCardsById
 
-        // Apply portable appearance settings while strictly preserving machine-local preferences in local.json
+        // Rebuild entity sync metadata (preserving serverRev for matching UUIDs) and enqueue replaced workspace upserts.
+        var nextProfileSyncMeta: [UUID: SyncEntityMeta] = [:]
+        for profile in sortedProfiles {
+            nextProfileSyncMeta[profile.id] = profileSyncMeta[profile.id] ?? SyncEntityMeta(syncEnabled: true, serverRev: 0)
+        }
+        profileSyncMeta = nextProfileSyncMeta
+
+        var nextCardSyncMeta: [UUID: SyncEntityMeta] = [:]
+        for cardId in replacedCardsById.keys {
+            nextCardSyncMeta[cardId] = cardSyncMeta[cardId] ?? SyncEntityMeta(syncEnabled: true, serverRev: 0)
+        }
+        cardSyncMeta = nextCardSyncMeta
+
+        // Apply portable appearance settings while strictly preserving machine-local preferences
         var importedThemeCount = 0
         if let appearance = envelope.appearance {
             var updatedAppearance = appearance
@@ -1902,8 +1936,32 @@ public final class CanvasStore {
             importedThemeCount = envelope.customThemes.count
         }
 
+        let survivingThemeIds = Set(settings.customThemes.map(\.id))
+        for oldThemeId in previousCustomThemeIds where !survivingThemeIds.contains(oldThemeId) {
+            enqueueCustomThemeDeleteIfSignedIn(themeId: oldThemeId)
+        }
+        var nextCustomThemeSyncMeta: [String: SyncEntityMeta] = [:]
+        for theme in settings.customThemes {
+            nextCustomThemeSyncMeta[theme.id] = customThemeSyncMeta[theme.id] ?? SyncEntityMeta(syncEnabled: true, serverRev: 0)
+        }
+        customThemeSyncMeta = nextCustomThemeSyncMeta
+
+        for profile in sortedProfiles {
+            enqueueWorkspaceUpsertIfSynced(profile, changedFields: ["name", "creationOrder", "masterListFrame"])
+        }
+        for card in replacedCardsById.values {
+            enqueueCardUpsertIfSynced(card, changedFields: CardFieldGroup.allCases)
+        }
+        if options.importCustomThemes {
+            for theme in settings.customThemes {
+                enqueueCustomThemeUpsertIfSignedIn(theme)
+            }
+        }
+        if options.applyImportedActiveTheme && syncMetadata.syncActiveAppearance {
+            enqueuePreferencesUpsertIfSynced()
+        }
+
         // Preserve machine-local preferences, pruning only card overrides & drafts for removed cards
-        let survivingCardIds = Set(cardsById.keys)
         localCardOverrides = localCardOverrides.filter { survivingCardIds.contains($0.key) }
         draftsByCardId = draftsByCardId.filter { survivingCardIds.contains($0.key) }
 
@@ -1964,6 +2022,9 @@ public final class CanvasStore {
                     updatedAt: Date()
                 )
                 settings.customThemes.append(copy)
+                customThemeSyncMeta[copy.id] = SyncEntityMeta(syncEnabled: true, serverRev: 0)
+                dirtyCustomThemeIds.insert(copy.id)
+                enqueueCustomThemeUpsertIfSignedIn(copy)
                 importedCount += 1
             }
         }
@@ -1988,9 +2049,17 @@ public final class CanvasStore {
                     settings.hasUnsavedThemeEdits = appearance.hasUnsavedThemeEdits
                     onAppearanceChanged?(settings.appearancePreference)
                 }
+                dirtyPortableSettingsFlag = true
+                if syncMetadata.syncActiveAppearance {
+                    enqueuePreferencesUpsertIfSynced()
+                }
             } else if importedCount == 1, let onlyImportedId = themeIdRemap.values.first,
                       let matchedCustom = settings.customThemes.first(where: { $0.id == onlyImportedId }) {
                 applyCustomThemeFields(matchedCustom)
+                dirtyPortableSettingsFlag = true
+                if syncMetadata.syncActiveAppearance {
+                    enqueuePreferencesUpsertIfSynced()
+                }
             }
         }
 

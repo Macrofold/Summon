@@ -272,14 +272,25 @@ export function createWin32NativeBridge(): WindowsNativeBridge {
   }
 }
 
-/**
- * Pure helper walking a process snapshot for descendants of `rootPid`, excluding ConPTY plumbing.
- * Exported so unit tests can verify descendant filtering on macOS/Linux/Windows alike.
- */
-export function collectDescendants(
-  rootPid: number,
+/** Reads an Electron `BrowserWindow`'s native HWND cleanly across 64-bit & 32-bit platforms. */
+export function readNativeWindowHandle(
+  win: { isDestroyed(): boolean; getNativeWindowHandle(): Buffer } | null | undefined
+): bigint {
+  if (!win || win.isDestroyed()) return 0n;
+  try {
+    const buf = win.getNativeWindowHandle();
+    if (buf.byteLength >= 8) return buf.readBigUInt64LE(0);
+    if (buf.byteLength >= 4) return BigInt(buf.readUInt32LE(0));
+  } catch {
+    // Ignore on unsupported platforms
+  }
+  return 0n;
+}
+
+/** Builds a parentPid -> children map once per kernel snapshot so multi-terminal polls stay O(P). */
+export function buildProcessChildrenIndex(
   allProcesses: readonly DescendantProcessInfo[]
-): DescendantProcessInfo[] {
+): Map<number, DescendantProcessInfo[]> {
   const childrenByParent = new Map<number, DescendantProcessInfo[]>();
   for (const proc of allProcesses) {
     let list = childrenByParent.get(proc.parentPid);
@@ -289,7 +300,13 @@ export function collectDescendants(
     }
     list.push(proc);
   }
+  return childrenByParent;
+}
 
+export function collectDescendantsFromIndex(
+  rootPid: number,
+  childrenByParent: ReadonlyMap<number, readonly DescendantProcessInfo[]>
+): DescendantProcessInfo[] {
   const descendants: DescendantProcessInfo[] = [];
   const visited = new Set<number>([rootPid]);
   const queue: number[] = [rootPid];
@@ -309,4 +326,15 @@ export function collectDescendants(
     }
   }
   return descendants;
+}
+
+/**
+ * Pure helper walking a process snapshot for descendants of `rootPid`, excluding ConPTY plumbing.
+ * Exported so unit tests can verify descendant filtering on macOS/Linux/Windows alike.
+ */
+export function collectDescendants(
+  rootPid: number,
+  allProcesses: readonly DescendantProcessInfo[]
+): DescendantProcessInfo[] {
+  return collectDescendantsFromIndex(rootPid, buildProcessChildrenIndex(allProcesses));
 }

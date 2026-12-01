@@ -395,6 +395,7 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
       try {
         const result = ctx.workspace.commitValidatedImport(payload, options);
         ctx.rebuildTrayMenu();
+        ctx.sync?.scheduleDebouncedSync();
         return { ok: true, result };
       } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -415,35 +416,21 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
   });
 
   // MARK: - Personal Cloud Sync & Version History (SYN06)
-
-  const broadcastSyncStatus = (status: unknown) => {
-    if (status) {
-      ctx.broadcastToAllWindows(IPC_CHANNELS.SYNC_STATUS_CHANGED, status);
-    }
-    return status;
-  };
+  // `WindowsSyncCoordinator.emitStatus()` is the single broadcast owner for `SYNC_STATUS_CHANGED`.
 
   ipcMain.handle(IPC_CHANNELS.SYNC_GET_STATUS, () => ctx.sync?.getStatus() ?? null);
-  ipcMain.handle(IPC_CHANNELS.SYNC_SIGN_IN, async () =>
-    broadcastSyncStatus((await ctx.sync?.signIn()) ?? null)
-  );
-  ipcMain.handle(IPC_CHANNELS.SYNC_SIGN_OUT, () =>
-    broadcastSyncStatus(ctx.sync?.signOut() ?? null)
-  );
-  ipcMain.handle(IPC_CHANNELS.SYNC_NOW, async () =>
-    broadcastSyncStatus((await ctx.sync?.syncNow()) ?? null)
-  );
+  ipcMain.handle(IPC_CHANNELS.SYNC_SIGN_IN, async () => (await ctx.sync?.signIn()) ?? null);
+  ipcMain.handle(IPC_CHANNELS.SYNC_SIGN_OUT, () => ctx.sync?.signOut() ?? null);
+  ipcMain.handle(IPC_CHANNELS.SYNC_NOW, async () => (await ctx.sync?.syncNow()) ?? null);
   ipcMain.handle(IPC_CHANNELS.SYNC_RESEND_VERIFICATION, async () =>
     (await ctx.sync?.resendVerificationEmail()) ?? { ok: false, error: 'Sync unavailable.' }
   );
   ipcMain.handle(IPC_CHANNELS.SYNC_DELETE_ACCOUNT, async () => {
     if (!ctx.sync) return { ok: false, error: 'Sync unavailable.' };
-    const res = await ctx.sync.deleteAccount();
-    broadcastSyncStatus(res.status);
-    return res;
+    return ctx.sync.deleteAccount();
   });
   ipcMain.handle(IPC_CHANNELS.SYNC_SET_ACTIVE_APPEARANCE, (_e, enabled: boolean) =>
-    broadcastSyncStatus(ctx.sync?.setSyncActiveAppearance(Boolean(enabled)) ?? null)
+    ctx.sync?.setSyncActiveAppearance(Boolean(enabled)) ?? null
   );
   ipcMain.handle(IPC_CHANNELS.SYNC_LIST_REVISIONS, (_e, cardId: string, pinnedOnly = false) =>
     ctx.sync?.listRevisions(cardId, pinnedOnly) ?? []
@@ -464,7 +451,10 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
   );
   ipcMain.handle(IPC_CHANNELS.SYNC_RESTORE_TRASH, (_e, trashId: string) => {
     const res = ctx.workspace.restoreTrashItem(trashId);
-    if (res.ok) ctx.rebuildTrayMenu();
+    if (res.ok) {
+      ctx.rebuildTrayMenu();
+      ctx.sync?.scheduleDebouncedSync();
+    }
     return res;
   });
   ipcMain.handle(IPC_CHANNELS.SYNC_DELETE_TRASH, (_e, trashId: string) =>

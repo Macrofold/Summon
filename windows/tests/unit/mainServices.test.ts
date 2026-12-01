@@ -558,4 +558,49 @@ describe('Main Process Services (WorkspaceController, Clipboard, Auto-Paste/UIPI
     const roundTripped = tiptapDocToSegments({ type: 'doc', content: [{ type: 'paragraph', content: inlineNodes }] });
     expect(roundTripped).toEqual([{ type: 'text', text: rawHtmlLine }]);
   });
+
+  it('TerminalManager suppresses delayed WSL OSC 633 hook injection when runIfIdle sends input immediately', () => {
+    vi.useFakeTimers();
+    try {
+      const writes: string[] = [];
+      const mockPty: PtyProcessLike = {
+        pid: 901,
+        write: (d) => writes.push(d),
+        resize: vi.fn(),
+        kill: vi.fn(),
+        onData: () => ({ dispose: () => undefined }),
+        onExit: () => ({ dispose: () => undefined }),
+      };
+      const manager = new TerminalManager({
+        win32: createMockWin32(),
+        callbacks: {
+          onData: () => undefined,
+          onProcessState: () => undefined,
+          onExited: () => undefined,
+        },
+        spawner: () => mockPty,
+        shellDiscovery: () => [
+          { id: 'wsl:Ubuntu', label: 'WSL — Ubuntu', kind: 'wsl', executable: 'wsl.exe', args: ['-d', 'Ubuntu'] },
+        ],
+        enableWslOsc633Experiment: true,
+      });
+
+      const res = manager.runIfIdle({
+        cardId: 'WSL-1',
+        effectiveDirectory: '/mnt/c/Work',
+        effectiveShell: 'wsl:Ubuntu',
+        command: 'npm run dev',
+      });
+      expect(res).toEqual({ ok: true, busy: false });
+      expect(writes).toHaveLength(1);
+      expect(writes[0]).toContain('npm run dev');
+
+      // Advancing past the 250 ms WSL hook timer must NOT inject raw bash/zsh hook + `clear` into the running command
+      vi.advanceTimersByTime(500);
+      expect(writes).toHaveLength(1);
+      manager.terminateAll();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

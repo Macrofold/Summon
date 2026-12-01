@@ -6,7 +6,7 @@ import { BrowserWindow, screen } from 'electron';
 import { IPC_CHANNELS } from '../shared/ipcContract';
 import { BackdropBlurStyle, StoredRect } from '../shared/types';
 import { BackdropBlurService } from './backdropBlurService';
-import { WindowsNativeBridge } from './win32Native';
+import { WindowsNativeBridge, readNativeWindowHandle } from './win32Native';
 
 const BLUR_GRACE_MS = 300;
 
@@ -164,15 +164,7 @@ export class OverlayWindowController {
   }
 
   public getNativeHwnd(): bigint {
-    if (!this.win || this.win.isDestroyed()) return 0n;
-    try {
-      const buf = this.win.getNativeWindowHandle();
-      if (buf.byteLength >= 8) return buf.readBigUInt64LE(0);
-      if (buf.byteLength >= 4) return BigInt(buf.readUInt32LE(0));
-    } catch {
-      // Ignore on unsupported platforms
-    }
-    return 0n;
+    return readNativeWindowHandle(this.win);
   }
 
   public setShowInTaskbar(show: boolean): void {
@@ -235,7 +227,8 @@ export class OverlayWindowController {
         backdropSnapshotDataUrl,
       });
 
-      // Step 5: Present topmost without stealing virtual desktops
+      // Step 5: Refresh blur grace window right before show and present topmost without stealing virtual desktops
+      this.lastShownAt = performance.now();
       win.setAlwaysOnTop(true, 'screen-saver');
       win.show();
       win.focus();

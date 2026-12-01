@@ -1506,21 +1506,38 @@ export class WorkspaceController {
       nextSettings.customThemes = mergedThemes;
     }
 
-    if (options.applyImportedActiveTheme && envelope.appearance) {
-      const targetThemeId =
-        themeIdRemap.get(envelope.appearance.themeId) ?? envelope.appearance.themeId;
-      nextSettings = {
-        ...nextSettings,
-        appearancePreference: envelope.appearance.appearancePreference,
-        themeId: targetThemeId,
-        surfaceEffect: envelope.appearance.surfaceEffect,
-        backdropTintLight: envelope.appearance.backdropTintLight,
-        backdropTintDark: envelope.appearance.backdropTintDark,
-        backdropBlurStyle: envelope.appearance.backdropBlurStyle,
-        backdropBlurIntensity: envelope.appearance.backdropBlurIntensity,
-        runningGlowColorHex: envelope.appearance.runningGlowColorHex,
-        themeOverrides: envelope.appearance.themeOverrides,
-      };
+    if (options.applyImportedActiveTheme) {
+      if (envelope.appearance) {
+        const targetThemeId =
+          themeIdRemap.get(envelope.appearance.themeId) ?? envelope.appearance.themeId;
+        nextSettings = {
+          ...nextSettings,
+          appearancePreference: envelope.appearance.appearancePreference,
+          themeId: targetThemeId,
+          surfaceEffect: envelope.appearance.surfaceEffect,
+          backdropTintLight: envelope.appearance.backdropTintLight,
+          backdropTintDark: envelope.appearance.backdropTintDark,
+          backdropBlurStyle: envelope.appearance.backdropBlurStyle,
+          backdropBlurIntensity: envelope.appearance.backdropBlurIntensity,
+          runningGlowColorHex: envelope.appearance.runningGlowColorHex,
+          themeOverrides: envelope.appearance.themeOverrides,
+        };
+      } else if (addedThemes.length === 1) {
+        // Single-profile export carrying 1 active custom theme (macOS parity)
+        const onlyTheme = addedThemes[0];
+        nextSettings = {
+          ...nextSettings,
+          themeId: onlyTheme.id,
+          surfaceEffect: onlyTheme.surfaceEffect,
+          backdropBlurStyle: onlyTheme.backdropBlurStyle,
+          backdropBlurIntensity: onlyTheme.backdropBlurIntensity,
+          backdropTintLight: onlyTheme.backdropTintLight,
+          backdropTintDark: onlyTheme.backdropTintDark,
+          runningGlowColorHex: onlyTheme.runningGlowColorHex,
+          themeOverrides: onlyTheme.overrides,
+          hasUnsavedThemeEdits: false,
+        };
+      }
     }
 
     const cardIdMap = new Map<string, string>();

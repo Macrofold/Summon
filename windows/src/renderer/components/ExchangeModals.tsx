@@ -376,7 +376,7 @@ export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
                   <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
                     Replaces your current {currentProfileCount} {currentProfileCount === 1 ? 'profile' : 'profiles'} and{' '}
                     {currentCardCount} {currentCardCount === 1 ? 'card' : 'cards'} after saving a local{' '}
-                    <code>store.pre-import.bak</code> backup. Your Windows hotkey &amp; local settings are preserved.
+                    <code>summon.pre-import.sqlite</code> backup. Your Windows hotkey &amp; local settings are preserved.
                   </div>
                 </div>
               </label>
@@ -394,7 +394,7 @@ export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
                 Import {summary.customThemeCount} Custom {summary.customThemeCount === 1 ? 'Theme' : 'Themes'} into My Themes
               </label>
             )}
-            {payload.envelope.appearance && (
+            {(payload.envelope.appearance || summary.customThemeCount === 1) && (
               <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12.5, cursor: 'pointer' }}>
                 <input
                   type="checkbox"

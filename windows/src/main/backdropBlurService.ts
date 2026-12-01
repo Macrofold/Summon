@@ -21,12 +21,13 @@ export function resolveBlurExperimentStrategy(envStrategy = process.env.SUMMON_B
 
 export class BackdropBlurService {
   public readonly strategy: WindowsBlurExperimentStrategy;
+  private readonly appliedMaterialByWindow = new WeakMap<BrowserWindow, 'acrylic' | 'none'>();
 
   constructor(strategy: WindowsBlurExperimentStrategy = resolveBlurExperimentStrategy()) {
     this.strategy = strategy;
   }
 
-  /** Applies native Windows 11 DWM Acrylic material when `dwm-acrylic` is active; no-ops safely on unsupported OSes. */
+  /** Applies native Windows 11 DWM Acrylic material only when changed; no-ops safely on unsupported OSes. */
   public applyNativeMaterial(
     win: BrowserWindow | null,
     style: BackdropBlurStyle,
@@ -36,10 +37,14 @@ export class BackdropBlurService {
     if (!win || win.isDestroyed() || process.platform !== 'win32') return;
     if (typeof win.setBackgroundMaterial !== 'function') return;
 
-    const shouldEnableAcrylic =
-      this.strategy === 'dwm-acrylic' && !reduceTransparency && style !== 'none' && intensity > 0.01;
+    const desired: 'acrylic' | 'none' =
+      this.strategy === 'dwm-acrylic' && !reduceTransparency && style !== 'none' && intensity > 0.01
+        ? 'acrylic'
+        : 'none';
+    if (this.appliedMaterialByWindow.get(win) === desired) return;
     try {
-      win.setBackgroundMaterial(shouldEnableAcrylic ? 'acrylic' : 'none');
+      win.setBackgroundMaterial(desired);
+      this.appliedMaterialByWindow.set(win, desired);
     } catch {
       // Windows 10 or older DWM builds fall back cleanly to renderer CSS scrim
     }

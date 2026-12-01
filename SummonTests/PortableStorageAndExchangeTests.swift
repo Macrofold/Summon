@@ -453,8 +453,9 @@ final class PortableStorageAndExchangeTests: XCTestCase {
         XCTAssertEqual(inspected.envelope.customThemes.count, 1)
         XCTAssertTrue(inspected.envelope.appearance?.customThemes.isEmpty ?? true)
 
-        // Verify importing as new profile commits incrementally & preserves backlinks without crashing on duplicate IDs
-        let store = CanvasStore(persistence: CanvasStorePersistence(baseDirectory: tempDir.appendingPathComponent("chain_store", isDirectory: true)))
+        // Verify importing as new profile commits incrementally & persists imported custom themes into SQLite!
+        let chainDir = tempDir.appendingPathComponent("chain_store", isDirectory: true)
+        let store = CanvasStore(persistence: CanvasStorePersistence(baseDirectory: chainDir))
         store.autosaveDebounceNanoseconds = 0
         let commit = try store.commitValidatedImport(
             inspected,
@@ -464,5 +465,48 @@ final class PortableStorageAndExchangeTests: XCTestCase {
         XCTAssertEqual(commit.importedCardCount, 251)
         XCTAssertEqual(commit.importedThemeCount, 1)
         XCTAssertEqual(store.activeSavedCustomTheme?.name, "Linear Theme")
+        XCTAssertTrue(store.flushPendingSave())
+
+        let reloaded = CanvasStore(persistence: CanvasStorePersistence(baseDirectory: chainDir))
+        XCTAssertTrue(reloaded.settings.customThemes.contains(where: { $0.name == "Linear Theme" }))
+
+        // Verify Basic tier pre-staging plan check catches over-cap imports before staging images
+        reloaded.enforcePlanLimits = true
+        reloaded.syncMetadata.entitlement = EntitlementState(plan: .basic, source: .none, status: .inactive)
+        XCTAssertNotNil(reloaded.importPlanLimitViolation(for: inspected, mode: .importAsNewProfiles))
+    }
+
+    @MainActor
+    func testReplaceWorkspaceImportEnqueuesCloudDeletesAndUpsertsWhenProSyncActive() throws {
+        let dir = tempDir.appendingPathComponent("replace_sync_outbox", isDirectory: true)
+        let store = CanvasStore(persistence: CanvasStorePersistence(baseDirectory: dir))
+        store.autosaveDebounceNanoseconds = 0
+        store.signedInUser = AccountUserProfile(
+            id: "USER-1",
+            email: "pro@getsummon.app",
+            emailVerified: true,
+            displayName: "Pro"
+        )
+        store.accountUIState = .activePro
+        store.syncMetadata.entitlement = EntitlementState(plan: .pro, source: .stripe, status: .active)
+
+        let oldProfileId = store.activeProfileId
+        let oldCard = store.createCard(ofType: .snippet, openInEditor: false)
+        store.updateCardTitle(cardId: oldCard.id, rawInput: "Old Card")
+        XCTAssertTrue(store.flushPendingSave())
+        store.persistence.clearAllOutbox()
+
+        let winFixture = fixturesDirectory.appendingPathComponent("windows-workspace-v1.summon.json")
+        let winValidated = try WorkspaceExchangeService.inspectImportFile(at: winFixture)
+        _ = try store.commitValidatedImport(
+            winValidated,
+            options: ImportOptions(mode: .replaceWorkspace, importCustomThemes: true, applyImportedActiveTheme: true)
+        )
+
+        let outbox = store.persistence.fetchReadyOutboxRecords(limit: 200)
+        XCTAssertTrue(outbox.contains { $0.entityType == .card && $0.entityId == oldCard.id.uuidString && $0.operation == .delete })
+        XCTAssertTrue(outbox.contains { $0.entityType == .workspace && $0.entityId == oldProfileId.uuidString && $0.operation == .delete })
+        XCTAssertTrue(outbox.contains { $0.entityType == .workspace && $0.operation == .upsert })
+        XCTAssertTrue(outbox.contains { $0.entityType == .card && $0.operation == .upsert })
     }
 }

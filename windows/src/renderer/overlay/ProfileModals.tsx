@@ -1,6 +1,6 @@
 // Profile Management Modal: Create, Rename, Switch, Delete, Export Profile, Export Workspace, Import .summon.json.
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { IconGlyph } from '../components/IconGlyph';
 import { useCanvasStore } from '../store/useCanvasStore';
 
@@ -19,8 +19,13 @@ export const ProfileModals: React.FC = () => {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
 
-  const cardCountFor = (profileId: string) =>
-    Object.values(cardsById).filter((c) => c.profileId === profileId).length;
+  const cardCountsByProfile = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const card of Object.values(cardsById)) {
+      counts[card.profileId] = (counts[card.profileId] ?? 0) + 1;
+    }
+    return counts;
+  }, [cardsById]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -87,7 +92,7 @@ export const ProfileModals: React.FC = () => {
           {profiles.map((p) => {
             const isActive = p.id === activeProfileId;
             const isRenaming = renamingId === p.id;
-            const count = cardCountFor(p.id);
+            const count = cardCountsByProfile[p.id] ?? 0;
             return (
               <div
                 key={p.id}
@@ -119,6 +124,12 @@ export const ProfileModals: React.FC = () => {
                       autoFocus
                       value={renameDraft}
                       onChange={(e) => setRenameDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') {
+                          e.preventDefault();
+                          setRenamingId(null);
+                        }
+                      }}
                       style={{ padding: '4px 8px' }}
                     />
                     <button type="submit" className="summon-btn primary" style={{ padding: '4px 8px' }}>

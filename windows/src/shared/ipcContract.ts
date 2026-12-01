@@ -1,5 +1,10 @@
 // Typed Electron IPC channel contract shared by Main, Preload, and both Renderers (Overlay + Settings).
 
+import {
+  CardRevisionRecord,
+  TrashItemRecord,
+  WorkspaceActivityRecord,
+} from './syncConflictResolver';
 import { AvailableShellInfo } from './terminalPathNormalizer';
 import {
   Card,
@@ -366,6 +371,30 @@ export const IPC_CHANNELS = {
 
 // MARK: - Preload API Exposed on window.summon
 
+export interface WindowsSyncDeviceInfo {
+  id: string;
+  deviceName: string;
+  platform: string;
+  edition: string;
+  osVersion: string;
+  appVersion: string;
+  lastSyncedAt: string;
+}
+
+export interface WindowsSyncStatusSnapshot {
+  accountState: 'signedOut' | 'verificationPending' | 'activePro' | 'syncPausedBasic' | 'sessionExpired';
+  email: string | null;
+  displayName: string | null;
+  plan: 'basic' | 'pro';
+  trialDaysLeft: number | null;
+  syncLine: string;
+  syncActiveAppearance: boolean;
+  storageBytesUsed: number;
+  storageBytesLimit: number;
+  devices: WindowsSyncDeviceInfo[];
+  errorMessage: string | null;
+}
+
 export interface ResolvedTerminalConfigResponse {
   effectiveDirectory: string;
   configuredPath: string;
@@ -448,23 +477,23 @@ export interface SummonPreloadAPI {
   pickDirectory(defaultPath?: string): Promise<string | null>;
 
   // Personal Cloud Sync & Version History (SYN06)
-  syncGetStatus(): Promise<unknown>;
-  syncSignIn(): Promise<unknown>;
-  syncSignOut(): Promise<unknown>;
-  syncNow(): Promise<unknown>;
+  syncGetStatus(): Promise<WindowsSyncStatusSnapshot | null>;
+  syncSignIn(): Promise<WindowsSyncStatusSnapshot | null>;
+  syncSignOut(): Promise<WindowsSyncStatusSnapshot | null>;
+  syncNow(): Promise<WindowsSyncStatusSnapshot | null>;
   syncResendVerification(): Promise<{ ok: boolean; error?: string }>;
-  syncDeleteAccount(): Promise<{ ok: boolean; status?: unknown; error?: string }>;
-  syncSetActiveAppearance(enabled: boolean): Promise<unknown>;
-  syncListRevisions(cardId: string, pinnedOnly?: boolean): Promise<unknown[]>;
+  syncDeleteAccount(): Promise<{ ok: boolean; status?: WindowsSyncStatusSnapshot; error?: string }>;
+  syncSetActiveAppearance(enabled: boolean): Promise<WindowsSyncStatusSnapshot | null>;
+  syncListRevisions(cardId: string, pinnedOnly?: boolean): Promise<CardRevisionRecord[]>;
   syncSaveNamedRevision(cardId: string, label: string): Promise<WorkspaceMutationResult>;
   syncPinRevision(revisionId: string, isPinned: boolean, label?: string | null): Promise<WorkspaceMutationResult>;
   syncRestoreRevision(cardId: string, revisionId: string): Promise<WorkspaceMutationResult>;
-  syncListTrash(profileId?: string): Promise<unknown[]>;
+  syncListTrash(profileId?: string): Promise<TrashItemRecord[]>;
   syncRestoreTrash(trashId: string): Promise<WorkspaceMutationResult>;
   syncDeleteTrash(trashId: string): Promise<WorkspaceMutationResult>;
   syncEmptyTrash(profileId?: string): Promise<WorkspaceMutationResult>;
-  syncListActivity(profileId: string): Promise<unknown[]>;
-  onSyncStatusChanged(listener: (status: unknown) => void): () => void;
+  syncListActivity(profileId: string): Promise<WorkspaceActivityRecord[]>;
+  onSyncStatusChanged(listener: (status: WindowsSyncStatusSnapshot | null) => void): () => void;
 
   // Update Check (WIN03)
   updateGetStatus(): Promise<{

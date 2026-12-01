@@ -12,6 +12,7 @@ import {
   SystemAppearancePayload,
   TerminalDataEvent,
   TerminalProcessStateEvent,
+  WindowsSyncStatusSnapshot,
   WorkspaceDeltaEvent,
 } from '../shared/ipcContract';
 
@@ -120,7 +121,8 @@ const api: SummonPreloadAPI = {
   syncDeleteTrash: (trashId) => ipcRenderer.invoke(IPC_CHANNELS.SYNC_DELETE_TRASH, trashId),
   syncEmptyTrash: (profileId) => ipcRenderer.invoke(IPC_CHANNELS.SYNC_EMPTY_TRASH, profileId),
   syncListActivity: (profileId) => ipcRenderer.invoke(IPC_CHANNELS.SYNC_LIST_ACTIVITY, profileId),
-  onSyncStatusChanged: (listener) => subscribe<unknown>(IPC_CHANNELS.SYNC_STATUS_CHANGED, listener),
+  onSyncStatusChanged: (listener) =>
+    subscribe<WindowsSyncStatusSnapshot | null>(IPC_CHANNELS.SYNC_STATUS_CHANGED, listener),
 
   // Deferred Auto-Update (WIN03)
   updateGetStatus: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATE_GET_STATUS),

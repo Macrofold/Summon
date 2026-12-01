@@ -1,6 +1,7 @@
 // Dedicated Settings BrowserWindow subscribing to Main WorkspaceController deltas.
 
 import { BrowserWindow } from 'electron';
+import { readNativeWindowHandle } from './win32Native';
 
 export interface SettingsWindowOptions {
   preloadPath: string;
@@ -26,6 +27,8 @@ export class SettingsWindowController {
 
   public open(): BrowserWindow {
     if (this.win && !this.win.isDestroyed()) {
+      // Arm auxiliary modal guard BEFORE showing so Windows WM_KILLFOCUS on Overlay never dismisses the overlay
+      this.setReportedVisible(true);
       this.win.show();
       this.win.focus();
       return this.win;
@@ -49,6 +52,7 @@ export class SettingsWindowController {
     });
 
     this.win.once('ready-to-show', () => {
+      this.setReportedVisible(true);
       this.win?.show();
       this.win?.focus();
     });
@@ -74,15 +78,7 @@ export class SettingsWindowController {
   }
 
   public getNativeHwnd(): bigint {
-    if (!this.win || this.win.isDestroyed()) return 0n;
-    try {
-      const buf = this.win.getNativeWindowHandle();
-      if (buf.byteLength >= 8) return buf.readBigUInt64LE(0);
-      if (buf.byteLength >= 4) return BigInt(buf.readUInt32LE(0));
-    } catch {
-      // Ignore
-    }
-    return 0n;
+    return readNativeWindowHandle(this.win);
   }
 
   public destroy(): void {

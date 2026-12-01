@@ -134,6 +134,18 @@ export const MasterListPanel: React.FC = () => {
     });
   };
 
+  const cancelDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current) return;
+    dragRef.current = null;
+    setActiveSnapGuide(null);
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore
+    }
+    setLiveFrame(null);
+  };
+
   return (
     <div
       className={`summon-panel${highContrast ? ' high-contrast' : ''}`}
@@ -166,7 +178,7 @@ export const MasterListPanel: React.FC = () => {
         onPointerDown={beginDrag}
         onPointerMove={moveDrag}
         onPointerUp={endDrag}
-        onPointerCancel={endDrag}
+        onPointerCancel={cancelDrag}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <select

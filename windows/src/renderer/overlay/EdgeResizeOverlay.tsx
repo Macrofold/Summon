@@ -57,8 +57,10 @@ export const EdgeResizeOverlay: React.FC<EdgeResizeOverlayProps> = ({
   onResizePreview,
   onResizeCommit,
 }) => {
-  const shiftHeld = useCanvasStore((s) => s.shiftHeld);
   const setActiveSnapGuide = useCanvasStore((s) => s.setActiveSnapGuide);
+
+  const latestPropsRef = useRef({ minSize, usableSize, onResizePreview, setActiveSnapGuide });
+  latestPropsRef.current = { minSize, usableSize, onResizePreview, setActiveSnapGuide };
 
   const activeSessionRef = useRef<{
     edge: ResizeEdge;
@@ -68,26 +70,24 @@ export const EdgeResizeOverlay: React.FC<EdgeResizeOverlayProps> = ({
     lastPointerY: number;
     startFrame: StoredRect;
     latestFrame: StoredRect;
+    unsubShift?: () => void;
   } | null>(null);
 
-  // Re-evaluate live Shift snap immediately even when pointer is stationary
   useEffect(() => {
-    const sess = activeSessionRef.current;
-    if (!sess) return;
-    const dx = sess.lastPointerX - sess.startPointerX;
-    const dy = sess.lastPointerY - sess.startPointerY;
-    const next = resizedRect(sess.startFrame, sess.edge, { dx, dy }, minSize, usableSize, 8, shiftHeld);
-    sess.latestFrame = next;
-    onResizePreview(next);
-    setActiveSnapGuide(shiftHeld ? activeSnapGuidePoint(next, sess.edge) : null);
-  }, [shiftHeld, minSize, usableSize, onResizePreview, setActiveSnapGuide]);
+    return () => {
+      activeSessionRef.current?.unsubShift?.();
+      activeSessionRef.current = null;
+    };
+  }, []);
 
   const beginResize = (edge: ResizeEdge, e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     e.stopPropagation();
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
-    activeSessionRef.current = {
+    activeSessionRef.current?.unsubShift?.();
+
+    const sess: NonNullable<typeof activeSessionRef.current> = {
       edge,
       startPointerX: e.clientX,
       startPointerY: e.clientY,
@@ -96,6 +96,19 @@ export const EdgeResizeOverlay: React.FC<EdgeResizeOverlayProps> = ({
       startFrame: { ...frame },
       latestFrame: { ...frame },
     };
+    // Subscribe to Shift ONLY while actively resizing so idle Shift presses trigger zero card re-renders.
+    sess.unsubShift = useCanvasStore.subscribe((state, prev) => {
+      if (state.shiftHeld === prev.shiftHeld || activeSessionRef.current !== sess) return;
+      const dx = sess.lastPointerX - sess.startPointerX;
+      const dy = sess.lastPointerY - sess.startPointerY;
+      const { minSize: ms, usableSize: us, onResizePreview: preview, setActiveSnapGuide: setGuide } =
+        latestPropsRef.current;
+      const next = resizedRect(sess.startFrame, sess.edge, { dx, dy }, ms, us, 8, state.shiftHeld);
+      sess.latestFrame = next;
+      preview(next);
+      setGuide(state.shiftHeld ? activeSnapGuidePoint(next, sess.edge) : null);
+    });
+    activeSessionRef.current = sess;
   };
 
   const moveResize = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -117,6 +130,7 @@ export const EdgeResizeOverlay: React.FC<EdgeResizeOverlayProps> = ({
     const sess = activeSessionRef.current;
     if (!sess) return;
     e.stopPropagation();
+    sess.unsubShift?.();
     activeSessionRef.current = null;
     setActiveSnapGuide(null);
     try {
@@ -125,6 +139,21 @@ export const EdgeResizeOverlay: React.FC<EdgeResizeOverlayProps> = ({
       // Ignore if capture already released
     }
     onResizeCommit(sess.latestFrame);
+  };
+
+  const cancelResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    const sess = activeSessionRef.current;
+    if (!sess) return;
+    e.stopPropagation();
+    sess.unsubShift?.();
+    activeSessionRef.current = null;
+    setActiveSnapGuide(null);
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore if capture already released
+    }
+    onResizePreview(sess.startFrame);
   };
 
   return (
@@ -137,7 +166,7 @@ export const EdgeResizeOverlay: React.FC<EdgeResizeOverlayProps> = ({
           onPointerDown={(e) => beginResize(edge, e)}
           onPointerMove={moveResize}
           onPointerUp={endResize}
-          onPointerCancel={endResize}
+          onPointerCancel={cancelResize}
         />
       ))}
     </>

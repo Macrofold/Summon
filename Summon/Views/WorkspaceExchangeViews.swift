@@ -400,7 +400,7 @@ struct ImportPreviewSheet: View {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .foregroundStyle(.red)
                                 .padding(.top, 1)
-                            Text("This will replace your current \(store.profiles.count) \(store.profiles.count == 1 ? "profile" : "profiles") and \(store.totalCardCount) \(store.totalCardCount == 1 ? "card" : "cards"), closing any running terminals and browsers. A recovery backup (store.pre-import.bak) will be saved first, and your Mac shortcut and local settings will be preserved.")
+                            Text("This will replace your current \(store.profiles.count) \(store.profiles.count == 1 ? "profile" : "profiles") and \(store.totalCardCount) \(store.totalCardCount == 1 ? "card" : "cards"), closing any running terminals and browsers. A recovery backup (summon.pre-import.sqlite) will be saved first, and your Mac shortcut and local settings will be preserved.")
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(theme.textPrimary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -476,6 +476,11 @@ struct ImportPreviewSheet: View {
 
     private func performCommit() {
         errorMessage = nil
+        if let limitViolation = store.importPlanLimitViolation(for: payload, mode: mode) {
+            store.activeBasicLimitPrompt = limitViolation
+            errorMessage = limitViolation.headline
+            return
+        }
         isImporting = true
 
         let embeddedAssets = payload.envelope.embeddedAssets

@@ -96,6 +96,7 @@ export function isOAuthOrPopupRequest(details: {
 
 export interface BrowserManagerCallbacks {
   getOverlayWindow: () => BrowserWindow | null;
+  isCardInActiveProfile?: (cardId: string) => boolean;
   setAuxiliaryModalOpen: (open: boolean) => void;
   onStateChanged: (state: BrowserStateEvent) => void;
   onToast: (event: BrowserToastEvent) => void;
@@ -253,14 +254,33 @@ export class BrowserManager {
     }
   }
 
-  /** Re-attaches any expanded Browser card views when the overlay re-opens. */
+  /** Re-attaches any expanded Browser card views belonging to the active profile when the overlay re-opens. */
   public onOverlayShown(): void {
-    if (this.occluded) return;
+    this.syncActiveProfileViews();
+  }
+
+  /**
+   * Keeps native `WebContentsView` attachment synchronized with the active profile:
+   * detaches expanded browsers from inactive profiles (leaving pages warm in RAM) and re-attaches
+   * expanded browsers belonging to the newly active profile (when the overlay is visible and unoccluded).
+   */
+  public syncActiveProfileViews(): void {
+    const overlay = this.callbacks.getOverlayWindow();
+    const overlayShowing = Boolean(overlay && !overlay.isDestroyed() && overlay.isVisible());
     for (const managed of this.sessions.values()) {
-      if (managed.isExpanded && !managed.isAttached) {
+      const inActive = this.isCardVisibleInActiveProfile(managed.cardId);
+      if (!inActive) {
+        if (managed.isAttached) {
+          this.detachView(managed);
+        }
+      } else if (managed.isExpanded && !managed.isAttached && !this.occluded && overlayShowing) {
         this.attachView(managed);
       }
     }
+  }
+
+  private isCardVisibleInActiveProfile(cardId: string): boolean {
+    return this.callbacks.isCardInActiveProfile ? this.callbacks.isCardInActiveProfile(cardId) : true;
   }
 
   /**
@@ -295,7 +315,7 @@ export class BrowserManager {
     }
 
     for (const managed of this.sessions.values()) {
-      if (managed.isExpanded && !managed.isAttached) {
+      if (managed.isExpanded && !managed.isAttached && this.isCardVisibleInActiveProfile(managed.cardId)) {
         this.attachView(managed);
       }
     }
@@ -563,6 +583,7 @@ export class BrowserManager {
   private attachView(managed: ManagedBrowserSession): void {
     const overlay = this.callbacks.getOverlayWindow();
     if (!overlay || overlay.isDestroyed()) return;
+    if (!this.isCardVisibleInActiveProfile(managed.cardId)) return;
     if (!managed.isAttached) {
       overlay.contentView.addChildView(managed.view);
       managed.isAttached = true;

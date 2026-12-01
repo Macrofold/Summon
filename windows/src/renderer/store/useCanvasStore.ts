@@ -2,13 +2,13 @@
 // Owns per-profile cached search index (for < 5 ms 3,000-card @ search) and 11-tier innermost-first Escape stack.
 
 import { create } from 'zustand';
-import type { WindowsSyncStatusSnapshot } from '../../main/sync/syncCoordinator';
 import { adaptedBrowserExpandedFrame } from '../../shared/geometryAdapter';
 import {
   BrowserStateEvent,
   HotkeyRegistrationStatus,
   StoreHealthState,
   TerminalProcessStateEvent,
+  WindowsSyncStatusSnapshot,
   WorkspaceBootstrapState,
   WorkspaceDeltaEvent,
   WorkspaceMutation,
@@ -426,7 +426,7 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
           reduceTransparency: Boolean(ap.reduceTransparency),
         })
       );
-      api.onSyncStatusChanged((st) => set({ syncStatus: st as WindowsSyncStatusSnapshot | null }));
+      api.onSyncStatusChanged((st) => set({ syncStatus: st }));
       api.onOverlayShown((payload) => {
         if (document.activeElement instanceof HTMLElement) {
           document.activeElement.blur();
@@ -441,8 +441,6 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
         });
       });
       api.onOverlayHidden(() => {
-        occlusionSeq += 1;
-        lastOccludedState = false;
         set({
           isOverlayVisible: false,
           backdropSnapshotDataUrl: null,
@@ -451,8 +449,9 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
           shiftHeld: false,
           activeSnapGuide: null,
           hoveredCardId: null,
-          browserSnapshotsByCardId: {},
         });
+        // Keep Main BrowserManager.occluded strictly synchronized with any still-open modal (e.g., Card Editor)
+        void get().syncBrowserOcclusion();
       });
       api.onTermProcessState((ev) => {
         set((s) => ({
@@ -500,7 +499,7 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
     set({
       ...hydrateBootstrap(snap),
       browserStatesByCardId: browserMap,
-      syncStatus: syncSt as WindowsSyncStatusSnapshot | null,
+      syncStatus: syncSt,
     });
   },
 
@@ -508,11 +507,8 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
     set((s) => {
       switch (delta.kind) {
         case 'fullReset':
-          occlusionSeq += 1;
-          lastOccludedState = false;
           return {
             ...hydrateBootstrap(delta.state),
-            browserSnapshotsByCardId: {},
           };
 
         case 'cardUpserted': {
@@ -719,7 +715,7 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
   },
 
   refreshSyncStatus: async () => {
-    const st = (await window.summon.syncGetStatus().catch(() => null)) as WindowsSyncStatusSnapshot | null;
+    const st = await window.summon.syncGetStatus().catch(() => null);
     set({ syncStatus: st });
   },
 

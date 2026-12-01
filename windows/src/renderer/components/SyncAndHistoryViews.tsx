@@ -2,7 +2,7 @@
 // Harmonized with Summon's ResolvedTheme CSS variables (`--bg-panel`, `--bg-subtle`, `--border`, `--text-primary`, `--accent`).
 
 import React, { useCallback, useEffect, useState } from 'react';
-import type { WindowsSyncStatusSnapshot } from '../../main/sync/syncCoordinator';
+import { WindowsSyncStatusSnapshot } from '../../shared/ipcContract';
 import {
   CardRevisionRecord,
   TrashItemRecord,
@@ -44,14 +44,14 @@ export const AccountSettingsTab: React.FC<{
   const [notice, setNotice] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
-    const res = (await window.summon.syncGetStatus()) as WindowsSyncStatusSnapshot | null;
+    const res = await window.summon.syncGetStatus();
     setStatus(res);
   }, []);
 
   useEffect(() => {
     void reload();
     const unsub = window.summon.onSyncStatusChanged((next) => {
-      setStatus(next as WindowsSyncStatusSnapshot | null);
+      setStatus(next);
     });
     return unsub;
   }, [reload]);
@@ -60,7 +60,7 @@ export const AccountSettingsTab: React.FC<{
     setBusy(true);
     setNotice(null);
     try {
-      const next = (await window.summon.syncSignIn()) as WindowsSyncStatusSnapshot | null;
+      const next = await window.summon.syncSignIn();
       setStatus(next);
     } finally {
       setBusy(false);
@@ -69,7 +69,7 @@ export const AccountSettingsTab: React.FC<{
 
   const handleSignOut = async () => {
     setNotice(null);
-    const next = (await window.summon.syncSignOut()) as WindowsSyncStatusSnapshot | null;
+    const next = await window.summon.syncSignOut();
     setStatus(next);
   };
 
@@ -77,7 +77,7 @@ export const AccountSettingsTab: React.FC<{
     setBusy(true);
     setNotice(null);
     try {
-      const next = (await window.summon.syncNow()) as WindowsSyncStatusSnapshot | null;
+      const next = await window.summon.syncNow();
       setStatus(next);
     } finally {
       setBusy(false);
@@ -102,7 +102,7 @@ export const AccountSettingsTab: React.FC<{
       const res = await window.summon.syncDeleteAccount();
       setConfirmDeleteAccount(false);
       if (res.status) {
-        setStatus(res.status as WindowsSyncStatusSnapshot);
+        setStatus(res.status);
       }
       setNotice(
         res.ok
@@ -246,9 +246,7 @@ export const AccountSettingsTab: React.FC<{
                 type="checkbox"
                 checked={status.syncActiveAppearance}
                 onChange={async (e) => {
-                  const next = (await window.summon.syncSetActiveAppearance(
-                    e.target.checked
-                  )) as WindowsSyncStatusSnapshot | null;
+                  const next = await window.summon.syncSetActiveAppearance(e.target.checked);
                   setStatus(next);
                 }}
               />
@@ -353,8 +351,8 @@ export const WorkspaceTrashPanel: React.FC<{
       window.summon.syncListTrash(),
       window.summon.syncListActivity(profileId),
     ]);
-    setTrash(t as TrashItemRecord[]);
-    setActivity(a as WorkspaceActivityRecord[]);
+    setTrash(t);
+    setActivity(a);
   }, [profileId]);
 
   useEffect(() => {
@@ -588,7 +586,7 @@ export const CardVersionHistoryList: React.FC<{
 
   const reload = useCallback(async () => {
     const r = await window.summon.syncListRevisions(cardId, pinnedOnly);
-    setRevisions(r as CardRevisionRecord[]);
+    setRevisions(r);
   }, [cardId, pinnedOnly]);
 
   useEffect(() => {

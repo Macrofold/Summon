@@ -188,6 +188,7 @@ app.whenReady().then(() => {
     sqlite: sqliteStore,
     auth: authManager,
     imageStore,
+    appVersion: app.getVersion(),
     onRemoteChangesApplied: () => {
       workspace?.reloadFromSqlite();
       rebuildTrayMenu();
@@ -288,19 +289,23 @@ app.whenReady().then(() => {
   terminalManager = new TerminalManager({
     win32,
     callbacks: {
-      // Raw PTY streams are consumed strictly by the Overlay window; avoid serializing build logs to Settings
+      // Terminal & Browser live card events are consumed strictly by the Overlay window (avoid waking Settings)
       onData: (cardId, chunk) => sendToOverlayWindow(IPC_CHANNELS.TERM_DATA, { cardId, chunk }),
-      onProcessState: (state) => broadcastToAllWindows(IPC_CHANNELS.TERM_PROCESS_STATE, state),
-      onExited: (cardId) => broadcastToAllWindows(IPC_CHANNELS.TERM_EXITED, { cardId }),
+      onProcessState: (state) => sendToOverlayWindow(IPC_CHANNELS.TERM_PROCESS_STATE, state),
+      onExited: (cardId) => sendToOverlayWindow(IPC_CHANNELS.TERM_EXITED, { cardId }),
     },
   });
 
   browserManager = new BrowserManager({
     getOverlayWindow: () => overlay?.getWindow() ?? null,
+    isCardInActiveProfile: (cardId) => {
+      const card = workspace?.getCard(cardId);
+      return Boolean(card && card.profileId === workspace?.getActiveProfileId());
+    },
     setAuxiliaryModalOpen: (open) => overlay?.setAuxiliaryModalOpen(open),
-    onStateChanged: (state) => broadcastToAllWindows(IPC_CHANNELS.BROWSER_STATE, state),
-    onToast: (event) => broadcastToAllWindows(IPC_CHANNELS.BROWSER_TOAST, event),
-    onMenuAction: (event) => broadcastToAllWindows(IPC_CHANNELS.BROWSER_MENU_ACTION, event),
+    onStateChanged: (state) => sendToOverlayWindow(IPC_CHANNELS.BROWSER_STATE, state),
+    onToast: (event) => sendToOverlayWindow(IPC_CHANNELS.BROWSER_TOAST, event),
+    onMenuAction: (event) => sendToOverlayWindow(IPC_CHANNELS.BROWSER_MENU_ACTION, event),
   });
 
   hotkey = new HotkeyManager(() => {
@@ -325,6 +330,13 @@ app.whenReady().then(() => {
       delta.kind === 'fullReset'
     ) {
       rebuildTrayMenu();
+    }
+    if (
+      delta.kind === 'activeProfileChanged' ||
+      delta.kind === 'profileDeleted' ||
+      delta.kind === 'fullReset'
+    ) {
+      browserManager?.syncActiveProfileViews();
     }
     if (
       delta.kind === 'cardUpserted' ||

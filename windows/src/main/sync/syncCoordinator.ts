@@ -2,6 +2,7 @@
 // and `https://api.getsummon.app/v1` (identical HTTP wire contract to macOS Swift & Backend TS).
 
 import os from 'node:os';
+import { WindowsSyncStatusSnapshot } from '../../shared/ipcContract';
 import {
   CardRevisionRecord,
   TrashItemRecord,
@@ -12,32 +13,13 @@ import type { ImageAssetStore } from '../persistence/imageAssetStore';
 import { WindowsAuthSessionManager } from './authSession';
 import { LocalSyncDeviceMetadata, SummonSqliteStore } from './sqliteStore';
 
-export interface WindowsSyncStatusSnapshot {
-  accountState: 'signedOut' | 'verificationPending' | 'activePro' | 'syncPausedBasic' | 'sessionExpired';
-  email: string | null;
-  displayName: string | null;
-  plan: 'basic' | 'pro';
-  trialDaysLeft: number | null;
-  syncLine: string;
-  syncActiveAppearance: boolean;
-  storageBytesUsed: number;
-  storageBytesLimit: number;
-  devices: Array<{
-    id: string;
-    deviceName: string;
-    platform: string;
-    edition: string;
-    osVersion: string;
-    appVersion: string;
-    lastSyncedAt: string;
-  }>;
-  errorMessage: string | null;
-}
+export type { WindowsSyncStatusSnapshot };
 
 export class WindowsSyncCoordinator {
   public readonly sqlite: SummonSqliteStore;
   public readonly auth: WindowsAuthSessionManager;
   private readonly apiBaseUrl: string;
+  private readonly appVersion: string;
   private readonly fetchImpl: typeof fetch;
   private readonly imageStore?: ImageAssetStore;
   private readonly onRemoteChangesApplied?: () => void;
@@ -52,6 +34,7 @@ export class WindowsSyncCoordinator {
     auth: WindowsAuthSessionManager;
     imageStore?: ImageAssetStore;
     apiBaseUrl?: string;
+    appVersion?: string;
     fetchImpl?: typeof fetch;
     onRemoteChangesApplied?: () => void;
     onStatusChanged?: (status: WindowsSyncStatusSnapshot) => void;
@@ -60,6 +43,7 @@ export class WindowsSyncCoordinator {
     this.auth = opts.auth;
     this.imageStore = opts.imageStore;
     this.apiBaseUrl = (opts.apiBaseUrl ?? process.env.SUMMON_API_BASE_URL ?? 'https://api.getsummon.app/v1').replace(/\/$/, '');
+    this.appVersion = opts.appVersion ?? '1.5.0';
     this.fetchImpl = opts.fetchImpl ?? fetch;
     this.onRemoteChangesApplied = opts.onRemoteChangesApplied;
     this.onStatusChanged = opts.onStatusChanged;
@@ -241,7 +225,7 @@ export class WindowsSyncCoordinator {
         platform: 'windows',
         edition: 'Summon Windows',
         osVersion: `${os.type()} ${os.release()}`,
-        appVersion: '1.5.0',
+        appVersion: this.appVersion,
       });
     try {
       await this.apiFetch('/devices/register', { method: 'POST', body: registerBody(meta.deviceId) }, token, meta.deviceId);

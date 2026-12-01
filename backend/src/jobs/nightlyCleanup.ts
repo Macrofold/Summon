@@ -51,45 +51,49 @@ export async function runNightlyCleanup(params: {
     addFreedBytes(rev.owner_user_id, Number(rev.byte_size ?? 0));
   }
 
-  // 2. Purge Trash cards and workspaces older than 30 days, along with their revisions, and reclaim bytes.
-  const purgedCards = await params.db.query<{ id: string; owner_user_id: string }>(
+  // 2. Purge Trash cards and workspaces older than 30 days, along with their revisions, and reclaim full row bytes.
+  const purgedCards = await params.db.query<Record<string, unknown>>(
     `/* query:cleanup.purgeExpiredTrashCards */
      DELETE FROM cards
      WHERE deleted_at IS NOT NULL AND deleted_at < $1
-     RETURNING id, owner_user_id`,
+     RETURNING *`,
     [trashCutoff.toISOString()]
   );
   for (const card of purgedCards.rows) {
-    addFreedBytes(card.owner_user_id, Buffer.byteLength(JSON.stringify(card), 'utf8'));
+    const ownerId = String(card.owner_user_id);
+    const cardId = String(card.id);
+    addFreedBytes(ownerId, Buffer.byteLength(JSON.stringify(card), 'utf8'));
     const revFreed = await params.db.query<{ total_bytes: number | string }>(
       `/* query:card_revisions.deleteByCardId */
        WITH deleted AS (
          DELETE FROM card_revisions WHERE owner_user_id = $1 AND card_id = $2 RETURNING byte_size
        )
        SELECT COALESCE(SUM(byte_size), 0)::bigint AS total_bytes FROM deleted`,
-      [card.owner_user_id, card.id]
+      [ownerId, cardId]
     );
-    addFreedBytes(card.owner_user_id, Number(revFreed.rows[0]?.total_bytes ?? 0));
+    addFreedBytes(ownerId, Number(revFreed.rows[0]?.total_bytes ?? 0));
   }
 
-  const purgedWorkspaces = await params.db.query<{ id: string; owner_user_id: string }>(
+  const purgedWorkspaces = await params.db.query<Record<string, unknown>>(
     `/* query:cleanup.purgeExpiredTrashWorkspaces */
      DELETE FROM workspaces
      WHERE deleted_at IS NOT NULL AND deleted_at < $1
-     RETURNING id, owner_user_id`,
+     RETURNING *`,
     [trashCutoff.toISOString()]
   );
   for (const ws of purgedWorkspaces.rows) {
-    addFreedBytes(ws.owner_user_id, Buffer.byteLength(JSON.stringify(ws), 'utf8'));
+    const ownerId = String(ws.owner_user_id);
+    const wsId = String(ws.id);
+    addFreedBytes(ownerId, Buffer.byteLength(JSON.stringify(ws), 'utf8'));
     const revFreed = await params.db.query<{ total_bytes: number | string }>(
       `/* query:card_revisions.deleteByWorkspaceId */
        WITH deleted AS (
          DELETE FROM card_revisions WHERE owner_user_id = $1 AND workspace_id = $2 RETURNING byte_size
        )
        SELECT COALESCE(SUM(byte_size), 0)::bigint AS total_bytes FROM deleted`,
-      [ws.owner_user_id, ws.id]
+      [ownerId, wsId]
     );
-    addFreedBytes(ws.owner_user_id, Number(revFreed.rows[0]?.total_bytes ?? 0));
+    addFreedBytes(ownerId, Number(revFreed.rows[0]?.total_bytes ?? 0));
   }
 
   for (const [userId, bytes] of freedByUser.entries()) {
@@ -175,18 +179,26 @@ export async function runNightlyCleanup(params: {
   if (orphanAssets.rows.length > 0) {
     const s3Keys = orphanAssets.rows.map((a) => a.s3_key);
     await params.storage.deleteKeys(s3Keys);
+    const assetBytesByUser = new Map<string, number>();
     for (const asset of orphanAssets.rows) {
       await params.db.query(
         `/* query:assets.deleteOne */
          DELETE FROM assets WHERE owner_user_id = $1 AND sha256 = $2`,
         [asset.owner_user_id, asset.sha256]
       );
+      assetBytesByUser.set(
+        asset.owner_user_id,
+        (assetBytesByUser.get(asset.owner_user_id) ?? 0) + Number(asset.byte_size ?? 0)
+      );
+      purgedOrphanAssets += 1;
+    }
+    for (const [userId, bytes] of assetBytesByUser.entries()) {
+      if (bytes <= 0) continue;
       await params.db.query(
         `/* query:users.incrementStorageBytes */
          UPDATE users SET storage_bytes_used = GREATEST(0, storage_bytes_used + $2), updated_at = $3 WHERE id = $1`,
-        [asset.owner_user_id, -asset.byte_size, now.toISOString()]
+        [userId, -bytes, now.toISOString()]
       );
-      purgedOrphanAssets += 1;
     }
   }
 

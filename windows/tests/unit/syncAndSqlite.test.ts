@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -934,6 +935,215 @@ describe('Windows SYN06: Shared Golden Vectors, SQLite WAL, Auth0 Loopback & Syn
     expect(addOutbox).toHaveLength(1);
     expect(addOutbox[0].entityType).toBe('card');
     expect(addOutbox[0].operation).toBe('upsert');
+    sqlite.closeAndCheckpoint();
+  });
+
+  it('registers device before /me with DEVICE_ID_CONFLICT rotation, syncs preferences & verified PNG assets, and requires fresh auth + confirm DELETE on account deletion', async () => {
+    const dir = makeTempDir();
+    const sqlite = new SummonSqliteStore(dir);
+    const images = new ImageAssetStore(dir);
+
+    // Seed an untouched first-launch default placeholder profile so pulling remote workspaces drops it cleanly
+    const initial = createFirstLaunchSnapshot();
+    sqlite.replaceWorkspaceAtomic(initial.portable, initial.local, sqlite.getSyncMetadata());
+    const untouchedDefaultId = initial.portable.profiles[0].id;
+    const initialDeviceId = sqlite.getSyncMetadata().deviceId;
+
+    // Valid 1x1 PNG bytes for verified asset download + tampered bytes for SHA-256 tamper rejection
+    const validPng = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64'
+    );
+    const validAssetId = crypto.createHash('sha256').update(validPng).digest('hex');
+    const tamperedAssetId = 'a'.repeat(64);
+    expect(images.storeVerifiedAsset(tamperedAssetId, validPng)).toBe(false);
+
+    const callOrder: string[] = [];
+    const registerDeviceIds: string[] = [];
+    const seenAuthUrls: string[] = [];
+    let deleteRequestBody: Record<string, unknown> | null = null;
+
+    const remoteWsId = '33333333-3333-4333-8333-333333333333';
+    const remoteCardId = '44444444-4444-4444-8444-444444444444';
+
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/oauth/token')) {
+        return new Response(
+          JSON.stringify({ access_token: 'fresh-win-jwt', refresh_token: 'win-ref-2', expires_in: 900 }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith('/devices/register')) {
+        callOrder.push('/devices/register');
+        const body = JSON.parse(String(init?.body ?? '{}')) as { deviceId: string };
+        registerDeviceIds.push(body.deviceId);
+        if (registerDeviceIds.length === 1) {
+          return new Response(
+            JSON.stringify({ error: { code: 'DEVICE_ID_CONFLICT', message: 'Device belongs to another account' } }),
+            { status: 403 }
+          );
+        }
+        return new Response(JSON.stringify({ device: { id: body.deviceId } }), { status: 200 });
+      }
+      if (url.endsWith('/me')) {
+        callOrder.push('/me');
+        return new Response(
+          JSON.stringify({
+            user: { id: 'USER-2', email: 'mike@getsummon.app', emailVerified: true, displayName: 'Mike' },
+            entitlement: { plan: 'pro', source: 'stripe', status: 'active' },
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith('/devices')) {
+        callOrder.push('/devices');
+        return new Response(
+          JSON.stringify({
+            devices: [
+              {
+                id: registerDeviceIds[1] ?? initialDeviceId,
+                deviceName: 'Windows-PC',
+                platform: 'windows',
+                edition: 'Summon Windows',
+                osVersion: 'Windows 11',
+                appVersion: '1.5.0',
+                lastSyncedAt: '2026-11-30T20:00:00Z',
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/sync/pull')) {
+        return new Response(
+          JSON.stringify({
+            changes: {
+              workspaces: [
+                {
+                  id: remoteWsId,
+                  name: 'Mac Studio Workspace',
+                  creationOrder: 0,
+                  masterListFrame: { x: 24, y: 24, width: 320, height: 520 },
+                  masterListScrollOffset: 0,
+                  serverRev: 4,
+                  createdAt: '2026-11-30T00:00:00Z',
+                },
+              ],
+              cards: [
+                {
+                  id: remoteCardId,
+                  profileId: remoteWsId,
+                  cardType: 'snippet',
+                  title: 'Icon Card',
+                  cardDescription: '',
+                  segments: [{ type: 'text', text: 'Synced PNG card' }],
+                  labelMode: 'image',
+                  showTitleOnCard: true,
+                  imageAssetId: validAssetId,
+                  backgroundColorHex: '#FFFFFF',
+                  foregroundColorHex: '#111111',
+                  isDedicatedVisible: true,
+                  hasBeenDisplayedOnCanvas: true,
+                  frame: { x: 40, y: 40, width: 240, height: 144 },
+                  zIndex: 1,
+                  serverRev: 5,
+                  createdAt: '2026-11-30T00:00:00Z',
+                  updatedAt: '2026-11-30T00:00:00Z',
+                },
+              ],
+              preferences: {
+                activeAppearance: { themeId: 'tokyoNight', appearanceMode: 'dark' },
+                ergonomics: { recentCardTypes: ['terminal', 'snippet'] },
+              },
+            },
+            nextCursor: 9,
+            hasMore: false,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith(`/assets/${validAssetId}/presign-download`)) {
+        return new Response(JSON.stringify({ downloadUrl: 'https://s3.mock.local/asset.png' }), { status: 200 });
+      }
+      if (url === 'https://s3.mock.local/asset.png') {
+        return new Response(new Uint8Array(validPng), { status: 200 });
+      }
+      if (url.endsWith('/account') && init?.method === 'DELETE') {
+        deleteRequestBody = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    };
+
+    const auth = new WindowsAuthSessionManager({
+      baseDirectory: dir,
+      fetchImpl: mockFetch,
+      openExternal: async (authUrl) => {
+        seenAuthUrls.push(authUrl);
+        const u = new URL(authUrl);
+        const redirect = u.searchParams.get('redirect_uri')!;
+        const state = u.searchParams.get('state')!;
+        await fetch(`${redirect}?code=FRESH_CODE&state=${state}`);
+      },
+    });
+    auth.saveSession({
+      accessToken: 'existing-jwt',
+      refreshToken: 'existing-ref',
+      idToken: null,
+      expiresAtMs: Date.now() + 600_000,
+    });
+
+    const coordinator = new WindowsSyncCoordinator({
+      sqlite,
+      auth,
+      imageStore: images,
+      fetchImpl: mockFetch,
+    });
+
+    const bootstrapped = await coordinator.bootstrapAndSync();
+    expect(bootstrapped.accountState).toBe('activePro');
+    // Device registered BEFORE /me, rotated on 403 DEVICE_ID_CONFLICT, and populated devices list
+    expect(callOrder.slice(0, 4)).toEqual(['/devices/register', '/devices/register', '/me', '/devices']);
+    expect(registerDeviceIds[0]).toBe(initialDeviceId);
+    expect(registerDeviceIds[1]).not.toBe(initialDeviceId);
+    expect(bootstrapped.devices).toHaveLength(1);
+    expect(bootstrapped.devices[0].deviceName).toBe('Windows-PC');
+
+    // Placeholder dropped, ergonomics synced while activeAppearance stayed local (opt-in OFF), PNG asset verified & saved
+    const loaded = sqlite.loadWorkspace();
+    expect(loaded.portable.profiles.some((p) => p.id === untouchedDefaultId)).toBe(false);
+    expect(loaded.portable.profiles.some((p) => p.id === remoteWsId)).toBe(true);
+    expect(loaded.portable.settings.recentCardTypes).toEqual(['terminal', 'snippet']);
+    expect(loaded.portable.settings.themeId).not.toBe('tokyoNight');
+    expect(images.hasAsset(validAssetId)).toBe(true);
+
+    // Enqueue a pending outbox row and test Guideline 5.1.1(v) deleteAccount
+    sqlite.enqueueOutbox({
+      mutationId: 'M-PRE-DEL',
+      entityType: 'card',
+      entityId: remoteCardId,
+      operation: 'upsert',
+      changedFields: ['title'],
+      payloadJSON: '{"title":"Pending"}',
+      baseRev: 5,
+      clientTimestampMs: Date.now(),
+      retryCount: 0,
+      nextRetryAtMs: 0,
+    });
+    const deviceIdBeforeDelete = sqlite.getSyncMetadata().deviceId;
+    const delRes = await coordinator.deleteAccount();
+    expect(delRes.ok).toBe(true);
+    expect(delRes.status.accountState).toBe('signedOut');
+    expect(seenAuthUrls.some((u) => u.includes('max_age=0') && u.includes('prompt=login'))).toBe(true);
+    expect(deleteRequestBody).toEqual({ confirm: 'DELETE' });
+    expect(sqlite.fetchReadyOutbox()).toHaveLength(0);
+    expect(sqlite.getSyncMetadata().deviceId).not.toBe(deviceIdBeforeDelete);
+    expect(sqlite.getSyncMetadata().ownerUserId).toBeNull();
+    expect(sqlite.getSyncMetadata().syncCursor).toBe(0);
+    expect(sqlite.getCardServerRev(remoteCardId)).toBe(0);
+    // Local card stays preserved on disk
+    expect(sqlite.loadWorkspace().portable.cards.some((c) => c.id === remoteCardId)).toBe(true);
     sqlite.closeAndCheckpoint();
   });
 });

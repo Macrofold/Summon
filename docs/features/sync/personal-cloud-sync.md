@@ -1,7 +1,7 @@
 # Feature Specification: Personal Cloud Sync & Granular Sync Controls
 
 - **Parent Suite:** [Sync Feature Suite](README.md)
-- **Status:** Canonical Specification *(technical & UI designs complete; implementation not started)*
+- **Status:** Canonical Specification *(core macOS, AWS backend, web portal, and Windows implementation complete; live cloud provisioning & multi-device verification open — see [Personal Cloud Sync Tracker](../../maintainers/personal-cloud-sync.md))*
 - **Applies To:** macOS (`Summon` App Store & `Summon Direct`), Windows (`Summon Windows` — Phase W3)
 - **Related Specs:** [Accounts & Authentication](accounts-and-authentication.md), [Version History](version-history.md), [Local Storage & Unification](../storage/local-storage-and-unification.md), [Windows Platform Parity](../platform/windows-platform-parity.md)
 - **Related Designs & Research:** [Sync Technical Design](../../projects/personal-cloud-sync-design.md) · [UI Blueprint](../../projects/personal-cloud-sync-ui-design.md) · [Auth & AWS Hosting Research](../../research/sync-auth-and-aws-hosting.md)

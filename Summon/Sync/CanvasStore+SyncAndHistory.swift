@@ -970,9 +970,22 @@ extension CanvasStore {
 
     internal func enqueuePreferencesUpsertIfSynced() {
         guard canRunCloudSync else { return }
+        let ergonomics = SyncedErgonomics(
+            editorFrame: settings.editorFrame,
+            recentCardTypes: settings.recentCardTypes
+        )
+        let activeAppearance = syncMetadata.syncActiveAppearance ? PortableSettings(from: settings) : nil
+        let shortcutsByOS = syncMetadata.shortcutLocalOverride
+            ? nil
+            : ShortcutsByOS(macos: settings.shortcut, windows: preservedWindowsShortcut)
+        var changedFields = ["ergonomics"]
+        if activeAppearance != nil { changedFields.append("activeAppearance") }
+        if shortcutsByOS != nil { changedFields.append("shortcutsByOS") }
+
         let payloadObj = PulledPreferencesDelta(
-            activeAppearance: syncMetadata.syncActiveAppearance ? PortableSettings(from: settings) : nil,
-            shortcutsByOS: syncMetadata.shortcutLocalOverride ? nil : ShortcutsByOS(macos: settings.shortcut, windows: preservedWindowsShortcut),
+            ergonomics: ergonomics,
+            activeAppearance: activeAppearance,
+            shortcutsByOS: shortcutsByOS,
             serverRev: portableSettingsSyncMeta.serverRev
         )
         guard let payload = encodeJSONString(payloadObj) else { return }
@@ -980,7 +993,7 @@ extension CanvasStore {
             entityType: .preferences,
             entityId: "singleton",
             operation: .upsert,
-            changedFields: ["activeAppearance", "shortcutsByOS"],
+            changedFields: changedFields,
             payloadJSON: payload,
             baseRev: portableSettingsSyncMeta.serverRev
         ))
@@ -1021,6 +1034,37 @@ extension CanvasStore {
         markDirtyAndCommitAsync(portable: false, local: true)
     }
 
+    /// Generates a fresh stable device UUID (used on Account Switch or `DEVICE_ID_CONFLICT` so
+    /// switching accounts on the same Mac never collides with the previous account's device row).
+    public func rotateDeviceId() {
+        syncMetadata.deviceId = UUID().uuidString
+        dirtySyncMetaOnlyFlag = true
+        markDirtyAndCommitAsync(portable: false, local: true)
+    }
+
+    /// Clears both unflushed in-memory outbox queues and persisted SQLite `sync_outbox` atomically.
+    private func clearAllPendingOutboxAndLocalCache() {
+        pendingOutboxRecords.removeAll()
+        pendingDeletedOutboxEntities.removeAll()
+        persistence.clearAllOutbox()
+    }
+
+    /// Resets stale cloud `serverRev` and field timestamps across kept local entities so they can
+    /// cleanly upload as fresh rows if linked to a new account later.
+    private func resetAllEntitySyncRevisionsToZero() {
+        for pid in profileSyncMeta.keys {
+            profileSyncMeta[pid] = SyncEntityMeta(syncEnabled: profileSyncMeta[pid]?.syncEnabled ?? true, serverRev: 0)
+        }
+        for cid in cardSyncMeta.keys {
+            cardSyncMeta[cid] = SyncEntityMeta(syncEnabled: cardSyncMeta[cid]?.syncEnabled ?? true, serverRev: 0)
+        }
+        for tid in customThemeSyncMeta.keys {
+            customThemeSyncMeta[tid] = SyncEntityMeta(syncEnabled: true, serverRev: 0)
+        }
+        portableSettingsSyncMeta = SyncEntityMeta(syncEnabled: true, serverRev: 0)
+        needsFullPortableReplace = true
+    }
+
     public func markSessionExpired(reason: String) {
         accountUIState = .sessionExpired
         accountErrorMessage = reason
@@ -1055,8 +1099,8 @@ extension CanvasStore {
     }
 
     public func handleCompletedAccountDeletion(wipeLocalData: Bool) {
-        persistence.clearAllOutbox()
-        pendingOutboxRecords.removeAll()
+        clearAllPendingOutboxAndLocalCache()
+        syncMetadata.deviceId = UUID().uuidString
         syncMetadata.ownerUserId = nil
         syncMetadata.syncCursor = 0
         syncMetadata.lastSyncedAtMs = nil
@@ -1064,24 +1108,13 @@ extension CanvasStore {
         dirtySyncMetaOnlyFlag = true
         clearSignedInSessionUIState(keepLocalData: !wipeLocalData)
         if !wipeLocalData {
-            // Reset stale cloud serverRevs & field timestamps so kept local data behaves cleanly if the user creates a new account later.
-            for pid in profileSyncMeta.keys {
-                profileSyncMeta[pid] = SyncEntityMeta(syncEnabled: profileSyncMeta[pid]?.syncEnabled ?? true, serverRev: 0)
-            }
-            for cid in cardSyncMeta.keys {
-                cardSyncMeta[cid] = SyncEntityMeta(syncEnabled: cardSyncMeta[cid]?.syncEnabled ?? true, serverRev: 0)
-            }
-            for tid in customThemeSyncMeta.keys {
-                customThemeSyncMeta[tid] = SyncEntityMeta(syncEnabled: true, serverRev: 0)
-            }
-            portableSettingsSyncMeta = SyncEntityMeta(syncEnabled: true, serverRev: 0)
-            needsFullPortableReplace = true
+            resetAllEntitySyncRevisionsToZero()
         }
         markDirtyAndCommitAsync(portable: true, local: true)
     }
 
     public func resetLocalSyncCacheAndResync() async {
-        persistence.clearAllOutbox()
+        clearAllPendingOutboxAndLocalCache()
         resetCursorForFullPull(preserveLocalOnlyProfiles: true)
         await syncCoordinator.syncNow()
     }
@@ -1157,8 +1190,8 @@ extension CanvasStore {
 
         case .replaceLocalWithCloud:
             let backupURL = persistence.baseDirectory.appendingPathComponent("summon.pre-sync.sqlite", isDirectory: false)
-            try? persistence.writePreImportBackup(to: backupURL)
-            persistence.clearAllOutbox()
+            _ = await persistence.writePreImportBackupAsync(to: backupURL)
+            clearAllPendingOutboxAndLocalCache()
             resetWorkspaceToFreshLocal()
             syncMetadata.syncCursor = 0
             markDirtyAndCommitAsync(portable: true, local: true)
@@ -1173,8 +1206,8 @@ extension CanvasStore {
         pendingFirstSignIn = nil
 
         let backupURL = persistence.baseDirectory.appendingPathComponent("summon.prev-account.sqlite", isDirectory: false)
-        try? persistence.writePreImportBackup(to: backupURL)
-        persistence.clearAllOutbox()
+        _ = await persistence.writePreImportBackupAsync(to: backupURL)
+        clearAllPendingOutboxAndLocalCache()
         bindOwnerUserId(user.id)
 
         switch choice {
@@ -1183,6 +1216,7 @@ extension CanvasStore {
             syncMetadata.syncCursor = 0
             markDirtyAndCommitAsync(portable: true, local: true)
         case .importAndMergeLocalWorkspaces:
+            resetAllEntitySyncRevisionsToZero()
             syncMetadata.syncCursor = 0
             dirtySyncMetaOnlyFlag = true
             enqueueFullLocalWorkspaceForInitialUpload()
@@ -1403,8 +1437,13 @@ extension CanvasStore {
         // 3. Custom Themes ("My Themes" — always synced)
         for themeDelta in changes.customThemes {
             if themeDelta.deletedAtMs != nil {
+                let removed = settings.customThemes.first(where: { $0.id == themeDelta.theme.id })
                 settings.customThemes.removeAll { $0.id == themeDelta.theme.id }
                 deletedCustomThemeIds.insert(themeDelta.theme.id)
+                if settings.themeId == themeDelta.theme.id {
+                    settings.themeId = ThemeCatalog.theme(id: removed?.baseThemeId).id
+                    dirtyPortableSettingsFlag = true
+                }
                 didMutatePortable = true
             } else {
                 if let idx = settings.customThemes.firstIndex(where: { $0.id == themeDelta.theme.id }) {
@@ -1418,12 +1457,28 @@ extension CanvasStore {
             }
         }
 
-        // 4. Preferences (opt-in active appearance + per-OS shortcuts)
+        // 4. Preferences (always-synced ergonomics + opt-in active appearance + per-OS shortcuts)
         if let pref = changes.preferences {
+            if let erg = pref.ergonomics {
+                if let editorFrame = erg.editorFrame {
+                    settings.editorFrame = editorFrame
+                }
+                if let recents = erg.recentCardTypes, !recents.isEmpty {
+                    settings.recentCardTypes = recents
+                }
+            }
             if syncMetadata.syncActiveAppearance, let remoteSettings = pref.activeAppearance {
                 let currentThemes = settings.customThemes
+                let currentEditorFrame = settings.editorFrame
+                let currentRecents = settings.recentCardTypes
                 settings = remoteSettings.applying(to: settings)
                 settings.customThemes = currentThemes
+                if pref.ergonomics?.editorFrame == nil, let currentEditorFrame {
+                    settings.editorFrame = currentEditorFrame
+                }
+                if pref.ergonomics?.recentCardTypes == nil {
+                    settings.recentCardTypes = currentRecents
+                }
                 onAppearanceChanged?(settings.appearancePreference)
             }
             if !syncMetadata.shortcutLocalOverride, let remoteMacShortcut = pref.shortcutsByOS?.macos {

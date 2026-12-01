@@ -149,7 +149,17 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   });
 
   const text = await res.text();
-  const data = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+  let data: Record<string, unknown> = {};
+  if (text) {
+    try {
+      data = JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      if (!res.ok) {
+        throw new Error(`Request failed (${res.status})`);
+      }
+      throw new Error('Server returned an invalid JSON response.');
+    }
+  }
 
   if (!res.ok) {
     const errObj = data.error as { code?: string; message?: string } | undefined;

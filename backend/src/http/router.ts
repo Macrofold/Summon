@@ -174,7 +174,9 @@ export function createApiRouter(deps: ApiDependencies): (req: HttpRequest) => Pr
         verifyJwt: deps.verifyJwt,
         authorizationHeader: getHeader(req.headers, 'authorization'),
         deviceIdHeader: getHeader(req.headers, 'x-summon-device-id'),
-        allowFreshDeviceReauth: method === 'POST' && cleanPath === '/v1/devices/register',
+        allowFreshDeviceReauth:
+          (method === 'POST' && cleanPath === '/v1/devices/register') ||
+          (method === 'DELETE' && cleanPath === '/v1/account'),
         now
       });
 

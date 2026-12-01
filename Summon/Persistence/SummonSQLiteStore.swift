@@ -1265,6 +1265,7 @@ public final class SummonSQLiteStore {
     private func updateSyncDeviceMetadataOnly(_ meta: LocalSyncDeviceMetadata) throws {
         try db.execute("""
             UPDATE local_device_state SET
+                device_id = ?,
                 owner_user_id = ?,
                 shortcut_local_override = ?,
                 sync_cursor = ?,
@@ -1277,6 +1278,7 @@ public final class SummonSQLiteStore {
                 cached_archive_until_ms = ?
             WHERE singleton_id = 1;
             """, bindings: [
+            .text(meta.deviceId),
             meta.ownerUserId.map(SQLiteValue.text) ?? .null,
             .integer(meta.shortcutLocalOverride ? 1 : 0),
             .integer(meta.syncCursor),

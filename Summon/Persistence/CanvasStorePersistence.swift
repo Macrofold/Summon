@@ -331,6 +331,15 @@ public final class CanvasStorePersistence: @unchecked Sendable {
         }
     }
 
+    /// Off-main-actor async variant of `writePreImportBackup(to:)` for async sync flows (Scenario C/D).
+    public func writePreImportBackupAsync(to customDestination: URL? = nil) async -> Bool {
+        let destination = customDestination ?? preImportBackupFileURL
+        return await runOnWriteQueueAsync { store in
+            guard let store else { return false }
+            return (try? store.vacuumInto(destinationURL: destination)) != nil
+        }
+    }
+
     /// Blocks until any previously enqueued async writes complete and runs `PRAGMA wal_checkpoint(TRUNCATE)`.
     public func drainPendingWrites(checkpoint: Bool = false) {
         writeQueue.sync {

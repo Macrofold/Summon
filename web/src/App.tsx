@@ -26,6 +26,7 @@ const NAV_ITEMS = [
 export function App() {
   const [pathname, setPathname] = useState<string>(() => window.location.pathname || '/');
   const [profile, setProfile] = useState<AccountProfile | null>(null);
+  const [profileRefreshTick, setProfileRefreshTick] = useState(0);
   const [isPreview, setIsPreview] = useState(false);
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -60,6 +61,8 @@ export function App() {
             setAuthError(err instanceof Error ? err.message : 'Unable to link sign-in method.');
           }
         }
+        setProfile(null);
+        setProfileRefreshTick((t) => t + 1);
         navigate(res.returnTo || '/');
         return;
       }
@@ -70,6 +73,11 @@ export function App() {
       }
 
       if (isAuthConfigured() && !getAccessToken()) {
+        setLoading(false);
+        return;
+      }
+
+      if (profile) {
         setLoading(false);
         return;
       }
@@ -93,7 +101,7 @@ export function App() {
     return () => {
       active = false;
     };
-  }, [pathname, navigate]);
+  }, [pathname, navigate, profile, profileRefreshTick]);
 
   if (pathname === '/verify') {
     return <VerifyPage onNavigate={navigate} />;

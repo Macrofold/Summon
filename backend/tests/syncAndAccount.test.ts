@@ -15,6 +15,7 @@ import { loadConfigFromEnv } from '../src/config';
 import { createApiRouter, type HttpResponse } from '../src/http/router';
 import { runNightlyCleanup } from '../src/jobs/nightlyCleanup';
 import type { ObjectStorageService } from '../src/sync/assetsHandler';
+import { sortMutationsForFkSafety } from '../src/sync/pushHandler';
 import { SYNC_QUOTAS } from '../src/types';
 import { InMemoryDbPool } from './inMemoryDb';
 
@@ -1474,5 +1475,187 @@ describe('Summon Personal Cloud Sync Backend API', () => {
         ]
       }).action
     ).toBe('require_explicit_link');
+  });
+
+  it('preserves same-entity delete->restore order, logs revived workspace sync_changes, and allows fresh-auth DELETE /account from a revoked device', async () => {
+    const now = new Date('2026-11-30T15:00:00Z');
+    const h = createHarness();
+    h.setNow(now);
+    const devA = 'D9000000-0000-4000-8000-000000000001';
+    const devB = 'D9000000-0000-4000-8000-000000000002';
+    const wsId = 'E9000000-0000-4000-8000-000000000001';
+    const cardId = 'F9000000-0000-4000-8000-000000000001';
+
+    h.setClaims('tok-fresh', {
+      sub: 'auth0|wave-user',
+      email: 'wave@example.com',
+      emailVerified: true,
+      displayName: 'Wave User',
+      authTimeSeconds: Math.floor(now.getTime() / 1000) - 10
+    });
+
+    // 1. Unit check: sortMutationsForFkSafety preserves upsert -> delete -> upsert on the same card.
+    const ordered = sortMutationsForFkSafety([
+      {
+        mutationId: '10000000-0000-4000-8000-000000000001',
+        entityType: 'card',
+        entityId: cardId,
+        operation: 'upsert',
+        baseRev: 0,
+        clientTimestamp: now.toISOString(),
+        changedFields: ['title'],
+        payload: { title: 'v1' }
+      },
+      {
+        mutationId: '10000000-0000-4000-8000-000000000002',
+        entityType: 'card',
+        entityId: cardId,
+        operation: 'delete',
+        baseRev: 1,
+        clientTimestamp: now.toISOString(),
+        changedFields: ['deleted'],
+        payload: {}
+      },
+      {
+        mutationId: '10000000-0000-4000-8000-000000000003',
+        entityType: 'card',
+        entityId: cardId,
+        operation: 'upsert',
+        baseRev: 1,
+        clientTimestamp: now.toISOString(),
+        changedFields: ['title'],
+        payload: { title: 'restored' }
+      }
+    ]);
+    expect(ordered.map((m) => m.operation)).toEqual(['upsert', 'delete', 'upsert']);
+
+    // Bootstrap account and register devices A & B.
+    expect((await h.request({ method: 'GET', path: '/v1/me', token: 'tok-fresh' })).status).toBe(200);
+    expect(
+      (await h.request({
+        method: 'POST',
+        path: '/v1/devices/register',
+        token: 'tok-fresh',
+        deviceId: devA,
+        body: { deviceId: devA, deviceName: 'Mac A', platform: 'macos', edition: 'Summon Direct', osVersion: '15.0', appVersion: '1.5.0' }
+      })).status
+    ).toBe(200);
+    expect(
+      (await h.request({
+        method: 'POST',
+        path: '/v1/devices/register',
+        token: 'tok-fresh',
+        deviceId: devB,
+        body: { deviceId: devB, deviceName: 'Mac B', platform: 'macos', edition: 'Summon', osVersion: '15.0', appVersion: '1.5.0' }
+      })).status
+    ).toBe(200);
+
+    // 2. Create workspace + card, soft-delete workspace on Dev A, then edit card offline from Dev B (revives workspace + card!).
+    const createPush = await h.request({
+      method: 'POST',
+      path: '/v1/sync/push',
+      token: 'tok-fresh',
+      deviceId: devA,
+      body: {
+        mutations: [
+          {
+            mutationId: '20000000-0000-4000-8000-000000000001',
+            entityType: 'workspace',
+            entityId: wsId,
+            operation: 'upsert',
+            baseRev: 0,
+            clientTimestamp: now.toISOString(),
+            changedFields: ['name', 'creationOrder', 'masterListFrame'],
+            payload: { name: 'Revivable', creationOrder: 0, masterListFrame: { x: 0, y: 0, width: 320, height: 500 } }
+          },
+          {
+            mutationId: '20000000-0000-4000-8000-000000000002',
+            entityType: 'card',
+            entityId: cardId,
+            operation: 'upsert',
+            baseRev: 0,
+            clientTimestamp: now.toISOString(),
+            changedFields: ['title'],
+            payload: { profileId: wsId, cardType: 'snippet', title: 'Keep Me', segments: [{ type: 'text', text: 'v1' }] }
+          }
+        ]
+      }
+    });
+    expect(createPush.status).toBe(200);
+
+    const deleteWsPush = await h.request({
+      method: 'POST',
+      path: '/v1/sync/push',
+      token: 'tok-fresh',
+      deviceId: devA,
+      body: {
+        mutations: [
+          {
+            mutationId: '20000000-0000-4000-8000-000000000003',
+            entityType: 'workspace',
+            entityId: wsId,
+            operation: 'delete',
+            baseRev: 1,
+            clientTimestamp: now.toISOString(),
+            changedFields: ['deleted'],
+            payload: {}
+          }
+        ]
+      }
+    });
+    expect(deleteWsPush.status).toBe(200);
+    const cursorAfterDelete = Number(deleteWsPush.json.latestCursor);
+
+    const revivePush = await h.request({
+      method: 'POST',
+      path: '/v1/sync/push',
+      token: 'tok-fresh',
+      deviceId: devB,
+      body: {
+        mutations: [
+          {
+            mutationId: '20000000-0000-4000-8000-000000000004',
+            entityType: 'card',
+            entityId: cardId,
+            operation: 'upsert',
+            baseRev: 1,
+            clientTimestamp: new Date(now.getTime() + 5_000).toISOString(),
+            changedFields: ['title'],
+            payload: { profileId: wsId, cardType: 'snippet', title: 'Edited Offline', segments: [{ type: 'text', text: 'v2' }] }
+          }
+        ]
+      }
+    });
+    expect(revivePush.status).toBe(200);
+
+    // Pull since delete cursor must emit BOTH the revived workspace (deletedAt === null) AND the revived card!
+    const pullAfterRevive = await h.request({
+      method: 'GET',
+      path: '/v1/sync/pull',
+      query: { cursor: String(cursorAfterDelete), limit: '100' },
+      token: 'tok-fresh',
+      deviceId: devA
+    });
+    expect(pullAfterRevive.status).toBe(200);
+    const pulledChanges = pullAfterRevive.json.changes as {
+      workspaces: Array<{ id: string; deletedAt: string | null }>;
+      cards: Array<{ id: string; deletedAt: string | null; title: string }>;
+    };
+    expect(pulledChanges.workspaces.some((w) => w.id === wsId && w.deletedAt === null)).toBe(true);
+    expect(pulledChanges.cards.some((c) => c.id === cardId && c.deletedAt === null && c.title === 'Edited Offline')).toBe(true);
+
+    // 3. Revoke Dev A, then verify fresh-auth DELETE /v1/account still succeeds (Guideline 5.1.1(v)).
+    expect(
+      (await h.request({ method: 'DELETE', path: `/v1/devices/${devA}`, token: 'tok-fresh', deviceId: devB })).status
+    ).toBe(200);
+    const delAccountRes = await h.request({
+      method: 'DELETE',
+      path: '/v1/account',
+      token: 'tok-fresh',
+      deviceId: devA,
+      body: { confirm: 'DELETE' }
+    });
+    expect(delAccountRes.status).toBe(200);
+    expect(delAccountRes.json.deleted).toBe(true);
   });
 });

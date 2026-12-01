@@ -289,6 +289,7 @@ public final class AuthSessionManager: NSObject, ASWebAuthenticationPresentation
         let tokenURL = URL(string: "https://\(config.domain)/oauth/token")!
         var request = URLRequest(url: tokenURL)
         request.httpMethod = "POST"
+        request.timeoutInterval = 20
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 

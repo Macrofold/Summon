@@ -641,6 +641,70 @@ final class SyncAndVersionHistoryTests: XCTestCase {
             $0.entityType == .card && $0.entityId == offlineCard.id.uuidString
         }
         XCTAssertTrue(remainingCardOutbox.isEmpty, "Unpushed card outbox mutation must be deleted when toggled to Local Only")
+
+        // 8. Verify SyncPushWireMutation JSON encoding preserves numeric 0/1/floats without NSNumber->Bool corruption.
+        let wireMut = SyncPushWireMutation(
+            mutationId: UUID().uuidString,
+            entityType: .card,
+            entityId: cardId.uuidString,
+            operation: .upsert,
+            baseRev: 0,
+            clientTimestamp: "2026-11-30T12:00:00Z",
+            changedFields: ["frame"],
+            payloadJSON: #"{"zIndex":0,"creationOrder":1,"opacity":1.0,"isDedicatedVisible":true,"showTitleOnCard":false}"#
+        )
+        let encodedWire = try SummonJSONCoding.makeEncoder().encode(wireMut)
+        let encodedText = String(decoding: encodedWire, as: UTF8.self)
+        XCTAssertTrue(encodedText.contains("\"zIndex\":0"), "Numeric 0 must stay 0, never boolean false: \(encodedText)")
+        XCTAssertTrue(encodedText.contains("\"creationOrder\":1"), "Numeric 1 must stay 1, never boolean true: \(encodedText)")
+        XCTAssertTrue(encodedText.contains("\"isDedicatedVisible\":true"))
+        XCTAssertTrue(encodedText.contains("\"showTitleOnCard\":false"))
+
+        // 9. Verify ergonomics preferences apply even when opt-in syncActiveAppearance is OFF,
+        // and deleting the active custom theme falls back to its base built-in theme.
+        let prefDir = tempDir.appendingPathComponent("prefs_and_theme_fallback", isDirectory: true)
+        let prefPersistence = CanvasStorePersistence(baseDirectory: prefDir)
+        let prefStore = CanvasStore(persistence: prefPersistence, clipboard: MockClipboard(), enforcePlanLimits: false, startSyncObservers: false)
+        prefStore.autosaveDebounceNanoseconds = 0
+        let customTheme = CustomTheme(
+            id: "custom-nord-copy",
+            name: "My Nord",
+            baseThemeId: ThemeCatalog.nord.id,
+            surfaceEffect: .frostedGlass,
+            backdropBlurStyle: AppSettings.defaultBackdropBlurStyle,
+            backdropBlurIntensity: 0.4,
+            backdropTintLight: 0.2,
+            backdropTintDark: 0.3,
+            runningGlowColorHex: "#3B82F6",
+            overrides: ThemeOverrides()
+        )
+        prefStore.applyRemotePullChanges(
+            SyncPullChanges(
+                customThemes: [PulledCustomThemeDelta(theme: customTheme, serverRev: 1)],
+                preferences: PulledPreferencesDelta(
+                    ergonomics: SyncedErgonomics(
+                        editorFrame: StoredRect(x: 10, y: 20, width: 720, height: 540),
+                        recentCardTypes: [.terminal, .snippet, .browser]
+                    ),
+                    activeAppearance: nil,
+                    shortcutsByOS: nil,
+                    serverRev: 2
+                )
+            ),
+            nextCursor: 20
+        )
+        XCTAssertEqual(prefStore.settings.editorFrame?.width, 720)
+        XCTAssertEqual(prefStore.settings.recentCardTypes, [.terminal, .snippet, .browser])
+
+        // Activate the custom theme, then pull its remote deletion -> must fall back to its baseThemeId ("nord").
+        prefStore.settings.themeId = customTheme.id
+        prefStore.applyRemotePullChanges(
+            SyncPullChanges(
+                customThemes: [PulledCustomThemeDelta(theme: customTheme, serverRev: 2, deletedAtMs: 1_700_000_000_000)]
+            ),
+            nextCursor: 21
+        )
+        XCTAssertEqual(prefStore.settings.themeId, ThemeCatalog.nord.id)
     }
 
     // MARK: - 5. Isolated Performance Experiments (EXP-SYNC-SQLITE-PERF & EXP-SYNC-DIFF-SCALE)

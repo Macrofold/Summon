@@ -10,6 +10,7 @@ import {
   packFieldMetadata,
   resolveCustomThemeMerge
 } from './conflictResolver';
+import { purgeTrashedEntityById, reviveWorkspaceIfDeleted } from './trashHandler';
 import {
   SYNC_QUOTAS,
   normalizeUuid,
@@ -48,22 +49,44 @@ const DELETE_ORDER: Record<EntityType, number> = {
 };
 
 /**
- * Sorts a batch of mutations so parent rows always exist before child rows on upsert/pin
- * (`workspace` -> `card` -> `custom_theme` -> `preferences` -> `revision` -> `trash`),
- * while deletes run afterward in reversed child->parent order.
+ * Wave-aware FK-safe sort: within each chronological wave, parent upserts precede child upserts
+ * (`workspace` -> `card` -> `custom_theme` -> `preferences` -> `revision` -> `trash`) and deletes
+ * run in child->parent order. Whenever the same entity transitions between `delete` and non-`delete`
+ * in one batch (e.g. offline `upsert -> delete -> upsert` restore), a new wave barrier preserves exact
+ * chronological order so a restore is NEVER reordered before its earlier delete.
  */
 export function sortMutationsForFkSafety(mutations: SyncMutation[]): SyncMutation[] {
-  return [...mutations].sort((a, b) => {
-    const aIsDelete = a.operation === 'delete';
-    const bIsDelete = b.operation === 'delete';
+  const lastOpIsDeleteByEntity = new Map<string, boolean>();
+  let currentWave = 0;
+  const annotated = mutations.map((mutation, originalIndex) => {
+    const key = `${mutation.entityType}:${mutation.entityId.toUpperCase()}`;
+    const isDelete = mutation.operation === 'delete';
+    const prevIsDelete = lastOpIsDeleteByEntity.get(key);
+    if (prevIsDelete !== undefined && prevIsDelete !== isDelete) {
+      currentWave += 1;
+      lastOpIsDeleteByEntity.clear();
+    }
+    lastOpIsDeleteByEntity.set(key, isDelete);
+    return { mutation, wave: currentWave, originalIndex };
+  });
+
+  annotated.sort((a, b) => {
+    if (a.wave !== b.wave) {
+      return a.wave - b.wave;
+    }
+    const aIsDelete = a.mutation.operation === 'delete';
+    const bIsDelete = b.mutation.operation === 'delete';
     if (aIsDelete !== bIsDelete) {
       return aIsDelete ? 1 : -1;
     }
-    if (!aIsDelete) {
-      return UPSERT_ORDER[a.entityType] - UPSERT_ORDER[b.entityType];
-    }
-    return DELETE_ORDER[a.entityType] - DELETE_ORDER[b.entityType];
+    const orderDiff = !aIsDelete
+      ? UPSERT_ORDER[a.mutation.entityType] - UPSERT_ORDER[b.mutation.entityType]
+      : DELETE_ORDER[a.mutation.entityType] - DELETE_ORDER[b.mutation.entityType];
+    if (orderDiff !== 0) return orderDiff;
+    return a.originalIndex - b.originalIndex;
   });
+
+  return annotated.map((entry) => entry.mutation);
 }
 
 function parseClientTimestampMs(iso: string, fallback: Date): number {
@@ -849,15 +872,10 @@ async function applyCardMutation(
   const m = outcome.mergedRecord;
   const packedMeta = packFieldMetadata(outcome.nextFieldTimestamps, outcome.nextFieldRevs);
 
-  // If reviving a card whose parent workspace was deleted, also revive the workspace (edit-wins-over-delete).
+  // If reviving a card whose parent workspace was deleted, also revive and log the workspace (edit-wins-over-delete).
+  let revivedWorkspaceSeq = 0;
   if (outcome.revived) {
-    await tx.query(
-      `/* query:workspaces.revive */
-       UPDATE workspaces
-       SET deleted_at = NULL, deleted_by_device_id = NULL, server_rev = server_rev + 1, updated_at = $3
-       WHERE id = $1 AND owner_user_id = $2 AND deleted_at IS NOT NULL`,
-      [existing.workspace_id, ctx.userId, now.toISOString()]
-    );
+    revivedWorkspaceSeq = await reviveWorkspaceIfDeleted(tx, existing.workspace_id, ctx.userId, now);
   }
 
   await tx.query(
@@ -922,7 +940,10 @@ async function applyCardMutation(
 
   let conflictRevisionId: string | null = null;
   let storageDelta = 0;
-  let latestSeq = await logSyncChange(tx, ctx.userId, 'card', cardId, outcome.nextServerRev, now);
+  let latestSeq = Math.max(
+    revivedWorkspaceSeq,
+    await logSyncChange(tx, ctx.userId, 'card', cardId, outcome.nextServerRev, now)
+  );
 
   if (outcome.revived) {
     await logWorkspaceActivity(tx, {
@@ -1471,45 +1492,13 @@ export async function handleSyncPush(params: {
           break;
         case 'trash': {
           // Trash entity mutations map to permanent purge when operation === 'delete',
-          // reclaiming card/workspace and revision storage bytes identically to `DELETE /v1/trash/:id`.
+          // sharing `purgeTrashedEntityById` with `DELETE /v1/trash/:id` so card, cascade-card,
+          // and revision bytes are reclaimed identically across both paths.
           const targetId = normalizeUuid(mutation.entityId);
           let freedBytes = 0;
           if (mutation.operation === 'delete') {
-            const delCard = await tx.query<CardRow>(
-              `/* query:cards.hardDeleteById */
-               DELETE FROM cards WHERE id = $1 AND owner_user_id = $2 AND deleted_at IS NOT NULL RETURNING *`,
-              [targetId, params.ctx.userId]
-            );
-            if (delCard.rows[0]) {
-              freedBytes += Buffer.byteLength(JSON.stringify(delCard.rows[0]), 'utf8');
-              const revFreed = await tx.query<{ total_bytes: number | string }>(
-                `/* query:card_revisions.deleteByCardId */
-                 WITH deleted AS (
-                   DELETE FROM card_revisions WHERE owner_user_id = $1 AND card_id = $2 RETURNING byte_size
-                 )
-                 SELECT COALESCE(SUM(byte_size), 0)::bigint AS total_bytes FROM deleted`,
-                [params.ctx.userId, targetId]
-              );
-              freedBytes += Number(revFreed.rows[0]?.total_bytes ?? 0);
-            } else {
-              const delWs = await tx.query<WorkspaceRow>(
-                `/* query:workspaces.hardDeleteById */
-                 DELETE FROM workspaces WHERE id = $1 AND owner_user_id = $2 AND deleted_at IS NOT NULL RETURNING *`,
-                [targetId, params.ctx.userId]
-              );
-              if (delWs.rows[0]) {
-                freedBytes += Buffer.byteLength(JSON.stringify(delWs.rows[0]), 'utf8');
-                const revFreed = await tx.query<{ total_bytes: number | string }>(
-                  `/* query:card_revisions.deleteByWorkspaceId */
-                   WITH deleted AS (
-                     DELETE FROM card_revisions WHERE owner_user_id = $1 AND workspace_id = $2 RETURNING byte_size
-                   )
-                   SELECT COALESCE(SUM(byte_size), 0)::bigint AS total_bytes FROM deleted`,
-                  [params.ctx.userId, targetId]
-                );
-                freedBytes += Number(revFreed.rows[0]?.total_bytes ?? 0);
-              }
-            }
+            const purged = await purgeTrashedEntityById(tx, params.ctx.userId, targetId);
+            freedBytes = purged.freedBytes;
           }
           const seq = await logSyncChange(tx, params.ctx.userId, 'trash', targetId, 1, now);
           outcome = {

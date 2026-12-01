@@ -1,7 +1,7 @@
 # Feature Specification: Accounts, Authentication & Device Sessions
 
 - **Parent Suite:** [Sync Feature Suite](README.md)
-- **Status:** Canonical Specification *(technical & UI designs complete; implementation not started)*
+- **Status:** Canonical Specification *(core macOS, AWS backend, web portal, and Windows implementation complete; live cloud provisioning & multi-device verification open — see [Personal Cloud Sync Tracker](../../maintainers/personal-cloud-sync.md))*
 - **Applies To:** macOS (`Summon` App Store & `Summon Direct`), Windows (`Summon Windows` — Phase W3), Hosted Web Account Portal (`https://account.getsummon.app`)
 - **Related Specs:** [Personal Cloud Sync](personal-cloud-sync.md), [Version History](version-history.md), [Windows Platform Parity](../platform/windows-platform-parity.md), [JSON Import & Export](../storage/json-import-export.md)
 - **Related Designs & Research:** [Sync Technical Design](../../projects/personal-cloud-sync-design.md) · [UI Blueprint](../../projects/personal-cloud-sync-ui-design.md) · [Auth & AWS Hosting Research](../../research/sync-auth-and-aws-hosting.md)

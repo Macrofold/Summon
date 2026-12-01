@@ -1,6 +1,6 @@
 # Feature Specification Suite: Sync (Personal Cloud Sync, Accounts & Version History)
 
-- **Status:** Canonical Specification *(technical & UI designs complete; implementation not started)*
+- **Status:** Canonical Specification *(core macOS, AWS backend, web portal, and Windows implementation complete; live cloud provisioning & multi-device verification open — see [Personal Cloud Sync Tracker](../../maintainers/personal-cloud-sync.md))*
 - **Feature Index:** [Feature Specifications Index](../README.md)
 - **Feature Pillar:** **Sync** (Single-user multi-computer cloud continuity & time-travel version history; distinct from future **Multiplayer** team collaboration)
 - **Target Release:** v1.5 (macOS + Web Portal; Windows integration in Phase W3 — see [PRODUCT_IDEAS.md §3.1 & §6](../../../PRODUCT_IDEAS.md) and [Windows Platform Parity](../platform/windows-platform-parity.md))

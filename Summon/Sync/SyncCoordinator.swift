@@ -196,12 +196,20 @@ public final class SyncCoordinator {
         guard let store else { return }
         do {
             let token = try await authManager.validAccessToken()
+
+            // During interactive sign-in, register FIRST so a previously revoked device un-revokes cleanly
+            // via `allowFreshDeviceReauth` before `/v1/me` checks revocation (and rotates `deviceId` automatically
+            // if switching from another account that owns the previous `deviceId`).
+            if triggerFirstSignInChecks {
+                await registerCurrentDeviceWithConflictRecovery(accessToken: token, store: store)
+            }
+
             let me = try await apiClient.fetchMe(accessToken: token, deviceId: store.syncMetadata.deviceId)
             store.applyBootstrapResponse(me)
 
-            // Register / refresh this computer's edition label (Summon vs Summon Direct)
-            let device = Self.currentDeviceInfo(deviceId: store.syncMetadata.deviceId)
-            _ = try? await apiClient.registerDevice(accessToken: token, device: device)
+            if !triggerFirstSignInChecks {
+                await registerCurrentDeviceWithConflictRecovery(accessToken: token, store: store)
+            }
             await refreshDevicesList()
 
             guard me.user.emailVerified else {
@@ -289,10 +297,25 @@ public final class SyncCoordinator {
         }
     }
 
+    private func registerCurrentDeviceWithConflictRecovery(accessToken: String, store: CanvasStore) async {
+        let device = Self.currentDeviceInfo(deviceId: store.syncMetadata.deviceId)
+        do {
+            _ = try await apiClient.registerDevice(accessToken: accessToken, device: device)
+        } catch let SyncAPIError.clientError(status, code, _) where status == 403 && code == "DEVICE_ID_CONFLICT" {
+            // Switching accounts on the same computer: rotate to a fresh device UUID and register cleanly.
+            store.rotateDeviceId()
+            let rotated = Self.currentDeviceInfo(deviceId: store.syncMetadata.deviceId)
+            _ = try? await apiClient.registerDevice(accessToken: accessToken, device: rotated)
+        } catch {
+            // Non-fatal on offline/transient errors; subsequent sync will retry.
+        }
+    }
+
     /// Immediate flush with bounded timeout used on orderly Quit (`applicationWillTerminate`).
     @discardableResult
     public func flushOutboxNow(timeoutSeconds: TimeInterval = 2.0) async -> Bool {
         guard let store, store.canRunCloudSync else { return true }
+        guard !isSyncLoopRunning else { return true }
         debouncedPushTask?.cancel()
         debouncedPushTask = nil
         let task = Task { @MainActor in

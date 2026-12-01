@@ -9,6 +9,7 @@ import {
   clipboard,
   nativeImage,
   nativeTheme,
+  powerMonitor,
   safeStorage,
   shell,
   systemPreferences,
@@ -49,6 +50,7 @@ let hotkey: HotkeyManager | null = null;
 let terminalManager: TerminalManager | null = null;
 let browserManager: BrowserManager | null = null;
 let syncCoordinator: WindowsSyncCoordinator | null = null;
+let syncHeartbeatTimer: NodeJS.Timeout | null = null;
 
 function createTrayIcon() {
   // Crisp minimalist 16x16 monochrome Summon diamond-grid SVG data URL
@@ -185,9 +187,13 @@ app.whenReady().then(() => {
   syncCoordinator = new WindowsSyncCoordinator({
     sqlite: sqliteStore,
     auth: authManager,
+    imageStore,
     onRemoteChangesApplied: () => {
       workspace?.reloadFromSqlite();
       rebuildTrayMenu();
+    },
+    onStatusChanged: (nextStatus) => {
+      broadcastToAllWindows(IPC_CHANNELS.SYNC_STATUS_CHANGED, nextStatus);
     },
   });
 
@@ -242,7 +248,10 @@ app.whenReady().then(() => {
       };
     },
     getOwnHwnds,
-    onShown: () => browserManager?.onOverlayShown(),
+    onShown: () => {
+      browserManager?.onOverlayShown();
+      syncCoordinator?.triggerOverlayShownSync();
+    },
     onHidden: () => browserManager?.onOverlayHidden(),
   });
 
@@ -317,6 +326,15 @@ app.whenReady().then(() => {
     ) {
       rebuildTrayMenu();
     }
+    if (
+      delta.kind === 'cardUpserted' ||
+      delta.kind === 'cardDeleted' ||
+      delta.kind === 'profileUpserted' ||
+      delta.kind === 'profileDeleted' ||
+      delta.kind === 'portableSettingsUpdated'
+    ) {
+      syncCoordinator?.scheduleDebouncedSync();
+    }
   });
   workspace.subscribeHealth((health) => {
     broadcastToAllWindows(IPC_CHANNELS.STORE_HEALTH_CHANGED, health);
@@ -351,6 +369,22 @@ app.whenReady().then(() => {
   tray.on('click', () => overlay?.toggle(getOwnHwnds()));
   rebuildTrayMenu();
 
+  // Background Personal Cloud Sync lifecycle: startup bootstrap, 45s heartbeat, and sleep-wake recovery
+  if (authManager.loadSession()) {
+    void syncCoordinator.bootstrapAndSync();
+  }
+  syncHeartbeatTimer = setInterval(() => {
+    if (syncCoordinator?.isSignedInAndPro()) {
+      void syncCoordinator.syncNow();
+    }
+  }, 45_000);
+  syncHeartbeatTimer.unref?.();
+  powerMonitor.on('resume', () => {
+    if (authManager.loadSession()) {
+      void syncCoordinator?.bootstrapAndSync();
+    }
+  });
+
   // Pre-warm overlay window once at startup so summon latency stays < 150 ms
   const prewarmed = overlay.prewarm();
   const suppressInitialShow =
@@ -369,6 +403,11 @@ app.on('window-all-closed', () => {
 
 // Orderly shutdown: hotkeys -> Terminal process trees -> Browser views -> synchronous disk flush
 app.on('before-quit', () => {
+  if (syncHeartbeatTimer) {
+    clearInterval(syncHeartbeatTimer);
+    syncHeartbeatTimer = null;
+  }
+  syncCoordinator?.dispose();
   hotkey?.unregisterAll();
   terminalManager?.terminateAll();
   browserManager?.closeAll();

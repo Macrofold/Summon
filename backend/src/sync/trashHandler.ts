@@ -1,6 +1,6 @@
 import * as crypto from 'node:crypto';
 import { assertActiveSyncEntitlement } from '../billing/entitlements';
-import type { DbPool } from '../db/pool';
+import type { DbPool, QueryExecutor } from '../db/pool';
 import { Errors } from '../http/errors';
 import { serializeActivityWire, serializeCardWire, serializeWorkspaceWire } from './serializers';
 import {
@@ -14,6 +14,107 @@ import {
 } from '../types';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Shared helper: revives a soft-deleted workspace (edit-wins-over-delete / card restore) and emits
+ * its `'workspace'` `sync_changes` entry so other signed-in devices restore the workspace before its cards.
+ */
+export async function reviveWorkspaceIfDeleted(
+  tx: QueryExecutor,
+  workspaceId: string,
+  ownerUserId: string,
+  now: Date
+): Promise<number> {
+  const revived = await tx.query<{ server_rev: number | string }>(
+    `/* query:workspaces.revive */
+     UPDATE workspaces
+     SET deleted_at = NULL, deleted_by_device_id = NULL, server_rev = server_rev + 1, updated_at = $3
+     WHERE id = $1 AND owner_user_id = $2 AND deleted_at IS NOT NULL
+     RETURNING server_rev`,
+    [workspaceId, ownerUserId, now.toISOString()]
+  );
+  if (!revived.rows[0]) return 0;
+  const revivedRev = Number(revived.rows[0].server_rev);
+  const seqRes = await tx.query<{ seq: number | string }>(
+    `/* query:sync_changes.insert */
+     INSERT INTO sync_changes (owner_user_id, entity_type, entity_id, server_rev, created_at)
+     VALUES ($1, $2, $3, $4, $5)
+     RETURNING seq`,
+    [ownerUserId, 'workspace', workspaceId, revivedRev, now.toISOString()]
+  );
+  return Number(seqRes.rows[0]?.seq ?? 0);
+}
+
+/**
+ * Shared helper: permanently purges one soft-deleted card or workspace (plus its cascade cards
+ * and `card_revisions`), returning `{ found, freedBytes }` for accurate storage quota reclamation.
+ */
+export async function purgeTrashedEntityById(
+  tx: QueryExecutor,
+  ownerUserId: string,
+  targetId: string
+): Promise<{ found: boolean; freedBytes: number }> {
+  let freedBytes = 0;
+
+  const deletedCard = await tx.query<CardRow>(
+    `/* query:cards.hardDeleteById */
+     DELETE FROM cards WHERE id = $1 AND owner_user_id = $2 AND deleted_at IS NOT NULL RETURNING *`,
+    [targetId, ownerUserId]
+  );
+
+  if (deletedCard.rows[0]) {
+    freedBytes += Buffer.byteLength(JSON.stringify(deletedCard.rows[0]), 'utf8');
+    const revFreed = await tx.query<{ total_bytes: number | string }>(
+      `/* query:card_revisions.deleteByCardId */
+       WITH deleted AS (
+         DELETE FROM card_revisions WHERE owner_user_id = $1 AND card_id = $2 RETURNING byte_size
+       )
+       SELECT COALESCE(SUM(byte_size), 0)::bigint AS total_bytes FROM deleted`,
+      [ownerUserId, targetId]
+    );
+    freedBytes += Number(revFreed.rows[0]?.total_bytes ?? 0);
+    return { found: true, freedBytes };
+  }
+
+  // Check for a soft-deleted workspace; delete its cards first so their bytes are reclaimed before cascade.
+  const wsRes = await tx.query<WorkspaceRow>(
+    `/* query:workspaces.findByIdAndOwner */
+     SELECT * FROM workspaces WHERE id = $1 AND owner_user_id = $2`,
+    [targetId, ownerUserId]
+  );
+  if (!wsRes.rows[0] || !wsRes.rows[0].deleted_at) {
+    return { found: false, freedBytes: 0 };
+  }
+
+  const deletedCards = await tx.query<CardRow>(
+    `/* query:cards.hardDeleteByWorkspaceId */
+     DELETE FROM cards WHERE workspace_id = $1 AND owner_user_id = $2 RETURNING *`,
+    [targetId, ownerUserId]
+  );
+  for (const c of deletedCards.rows) {
+    freedBytes += Buffer.byteLength(JSON.stringify(c), 'utf8');
+  }
+
+  const deletedWs = await tx.query<WorkspaceRow>(
+    `/* query:workspaces.hardDeleteById */
+     DELETE FROM workspaces WHERE id = $1 AND owner_user_id = $2 AND deleted_at IS NOT NULL RETURNING *`,
+    [targetId, ownerUserId]
+  );
+  if (deletedWs.rows[0]) {
+    freedBytes += Buffer.byteLength(JSON.stringify(deletedWs.rows[0]), 'utf8');
+  }
+
+  const revFreed = await tx.query<{ total_bytes: number | string }>(
+    `/* query:card_revisions.deleteByWorkspaceId */
+     WITH deleted AS (
+       DELETE FROM card_revisions WHERE owner_user_id = $1 AND workspace_id = $2 RETURNING byte_size
+     )
+     SELECT COALESCE(SUM(byte_size), 0)::bigint AS total_bytes FROM deleted`,
+    [ownerUserId, targetId]
+  );
+  freedBytes += Number(revFreed.rows[0]?.total_bytes ?? 0);
+  return { found: true, freedBytes };
+}
 
 function computeTrashDates(deletedAt: Date | string, now: Date): {
   deletedAt: string;
@@ -115,14 +216,8 @@ export async function handleRestoreTrashItem(params: {
         );
       }
 
-      // Ensure parent workspace is alive if restoring to original workspace.
-      await tx.query(
-        `/* query:workspaces.revive */
-         UPDATE workspaces
-         SET deleted_at = NULL, deleted_by_device_id = NULL, server_rev = server_rev + 1, updated_at = $3
-         WHERE id = $1 AND owner_user_id = $2 AND deleted_at IS NOT NULL`,
-        [destWorkspaceId, params.ctx.userId, now.toISOString()]
-      );
+      // Ensure parent workspace is alive and broadcast via `sync_changes` if restoring into a deleted workspace.
+      await reviveWorkspaceIfDeleted(tx, destWorkspaceId, params.ctx.userId, now);
 
       const nextRev = Number(card.server_rev) + 1;
       await tx.query(
@@ -241,44 +336,9 @@ export async function handleDeleteTrashItem(params: {
 
   const targetId = normalizeUuid(params.itemId);
   return params.db.withTransaction(async (tx) => {
-    let freedBytes = 0;
-
-    const deletedCard = await tx.query<CardRow>(
-      `/* query:cards.hardDeleteById */
-       DELETE FROM cards WHERE id = $1 AND owner_user_id = $2 AND deleted_at IS NOT NULL RETURNING *`,
-      [targetId, params.ctx.userId]
-    );
-
-    if (deletedCard.rows[0]) {
-      freedBytes += Buffer.byteLength(JSON.stringify(deletedCard.rows[0]), 'utf8');
-      const revFreed = await tx.query<{ total_bytes: number | string }>(
-        `/* query:card_revisions.deleteByCardId */
-         WITH deleted AS (
-           DELETE FROM card_revisions WHERE owner_user_id = $1 AND card_id = $2 RETURNING byte_size
-         )
-         SELECT COALESCE(SUM(byte_size), 0)::bigint AS total_bytes FROM deleted`,
-        [params.ctx.userId, targetId]
-      );
-      freedBytes += Number(revFreed.rows[0]?.total_bytes ?? 0);
-    } else {
-      const deletedWs = await tx.query<WorkspaceRow>(
-        `/* query:workspaces.hardDeleteById */
-         DELETE FROM workspaces WHERE id = $1 AND owner_user_id = $2 AND deleted_at IS NOT NULL RETURNING *`,
-        [targetId, params.ctx.userId]
-      );
-      if (!deletedWs.rows[0]) {
-        throw Errors.notFound('TRASH_ITEM_NOT_FOUND', 'Item was not found in Trash.');
-      }
-      freedBytes += Buffer.byteLength(JSON.stringify(deletedWs.rows[0]), 'utf8');
-      const revFreed = await tx.query<{ total_bytes: number | string }>(
-        `/* query:card_revisions.deleteByWorkspaceId */
-         WITH deleted AS (
-           DELETE FROM card_revisions WHERE owner_user_id = $1 AND workspace_id = $2 RETURNING byte_size
-         )
-         SELECT COALESCE(SUM(byte_size), 0)::bigint AS total_bytes FROM deleted`,
-        [params.ctx.userId, targetId]
-      );
-      freedBytes += Number(revFreed.rows[0]?.total_bytes ?? 0);
+    const { found, freedBytes } = await purgeTrashedEntityById(tx, params.ctx.userId, targetId);
+    if (!found) {
+      throw Errors.notFound('TRASH_ITEM_NOT_FOUND', 'Item was not found in Trash.');
     }
 
     if (freedBytes > 0) {
@@ -331,6 +391,15 @@ export async function handleEmptyTrash(params: {
     }
     for (const w of deletedWorkspaces.rows) {
       freedBytes += Buffer.byteLength(JSON.stringify(w), 'utf8');
+      const revFreed = await tx.query<{ total_bytes: number | string }>(
+        `/* query:card_revisions.deleteByWorkspaceId */
+         WITH deleted AS (
+           DELETE FROM card_revisions WHERE owner_user_id = $1 AND workspace_id = $2 RETURNING byte_size
+         )
+         SELECT COALESCE(SUM(byte_size), 0)::bigint AS total_bytes FROM deleted`,
+        [params.ctx.userId, w.id]
+      );
+      freedBytes += Number(revFreed.rows[0]?.total_bytes ?? 0);
     }
 
     if (freedBytes > 0) {

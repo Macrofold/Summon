@@ -130,8 +130,8 @@ public struct SyncPushWireMutation: Codable, Equatable, Sendable {
         baseRev = try c.decode(Int64.self, forKey: .baseRev)
         clientTimestamp = try c.decode(String.self, forKey: .clientTimestamp)
         changedFields = try c.decode([String].self, forKey: .changedFields)
-        if let rawObj = try? c.decode(AnyCodableJSON.self, forKey: .payload),
-           let data = try? JSONSerialization.data(withJSONObject: rawObj.value) {
+        if let rawObj = try? c.decode(JSONValue.self, forKey: .payload),
+           let data = try? JSONEncoder().encode(rawObj) {
             payload = data
         } else {
             payload = Data("{}".utf8)
@@ -147,8 +147,8 @@ public struct SyncPushWireMutation: Codable, Equatable, Sendable {
         try c.encode(baseRev, forKey: .baseRev)
         try c.encode(clientTimestamp, forKey: .clientTimestamp)
         try c.encode(changedFields, forKey: .changedFields)
-        let obj = (try? JSONSerialization.jsonObject(with: payload)) ?? [:]
-        try c.encode(AnyCodableJSON(obj), forKey: .payload)
+        let decoded = (try? JSONDecoder().decode(JSONValue.self, from: payload)) ?? .object([:])
+        try c.encode(decoded, forKey: .payload)
     }
 }
 
@@ -316,24 +316,52 @@ public struct PulledCustomThemeDelta: Codable, Equatable, Sendable {
     }
 }
 
+/// Always-synced workspace ergonomics preferences (`editorFrame`, `recentCardTypes`) per Personal Cloud Sync §2.1.
+public struct SyncedErgonomics: Codable, Equatable, Sendable {
+    public var editorFrame: StoredRect?
+    public var recentCardTypes: [CardType]?
+
+    public init(editorFrame: StoredRect? = nil, recentCardTypes: [CardType]? = nil) {
+        self.editorFrame = editorFrame
+        self.recentCardTypes = recentCardTypes
+    }
+
+    public var isEmpty: Bool {
+        editorFrame == nil && (recentCardTypes == nil || recentCardTypes?.isEmpty == true)
+    }
+}
+
 /// Canonical preferences payload matching backend `user_preferences` (`ergonomics`, `activeAppearance`, `shortcutsByOS`).
 public struct PulledPreferencesDelta: Codable, Equatable, Sendable {
+    public var ergonomics: SyncedErgonomics?
     public var activeAppearance: PortableSettings?
     public var shortcutsByOS: ShortcutsByOS?
     public var serverRev: Int64
 
-    public init(activeAppearance: PortableSettings? = nil, shortcutsByOS: ShortcutsByOS? = nil, serverRev: Int64 = 0) {
+    public init(
+        ergonomics: SyncedErgonomics? = nil,
+        activeAppearance: PortableSettings? = nil,
+        shortcutsByOS: ShortcutsByOS? = nil,
+        serverRev: Int64 = 0
+    ) {
+        self.ergonomics = ergonomics
         self.activeAppearance = activeAppearance
         self.shortcutsByOS = shortcutsByOS
         self.serverRev = serverRev
     }
 
     private enum CodingKeys: String, CodingKey {
-        case activeAppearance, shortcutsByOS, serverRev
+        case ergonomics, activeAppearance, shortcutsByOS, serverRev
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        if let decodedErg = try? c.decodeIfPresent(SyncedErgonomics.self, forKey: .ergonomics),
+           !decodedErg.isEmpty {
+            self.ergonomics = decodedErg
+        } else {
+            self.ergonomics = nil
+        }
         // Tolerate empty `{}` object from backend when opt-in appearance sync has never been pushed.
         if let decoded = try? c.decodeIfPresent(PortableSettings.self, forKey: .activeAppearance),
            !decoded.themeId.isEmpty {
@@ -431,8 +459,8 @@ public struct PulledTrashWire: Codable, Equatable, Sendable {
         let snapshotJSON: String
         if let direct = try? c.decodeIfPresent(String.self, forKey: .snapshotJSON), !direct.isEmpty {
             snapshotJSON = direct
-        } else if let obj = try? c.decodeIfPresent(AnyCodableJSON.self, forKey: .snapshot),
-                  let data = try? JSONSerialization.data(withJSONObject: obj.value) {
+        } else if let obj = try? c.decodeIfPresent(JSONValue.self, forKey: .snapshot),
+                  let data = try? JSONEncoder().encode(obj) {
             snapshotJSON = String(decoding: data, as: UTF8.self)
         } else {
             snapshotJSON = "{}"
@@ -624,12 +652,14 @@ public final class SyncAPIClient: SyncAPIClientProtocol, @unchecked Sendable {
     public func renameDevice(accessToken: String, deviceId: String, targetDeviceId: String, newName: String) async throws {
         struct Req: Encodable { let deviceName: String }
         struct Empty: Decodable {}
-        let _: Empty = try await sendJSON(path: "devices/\(targetDeviceId)", method: "PATCH", accessToken: accessToken, deviceId: deviceId, body: Req(deviceName: newName))
+        let encodedId = targetDeviceId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? targetDeviceId
+        let _: Empty = try await sendJSON(path: "devices/\(encodedId)", method: "PATCH", accessToken: accessToken, deviceId: deviceId, body: Req(deviceName: newName))
     }
 
     public func revokeDevice(accessToken: String, deviceId: String, targetDeviceId: String) async throws {
         struct Empty: Decodable {}
-        let _: Empty = try await sendJSON(path: "devices/\(targetDeviceId)", method: "DELETE", accessToken: accessToken, deviceId: deviceId, body: Optional<Int>.none)
+        let encodedId = targetDeviceId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? targetDeviceId
+        let _: Empty = try await sendJSON(path: "devices/\(encodedId)", method: "DELETE", accessToken: accessToken, deviceId: deviceId, body: Optional<Int>.none)
     }
 
     public func revokeOtherDevices(accessToken: String, deviceId: String) async throws {
@@ -770,56 +800,55 @@ public final class SyncAPIClient: SyncAPIClientProtocol, @unchecked Sendable {
     }
 }
 
-/// Lightweight Sendable JSON wrapper for embedding pre-serialized entity payload objects cleanly on the wire.
-private struct AnyCodableJSON: Codable, @unchecked Sendable {
-    let value: Any
-
-    init(_ value: Any) {
-        self.value = value
-    }
+/// Pure-Swift Sendable JSON AST for embedding pre-serialized entity payloads on the wire without
+/// Objective-C `NSNumber` bridging (which erroneously coerces numeric `0`/`1` into `false`/`true`).
+private enum JSONValue: Codable, Equatable, Sendable {
+    case null
+    case bool(Bool)
+    case int(Int64)
+    case double(Double)
+    case string(String)
+    case array([JSONValue])
+    case object([String: JSONValue])
 
     init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
         if container.decodeNil() {
-            value = NSNull()
+            self = .null
         } else if let b = try? container.decode(Bool.self) {
-            value = b
+            self = .bool(b)
         } else if let i = try? container.decode(Int64.self) {
-            value = i
+            self = .int(i)
         } else if let d = try? container.decode(Double.self) {
-            value = d
+            self = .double(d)
         } else if let s = try? container.decode(String.self) {
-            value = s
-        } else if let arr = try? container.decode([AnyCodableJSON].self) {
-            value = arr.map(\.value)
-        } else if let dict = try? container.decode([String: AnyCodableJSON].self) {
-            value = dict.mapValues(\.value)
+            self = .string(s)
+        } else if let arr = try? container.decode([JSONValue].self) {
+            self = .array(arr)
+        } else if let dict = try? container.decode([String: JSONValue].self) {
+            self = .object(dict)
         } else {
-            value = [String: Any]()
+            self = .null
         }
     }
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.singleValueContainer()
-        switch value {
-        case is NSNull:
+        switch self {
+        case .null:
             try container.encodeNil()
-        case let b as Bool:
+        case .bool(let b):
             try container.encode(b)
-        case let i as Int:
+        case .int(let i):
             try container.encode(i)
-        case let i as Int64:
-            try container.encode(i)
-        case let d as Double:
+        case .double(let d):
             try container.encode(d)
-        case let s as String:
+        case .string(let s):
             try container.encode(s)
-        case let arr as [Any]:
-            try container.encode(arr.map(AnyCodableJSON.init))
-        case let dict as [String: Any]:
-            try container.encode(dict.mapValues(AnyCodableJSON.init))
-        default:
-            try container.encodeNil()
+        case .array(let arr):
+            try container.encode(arr)
+        case .object(let dict):
+            try container.encode(dict)
         }
     }
 }

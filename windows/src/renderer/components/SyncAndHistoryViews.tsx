@@ -9,6 +9,29 @@ import {
   WorkspaceActivityRecord,
 } from '../../shared/syncConflictResolver';
 
+const ACTIVITY_EVENT_LABELS: Record<string, string> = {
+  card_created: 'Created card',
+  card_edited: 'Edited card',
+  card_deleted: 'Deleted card',
+  card_restored: 'Restored card',
+  revision_restored: 'Restored version',
+  version_saved: 'Saved named version',
+  workspace_created: 'Created workspace',
+  workspace_renamed: 'Renamed workspace',
+  workspace_deleted: 'Deleted workspace',
+  workspace_restored: 'Restored workspace',
+  trash_emptied: 'Emptied Trash',
+};
+
+function formatActivityEventType(eventType: string): string {
+  return (
+    ACTIVITY_EVENT_LABELS[eventType] ??
+    eventType
+      .replace(/_/g, ' ')
+      .replace(/^\w/, (c) => c.toUpperCase())
+  );
+}
+
 export const AccountSettingsTab: React.FC<{
   profileCount: number;
   cardCount: number;
@@ -168,6 +191,25 @@ export const AccountSettingsTab: React.FC<{
               </div>
             </div>
           </div>
+
+          {status.accountState === 'sessionExpired' && (
+            <div style={{ ...cardStyle, borderColor: '#f59e0b' }}>
+              <div style={{ fontSize: 13, fontWeight: 600 }}>Your session expired</div>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                Your local workspaces are safe. Sign in again to resume Personal Cloud Sync.
+              </div>
+              <div>
+                <button
+                  type="button"
+                  className="summon-btn primary"
+                  disabled={busy}
+                  onClick={() => void handleSignIn()}
+                >
+                  {busy ? 'Opening Browser…' : 'Sign In Again'}
+                </button>
+              </div>
+            </div>
+          )}
 
           {status.accountState === 'verificationPending' && (
             <div style={{ ...cardStyle, borderColor: '#f59e0b' }}>
@@ -521,7 +563,7 @@ export const WorkspaceTrashPanel: React.FC<{
               }}
             >
               <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                <strong>{entry.eventType}</strong>: {entry.targetTitle}
+                <strong>{formatActivityEventType(entry.eventType)}</strong>: {entry.targetTitle}
               </span>
               <span style={{ color: 'var(--text-secondary)', fontSize: 11, flexShrink: 0 }}>
                 {entry.actorDeviceName} · {new Date(entry.createdAtMs).toLocaleTimeString()}

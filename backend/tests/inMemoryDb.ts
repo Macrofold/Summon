@@ -720,6 +720,14 @@ export class InMemoryDbPool implements DbPool {
         return match;
       }
 
+      case 'cards.hardDeleteByWorkspaceId': {
+        const match = this.state.cards.filter(
+          (c) => eqId(c.workspace_id, String(p[0])) && eqId(c.owner_user_id, String(p[1]))
+        );
+        this.state.cards = this.state.cards.filter((c) => !match.includes(c));
+        return match;
+      }
+
       case 'cards.hardDeleteAllDeletedByOwner': {
         const match = this.state.cards.filter(
           (c) => eqId(c.owner_user_id, String(p[0])) && c.deleted_at !== null
@@ -1056,7 +1064,7 @@ export class InMemoryDbPool implements DbPool {
           (c) => c.deleted_at !== null && toMs(c.deleted_at) < cutoff
         );
         this.state.cards = this.state.cards.filter((c) => !toDelete.includes(c));
-        return toDelete.map((c) => ({ id: c.id, owner_user_id: c.owner_user_id }));
+        return toDelete;
       }
 
       case 'cleanup.purgeExpiredTrashWorkspaces': {
@@ -1066,7 +1074,7 @@ export class InMemoryDbPool implements DbPool {
         );
         for (const w of toDelete) this.cascadeDeleteWorkspace(w.id);
         this.state.workspaces = this.state.workspaces.filter((w) => !toDelete.includes(w));
-        return toDelete.map((w) => ({ id: w.id, owner_user_id: w.owner_user_id }));
+        return toDelete;
       }
 
       case 'cleanup.findExpiredLapseArchiveUsers': {

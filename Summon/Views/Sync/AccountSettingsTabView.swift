@@ -517,7 +517,7 @@ struct AccountSettingsTabView: View {
                 .foregroundStyle(theme.textPrimary)
 
             ForEach(devices) { device in
-                let isCurrent = device.id == store.syncMetadata.deviceId
+                let isCurrent = device.id.caseInsensitiveCompare(store.syncMetadata.deviceId) == .orderedSame
                 HStack(spacing: 10) {
                     Image(systemName: device.platform == "windows" ? "desktopcomputer" : "laptopcomputer")
                         .font(.system(size: 15))

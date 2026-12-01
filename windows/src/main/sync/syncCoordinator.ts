@@ -7,7 +7,8 @@ import {
   TrashItemRecord,
   WorkspaceActivityRecord,
 } from '../../shared/syncConflictResolver';
-import { Card, decodeCard, decodeCustomTheme, decodeProfile, newUpperUUID } from '../../shared/types';
+import { Card, decodeCard, decodeCustomTheme, decodeProfile, isValidAssetId, newUpperUUID } from '../../shared/types';
+import type { ImageAssetStore } from '../persistence/imageAssetStore';
 import { WindowsAuthSessionManager } from './authSession';
 import { LocalSyncDeviceMetadata, SummonSqliteStore } from './sqliteStore';
 
@@ -38,22 +39,30 @@ export class WindowsSyncCoordinator {
   public readonly auth: WindowsAuthSessionManager;
   private readonly apiBaseUrl: string;
   private readonly fetchImpl: typeof fetch;
+  private readonly imageStore?: ImageAssetStore;
   private readonly onRemoteChangesApplied?: () => void;
+  private readonly onStatusChanged?: (status: WindowsSyncStatusSnapshot) => void;
   private status: WindowsSyncStatusSnapshot;
   private activeSyncPromise: Promise<WindowsSyncStatusSnapshot> | null = null;
+  private debounceTimer: NodeJS.Timeout | null = null;
+  private lastOverlaySyncAtMs = 0;
 
   constructor(opts: {
     sqlite: SummonSqliteStore;
     auth: WindowsAuthSessionManager;
+    imageStore?: ImageAssetStore;
     apiBaseUrl?: string;
     fetchImpl?: typeof fetch;
     onRemoteChangesApplied?: () => void;
+    onStatusChanged?: (status: WindowsSyncStatusSnapshot) => void;
   }) {
     this.sqlite = opts.sqlite;
     this.auth = opts.auth;
+    this.imageStore = opts.imageStore;
     this.apiBaseUrl = (opts.apiBaseUrl ?? process.env.SUMMON_API_BASE_URL ?? 'https://api.getsummon.app/v1').replace(/\/$/, '');
     this.fetchImpl = opts.fetchImpl ?? fetch;
     this.onRemoteChangesApplied = opts.onRemoteChangesApplied;
+    this.onStatusChanged = opts.onStatusChanged;
 
     const meta = this.sqlite.getSyncMetadata();
     const hasSession = Boolean(this.auth.loadSession());
@@ -109,17 +118,32 @@ export class WindowsSyncCoordinator {
   /** Permanent cloud account deletion (Guideline 5.1.1(v) parity) keeping all local workspaces untouched. */
   public async deleteAccount(): Promise<{ ok: boolean; status: WindowsSyncStatusSnapshot; error?: string }> {
     try {
-      const token = await this.auth.validAccessToken();
+      // Require fresh interactive authentication so backend `requireRecentAuth` (`auth_time <= 15m`) passes.
+      const freshSession = await this.auth.signInWithSystemBrowser({ forceFreshAuth: true });
       const meta = this.sqlite.getSyncMetadata();
-      await this.apiFetch('/account', { method: 'DELETE' }, token, meta.deviceId);
-      meta.ownerUserId = null;
-      meta.syncCursor = 0;
-      meta.cachedPlan = 'basic';
-      meta.cachedEntitlementStatus = 'inactive';
-      meta.cachedEntitlementSource = 'none';
-      meta.cachedTrialEndsAtMs = null;
-      meta.cachedArchiveUntilMs = null;
-      this.sqlite.updateSyncMetadata(meta);
+      await this.apiFetch(
+        '/account',
+        {
+          method: 'DELETE',
+          body: JSON.stringify({ confirm: 'DELETE' }),
+        },
+        freshSession.accessToken,
+        meta.deviceId
+      );
+      this.sqlite.runInTransaction(() => {
+        this.sqlite.clearAllOutbox();
+        this.sqlite.resetAllSyncRevisionsToZero();
+        meta.deviceId = newUpperUUID();
+        meta.ownerUserId = null;
+        meta.syncCursor = 0;
+        meta.lastSyncedAtMs = null;
+        meta.cachedPlan = 'basic';
+        meta.cachedEntitlementStatus = 'inactive';
+        meta.cachedEntitlementSource = 'none';
+        meta.cachedTrialEndsAtMs = null;
+        meta.cachedArchiveUntilMs = null;
+        this.sqlite.updateSyncMetadata(meta);
+      });
       const nextStatus = this.signOut();
       return { ok: true, status: nextStatus };
     } catch (err) {
@@ -135,12 +159,47 @@ export class WindowsSyncCoordinator {
     return { ...this.status, devices: [...this.status.devices] };
   }
 
+  public scheduleDebouncedSync(delayMs = 2_000): void {
+    if (!this.isSignedInAndPro()) return;
+    if (this.debounceTimer) {
+      clearTimeout(this.debounceTimer);
+    }
+    this.debounceTimer = setTimeout(() => {
+      this.debounceTimer = null;
+      if (this.isSignedInAndPro()) {
+        void this.syncNow();
+      }
+    }, delayMs);
+    this.debounceTimer.unref?.();
+  }
+
+  public triggerOverlayShownSync(minIntervalMs = 10_000): void {
+    if (!this.isSignedInAndPro()) return;
+    const now = Date.now();
+    if (now - this.lastOverlaySyncAtMs < minIntervalMs) return;
+    this.lastOverlaySyncAtMs = now;
+    void this.syncNow();
+  }
+
+  public dispose(): void {
+    if (this.debounceTimer) {
+      clearTimeout(this.debounceTimer);
+      this.debounceTimer = null;
+    }
+  }
+
+  private emitStatus(): WindowsSyncStatusSnapshot {
+    const snap = this.getStatus();
+    this.onStatusChanged?.(snap);
+    return snap;
+  }
+
   public setSyncActiveAppearance(enabled: boolean): WindowsSyncStatusSnapshot {
     const meta = this.sqlite.getSyncMetadata();
     meta.syncActiveAppearance = enabled;
     this.sqlite.updateSyncMetadata(meta);
     this.status.syncActiveAppearance = enabled;
-    return this.getStatus();
+    return this.emitStatus();
   }
 
   public async signIn(): Promise<WindowsSyncStatusSnapshot> {
@@ -150,11 +209,12 @@ export class WindowsSyncCoordinator {
       return await this.bootstrapAndSync();
     } catch (err) {
       this.status.errorMessage = err instanceof Error ? err.message : String(err);
-      return this.getStatus();
+      return this.emitStatus();
     }
   }
 
   public signOut(): WindowsSyncStatusSnapshot {
+    this.dispose();
     this.auth.clearSession();
     this.status = {
       ...this.status,
@@ -167,13 +227,50 @@ export class WindowsSyncCoordinator {
       devices: [],
       errorMessage: null,
     };
-    return this.getStatus();
+    return this.emitStatus();
+  }
+
+  private async registerDeviceWithConflictRecovery(
+    token: string,
+    meta: LocalSyncDeviceMetadata
+  ): Promise<void> {
+    const registerBody = (deviceId: string) =>
+      JSON.stringify({
+        deviceId,
+        deviceName: os.hostname(),
+        platform: 'windows',
+        edition: 'Summon Windows',
+        osVersion: `${os.type()} ${os.release()}`,
+        appVersion: '1.5.0',
+      });
+    try {
+      await this.apiFetch('/devices/register', { method: 'POST', body: registerBody(meta.deviceId) }, token, meta.deviceId);
+    } catch (err) {
+      const typed = err as Error & { status?: number; code?: string };
+      if (typed.status === 403 && typed.code === 'DEVICE_ID_CONFLICT') {
+        meta.deviceId = newUpperUUID();
+        this.sqlite.updateSyncMetadata(meta);
+        await this.apiFetch(
+          '/devices/register',
+          { method: 'POST', body: registerBody(meta.deviceId) },
+          token,
+          meta.deviceId
+        );
+        return;
+      }
+      throw err;
+    }
   }
 
   public async bootstrapAndSync(): Promise<WindowsSyncStatusSnapshot> {
     try {
       const token = await this.auth.validAccessToken();
       const meta = this.sqlite.getSyncMetadata();
+
+      // Register device FIRST so a previously revoked device un-revokes via fresh-auth re-registration
+      // and cross-account `DEVICE_ID_CONFLICT` rotates `deviceId` before calling `/me`.
+      await this.registerDeviceWithConflictRecovery(token, meta);
+
       const meRes = await this.apiFetch('/me', { method: 'GET' }, token, meta.deviceId);
       const me = (await meRes.json()) as {
         user: { id: string; email: string; emailVerified: boolean; displayName: string };
@@ -210,36 +307,30 @@ export class WindowsSyncCoordinator {
         this.status.storageBytesLimit = me.quota.storageBytesLimit;
       }
 
-      // Register Windows device
-      await this.apiFetch(
-        '/devices/register',
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            deviceId: meta.deviceId,
-            deviceName: os.hostname(),
-            platform: 'windows',
-            edition: 'Summon Windows',
-            osVersion: `${os.type()} ${os.release()}`,
-            appVersion: '1.5.0',
-          }),
-        },
-        token,
-        meta.deviceId
-      ).catch(() => {});
+      // Populate connected devices list (best-effort)
+      try {
+        const devRes = await this.apiFetch('/devices', { method: 'GET' }, token, meta.deviceId);
+        const devBody = (await devRes.json()) as { devices?: WindowsSyncStatusSnapshot['devices'] };
+        if (Array.isArray(devBody.devices)) {
+          this.status.devices = devBody.devices;
+        }
+      } catch {
+        // Non-fatal: keep existing devices cache
+      }
 
       if (!me.user.emailVerified) {
         this.status.accountState = 'verificationPending';
         this.status.syncLine = 'Verify your email to activate Cloud Sync';
-        return this.getStatus();
+        return this.emitStatus();
       }
       if (!isPro) {
         this.status.accountState = 'syncPausedBasic';
         this.status.syncLine = 'Cloud Sync paused (Basic)';
-        return this.getStatus();
+        return this.emitStatus();
       }
 
       this.status.accountState = 'activePro';
+      this.emitStatus();
       return await this.syncNow();
     } catch (err) {
       return this.handleError(err);
@@ -247,6 +338,9 @@ export class WindowsSyncCoordinator {
   }
 
   public syncNow(): Promise<WindowsSyncStatusSnapshot> {
+    if (this.status.accountState === 'verificationPending') {
+      return this.bootstrapAndSync();
+    }
     if (this.activeSyncPromise) {
       return this.activeSyncPromise;
     }
@@ -260,6 +354,7 @@ export class WindowsSyncCoordinator {
     try {
       const token = await this.auth.validAccessToken();
       const meta = this.sqlite.getSyncMetadata();
+      const uploadedAssetsThisRun = new Set<string>();
 
       // 1. Drain ready outbox in batches of up to 100 mutations (bounded against runaway loops).
       for (let batch = 0; batch < 50; batch++) {
@@ -267,12 +362,25 @@ export class WindowsSyncCoordinator {
         if (ready.length === 0) break;
         this.status.syncLine = `Syncing ${ready.length} changes…`;
         try {
+          const parsedPayloads = ready.map((r) => JSON.parse(r.payloadJSON) as Record<string, unknown>);
+          // Upload any referenced local PNG assets before pushing card metadata
+          if (this.imageStore) {
+            for (let i = 0; i < ready.length; i++) {
+              if (ready[i].entityType !== 'card' || ready[i].operation !== 'upsert') continue;
+              const assetId = parsedPayloads[i]?.imageAssetId;
+              if (typeof assetId === 'string' && isValidAssetId(assetId) && !uploadedAssetsThisRun.has(assetId)) {
+                await this.uploadAssetIfPresent(assetId, token, meta.deviceId);
+                uploadedAssetsThisRun.add(assetId);
+              }
+            }
+          }
+
           const pushRes = await this.apiFetch(
             '/sync/push',
             {
               method: 'POST',
               body: JSON.stringify({
-                mutations: ready.map((r) => ({
+                mutations: ready.map((r, i) => ({
                   mutationId: r.mutationId,
                   entityType: r.entityType,
                   entityId: r.entityId,
@@ -280,7 +388,7 @@ export class WindowsSyncCoordinator {
                   baseRev: r.baseRev,
                   clientTimestamp: new Date(r.clientTimestampMs).toISOString(),
                   changedFields: r.changedFields,
-                  payload: JSON.parse(r.payloadJSON),
+                  payload: parsedPayloads[i],
                 })),
               }),
             },
@@ -320,6 +428,7 @@ export class WindowsSyncCoordinator {
       // 2. Paginate `/sync/pull` until `hasMore === false` and persist each page inside ONE atomic transaction.
       let cursor = meta.syncCursor;
       let appliedRemoteEntities = 0;
+      const missingAssetIds = new Set<string>();
       for (let page = 0; page < 100; page++) {
         const pullRes = await this.apiFetch(
           `/sync/pull?cursor=${cursor}&limit=500`,
@@ -334,22 +443,50 @@ export class WindowsSyncCoordinator {
             customThemes?: Array<Record<string, unknown>>;
             revisions?: Array<Record<string, unknown>>;
             trash?: Array<Record<string, unknown>>;
+            preferences?: {
+              ergonomics?: Record<string, unknown> | null;
+              activeAppearance?: Record<string, unknown> | null;
+              shortcutsByOS?: Record<string, unknown> | null;
+              serverRev?: number;
+            } | null;
           };
           nextCursor: number;
           hasMore?: boolean;
         };
 
         this.sqlite.runInTransaction(() => {
+          const decodedWorkspaces: Array<{
+            profile: NonNullable<ReturnType<typeof decodeProfile>>;
+            serverRev: number;
+            fieldTimestamps: Record<string, number>;
+            deletedAtMs: number | null;
+          }> = [];
+          const liveIncomingWorkspaceIds = new Set<string>();
           for (const wsRaw of pulled.changes.workspaces ?? []) {
             const profile = decodeProfile(wsRaw);
             if (!profile) continue;
-            this.sqlite.applyPulledProfile(profile, {
+            const deletedAtMs = typeof wsRaw.deletedAt === 'string' ? Date.parse(wsRaw.deletedAt) : null;
+            decodedWorkspaces.push({
+              profile,
               serverRev: Number(wsRaw.serverRev ?? 1),
               fieldTimestamps:
                 wsRaw.fieldTimestamps && typeof wsRaw.fieldTimestamps === 'object'
                   ? (wsRaw.fieldTimestamps as Record<string, number>)
                   : {},
-              deletedAtMs: typeof wsRaw.deletedAt === 'string' ? Date.parse(wsRaw.deletedAt) : null,
+              deletedAtMs,
+            });
+            if (deletedAtMs === null) {
+              liveIncomingWorkspaceIds.add(profile.id);
+            }
+          }
+          if (liveIncomingWorkspaceIds.size > 0) {
+            this.sqlite.dropUntouchedDefaultPlaceholderIfNeeded(liveIncomingWorkspaceIds);
+          }
+          for (const ws of decodedWorkspaces) {
+            this.sqlite.applyPulledProfile(ws.profile, {
+              serverRev: ws.serverRev,
+              fieldTimestamps: ws.fieldTimestamps,
+              deletedAtMs: ws.deletedAtMs,
             });
             appliedRemoteEntities += 1;
           }
@@ -357,15 +494,25 @@ export class WindowsSyncCoordinator {
           for (const cardRaw of pulled.changes.cards ?? []) {
             const card = decodeCard(cardRaw);
             if (!card) continue;
+            const deletedAtMs = typeof cardRaw.deletedAt === 'string' ? Date.parse(cardRaw.deletedAt) : null;
             this.sqlite.applyPulledCard(card, {
               serverRev: Number(cardRaw.serverRev ?? 1),
               fieldTimestamps:
                 cardRaw.fieldTimestamps && typeof cardRaw.fieldTimestamps === 'object'
                   ? (cardRaw.fieldTimestamps as Record<string, number>)
                   : {},
-              deletedAtMs: typeof cardRaw.deletedAt === 'string' ? Date.parse(cardRaw.deletedAt) : null,
+              deletedAtMs,
             });
             appliedRemoteEntities += 1;
+            if (
+              deletedAtMs === null &&
+              this.imageStore &&
+              card.imageAssetId &&
+              isValidAssetId(card.imageAssetId) &&
+              !this.imageStore.hasAsset(card.imageAssetId)
+            ) {
+              missingAssetIds.add(card.imageAssetId);
+            }
           }
 
           for (const themeRaw of pulled.changes.customThemes ?? []) {
@@ -375,6 +522,11 @@ export class WindowsSyncCoordinator {
               serverRev: Number(themeRaw.serverRev ?? 1),
               deletedAtMs: typeof themeRaw.deletedAt === 'string' ? Date.parse(themeRaw.deletedAt) : null,
             });
+            appliedRemoteEntities += 1;
+          }
+
+          if (pulled.changes.preferences) {
+            this.sqlite.applyPulledPreferences(pulled.changes.preferences);
             appliedRemoteEntities += 1;
           }
 
@@ -447,6 +599,14 @@ export class WindowsSyncCoordinator {
         cursor = nextCursor;
       }
 
+      if (this.imageStore && missingAssetIds.size > 0) {
+        for (const assetId of missingAssetIds) {
+          if (await this.downloadVerifiedAsset(assetId, token, meta.deviceId)) {
+            appliedRemoteEntities += 1;
+          }
+        }
+      }
+
       meta.syncCursor = cursor;
       meta.lastSyncedAtMs = Date.now();
       this.sqlite.updateSyncMetadata(meta);
@@ -455,11 +615,64 @@ export class WindowsSyncCoordinator {
         this.onRemoteChangesApplied?.();
       }
 
+      this.status.accountState = 'activePro';
       this.status.syncLine = 'Synced · Just now';
       this.status.errorMessage = null;
-      return this.getStatus();
+      return this.emitStatus();
     } catch (err) {
       return this.handleError(err);
+    }
+  }
+
+  private async uploadAssetIfPresent(assetId: string, token: string, deviceId: string): Promise<void> {
+    if (!this.imageStore) return;
+    const bytes = this.imageStore.readAssetBytes(assetId);
+    if (!bytes || bytes.byteLength === 0) return;
+    const presignRes = await this.apiFetch(
+      '/assets/presign-upload',
+      {
+        method: 'POST',
+        body: JSON.stringify({ sha256: assetId, byteSize: bytes.byteLength }),
+      },
+      token,
+      deviceId
+    );
+    const presign = (await presignRes.json()) as {
+      alreadyExists?: boolean;
+      uploadUrl?: string | null;
+      headers?: Record<string, string>;
+    };
+    if (presign.alreadyExists || !presign.uploadUrl) return;
+    const putRes = await this.fetchImpl(presign.uploadUrl, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'image/png',
+        ...(presign.headers ?? {}),
+      },
+      body: new Uint8Array(bytes),
+    });
+    if (!putRes.ok) {
+      throw new Error(`Asset upload failed (HTTP ${putRes.status})`);
+    }
+  }
+
+  private async downloadVerifiedAsset(assetId: string, token: string, deviceId: string): Promise<boolean> {
+    if (!this.imageStore) return false;
+    try {
+      const presignRes = await this.apiFetch(
+        `/assets/${encodeURIComponent(assetId)}/presign-download`,
+        { method: 'GET' },
+        token,
+        deviceId
+      );
+      const presign = (await presignRes.json()) as { downloadUrl?: string | null };
+      if (!presign.downloadUrl) return false;
+      const dlRes = await this.fetchImpl(presign.downloadUrl, { method: 'GET' });
+      if (!dlRes.ok) return false;
+      const bytes = Buffer.from(await dlRes.arrayBuffer());
+      return this.imageStore.storeVerifiedAsset(assetId, bytes);
+    } catch {
+      return false;
     }
   }
 
@@ -523,6 +736,6 @@ export class WindowsSyncCoordinator {
       this.status.syncLine = 'Offline — edits queued locally';
     }
     this.status.errorMessage = typed.message ?? String(err);
-    return this.getStatus();
+    return this.emitStatus();
   }
 }

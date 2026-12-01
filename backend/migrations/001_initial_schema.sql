@@ -73,6 +73,7 @@ CREATE TABLE workspaces (
     updated_at                TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX idx_workspaces_owner ON workspaces(owner_user_id);
+CREATE INDEX idx_workspaces_owner_deleted ON workspaces(owner_user_id, deleted_at) WHERE deleted_at IS NOT NULL;
 
 CREATE TABLE cards (
     id                        UUID PRIMARY KEY,
@@ -109,6 +110,8 @@ CREATE TABLE cards (
 );
 CREATE INDEX idx_cards_owner ON cards(owner_user_id);
 CREATE INDEX idx_cards_workspace ON cards(workspace_id);
+CREATE INDEX idx_cards_owner_deleted ON cards(owner_user_id, deleted_at) WHERE deleted_at IS NOT NULL;
+CREATE INDEX idx_cards_owner_asset ON cards(owner_user_id, image_asset_id) WHERE image_asset_id IS NOT NULL;
 
 CREATE TABLE custom_themes (
     owner_user_id        UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,

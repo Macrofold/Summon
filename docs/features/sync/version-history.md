@@ -1,7 +1,7 @@
 # Feature Specification: Version History & Recovery
 
 - **Parent Suite:** [Sync Feature Suite](README.md)
-- **Status:** Canonical Specification *(technical & UI designs complete; implementation not started)*
+- **Status:** Canonical Specification *(core macOS, AWS backend, web portal, and Windows implementation complete; live cloud provisioning & multi-device verification open — see [Personal Cloud Sync Tracker](../../maintainers/personal-cloud-sync.md))*
 - **Applies To:** macOS (`Summon` App Store & `Summon Direct`), Windows (`Summon Windows` — Phase W3)
 - **Related Specs:** [Accounts & Authentication](accounts-and-authentication.md), [Personal Cloud Sync](personal-cloud-sync.md), [Snippet Cards & Composition](../cards/snippet-cards-and-composition.md), [Terminal Cards](../cards/terminal-cards.md)
 - **Related Designs & Research:** [Sync Technical Design](../../projects/personal-cloud-sync-design.md) · [UI Blueprint](../../projects/personal-cloud-sync-ui-design.md) · [Auth & AWS Hosting Research](../../research/sync-auth-and-aws-hosting.md)

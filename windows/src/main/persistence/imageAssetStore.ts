@@ -292,37 +292,64 @@ export class ImageAssetStore {
     const finalPath = path.join(this.assetsDirectory, `${sha256}.png`);
 
     if (!fs.existsSync(finalPath)) {
-      const tmpPath = path.join(
-        this.assetsDirectory,
-        `${sha256}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`
-      );
-      let fd: number | null = null;
-      try {
-        fd = fs.openSync(tmpPath, 'w', 0o600);
-        fs.writeFileSync(fd, sanitizedPng);
-        fs.fsyncSync(fd);
-        fs.closeSync(fd);
-        fd = null;
-        fs.renameSync(tmpPath, finalPath);
-      } catch (err) {
-        if (fd !== null) {
-          try {
-            fs.closeSync(fd);
-          } catch {
-            // ignore
-          }
-        }
-        try {
-          if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
-        } catch {
-          // ignore
-        }
-        throw err;
-      }
+      this.writePngAtomically(sha256, finalPath, sanitizedPng);
     }
 
     this.putInCache(sha256, sanitizedPng);
     return sha256;
+  }
+
+  /**
+   * Stores already-normalized PNG bytes downloaded from Cloud Sync after verifying PNG header bounds
+   * and exact SHA-256 content match against `expectedAssetId`.
+   */
+  public storeVerifiedAsset(expectedAssetId: string, pngBytes: Buffer): boolean {
+    if (!isValidAssetId(expectedAssetId)) return false;
+    try {
+      const header = parseImageHeaderBounds(pngBytes);
+      if (header.format !== 'png') return false;
+    } catch {
+      return false;
+    }
+    const actualHash = crypto.createHash('sha256').update(pngBytes).digest('hex');
+    if (actualHash !== expectedAssetId) return false;
+
+    const finalPath = path.join(this.assetsDirectory, `${expectedAssetId}.png`);
+    if (!fs.existsSync(finalPath)) {
+      this.writePngAtomically(expectedAssetId, finalPath, pngBytes);
+    }
+    this.putInCache(expectedAssetId, pngBytes);
+    return true;
+  }
+
+  private writePngAtomically(assetId: string, finalPath: string, pngBytes: Buffer): void {
+    const tmpPath = path.join(
+      this.assetsDirectory,
+      `${assetId}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`
+    );
+    let fd: number | null = null;
+    try {
+      fd = fs.openSync(tmpPath, 'w', 0o600);
+      fs.writeFileSync(fd, pngBytes);
+      fs.fsyncSync(fd);
+      fs.closeSync(fd);
+      fd = null;
+      fs.renameSync(tmpPath, finalPath);
+    } catch (err) {
+      if (fd !== null) {
+        try {
+          fs.closeSync(fd);
+        } catch {
+          // ignore
+        }
+      }
+      try {
+        if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+      } catch {
+        // ignore
+      }
+      throw err;
+    }
   }
 
   public importImageFile(filePath: string): string {

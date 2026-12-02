@@ -2,6 +2,23 @@
 
 These are the **recommended principles from this research**. Existing repository constraints remain binding; new suggestions remain proposals until adopted. The principles are written to guide decisions, not to become a list of decorative requirements.
 
+The design aim is **a personal working surface that is easy to reach, easy to read, predictable to use, and satisfying to make one's own**. Beautiful execution matters: character, proportion, typography, and small interaction details help people want to keep using a tool. They should strengthen the task rather than substitute for it. The [foundations chapter](09-design-foundations.md) explains the visual reasoning; the [interaction chapter](10-spatial-workbench-and-interaction.md) applies it to Summon's particular shape.
+
+## How to use these principles
+
+Resolve a design in this order: make its purpose and consequence understandable; make the task operable and recoverable; establish visual hierarchy; give the result a coherent personality; refine the repeated details. This is a priority order when requirements conflict, not a waterfall that postpones aesthetics until the end.
+
+| Tension | Recommended decision rule |
+| --- | --- |
+| Calmness versus discoverability | Reduce competing emphasis; retain a visible route to the action. A quiet label is often clearer than a hidden icon. |
+| Stable placement versus adaptation | Adapt the view or offer an explicit choice before changing the user's saved arrangement. |
+| Immediate use versus consequential execution | Make harmless repeat actions direct; make the scope of commands, sharing, and external processing inspectable. |
+| Personal themes versus a coherent brand | Keep behavior, hierarchy, state meanings and recognizable composition stable while appearance varies. |
+| Sparse beauty versus dense usefulness | Resolve both conditions. Whitespace belongs to relationships; density belongs to tasks. |
+| Expressive identity versus daily comfort | Give meaningful moments character; keep frequent motion and ambient attention demands low. |
+
+For a contested choice, name the user task, the principle it serves, the competing cost, and the observation that would change the decision. “It looks modern” is a starting preference, not a complete rationale.
+
 ## 1. Make returning to work the success state
 
 Summon's short interaction loop should end with the user confidently back in the original task. Minimize the steps between invocation and useful action. Preserve the existing focus-restoration and Escape rules. An entrance animation should never become a gate that delays input.
@@ -42,7 +59,9 @@ Use material, elevation and motion to establish relationships. Text, controls an
 
 **Review question:** Is the content still readable over a white spreadsheet, a dark terminal and a busy image? **Sources:** Apple and Microsoft material guidance in the [platform study](company-studies/01-platform-and-system-design.md); existing [appearance contract](../../../docs/features/appearance/themes-and-theme-studio.md).
 
-## 6. Assign visual signals one meaning at a time
+## 6. Make hierarchy clear and visual signals distinct
+
+The user should find the important object and action before reading every detail. Establish a small number of levels through placement, grouping, type, contrast and containment. A larger heading cannot repair a layout that groups the wrong things together. Give each component one dominant reading path; do not place title, running state, secondary controls and decoration at equal visual strength. [Hierarchy and grouping examples](09-design-foundations.md).
 
 Hover, keyboard focus, selection, running, saving, error and synchronization are different states. Do not express all of them as the same colored glow. Pair important state with shape, icon or text so hue is not the only cue. Preserve the user's chosen theme while keeping these distinctions stable.
 
@@ -63,6 +82,8 @@ Titles, icons, images, grouping and consistent placement help recognition. Searc
 
 **Example:** A person recognizes their own colored review card, while a teammate finds an unfamiliar card through the Master List. Both can inspect its description and activate it from the keyboard.
 
+**Learning rule:** Teach the visible path first, reveal the shortcut beside the action, and preserve both. A prefilled example should invite one meaningful modification and one successful use. Introduce references when reuse becomes valuable, rather than requiring a new user to learn the whole workbench vocabulary at once. The [interaction chapter](10-spatial-workbench-and-interaction.md) gives an onboarding and growth sequence.
+
 **Review question:** Can a first-time user find the action, and can an experienced user perform it quickly? [Recognition guidance](https://www.nngroup.com/articles/recognition-and-recall/) · [Profiles/Master List owner](../../../docs/features/workspace/profiles-and-master-list.md).
 
 ## 8. Make composition understandable through concrete outcomes
@@ -71,6 +92,8 @@ Show the source reference, its resolved content and the scope of an edit when th
 
 **Example:** Editing a shared rules snippet shows where it is used. A composed review prompt can be inspected as the text that will actually be copied. Broken references or cycles explain what the user can repair.
 
+**Growth rule:** Reuse does not imply execution. A future Card referring to another Card's output should not silently rerun a command or send content to a model. The interface must distinguish a value, an action, and a live subscription before those capabilities can safely share a visual vocabulary. This is a design constraint to explore for the broader ambition, not a new implementation contract.
+
 **Review question:** Can someone predict what changes elsewhere when this item is edited? [Snippet/composition owner](../../../docs/features/cards/snippet-cards-and-composition.md). Future action/AI examples are research proposals, not shipped behavior.
 
 ## 9. Keep identity consistent while allowing personal expression
@@ -78,6 +101,8 @@ Show the source reference, its resolved content and the scope of an edit when th
 A design system should define semantics and component behavior; a theme should change their expression. Preserve the same action hierarchy, state meanings and interaction geometry across themes. Keep the recognizable Summon identity in its mark, tone, structural rhythm and motion, not in a hardcoded accent that overrides personal settings.
 
 **Example:** Kyoto Washi can feel paper-like while Tokyo Night feels darker and more technical. Both still make focus, edits, references and errors understandable. Account pages can use the existing neutral palette without pretending to be a user's live desktop theme.
+
+**Brand rule:** Build recognition from Summon's own behavior: a familiar arrangement arriving beside work, pieces composing into an outcome, and a clean return. A repeatable framing device, distinctive type relationship and restrained motion signature can express those ideas across app icon, website, demonstrations and help. The six directions explore different emotional treatments of that same promise; neutral minimalism is one candidate, not a prerequisite for quality.
 
 **Review question:** Is this a shared semantic rule or only a style preference? Reuse `ResolvedTheme` and shared surfaces rather than adding local exceptions. [Theme system](../../../docs/features/appearance/themes-and-theme-studio.md) · [web UI blueprint](../../../docs/projects/personal-cloud-sync-ui-design.md).
 
@@ -101,7 +126,7 @@ Local-first value should be available before optional accounts or network featur
 
 Use a limited set of expressive moments: invocation, a successful action, a live theme preview, or a clear explanation of composition. Repeated interactions should become comfortable, not theatrical. Marketing can use more expressive scale and storytelling, while preserving an honest view of the product.
 
-**Example:** A concise summon transition establishes the temporary layer. A homepage demonstration shows a prompt assembled from reusable pieces. Neither requires persistent particles, animated borders around every card, or a long transition before input works.
+**Example:** A concise summon transition establishes the temporary layer. A homepage demonstration shows a prompt assembled from reusable pieces. Precise baselines, optical icon placement, comfortable text rhythm, and a well-written empty state create a continuous sense of care. Distinctive illustration or atmosphere can carry more expression on the website while the working content stays steady.
 
 **Review question:** If the effect is removed, what information or feeling is lost—and is that benefit worth its cost? [Modern effects](03-modern-visual-language-and-effects.md) · [Marketing principles](06-marketing-site-strategy.md).
 

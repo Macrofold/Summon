@@ -1,10 +1,10 @@
 # Repository and product context
 
-Snapshot: **1 December 2026**, pinned to [`5c63b0045187babed49bdde2ddf02878e9a52390`](https://github.com/Macrofold/Summon/commit/5c63b0045187babed49bdde2ddf02878e9a52390). This is a design-oriented repository survey, not a line-by-line correctness audit or a new performance measurement.
+Product snapshot: **2 December 2026**, including current `main` at [`888e3605d42ab5f077a5879e9cca44bc26794c09`](https://github.com/Macrofold/Summon/commit/888e3605d42ab5f077a5879e9cca44bc26794c09). The research branch, `design/visual-language-research`, was created from [`5c63b0045187babed49bdde2ddf02878e9a52390`](https://github.com/Macrofold/Summon/commit/5c63b0045187babed49bdde2ddf02878e9a52390). Current-main work was inspected as evidence; it was not merged into the research branch. This is a design-oriented repository survey, not a line-by-line correctness audit or a new performance measurement.
 
 ## 1. What was inspected
 
-The complete recursive tree contains **310 tracked files**. The survey covered the full directory inventory, all seven commits exposed by the history endpoint, branch and pull-request inventories, the root instructions, product vision, current feature specifications, active project plans and focused maintainers' trackers. UI-relevant source owners were inspected to ground the research in the actual product: theme definitions and surface rendering, overlay and card composition, Master List, Theme Studio, status surfaces, Windows overlay components, and the account portal's routes and CSS tokens.
+The product tree contains **310 tracked files**, before research additions. The survey covered the full directory inventory, the seven commits through the branch base and the subsequent 23-file hardening commit on `main`, branch and pull-request inventories, the root instructions, product vision, current feature specifications, active project plans and focused maintainers' trackers. UI-relevant source owners were inspected to ground the research in the actual product: theme definitions and surface rendering, overlay and card composition, Master List, Theme Studio, status surfaces, Windows overlay components, and the account portal's routes and CSS tokens.
 
 | Area | Repository evidence | Design implication |
 | --- | --- | --- |
@@ -18,9 +18,9 @@ The complete recursive tree contains **310 tracked files**. The survey covered t
 
 ### Branch and work inventory
 
-The [GitHub branch inventory](https://api.github.com/repos/Macrofold/Summon/branches?per_page=100) exposed only `main` at the snapshot. The [pull-request inventory](https://api.github.com/repos/Macrofold/Summon/pulls?state=all&per_page=100) was empty. There were no additional remote branches to compare. The research branch was created from that exact head; it does not merge or rewrite other work. Unpushed developer checkouts cannot be inferred from GitHub.
+The [GitHub branch inventory](https://api.github.com/repos/Macrofold/Summon/branches?per_page=100) exposed `main` and `design/visual-language-research`; no other remote branches were present. The [pull-request inventory](https://api.github.com/repos/Macrofold/Summon/pulls?state=all&per_page=100) contained no open or closed pull requests. Unpushed developer checkouts cannot be inferred from GitHub.
 
-The seven visible commits run from the repository baseline through cloud sync, SQLite persistence, Windows parity, and subsequent hardening. The latest head specifically addresses macOS import sync and Windows Browser/WSL/IPC lifecycle and renderer boundaries. This makes the product broader than the root README's earliest macOS foundation snapshot.
+The visible product history runs through cloud sync, SQLite persistence, Windows parity, and subsequent hardening. The latest `main` commit strengthens cross-platform sync contracts, Trash recovery, account deletion, and persistence. Its Windows UI changes clear the Master List query when switching Profiles and reconcile externally changed titles without discarding active drafts. These details reinforce the design need to make scope changes, edit ownership, and recovery understandable. They do not introduce a new marketing site or a selected visual identity. See the [inspected main delta](https://github.com/Macrofold/Summon/compare/5c63b0045187babed49bdde2ddf02878e9a52390...888e3605d42ab5f077a5879e9cca44bc26794c09).
 
 ## 2. The product to design for
 
@@ -52,6 +52,8 @@ These are source/spec observations, not a claim that this research ran either de
 
 The enduring design challenge is not to display every proposed feature. It is to keep a recognizable card system as different kinds of work acquire different behavior.
 
+Three product qualities should guide every exploration: **access** above ongoing work, **authorship** of a familiar personal arrangement, and **composition** of reusable pieces. Each can fail independently. A beautiful board may take too long to reach; an instant launcher may offer little personal arrangement; a flexible workspace may make references and consequences opaque. Summon's opportunity is the relationship among all three.
+
 | Ambition | What the design system must eventually make clear | What should remain quiet |
 | --- | --- | --- |
 | Text and references | Editable source, reusable reference, resolved output, affected dependents | Graph internals and persistent connector lines during ordinary retrieval |
@@ -64,6 +66,8 @@ The enduring design challenge is not to display every proposed feature. It is to
 
 These are research implications, not accepted new feature contracts. Some sync/history concepts are already implemented in source; other ideas remain speculative. The vision file also contains illustrative pricing, willingness-to-pay estimates, productivity claims, platform assumptions and older roadmap language. Those are not validated launch facts. In particular, local storage alone does not establish regulatory compliance, and a historical reference to iCloud/Bonjour does not describe the current AWS/Auth0 sync architecture. Marketing copy should rely on the current owner and verified release evidence.
 
+The competitive premises also need current evidence. Alfred has visual Grid View; Dropover supports more than temporary file holding; Elgato offers a Virtual Stream Deck that can appear near the cursor. The credible distinction is a particular combination of freeform persistent placement, reusable composition, mixed tools, and access above current work. The [adjacent-tool studies](company-studies/04-spatial-and-adjacent-tools.md) analyze that overlap. Avoid categorical claims that launchers have no visual access or that spatial controls require hardware.
+
 ## 4. Existing design decisions to preserve
 
 The app already has a substantial visual system. A new design language must build on its semantic owners rather than introduce unrelated palettes or a second theme engine.
@@ -74,7 +78,7 @@ The app already has a substantial visual system. A new design language must buil
 - [Accessibility/performance targets](../../../docs/features/platform/accessibility-and-performance.md) include under-150-ms summon-to-interactive, readable themes, keyboard operation, text scaling, and reduced-motion/transparency behavior. Those are constraints for future visual work, not measurements made here.
 - App Store and Direct capabilities differ. A screenshot or download page must identify the edition when the difference affects what the user can do.
 
-The six proposed brand directions should therefore be evaluated as **coherent presentations of the same product**, not six competing interaction models. A recognizable Summon identity can coexist with a user's chosen theme.
+The six proposed brand directions should therefore be evaluated as coherent presentations of a common product. Their style boards include exploratory content treatments; current dedicated Snippet cards are compact header surfaces, while the editor exposes text and references. A content preview on a concept board is a proposal, not evidence of current card anatomy. The [interaction chapter](10-spatial-workbench-and-interaction.md) grounds the brief-copy, editing, and live-tool modes in the actual contracts. A recognizable Summon identity can coexist with a user's chosen theme.
 
 ## 5. What the site needs to explain
 

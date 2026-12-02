@@ -2,7 +2,7 @@
 
 - **Applies To:** macOS (App Store & Direct), Windows (Direct)
 - **Status:** Canonical Target Specification *(Proposed — not yet implemented; see [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
-- **Tier:** Standalone Checklist cards are **Basic (Free)**; linking items to `@` clauses and referencing `@Checklist` inside Snippet/AI Transform cards are **Pro** *(see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
+- **Tier:** Standalone Checklist cards are **Basic (Free)**; linking items to `@` clauses and referencing `@Checklist` inside Snippet / AI Task cards are **Pro** *(see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
 - **Related Specs:** [Card Creation & Type System](../workspace/card-creation-and-type-system.md), [Spatial Canvas & Layout](../workspace/spatial-canvas-and-layout.md), [Composable Card Outputs & Token Metrics](../composition/composable-outputs-and-token-metrics.md), [Dynamic Variables & Live System Tokens](../composition/dynamic-variables-and-tokens.md), [Tear-Off Pinning & Hold-to-Peek](../workspace/tear-off-pinning-and-hold-to-peek.md)
 
 ## Maintained records
@@ -75,16 +75,16 @@ Inside the Shared Card Editor for a Checklist card:
   - Separator between emitted items: `Double Newline` *(default when linking `@` cards)*, `Single Newline`, or `Markdown Bullets (- ...)`.
   - Toggle: `"Include unchecked items as Markdown [ ]"` *(default OFF; useful when copying a status checklist into a GitHub PR description!)*.
 - **Quick Actions Toolbar:** **Copy Checked Output**, **Reset to Defaults**, **Uncheck All**, **Check All**.
-- **Live "Used by" Backlinks:** Lists every parent Snippet, AI Transform, or Macro Stack currently referencing this Checklist card, enforcing Summon's Reference-Safe Deletion Guard.
+- **Live "Used by" Backlinks:** Lists every parent Snippet, AI Task, or Macro currently referencing this Checklist card, enforcing Summon's Reference-Safe Deletion Guard.
 
 ---
 
 ## 5. Composable `@` Output & Variable Rules
 
-When a parent Snippet or AI Transform card embeds `@MyChecklist`:
+When a parent Snippet or AI Task card embeds `@MyChecklist`:
 1. Evaluates items strictly in their current list order.
 2. **Checked Plain-Text Item:** Emits its literal `label` text (evaluating any `{{variables}}` or system tokens inside it).
-3. **Checked Linked Item (`linkedCardId`):** Recursively resolves the linked card's output (and collects any interactive `{{variables}}` from that linked card into the parent's unified Fill-In Popover!).
+3. **Checked Linked Item (`linkedCardId`):** Recursively resolves the linked card's output (and collects any interactive `{{placeholders}}` from that linked card into the parent's unified Inline Merge-Tag Filler!).
 4. **Unchecked Item:** Omitted completely (zero blank lines, and any `{{variables}}` inside an unchecked linked card are **NOT** prompted!).
 5. **All Items Unchecked:** Emits `""` cleanly—if a parent card has other surrounding text, that text resolves normally without extra empty separators; if the entire resolved parent output is empty, Summon displays the standard `"‘<Title>’ has no text to copy"` banner.
 6. **Target Card Set to `Local Only` Under Sync:** Follows the exact same cross-boundary sync rule as [Personal Cloud Sync §4](../sync/personal-cloud-sync.md#4-composable--references-across-sync-boundaries)—shows `Local on [Device Name]` and preserves `linkedCardId` untouched.

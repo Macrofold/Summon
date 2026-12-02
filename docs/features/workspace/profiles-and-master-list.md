@@ -63,9 +63,9 @@ Switching from Profile A to Profile B MUST execute cleanly in under `200 ms` wit
 - **Live Search:** Typing in the Master List search bar filters cards using the exact same **3-tier field-priority search engine** as the `@` Mention Picker (Tier 1: Canonical Title → Tier 2: Description → Tier 3: Own Literal Content; prefix matches precede substring matches; matched excerpts highlight exact original substrings).
 - **Virtualized Performance:** Supports `3,000+` cards smoothly via row virtualization while preserving exact per-profile vertical scroll offset across profile switches and overlay dismissals.
 - **Per-Row Presentation & Actions:**
-  - **Card Type Icon** (pulsating with the configured running glow color if that Terminal, Browser, Focus Timer, Macro Stack, or AI Transform card is currently active/running!).
+  - **Card Type Icon** (pulsating with the configured running glow color if that Terminal, Browser, Focus Timer, Macro, AI Task, or AI Quick Chat card is currently active/running—or Amber when waiting for input!).
   - **Title** + optional subtle subtitle (description or matched search excerpt).
-  - **Click Row:** Executes the card's primary action (copies/auto-pastes Snippet, runs Terminal command if idle, expands Browser card, runs Action/Macro/AI Transform, starts/pauses Timer, or opens Checklist/Scratchpad/Reference/Drop Shelf).
+  - **Click Row:** Executes the card's primary action (copies/auto-pastes Snippet, runs Terminal command if idle, expands Browser or AI Quick Chat card, runs Launcher/Macro/AI Task, starts/pauses Timer, or opens Checklist/Scratchpad/Reference/File Board).
   - **Dedicated Visibility Toggle (`Eye` icon):** Toggles `isDedicatedVisible` directly from the row without opening the editor:
     - Turning **OFF** hides the card from the freeform canvas while keeping it fully accessible in the Master List, `@` references, and backlinks (and preserving its stored canvas coordinates!).
     - Turning **ON** restores the card to its saved canvas frame (or assigns a clean cascading frame if it had never been displayed on the canvas before) and brings it to the front.

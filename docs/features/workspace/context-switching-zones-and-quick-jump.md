@@ -75,9 +75,13 @@ Zones use **natural spatial containment** (no rigid parent-child lock-in!):
   - Dragging a card out of a Zone removes it from the Zone immediately with zero friction.
 - **Clicking Empty Space Inside a Zone:**
   - Clicking empty background inside a Zone does **NOT** accidentally dismiss Summon if the user was aiming to select/drag the Zone header; clicking empty canvas backdrop outside all Zones still dismisses Summon normally (or clicking inside a Zone body when not dragging can optionally dismiss—see `OQ-FLOW-03`!).
-- **Collapsible Zone Drawer (Optional Header Chevron `⌄`):**
-  - Clicking a Zone's top-left collapse chevron collapses the Zone into a sleek compact horizontal header pill showing its title + card count (e.g., **`Dev Servers · 4`**), temporarily tucking its contained cards cleanly out of view (while keeping them 100% accessible in the Master List, `@` search, Quick-Jump, and keeping any running Terminal/Browser/Timer sessions alive—showing a pulsing running glow dot right on the collapsed Zone pill if any contained card is running!).
-  - Clicking the collapsed Zone pill expands all its cards straight back to their exact stored coordinates!
+- **Minimize / Collapse & Independent Dual-State Geometry (`expandedFrame` + `collapsedFrame`):**
+  - Clicking a Zone's header **Minimize (`–` / `⌄`)** button tucks all cards whose centers currently lie inside that Zone cleanly out of view on the canvas (while keeping them 100% accessible in the Master List, `@` search, and Quick-Jump, and keeping any running Terminal, Browser, Timer, Macro, or AI sessions alive—displaying a pulsing running-glow or amber-attention dot right on the minimized Zone tile if any contained card is active!).
+  - **Default Minimized Shape (First Collapse):** Collapses cleanly to a compact **draggable square tile** (`112 × 112` logical pt, minimum `72 × 48` pt, anchored initially at the Zone's top-left corner) displaying the Zone's label, card count, and any active running indicator.
+  - **Freely Draggable & 8-Edge Resizable in BOTH Minimized and Expanded States:**
+    - While **Minimized**, the user can drag the collapsed Zone anywhere on the canvas AND resize/reshape it from any of its **8 outer edges and corners** into any custom rectangle, strip, or square (supporting live `16`-pt `Shift`-to-grid snapping)! That custom minimized size and position is saved persistently as `collapsedFrame`—every future minimize returns to that exact reshaped size!
+    - Clicking **Expand (`+` / double-clicking the minimized Zone)** restores the Zone to its exact saved **`expandedFrame`** (resizing or moving the expanded Zone updates `expandedFrame` independently without overwriting your custom `collapsedFrame`!).
+    - **Relative Card Offset Continuity:** If the user drags a Minimized Zone from the left side of the monitor to the right side and later expands it (or expands it in place), its contained cards stay positioned cleanly at their preserved relative offsets inside `expandedFrame` (clamped non-destructively inside usable screen bounds).
 
 ---
 
@@ -93,7 +97,7 @@ While the Summon overlay is open (and focus is NOT inside a text input, terminal
 ### 4.2 Ranking & Actions
 - Uses Summon's exact **3-tier field-priority search engine** (Tier 1: Title → Tier 2: Description → Tier 3: Own Literal Content; prefix matches first) plus recent-use boost when the query is empty (showing your 6 most recently activated cards first!).
 - **Keyboard Actions on the Highlighted Result:**
-  - **`Enter`:** Executes the card's primary action immediately (copies/auto-pastes Snippet, opens Fill-In Popover if variables exist, runs Terminal if idle, expands Browser, runs Action/Macro/AI Transform, starts/pauses Timer). If the card is in another profile, switches smoothly to that profile (or copies directly without disrupting the current profile for Snippets!).
+  - **`Enter`:** Executes the card's primary action immediately (copies/auto-pastes Snippet, opens Inline Merge-Tag Filler if interactive placeholders exist, runs Terminal if idle, expands Browser or AI Quick Chat, runs Launcher/Macro/AI Task, starts/pauses Timer). If the card is in another profile, switches smoothly to that profile (or copies directly without disrupting the current profile for Snippets!).
   - **`⌥+Enter` (macOS) / `Alt+Enter` (Windows):** Copies Snippet without Auto-Paste.
   - **`⌘E` / `Ctrl+E`:** Opens the card directly in the Shared Card Editor.
   - **`⌘P` / `Ctrl+P`:** Pins / unpins the card (Pro).
@@ -105,7 +109,7 @@ While the Summon overlay is open (and focus is NOT inside a text input, terminal
 ## 5. Data Classification, Sync & Export
 
 - **Portable Workspace Data (Synced & Exported in `.summon.json`):**
-  - **Spatial Zones:** Stable UUID, owning `profileId`, label, tint preset, logical `(x, y, width, height)`, `zIndex`, and collapsed boolean.
+  - **Spatial Zones:** Stable UUID, owning `profileId`, label, tint preset, independent `expandedFrame` `(x, y, width, height)` and `collapsedFrame` `(x, y, width, height)`, `zIndex`, and `isMinimized` boolean (along with member card IDs captured while minimized so expanding restores exact membership).
   - **Profile App Bindings (Canonical Cross-OS App Hints):** Travel cleanly across devices!
 - **Portable With Per-OS Family Scope:**
   - OS-specific app identifiers inside Profile App Bindings (macOS bundle IDs stay scoped to macOS; Windows `.exe` names stay scoped to Windows—never overwriting each other on sync!).
@@ -115,9 +119,9 @@ While the Summon overlay is open (and focus is NOT inside a text input, terminal
 
 ## 6. Concrete Worked Examples & Edge Cases
 
-- **Example 1 (Seamless IDE → Figma → Zoom Auto-Morphing):** User binds `"Coding"` to Cursor + Xcode, `"Design Kit"` to Figma, and `"Calls"` to Zoom. Working in Cursor and pressing `⌃Space` reveals `"Coding"` instantaneously. Switching to Figma and pressing `⌃Space` reveals `"Design Kit"` (brand swatches, SVG Drop Shelf, Figma shortcut cheat sheet) with zero manual profile switching.
-- **Example 2 (Dragging a Full "Dev Servers" Spatial Zone):** User places 3 Terminal cards and 1 localhost Browser card inside a subtle blue-tinted `"Dev Servers"` Spatial Zone on the left side of their monitor. Wanting more room for prompts on the left, they drag the `"Dev Servers"` header strip to the right edge—all 4 cards glide cleanly together as one unit!
-- **Example 3 (Collapsed Zone With a Running Dev Server):** User collapses the `"Dev Servers"` Zone into its compact header pill. Because `@ApiTerminal` inside it is actively running `node`, the collapsed pill shows a soft pulsing blue glow dot beside **`Dev Servers · 4`**.
+- **Example 1 (Seamless IDE → Figma → Zoom Auto-Morphing):** User binds `"Coding"` to Cursor + Xcode, `"Design Kit"` to Figma, and `"Calls"` to Zoom. Working in Cursor and pressing `⌃Space` reveals `"Coding"` instantaneously. Switching to Figma and pressing `⌃Space` reveals `"Design Kit"` (brand swatches, SVG File Board, locked Figma shortcut Scratchpad) with zero manual profile switching.
+- **Example 2 (Dragging a Full "Dev Servers" Spatial Zone):** User places 3 Terminal cards and 1 localhost Browser card inside a subtle blue-tinted `"Dev Servers"` Spatial Zone (`460 × 360`) on the left side of their monitor. Wanting more room for prompts on the left, they drag the `"Dev Servers"` header strip to the right edge—all 4 cards glide cleanly together as one unit!
+- **Example 3 (Minimizing & Custom-Reshaping a Zone With a Running Server):** User clicks Minimize (`–`) on `"Dev Servers"`. It collapses into a `112 × 112` square tile; the user drags its right edge to reshape it into a tidy `180 × 64` wide badge in the top corner. Because `@ApiTerminal` inside it is actively running `node`, the `180 × 64` minimized Zone tile shows a soft pulsing blue glow dot beside **`Dev Servers · 4`**. Expanding it restores the `460 × 360` Zone and all 4 cards; minimizing it again returns straight to `180 × 64`!
 - **Example 4 (Cross-Profile Quick-Jump):** User is currently in `"Coding"`, needs their personal mailing address stored in `"Personal"`, presses `⌃Space` → `⌘K` → switches scope to `All Profiles` → types `addr` → presses `Enter` → copies/auto-pastes their address and returns straight to their app in 1.5 seconds!
 
 ---

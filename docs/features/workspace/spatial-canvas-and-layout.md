@@ -39,10 +39,10 @@ When a new card is created in the active profile:
   5. Soft ambient target highlight glow (non-interactive, radiates around highlighted card)
   6. Floating hover description popover
   7. Floating Master List panel
-  8. Expanded Browser Card windows
+  8. Expanded Browser Card, AI Quick Chat & AI Task Result windows
   9. Shared Floating Card Editor
   10. Top HUD pill & status/error banners
-  11. Floating popovers & modals (Fill-In Variable Popover, AI Transform Result Popover, Quick-Jump `⌘K`/`Ctrl+K`, Card Type Picker, Profile modals, Delete confirmation/blocked alerts, Onboarding Welcome Card)
+  11. Floating popovers & modals (Inline Merge-Tag Filler, Quick-Jump `⌘K`/`Ctrl+K`, Card Type Picker, Profile modals, Delete/Cleanup confirmation alerts, Onboarding Welcome Card)
 
 ---
 
@@ -98,8 +98,8 @@ A user frequently creates a layout on a large external monitor (e.g., `2560 × 1
 ## 5. Clean Header-Only & Inline Interactive Card Presentation
 
 To keep the canvas serene, scannable, and free of visual clutter:
-- **Action-Button Cards (`Snippet`, closed/minimized `Browser`, non-mini `Terminal`, `Action`, `Macro Stack`, `AI Transform`):** Always render a clean **header-only surface**—NEVER dumping raw multiline prompt body text onto the canvas tile.
-- **Purpose-Built Inline Surface Cards (`Checklist`, `Scratchpad`, `Reference`, `Focus Timer`, `Drop Shelf`, and mini-terminal-enabled `Terminal`):** Render their clean, purpose-built interactive/glanceable interior whenever sized above their minimum inline threshold (collapsing cleanly to a compact header + summary pill when resized tiny), while reserving the **top header strip** for dragging and the **8 outer edges** for window-style resizing!
+- **Action-Button Cards (`Snippet`, closed/minimized `Browser`, closed/minimized `AI Quick Chat`, non-mini `Terminal`, `Launcher`, `Macro`, `AI Task`):** Always render a clean **header-only surface**—NEVER dumping raw multiline prompt body text onto the canvas tile.
+- **Purpose-Built Inline Surface Cards (`Checklist`, `Scratchpad`, `Reference`, `Focus Timer`, `File Board`, and mini-terminal-enabled `Terminal`):** Render their clean, purpose-built interactive/glanceable interior whenever sized above their minimum inline threshold (collapsing cleanly to a compact header + summary pill when resized tiny), while reserving the **top header strip** for dragging and the **8 outer edges** for window-style resizing!
 
 ### 5.1 Visual Modes on Canvas
 - **No Body-Text Clutter:** Snippet cards NEVER dump raw multiline snippet body text onto the canvas tile.

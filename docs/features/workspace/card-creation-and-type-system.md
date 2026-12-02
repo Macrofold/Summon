@@ -1,14 +1,14 @@
 # Feature Spec: Generalized Card Creation, Type System & Visual Labels
 
 - **Applies To:** macOS (App Store & Direct), Windows (Direct)
-- **Status:** Canonical Specification *(Core `snippet`, `terminal`, `browser` types implemented; expanded 8 card types are Target Specifications — see [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
-- **Related Specs:** [Spatial Canvas & Layout](./spatial-canvas-and-layout.md), [Generalized Composition Engine](../composition/README.md), [Card-Type Specs](../cards/README.md), [Themes & Theme Studio](../appearance/themes-and-theme-studio.md), [JSON Import & Export](../storage/json-import-export.md), [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md)
+- **Status:** Canonical Specification *(Core `snippet`, `terminal`, `browser` types implemented; expanded 9 card types are Target Specifications — see [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
+- **Related Specs:** [Spatial Canvas & Layout](./spatial-canvas-and-layout.md), [Generalized Composition Engine](../composition/README.md), [AI & Agent Suite](../ai/README.md), [Card-Type Specs](../cards/README.md), [Themes & Theme Studio](../appearance/themes-and-theme-studio.md), [JSON Import & Export](../storage/json-import-export.md), [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md)
 
 ---
 
 ## 1. Purpose & Motivation
 
-Summon is designed as an extensible **composable card platform** rather than a single-purpose clipboard box. Built on **11 orthogonal immutable card types**, the card creation, identity, labeling, `@` composition, Tear-Off Pinning, and visual badge systems are generalized so every card plugs seamlessly into the same creation flow, canvas chrome, sync engine, and `.summon.json` persistence contract.
+Summon is designed as an extensible **composable card platform** rather than a single-purpose clipboard box. Built on **12 orthogonal immutable card types**, the card creation, identity, labeling, `@` composition, Tear-Off Pinning, and visual badge systems are generalized so every card plugs seamlessly into the same creation flow, canvas chrome, sync engine, and `.summon.json` persistence contract.
 
 ---
 
@@ -19,17 +19,18 @@ Every card has an **immutable `cardType`** selected at creation time:
 
 | Type ID | Display Name | Top-Left Badge Icon (macOS SF / Win Lucide) | Tier | Primary Activation Action | Running-State Eligible | Default Title |
 | --- | --- | --- | --- | --- | --- | --- |
-| `snippet` | **Snippet** | `doc.on.doc` / `copy` | Basic | Resolves `@` references & `{{vars}}` and copies (or auto-pastes) plain text | No | `Untitled Snippet` |
-| `terminal` | **Terminal** | `terminal` / `terminal` | Basic *(Direct/Win)* | Runs configured `cd <dir> && <cmd>` (evaluating `{{vars}}`) when idle (no-op if any process is running) | **Yes** — detects any live child/foreground process | `Terminal Action` |
+| `snippet` | **Snippet** | `doc.on.doc` / `copy` | Basic | Resolves `@` references & inline `{{...}}` tags and copies (or auto-pastes) plain text | No | `Untitled Snippet` |
+| `terminal` | **Terminal** | `terminal` / `terminal` | Basic *(Direct/Win)* | Runs configured `cd <dir> && <cmd>` (evaluating `{{...}}`) when idle (no-op if any process is running) | **Yes** — detects any live child/foreground process | `Terminal Action` |
 | `browser` | **Browser** | `globe` / `globe` | Basic | Expands into saved browser window size & loads configured Home URL (or restores live session) | **Yes** — active whenever web session is alive (expanded or minimized) | `Web Page` |
 | `checklist` | **Checklist** | `checklist` / `list-checks` | Basic *(clauses: Pro)* | Toggles checkboxes inline on canvas; header click opens editor or copies checked `@` clause output | No | `Checklist` |
-| `scratchpad` | **Scratchpad** | `note.text` / `sticky-note` | Basic | Directly editable inline on canvas; Master List / header copy copies full text | No | `Scratchpad` |
-| `reference` | **Reference** | `book.pages` / `book-open` | Basic *(Palette: Pro)* | Displays glanceable Markdown/tables, clickable Color Swatches, or zoomable Reference Image inline | No | `Reference` |
-| `action` | **Action** | `bolt.fill` / `zap` | Pro | Launches parameterized URL/deep link, runs Apple Shortcut (macOS), opens target, or runs preset | No | `Quick Action` |
-| `macro` | **Macro Stack** | `square.stack.3d.up` / `layers` | Pro | Runs an ordered `@`-chained sequence of card steps with unified `{{var}}` prompting | **Yes** — active while macro steps or delays execute | `Macro Stack` |
+| `scratchpad` | **Scratchpad** | `note.text` / `sticky-note` | Basic | Rich-Markdown editor inline on canvas (with 1-click Read-Only Cheat Sheet Lock `🔒`) | No | `Scratchpad` |
+| `reference` | **Reference** | `swatchpalette` / `palette` | Basic *(Palette: Pro)* | Displays clickable **Color Swatch Palette** or **Zoomable Reference Image** inline | No | `Reference` |
+| `launcher` | **Launcher** | `bolt.fill` / `zap` | Pro | Launches parameterized URL/deep link, runs Apple Shortcut (macOS), opens app/folder, or runs preset | No | `Launcher` |
+| `macro` | **Macro** | `square.stack.3d.up` / `layers` | Pro | Runs an ordered multi-step sequence of existing cards with unified up-front input prompting | **Yes** — active while macro steps or delays execute | `Macro` |
 | `timer` | **Focus Timer** | `timer` / `timer` | Pro | Starts/pauses Pomodoro, countdown, or stopwatch inline on canvas | **Yes** — active while timer is ticking | `Focus Timer` |
-| `shelf` | **Drop Shelf** | `tray.and.arrow.down` / `folder-down` | Pro | Drag files in/out spatially or copy checked text files as an AI Context Pack | No | `Drop Shelf` |
-| `ai_transform` | **AI Transform** | `sparkles` / `wand-sparkles` | Pro | Runs user-initiated On-Device, local Ollama, or BYOK AI transform on clipboard / `@` context | **Yes** — active while streaming a model response | `AI Transform` |
+| `file_board` | **File Board** | `tray.and.arrow.down` / `folder-down` | Pro | Drag/paste files, screenshots, logos, and PDFs onto the board and drag them out across Spaces/apps | No | `File Board` |
+| `ai_task` | **AI Task** | `sparkles` / `wand-sparkles` | Pro | Runs 1-click or input-driven AI/Agent task (subscription CLI agent + worktree, API key, Ollama, or Apple Intelligence) with UI-fied result & chat | **Yes** — pulses while running; **Amber** when waiting for input/approval | `AI Task` |
+| `ai_chat` | **AI Quick Chat** | `bubble.left.and.terminal` / `message-square-code` | Pro *(Direct/Win)* | Opens a sizable resizable floating terminal session running a configured subscription CLI agent | **Yes** — active while session is alive; **Amber** when waiting for input | `AI Quick Chat` |
 
 ### 2.2 Immutability Contract
 - **Locked After Creation:** Once a card is created with a `cardType`, its type **cannot be changed**.
@@ -47,10 +48,10 @@ Triggered whenever the user clicks **`+ New`** (from the Master List or HUD).
 ### 3.1 Layout & Ordering
 - Compact floating modal centered over the overlay showing:
   - Header: **`New Card`** + subtitle `"Choose a card type for <Active Profile Name>"`.
-  - **Typeahead Search Input:** Focused immediately on open (`"Filter…"`), matching against each type's display name, subtitle, and rich search keywords (e.g., typing `"shell"`, `"zsh"`, `"claude"`, `"pwsh"`, `"npm"` matches **Terminal**; `"url"`, `"chrome"`, `"localhost"` matches **Browser**; `"prompt"`, `"copy"`, `"text"` matches **Snippet**; `"todo"`, `"toggle"`, `"pre-flight"` matches **Checklist**; `"note"`, `"sticky"` matches **Scratchpad**; `"cheat"`, `"markdown"`, `"palette"`, `"swatch"` matches **Reference**; `"shortcut"`, `"link"`, `"stream deck"` matches **Action** / **Macro Stack**; `"pomodoro"`, `"countdown"` matches **Focus Timer**; `"file"`, `"drop"`, `"context"`, `"brand"` matches **Drop Shelf**; `"ai"`, `"llm"`, `"ollama"`, `"grammar"` matches **AI Transform**).
-  - **Progressive Grid Ordered by Most Recent (Zero Overwhelm Across 11 Types):**
+  - **Typeahead Search Input:** Focused immediately on open (`"Filter…"`), matching against each type's display name, subtitle, and rich search keywords (e.g., typing `"shell"`, `"zsh"`, `"pwsh"`, `"npm"` matches **Terminal**; `"url"`, `"chrome"`, `"localhost"` matches **Browser**; `"prompt"`, `"copy"`, `"text"` matches **Snippet**; `"todo"`, `"toggle"`, `"pre-flight"` matches **Checklist**; `"note"`, `"markdown"`, `"cheat"` matches **Scratchpad**; `"palette"`, `"swatch"`, `"diagram"` matches **Reference**; `"shortcut"`, `"link"`, `"open"` matches **Launcher**; `"sequence"`, `"workflow"`, `"stream deck"` matches **Macro**; `"pomodoro"`, `"countdown"` matches **Focus Timer**; `"file"`, `"drop"`, `"screenshot"`, `"brand"` matches **File Board**; `"agent"`, `"claude"`, `"codex"`, `"worktree"`, `"rewrite"` matches **AI Task** & **AI Quick Chat**).
+  - **Progressive Grid Ordered by Most Recent (Zero Overwhelm Across 12 Types):**
     - Top strip displays the user's **3 most recently created card types** (`Recent` pill on index `0`) for 1-click/1-keystroke creation.
-    - Below the Recent row (or when browsing without a search query), remaining types group cleanly into a compact responsive 3-column grid across three intuitive groups: **Compose & Notes** (`Snippet`, `Checklist`, `Scratchpad`, `Reference`), **Run & Automate** (`Terminal`, `Browser`, `Action`, `Macro Stack`), and **Tools & AI** (`Focus Timer`, `Drop Shelf`, `AI Transform`).
+    - Below the Recent row (or when browsing without a search query), types organize cleanly into a compact responsive 3-column grid across three intuitive groups: **Compose & Visuals** (`Snippet`, `Scratchpad`, `Checklist`, `Reference`), **Run & Stage** (`Terminal`, `Browser`, `Launcher`, `Macro`, `File Board`, `Focus Timer`), and **AI & Agents** (`AI Task`, `AI Quick Chat`).
     - Pro-only card types display a calm, subtle **`Pro`** pill when the user is on Basic; clicking one opens the non-blocking Pro trial/upgrade sheet (see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md)).
     - Selecting a type moves it to index `0` of `recentCardTypes` and persists that preference.
   - **Empty Search State:** If the filter matches zero card types, displays `"No card types match ‘<query>’"` cleanly without collapsing modal height.
@@ -70,8 +71,8 @@ Triggered whenever the user clicks **`+ New`** (from the Master List or HUD).
 
 Every card on the canvas displays its **Card Type Corner Badge** in the top-left corner (`5–8` pt inset):
 - **Idle State:** Crisp, subtle type icon tinted harmonically with the card's foreground color so it signals card type at a glance without overpowering the title or hero visual.
-- **Active / Running State (Terminal, Browser, Focus Timer, Macro Stack, and AI Transform cards):**
-  - The top-left type icon transitions to the user's configured **Running Glow Color** (default `#3B82F6` soft electric blue) and emits a **soft, smooth pulsating glow** (gentle breathing radius/opacity loop).
+- **Active / Running State (Terminal, Browser, Focus Timer, Macro, AI Task, and AI Quick Chat cards):**
+  - The top-left type icon transitions to the user's configured **Running Glow Color** (default `#3B82F6` soft electric blue) and emits a **soft, smooth pulsating glow** (gentle breathing radius/opacity loop; **Amber** attention state when an `AI Task` or `AI Quick Chat` pauses waiting for user approval/input).
   - Under OS **Reduce Motion**, the glow renders as a crisp, steady static halo (zero pulsing animation).
   - The glow color is customizable in **Theme Studio → Card Surface & Glow** via 6 curated presets (`#3B82F6` Blue, `#06B6D4` Cyan, `#10B981` Emerald, `#8B5CF6` Violet, `#F43F5E` Rose, `#F59E0B` Amber) or any custom hex color from the color picker, and is saved per custom theme as well.
 
@@ -131,13 +132,14 @@ All card types share one movable, 8-edge-resizable **Shared Card Editor** (`defa
   - `terminal`: Working directory + Choose… folder picker, Windows/per-card Shell selector, Command on Card Click (with `{{variable}}` support), Show interactive terminal on canvas card toggle, full embedded live terminal toolbar + PTY view, and live **Used by** backlinks.
   - `browser`: Home URL field (with `{{variable}}` support), session status, Open/Minimize/Close controls, Open in System Browser (`↗`), remember-window-size reset, and live **Used by** backlinks.
   - `checklist`: Reorderable checklist item builder, per-item `@` card linking & default-checked toggle, separator/Markdown options, quick Copy/Reset bar, and live **Used by** backlinks.
-  - `scratchpad`: Larger writing area, live Word/Char/Token footer, Copy All/Clear controls, and live **Used by** backlinks.
-  - `reference`: Sub-mode switcher (`Markdown` / `Color Palette` / `Reference Image`), sub-mode editor/bulk swatch import/image slot, and live **Used by** backlinks.
-  - `action`: Action kind picker (`URL / Deep Link`, `Apple Shortcut`, `Open Target`, `System Preset`), target/input fields with `{{variable}}` support, confirmation & dismiss toggles, and live **Used by** backlinks.
-  - `macro`: Reorderable step builder (`@` card steps + Delay/Switch Profile), error policy (`Stop on error` vs `Continue`), dismiss setting, and live **Used by** backlinks.
+  - `scratchpad`: Rich-Markdown editor + formatting toolbar, Read-Only Lock toggle, Word/Char/Token footer, Copy All/Clear controls, and live **Used by** backlinks.
+  - `reference`: Sub-mode switcher (`Color Palette` / `Reference Image`), swatch builder + bulk CSS/Tailwind importer or sanitized image slot, and live **Used by** backlinks.
+  - `launcher`: Launcher kind picker (`URL / Deep Link`, `Apple Shortcut`, `Open App/File/Folder`, `Workspace Preset`), target/input fields with `{{...}}` support, confirmation & dismiss toggles, and live **Used by** backlinks.
+  - `macro`: Reorderable step builder (`@` card steps + Delay/Pin/Switch Profile), error policy (`Stop on error` vs `Continue`), dismiss setting, and live **Used by** backlinks.
   - `timer`: Mode switcher (`Pomodoro` / `Countdown` / `Stopwatch`), duration/cycle controls, chime & completion-action settings, and live **Used by** backlinks.
-  - `shelf`: List/Grid toggle, AI Context Mode toggle, Managed Vault vs. Live File Reference default, item list with checkboxes/token counts/Relink controls, and live **Used by** backlinks.
-  - `ai_transform`: Composable prompt editor (`@` refs + `{{vars}}`), collapsible System Instructions, Provider & Model selector, Output Delivery mode (`Preview & Confirm` vs `Direct Copy/Auto-Paste`), creativity preset, and live **Used by** backlinks.
+  - `file_board`: Visual Grid/List toggle, Managed Vault vs. Live Local Shortcut default, item list with Quick Preview/Relink/Clear controls.
+  - `ai_task`: Unified Model/Agent picker (`Settings → AI & Agents`), composable prompt editor (`@` refs + `{{...}}` tags + Presets), CLI Agent folder/branch/isolated-worktree/permission controls, notification & delivery settings, and live **Used by** backlinks.
+  - `ai_chat`: CLI Agent & Model picker, Working Folder + optional isolated-worktree toggle, optional kickoff prompt, and notification toggle.
 - **Collapsible Appearance Section:** Label mode (`Text` / `Icon` / `Image`), Show Title toggle, live mini-card preview, Color Presets, custom swatches/pickers, Dedicated Canvas Visibility toggle, and **Delete Card** button. Defaults collapsed on Terminal and Browser cards (keeping live terminal and URL controls above the fold) and accessible below the body on Snippet cards.
 - **Debounced Non-Blocking Autosave:** Edits autosave automatically (~250 ms debounce) without blocking typing; closing the editor or quitting flushes immediately.
 

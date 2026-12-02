@@ -1,9 +1,10 @@
-# Feature Spec: Scratchpad Cards & Glanceable Reference Cards
+# Feature Spec: Rich-Markdown Scratchpad Cards & Visual Reference Cards
 
 - **Applies To:** macOS (App Store & Direct), Windows (Direct)
 - **Status:** Canonical Target Specification *(Proposed — not yet implemented; see [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
-- **Tier:** `Scratchpad` cards and `Reference` cards (`Markdown` & `Image` sub-modes) are **Basic (Free)**; `Reference` **Color Swatch Palette** mode and referencing `@Scratchpad` / `@Reference` inside parent prompts are **Pro** *(see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
+- **Tier:** `Scratchpad` cards (including Read-Only Cheat Sheet Lock) and `Reference` (`Reference Image` mode) are **Basic (Free)**; `Reference` **`Color Swatch Palette`** mode and referencing `@Scratchpad` / `@Reference` inside parent prompts are **Pro** *(see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
 - **Related Specs:** [Card Creation & Type System](../workspace/card-creation-and-type-system.md), [Spatial Canvas & Layout](../workspace/spatial-canvas-and-layout.md), [Composable Card Outputs & Token Metrics](../composition/composable-outputs-and-token-metrics.md), [Tear-Off Pinning & Hold-to-Peek](../workspace/tear-off-pinning-and-hold-to-peek.md), [Overlay Lifecycle & Focus](../platform/overlay-lifecycle-and-focus.md)
+- **Related Research:** [Community Workflow Research §3.1 (Single Rich-Markdown Scratchpad vs. Split Note Types)](../../research/desktop-agent-and-hud-workflows.md#31-finding-5--one-fast-rich-markdown-scratchpad-beats-split-note-vs-cheat-sheet-types)
 
 ## Maintained records
 
@@ -12,103 +13,95 @@
 
 ---
 
-## 1. Purpose & Motivation
+## 1. Purpose & Clear Role Separation
 
-Summon intentionally keeps **Snippet cards** header-only so copy buttons stay crisp and clutter-free. However, both AI developers and visual knowledge workers also need two complementary on-canvas text/visual primitives whose content is meant to be **typed into** or **read at a glance** directly on the spatial board:
+Summon intentionally keeps **Snippet cards** header-only so copy buttons stay crisp. For content meant to be **written, formatted, or visually inspected right on the canvas**, Summon separates **rich text/Markdown notes** cleanly from **visual media references** so users never hesitate over which card type to pick:
 
-1. **Scratchpad Card (`scratchpad`):** Zero-friction live editable brain-dump surface. Press `⌃Space`, click directly into the card, type a fleeting thought, debugging clue, or call note, press `Esc`—back in your app in 3 seconds without ever launching Notes or Obsidian.
-2. **Reference / Cheat Sheet Card (`reference`):** Read-optimized visual reference surface displayed cleanly right on the canvas (Markdown tables, keyboard shortcut cheat sheets, interactive 1-click Color Swatch palettes, or zoomable reference diagrams/images)—designed to shine with **Hold-to-Peek** and **Tear-Off Pinning**.
-
----
-
-## 2. Scratchpad Cards (`cardType = scratchpad`)
-
-### 2.1 Core On-Canvas Behavior
-- **Always Directly Editable (When Card Size `≥ 160 × 100` pt):**
-  - **Header Strip (~26 pt):** Top-left Scratchpad badge (`note.text` / `sticky-note`), card title, subtle live `Save` status dot when dirty, and top-right hover controls: **Copy All (`⧉`)**, **Clear (`⌫`)**, **Pin (`📌`)**, and **Edit (`✎`)**.
-  - Dragging the header strip moves the card; dragging any of the 8 outer edges resizes it smoothly.
-  - **Editable Body Surface:** Clicking anywhere inside the body places the text caret immediately so the user can type, paste, select, and scroll plain text or lightweight Markdown directly on the canvas—**without** opening the modal Card Editor and **without** dismissing Summon!
-  - **Compact Fallback (`< 160 × 100` pt):** Displays header + muted 2-line preview; clicking opens the Shared Card Editor focused in the Scratchpad text area.
-- **Autosave & Undo:**
-  - Debounced non-blocking autosave (~250 ms) with immediate synchronous flush on overlay dismiss, profile switch, or app quit.
-  - Full standard undo/redo (`⌘Z` / `⇧⌘Z` on macOS; `Ctrl+Z` / `Ctrl+Y` on Windows).
-- **Safe 1-Click Clear:**
-  - Clicking **Clear (`⌫`)** empties the Scratchpad text and immediately shows a `5`-second inline undo bar inside the card (`"Scratchpad cleared — Undo"`) AND records a pre-clear Version History snapshot if the card had non-empty text, so accidental clears are always recoverable!
-- **Copy All (`⧉`) & Master List Activation:**
-  - Clicking **Copy All** (or clicking the Scratchpad row in the Master List) copies the Scratchpad's full text to the clipboard (respecting Auto-Paste settings, or `⌥+Click`/`Alt+Click` copy-only). If empty, shows `"‘<Title>’ is empty"`.
-- **Keyboard & Escape Layering:**
-  - While typing inside an on-canvas Scratchpad, `Enter`, `Space`, and typing NEVER trigger canvas shortcuts or Quick-Jump.
-  - Pressing **`Esc`** while focused inside a Scratchpad commits edits and **releases text focus back to the canvas** (pressing `Esc` a second time dismisses the Summon overlay; pressing the global summon hotkey `⌃Space` / `Ctrl+Space` flushes edits and dismisses immediately in one stroke!).
-- **Optional Timestamp Insert Shortcut:** `⌘⇧D` (macOS) / `Ctrl+Shift+D` (Windows) inserts a clean local timestamp header (e.g., `## 14:20 — `) at the caret for quick running daily logs.
-
-### 2.2 Composable `@` Output
-- Referencing `@DailyScratchpad` inside a Snippet or AI Transform card embeds the Scratchpad's live text verbatim (e.g., building `@EndOfDayStandup` or `@AskClaudeWithNotes` automatically from notes jotted all day).
+| Card Type | Role on the Board | When to Pick It |
+| --- | --- | --- |
+| **1. Scratchpad (`scratchpad`)** | **All rich-text & Markdown notes, lists, tables, and text cheat sheets.** Directly editable inline on the canvas with rich formatting buttons, plus a 1-click **Read-Only Lock (`🔒`)** when you want an accident-proof cheat sheet! | Quick call notes, daily brain dumps, bulleted/numbered agendas, Vim/Git/SQL shortcut tables, meeting talking points. |
+| **2. Reference (`reference`)** | **Non-note visual reference media:** interactive **Color Swatch Palettes** and **Zoomable Reference Images** (diagrams, wireframes, charts, maps). | Brand color tokens for 1-click `#HEX`/`RGB`/CSS copy; architecture diagrams, UI mockups, or maps for Hold-to-Peek and Pinning. |
 
 ---
 
-## 3. Glanceable Reference / Cheat Sheet Cards (`cardType = reference`)
+## 2. Rich-Markdown Scratchpad Cards (`cardType = scratchpad`)
 
-Reference cards are **read-first, non-editing** surfaces on the canvas (all content authoring happens calmly inside the Shared Card Editor so users never accidentally scramble a cheat sheet while clicking or peeking!).
+> **Community Workflow Grounding ([Research §3.1](../../research/desktop-agent-and-hud-workflows.md#31-finding-5--one-fast-rich-markdown-scratchpad-beats-split-note-vs-cheat-sheet-types)):** High-engagement `r/macapps` floating-note workflows consistently favor a single fast, rich-Markdown note surface (with both formatting buttons and live Markdown typing shortcuts) plus a simple lock toggle over maintaining separate "note" and "Markdown reference" card types.
 
-Every Reference card chooses one of **three visual content sub-modes** (switchable in the Card Editor):
+### 2.1 Feature-Complete Rich Markdown Editing (Inline on Canvas & in Card Editor)
+Underneath, every Scratchpad stores clean, portable **GitHub-Flavored Markdown**—while rendering live rich typography as you type (WYSIWYG / hybrid rich-Markdown editing, with a 1-click **`Raw Markdown`** toggle in the Card Editor whenever you want to edit raw syntax directly):
 
-### 3.1 Sub-Mode A: Formatted Markdown & Tables (`markdown` — Default)
-- Renders clean, theme-harmonious **GitHub-Flavored Markdown** directly inside the card tile:
-  - Headings (`#`, `##`, `###`), bold/italic/strikethrough, inline `code`, syntax-tinted fenced code blocks (with a hover 1-click **Copy Block** button on each code block!), bullet/numbered lists, blockquotes, horizontal rules, and crisp **compact tables** (ideal for keyboard shortcut maps like Vim, Blender, Figma, SQL, or RPG stat blocks).
-  - Clicking a standard `https://` / `http://` link inside a Reference card opens it in the user's default system browser.
-  - Scrollable vertically when content exceeds the card frame; respects **Reading Text Scale** and WCAG 2.1 AA contrast across all 18 themes.
-  - **Primary Click Behavior:** Clicking the header or Master List row opens the card in an expanded **Reader Popover** (or copies raw Markdown if `"Copy Markdown on header click"` is toggled ON).
+- **Rich Formatting Supported Out of the Box:**
+  - **Bold** (`⌘B` / `Ctrl+B` or `**text**`) and **Italics** (`⌘I` / `Ctrl+I` or `*text*`),
+  - **Strikethrough** (`⇧⌘X` / `Ctrl+Shift+X` or `~~text~~`) and **Underline** (`⌘U` / `Ctrl+U`),
+  - **Headings** (`H1`, `H2`, `H3` via toolbar or `# `, `## `, `### `),
+  - **Bullet Lists** (`⇧⌘8` / `Ctrl+Shift+8` or `- ` / `* `) and **Numbered Lists** (`⇧⌘7` / `Ctrl+Shift+7` or `1. `) with automatic continuation on `Enter`, clean list exit on second `Enter` on an empty bullet, and multi-level indent/outdent via **`Tab` / `Shift+Tab`**,
+  - **Inline Checkboxes** (`- [ ]` / `- [x]`) clickable directly inside the note,
+  - **Inline `Code`** (`` `code` ``) and **Fenced Code Blocks** (` ```lang `) with syntax highlighting and a subtle hover **1-click Copy Block** button on every code block,
+  - **Blockquotes** (`> `), **Horizontal Dividers** (`---`), and **Compact Tables** (clean grid table insertion & Tab-between-cells navigation),
+  - **Clickable Hyperlinks** (`⌘K` / `Ctrl+K` while text is selected to wrap a URL, or auto-linked `https://` URLs; `⌘+Click` / `Ctrl+Click` opens links while unlocked, single-click opens links when **Locked**!).
+- **Clean Contextual Rich-Text Toolbar:**
+  - **Calm When Idle:** When a Scratchpad card is not focused for typing, formatting buttons stay tucked away so the canvas remains serene.
+  - **Instant Toolbar on Focus / Selection:** Focusing inside an unlocked Scratchpad (or selecting text) reveals a crisp, compact formatting bar right below the card's header strip (and permanently at the top of the Shared Card Editor):
+    **`H▾` · `B` · `I` · `S` · `• List` · `1. List` · `☑` · `<>` · `Link` · `Table`** (with full tooltips and keyboard shortcut hints).
+  - **Smart Paste:** Pasting rich text from web pages, Docs, Notion, or Slack converts cleanly to structured Markdown; **`⇧⌥⌘V` (macOS) / `Ctrl+Shift+V` (Windows)** pastes unformatted plain text.
 
-### 3.2 Sub-Mode B: Interactive Color Swatch Palette (`palette` — Pro)
-Designed specifically for designers, front-end engineers, and brand/content creators:
-- Stores an ordered list of named color swatches: `name` (e.g., `"Brand Indigo"`), `hex` (e.g., `"#4F46E5"`), and optional `token` (e.g., `"bg-indigo-600"` or `"--color-accent"`).
-- **Canvas Presentation:**
-  - Displays crisp rounded color tiles arranged responsively in a clean grid (auto-fitting tile width as the user resizes the card!), showing swatch color, optional name, and hex code—with automatic WCAG-legible light/dark label contrast on top of each swatch.
-- **1-Click Swatch Copy:**
-  - Clicking **any individual swatch** immediately copies its color value in the card's active copy format (**Hex `#4F46E5`**, **RGB `rgb(79, 70, 229)`**, **HSL**, or **Custom Token `bg-indigo-600`**), flashes a brief `✓ #4F46E5` pill directly on that swatch, and respects Auto-Paste (`⌥+Click`/`Alt+Click` copies without Auto-Paste, and user can toggle `"Keep overlay open after swatch copy"` for rapid multi-color sampling!).
-- **Quick Format Switcher:** Compact pill in the card header (`HEX` / `RGB` / `HSL` / `TOKEN`) lets the user switch output format in 1 click without opening the editor.
+### 2.2 1-Click Read-Only Lock (`🔒` Cheat Sheet Mode)
+- Every Scratchpad header includes a subtle **Lock (`🔓` / `🔒`)** toggle button (persisted per card):
+  - **Unlocked (`🔓` — Default):** Clicking inside the card places the cursor immediately for zero-friction typing and formatting.
+  - **Locked (`🔒` — Read-Only Cheat Sheet Mode):**
+    - Disables text editing and hides the formatting bar so clicking, scrolling, **Hold-to-Peeking**, or **Tear-Off Pinning** never accidentally types stray characters into a carefully formatted Vim/Git shortcut table or call script!
+    - Single-clicking links opens them directly, and hovering any fenced code block still offers 1-click **Copy Block**.
+    - Clicking `🔒` unlocks immediately whenever you want to update the cheat sheet.
 
-### 3.3 Sub-Mode C: Zoomable Reference Image (`image`)
-Designed for architecture diagrams, keyboard layout graphics, UI mockups, camera framing charts, and tabletop maps:
-- Uses Summon's exact **Image Sanitization Pipeline** (still raster formats only, `≤ 25 MB`, `≤ 16,384 px`, `≤ 64 MP`, EXIF stripped, deduplicated SHA-256 PNG storage—with higher detail ceiling `≤ 2,048 px` max dimension specifically for Reference Image cards so fine text in diagrams stays sharp!).
-- **Canvas Presentation:** Displays the crisp aspect-fit image edge-to-edge inside the card frame with an optional subtle caption bar.
-- **Interactive Inspection:** Double-clicking the image (or clicking the hover **Zoom (`🔍`)** button) opens a clean floating **Lightbox Viewer** supporting scroll/pinch zoom (`50%`–`400%`), pan, and 1-click **Copy Image to Clipboard** (`Esc` closes the lightbox without dismissing Summon).
-
----
-
-## 4. Card Editor Capabilities
-
-- **Scratchpad Editor:** Larger resizable writing surface, live Word / Character / Token footer counter, **Copy All**, **Clear**, live **"Used by"** backlinks, and collapsible Appearance section.
-- **Reference Card Editor:**
-  - Sub-mode segmented picker (`Markdown` / `Color Palette` / `Reference Image`).
-  - *Markdown:* Split or toggleable **Write / Preview** editor with Markdown formatting helper bar (Heading, Bold, Code, Table template) and live Word/Token count.
-  - *Color Palette:* Add/reorder/delete swatches, native OS color picker + hex paste, **Bulk Import Swatches** (paste CSS variables, Tailwind tokens, or newline-separated hex codes to populate a full palette in 1 click!), and default copy format selector.
-  - *Reference Image:* Native file picker / paste-image-from-clipboard (`⌘V`/`Ctrl+V`) / drag-and-drop image slot + optional caption and Alt Text for accessibility.
-  - Live **"Used by"** backlinks and collapsible Appearance section.
+### 2.3 Canvas Lifecycle, Safe Clear & Composable `@` Output
+- **Canvas Geometry:** Directly readable/editable inline whenever sized `≥ 160 × 100` pt (shrinking smaller collapses cleanly to a compact header + 2-line preview). Dragging the top header strip moves the card; dragging any of the 8 outer edges resizes it.
+- **Header Actions:** **Lock (`🔒`)**, **Copy All (`⧉`)**, **Clear (`⌫` — hidden when Locked!)**, **Pin (`📌`)**, and **Edit (`✎`)**.
+- **Safe Undoable Clear:** Clicking **Clear (`⌫`)** shows a `5`-second inline **`Scratchpad cleared — Undo`** bar AND saves a pre-clear Version History snapshot if non-empty.
+- **Timestamp Shortcut:** `⌘⇧D` (macOS) / `Ctrl+Shift+D` (Windows) inserts a clean timestamp heading (`### 18:20 — `) for running daily logs.
+- **Escape Layering:** Pressing `Esc` while typing inside an on-canvas Scratchpad flushes edits and releases text focus back to the canvas (`Esc` a second time—or pressing `⌃Space` / `Ctrl+Space` once—hides Summon immediately).
+- **Composable `@` Output:** Referencing `@WorkScratchpad` inside any Snippet or **AI Task** embeds its clean Markdown text verbatim!
 
 ---
 
-## 5. Data Classification, Sync & Export
+## 3. Visual Reference Cards (`cardType = reference`)
 
-- **Portable Workspace Data:**
-  - Scratchpad text content (synced and exported in `.summon.json`—users who want a private scratchpad toggle `Sync OFF` on that single card per [Personal Cloud Sync §3](../sync/personal-cloud-sync.md#3-granular-sync-controls-workspace-level--widget-level-toggles)!).
-  - Reference card sub-mode, Markdown body, Color Swatch entries & copy format, Reference Image caption/alt-text, and sanitized SHA-256 PNG asset (embedded in `.summon.json` and synced lazily via the cloud asset store).
-- **Strictly Local:** Unsaved transient scroll position inside long Markdown cards and lightbox zoom state.
+Reference cards are dedicated exclusively to **visual, non-note reference media** across two sub-modes (selectable in the Shared Card Editor):
+
+### 3.1 Sub-Mode A: Interactive Color Swatch Palette (`palette` — Pro)
+Built for designers, front-end engineers, and brand/content creators:
+- Stores an ordered list of named swatches: `name` (e.g., `"Brand Indigo"`), `hex` (`"#4F46E5"`), and optional `token` (`"bg-indigo-600"` or `"--color-accent"`).
+- **Responsive Swatch Grid:** Renders crisp color tiles adapting smoothly to card width/height, with WCAG-legible light/dark labels on each swatch.
+- **1-Click Copy + Format Pill (`HEX` / `RGB` / `HSL` / `TOKEN`):**
+  - Clicking **any individual swatch** copies its color value in the active format, flashes `✓ #4F46E5` on that tile, and respects Auto-Paste (`⌥+Click` / `Alt+Click` copies without Auto-Paste; optional per-card toggle `"Keep overlay open after swatch copy"` for multi-color sampling).
+- **Bulk Import in Editor:** Paste CSS custom properties, Tailwind config snippets, or hex lists to populate an entire palette in 1 click!
+
+### 3.2 Sub-Mode B: Zoomable Reference Image (`image` — Basic)
+Built for architecture diagrams, UI mockups, keyboard layout graphics, camera framing guides, and tabletop maps:
+- Validated through Summon's **Image Sanitization Pipeline** (still raster images only, `≤ 25 MB` input, `≤ 16,384 px`, `≤ 64 MP`, EXIF stripped, SHA-256 deduplicated PNG—downsampled gently to **`≤ 2,048 px`** max dimension so fine diagram labels stay razor-sharp on Retina/4K displays!).
+- Supports native file picker, drag-and-drop, or **`⌘V` / `Ctrl+V` clipboard screenshot paste** inside the Card Editor, plus optional caption and accessibility Alt Text.
+- **Interactive Lightbox Zoom:** Double-clicking the image (or clicking hover **Zoom `🔍`**) opens a floating Lightbox supporting scroll/pinch zoom (`50%`–`400%`), pan, and 1-click **Copy Image to Clipboard** (`Esc` closes Lightbox without dismissing Summon).
 
 ---
 
-## 6. Concrete Worked Examples & Edge Cases
+## 4. Data Classification, Sync & Export
 
-- **Example 1 (3-Second Scratchpad Capture During a Call):** User is on a video call, presses `⌃Space`, clicks into their `"Meeting Scratchpad"` card, types `"Ask Dana about Q2 budget by Fri"`, and presses `⌃Space` to hide Summon. Later, clicking their `"@FollowUpEmail"` Snippet (which embeds `@MeetingScratchpad`) automatically includes all notes captured during the call!
-- **Example 2 (Hold-to-Peek Vim/Git Cheat Sheet):** Developer builds a Markdown Reference card with a clean 2-column table of `git rebase` and `tmux` bindings. Whenever they forget a binding, they hold the **Peek** hotkey for 0.8 seconds, read the table directly on the translucent card, and release—zero clicks, zero focus loss.
-- **Example 3 (Designer Brand Kit Color Palette):** Designer creates a Color Palette Reference card with 8 brand colors + Tailwind tokens. While working in Figma or VS Code, they summon Summon, click `"Surface Slate"`, and `#1E293B` pastes directly into their CSS—or toggle the header pill to `TOKEN` and click again to paste `bg-slate-800`.
-- **Example 4 (Pasting a Screenshot Into a Reference Image Card):** User takes a screenshot of an API sequence diagram (`⌃⇧⌘4` on macOS / `Win+Shift+S` on Windows), creates a Reference card in Image mode, and presses `⌘V`/`Ctrl+V` inside the editor → Summon sanitizes, saves, and displays the crisp diagram on the canvas ready for Tear-Off Pinning.
+- **Portable Workspace Data (Synced & Exported):** Scratchpad Markdown body & `isLocked` state; Reference sub-mode (`palette` / `image`), swatch list & copy format, image caption/alt-text, and sanitized SHA-256 PNG asset. *(Users wanting a strictly single-machine scratchpad toggle `Sync OFF` on that card per [Personal Cloud Sync §3](../sync/personal-cloud-sync.md#3-granular-sync-controls-workspace-level--widget-level-toggles).)*
+- **Strictly Local:** Transient scroll offset and Lightbox zoom level.
 
 ---
 
-## 7. Open Questions & Needs-Design Items
+## 5. Concrete Worked Examples & Edge Cases
+
+- **Example 1 (Mid-Call Rich Scratchpad → End-of-Day Update):** During a client call, user presses `⌃Space`, clicks into `"Call Notes"` Scratchpad, clicks **`• List`** (or types `- `), jots three bolded action items, and closes Summon. At 5 PM, clicking their `"Send Recap"` Snippet (which embeds `@CallNotes`) copies the cleanly formatted Markdown bullets automatically!
+- **Example 2 (Locked Shortcut Cheat Sheet + Hold-to-Peek):** Developer formats a 2-column Markdown shortcut table inside a Scratchpad titled `"Git & Tmux Keys"` and clicks **`🔒 Lock`**. Holding `⌃Space` (`550 ms`) flashes the clean table over their terminal with zero risk of accidental edits.
+- **Example 3 (Brand Palette Sampling Over Figma / VS Code):** Front-end engineer summons `"Design Kit"`, flips the Palette card pill to `TOKEN`, and clicks `"Surface Slate"` → `bg-slate-800` auto-pastes straight into their JSX class string.
+
+---
+
+## 6. Open Questions & Needs-Design Items
 
 | ID | Topic | Status | Recommended Default / Notes |
 | --- | --- | --- | --- |
-| `OQ-CARD-03` | Maximum sanitized image dimension for Reference Image cards vs. regular Card Label images (`1,024 px`) | Open | Allow up to **`2,048 px`** longest edge (still strictly `≤ 25 MB` raw input, `≤ 64 MP` pre-decode, EXIF-stripped PNG) for Reference Image cards so dense shortcut charts and diagrams remain sharp on Retina/4K displays. |
-| `OQ-CARD-04` | Behavior of `"Keep overlay open after swatch copy"` default on Color Palette Reference cards | Open | Default **OFF** (matches Snippet copy-and-auto-paste muscle memory); toggleable ON per palette card for rapid multi-swatch sampling. |
+| `OQ-CARD-03` | `2,048 px` max sanitized dimension for Reference Image cards (vs. `1,024 px` small card-header label images) | Open | Keep `2,048 px` so dense diagrams and shortcut charts remain sharp when zoomed or pinned on Retina/4K monitors. |
+| `OQ-CARD-04` | `"Keep overlay open after swatch copy"` default on Color Palette Reference cards | Open | Default **OFF** (matches Snippet copy-and-dismiss); toggleable ON per palette card for rapid multi-swatch sampling. |

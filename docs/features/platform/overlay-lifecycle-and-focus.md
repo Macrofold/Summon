@@ -21,7 +21,7 @@ The user can summon or dismiss Summon via any of three entry points:
    - Primary click (or clicking **"Show Canvas"** in the tray/menu bar menu) toggles the overlay immediately.
    - Menu items include: **Show / Hide Canvas** (with active shortcut hint), **Switch Profile** submenu, **Pinned Cards** submenu *(Target — unlock Click-Through / unpin individual cards / **Unpin All**)*, **Settings…**, **Show App in Dock / Taskbar** toggle, and **Quit Summon**.
 3. **App Relaunch / Dock / Taskbar Activation:** Launching Summon manually while it is already running (e.g., via Spotlight, Windows Start Menu, or clicking its Dock/Taskbar icon) summons the overlay immediately instead of appearing to "do nothing."
-4. **Hold-to-Peek Ghost Mode *(Target — Pro)*:** Holding an optional secondary Peek shortcut (or press-and-hold on the summon shortcut when enabled) flashes the overlay instantaneously without stealing focus from the active app and hides automatically on key release (see [Tear-Off Pinning & Hold-to-Peek](../workspace/tear-off-pinning-and-hold-to-peek.md)).
+4. **Hold-to-Peek Ghost Mode *(Target — Pro, Enabled by Default at `550 ms`)*:** Holding `⌃Space` / `Ctrl+Space` for `≥ 550 ms` (or holding a dedicated Peek shortcut) transitions the overlay into Peek Mode without stealing focus from the active app and hides automatically on key release (taps `< 550 ms` stay open normally; see [Tear-Off Pinning & Hold-to-Peek](../workspace/tear-off-pinning-and-hold-to-peek.md)).
 
 ### 2.2 Global Shortcut Configuration & Conflict Handling
 - **Default Shortcut:** `Control+Space` (`⌃Space` on macOS, `Ctrl+Space` on Windows). *(See Open Question `OQ-01` in [Windows Platform Parity](./windows-platform-parity.md).)*
@@ -78,14 +78,14 @@ Otherwise, `Escape` evaluates strictly in the following order (stopping at the f
 | 2 | Active IME text composition (e.g., Japanese/Chinese/Korean candidate window) | Handled by the IME; Summon ignores `Escape`. |
 | 3 | `@` Mention Picker or `{{` Variable Autocomplete inside Card Editor | Closes inline picker; keeps Card Editor open and retains typed text. |
 | 4 | Icon Picker popover | Closes Icon Picker; keeps Card Editor open. |
-| 5 | Inline Variable Fill-In Popover or AI Transform Result Popover *(Target)* | Cancels/closes popover (stops active AI stream safely, preserving partial text in memory); keeps overlay open. |
+| 5 | Inline Merge-Tag Filler Popover *(Target)* | Cancels/closes filler popover; keeps overlay open. |
 | 6 | Overlay Quick-Jump (`⌘K` / `Ctrl+K`) or Reference Image Lightbox *(Target)* | Closes Quick-Jump or Lightbox; keeps overlay open. |
 | 7 | Theme Studio quick-switcher popover | Closes Theme Studio popover; keeps overlay open. |
 | 8 | New Card Type Picker modal or Onboarding Welcome Card | Closes modal; cancels creation; keeps overlay open. |
-| 9 | Card Deletion Blocked modal / Card Deletion Confirmation modal | Closes modal; cancels deletion; keeps overlay open. |
+| 9 | Card Deletion Blocked / Card Deletion / Worktree Cleanup Confirmation modal | Closes modal; cancels destructive action; keeps overlay open. |
 | 10 | New Profile / Manage Profiles modal or Profile Switcher popover | Closes modal/popover; keeps overlay open. |
-| 11 | Shared Card Editor | Flushes pending edits and closes Card Editor; keeps overlay open. |
-| 12 | Any Expanded Browser Card | **Minimizes** the top-most expanded Browser card (keeping its live session running in the background); keeps overlay open. |
+| 11 | Shared Card Editor or AI Task Result & Chat Window *(when not inside raw terminal)* | Flushes pending edits and closes window; keeps overlay open *(background AI Task runs continue safely)*. |
+| 12 | Any Expanded Browser Card or AI Quick Chat Window *(when focus is outside terminal)* | **Minimizes** the top-most expanded Browser or AI Quick Chat window (keeping its live session running in the background); keeps overlay open. |
 | 13 | Active inline editing inside an on-canvas Scratchpad or Checklist quick-add *(Target)* | Flushes edits and releases inline text focus back to the canvas; keeps overlay open so the next `Escape` dismisses. |
 | 14 | Overlay Canvas (no sub-layer open) | Hides the overlay and restores focus to the previously active application *(never unpins independent Tear-Off Pinned cards)*. |
 

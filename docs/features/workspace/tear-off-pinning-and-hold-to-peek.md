@@ -3,7 +3,8 @@
 - **Applies To:** macOS (App Store & Direct), Windows (Direct)
 - **Status:** Canonical Target Specification *(Proposed — not yet implemented; see [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
 - **Tier:** **Pro** *(with non-destructive downgrade guarantees; see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
-- **Related Specs:** [Overlay Lifecycle & Focus](../platform/overlay-lifecycle-and-focus.md), [Spatial Canvas & Layout](./spatial-canvas-and-layout.md), [Themes & Theme Studio](../appearance/themes-and-theme-studio.md), [Accessibility & Performance](../platform/accessibility-and-performance.md), [Timer Cards](../cards/timer-cards.md), [Scratchpad & Reference Cards](../cards/scratchpad-and-reference-cards.md), [Terminal Cards](../cards/terminal-cards.md), [Browser Cards](../cards/browser-cards.md)
+- **Related Specs:** [Overlay Lifecycle & Focus](../platform/overlay-lifecycle-and-focus.md), [Spatial Canvas & Layout](./spatial-canvas-and-layout.md), [Themes & Theme Studio](../appearance/themes-and-theme-studio.md), [Accessibility & Performance](../platform/accessibility-and-performance.md), [Timer Cards](../cards/timer-cards.md), [Scratchpad & Reference Cards](../cards/scratchpad-and-reference-cards.md), [AI Task Cards](../ai/ai-task-cards.md), [AI Quick Chat Cards](../ai/ai-quick-chat-cards.md), [Terminal Cards](../cards/terminal-cards.md), [Browser Cards](../cards/browser-cards.md)
+- **Related Research:** [Community Workflow Research §3.4 (`550 ms` Hold-to-Peek Ergonomics)](../../research/desktop-agent-and-hud-workflows.md#34-finding-8--hold-to-peek-threshold-ergonomics-on-shared-hotkeys)
 
 ## Maintained records
 
@@ -25,13 +26,14 @@ Both capabilities are **100% Mac App Store sandbox safe** and work identically a
 
 ## 2. Hold-to-Peek Ghost Mode
 
-### 2.1 Trigger Modes (Configurable in Settings → Shortcut)
-Users can activate Hold-to-Peek via either (or both) clean options:
-1. **Dedicated Hold-to-Peek Shortcut *(Recommended Default when enabled)*:** User records an optional secondary global hotkey (e.g., `⌥Space` on macOS or `Alt+Space` / `Ctrl+Alt+Space` on Windows). Holding it immediately peeks the overlay; releasing it hides the overlay immediately.
-2. **Press-and-Hold on Main Summon Shortcut *(Optional Toggle, default OFF)*:**
-   - A quick tap (`< 280 ms`) on the standard Summon shortcut (`⌃Space` / `Ctrl+Space`) toggles the overlay normally (stays open until dismissed).
-   - Holding the standard Summon shortcut for `≥ 280 ms` enters **Peek Mode**, so releasing the keys hides the overlay immediately!
-   - *(Kept opt-in so standard tap-toggle users never experience accidental dismissal if they hold the keys slightly long.)*
+### 2.1 Trigger Modes (Enabled by Default on `⌃Space` / `Ctrl+Space`, Configurable in Settings → Shortcut)
+> **Ergonomic Grounding ([Research §3.4](../../research/desktop-agent-and-hud-workflows.md#34-finding-8--hold-to-peek-threshold-ergonomics-on-shared-hotkeys)):** Unhurried normal two-key taps (`Ctrl+Space`) frequently last `200–320 ms`, making a `300 ms` threshold prone to accidental dismissal. A **`550 ms` (`0.55 s`)** threshold cleanly separates normal tap-to-open invocations from intentional hold-to-peek glances.
+
+1. **Press-and-Hold on Main Summon Shortcut *(Enabled by Default)*:**
+   - **Normal Tap (`< 550 ms`):** Pressing and releasing `⌃Space` (macOS) / `Ctrl+Space` (Windows) within `550 ms` toggles the overlay open normally (stays open until dismissed).
+   - **Intentional Hold (`≥ 550 ms`):** Continuing to hold `⌃Space` / `Ctrl+Space` past **`550 ms`** transitions the already-visible overlay into **Peek Mode** (revealing a calm `"Peeking — release to close"` pill in the top HUD right at the `550 ms` mark so you know releasing will dismiss it!). Releasing the keys hides the overlay immediately!
+   - **Settings Controls:** Users can adjust the hold threshold (`350 ms`–`1,000 ms`, default `550 ms`) or toggle `"Hold summon shortcut to peek"` OFF if they want tap-only behavior.
+2. **Optional Dedicated Peek Shortcut:** Users may also record a separate dedicated global Peek hotkey (e.g., `⌥Space` on macOS / `Alt+Space` on Windows) that enters Peek Mode instantaneously (`0 ms` threshold) on key-down and hides on key-up.
 
 ### 2.2 Exact Behavioral Contract While Peeking
 - **Zero Focus Theft:** Hold-to-Peek MUST **never** steal keyboard focus from the underlying application! If the user is typing in VS Code, Cursor, Zoom, or Figma and holds the Peek shortcut for 1 second, releasing returns them instantaneously to the exact cursor caret with zero flash or focus-bounce.
@@ -50,7 +52,7 @@ Users can activate Hold-to-Peek via either (or both) clean options:
 Any single card on the canvas can be pinned independently onto the desktop via:
 - Clicking the subtle **Pin (`📌`)** button revealed on hover in the top-right corner of the card tile (beside Edit `✎`),
 - Clicking **Pin Card** in the Master List row context menu, Quick-Jump (`⌘K`/`Ctrl+K`), or Shared Card Editor header, OR
-- Running a **Pin / Unpin Card** step inside a [Macro Stack](../cards/action-and-macro-cards.md#31-building-a-macro-stack).
+- Running a **Pin / Unpin Card** step inside a [Macro](../cards/launcher-and-macro-cards.md#32-supported-step-types-inside-a-macro).
 
 Clicking **Unpin** (on the pinned card's hover chrome, on the main canvas card, in the Menu Bar / System Tray **"Pinned Cards"** submenu, or via **"Unpin All"**) returns the card seamlessly to canvas-only mode without deleting or altering it.
 
@@ -78,20 +80,22 @@ When Card `X` is pinned:
 
 | Card Type | Pinned Window Behavior |
 | --- | --- |
-| **Reference / Cheat Sheet** | Full scrollable Markdown/tables, clickable Color Swatch palette, or aspect-fit Reference Image—ideal over Figma, Zoom, or IDEs. |
+| **Scratchpad** | Rich-Markdown note (live editable when unlocked; accident-proof cheat sheet when `🔒` Locked)—ideal over Zoom, Figma, or IDEs. |
+| **Reference** | Clickable **Color Swatch Palette** or aspect-fit **Zoomable Reference Image**. |
 | **Focus Timer** | Live ticking countdown/Pomodoro/stopwatch with inline Start/Pause/Reset. |
 | **Checklist** | Live interactive checkboxes + 1-click Reset. |
-| **Scratchpad** | Live editable floating note (clicking focuses typing; clicking outside returns focus to underlying app cleanly). |
 | **Snippet** | Compact clickable floating button (clicking copies/auto-pastes without summoning the full canvas!). |
 | **Terminal** *(Direct / Windows)* | Hosts the exact live interactive PTY terminal seamlessly (no shell restart or scrollback loss!)—click inside to type, drag edges to resize. |
 | **Browser** *(Direct / App Store)* | Floats the live expanded browser window with compact toolbar & persistent cookies. |
-| **File Drop Shelf** | Floating persistent drop shelf right beside Mail, Slack, or Figma—drag files in or out without even pressing `⌃Space`! |
-| **Action / Macro / AI Transform** | Compact tactile 1-click floating button (triggering Fill-In or Result popovers anchored cleanly beside the pinned card). |
+| **File Board** | Floating persistent staging board across Spaces/apps—drag files or screenshots in and out without even pressing `⌃Space`! |
+| **AI Task** | Floats either the compact status/run button OR the expanded **Task Result & Chat Window** alongside your work. |
+| **AI Quick Chat** *(Direct / Windows)* | Floats the self-contained resizable interactive agent terminal window side-by-side with your IDE or browser! |
+| **Launcher / Macro** | Compact tactile 1-click floating button (triggering Inline Merge-Tag Fillers anchored cleanly beside the pinned card if needed). |
 
 ### 3.4 Multi-Pin Cap & Profile Rules
 - Users may pin up to **`6` cards simultaneously** across any profiles (prevents accidentally spawning dozens of always-on-top windows; attempting a 7th shows a calm notice `"Maximum 6 pinned cards reached — unpin one first"`).
 - **Pins Persist Across Profile Switches:** Pinning `@CallTalkingPoints` from your `"Meetings"` profile and switching Summon to `"Engineering"` keeps `@CallTalkingPoints` floating smoothly.
-- **Session Lifetime on App Quit:** Configurable in **Settings → General**: `"Restore pinned cards on relaunch"` (default **ON** for Reference/Checklist/Scratchpad/Drop Shelf/Snippet pins; running Terminals/Timers follow their normal relaunch rules).
+- **Session Lifetime on App Quit:** Configurable in **Settings → General**: `"Restore pinned cards on relaunch"` (default **ON** for Scratchpad/Reference/Checklist/File Board/Snippet pins; running Terminals/AI Sessions/Timers follow their normal relaunch rules).
 - **Escape Key Isolation:** Pressing `Esc` in your IDE or browser NEVER accidentally unpins a Tear-Off Pinned card! (Only explicit Unpin, Menu Bar → Unpin All, or deleting the card unpins it.)
 
 ---
@@ -105,8 +109,8 @@ When Card `X` is pinned:
 ## 5. Concrete Worked Examples & Edge Cases
 
 - **Example 1 (Zoom Call Teleprompter Without Looking Away From Camera):** User places a Reference card `"Demo Talking Points"` right below their MacBook webcam, clicks **Pin (`📌`)**, lowers opacity to `70%`, and toggles **Click-Through** ON. During the screen share/call, they read naturally near the lens while clicking Zoom controls cleanly behind it. After the call, they hold `Option`, hover the card, and click **Unpin**.
-- **Example 2 (0.5-Second Cheat Sheet Peek Over Blender/Vim):** User is editing code in Neovim, forgets a split-pane command, holds `⌥Space` for half a second to flash their `"Vim Cheat Sheet"` Reference card, reads `Ctrl+w v`, releases `⌥Space`—their Neovim cursor never even blinked.
-- **Example 3 (Pinned Live Dev Server Log + Drop Shelf):** Developer pins their `"API Logs"` Terminal card in the bottom-right of Monitor 2 while coding on Monitor 1—zero terminal-window hunting and zero restart when unpinning later.
+- **Example 2 (`550 ms` Cheat Sheet Peek Over Blender/Vim):** User is editing code in Neovim, forgets a split-pane command, holds `⌃Space` for slightly over half a second to flash their locked `"Vim Cheat Sheet"` Scratchpad card, reads `Ctrl+w v`, and releases `⌃Space`—their Neovim cursor never even blinked.
+- **Example 3 (Pinned Live Dev Server Log + File Board):** Developer pins their `"API Logs"` Terminal card in the bottom-right of Monitor 2 while coding on Monitor 1—zero terminal-window hunting and zero restart when unpinning later.
 - **Example 4 (OS Reduce Transparency Enabled):** User has a pinned card set to `50%` opacity and turns on macOS/Windows Reduce Transparency. Summon immediately lifts the pinned card's surface opacity to a legible opaque minimum (`≥ 85%`) so text never becomes unreadable over cluttered backgrounds.
 
 ---

@@ -3,7 +3,7 @@
 - **Applies To:** macOS (App Store & Direct), Windows (Direct)
 - **Status:** Canonical Target Specification *(Proposed — not yet implemented; see [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
 - **Tier:** **Pro** *(with non-destructive downgrade guarantees; see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
-- **Related Specs:** [Card Creation & Type System](../workspace/card-creation-and-type-system.md), [Spatial Canvas & Layout](../workspace/spatial-canvas-and-layout.md), [Tear-Off Pinning & Hold-to-Peek](../workspace/tear-off-pinning-and-hold-to-peek.md), [Action & Macro Cards](./action-and-macro-cards.md), [Composable Card Outputs & Token Metrics](../composition/composable-outputs-and-token-metrics.md)
+- **Related Specs:** [Card Creation & Type System](../workspace/card-creation-and-type-system.md), [Spatial Canvas & Layout](../workspace/spatial-canvas-and-layout.md), [Tear-Off Pinning & Hold-to-Peek](../workspace/tear-off-pinning-and-hold-to-peek.md), [Launcher & Macro Cards](./launcher-and-macro-cards.md), [Composable Card Outputs & Token Metrics](../composition/composable-outputs-and-token-metrics.md)
 
 ## Maintained records
 
@@ -34,7 +34,7 @@ Every Timer card supports three explicit modes (selectable in the Shared Card Ed
 Configured per Timer card (all opt-in, default calm and non-intrusive):
 - **Subtle Sound Chime:** Built-in gentle tonal chime (`Off`, `Soft Bell` [default], `Warm Wood`, `Subtle Pulse`) respecting OS silent / Do Not Disturb preferences.
 - **Non-Activating Completion Banner:** Slim theme-matched floating pill (`"Focus Sprint complete — Start 5m Break"`) anchored briefly at the bottom-center of the active display without stealing keyboard focus from the user's current app!
-- **Optional Chained Action on Complete:** Optionally reference a same-profile `@ActionCard` or `@MacroCard` (e.g., triggering an Apple Shortcut to turn off Focus mode when a sprint finishes).
+- **Optional Chained Action on Complete:** Optionally reference a same-profile `@LauncherCard` or `@MacroCard` (e.g., triggering an Apple Shortcut to turn off Focus mode when a sprint finishes).
 
 ---
 
@@ -78,7 +78,7 @@ Useful for end-of-day standups, client time logs, and session summaries!
 ## 6. Concrete Worked Examples & Edge Cases
 
 - **Example 1 (ADHD / Visual Thinker Pinned Focus Sprint):** User summons Summon, starts their `"Deep Focus (25m)"` Pomodoro card, and clicks **Pin (`📌`)**. Summon hides; only the clean frosted timer card stays floating at 70% opacity in the corner of their screen. When `00:00` arrives, a gentle chime plays and the pinned card updates to `"Break Ready — 5:00"` with a 1-click **Start Break** button—never ripping focus away from what they are typing.
-- **Example 2 (Developer Macro Integration):** `@StartSprint` Macro Stack runs `@ResetTop3Checklist` + starts `@DeepFocusTimer` + switches to `"Coding"` profile.
+- **Example 2 (Developer Macro Integration):** `"Start Sprint"` Macro card runs `@ResetTop3Checklist` + starts `@DeepFocusTimer` + switches to `"Coding"` profile.
 - **Example 3 (Laptop Sleeps Mid-Countdown):** User starts a 25-minute timer at 2:00 PM, closes their laptop lid at 2:10 PM, and reopens it at 2:40 PM. Summon detects that the timer expired while asleep, displays `"Sprint finished while away"` calmly on the card (without blaring a delayed chime if more than 2 minutes overdue), and lets the user start the next phase or reset.
 
 ---

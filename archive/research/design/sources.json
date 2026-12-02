@@ -1,18 +1,19 @@
 {
-  "schema_version": 1,
-  "research_date": "2026-12-01",
+  "schema_version": 2,
+  "research_date": "2026-12-02",
   "repository": "Macrofold/Summon",
   "baseline_commit": "5c63b0045187babed49bdde2ddf02878e9a52390",
-  "scope": "Curated design research; inclusion is not an objective reputation ranking.",
+  "scope": "Modern visual and interaction research for Summon: 30 companies/product makers, design foundations, spatial workbench behavior, six visual directions, and marketing-site strategy.",
   "counts": {
-    "companies": 24,
-    "company_sources": 87,
-    "cross_cutting_sources": 10,
-    "unique_sources": 97,
-    "reference_images": 48,
-    "original_concepts": 6
+    "companies": 30,
+    "company_sources": 117,
+    "cross_cutting_sources": 34,
+    "unique_sources": 151,
+    "reference_images": 69,
+    "original_concepts": 6,
+    "original_explanatory_figures": 8
   },
-  "date_policy": "Retrieval date is not publication date. Undated live pages and historical case studies are labeled explicitly; no release state is inferred solely from an asset date.",
+  "date_policy": "Publication/update dates and retrieval dates are distinct. Undated live pages are not labeled as 2026 redesigns. Original retrieval dates are preserved; last_verified_date records a later actual source check. Repeated pages are counted once, with citation aliases retained.",
   "rights_policy": "Third-party images are attributed research references, not assets cleared for shipping. Original concepts are proposals and do not establish a final design or performance/accessibility conformance.",
   "companies": [
     {
@@ -137,7 +138,8 @@
       "source_ids": [
         "DES-L1",
         "DES-L2",
-        "DES-L3"
+        "DES-L3",
+        "WEB-ML1"
       ]
     },
     {
@@ -163,7 +165,8 @@
       "source_ids": [
         "DES-R1",
         "DES-R2",
-        "DES-R3"
+        "DES-R3",
+        "WEB-MY1"
       ]
     },
     {
@@ -242,7 +245,8 @@
       "source_ids": [
         "BR-OA1",
         "BR-OA2",
-        "BR-OA3"
+        "BR-OA3",
+        "WEB-MO1"
       ]
     },
     {
@@ -256,7 +260,8 @@
         "BR-AN1",
         "BR-AN2",
         "BR-AN3",
-        "BR-AN4"
+        "BR-AN4",
+        "WEB-MA1"
       ]
     },
     {
@@ -269,7 +274,8 @@
       "source_ids": [
         "BR-SQ1",
         "BR-SQ2",
-        "BR-SQ3"
+        "BR-SQ3",
+        "WEB-MS1"
       ]
     },
     {
@@ -282,7 +288,8 @@
       "source_ids": [
         "BR-FI1",
         "BR-FI2",
-        "BR-FI3"
+        "BR-FI3",
+        "WEB-MF1"
       ]
     },
     {
@@ -309,7 +316,8 @@
       "source_ids": [
         "BR-WE1",
         "BR-WE2",
-        "BR-WE3"
+        "BR-WE3",
+        "WEB-MW1"
       ]
     },
     {
@@ -325,7 +333,8 @@
         "BR-VE3",
         "BR-VE4",
         "BR-VE5",
-        "BR-VE6"
+        "BR-VE6",
+        "WEB-MV1"
       ]
     },
     {
@@ -339,7 +348,89 @@
         "BR-DR1",
         "BR-DR2",
         "BR-DR3",
-        "BR-DR4"
+        "BR-DR4",
+        "WEB-MD1"
+      ]
+    },
+    {
+      "name": "Alfred",
+      "slug": "alfred",
+      "group": "spatial",
+      "group_label": "Spatial & adjacent tools",
+      "study": "company-studies/04-spatial-and-adjacent-tools.md",
+      "lesson": "Object and action remain explicit across keyboard, list and visual views.",
+      "source_ids": [
+        "SPA-A1",
+        "SPA-A2",
+        "SPA-A3",
+        "SPA-A4"
+      ]
+    },
+    {
+      "name": "Obsidian",
+      "slug": "obsidian",
+      "group": "spatial",
+      "group_label": "Spatial & adjacent tools",
+      "study": "company-studies/04-spatial-and-adjacent-tools.md",
+      "lesson": "Spatial relationships need navigation and retrieval as the collection grows.",
+      "source_ids": [
+        "SPA-O1",
+        "SPA-O2"
+      ]
+    },
+    {
+      "name": "Allume (formerly Muse)",
+      "slug": "allume",
+      "group": "spatial",
+      "group_label": "Spatial & adjacent tools",
+      "study": "company-studies/04-spatial-and-adjacent-tools.md",
+      "lesson": "Personal mixed-media arrangements can remain calm without becoming sterile.",
+      "source_ids": [
+        "SPA-U1",
+        "SPA-U2",
+        "SPA-U3"
+      ]
+    },
+    {
+      "name": "Dropover",
+      "slug": "dropover",
+      "group": "spatial",
+      "group_label": "Spatial & adjacent tools",
+      "study": "company-studies/04-spatial-and-adjacent-tools.md",
+      "lesson": "Floating surfaces still need clear ownership, input context and persistence.",
+      "source_ids": [
+        "SPA-D1",
+        "SPA-D2",
+        "SPA-D3",
+        "SPA-D4",
+        "SPA-D5"
+      ]
+    },
+    {
+      "name": "Elgato / Stream Deck",
+      "slug": "elgato",
+      "group": "spatial",
+      "group_label": "Spatial & adjacent tools",
+      "study": "company-studies/04-spatial-and-adjacent-tools.md",
+      "lesson": "Stable action targets and context are useful; summoning alone is shared territory.",
+      "source_ids": [
+        "SPA-E1",
+        "SPA-E2",
+        "SPA-E3",
+        "SPA-E4"
+      ]
+    },
+    {
+      "name": "Milanote",
+      "slug": "milanote",
+      "group": "spatial",
+      "group_label": "Spatial & adjacent tools",
+      "study": "company-studies/04-spatial-and-adjacent-tools.md",
+      "lesson": "A useful concrete starting point makes a flexible workspace teachable.",
+      "source_ids": [
+        "SPA-M1",
+        "SPA-M2",
+        "SPA-M3"
       ]
     }
   ],
@@ -356,7 +447,8 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md"
+      "study": "company-studies/01-platform-and-system-design.md",
+      "last_verified_date": "2026-12-02"
     },
     {
       "id": "SYS-A2",
@@ -370,7 +462,18 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md"
+      "study": "company-studies/01-platform-and-system-design.md",
+      "aliases": [
+        "FND-19"
+      ],
+      "last_verified_date": "2026-12-02",
+      "additional_studies": [
+        "09-design-foundations.md",
+        "03-modern-visual-language-and-effects.md"
+      ],
+      "evidence_notes": [
+        "Liquid Glass as a control/navigation layer and sparing use of custom effects."
+      ]
     },
     {
       "id": "SYS-A3",
@@ -412,7 +515,8 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md"
+      "study": "company-studies/01-platform-and-system-design.md",
+      "last_verified_date": "2026-12-02"
     },
     {
       "id": "SYS-G2",
@@ -454,7 +558,8 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md"
+      "study": "company-studies/01-platform-and-system-design.md",
+      "last_verified_date": "2026-12-02"
     },
     {
       "id": "SYS-M1",
@@ -468,7 +573,18 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md"
+      "study": "company-studies/01-platform-and-system-design.md",
+      "aliases": [
+        "FND-20"
+      ],
+      "last_verified_date": "2026-12-02",
+      "additional_studies": [
+        "09-design-foundations.md",
+        "03-modern-visual-language-and-effects.md"
+      ],
+      "evidence_notes": [
+        "Acrylic suits transient surfaces; Mica is opaque and wallpaper-informed."
+      ]
     },
     {
       "id": "SYS-M2",
@@ -538,7 +654,8 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md"
+      "study": "company-studies/01-platform-and-system-design.md",
+      "last_verified_date": "2026-12-02"
     },
     {
       "id": "SYS-AD3",
@@ -548,11 +665,12 @@
       "group": "systems",
       "title": "Motion",
       "url": "https://spectrum.adobe.com/foundations/behavior/motion",
-      "publication_or_update_status": "Current living guideline; no publication date shown",
+      "publication_or_update_status": "Current developing guidance; Spectrum 2 motion and wayfinding are explicitly unfinished",
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md"
+      "study": "company-studies/01-platform-and-system-design.md",
+      "last_verified_date": "2026-12-02"
     },
     {
       "id": "SYS-AD4",
@@ -566,7 +684,8 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md"
+      "study": "company-studies/01-platform-and-system-design.md",
+      "last_verified_date": "2026-12-02"
     },
     {
       "id": "SYS-I1",
@@ -636,7 +755,8 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md"
+      "study": "company-studies/01-platform-and-system-design.md",
+      "last_verified_date": "2026-12-02"
     },
     {
       "id": "SYS-AT2",
@@ -650,7 +770,8 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md"
+      "study": "company-studies/01-platform-and-system-design.md",
+      "last_verified_date": "2026-12-02"
     },
     {
       "id": "SYS-AT3",
@@ -664,7 +785,18 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md"
+      "study": "company-studies/01-platform-and-system-design.md",
+      "aliases": [
+        "FND-18"
+      ],
+      "last_verified_date": "2026-12-02",
+      "additional_studies": [
+        "09-design-foundations.md",
+        "03-modern-visual-language-and-effects.md"
+      ],
+      "evidence_notes": [
+        "Motion expression follows frequency and purpose; no user waiting without useful meaning."
+      ]
     },
     {
       "id": "SYS-AT4",
@@ -688,11 +820,12 @@
       "group": "systems",
       "title": "No Small Task: Evolving the Way Millions Catch Up in Slack",
       "url": "https://slack.design/articles/no-small-task-evolving-the-way-millions-catch-up-in-slack/",
-      "publication_or_update_status": "2026 article; asset paths show 2026-04; exact day not asserted",
+      "publication_or_update_status": "Published 2026-04-09; publication date verified in JSON-LD and article metadata",
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md"
+      "study": "company-studies/01-platform-and-system-design.md",
+      "last_verified_date": "2026-12-02"
     },
     {
       "id": "SYS-S2",
@@ -702,11 +835,12 @@
       "group": "systems",
       "title": "Should we make it a preference?",
       "url": "https://slack.design/articles/should-we-make-it-a-preference-on-customization-defaults-and-accessibility/",
-      "publication_or_update_status": "2025-era essay; current primary page inspected; exact day not asserted",
+      "publication_or_update_status": "Published 2025-01-23; updated 2025-09-04; dates verified in page metadata",
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md"
+      "study": "company-studies/01-platform-and-system-design.md",
+      "last_verified_date": "2026-12-02"
     },
     {
       "id": "SYS-S3",
@@ -776,7 +910,8 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/01-platform-and-system-design.md"
+      "study": "company-studies/01-platform-and-system-design.md",
+      "last_verified_date": "2026-12-02"
     },
     {
       "id": "SYS-C4",
@@ -804,7 +939,8 @@
       "status_note": "Dated source",
       "retrieved_date": "2026-12-01",
       "kind": "primary official",
-      "study": "company-studies/02-productivity-and-desktop-craft.md"
+      "study": "company-studies/02-productivity-and-desktop-craft.md",
+      "last_verified_date": "2026-12-02"
     },
     {
       "id": "DES-L2",
@@ -846,7 +982,8 @@
       "status_note": "Dated source",
       "retrieved_date": "2026-12-01",
       "kind": "primary official",
-      "study": "company-studies/02-productivity-and-desktop-craft.md"
+      "study": "company-studies/02-productivity-and-desktop-craft.md",
+      "last_verified_date": "2026-12-02"
     },
     {
       "id": "DES-N2",
@@ -902,7 +1039,8 @@
       "status_note": "Dated source",
       "retrieved_date": "2026-12-01",
       "kind": "primary official",
-      "study": "company-studies/02-productivity-and-desktop-craft.md"
+      "study": "company-studies/02-productivity-and-desktop-craft.md",
+      "last_verified_date": "2026-12-02"
     },
     {
       "id": "DES-R3",
@@ -944,7 +1082,8 @@
       "status_note": "Dated source",
       "retrieved_date": "2026-12-01",
       "kind": "primary official",
-      "study": "company-studies/02-productivity-and-desktop-craft.md"
+      "study": "company-studies/02-productivity-and-desktop-craft.md",
+      "last_verified_date": "2026-12-02"
     },
     {
       "id": "DES-T3",
@@ -986,7 +1125,8 @@
       "status_note": "Dated source",
       "retrieved_date": "2026-12-01",
       "kind": "primary official",
-      "study": "company-studies/02-productivity-and-desktop-craft.md"
+      "study": "company-studies/02-productivity-and-desktop-craft.md",
+      "last_verified_date": "2026-12-02"
     },
     {
       "id": "DES-C2",
@@ -1014,7 +1154,8 @@
       "status_note": "Dated source",
       "retrieved_date": "2026-12-01",
       "kind": "primary official",
-      "study": "company-studies/02-productivity-and-desktop-craft.md"
+      "study": "company-studies/02-productivity-and-desktop-craft.md",
+      "last_verified_date": "2026-12-02"
     },
     {
       "id": "DES-B2",
@@ -1070,7 +1211,8 @@
       "status_note": "Dated source",
       "retrieved_date": "2026-12-01",
       "kind": "primary official",
-      "study": "company-studies/02-productivity-and-desktop-craft.md"
+      "study": "company-studies/02-productivity-and-desktop-craft.md",
+      "last_verified_date": "2026-12-02"
     },
     {
       "id": "DES-D2",
@@ -1126,7 +1268,8 @@
       "status_note": "Dated source",
       "retrieved_date": "2026-12-01",
       "kind": "primary official",
-      "study": "company-studies/02-productivity-and-desktop-craft.md"
+      "study": "company-studies/02-productivity-and-desktop-craft.md",
+      "last_verified_date": "2026-12-02"
     },
     {
       "id": "DES-S3",
@@ -1154,7 +1297,8 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md"
+      "study": "company-studies/03-brand-and-marketing-craft.md",
+      "last_verified_date": "2026-12-02"
     },
     {
       "id": "BR-OA2",
@@ -1168,7 +1312,8 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md"
+      "study": "company-studies/03-brand-and-marketing-craft.md",
+      "last_verified_date": "2026-12-02"
     },
     {
       "id": "BR-OA3",
@@ -1196,7 +1341,8 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md"
+      "study": "company-studies/03-brand-and-marketing-craft.md",
+      "last_verified_date": "2026-12-02"
     },
     {
       "id": "BR-AN2",
@@ -1210,7 +1356,8 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md"
+      "study": "company-studies/03-brand-and-marketing-craft.md",
+      "last_verified_date": "2026-12-02"
     },
     {
       "id": "BR-AN3",
@@ -1224,7 +1371,8 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md"
+      "study": "company-studies/03-brand-and-marketing-craft.md",
+      "last_verified_date": "2026-12-02"
     },
     {
       "id": "BR-AN4",
@@ -1266,7 +1414,8 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md"
+      "study": "company-studies/03-brand-and-marketing-craft.md",
+      "last_verified_date": "2026-12-02"
     },
     {
       "id": "BR-SQ3",
@@ -1294,7 +1443,8 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md"
+      "study": "company-studies/03-brand-and-marketing-craft.md",
+      "last_verified_date": "2026-12-02"
     },
     {
       "id": "BR-FI2",
@@ -1308,7 +1458,8 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md"
+      "study": "company-studies/03-brand-and-marketing-craft.md",
+      "last_verified_date": "2026-12-02"
     },
     {
       "id": "BR-FI3",
@@ -1336,7 +1487,14 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md"
+      "study": "company-studies/03-brand-and-marketing-craft.md",
+      "aliases": [
+        "WEB-MR1"
+      ],
+      "last_verified_date": "2026-12-02",
+      "evidence_notes": [
+        "Current content order and finished-site example; same URL as existing BR-FR1, can merge retrieval metadata."
+      ]
     },
     {
       "id": "BR-FR2",
@@ -1350,7 +1508,8 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md"
+      "study": "company-studies/03-brand-and-marketing-craft.md",
+      "last_verified_date": "2026-12-02"
     },
     {
       "id": "BR-FR3",
@@ -1364,7 +1523,8 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md"
+      "study": "company-studies/03-brand-and-marketing-craft.md",
+      "last_verified_date": "2026-12-02"
     },
     {
       "id": "BR-FR4",
@@ -1406,7 +1566,8 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md"
+      "study": "company-studies/03-brand-and-marketing-craft.md",
+      "last_verified_date": "2026-12-02"
     },
     {
       "id": "BR-WE3",
@@ -1476,7 +1637,18 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md"
+      "study": "company-studies/03-brand-and-marketing-craft.md",
+      "aliases": [
+        "FND-21"
+      ],
+      "last_verified_date": "2026-12-02",
+      "additional_studies": [
+        "09-design-foundations.md",
+        "03-modern-visual-language-and-effects.md"
+      ],
+      "evidence_notes": [
+        "Materials coordinate fill, border and shadow; shadow alone does not communicate state."
+      ]
     },
     {
       "id": "BR-VE5",
@@ -1490,7 +1662,8 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md"
+      "study": "company-studies/03-brand-and-marketing-craft.md",
+      "last_verified_date": "2026-12-02"
     },
     {
       "id": "BR-VE6",
@@ -1546,7 +1719,8 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md"
+      "study": "company-studies/03-brand-and-marketing-craft.md",
+      "last_verified_date": "2026-12-02"
     },
     {
       "id": "BR-DR4",
@@ -1560,7 +1734,8 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "primary",
-      "study": "company-studies/03-brand-and-marketing-craft.md"
+      "study": "company-studies/03-brand-and-marketing-craft.md",
+      "last_verified_date": "2026-12-02"
     },
     {
       "id": "X-R01",
@@ -1616,7 +1791,14 @@
       "status_note": null,
       "retrieved_date": "2026-12-01",
       "kind": "Primary standard explanation",
-      "study": "02-design-principles.md"
+      "study": "02-design-principles.md",
+      "aliases": [
+        "SPA-X4"
+      ],
+      "last_verified_date": "2026-12-02",
+      "additional_studies": [
+        "10-spatial-workbench-and-interaction.md"
+      ]
     },
     {
       "id": "X-R05",
@@ -1701,6 +1883,813 @@
       "retrieved_date": "2026-12-01",
       "kind": "Official performance guidance",
       "study": "02-design-principles.md"
+    },
+    {
+      "id": "SPA-A1",
+      "study_local_id": "SPA-A1",
+      "company": "Alfred",
+      "publisher": "Alfred",
+      "group": "spatial",
+      "title": "Alfred — Universal Actions",
+      "url": "https://www.alfredapp.com/help/features/universal-actions/",
+      "publication_or_update_status": "current documentation, undated",
+      "status_note": null,
+      "retrieved_date": "2026-12-02",
+      "kind": "primary",
+      "study": "company-studies/04-spatial-and-adjacent-tools.md"
+    },
+    {
+      "id": "SPA-A2",
+      "study_local_id": "SPA-A2",
+      "company": "Alfred",
+      "publisher": "Alfred",
+      "group": "spatial",
+      "title": "Alfred — Grid View",
+      "url": "https://www.alfredapp.com/help/workflows/user-interface/grid/",
+      "publication_or_update_status": "current documentation, undated",
+      "status_note": null,
+      "retrieved_date": "2026-12-02",
+      "kind": "primary",
+      "study": "company-studies/04-spatial-and-adjacent-tools.md"
+    },
+    {
+      "id": "SPA-A3",
+      "study_local_id": "SPA-A3",
+      "company": "Alfred",
+      "publisher": "Alfred",
+      "group": "spatial",
+      "title": "Alfred — Cheatsheet",
+      "url": "https://www.alfredapp.com/help/getting-started/cheatsheet/",
+      "publication_or_update_status": "current documentation, undated",
+      "status_note": null,
+      "retrieved_date": "2026-12-02",
+      "kind": "primary",
+      "study": "company-studies/04-spatial-and-adjacent-tools.md"
+    },
+    {
+      "id": "SPA-A4",
+      "study_local_id": "SPA-A4",
+      "company": "Alfred",
+      "publisher": "Alfred",
+      "group": "spatial",
+      "title": "Alfred — Snippets and Text Expansion",
+      "url": "https://www.alfredapp.com/help/features/snippets/",
+      "publication_or_update_status": "current documentation, undated",
+      "status_note": null,
+      "retrieved_date": "2026-12-02",
+      "kind": "primary",
+      "study": "company-studies/04-spatial-and-adjacent-tools.md"
+    },
+    {
+      "id": "SPA-O1",
+      "study_local_id": "SPA-O1",
+      "company": "Obsidian",
+      "publisher": "Obsidian",
+      "group": "spatial",
+      "title": "Obsidian — Canvas",
+      "url": "https://obsidian.md/canvas",
+      "publication_or_update_status": "current product page, undated",
+      "status_note": null,
+      "retrieved_date": "2026-12-02",
+      "kind": "primary",
+      "study": "company-studies/04-spatial-and-adjacent-tools.md"
+    },
+    {
+      "id": "SPA-O2",
+      "study_local_id": "SPA-O2",
+      "company": "Obsidian",
+      "publisher": "Obsidian",
+      "group": "spatial",
+      "title": "Obsidian — Canvas help",
+      "url": "https://obsidian.md/help/plugins/canvas",
+      "publication_or_update_status": "current documentation, undated",
+      "status_note": null,
+      "retrieved_date": "2026-12-02",
+      "kind": "primary",
+      "study": "company-studies/04-spatial-and-adjacent-tools.md"
+    },
+    {
+      "id": "SPA-U1",
+      "study_local_id": "SPA-U1",
+      "company": "Allume (formerly Muse)",
+      "publisher": "Allume (formerly Muse)",
+      "group": "spatial",
+      "title": "Allume — current product page, undated",
+      "url": "https://allume.com/",
+      "publication_or_update_status": "",
+      "status_note": null,
+      "retrieved_date": "2026-12-02",
+      "kind": "primary",
+      "study": "company-studies/04-spatial-and-adjacent-tools.md"
+    },
+    {
+      "id": "SPA-U2",
+      "study_local_id": "SPA-U2",
+      "company": "Allume (formerly Muse)",
+      "publisher": "Allume (formerly Muse)",
+      "group": "spatial",
+      "title": "Allume, Glass, AI, and more",
+      "url": "https://allume.com/memos/2026-07-allume-v4/",
+      "publication_or_update_status": "page displays 2026-05-02 despite URL month",
+      "status_note": "The page displays 2 May 2026 although its URL path contains 2026-07. No release chronology inferred from path.",
+      "retrieved_date": "2026-12-02",
+      "kind": "primary",
+      "study": "company-studies/04-spatial-and-adjacent-tools.md"
+    },
+    {
+      "id": "SPA-U3",
+      "study_local_id": "SPA-U3",
+      "company": "Allume (formerly Muse)",
+      "publisher": "Ink & Switch",
+      "group": "spatial",
+      "title": "Ink & Switch — Muse: Designing a studio for ideas",
+      "url": "https://www.inkandswitch.com/muse/",
+      "publication_or_update_status": "April 2019 historical research",
+      "status_note": null,
+      "retrieved_date": "2026-12-02",
+      "kind": "primary",
+      "study": "company-studies/04-spatial-and-adjacent-tools.md"
+    },
+    {
+      "id": "SPA-D1",
+      "study_local_id": "SPA-D1",
+      "company": "Dropover",
+      "publisher": "Dropover",
+      "group": "spatial",
+      "title": "Dropover 5.4.0",
+      "url": "https://dropoverapp.com/whats-new/5.4.0",
+      "publication_or_update_status": "2026-11-01",
+      "status_note": null,
+      "retrieved_date": "2026-12-02",
+      "kind": "primary",
+      "study": "company-studies/04-spatial-and-adjacent-tools.md"
+    },
+    {
+      "id": "SPA-D2",
+      "study_local_id": "SPA-D2",
+      "company": "Dropover",
+      "publisher": "Dropover",
+      "group": "spatial",
+      "title": "Dropover — Pinned shelves",
+      "url": "https://dropoverapp.com/kb/pinned-shelves",
+      "publication_or_update_status": "current documentation, undated",
+      "status_note": null,
+      "retrieved_date": "2026-12-02",
+      "kind": "primary",
+      "study": "company-studies/04-spatial-and-adjacent-tools.md"
+    },
+    {
+      "id": "SPA-D3",
+      "study_local_id": "SPA-D3",
+      "company": "Dropover",
+      "publisher": "Dropover",
+      "group": "spatial",
+      "title": "Dropover — Keyboard shortcuts",
+      "url": "https://dropoverapp.com/kb/shelf-keyboard-shortcuts",
+      "publication_or_update_status": "current documentation, undated",
+      "status_note": null,
+      "retrieved_date": "2026-12-02",
+      "kind": "primary",
+      "study": "company-studies/04-spatial-and-adjacent-tools.md"
+    },
+    {
+      "id": "SPA-D4",
+      "study_local_id": "SPA-D4",
+      "company": "Dropover",
+      "publisher": "Dropover",
+      "group": "spatial",
+      "title": "Dropover — Custom Actions",
+      "url": "https://dropoverapp.com/kb/custom-actions",
+      "publication_or_update_status": "last updated 2025-02-14",
+      "status_note": null,
+      "retrieved_date": "2026-12-02",
+      "kind": "primary",
+      "study": "company-studies/04-spatial-and-adjacent-tools.md"
+    },
+    {
+      "id": "SPA-D5",
+      "study_local_id": "SPA-D5",
+      "company": "Dropover",
+      "publisher": "Dropover",
+      "group": "spatial",
+      "title": "Dropover — FAQ",
+      "url": "https://dropoverapp.com/faq",
+      "publication_or_update_status": "current documentation, undated",
+      "status_note": null,
+      "retrieved_date": "2026-12-02",
+      "kind": "primary",
+      "study": "company-studies/04-spatial-and-adjacent-tools.md"
+    },
+    {
+      "id": "SPA-E1",
+      "study_local_id": "SPA-E1",
+      "company": "Elgato / Stream Deck",
+      "publisher": "Elgato / Stream Deck",
+      "group": "spatial",
+      "title": "Elgato — Virtual Stream Deck",
+      "url": "https://www.elgato.com/us/en/s/virtual-stream-deck",
+      "publication_or_update_status": "current product page, undated",
+      "status_note": null,
+      "retrieved_date": "2026-12-02",
+      "kind": "primary",
+      "study": "company-studies/04-spatial-and-adjacent-tools.md"
+    },
+    {
+      "id": "SPA-E2",
+      "study_local_id": "SPA-E2",
+      "company": "Elgato / Stream Deck",
+      "publisher": "Elgato / Stream Deck",
+      "group": "spatial",
+      "title": "Elgato — Virtual Stream Deck setup guide",
+      "url": "https://www.elgato.com/us/en/explorer/products/stream-deck/virtual-stream-deck-beta-overview/",
+      "publication_or_update_status": "updated 2026-03-26",
+      "status_note": null,
+      "retrieved_date": "2026-12-02",
+      "kind": "primary",
+      "study": "company-studies/04-spatial-and-adjacent-tools.md"
+    },
+    {
+      "id": "SPA-E3",
+      "study_local_id": "SPA-E3",
+      "company": "Elgato / Stream Deck",
+      "publisher": "Elgato / Stream Deck",
+      "group": "spatial",
+      "title": "Elgato — Smart Profiles",
+      "url": "https://www.elgato.com/us/en/explorer/products/stream-deck/smart-profiles-stream-deck/",
+      "publication_or_update_status": "current guide, undated",
+      "status_note": null,
+      "retrieved_date": "2026-12-02",
+      "kind": "primary",
+      "study": "company-studies/04-spatial-and-adjacent-tools.md"
+    },
+    {
+      "id": "SPA-E4",
+      "study_local_id": "SPA-E4",
+      "company": "Elgato / Stream Deck",
+      "publisher": "Elgato / Stream Deck",
+      "group": "spatial",
+      "title": "Elgato — Multi Actions",
+      "url": "https://help.elgato.com/hc/en-us/articles/360027960912-Elgato-Stream-Deck-Multi-Actions",
+      "publication_or_update_status": "updated 2026-06-24",
+      "status_note": null,
+      "retrieved_date": "2026-12-02",
+      "kind": "primary",
+      "study": "company-studies/04-spatial-and-adjacent-tools.md"
+    },
+    {
+      "id": "SPA-M1",
+      "study_local_id": "SPA-M1",
+      "company": "Milanote",
+      "publisher": "Milanote",
+      "group": "spatial",
+      "title": "Milanote — Visual note-taking",
+      "url": "https://milanote.com/product/note-taking",
+      "publication_or_update_status": "current product page, undated",
+      "status_note": null,
+      "retrieved_date": "2026-12-02",
+      "kind": "primary",
+      "study": "company-studies/04-spatial-and-adjacent-tools.md"
+    },
+    {
+      "id": "SPA-M2",
+      "study_local_id": "SPA-M2",
+      "company": "Milanote",
+      "publisher": "Milanote",
+      "group": "spatial",
+      "title": "Milanote — Creating your first project",
+      "url": "https://help.milanote.com/en/articles/112349-creating-your-first-project",
+      "publication_or_update_status": "2026-04-07",
+      "status_note": null,
+      "retrieved_date": "2026-12-02",
+      "kind": "primary",
+      "study": "company-studies/04-spatial-and-adjacent-tools.md"
+    },
+    {
+      "id": "SPA-M3",
+      "study_local_id": "SPA-M3",
+      "company": "Milanote",
+      "publisher": "Milanote",
+      "group": "spatial",
+      "title": "Milanote — Nesting boards",
+      "url": "https://help.milanote.com/en/articles/9860073-nesting-boards",
+      "publication_or_update_status": "2024-11-18, current documentation",
+      "status_note": null,
+      "retrieved_date": "2026-12-02",
+      "kind": "primary",
+      "study": "company-studies/04-spatial-and-adjacent-tools.md"
+    },
+    {
+      "id": "SPA-X1",
+      "study_local_id": "SPA-X1",
+      "company": null,
+      "publisher": "W3C WAI",
+      "group": "cross-cutting",
+      "title": "Developing a Keyboard Interface",
+      "url": "https://www.w3.org/WAI/ARIA/apg/practices/keyboard-interface/",
+      "publication_or_update_status": "Current living guidance; no publication date shown",
+      "status_note": null,
+      "retrieved_date": "2026-12-02",
+      "kind": "primary",
+      "study": "10-spatial-workbench-and-interaction.md"
+    },
+    {
+      "id": "SPA-X2",
+      "study_local_id": "SPA-X2",
+      "company": null,
+      "publisher": "W3C WAI",
+      "group": "cross-cutting",
+      "title": "Grid Pattern",
+      "url": "https://www.w3.org/WAI/ARIA/apg/patterns/grid/",
+      "publication_or_update_status": "Current living guidance; no publication date shown",
+      "status_note": null,
+      "retrieved_date": "2026-12-02",
+      "kind": "primary",
+      "study": "10-spatial-workbench-and-interaction.md"
+    },
+    {
+      "id": "SPA-X3",
+      "study_local_id": "SPA-X3",
+      "company": null,
+      "publisher": "Microsoft Research",
+      "group": "cross-cutting",
+      "title": "Guidelines for Human-AI Interaction",
+      "url": "https://www.microsoft.com/en-us/research/publication/guidelines-for-human-ai-interaction/",
+      "publication_or_update_status": "CHI 2019; May 2019; historical research applied cautiously",
+      "status_note": null,
+      "retrieved_date": "2026-12-02",
+      "kind": "primary",
+      "study": "10-spatial-workbench-and-interaction.md"
+    },
+    {
+      "id": "FND-01",
+      "study_local_id": "FND-01",
+      "company": "Cross-cutting",
+      "publisher": "fluent2.microsoft.design",
+      "group": "cross-cutting",
+      "title": "Microsoft Fluent 2: Layout",
+      "url": "https://fluent2.microsoft.design/layout",
+      "publication_or_update_status": "Living design-system guidance; no publication date shown.",
+      "retrieved_date": "2026-12-02",
+      "kind": "primary",
+      "evidence": "Proximity, alignment and adaptive layout establish relationships.",
+      "study": "09-design-foundations.md",
+      "studies": [
+        "03-modern-visual-language-and-effects.md"
+      ]
+    },
+    {
+      "id": "FND-02",
+      "study_local_id": "FND-02",
+      "company": "Cross-cutting",
+      "publisher": "www.w3.org",
+      "group": "cross-cutting",
+      "title": "W3C: Use a Clear and Understandable Page Structure",
+      "url": "https://www.w3.org/WAI/WCAG2/supplemental/patterns/o2p03-page-structure/",
+      "publication_or_update_status": "Page footer gives original content publication 29 April 2021; web presentation January 2022. Supplemental cognitive-accessibility guidance, not a normative WCAG success criterion.",
+      "retrieved_date": "2026-12-02",
+      "kind": "primary",
+      "evidence": "Clear regions, headings, boundaries and relationships support comprehension.",
+      "study": "09-design-foundations.md",
+      "studies": [
+        "03-modern-visual-language-and-effects.md"
+      ]
+    },
+    {
+      "id": "FND-03",
+      "study_local_id": "FND-03",
+      "company": "Cross-cutting",
+      "publisher": "www.carbondesignsystem.com",
+      "group": "cross-cutting",
+      "title": "IBM Carbon: Spacing",
+      "url": "https://www.carbondesignsystem.com/building-blocks/foundations/spacing/overview",
+      "publication_or_update_status": "Page labels this date Last updated.",
+      "retrieved_date": "2026-12-02",
+      "kind": "primary",
+      "evidence": "Spacing establishes relationships, hierarchy and density; token scale is specific to Carbon.",
+      "study": "09-design-foundations.md",
+      "studies": [
+        "03-modern-visual-language-and-effects.md"
+      ]
+    },
+    {
+      "id": "FND-04",
+      "study_local_id": "FND-04",
+      "company": "Cross-cutting",
+      "publisher": "www.carbondesignsystem.com",
+      "group": "cross-cutting",
+      "title": "IBM Carbon: Typography style strategies",
+      "url": "https://www.carbondesignsystem.com/building-blocks/foundations/typography/style-strategies",
+      "publication_or_update_status": "Page labels this date Last updated.",
+      "retrieved_date": "2026-12-02",
+      "kind": "primary",
+      "evidence": "Productive and expressive typography may be combined according to the activity.",
+      "study": "09-design-foundations.md",
+      "studies": [
+        "03-modern-visual-language-and-effects.md"
+      ]
+    },
+    {
+      "id": "FND-05",
+      "study_local_id": "FND-05",
+      "company": "Cross-cutting",
+      "publisher": "developer.apple.com",
+      "group": "cross-cutting",
+      "title": "Apple HIG: Typography",
+      "url": "https://developer.apple.com/design/human-interface-guidelines/typography.md",
+      "publication_or_update_status": "Current living guidance; no publication date asserted.",
+      "retrieved_date": "2026-12-02",
+      "kind": "primary",
+      "evidence": "Legible weights, contextual platform text sizes, preserved hierarchy and layout adaptation for enlarged text.",
+      "study": "09-design-foundations.md",
+      "studies": [
+        "03-modern-visual-language-and-effects.md"
+      ]
+    },
+    {
+      "id": "FND-06",
+      "study_local_id": "FND-06",
+      "company": "Cross-cutting",
+      "publisher": "rsms.me",
+      "group": "cross-cutting",
+      "title": "Inter typeface family, author documentation",
+      "url": "https://rsms.me/inter/",
+      "publication_or_update_status": "Current author-maintained specimen and documentation; no publication date asserted.",
+      "retrieved_date": "2026-12-02",
+      "kind": "primary",
+      "evidence": "Text/display optical sizes, OpenType punctuation options, tabular numerals and licensing link.",
+      "study": "09-design-foundations.md",
+      "studies": [
+        "03-modern-visual-language-and-effects.md"
+      ]
+    },
+    {
+      "id": "FND-07",
+      "study_local_id": "FND-07",
+      "company": "Cross-cutting",
+      "publisher": "research.adobe.com",
+      "group": "cross-cutting",
+      "title": "Adobe Research: Towards Individuated Reading Experiences",
+      "url": "https://research.adobe.com/publication/towards-individuated-reading-experiences-different-fonts-increase-reading-speed-for-different-individuals/",
+      "publication_or_update_status": "Undated primary publication summary of historical research; not a new 2026 study.",
+      "retrieved_date": "2026-12-02",
+      "kind": "primary",
+      "evidence": "Individual differences in reading performance across fonts. Does not establish a universal best UI typeface.",
+      "study": "09-design-foundations.md",
+      "studies": [
+        "03-modern-visual-language-and-effects.md"
+      ]
+    },
+    {
+      "id": "FND-08",
+      "study_local_id": "FND-08",
+      "company": "Cross-cutting",
+      "publisher": "developer.apple.com",
+      "group": "cross-cutting",
+      "title": "Apple HIG: Icons",
+      "url": "https://developer.apple.com/design/human-interface-guidelines/icons",
+      "publication_or_update_status": "Current living guidance; no publication date asserted.",
+      "retrieved_date": "2026-12-02",
+      "kind": "primary",
+      "evidence": "Simplified recognizable metaphors, consistent visual weight, and optical size/alignment correction.",
+      "study": "09-design-foundations.md",
+      "studies": [
+        "03-modern-visual-language-and-effects.md"
+      ]
+    },
+    {
+      "id": "FND-09",
+      "study_local_id": "FND-09",
+      "company": "Cross-cutting",
+      "publisher": "www.w3.org",
+      "group": "cross-cutting",
+      "title": "W3C WAI: Designing for Web Accessibility",
+      "url": "https://www.w3.org/WAI/tips/designing/",
+      "publication_or_update_status": "Page footer: updated 16 July 2024, first published September 2015.",
+      "retrieved_date": "2026-12-02",
+      "kind": "primary",
+      "evidence": "Avoid color-only signals and provide understandable controls, feedback and grouping.",
+      "study": "09-design-foundations.md",
+      "studies": [
+        "03-modern-visual-language-and-effects.md"
+      ]
+    },
+    {
+      "id": "FND-10",
+      "study_local_id": "FND-10",
+      "company": "Cross-cutting",
+      "publisher": "www.w3.org",
+      "group": "cross-cutting",
+      "title": "CSS Color Module Level 4",
+      "url": "https://www.w3.org/TR/css-color-4/",
+      "publication_or_update_status": "Document identifies this as a Candidate Recommendation Draft, not a final Recommendation.",
+      "retrieved_date": "2026-12-02",
+      "kind": "primary",
+      "evidence": "Oklab/OKLCH, perceptual interpolation and gamut mapping; no implied universal runtime support.",
+      "study": "09-design-foundations.md",
+      "studies": [
+        "03-modern-visual-language-and-effects.md"
+      ]
+    },
+    {
+      "id": "FND-11",
+      "study_local_id": "FND-11",
+      "company": "Cross-cutting",
+      "publisher": "spectrum.adobe.com",
+      "group": "cross-cutting",
+      "title": "Adobe Spectrum 2: Icon fundamentals",
+      "url": "https://spectrum.adobe.com/page/iconography/",
+      "publication_or_update_status": "Current living design-system guidance; no publication date asserted.",
+      "retrieved_date": "2026-12-02",
+      "kind": "primary",
+      "evidence": "Consistent simplified icon metaphors and outlined system style.",
+      "study": "09-design-foundations.md",
+      "studies": [
+        "03-modern-visual-language-and-effects.md"
+      ]
+    },
+    {
+      "id": "FND-12",
+      "study_local_id": "FND-12",
+      "company": "Cross-cutting",
+      "publisher": "www.w3.org",
+      "group": "cross-cutting",
+      "title": "W3C: Use Clear Words",
+      "url": "https://www.w3.org/WAI/WCAG2/supplemental/patterns/o3p01-clear-words/",
+      "publication_or_update_status": "Page footer gives original content publication 29 April 2021; web presentation January 2022. Supplemental cognitive-accessibility guidance, not a normative WCAG success criterion.",
+      "retrieved_date": "2026-12-02",
+      "kind": "primary",
+      "evidence": "Common vocabulary, explained jargon and understandable control labels.",
+      "study": "09-design-foundations.md",
+      "studies": [
+        "03-modern-visual-language-and-effects.md"
+      ]
+    },
+    {
+      "id": "FND-13",
+      "study_local_id": "FND-13",
+      "company": "Cross-cutting",
+      "publisher": "www.w3.org",
+      "group": "cross-cutting",
+      "title": "W3C: Understanding SC 1.4.12 Text Spacing",
+      "url": "https://www.w3.org/WAI/WCAG22/Understanding/text-spacing.html",
+      "publication_or_update_status": "Informative explanation of WCAG 2.2 AA criterion; page footer says updated 1 October 2025.",
+      "retrieved_date": "2026-12-02",
+      "kind": "primary",
+      "evidence": "Content tolerates specified user text-spacing overrides; these are not mandatory default values.",
+      "study": "09-design-foundations.md",
+      "studies": [
+        "03-modern-visual-language-and-effects.md"
+      ]
+    },
+    {
+      "id": "FND-14",
+      "study_local_id": "FND-14",
+      "company": "Cross-cutting",
+      "publisher": "www.w3.org",
+      "group": "cross-cutting",
+      "title": "W3C Internationalization: Text size in translation",
+      "url": "https://www.w3.org/International/articles/article-text-size.en.html",
+      "publication_or_update_status": "Current accessible guidance with historical examples; no new publication date asserted.",
+      "retrieved_date": "2026-12-02",
+      "kind": "primary",
+      "evidence": "Translation changes width/height; flexible containers and script-sensitive typography are needed.",
+      "study": "09-design-foundations.md",
+      "studies": [
+        "03-modern-visual-language-and-effects.md"
+      ]
+    },
+    {
+      "id": "FND-15",
+      "study_local_id": "FND-15",
+      "company": "Cross-cutting",
+      "publisher": "developer.apple.com",
+      "group": "cross-cutting",
+      "title": "Apple HIG: Right to left",
+      "url": "https://developer.apple.com/design/human-interface-guidelines/right-to-left.md",
+      "publication_or_update_status": "Current living guidance; no publication date asserted.",
+      "retrieved_date": "2026-12-02",
+      "kind": "primary",
+      "evidence": "Interface adaptation follows reading direction while some symbols and content retain direction.",
+      "study": "09-design-foundations.md",
+      "studies": [
+        "03-modern-visual-language-and-effects.md"
+      ]
+    },
+    {
+      "id": "FND-16",
+      "study_local_id": "FND-16",
+      "company": "Cross-cutting",
+      "publisher": "www.w3.org",
+      "group": "cross-cutting",
+      "title": "CSS Fonts Module Level 4: Optical sizing",
+      "url": "https://www.w3.org/TR/css-fonts-4/#font-optical-sizing-def",
+      "publication_or_update_status": "Document identifies this as a Working Draft, not a final Recommendation.",
+      "retrieved_date": "2026-12-02",
+      "kind": "primary",
+      "evidence": "Optical sizing adjusts glyph form at different sizes when the font supports it.",
+      "study": "09-design-foundations.md",
+      "studies": [
+        "03-modern-visual-language-and-effects.md"
+      ]
+    },
+    {
+      "id": "FND-17",
+      "study_local_id": "FND-17",
+      "company": "Cross-cutting",
+      "publisher": "developer.apple.com",
+      "group": "cross-cutting",
+      "title": "Apple HIG: Motion",
+      "url": "https://developer.apple.com/design/human-interface-guidelines/motion.md",
+      "publication_or_update_status": "Current living guidance; no publication date asserted.",
+      "retrieved_date": "2026-12-02",
+      "kind": "primary",
+      "evidence": "Purposeful brief interruptible motion and restraint in frequently repeated interactions.",
+      "study": "09-design-foundations.md",
+      "studies": [
+        "03-modern-visual-language-and-effects.md"
+      ]
+    },
+    {
+      "id": "WEB-MO1",
+      "study_local_id": "MO1",
+      "company": "OpenAI",
+      "publisher": "OpenAI",
+      "group": "brands",
+      "title": "OpenAI homepage",
+      "url": "https://openai.com/",
+      "publication_or_update_status": "Current page; publication date not established",
+      "retrieved_date": "2026-12-02",
+      "kind": "official homepage",
+      "evidence": "Current public homepage, content order, entry routes and inspected feature artwork.",
+      "study": "company-studies/03-brand-and-marketing-craft.md"
+    },
+    {
+      "id": "WEB-MA1",
+      "study_local_id": "MA1",
+      "company": "Anthropic",
+      "publisher": "Anthropic",
+      "group": "brands",
+      "title": "Claude homepage",
+      "url": "https://claude.com/",
+      "publication_or_update_status": "Current page; publication date not established",
+      "retrieved_date": "2026-12-02",
+      "kind": "official homepage",
+      "evidence": "Current public entry page and hero film poster. No live film playback or account flow tested.",
+      "study": "company-studies/03-brand-and-marketing-craft.md"
+    },
+    {
+      "id": "WEB-MS1",
+      "study_local_id": "MS1",
+      "company": "Squarespace",
+      "publisher": "Squarespace",
+      "group": "brands",
+      "title": "Squarespace homepage",
+      "url": "https://www.squarespace.com/",
+      "publication_or_update_status": "Current page; publication date not established",
+      "retrieved_date": "2026-12-02",
+      "kind": "official homepage",
+      "evidence": "Current commercial homepage; hero poster and content architecture. Asset path includes sept-2026 but is not treated as a publication date.",
+      "study": "company-studies/03-brand-and-marketing-craft.md"
+    },
+    {
+      "id": "WEB-MF1",
+      "study_local_id": "MF1",
+      "company": "Figma",
+      "publisher": "Figma",
+      "group": "brands",
+      "title": "Figma homepage",
+      "url": "https://www.figma.com/",
+      "publication_or_update_status": "Current page; publication date not established",
+      "retrieved_date": "2026-12-02",
+      "kind": "official homepage",
+      "evidence": "Current page narrative and inspected expressive-type specimen.",
+      "study": "company-studies/03-brand-and-marketing-craft.md"
+    },
+    {
+      "id": "WEB-MW1",
+      "study_local_id": "MW1",
+      "company": "Webflow",
+      "publisher": "Webflow",
+      "group": "brands",
+      "title": "Webflow homepage",
+      "url": "https://webflow.com/",
+      "publication_or_update_status": "Current page; publication date not established",
+      "retrieved_date": "2026-12-02",
+      "kind": "official homepage",
+      "evidence": "Current role-oriented paths and official hero composition.",
+      "study": "company-studies/03-brand-and-marketing-craft.md"
+    },
+    {
+      "id": "WEB-MV1",
+      "study_local_id": "MV1",
+      "company": "Vercel",
+      "publisher": "Vercel",
+      "group": "brands",
+      "title": "Vercel homepage",
+      "url": "https://vercel.com/",
+      "publication_or_update_status": "Current page; publication date not established",
+      "retrieved_date": "2026-12-02",
+      "kind": "official homepage",
+      "evidence": "Current content order and separate official desktop/mobile customer-proof artwork.",
+      "study": "company-studies/03-brand-and-marketing-craft.md"
+    },
+    {
+      "id": "WEB-MD1",
+      "study_local_id": "MD1",
+      "company": "Dropbox",
+      "publisher": "Dropbox",
+      "group": "brands",
+      "title": "Dropbox homepage",
+      "url": "https://www.dropbox.com/",
+      "publication_or_update_status": "Current page; publication date not established",
+      "retrieved_date": "2026-12-02",
+      "kind": "official homepage",
+      "evidence": "Retrieved page variants differ in exact hero copy. Descriptions preserve only observed hierarchy; downloaded asset from direct fetched variant is explicitly identified.",
+      "study": "company-studies/03-brand-and-marketing-craft.md"
+    },
+    {
+      "id": "WEB-ML1",
+      "study_local_id": "ML1",
+      "company": "Linear",
+      "publisher": "Linear",
+      "group": "productivity",
+      "title": "Linear homepage",
+      "url": "https://linear.app/",
+      "publication_or_update_status": "Current page; publication date not established",
+      "retrieved_date": "2026-12-02",
+      "kind": "official homepage",
+      "evidence": "Current sequence of intake, planning, automation and building/reviewing/shipping; concrete issue/activity content.",
+      "study": "company-studies/03-brand-and-marketing-craft.md"
+    },
+    {
+      "id": "WEB-MY1",
+      "study_local_id": "MY1",
+      "company": "Raycast",
+      "publisher": "Raycast",
+      "group": "productivity",
+      "title": "Raycast homepage",
+      "url": "https://www.raycast.com/",
+      "publication_or_update_status": "Current page; publication date not established",
+      "retrieved_date": "2026-12-02",
+      "kind": "official homepage",
+      "evidence": "Current download and compatibility decision, keyboard identity, extension and recurring-work examples. No competitor speed claims adopted.",
+      "study": "company-studies/03-brand-and-marketing-craft.md"
+    },
+    {
+      "id": "WEB-MK-Pause",
+      "study_local_id": "MK-Pause",
+      "company": "W3C",
+      "publisher": "www.w3.org",
+      "group": "cross-cutting",
+      "title": "Understanding SC 2.2.2: Pause, Stop, Hide",
+      "url": "https://www.w3.org/WAI/WCAG22/Understanding/pause-stop-hide.html",
+      "publication_or_update_status": "Current page; publication date not established",
+      "retrieved_date": "2026-12-02",
+      "kind": "official guidance",
+      "evidence": "WCAG 2.2 Level A criterion explanation; automatic moving/updating content has distinct conditions.",
+      "study": "06-marketing-site-strategy.md"
+    },
+    {
+      "id": "WEB-MK-Animation",
+      "study_local_id": "MK-Animation",
+      "company": "W3C",
+      "publisher": "www.w3.org",
+      "group": "cross-cutting",
+      "title": "Understanding SC 2.3.3: Animation from Interactions",
+      "url": "https://www.w3.org/WAI/WCAG22/Understanding/animation-from-interactions.html",
+      "publication_or_update_status": "Current page; publication date not established",
+      "retrieved_date": "2026-12-02",
+      "kind": "official guidance",
+      "evidence": "WCAG 2.2 Level AAA criterion explanation, not relabeled AA; page updated September 16, 2025.",
+      "study": "06-marketing-site-strategy.md"
+    },
+    {
+      "id": "WEB-MK-ArtDirection",
+      "study_local_id": "MK-ArtDirection",
+      "company": "Google / web.dev",
+      "publisher": "web.dev",
+      "group": "cross-cutting",
+      "title": "Prescriptive syntaxes: art-directed images",
+      "url": "https://web.dev/learn/images/prescriptive",
+      "publication_or_update_status": "Current page; publication date not established",
+      "retrieved_date": "2026-12-02",
+      "kind": "official guidance",
+      "evidence": "Official web platform guidance on picture/art direction preserving image subject at different widths.",
+      "study": "06-marketing-site-strategy.md"
+    },
+    {
+      "id": "X-AESTHETIC",
+      "study_local_id": "AESTHETIC",
+      "company": "Cross-cutting",
+      "publisher": "Nielsen Norman Group",
+      "group": "cross-cutting",
+      "title": "The Aesthetic-Usability Effect",
+      "url": "https://www.nngroup.com/articles/aesthetic-usability-effect/",
+      "publication_or_update_status": "Published 2024-02-03; last reviewed 2026-09-01",
+      "retrieved_date": "2026-12-02",
+      "kind": "UX research synthesis",
+      "study": "07-validation-and-adoption.md",
+      "evidence": "Attractiveness can influence reported ease; observe behavior separately from visual preference."
     }
   ],
   "images": [
@@ -3207,6 +4196,678 @@
       "rights": "Third-party reference material; attribution is not a license for use in Summon marketing.",
       "study": "company-studies/03-brand-and-marketing-craft.md",
       "evidence_category": "Third-party reference"
+    },
+    {
+      "company": "Alfred",
+      "company_slug": "alfred",
+      "group": "spatial",
+      "group_label": "Spatial & adjacent tools",
+      "local_path": "images/references/alfred-grid-navigation.webp",
+      "filename": "alfred-grid-navigation.webp",
+      "source_page_url": "https://www.alfredapp.com/help/workflows/user-interface/grid/",
+      "original_image_url": "https://www.alfredapp.com/help/workflows/user-interface/grid/demo-navigation.png",
+      "download_url": "https://www.alfredapp.com/help/workflows/user-interface/grid/demo-navigation.png",
+      "credit": "Alfred",
+      "publication_or_asset_date": "Current documentation; undated asset",
+      "retrieved_date": "2026-12-02",
+      "kind": "Product documentation screenshot",
+      "caption": "Grid View displays a visual file collection with named thumbnails and an active item.",
+      "alt": "Grid View displays a visual file collection with named thumbnails and an active item.",
+      "width": 1480,
+      "height": 1098,
+      "original_dimensions": [
+        1480,
+        1098
+      ],
+      "bytes": 171020,
+      "format": "WEBP",
+      "sha256": "110cbfa11c72a2af503b13f46136c834e4f8f8333d2f9a74ed2e6920e941eff7",
+      "processing": "Full composition preserved; resized to maximum 1600px and WebP encoded.",
+      "visually_verified": true,
+      "rights": "Copyright belongs to the source owner. Retained as attributed research reference; not cleared for marketing reuse.",
+      "study": "company-studies/04-spatial-and-adjacent-tools.md",
+      "evidence_category": "Third-party reference",
+      "id": "SPA-IMG-01"
+    },
+    {
+      "company": "Alfred",
+      "company_slug": "alfred",
+      "group": "spatial",
+      "group_label": "Spatial & adjacent tools",
+      "local_path": "images/references/alfred-universal-actions.webp",
+      "filename": "alfred-universal-actions.webp",
+      "source_page_url": "https://www.alfredapp.com/help/features/universal-actions/",
+      "original_image_url": "https://www.alfredapp.com/help/features/universal-actions/universal-actions-text-action.png",
+      "download_url": "https://www.alfredapp.com/help/features/universal-actions/universal-actions-text-action.png",
+      "credit": "Alfred",
+      "publication_or_asset_date": "Current documentation; undated asset",
+      "retrieved_date": "2026-12-02",
+      "kind": "Product documentation screenshot",
+      "caption": "Universal Actions separates selected text from actions available for it.",
+      "alt": "Universal Actions separates selected text from actions available for it.",
+      "width": 1600,
+      "height": 1068,
+      "original_dimensions": [
+        1764,
+        1178
+      ],
+      "bytes": 96240,
+      "format": "WEBP",
+      "sha256": "81a443c2c0bde8cc51ad9b2233f64ff2145adb19a8a21e40a0882acdafb01c5b",
+      "processing": "Full composition preserved; resized to maximum 1600px and WebP encoded.",
+      "visually_verified": true,
+      "rights": "Copyright belongs to the source owner. Retained as attributed research reference; not cleared for marketing reuse.",
+      "study": "company-studies/04-spatial-and-adjacent-tools.md",
+      "evidence_category": "Third-party reference",
+      "id": "SPA-IMG-02"
+    },
+    {
+      "company": "Obsidian",
+      "company_slug": "obsidian",
+      "group": "spatial",
+      "group_label": "Spatial & adjacent tools",
+      "local_path": "images/references/obsidian-canvas-grouping.webp",
+      "filename": "obsidian-canvas-grouping.webp",
+      "source_page_url": "https://obsidian.md/canvas",
+      "original_image_url": "https://obsidian.md/images/canvas/obsidian-canvas-cookies.png",
+      "download_url": "https://obsidian.md/images/canvas/obsidian-canvas-cookies.png",
+      "credit": "Obsidian",
+      "publication_or_asset_date": "Current product page; undated asset",
+      "retrieved_date": "2026-12-02",
+      "kind": "Product marketing screenshot",
+      "caption": "Canvas groups mixed notes and images on a user-arranged field.",
+      "alt": "Canvas groups mixed notes and images on a user-arranged field.",
+      "width": 1600,
+      "height": 1120,
+      "original_dimensions": [
+        3028,
+        2120
+      ],
+      "bytes": 200078,
+      "format": "WEBP",
+      "sha256": "ccaa1cb66ed51ac2bfaaa7ea18cadb575d6d0cbf7065c7cb0b94ee11025229be",
+      "processing": "Full composition preserved; resized to maximum 1600px and WebP encoded.",
+      "visually_verified": true,
+      "rights": "Copyright belongs to the source owner. Retained as attributed research reference; not cleared for marketing reuse.",
+      "study": "company-studies/04-spatial-and-adjacent-tools.md",
+      "evidence_category": "Third-party reference",
+      "id": "SPA-IMG-03"
+    },
+    {
+      "company": "Obsidian",
+      "company_slug": "obsidian",
+      "group": "spatial",
+      "group_label": "Spatial & adjacent tools",
+      "local_path": "images/references/obsidian-canvas-help-vault.webp",
+      "filename": "obsidian-canvas-help-vault.webp",
+      "source_page_url": "https://obsidian.md/canvas",
+      "original_image_url": "https://obsidian.md/images/canvas/demo-help-vault.png",
+      "download_url": "https://obsidian.md/images/canvas/demo-help-vault.png",
+      "credit": "Obsidian",
+      "publication_or_asset_date": "Current product page; undated asset",
+      "retrieved_date": "2026-12-02",
+      "kind": "Product marketing screenshot",
+      "caption": "A Canvas containing a wider collection of linked notes and groups.",
+      "alt": "A Canvas containing a wider collection of linked notes and groups.",
+      "width": 1600,
+      "height": 787,
+      "original_dimensions": [
+        5860,
+        2882
+      ],
+      "bytes": 89192,
+      "format": "WEBP",
+      "sha256": "d48178017b03049a869c73a85d9ae8273324476524ade8335e204b70097624d4",
+      "processing": "Full composition preserved; resized to maximum 1600px and WebP encoded.",
+      "visually_verified": true,
+      "rights": "Copyright belongs to the source owner. Retained as attributed research reference; not cleared for marketing reuse.",
+      "study": "company-studies/04-spatial-and-adjacent-tools.md",
+      "evidence_category": "Third-party reference",
+      "id": "SPA-IMG-04"
+    },
+    {
+      "company": "Allume (formerly Muse)",
+      "company_slug": "allume",
+      "group": "spatial",
+      "group_label": "Spatial & adjacent tools",
+      "local_path": "images/references/allume-2026-light-board.webp",
+      "filename": "allume-2026-light-board.webp",
+      "source_page_url": "https://allume.com/",
+      "original_image_url": "https://media.allume.com/website/2026/v4.0/screenshots/Mac%20-%20Darwin%20-%20light.webp",
+      "download_url": "https://media.allume.com/website/2026/v4.0/screenshots/Mac%20-%20Darwin%20-%20light.webp",
+      "credit": "Allume (formerly Muse)",
+      "publication_or_asset_date": "2026 v4.0 asset path; current product page",
+      "retrieved_date": "2026-12-02",
+      "kind": "Product marketing screenshot",
+      "caption": "Allume light-mode nested board with varied content and restrained navigation.",
+      "alt": "Allume light-mode nested board with varied content and restrained navigation.",
+      "width": 1600,
+      "height": 1045,
+      "original_dimensions": [
+        2824,
+        1844
+      ],
+      "bytes": 173418,
+      "format": "WEBP",
+      "sha256": "2f0ff8981b0c589a763e9ac32f35ff51c6f05abe67f871be4b7cfa6040990953",
+      "processing": "Full composition preserved; resized to maximum 1600px and WebP encoded.",
+      "visually_verified": true,
+      "rights": "Copyright belongs to the source owner. Retained as attributed research reference; not cleared for marketing reuse.",
+      "study": "company-studies/04-spatial-and-adjacent-tools.md",
+      "evidence_category": "Third-party reference",
+      "id": "SPA-IMG-05"
+    },
+    {
+      "company": "Allume (formerly Muse)",
+      "company_slug": "allume",
+      "group": "spatial",
+      "group_label": "Spatial & adjacent tools",
+      "local_path": "images/references/allume-2026-dark-board.webp",
+      "filename": "allume-2026-dark-board.webp",
+      "source_page_url": "https://allume.com/",
+      "original_image_url": "https://media.allume.com/website/2026/v4.0/screenshots/Mac%20-%20Darwin%20-%20dark.webp",
+      "download_url": "https://media.allume.com/website/2026/v4.0/screenshots/Mac%20-%20Darwin%20-%20dark.webp",
+      "credit": "Allume (formerly Muse)",
+      "publication_or_asset_date": "2026 v4.0 asset path; current product page",
+      "retrieved_date": "2026-12-02",
+      "kind": "Product marketing screenshot",
+      "caption": "Allume dark-mode board keeps content planes distinct from lighter navigation.",
+      "alt": "Allume dark-mode board keeps content planes distinct from lighter navigation.",
+      "width": 1600,
+      "height": 1045,
+      "original_dimensions": [
+        2824,
+        1844
+      ],
+      "bytes": 175000,
+      "format": "WEBP",
+      "sha256": "44e3a5a2a2777bb4673d2776ce8fce20df828709225537467bcb07bb9faf46ca",
+      "processing": "Full composition preserved; resized to maximum 1600px and WebP encoded.",
+      "visually_verified": true,
+      "rights": "Copyright belongs to the source owner. Retained as attributed research reference; not cleared for marketing reuse.",
+      "study": "company-studies/04-spatial-and-adjacent-tools.md",
+      "evidence_category": "Third-party reference",
+      "id": "SPA-IMG-06"
+    },
+    {
+      "company": "Dropover",
+      "company_slug": "dropover",
+      "group": "spatial",
+      "group_label": "Spatial & adjacent tools",
+      "local_path": "images/references/dropover-2026-shelf-colors.webp",
+      "filename": "dropover-2026-shelf-colors.webp",
+      "source_page_url": "https://dropoverapp.com/whats-new/5.4.0",
+      "original_image_url": "https://dropoverapp.com/assets/images/articles/5-4_colors.gif",
+      "download_url": "https://dropoverapp.com/assets/images/articles/5-4_colors.gif",
+      "credit": "Dropover",
+      "publication_or_asset_date": "2026-11-01 release article",
+      "retrieved_date": "2026-12-02",
+      "kind": "Still from official product animation",
+      "caption": "Dropover shelf customization exposes name, color and pinning; one sampled frame from the 5.4 release animation.",
+      "alt": "Dropover shelf customization exposes name, color and pinning; one sampled frame from the 5.4 release animation.",
+      "width": 1600,
+      "height": 1118,
+      "original_dimensions": [
+        2044,
+        1428
+      ],
+      "bytes": 124752,
+      "format": "WEBP",
+      "sha256": "c13a31de4d4fd2129a72e0348b6106ec245d581ae7b7c1e5b0044cf76795e62b",
+      "processing": "Full composition preserved; resized to maximum 1600px and WebP encoded. Sampled frame 77 of 155 from source GIF.",
+      "visually_verified": true,
+      "rights": "Copyright belongs to the source owner. Retained as attributed research reference; not cleared for marketing reuse.",
+      "study": "company-studies/04-spatial-and-adjacent-tools.md",
+      "evidence_category": "Third-party reference",
+      "id": "SPA-IMG-07"
+    },
+    {
+      "company": "Dropover",
+      "company_slug": "dropover",
+      "group": "spatial",
+      "group_label": "Spatial & adjacent tools",
+      "local_path": "images/references/dropover-2026-shelf-sort.webp",
+      "filename": "dropover-2026-shelf-sort.webp",
+      "source_page_url": "https://dropoverapp.com/whats-new/5.4.0",
+      "original_image_url": "https://dropoverapp.com/assets/images/articles/5-4_sort.jpg",
+      "download_url": "https://dropoverapp.com/assets/images/articles/5-4_sort.jpg",
+      "credit": "Dropover",
+      "publication_or_asset_date": "2026-11-01 release article",
+      "retrieved_date": "2026-12-02",
+      "kind": "Product documentation screenshot",
+      "caption": "Dropover shelf detail exposes sort choices while preserving recognisable files.",
+      "alt": "Dropover shelf detail exposes sort choices while preserving recognisable files.",
+      "width": 1600,
+      "height": 912,
+      "original_dimensions": [
+        3874,
+        2208
+      ],
+      "bytes": 75544,
+      "format": "WEBP",
+      "sha256": "ad053fc2f5d0a0fcd8b613af2856cf8509b4ce1144524b46f051c2f5d6d31623",
+      "processing": "Full composition preserved; resized to maximum 1600px and WebP encoded.",
+      "visually_verified": true,
+      "rights": "Copyright belongs to the source owner. Retained as attributed research reference; not cleared for marketing reuse.",
+      "study": "company-studies/04-spatial-and-adjacent-tools.md",
+      "evidence_category": "Third-party reference",
+      "id": "SPA-IMG-08"
+    },
+    {
+      "company": "Elgato / Stream Deck",
+      "company_slug": "elgato",
+      "group": "spatial",
+      "group_label": "Spatial & adjacent tools",
+      "local_path": "images/references/elgato-virtual-deck-layout.webp",
+      "filename": "elgato-virtual-deck-layout.webp",
+      "source_page_url": "https://www.elgato.com/us/en/explorer/products/stream-deck/virtual-stream-deck-beta-overview/",
+      "original_image_url": "https://d32bbxx72p2025.cloudfront.net/images/VSD_-_Layout_Dc5Rjag.width-702.format-webp.webp",
+      "download_url": "https://d32bbxx72p2025.cloudfront.net/images/VSD_-_Layout_Dc5Rjag.width-702.format-webp.webp",
+      "credit": "Elgato / Stream Deck",
+      "publication_or_asset_date": "Guide updated 2026-03-26; asset date unspecified",
+      "retrieved_date": "2026-12-02",
+      "kind": "Product documentation screenshot",
+      "caption": "Virtual Stream Deck key layout with empty positions hidden; this is an appearance example, not the settings screen.",
+      "alt": "Virtual Stream Deck key layout with empty positions hidden; this is an appearance example, not the settings screen.",
+      "width": 702,
+      "height": 394,
+      "original_dimensions": [
+        702,
+        394
+      ],
+      "bytes": 10450,
+      "format": "WEBP",
+      "sha256": "d9a3d55a225125c96070fb97b23e50f8e73f07badb65c0144ce0136e24ea5c37",
+      "processing": "Full composition preserved; resized to maximum 1600px and WebP encoded.",
+      "visually_verified": true,
+      "rights": "Copyright belongs to the source owner. Retained as attributed research reference; not cleared for marketing reuse.",
+      "study": "company-studies/04-spatial-and-adjacent-tools.md",
+      "evidence_category": "Third-party reference",
+      "id": "SPA-IMG-09"
+    },
+    {
+      "company": "Elgato / Stream Deck",
+      "company_slug": "elgato",
+      "group": "spatial",
+      "group_label": "Spatial & adjacent tools",
+      "local_path": "images/references/elgato-virtual-deck-desktop.webp",
+      "filename": "elgato-virtual-deck-desktop.webp",
+      "source_page_url": "https://www.elgato.com/us/en/explorer/products/stream-deck/virtual-stream-deck-beta-overview/",
+      "original_image_url": "https://d32bbxx72p2025.cloudfront.net/images/Virtual_Stream_Deck_-_Laptop.width-702.format-webp.webp",
+      "download_url": "https://d32bbxx72p2025.cloudfront.net/images/Virtual_Stream_Deck_-_Laptop.width-702.format-webp.webp",
+      "credit": "Elgato / Stream Deck",
+      "publication_or_asset_date": "Guide updated 2026-03-26; asset date unspecified",
+      "retrieved_date": "2026-12-02",
+      "kind": "Product marketing composite",
+      "caption": "Virtual Stream Deck shown on a working desktop, making its overlay model visible.",
+      "alt": "Virtual Stream Deck shown on a working desktop, making its overlay model visible.",
+      "width": 702,
+      "height": 394,
+      "original_dimensions": [
+        702,
+        394
+      ],
+      "bytes": 46000,
+      "format": "WEBP",
+      "sha256": "115ee3dbec6d142eadacdd850d388cca9e06c51f8cdc101e31f183cb9e0d64ec",
+      "processing": "Full composition preserved; resized to maximum 1600px and WebP encoded.",
+      "visually_verified": true,
+      "rights": "Copyright belongs to the source owner. Retained as attributed research reference; not cleared for marketing reuse.",
+      "study": "company-studies/04-spatial-and-adjacent-tools.md",
+      "evidence_category": "Third-party reference",
+      "id": "SPA-IMG-10"
+    },
+    {
+      "company": "Milanote",
+      "company_slug": "milanote",
+      "group": "spatial",
+      "group_label": "Spatial & adjacent tools",
+      "local_path": "images/references/milanote-visual-notes.webp",
+      "filename": "milanote-visual-notes.webp",
+      "source_page_url": "https://milanote.com/product/note-taking",
+      "original_image_url": "https://images.milanote.com/milanote/7070e0ef-38cf-41d7-a6cf-f84cf3bf3295_Visual-notetaking-app.png?auto=compress,format",
+      "download_url": "https://images.milanote.com/milanote/7070e0ef-38cf-41d7-a6cf-f84cf3bf3295_Visual-notetaking-app.png?auto=compress,format",
+      "credit": "Milanote",
+      "publication_or_asset_date": "Current product page; undated asset",
+      "retrieved_date": "2026-12-02",
+      "kind": "Product marketing screenshot",
+      "caption": "Milanote arranges notes and visual references in a purposeful creative board.",
+      "alt": "Milanote arranges notes and visual references in a purposeful creative board.",
+      "width": 1600,
+      "height": 1293,
+      "original_dimensions": [
+        1616,
+        1306
+      ],
+      "bytes": 285234,
+      "format": "WEBP",
+      "sha256": "03135f2fdb25b2bcfade6e6c01105d23f1776af3dbb68a5cb5529c4c3d7c3d41",
+      "processing": "Full composition preserved; resized to maximum 1600px and WebP encoded.",
+      "visually_verified": true,
+      "rights": "Copyright belongs to the source owner. Retained as attributed research reference; not cleared for marketing reuse.",
+      "study": "company-studies/04-spatial-and-adjacent-tools.md",
+      "evidence_category": "Third-party reference",
+      "id": "SPA-IMG-11"
+    },
+    {
+      "company": "Milanote",
+      "company_slug": "milanote",
+      "group": "spatial",
+      "group_label": "Spatial & adjacent tools",
+      "local_path": "images/references/milanote-mixed-content.webp",
+      "filename": "milanote-mixed-content.webp",
+      "source_page_url": "https://milanote.com/product/note-taking",
+      "original_image_url": "https://images.milanote.com/milanote/5d7b5ebb-ef29-47ca-9339-bdeed9ad8f85_image-cards-mixed%402x.png?auto=compress,format",
+      "download_url": "https://images.milanote.com/milanote/5d7b5ebb-ef29-47ca-9339-bdeed9ad8f85_image-cards-mixed%402x.png?auto=compress,format",
+      "credit": "Milanote",
+      "publication_or_asset_date": "Current product page; undated asset",
+      "retrieved_date": "2026-12-02",
+      "kind": "Product marketing composite",
+      "caption": "Mixed Milanote card types reveal content through their different interior structure.",
+      "alt": "Mixed Milanote card types reveal content through their different interior structure.",
+      "width": 1470,
+      "height": 1400,
+      "original_dimensions": [
+        1470,
+        1400
+      ],
+      "bytes": 108988,
+      "format": "WEBP",
+      "sha256": "4f34eba3b86aab51fd1afb3babff1c45454ad24cdc7bb9d649832e75a6cb4c5d",
+      "processing": "Full composition preserved; resized to maximum 1600px and WebP encoded.",
+      "visually_verified": true,
+      "rights": "Copyright belongs to the source owner. Retained as attributed research reference; not cleared for marketing reuse.",
+      "study": "company-studies/04-spatial-and-adjacent-tools.md",
+      "evidence_category": "Third-party reference",
+      "id": "SPA-IMG-12"
+    },
+    {
+      "id": "WEB-IMG-01",
+      "company": "OpenAI",
+      "company_slug": "openai",
+      "group": "brands",
+      "group_label": "Brand & marketing",
+      "local_path": "images/references/openai-homepage-research-card.webp",
+      "filename": "openai-homepage-research-card.webp",
+      "source_page_url": "https://openai.com/",
+      "original_image_url": "https://images.ctfassets.net/kftzwdyauwt9/1d9c8KyvgsiVxdUcBhE4L0/238c81e25d7e93e43c25c76e81d0f741/Art_Card_16x9__2_.png?w=3840&q=90&fm=webp",
+      "download_url": "https://images.ctfassets.net/kftzwdyauwt9/1d9c8KyvgsiVxdUcBhE4L0/238c81e25d7e93e43c25c76e81d0f741/Art_Card_16x9__2_.png?w=3840&q=90&fm=webp",
+      "credit": "OpenAI",
+      "publication_or_asset_date": "Undated current homepage asset",
+      "retrieved_date": "2026-12-02",
+      "kind": "Current homepage editorial feature artwork, not a complete webpage screenshot",
+      "caption": "Dark editorial artwork with large Astra and Sol typography and a luminous arc; homepage feature tile.",
+      "alt": "Dark editorial artwork with large Astra and Sol typography and a luminous arc; homepage feature tile.",
+      "width": 1600,
+      "height": 901,
+      "original_dimensions": [
+        3840,
+        2162
+      ],
+      "bytes": 89330,
+      "format": "WEBP",
+      "sha256": "e348aee0eb04659ea08fdfda1c1f9e30e2f967d0d76fe4536b87df59c9809466",
+      "processing": "Converted to WebP at quality 88; scaled proportionally to at most 1600 px; complete composition preserved.",
+      "visually_verified": true,
+      "rights": "Copyright retained by original creator; attributed research reference, not a production asset license.",
+      "study": "company-studies/03-brand-and-marketing-craft.md",
+      "evidence_category": "Third-party reference"
+    },
+    {
+      "id": "WEB-IMG-02",
+      "company": "Anthropic",
+      "company_slug": "anthropic",
+      "group": "brands",
+      "group_label": "Brand & marketing",
+      "local_path": "images/references/claude-homepage-film-poster.webp",
+      "filename": "claude-homepage-film-poster.webp",
+      "source_page_url": "https://claude.com/",
+      "original_image_url": "https://assets.claude.ai/videos/login-hero-kt3-still-005fec8b.webp",
+      "download_url": "https://assets.claude.ai/videos/login-hero-kt3-still-005fec8b.webp",
+      "credit": "Anthropic",
+      "publication_or_asset_date": "Undated current homepage asset",
+      "retrieved_date": "2026-12-02",
+      "kind": "Current homepage hero film poster, not a complete webpage screenshot",
+      "caption": "Person working among papers, books and wall notes; official film poster.",
+      "alt": "Person working among papers, books and wall notes; official film poster.",
+      "width": 1200,
+      "height": 1500,
+      "original_dimensions": [
+        1200,
+        1500
+      ],
+      "bytes": 253418,
+      "format": "WEBP",
+      "sha256": "172a857aeeed8c41a7135e44b04a7e522de53d5eebd1a6b6bec5826b82319a7f",
+      "processing": "Converted to WebP at quality 88; scaled proportionally to at most 1600 px; complete composition preserved.",
+      "visually_verified": true,
+      "rights": "Copyright retained by original creator; attributed research reference, not a production asset license.",
+      "study": "company-studies/03-brand-and-marketing-craft.md",
+      "evidence_category": "Third-party reference"
+    },
+    {
+      "id": "WEB-IMG-03",
+      "company": "Squarespace",
+      "company_slug": "squarespace",
+      "group": "brands",
+      "group_label": "Brand & marketing",
+      "local_path": "images/references/squarespace-homepage-hero-poster.webp",
+      "filename": "squarespace-homepage-hero-poster.webp",
+      "source_page_url": "https://www.squarespace.com/",
+      "original_image_url": "https://media-www.sqspcdn.com/images/pages/homepage-2025/hero/videos/sept-2026/plants-desktop-poster-500w.jpg",
+      "download_url": "https://media-www.sqspcdn.com/images/pages/homepage-2025/hero/videos/sept-2026/plants-desktop-poster-500w.jpg",
+      "credit": "Squarespace",
+      "publication_or_asset_date": "Undated current homepage asset",
+      "retrieved_date": "2026-12-02",
+      "kind": "Current homepage hero film poster; September 2026 in asset path, not verified publication date",
+      "caption": "Sculptural leaves silhouetted against a warm glow; official hero film poster, 500 px wide.",
+      "alt": "Sculptural leaves silhouetted against a warm glow; official hero film poster, 500 px wide.",
+      "width": 500,
+      "height": 280,
+      "original_dimensions": [
+        500,
+        280
+      ],
+      "bytes": 10578,
+      "format": "WEBP",
+      "sha256": "d45a6e5af81ed2fd909ce154c9fe81f62b84ff2def46899dbef24b882e61f7f6",
+      "processing": "Converted to WebP at quality 88; scaled proportionally to at most 1600 px; complete composition preserved.",
+      "visually_verified": true,
+      "rights": "Copyright retained by original creator; attributed research reference, not a production asset license.",
+      "study": "company-studies/03-brand-and-marketing-craft.md",
+      "evidence_category": "Third-party reference"
+    },
+    {
+      "id": "WEB-IMG-04",
+      "company": "Figma",
+      "company_slug": "figma",
+      "group": "brands",
+      "group_label": "Brand & marketing",
+      "local_path": "images/references/figma-homepage-expressive-type.webp",
+      "filename": "figma-homepage-expressive-type.webp",
+      "source_page_url": "https://www.figma.com/",
+      "original_image_url": "https://cdn.sanity.io/images/599r6htc/regionalized/a43092a3987b43555ead7b8bba779647c4f28fc1-656x816.png?w=656&h=816&q=75&fit=max&auto=format",
+      "download_url": "https://cdn.sanity.io/images/599r6htc/regionalized/a43092a3987b43555ead7b8bba779647c4f28fc1-656x816.png?w=656&h=816&q=75&fit=max&auto=format",
+      "credit": "Figma",
+      "publication_or_asset_date": "Undated current homepage asset",
+      "retrieved_date": "2026-12-02",
+      "kind": "Current homepage expressive-type demonstration asset, not a complete webpage screenshot",
+      "caption": "Vivid pink and turquoise specimen with curved point-based type.",
+      "alt": "Vivid pink and turquoise specimen with curved point-based type.",
+      "width": 656,
+      "height": 816,
+      "original_dimensions": [
+        656,
+        816
+      ],
+      "bytes": 37890,
+      "format": "WEBP",
+      "sha256": "8920da6a25988b07b77eedda6a253730da4c9e1bc79410c87a861a72f61bfeb7",
+      "processing": "Converted to WebP at quality 88; scaled proportionally to at most 1600 px; complete composition preserved.",
+      "visually_verified": true,
+      "rights": "Copyright retained by original creator; attributed research reference, not a production asset license.",
+      "study": "company-studies/03-brand-and-marketing-craft.md",
+      "evidence_category": "Third-party reference"
+    },
+    {
+      "id": "WEB-IMG-05",
+      "company": "Framer",
+      "company_slug": "framer",
+      "group": "brands",
+      "group_label": "Brand & marketing",
+      "local_path": "images/references/framer-homepage-site-example.webp",
+      "filename": "framer-homepage-site-example.webp",
+      "source_page_url": "https://www.framer.com/",
+      "original_image_url": "https://framerusercontent.com/images/EX9NZExSFA4eodl7ZJOzgSOmf0.jpg?lossless=1&width=1200&height=1549",
+      "download_url": "https://framerusercontent.com/images/EX9NZExSFA4eodl7ZJOzgSOmf0.jpg?lossless=1&width=1200&height=1549",
+      "credit": "Framer",
+      "publication_or_asset_date": "Undated current homepage asset",
+      "retrieved_date": "2026-12-02",
+      "kind": "Current homepage website-preview example; demonstrates the result created with the product",
+      "caption": "Tall dark Haus studio website example with a bold wordmark and landscape imagery.",
+      "alt": "Tall dark Haus studio website example with a bold wordmark and landscape imagery.",
+      "width": 1200,
+      "height": 1549,
+      "original_dimensions": [
+        1200,
+        1549
+      ],
+      "bytes": 234488,
+      "format": "WEBP",
+      "sha256": "db3a8d2d374eb55e2c67284f04a044adf0ae21fdc153189704e7a2e17583ee80",
+      "processing": "Converted to WebP at quality 88; scaled proportionally to at most 1600 px; complete composition preserved.",
+      "visually_verified": true,
+      "rights": "Copyright retained by original creator; attributed research reference, not a production asset license.",
+      "study": "company-studies/03-brand-and-marketing-craft.md",
+      "evidence_category": "Third-party reference"
+    },
+    {
+      "id": "WEB-IMG-06",
+      "company": "Webflow",
+      "company_slug": "webflow",
+      "group": "brands",
+      "group_label": "Brand & marketing",
+      "local_path": "images/references/webflow-homepage-desktop.webp",
+      "filename": "webflow-homepage-desktop.webp",
+      "source_page_url": "https://webflow.com/",
+      "original_image_url": "https://cdn.prod.website-files.com/686294e263eb7e215bd232f7/68c9a39c128261b2128439d0_webflow-desktop.webp",
+      "download_url": "https://cdn.prod.website-files.com/686294e263eb7e215bd232f7/68c9a39c128261b2128439d0_webflow-desktop.webp",
+      "credit": "Webflow",
+      "publication_or_asset_date": "Undated current homepage asset",
+      "retrieved_date": "2026-12-02",
+      "kind": "Current homepage promotional editor composition",
+      "caption": "Finished insurance website framed by visual editing controls.",
+      "alt": "Finished insurance website framed by visual editing controls.",
+      "width": 1600,
+      "height": 944,
+      "original_dimensions": [
+        2880,
+        1700
+      ],
+      "bytes": 96828,
+      "format": "WEBP",
+      "sha256": "7f6184916f0632ebf853efa26541df2cec0f2973a03d82a1b38a7eadf23e0216",
+      "processing": "Converted to WebP at quality 88; scaled proportionally to at most 1600 px; complete composition preserved.",
+      "visually_verified": true,
+      "rights": "Copyright retained by original creator; attributed research reference, not a production asset license.",
+      "study": "company-studies/03-brand-and-marketing-craft.md",
+      "evidence_category": "Third-party reference"
+    },
+    {
+      "id": "WEB-IMG-07",
+      "company": "Vercel",
+      "company_slug": "vercel",
+      "group": "brands",
+      "group_label": "Brand & marketing",
+      "local_path": "images/references/vercel-homepage-desktop-proof.webp",
+      "filename": "vercel-homepage-desktop-proof.webp",
+      "source_page_url": "https://vercel.com/",
+      "original_image_url": "https://lishhsx6kmthaacj.public.blob.vercel-storage.com/notion-desktop-light.webp",
+      "download_url": "https://lishhsx6kmthaacj.public.blob.vercel-storage.com/notion-desktop-light.webp",
+      "credit": "Vercel / Notion",
+      "publication_or_asset_date": "Undated current homepage asset",
+      "retrieved_date": "2026-12-02",
+      "kind": "Current homepage desktop customer-proof artwork",
+      "caption": "Notion interface customer-proof artwork; paired wide and narrow compositions preserve the subject.",
+      "alt": "Notion interface customer-proof artwork; paired wide and narrow compositions preserve the subject.",
+      "width": 1600,
+      "height": 843,
+      "original_dimensions": [
+        2721,
+        1434
+      ],
+      "bytes": 28724,
+      "format": "WEBP",
+      "sha256": "60426b2b7eae12884734b43e05a3d82a672734bca05de7e16a5470222c686d16",
+      "processing": "Converted to WebP at quality 88; scaled proportionally to at most 1600 px; complete composition preserved.",
+      "visually_verified": true,
+      "rights": "Copyright retained by original creator; attributed research reference, not a production asset license.",
+      "study": "company-studies/03-brand-and-marketing-craft.md",
+      "evidence_category": "Third-party reference"
+    },
+    {
+      "id": "WEB-IMG-08",
+      "company": "Vercel",
+      "company_slug": "vercel",
+      "group": "brands",
+      "group_label": "Brand & marketing",
+      "local_path": "images/references/vercel-homepage-mobile-proof.webp",
+      "filename": "vercel-homepage-mobile-proof.webp",
+      "source_page_url": "https://vercel.com/",
+      "original_image_url": "https://lishhsx6kmthaacj.public.blob.vercel-storage.com/notion-mobile-light.webp",
+      "download_url": "https://lishhsx6kmthaacj.public.blob.vercel-storage.com/notion-mobile-light.webp",
+      "credit": "Vercel / Notion",
+      "publication_or_asset_date": "Undated current homepage asset",
+      "retrieved_date": "2026-12-02",
+      "kind": "Current homepage mobile customer-proof artwork, useful for comparing deliberate art direction",
+      "caption": "Notion interface customer-proof artwork; paired wide and narrow compositions preserve the subject.",
+      "alt": "Notion interface customer-proof artwork; paired wide and narrow compositions preserve the subject.",
+      "width": 1284,
+      "height": 1026,
+      "original_dimensions": [
+        1284,
+        1026
+      ],
+      "bytes": 41140,
+      "format": "WEBP",
+      "sha256": "f7efca320ea539e61a0bfd25815632dd8ff395d3cdfb9574a342556cb94a6fc1",
+      "processing": "Converted to WebP at quality 88; scaled proportionally to at most 1600 px; complete composition preserved.",
+      "visually_verified": true,
+      "rights": "Copyright retained by original creator; attributed research reference, not a production asset license.",
+      "study": "company-studies/03-brand-and-marketing-craft.md",
+      "evidence_category": "Third-party reference"
+    },
+    {
+      "id": "WEB-IMG-09",
+      "company": "Dropbox",
+      "company_slug": "dropbox",
+      "group": "brands",
+      "group_label": "Brand & marketing",
+      "local_path": "images/references/dropbox-homepage-workflow.webp",
+      "filename": "dropbox-homepage-workflow.webp",
+      "source_page_url": "https://www.dropbox.com/",
+      "original_image_url": "https://fjord.dropboxstatic.com/warp/conversion/dropbox/warp/en-us/product-ui/chat-gpt/smarter-dropbox-1485x1485.png?id=a371f3ae-259a-4be2-a1bd-dc50f517eed5&output_type=png",
+      "download_url": "https://fjord.dropboxstatic.com/warp/conversion/dropbox/warp/en-us/product-ui/chat-gpt/smarter-dropbox-1485x1485.png?id=a371f3ae-259a-4be2-a1bd-dc50f517eed5&output_type=png",
+      "credit": "Dropbox",
+      "publication_or_asset_date": "Undated current homepage asset",
+      "retrieved_date": "2026-12-02",
+      "kind": "Homepage workflow/prompt promotional composition from fetched page variant; not whole-page capture",
+      "caption": "Layered document, people and media with concrete file action prompts; official promotional composition.",
+      "alt": "Layered document, people and media with concrete file action prompts; official promotional composition.",
+      "width": 1485,
+      "height": 1485,
+      "original_dimensions": [
+        1485,
+        1485
+      ],
+      "bytes": 353430,
+      "format": "WEBP",
+      "sha256": "1b6837a4c6abe3ce7d31bd7aff4d572a51cddad2636fd3cf691a4281b6f15839",
+      "processing": "Converted to WebP at quality 88; scaled proportionally to at most 1600 px; complete composition preserved.",
+      "visually_verified": true,
+      "rights": "Copyright retained by original creator; attributed research reference, not a production asset license.",
+      "study": "company-studies/03-brand-and-marketing-craft.md",
+      "evidence_category": "Third-party reference"
     }
   ],
   "concepts": [
@@ -3214,8 +4875,8 @@
       "id": "a-quiet-studio",
       "title": "A · Quiet Studio",
       "local_path": "images/concepts/a-quiet-studio.svg",
-      "caption": "Warm neutral surfaces, restrained detail, and spacious editorial hierarchy.",
-      "tradeoff": "Balanced default; risk: needs a memorable signature to avoid generic minimalism.",
+      "caption": "Pale surfaces, restrained material depth, and a clear functional hierarchy.",
+      "tradeoff": "Familiar baseline; needs a recognizable signature beyond neutral minimalism.",
       "width": 1600,
       "height": 1000,
       "created_date": "2026-12-01",
@@ -3332,5 +4993,149 @@
       "f-luminous-field"
     ],
     "study": "04-design-directions.md"
-  }
+  },
+  "current_main_reviewed": "888e3605d42ab5f077a5879e9cca44bc26794c09",
+  "figures": [
+    {
+      "id": "quick-use-and-work",
+      "title": "Quick use and sustained work",
+      "local_path": "images/interaction/quick-use-and-work.svg",
+      "caption": "A header-only Snippet transfer and sustained editor/Terminal work have different completion behavior.",
+      "width": 1600,
+      "height": 1060,
+      "created_date": "2026-12-02",
+      "credit": "Original Summon design research illustration; AI-assisted vector study",
+      "evidence_category": "Original explanatory study",
+      "study": "10-spatial-workbench-and-interaction.md",
+      "status": "Illustrative research study; not live application UI or approved components",
+      "bytes": 10189,
+      "sha256": "6595dd8ac3ff4d8a80af2d4767f309366fe0df87df672c6eccf20054bd45585c",
+      "processing": "Original SVG; no third-party reference images embedded. Rasterized with sharp and visually inspected.",
+      "visually_verified": true
+    },
+    {
+      "id": "card-behavior-families",
+      "title": "Card behavior families",
+      "local_path": "images/interaction/card-behavior-families.svg",
+      "caption": "Current Snippet and three explicitly proposed future families share identity but have distinct actions and lifecycles.",
+      "width": 1600,
+      "height": 1120,
+      "created_date": "2026-12-02",
+      "credit": "Original Summon design research illustration; AI-assisted vector study",
+      "evidence_category": "Original explanatory study",
+      "study": "10-spatial-workbench-and-interaction.md",
+      "status": "Illustrative research study; not live application UI or approved components",
+      "bytes": 8649,
+      "sha256": "512b91aa87923cd591057dff33927638952f4aed41d2a614cc9e0c7435801098",
+      "processing": "Original SVG; no third-party reference images embedded. Rasterized with sharp and visually inspected.",
+      "visually_verified": true
+    },
+    {
+      "id": "FND-FIG-1",
+      "title": "Hierarchy and spacing: competing emphasis versus clear relationships",
+      "local_path": "images/analysis/foundation-hierarchy-and-spacing.svg",
+      "caption": "Original editable teaching illustration. Proposed relationships, not a current-product screenshot or approved design.",
+      "width": 1600,
+      "height": 1000,
+      "created_date": "2026-12-02",
+      "credit": "Summon design research",
+      "evidence_category": "Original explanatory study",
+      "study": "09-design-foundations.md",
+      "status": "Original teaching illustration; proposed relationships, not current application UI",
+      "bytes": 7047,
+      "sha256": "79570acab1912e01c99f55255068f3f8a41c3c193aea49e40ced5a4b3e950a84",
+      "processing": "Authored as code-native SVG; rendered with sharp and visually inspected. No reference image was edited.",
+      "font_note": "Open Sans and generic system fallbacks; density example uses DejaVu Serif as a display proxy. Fonts are referenced, not embedded.",
+      "visually_verified": true
+    },
+    {
+      "id": "FND-FIG-2",
+      "title": "Typography and density across quick use, retrieval and marketing",
+      "local_path": "images/analysis/foundation-type-and-density.svg",
+      "caption": "Original editable teaching illustration. Proposed relationships, not a current-product screenshot or approved design.",
+      "width": 1600,
+      "height": 1000,
+      "created_date": "2026-12-02",
+      "credit": "Summon design research",
+      "evidence_category": "Original explanatory study",
+      "study": "09-design-foundations.md",
+      "status": "Original teaching illustration; proposed relationships, not current application UI",
+      "bytes": 7050,
+      "sha256": "b7fbb255664acd747f6d0ae0b90da27ffb2f48a95cee69e3ce06352dce99afec",
+      "processing": "Authored as code-native SVG; rendered with sharp and visually inspected. No reference image was edited.",
+      "font_note": "Open Sans and generic system fallbacks; density example uses DejaVu Serif as a display proxy. Fonts are referenced, not embedded.",
+      "visually_verified": true
+    },
+    {
+      "id": "FND-FIG-3",
+      "title": "Independent encodings for interaction, operation, persistence and scope",
+      "local_path": "images/analysis/foundation-state-semantics.svg",
+      "caption": "Original editable teaching illustration. Proposed relationships, not a current-product screenshot or approved design.",
+      "width": 1600,
+      "height": 1000,
+      "created_date": "2026-12-02",
+      "credit": "Summon design research",
+      "evidence_category": "Original explanatory study",
+      "study": "09-design-foundations.md",
+      "status": "Original teaching illustration; proposed relationships, not current application UI",
+      "bytes": 6234,
+      "sha256": "0e4d5fb34918f6ac687482d776518314422020bafd695738046b85bba03398b1",
+      "processing": "Authored as code-native SVG; rendered with sharp and visually inspected. No reference image was edited.",
+      "font_note": "Open Sans and generic system fallbacks; density example uses DejaVu Serif as a display proxy. Fonts are referenced, not embedded.",
+      "visually_verified": true
+    },
+    {
+      "id": "FND-FIG-4",
+      "title": "Stable content and designed material alternatives",
+      "local_path": "images/analysis/foundation-material-stack.svg",
+      "caption": "Original editable teaching illustration. Proposed relationships, not a current-product screenshot or approved design.",
+      "width": 1600,
+      "height": 1000,
+      "created_date": "2026-12-02",
+      "credit": "Summon design research",
+      "evidence_category": "Original explanatory study",
+      "study": "03-modern-visual-language-and-effects.md",
+      "status": "Original teaching illustration; proposed relationships, not current application UI",
+      "bytes": 11705,
+      "sha256": "b19947a4a082b97feac7bf3dd9c243d8c8b201a360e48a810971fd8ea9efe0bb",
+      "processing": "Authored as code-native SVG; rendered with sharp and visually inspected. No reference image was edited.",
+      "font_note": "Open Sans and generic system fallbacks; density example uses DejaVu Serif as a display proxy. Fonts are referenced, not embedded.",
+      "visually_verified": true
+    },
+    {
+      "id": "marketing-brand-grammar",
+      "title": "Sources of Summon brand identity",
+      "local_path": "images/concepts/marketing-brand-grammar.svg",
+      "caption": "Sources of Summon brand identity. Rendered with sharp and visually inspected. Editable vector teaching diagram; not a screenshot or approved interface.",
+      "width": 1500,
+      "height": 860,
+      "created_date": "2026-12-02",
+      "credit": "Original research illustration for Summon",
+      "evidence_category": "Original explanatory study",
+      "study": "06-marketing-site-strategy.md",
+      "status": "Original teaching illustration; proposed brand/content structure, not current application UI",
+      "bytes": 8894,
+      "sha256": "11e0e8964a38e4c2eb6532d00d57a633acd4c570f38504789d4e3924b84a885f",
+      "processing": "Rendered with sharp and visually inspected. Editable vector teaching diagram; not a screenshot or approved interface.",
+      "visually_verified": true
+    },
+    {
+      "id": "marketing-responsive-story",
+      "title": "Responsive marketing story for Summon",
+      "local_path": "images/concepts/marketing-responsive-story.svg",
+      "caption": "Responsive marketing story for Summon. Rendered with sharp and visually inspected. Editable vector teaching diagram; not a screenshot or approved interface.",
+      "width": 1500,
+      "height": 1210,
+      "created_date": "2026-12-02",
+      "credit": "Original research illustration for Summon",
+      "evidence_category": "Original explanatory study",
+      "study": "06-marketing-site-strategy.md",
+      "status": "Original teaching illustration; proposed brand/content structure, not current application UI",
+      "bytes": 11371,
+      "sha256": "eb23eb43520fb45370478ec9c64a5ad0d2ec622ce59d5189817b338f0e729967",
+      "processing": "Rendered with sharp and visually inspected. Editable vector teaching diagram; not a screenshot or approved interface.",
+      "visually_verified": true
+    }
+  ],
+  "verification_scope": "Source and affected-content review; relative links/citations; exact local image dimensions and hashes; visual inspection of official references and rasterized original SVGs. Atlas JavaScript syntax and static asset checks; no live-browser interaction, native app execution, performance measurement or accessibility conformance claim."
 }

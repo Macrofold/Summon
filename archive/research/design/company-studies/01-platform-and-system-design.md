@@ -1,6 +1,6 @@
 # Platform and system design: eight company studies
 
-Research reviewed **2026-12-01**. This is an evidence-based reference set for Summon's design exploration, not a ranking or an endorsement of every interface these companies ship. The companies were selected for public design systems, substantial desktop/productivity interfaces, documented design practice, or relevant recent redesigns. Source facts, visual observations, and proposed Summon applications are distinguished below. Applications are recommendations, not accepted product contracts.
+Research reviewed **2026-12-02**. This is an evidence-based reference set for Summon's design exploration, not a ranking or an endorsement of every interface these companies ship. The companies were selected for public design systems, substantial desktop/productivity interfaces, documented design practice, or relevant recent redesigns. Source facts, visual observations, and proposed Summon applications are distinguished below. Applications are recommendations, not accepted product contracts.
 
 “Current” means the public guidance or product presentation inspected on the review date. It does not mean every customer has the same rollout, that a promotional image is an unaltered live-app capture, or that a concept was implemented. Publication dates are stated where known; living guidelines are labeled as such. Images belong to their credited owners and are included as attributed research references, not cleared marketing assets.
 
@@ -41,11 +41,13 @@ Research reviewed **2026-12-01**. This is an evidence-based reference set for Su
 
 ![Google expressive email concept](../images/references/google-expressive-email.jpg)
 
-*Google Design, 2025 research concept, not a current Gmail screen. The “4x faster” badge is Google's claim about its studied task; it is not a measured Summon result or a universal speed guarantee. [G1]*
+*Google Design, 2025 research concept, not a current Gmail screen. The “4x faster” badge refers to visually locating the Send control in Google's studied email task, not completing all email work four times faster. [G1]*
 
 **Visual grammar.** The supplied research examples use deliberate contrasts: large expressive numerals beside compact supporting text; selected actions with conspicuous shape and color; soft containers that group related controls; and more than one corner treatment. Google's launch description adds dynamic color themes, emphasized typography, adaptive components, and spring-like movement. The result is not simply “make everything round.” Shape variation creates hierarchy because most elements remain quieter. [G1], [G2]
 
 **Interaction lesson.** Google reports 46 studies and over 18,000 participants behind its exploration, covering preference and usability. These are publisher-reported results, and their tested interfaces and tasks differ from a floating desktop workspace. Treat them as evidence to investigate expressive hierarchy, not proof that a colorful Summon theme will improve productivity. The 2025 launch examples also use live status, compact controls, and background awareness to make information glanceable. [G1], [G2]
+
+**Counterevidence that matters.** In the same account, a playlist replaced familiar rows with scattered album art: people found it modern, while usability suffered. Removing email-action labels also reduced usability. The lesson for a freeform tool is specific: personally meaningful placement, readable labels and a search/list route must preserve orientation. Attractive disorder is not equivalent to useful spatial organization. [G1]
 
 **Summon application — proposed.** Adapt expressiveness to selective landmarks. A Profile may carry an identifiable accent, a primary action can have stronger containment, and a critical error needs a clearly different treatment. Keep ordinary card text calm. For future timers or checklist widgets, use size and form to make the state readable before the user reads every label. The marketing site can be bolder than the HUD: a small set of colorful, authentic workspaces can demonstrate personal ownership without promising a different interaction model for every theme.
 
@@ -101,7 +103,7 @@ For marketing, borrow the explanatory clarity of the material diagrams: a compar
 
 **Visual grammar.** The introductory montage mixes pale neutral working surfaces, clear selected states, rounded controls, and occasional saturated areas. Adobe's account says it reduced unnecessary highlight color in ordinary controls to strengthen attention hierarchy, separated navigation from content, and used elevation more deliberately. It also describes variants that follow platform conventions instead of forcing every environment into one appearance. [AD4]
 
-Current typography guidance assigns distinct styles to headings, titles, body, details, components, and code. Weight and spacing are part of the hierarchy, not decorations. Longer reading uses more generous line height than compact controls, with additional accommodation for CJK text. Current motion guidance treats animation as purposeful feedback and allows microinteractions to carry personality. These details matter more to a long-lived workbench than an isolated fashionable palette. [AD2], [AD3]
+Current typography guidance assigns distinct styles to headings, titles, body, details, components, and code. Weight and spacing are part of the hierarchy, not decorations. Longer reading uses more generous line height than compact controls, with additional accommodation for CJK text. Current motion guidance treats animation as purposeful feedback and allows microinteractions to carry personality; the page explicitly identifies Spectrum 2 motion and wayfinding guidance as still developing. These details matter more to a long-lived workbench than an isolated fashionable palette. [AD2], [AD3]
 
 **Summon application — proposed.** Adopt an attention budget. In a board containing many personalized cards, the surrounding controls should not all demand attention. A title, `@` reference pill, running indicator, and unsaved error need distinguishable importance. Start with roles such as card title, reading body, utility label, metadata, and terminal code; reuse those roles across Mac, Windows, and account surfaces. Keep long Snippet text comfortable without inflating every toolbar.
 
@@ -190,6 +192,8 @@ For the marketing site, create a confident typographic scale that relates to the
 
 **Interaction lesson.** Activity's case study describes consolidation, filtering, saved views, keyboard navigation, and bulk actions as a response to fragmented catch-up behavior. It also acknowledges that changing a familiar surface introduces transition friction. The accessibility essay argues for usable defaults and treats accommodations individually rather than bundling everyone into an assumed accessibility persona. Its keyboard examples show that a familiar shortcut can mean different things to different users. [S1], [S2]
 
+One concrete learning pattern is especially useful: the preferences case asks about conflicting `Tab` expectations at the first relevant interaction. That lets people choose with the actual task in view, instead of discovering a buried setting or memorizing a preference during initial onboarding. Summon can use the same timing principle for an unfamiliar shortcut or optional behavior, without interrupting every invocation. [S2]
+
 **Summon application — proposed.** Protect stable spatial positions and established copy/edit behavior during visual changes. Improve the clarity of what a Card does before inventing a new gesture. Keep keyboard paths visible enough to learn, and make Escape's layers predictable. A Profile switch should clearly communicate the new scope without making its cards feel randomly reorganized. If future collaboration arrives, presence and update indicators should identify relevant activity on the affected Card instead of covering the whole workspace in notification badges.
 
 For marketing, demonstrate an interrupted real task that resumes cleanly. A lightweight story about opening Summon during writing, coding, or a call communicates the benefit more honestly than a vague “work hub” promise. Use warmth in examples and language, with restraint in the actual task surface.
@@ -201,7 +205,7 @@ For marketing, demonstrate an interrupted real task that resumes cleanly. A ligh
 [S3]: https://slack.com/blog/news/redesigning-slack-ios26
 [S4]: https://slack.design/team/
 
-**Sources:** [S1 — 2026 Activity case study][S1] (exact day not asserted; April 2026 asset paths); [S2 — customization/accessibility essay][S2]; [S3 — November 18, 2025 iOS update][S3]; [S4 — current design-team account][S4].
+**Sources:** [S1 — Activity case study, April 9, 2026][S1] (publication date in page metadata); [S2 — customization/accessibility essay, January 23, 2025; updated September 4, 2025][S2] (page metadata); [S3 — November 18, 2025 iOS update][S3]; [S4 — current design-team account][S4].
 
 ## 8. Canva — broad capability through contextual tools and approachable examples
 

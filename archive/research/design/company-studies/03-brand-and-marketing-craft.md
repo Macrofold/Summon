@@ -50,7 +50,7 @@ Avoid interpreting “OpenAI-like” as an empty screen with a single centered i
 
 **For Summon.** Adapt this into a possible warm studio direction: quiet off-white content surfaces, a soft charcoal text color, restrained warm accents, and occasional editorial illustration on the website. Keep compact application controls in a readable sans; a characterful display face could belong in website headlines or onboarding. The semantic roles should survive every existing Light/Dark theme rather than imposing one hardcoded warm palette.
 
-The strongest interaction lesson is the combination of open exploration and exact control. Summon can let users compose through `@` references while preserving direct editing, previews of the resolved output, and understandable local actions. Future AI transformations should expose what content they use and what result they produce. “The system understood me” is not sufficient feedback for an action that may change work.
+The strongest interaction lesson is the combination of open exploration and exact control. Summon can let users compose through `@` references while combining direct editing and understandable local actions with a proposed preview of resolved output. Future AI transformations should expose what content they use and what result they produce. “The system understood me” is not sufficient feedback for an action that may change work.
 
 Avoid making an Anthropic-like palette the whole identity. Many products can choose cream and orange; distinctiveness must come from Summon's spatial behavior, copy, imagery, and card relationships. Hand-drawn illustrations should explain an unfamiliar idea such as reusable composition, not decorate every error or status.
 
@@ -286,7 +286,7 @@ Raycast's page moves from launcher positioning and download into keyboard-orient
 
 ## Sources and freshness
 
-Design accounts retain their publication dates below. Current homepage readings and added page assets were checked December 2, 2026; the original reference assets were retrieved December 1. Undated guides are current public pages at retrieval, not evidence that every detail was introduced in 2026. Exact retrieval dates and image provenance are recorded in the source register. These are attributed research references, not Summon marketing assets.
+Design accounts retain their publication dates below. Current homepage readings and their page assets were checked December 2, 2026; other reference assets retain their December 1 retrieval dates. Undated guides are current public pages at retrieval, not evidence that every detail was introduced in 2026. Exact retrieval dates and image provenance are recorded in the source register. These are attributed research references, not Summon marketing assets.
 
 | ID | Primary source | Date / evidence scope |
 | --- | --- | --- |

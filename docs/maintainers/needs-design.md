@@ -28,7 +28,7 @@ No open product or design blockers remain for the contracted Personal Cloud Sync
 
 | ID | Disposition | Decision and evidence | Owner |
 | --- | --- | --- | --- |
-| `OQ-VIS-01` | Decision required before subsequent design/implementation | Select the shared Summon visual direction and initial marketing audience from the [six researched directions](../../archive/research/design/04-design-directions.md). Research recommends Quiet Studio as the baseline and Editorial Workbench as the strongest alternative; no final brand, theme replacement, marketing implementation, pricing or release claim is approved by this research. | [Appearance & Themes — THM05](appearance-and-themes.md#thm05--design-language-and-marketing-research) |
+| `OQ-VIS-01` | Decision required before subsequent design/implementation | Select the shared Summon visual direction and initial marketing audience from the [six researched directions](../../archive/research/design/04-design-directions.md). Research recommends comparing Quiet Studio, Editorial Workbench and Playful Modular with the same tasks and content; no final brand, theme replacement, marketing implementation, pricing or release claim is approved by this research. | [Appearance & Themes — THM05](appearance-and-themes.md#thm05--design-language-and-marketing-research) |
 
 ## Maintenance Rules
 

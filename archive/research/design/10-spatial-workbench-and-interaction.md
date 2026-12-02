@@ -120,7 +120,7 @@ A common shell can preserve identity without forcing every widget into one shape
 
 | Behavior family | Examples | Information needed before acting | Result and lifecycle |
 | --- | --- | --- | --- |
-| Transfer | Current Snippet; future fill-in template | What text/material will transfer and where | Confirm actual publication; dismiss only when that transfer ends the interaction |
+| Transfer | Current Snippet; future fill-in template | What text/material will transfer and where | Confirm the actual transfer; dismiss only when that transfer ends the interaction |
 | Trigger | Current Terminal command; future Shortcut/action | Action name, relevant target and current availability | Show accepted/running/completed/failed distinctly; hiding does not imply stopping |
 | Live workspace | Current Terminal/Browser; future scratchpad | Which interior owns input and how to leave it | Retain purposeful work; separate minimize, stop and delete |
 | Reference | Future cheat sheet or pinned excerpt | Subject, source and scale | Reading need not activate anything; content can remain visible deliberately |

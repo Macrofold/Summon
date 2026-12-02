@@ -8,7 +8,7 @@ The most consequential competitive finding is that **summoning an overlay, displ
 
 **Why study it.** Alfred is a close reference for fast invocation, accumulated expertise and programmable workflows. Its current Grid View documentation also makes it a useful counterexample to the claim that launchers are necessarily text-only.
 
-**Current evidence.** Universal Actions starts with an object—text, a URL or files—and offers actions relevant to its type. The documentation makes the selection and action stages explicit. Grid View presents thumbnails and files, can include filtering, and offers a choice between usage-based sorting and a fixed input sequence. These are current documented capabilities, not a claim about a newly launched 2026 redesign. [SPA-A1][SPA-A2]
+**Current evidence.** Universal Actions starts with an object—text, a URL or files—and offers actions relevant to its type. The documentation makes the selection and action stages explicit. Grid View presents thumbnails and files, can include filtering, and offers a choice between usage-based sorting and a fixed input sequence. These are current documented capabilities, not a claim about a newly launched 2026 redesign. [SPA-A1] · [SPA-A2]
 
 ![Alfred Grid View with a selected image, labeled thumbnails and an input area.](../images/references/alfred-grid-navigation.webp)
 
@@ -20,7 +20,7 @@ The most consequential competitive finding is that **summoning an overlay, displ
 
 *Official documentation image. The source text remains visible beside the relevant actions, reducing ambiguity about what the command will affect. © Alfred.*
 
-**Interaction lesson.** Object-first and action-first flows can coexist. “Use this text” differs from “find my review prompt,” even if both open the same application. Alfred's cheatsheet also distinguishes navigating a stacked view from dismissing the whole launcher, while showing shortcuts in the context of real operations. Snippets can be browsed as well as invoked through keywords. [SPA-A3][SPA-A4]
+**Interaction lesson.** Object-first and action-first flows can coexist. “Use this text” differs from “find my review prompt,” even if both open the same application. Alfred's cheatsheet also distinguishes navigating a stacked view from dismissing the whole launcher, while showing shortcuts in the context of real operations. Snippets can be browsed as well as invoked through keywords. [SPA-A3] · [SPA-A4]
 
 **Apply to Summon.** Make the target and outcome readable before activation: a Snippet copies resolved text; a Terminal runs its configured command; a Browser opens or restores a session. Keep Master List search and direct canvas recognition as equal routes into the same objects. An eventual clipboard transformation should show the chosen input and destination rather than using a generic sparkling action button.
 
@@ -32,7 +32,7 @@ The most consequential competitive finding is that **summoning an overlay, displ
 
 **Why study it.** Canvas demonstrates the difference between a spatial representation and a collection of decorative cards. Position, groups and labeled connections can carry information that a list cannot show simultaneously.
 
-**Current evidence.** The product page places notes beside images, PDFs, media and interactive web pages, and describes local storage in the open JSON Canvas format. Its help distinguishes temporary text cards from file-backed notes: text cards do not participate in backlinks until converted to files. [SPA-O1][SPA-O2]
+**Current evidence.** The product page places notes beside images, PDFs, media and interactive web pages, and describes local storage in the open JSON Canvas format. Its help distinguishes canvas-only text cards from file-backed notes: text cards persist in the canvas but do not participate in backlinks until converted to files. [SPA-O1] · [SPA-O2]
 
 ![Obsidian Canvas with research notes and images grouped into colored regions.](../images/references/obsidian-canvas-grouping.webp)
 
@@ -56,7 +56,7 @@ The most consequential competitive finding is that **summoning an overlay, displ
 
 **Why study it.** This product explores informal, mixed-media thought without insisting that every collection become a structured project database. Its current name is **Allume**; the earlier Muse work remains valuable when identified as historical research.
 
-**Current evidence.** The live site describes nested boards, mixed content, search and quick-jump, local-first data and native iPad/Mac experiences. Its v4 announcement describes pulling back navigation chrome, adding Liquid Glass navigation/action bars, and offering optional AI integration with separate off, read-only and read-write settings. The article visibly displays **2 May 2026**, although its URL contains `2026-07`; the displayed date is recorded rather than inferring a July release. [SPA-U1][SPA-U2]
+**Current evidence.** The live site describes nested boards, mixed content, search and quick-jump, local-first data and native iPad/Mac experiences. Its v4 announcement describes pulling back navigation chrome, adding Liquid Glass navigation/action bars, and offering optional AI integration with separate off, read-only and read-write settings. The article visibly displays **2 May 2026**, although its URL contains `2026-07`; the displayed date is recorded rather than inferring a July release. [SPA-U1] · [SPA-U2]
 
 ![Allume light mode with notes, images and excerpts arranged freely on a board.](../images/references/allume-2026-light-board.webp)
 
@@ -80,7 +80,7 @@ The most consequential competitive finding is that **summoning an overlay, displ
 
 **Why study it.** Dropover is a particularly close reference for a small surface that appears during work, accepts material, and lets the user continue. Its modern scope extends beyond a passive temporary shelf.
 
-**Current evidence.** Dropover 5.4, dated **1 November 2026**, adds integrated screenshot capture, shelf sorting and broader color tinting. Current guides describe persistent pinned shelves, customizable actions and separate global versus active-shelf shortcuts. [SPA-D1][SPA-D2][SPA-D3][SPA-D4]
+**Current evidence.** Dropover 5.4, dated **1 November 2026**, adds integrated screenshot capture, shelf sorting and broader color tinting. Current guides describe persistent pinned shelves, customizable actions and separate global versus active-shelf shortcuts. [SPA-D1] · [SPA-D2] · [SPA-D3] · [SPA-D4]
 
 ![Dropover shelf and its name, color and pinning controls.](../images/references/dropover-2026-shelf-colors.webp)
 
@@ -92,11 +92,11 @@ The most consequential competitive finding is that **summoning an overlay, displ
 
 *Official 5.4 screenshot. The menu exposes the collection's ordering rule without replacing the file view. © Tappable Software / Dropover.*
 
-**Interaction lesson.** Floating does not mean globally active. Dropover explicitly separates global shortcuts from commands that work only on the active shelf. Its FAQ also explains that adding a Finder file to a shelf retains a reference rather than copying or moving the file; later dragging has separate move/copy semantics. That distinction is a major part of the product's usability, even though it is less photogenic than blur. [SPA-D3][SPA-D5]
+**Interaction lesson.** Floating does not mean globally active. Dropover explicitly separates global shortcuts from commands that work only on the active shelf. Its FAQ also explains that adding a Finder file to a shelf retains a reference rather than copying or moving the file; later dragging has separate move/copy semantics. That distinction is a major part of the product's usability, even though it is less photogenic than blur. [SPA-D3] · [SPA-D5]
 
 **Apply to Summon.** Define what a future asset card owns: an embedded copy, a link to a local file, or a temporary selection. Show missing-file and permission states rather than presenting an empty thumbnail. Distinguish “remove from this workspace” from “delete the original file.” For shortcuts, let the active context determine the recipient; a key inside an editor or live Terminal should not also act on the whole canvas.
 
-**Do not copy blindly.** Summon's current cards persist and have reference relationships; they are not disposable staging objects. A close button should not be allowed to conflate hiding a card, closing a Browser session and deleting an object. Pinned shelves and Custom Actions also mean that “all shelves are single-purpose and temporary” is an inaccurate competitive claim. [SPA-D2][SPA-D4]
+**Do not copy blindly.** Summon's current cards persist and have reference relationships; they are not disposable staging objects. A close button should not be allowed to conflate hiding a card, closing a Browser session and deleting an object. Pinned shelves and Custom Actions also mean that “all shelves are single-purpose and temporary” is an inaccurate competitive claim. [SPA-D2] · [SPA-D4]
 
 **Design question.** Does every movement of material make ownership and destination clearer, especially when the destination is another app?
 
@@ -104,7 +104,7 @@ The most consequential competitive finding is that **summoning an overlay, displ
 
 **Why study it.** Stream Deck makes repeated actions recognizable and learnable through stable placement, customized labels and immediate local feedback. Its **Virtual Stream Deck** is direct evidence that an on-demand software overlay is no longer a category distinction by itself.
 
-**Current evidence.** Elgato's current product page describes virtual keys that can be pinned or summoned to the cursor. Its setup guide, updated **26 March 2026**, describes fixed/dynamic placement, multiple panels, configurable auto-hide, and layouts up to 8 × 8. The guide also specifies supported-device or Stream Deck Mobile Pro unlocking conditions; the product should not be described as an unrestricted free standalone overlay. [SPA-E1][SPA-E2]
+**Current evidence.** Elgato's current product page describes virtual keys that can be pinned or summoned to the cursor. Its setup guide, updated **26 March 2026**, describes fixed/dynamic placement, multiple panels, configurable auto-hide, and layouts up to 8 × 8. The guide also specifies supported-device or Stream Deck Mobile Pro unlocking conditions; the product should not be described as an unrestricted free standalone overlay. [SPA-E1] · [SPA-E2]
 
 ![Virtual Stream Deck panels visible around a laptop workspace.](../images/references/elgato-virtual-deck-desktop.webp)
 
@@ -116,7 +116,7 @@ The most consequential competitive finding is that **summoning an overlay, displ
 
 *Official appearance example from the setup guide. This is a rendered key layout, not a screenshot of settings controls. © Elgato.*
 
-**Interaction lesson.** Smart Profiles can follow the foreground application, but Elgato disables automatic switching while its configuration software is open. That is a valuable general principle: automation should not change the context a person is actively editing. Multi Actions exposes sequences and delays; its current help explicitly disallows nesting one Multi Action inside another. [SPA-E3][SPA-E4]
+**Interaction lesson.** Smart Profiles can follow the foreground application, but Elgato disables automatic switching while its configuration software is open. That is a valuable general principle: automation should not change the context a person is actively editing. Multi Actions exposes sequences and delays; its current help explicitly disallows nesting one Multi Action inside another. [SPA-E3] · [SPA-E4]
 
 **Apply to Summon.** For proposed context-aware Profiles, preserve manual override and make a switch understandable. Avoid switching while the user is naming a card, dragging an object or preparing an action. For future action chains, show stages, their current result and what stopping actually stops. Text composition and command execution should share discoverable object relationships without pretending they have the same failure or undo behavior.
 
@@ -128,7 +128,7 @@ The most consequential competitive finding is that **summoning an overlay, displ
 
 **Why study it.** Milanote shows how a broad creative workspace can present concrete activities and useful beginnings. It is particularly relevant to the gap between “you can arrange anything” and “I know what to do first.”
 
-**Current evidence.** Its visual note-taking page combines notes, images, tasks, media and files. The first-project guide, dated **7 April 2026**, starts with creating a board and adding content, then introduces templates and nested boards. A separate nesting guide explains navigation through a board hierarchy and inherited sharing. [SPA-M1][SPA-M2][SPA-M3]
+**Current evidence.** Its visual note-taking page combines notes, images, tasks, media and files. The first-project guide, dated **7 April 2026**, starts with creating a board and adding content, then introduces templates and nested boards. A separate nesting guide explains navigation through a board hierarchy and inherited sharing. [SPA-M1] · [SPA-M2] · [SPA-M3]
 
 ![Milanote podcast-research board presented in a product marketing image.](../images/references/milanote-visual-notes.webp)
 
@@ -140,7 +140,7 @@ The most consequential competitive finding is that **summoning an overlay, displ
 
 *Official product-page composite. Different interior structures tell users what each object contains. © Milanote.*
 
-**Interaction lesson.** Empty states are part of information architecture. Templates give people a starting structure, but a structure that is too elaborate can create another thing to maintain. Nesting also has consequences: in Milanote's documented model, sharing a parent grants access to its nested boards. A folder-like appearance can therefore carry permissions meaning, not just visual organization. [SPA-M2][SPA-M3]
+**Interaction lesson.** Empty states are part of information architecture. Templates give people a starting structure, but a structure that is too elaborate can create another thing to maintain. Nesting also has consequences: in Milanote's documented model, sharing a parent grants access to its nested boards. A folder-like appearance can therefore carry permissions meaning, not just visual organization. [SPA-M2] · [SPA-M3]
 
 **Apply to Summon.** Propose a small useful starter workspace with one successful action and one visible opportunity to customize it. Let people replace example content immediately. Teach references by changing a reusable ingredient and seeing the result, after the user has already copied one useful composition. Keep the first onboarding choice closer to “what do you want within reach?” than to a questionnaire of every possible card type.
 
@@ -153,7 +153,7 @@ The most consequential competitive finding is that **summoning an overlay, displ
 | Adjacent pattern | Useful lesson | Summon-specific constraint |
 | --- | --- | --- |
 | Alfred's object → relevant action | Make target and outcome explicit; preserve multiple representations | App Store permission limits; stable canvas placement differs from ranked search |
-| Obsidian's groups and connections | Relationships can be spatially inspectable | Current quick-copy cards are not always-open documents or graph nodes |
+| Obsidian's groups and connections | Relationships can be spatially inspectable | Quick-copy cards need not expose their entire content or connection graph on every invocation |
 | Allume's personal mixed-media space | Let user material carry character; preserve orientation | Retrieval should not require traversing a zoomable world |
 | Dropover's floating shelves | Make input context and file ownership unambiguous | Hiding, closing a session and deleting persistent content are separate actions |
 | Stream Deck's learned action surface | Stable targets, local feedback, visible context | Freeform content and composition extend beyond a fixed icon grid |

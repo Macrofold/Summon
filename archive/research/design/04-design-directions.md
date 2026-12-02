@@ -1,8 +1,8 @@
 # Six possible design languages for Summon
 
-**Status: original concept studies and nonbinding recommendations, 1 December 2026.** These boards explore how Summon could feel. They are not screenshots of the current application, approved designs, or a proposal to replace its existing theme library. The illustrations contain no measured performance claims, pricing, or promises of download availability.
+**Status: original concept studies and nonbinding recommendations, reviewed 2 December 2026.** These boards explore how Summon could feel. They are not screenshots of the current application, approved designs, or a proposal to replace its existing theme library. The illustrations contain no measured performance claims, pricing, or promises of download availability.
 
-The strongest initial comparison is **A — Quiet Studio** against **B — Editorial Workbench**. A tests a calm, widely familiar foundation; B tests a more distinctive identity for a workspace built around reusable ideas. C is a useful precision benchmark. D, E and F explore different emotional ranges that could inform themes, communications or a subsequent direction. This is a recommendation about what to test first, not a decision for Mike.
+The most informative initial comparison is **A — Quiet Studio**, **B — Editorial Workbench**, and **D — Playful Modular**. A tests native familiarity; B tests a thoughtful editorial identity; D tests a vivid identity built around personal arrangement and composition. C is a precision benchmark, E explores gentler everyday warmth, and F explores atmosphere and material. All six remain viable candidates. Clear controls, readable text and fast behavior are shared requirements; they do not dictate a neutral brand.
 
 Open the [six-direction overview](images/concepts/directions-overview.png) for a side-by-side comparison. It is a 2400 × 2250 raster preview of the six SVG originals below, not an additional direction.
 
@@ -11,6 +11,8 @@ Open the [six-direction overview](images/concepts/directions-overview.png) for a
 Each 1600 × 1000 board contains the same Avina profile, Master List, Review Prompt, Review Rules, Direct Tone, Browser / Research, Terminal / Ready, and a proposed editor showing `@` references. Each also contains a small marketing hero with the exact promise **“Your workspace, one shortcut away.”** The browser preview is a schematic illustration, not captured web content. The same major card positions keep the comparison focused on typography, navigation treatment, geometry, contrast, hierarchy and material. This is one illustrative arrangement within a spatial product, not a fixed dashboard grid.
 
 The boards deliberately vary more than palette: B uses editorial titles and an open, ruled navigation area; C integrates compact navigation into a dark instrument panel; D gives separate modules stronger shape and color identities; E softens geometry and rhythm; F concentrates atmosphere around solid reading planes. A uses a quiet floating control strip. None changes the meaning of the underlying objects or introduces roadmap widget types as shipped features.
+
+**Read these as style specimens.** The enclosing panel makes comparison easy, but Summon's defining scene is a temporary surface above another working app. Current dedicated Snippet cards are header-only; these boards explore expanded content previews and editor treatments. They do not establish a new default Card contract. Judge the personality here, then apply it to the [actual interaction grammar](10-spatial-workbench-and-interaction.md), including compact cards, uneven user arrangements, sparse boards and visible desktop context. A portfolio-ready dashboard composition is insufficient evidence of a good Summon design.
 
 Fonts are **category proxies**, using Open Sans, DejaVu Sans/Serif/Mono and explicit system fallbacks. They demonstrate typographic relationships, not final font selections or copies of another company's proprietary typefaces. SVG text stays editable and selectable. Colors and optical effects are illustration values, not implementation tokens or an audited accessibility result.
 
@@ -39,7 +41,7 @@ Audience descriptions are hypotheses to test. They are not evidence that a demog
 
 **Strength, risk and adoption.** Its strength is a clear shared structure across different content types. Its risk is generic premium-software styling. Give it a recognizable composition model, precise icon behavior and excellent copy instead of adding a conspicuous visual effect. It fits the existing Studio foundation and glass materials, but should also work with Tactile Paper or Machined Matte. The other 17 built-in themes remain first-class expressions.
 
-**Test and recommendation.** Test retrieval, reading and focus over a busy code editor, browser and light document. Compare the same tasks with reduced transparency enabled. Advance A as the baseline prototype if it remains clear without its atmospheric background.
+**Test and recommendation.** Test retrieval, reading and focus over a busy code editor, browser and light document. Compare the same tasks with reduced transparency enabled. Use A as a familiar control condition, then judge whether it has enough recognizable character after removing its atmosphere. It earns selection through execution and audience fit, not by being the least expressive candidate.
 
 ## B — Editorial Workbench
 
@@ -55,7 +57,7 @@ Audience descriptions are hypotheses to test. They are not evidence that a demog
 
 **Strength, risk and adoption.** The strength is a memorable identity closely connected to the act of composing. The risk is making a fast utility resemble a slow document editor, or allowing serif typography to reduce scanning in crowded lists. This direction can use existing Editorial title styling and Tactile Paper. Studio, Kyoto Washi and Monograph provide relevant theme vocabulary; their current identities need not be renamed or merged. Dark mode should use an ink-like reading surface, not a crude inversion of the light board.
 
-**Test and recommendation.** Compare title recognition and `@` reference selection at standard and enlarged reading sizes. Ask whether people understand Summon as a reusable workspace after seeing the hero. Test B alongside A before choosing a brand direction.
+**Test and recommendation.** Compare title recognition and `@` reference selection at standard and enlarged reading sizes. Ask whether people understand Summon as a reusable workspace after seeing the hero. Test B alongside A and D before choosing a brand direction.
 
 ## C — Precision Instrument
 
@@ -87,7 +89,7 @@ Audience descriptions are hypotheses to test. They are not evidence that a demog
 
 **Strength, risk and adoption.** The strength is a vivid expression of personal arrangement. The risk is color overload, especially when user-chosen card colors, type, selection and running state all compete. Summon's existing card color system must retain its meaning. The board's colored cards are examples of a deliberate arrangement, not a proposal to assign a permanent color to each card type. Existing Expressive themes can host some of the energy, but this direction requires a stricter semantic color policy before becoming a default.
 
-**Test and recommendation.** Present a mixed profile with many personalized cards and test selection, status recognition and reading in grayscale. Compare an expressive marketing hero with a more restrained app treatment. Explore D most aggressively in illustrations and theme presentation first; retain it as a full product candidate only if clarity survives a genuinely busy workspace.
+**Test and recommendation.** Present a mixed profile with many personalized cards and test selection, status recognition and reading in grayscale. Compare an expressive marketing hero with a restrained working surface that still uses D's shape and type grammar. Include D as a full brand candidate: it may communicate personal composition more distinctly than A or B. Apply the same dense-board clarity test to all three rather than treating colorfulness as a defect in itself.
 
 ## E — Natural Focus
 
@@ -123,6 +125,25 @@ Audience descriptions are hypotheses to test. They are not evidence that a demog
 
 ## How the directions should coexist with the existing system
 
+### A design language is a set of repeated choices
+
+Use the following as art-direction hypotheses when moving beyond the specimens. They specify a coherent voice rather than a collection of effects.
+
+| Direction | Composition and type | Characteristic detail | Motion and page rhythm | What would make it generic |
+| --- | --- | --- | --- | --- |
+| A · Quiet Studio | Clear asymmetric hierarchy; practical sans; generous local spacing | A precise floating frame that leaves working context visible | One concise arrival; real-work demonstrations with unhurried captions | A pale rounded SaaS grid with no evidence of Summon's behavior |
+| B · Editorial Workbench | Reading-led arrangements; expressive display serif with quiet UI sans | Fine rules, annotations and named reusable pieces | Reveals that connect a source to its result; editorial sections with readable captions | Beige surfaces and serif type without an idea behind their arrangement |
+| C · Precision Instrument | Aligned compact groups; clear sans with limited mono roles | Exact focus, state and command typography | Immediate acknowledgment; sequence diagrams and crisp product crops | Dark gray panels, tiny type and arbitrary technical decoration |
+| D · Playful Modular | Bold scale changes and a small set of distinct modules | Tangible pieces with a repeatable edge/shape treatment | Direct, responsive assembly; graphic pauses between concrete workflows | A random bento grid, color-per-feature taxonomy or perpetual bouncing |
+| E · Natural Focus | Softly grouped content; open humanist text | Matte planes, comfortable intervals, gentle color relationships | Settled transitions; approachable work examples | Stock nature photography or unsupported promises about mental wellbeing |
+| F · Luminous Field | Strong light/dark staging; solid foreground text; expressive display type | A restrained field of light that establishes depth around the work | Brief material response on meaningful transitions; striking stills followed by exact proof | Interchangeable AI gradients, unreadable glow and an endlessly moving background |
+
+### Test the same language at four distances
+
+At **app-icon distance**, it needs a recognizable silhouette and clear light/dark rendering; the four-square placeholder in the boards is not a final logo. At **card distance**, title, type, action and state must be understandable. At **workspace distance**, grouping and a few meaningful landmarks must survive user customization. At **website distance**, one visual idea should connect the product promise, typography, demonstration and CTA. A direction that only works in its large hero treatment is incomplete.
+
+For the next design study, show three actual scenes per finalist: a sparse summon above a real task; a dense, personally arranged board; and a narrow marketing page. Hold the task constant, not a compulsory rectangular app shell. Include a quiet error state and an opaque appearance so each direction demonstrates craft beyond its ideal lighting.
+
 The repository already specifies 18 dual-mode themes, seven surface materials, six backdrop treatments, editable title typography and user-created themes. These are existing product vocabulary, not empty slots to replace. See [Themes & Theme Studio](../../../docs/features/appearance/themes-and-theme-studio.md) and the [repository context](00-repository-and-product-context.md). The directions should guide a coherent **brand and component structure** while respecting that personal appearance is part of Summon's promise.
 
 | Layer | What may change by direction | What should remain dependable |
@@ -136,7 +157,7 @@ A future implementation should use `ResolvedTheme`, `AdaptiveSurface` and the ex
 
 ## A focused decision process
 
-First compare A and B using the same short tasks: summon the Avina workspace, find Review Prompt, inspect its references, copy its composition, open Research, then return to the previous application. Include a keyboard-only path and a distracted desktop background. Add C as the density reference. Ask people to explain what Summon does after seeing each paired hero before asking which style they prefer.
+First compare A, B and D using the same short tasks: summon the Avina workspace, find Review Prompt, inspect its references, copy the whole composition and return to the previous application; summon again, open Research, then deliberately dismiss. Whole-card copy and sustained Browser use have different dismissal behavior. Include a keyboard-only path and a distracted desktop background. Add C as the density reference when it tests a real audience need. Ask people to explain what Summon does after seeing each paired hero before asking which style they prefer.
 
 Choose the language that best supports comprehension, control and repeated use. Then borrow individual techniques only when they serve that choice: C's alignment discipline, D's illustration energy, E's warmth or F's website atmosphere. Avoid assembling every attractive effect into the default interface. A recognizable system needs a few deliberate decisions repeated consistently.
 

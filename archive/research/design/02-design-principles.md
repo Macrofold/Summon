@@ -70,7 +70,7 @@ Hover, keyboard focus, selection, running, saving, error and synchronization are
 | Hover | Small surface/border change; optional description | Appearing selected or already activated |
 | Keyboard focus | Clear, stable focus outline | A glow that disappears into the desktop |
 | Selection | Persistent selected treatment | Looking like a temporary hover |
-| Running | Labeled status, steady indicator under reduced motion | Suggesting an idle Browser is executing something |
+| Process/session state | Labeled state such as “Running” for a Terminal process or “Session open” for a live Browser; steady indicator under reduced motion | Treating a Browser's live-session indicator as page-loading progress or command execution |
 | Unsaved/failure | Nearby explicit text and recovery action | A success toast before persistence succeeds |
 | Local/synced/shared | Scope-specific icon and readable details where relevant | Implying that every card is uploaded or shared |
 

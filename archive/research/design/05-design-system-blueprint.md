@@ -33,6 +33,21 @@ This is a design vocabulary, not a requirement for three new code packages. Reus
 
 Additional semantic roles, if needed, should be justified by a real missing state. Do not add a generic design-token catalog simply because a large company's system has one.
 
+### Make a semantic decision sheet before a token export
+
+| Meaning | Existing starting point | Decision the design kit must show |
+| --- | --- | --- |
+| Main reading plane | `panelSurface`, `textPrimary` | Readable foreground/background pair in each mode and material; no reliance on a favorable wallpaper. |
+| Supporting explanation | `textSecondary`, `textTertiary` | Which text is optional metadata; essential instructions remain readable rather than being dimmed into decoration. |
+| Structural boundary | `border`, `strongBorder` | Which boundaries identify a hit area or an overlapping surface, and which are merely decorative. |
+| Keyboard location | Theme `accent` and existing focused-control treatment | A consistent visible ring that remains distinct from selection and survives Increase Contrast. |
+| Chosen item | Existing selection treatment using resolved roles | Persistent selection after hover leaves; visible focus when selection and keyboard location differ. |
+| User categorization | Existing card color choices | User-assigned color remains separate from success, failure, execution and network scope. |
+| Running / unavailable / failed | Existing component status owners | Labeled component state; add a new shared semantic role only when repeated meaning warrants it. |
+| Site identity | Existing neutral web tokens plus proposed brand treatment | A stable public voice whose accent never silently overrides an individual's app theme. |
+
+For each adopted role, record its purpose, owner, affected components, light/dark resolution, accessibility behavior, and a real example. An implementation token name without these decisions is only a variable. A marketing palette, a syntax-highlighting palette, and a control-state palette should not become interchangeable because all contain a blue.
+
 ## 2. Define a small typography system
 
 Use roles for page/section headings, card titles, body/editor text, metadata, controls, shortcuts and code. Each role should specify size range, weight, line height, truncation/wrapping behavior, and how it responds to Reading Text Scale. Choose the final font family after evaluating real content; do not lock typography from a brand specimen alone.
@@ -40,6 +55,8 @@ Use roles for page/section headings, card titles, body/editor text, metadata, co
 The existing sync blueprint uses compact functional text and 15–20-point headings. Those are existing design choices, not universal readability thresholds. A marketing page can begin with a larger body size and expressive headline scale, but should retain hierarchy at narrow widths and high zoom. Native points and CSS pixels are different contexts; test their rendered result instead of converting by name alone. [Current UI blueprint](../../../docs/projects/personal-cloud-sync-ui-design.md).
 
 Use monospace for commands, paths, code and aligned numeric information where it helps. Do not use an entire monospace UI merely to attract developers. Use editorial or humanist type to add personality where it does not compromise scanability. Prototype with properly licensed fonts or system fallbacks; final font selection and any purchase remain separate decisions.
+
+The type specimen should pair the actual hero promise with a dense Master List, `@` picker, multiline error, command/path, and mixed-script title. Evaluate apparent size, x-height, ambiguous glyphs, punctuation, weight, line breaks and fallback behavior together. A font that looks strong at display size can still be unsuitable for small controls. The [font audition and optical examples](09-design-foundations.md) provide the evaluation method; choose numeric sizes only after comparing their rendered roles.
 
 ## 3. Specify spacing by relationship
 
@@ -57,6 +74,8 @@ The existing 16-point Shift-to-grid behavior is a canvas interaction contract; i
 
 The common card shell should make identity, type, state, primary action and secondary controls recognizable. A Snippet, Terminal and Browser legitimately need different interiors. Future timers or checklists can share the shell without being squeezed into a text-card layout.
 
+Current dedicated Snippets are compact header-only surfaces; the editor carries their longer content. Preserve that distinction in the component sheet. “Shared anatomy” means shared cues and predictable actions, not a mandatory title/body/footer card template. A timer, a command, a reference image and a checklist will have different information priorities if those proposed types are later designed. [Current and proposed interaction families](10-spatial-workbench-and-interaction.md).
+
 | Component family | Rules worth documenting | Stress case |
 | --- | --- | --- |
 | Card shell | Title/type position, label image/icon treatment, focus, action access, drag/resize behavior | Long title, tiny card, selected card over a busy desktop |
@@ -71,6 +90,22 @@ The common card shell should make identity, type, state, primary action and seco
 | Marketing navigation / sections | Reading hierarchy, real demo, platform CTA and accessibility | Phone-width screen, no motion, slow connection |
 
 Document states that actually apply. A static label does not need an invented loading state; a live tool does. A polished component library is useful only if its examples resemble the product's real content.
+
+### Specify simultaneous states
+
+Most libraries show hover, focus and error separately. Summon's difficult cases combine them. An editor can be focused, modified and local-only while an embedded Terminal runs elsewhere. Document precedence and coexistence:
+
+| Combination | Required design outcome |
+| --- | --- |
+| Hover + keyboard focus elsewhere | Pointer feedback does not move or hide the keyboard location. |
+| Selected + focused | Both meanings remain visible without doubling the component's visual weight. |
+| Running + focused | Stable focus plus an independent process state; a single glow cannot carry both meanings. |
+| Unsaved failure + active editing | Preserve the draft and insertion point; show recovery beside the work without replacing the editor. |
+| Filtered-empty + populated Profile | Explain the query's result and offer a clear-filter route; do not imply the Profile has no cards. |
+| Unavailable capability + selected object | The object remains inspectable where appropriate; explain the edition/platform limitation rather than suggesting an execution failure. |
+| Custom color + High Contrast | Follow existing accessibility overrides while retaining identity through text, geometry and labels. |
+
+The actual state transition belongs with its existing component owner. The design kit demonstrates the outcome and names where it is implemented; it does not create another state machine solely for documentation.
 
 ## 5. Keep state, color and material separate
 
@@ -95,11 +130,23 @@ For each transition, state its purpose, triggering action, interruption behavior
 
 These are proposed refinements within the [existing UI rules](../../../.agents/rules/ui-ux.md), not measured runtime behavior.
 
+For the quick-copy path, the useful storyboard is **input accepted → action result → dismissal according to the existing contract → restored working context**. Keep perceived acknowledgment close to the target, but never delay input or claim copying succeeded before it did. For editing and live tools, continuity means preserving the working session; reuse of the same appearance does not imply the same dismissal rule. The [interaction chapter](10-spatial-workbench-and-interaction.md) separates these paths.
+
 ## 7. Write interface language as part of the system
 
 Use concrete action names and distinguish scope. “Copy,” “Edit,” “Open in browser,” “Run,” “Retry,” “Keep local,” and “Restore” are useful when they accurately describe the action. Use Summon's existing terminology consistently; do not rename Profile/Workspace, Card, Snippet or Master List merely to suit a new visual direction.
 
 State messages should distinguish saved locally from synced remotely, an empty collection from an empty search, and an unavailable capability from a failure. Present a recoverable next step where one exists. A successful-looking animation must never contradict the underlying state.
+
+| Situation | Example wording to evaluate | Why it is clearer |
+| --- | --- | --- |
+| No search result | “No cards match ‘release’. Clear search” | Identifies the filter and a next action. |
+| Local write failed | “Couldn't save this edit. Your changes are still here. Retry” | Separates failure from loss and keeps recovery explicit; use only if the draft is in fact retained. |
+| Local success, sync pending | “Saved on this device · Waiting to sync” | Distinguishes durable local work from remote delivery. |
+| Source missing | “Review Rules is unavailable. Choose another reference” | Names the affected object and repair action. |
+| Future external AI transform | “Send selected text to [provider]” | Names the destination and scope before processing; this is proposed future wording. |
+
+These are content-design examples, not replacements for accepted strings. Test them with actual failure behavior and localization before adopting them. Keep error details available without asking every user to read a technical diagnosis.
 
 For marketing, explain the product in ordinary language before introducing ideas such as composability or a widget environment. The phrase “spatial operating system” may describe ambition internally; it is a poor substitute for showing what a customer can do today. [Marketing strategy](06-marketing-site-strategy.md).
 
@@ -115,3 +162,11 @@ The next design package should contain:
 6. Evidence from the [validation tasks](07-validation-and-adoption.md), plus the remaining subjective or hardware checks.
 
 Do not create an exhaustive component inventory before those screens show which rules are genuinely shared. Adopt accepted changes into existing feature owners and trackers. Preserve this archive as the rationale and reference set.
+
+## 9. Maintain the system through complete examples
+
+An adopted component should carry one understandable contract: purpose and anatomy; input/focus behavior; states and recovery; content rules; theme/platform adaptations; and the evidence that it works. A sparse happy-path screenshot is not a sufficient component definition. Include a small set of adverse examples with long labels, empty results, large text and simultaneous states.
+
+Keep a clear division between **invariants** (what activation means, saved placement, input ownership, truthful state), **theme expression** (palette, material, title character), and **surface adaptation** (native app, account pages, marketing). Review proposed changes against that division. A new website illustration does not require a desktop token; a repeated inaccessible focus treatment does require a shared correction.
+
+When a decision is adopted, update the existing semantic owner and representative specimens together. Keep exceptions explicit and narrow. The goal is a small system that makes future decisions easier, with enough consistency for many card types and enough freedom for a personal workspace.

@@ -1,8 +1,10 @@
 # Brand, product expression, and marketing craft
 
-Research checked **2026-12-01**. This is a curated set of useful design references, not an objective ranking of company reputation. Selection rests on inspectable systems, documented design decisions, and real product or brand work. Source dates below distinguish current guidance, dated launches, and historical case studies. Recommendations are design judgments for Summon; they do not change accepted product contracts.
+Research checked **2026-12-02**. This is a curated set of useful design references, not an objective ranking of company reputation. Selection rests on inspectable systems, documented design decisions, and real product or brand work. Source dates below distinguish current guidance, dated launches, and historical case studies. Recommendations are design judgments for Summon; they do not change accepted product contracts.
 
 The central finding is that **a recognizable brand and an efficient application need different levels of expression**. They can share type relationships, geometry, tone, and motion principles while using very different density, color, and pacing. The companies below demonstrate both successful patterns and documented mistakes.
+
+Homepage observations below use public page content/order and inspected official image assets. They are not full-page screenshots or a live interaction audit. A promotional composite, film poster, historical UI screenshot and current page specimen are labeled separately; none establishes conversion or accessibility performance.
 
 ## 1. OpenAI — quiet interface, expressive typography, adaptable content
 
@@ -11,6 +13,12 @@ The central finding is that **a recognizable brand and an efficient application 
 **Visual language.** The current public brand guide describes OpenAI Sans as a geometric but approachable family, with rounded details and five core weights. The specimen and research covers show hierarchy created through scale, alignment, and controlled contrast. A largely neutral framework leaves room for selective color and imagery. This is a system with a particular typographic character, not simply the absence of decoration. Exact brand type and marks remain OpenAI's assets; Summon should derive its own choices. [OA1]
 
 **Product versus marketing.** The October 7, 2026 Intelligent UI announcement describes answers assembled from familiar components, with text, charts, buttons, and interactive experiences chosen according to the question. Interfaces can appear progressively while generation continues. The design lesson is to keep a stable grammar while changing the form of the content. The DevDay 2025 identity is a separate, more expressive application: its designers used coding conventions and type-driven motion to connect the event to developer work. An event identity is not evidence for how a high-frequency desktop control should animate. [OA2] [OA3]
+
+**Current homepage strategy.** The current homepage combines a direct ChatGPT entry with editorial routes into research, stories, products and business. A featured launch sits alongside a continuing news/research stream. This serves people who already know the product as well as people evaluating the institution. The archived feature artwork uses a dark field, large type and a controlled luminous curve; it is considerably more expressive than a neutral conversation interface. Summon's lesson is to distinguish an immediate action from a deeper editorial path. Its risk is copying a large research company's information architecture before an unfamiliar desktop product has explained itself. [MO1]
+
+![Current OpenAI homepage feature artwork with large Astra and Sol typography over a dark luminous arc.](../images/references/openai-homepage-research-card.webp)
+
+*Official homepage feature artwork, retrieved December 2, 2026. Credit: OpenAI. It is an editorial tile, not a screenshot of the webpage. [MO1]*
 
 **For Summon.** Adopt clear typography, generous local spacing around the current task, and a restrained default surface. Adapt the idea of a common component vocabulary to future cards: a timer, checklist, and command result can feel related without having the same interior layout. Keep titles, status locations, and interaction boundaries predictable. A future AI result should retain a stable card frame while content arrives; repeated reshuffling would defeat the user's learned spatial layout.
 
@@ -33,6 +41,12 @@ Avoid interpreting “OpenAI-like” as an empty screen with a single centered i
 **Visual language.** Geist's account of the initial identity names Styrene and Tiempos, a warm color system, human illustrations, and a functional component family. The illustrated article grid pairs muted terracotta, cream, and gray blocks with clean text and hand-drawn motifs. The effect comes from a deliberate relationship between human imagery and orderly information. Warmth need not mean fuzzy hierarchy or beige everywhere. [AN1]
 
 **Product versus marketing.** The April 17, 2026 Claude Design launch showed natural-language exploration alongside comments, direct text edits, and adjustment controls. Current product and help pages describe design work as artifacts within Claude rather than only a separate standalone site. This distinction matters when selecting references: the archived launch screenshot documents that launch's controls; it is not a pixel-accurate claim about every account's December interface. [AN2] [AN3] [AN4]
+
+**Current homepage strategy.** Claude's public entry page puts a short ambition-led message and account-entry choices before plan comparison and FAQs. The official hero-film poster shows a person amid an intensely physical working environment—papers, books, notes and a laptop. It supplies a human context that abstract AI iconography would not. This complements the archived illustration specimens: the current marketing vocabulary includes photography as well as warm type and color. For Summon, a real working context can supply emotional meaning, but an account-entry-first page would obscure the local-first value and unfamiliar interaction. [MA1]
+
+![Claude homepage film poster showing a person working among books, papers and wall notes.](../images/references/claude-homepage-film-poster.webp)
+
+*Official current hero-film poster, retrieved December 2, 2026. Credit: Anthropic. The still does not establish animation behavior. [MA1]*
 
 **For Summon.** Adapt this into a possible warm studio direction: quiet off-white content surfaces, a soft charcoal text color, restrained warm accents, and occasional editorial illustration on the website. Keep compact application controls in a readable sans; a characterful display face could belong in website headlines or onboarding. The semantic roles should survive every existing Light/Dark theme rather than imposing one hardcoded warm palette.
 
@@ -60,6 +74,12 @@ The type specimen places dramatically oversized letterforms in a sparse frame. T
 
 **Product versus marketing.** The 2026 Foundations site is a brand experience, not a template for Summon's utility interface. Its leisurely exploration, large typography, and movable creative gallery are appropriate for learning a point of view. Summon's summon-and-use loop has much less time available. Carry over its coherent art direction, not its full page density or pacing.
 
+**Current homepage strategy.** The commercial homepage begins with an outcome-led promise, then organizes examples around business activities, platform capabilities, AI-assisted starting points and templates. It sells a desirable result before exhaustive configuration. The inspected hero poster is a dark, dramatically lit botanical image, an example of art direction supplying atmosphere while adjacent text and navigation explain the offer. The Foundations brand site serves a different purpose: exploration of identity. Summon can learn from both, but its commercial hero needs visible product evidence sooner than an established creative brand can rely on abstraction. [MS1]
+
+![Squarespace homepage hero-film poster showing dark sculptural leaves against a warm glow.](../images/references/squarespace-homepage-hero-poster.webp)
+
+*Official homepage poster, retrieved December 2, 2026. Credit: Squarespace. Archived at the supplied 500-pixel width; no detail has been reconstructed. [MS1]*
+
 **For Summon.** Adopt an editorial marketing structure: a clear one-sentence promise, one large real product demonstration, a few carefully staged user workflows, and short supporting text. Show several boards whose contents reflect real work—an engineering profile, a founder's meeting preparation, and a personal reference space—while repeating the same framing and typography. This demonstrates breadth without presenting every roadmap idea as a feature.
 
 Adapt high-quality photography or environmental imagery only where it reinforces how the product feels in use. A desktop product can be made desirable through beautiful screen composition and careful lighting without placing meaningless abstract 3D sculptures above the fold. Avoid giant type that forces the first useful product evidence below the first screen, and avoid animated transitions that delay access to the download action.
@@ -84,6 +104,12 @@ Adapt high-quality photography or environmental imagery only where it reinforces
 
 Current toolbar guidance documents a familiar tool hub, contextual modes, commands, and keyboard alternatives. The 2026 announcement describes motion timelines and reusable animated components alongside newer canvas materials. These show where contemporary tools are heading; a launch announcement's “coming soon” items should not be silently relabeled as universally available. [FI3] [FI2]
 
+**Current homepage strategy.** Figma presents a broad creative canvas, then moves through collaboration, product development, expression, consistency and customer/example work. The page pairs large category statements with specific creative outputs and tools. Its type-on-a-path specimen makes color, curved text and visible point structure part of the subject. This is evidence that contemporary software marketing can be expressive and precise at once. Summon's opportunity is to show the breadth of useful personal arrangements while retaining one recognizable system. Its risk is borrowing a mature suite's breadth before the visitor understands one card and one useful action. [MF1]
+
+![Figma homepage specimen with vivid curved type on a pink and turquoise field.](../images/references/figma-homepage-expressive-type.webp)
+
+*Official current homepage creative-tool specimen. Credit: Figma; retrieved December 2, 2026. It demonstrates expressive output, not general application chrome. [MF1]*
+
 **For Summon.** Adopt a stable visual and behavioral frame for the Master List, editor, and small utility controls. Let users' cards carry the spatial expressiveness. Adapt contextual controls so editing a Browser card does not require scanning Snippet-only options, while keeping common actions consistently located. Show selected values when they matter to a decision instead of replacing them with a generic gear or sparkle.
 
 Avoid extrapolating from Summon's floating nature that every nested panel must float independently. Test a coherent composition on a smaller laptop display with long titles and multiple open surfaces. In marketing, use animation to show relationships between cards, not a continuous drift that implies the user's arranged positions are unstable.
@@ -102,11 +128,17 @@ Avoid extrapolating from Summon's floating nature that every nested panel must f
 
 **Why study it.** Framer's current homepage showcases a substantial visual editing product through the product itself. Its engineering and accessibility writing expose practical interaction details behind an image-rich site. This makes it a useful marketing reference and a caution against confusing spectacular effects with reliable interactions.
 
-**Visual language.** The December 2026 homepage presents a restrained outer frame, strong headlines, dark editor panels, vivid examples, and carefully staged canvas/agent demonstrations. Screenshot details retain recognizable pages, layers, properties, and publishing controls. The more expressive work lives inside that quiet editing environment. The page also separates the initial generative action from later direct refinement. [FR1]
+**Visual language.** Current homepage assets distinguish vivid created work from restrained editor panels, with recognizable pages, layers and properties. [FR1]
 
 **Interaction evidence.** Framer's August 20, 2026 menu article addresses a mundane but important problem: moving diagonally from a navigation item into its panel can accidentally activate a neighboring item. The documented solution considers pointer direction to preserve the intended menu, instead of simply adding a delay to every interaction. This is valuable design craft because it removes friction that a static screenshot cannot reveal. [FR2]
 
 Framer's reduced-motion guidance explicitly covers disabling parallax, transforms, and layout animation. Its interactive-site examples show product previews, scroll narratives, and small interactive moments, but these are possibilities, not proof that more animation improves every site. [FR3] [FR4]
+
+**Current homepage strategy.** The page moves from agent/canvas/publishing steps to platform capabilities, shipped work, customers and a marketplace. The Haus example presents a finished result; editor images expose the tool creating it. Summon can similarly pair a personal arrangement with a complete action. Keep claims close to relevant proof. [MR1]
+
+![Framer homepage example of a bold dark studio website with a large wordmark and landscape imagery.](../images/references/framer-homepage-site-example.webp)
+
+*Homepage example of a created site. Credit: Framer; December 2, 2026 retrieval. [MR1]*
 
 **For Summon.** Adopt one short, understandable product demo as the main website visual. Show the shortcut, the board arriving over real work, selection of a recognizable card, and the return to the previous app. Preserve a paused state with readable annotations so the page still works without autoplay. The visitor should learn the product even if they never move a pointer over the demo.
 
@@ -118,11 +150,11 @@ Avoid imported template effects that exist only to signal “modern”: cursor f
 
 ![Framer's current canvas and agent demo](../images/references/framer-canvas-agent.webp)
 
-*Current homepage asset: dark editor chrome frames a studio website, with a conversation panel at right. Credit: Framer; retrieved December 1, 2026. [FR1]*
+*Official homepage editor composition, December 1, 2026 retrieval. Credit: Framer. [FR1]*
 
 ![Framer's current CMS view](../images/references/framer-cms-agent.webp)
 
-*Current homepage asset: a compact collection table uses restrained chrome and a selected row. This is an official promotional composition, not a hands-on capture. Credit: Framer. [FR1]*
+*Official homepage CMS composition. Credit: Framer; promotional artwork, not a hands-on capture. [FR1]*
 
 ## 6. Webflow — professional density with progressive direct control
 
@@ -131,6 +163,12 @@ Avoid imported template effects that exist only to signal “modern”: cursor f
 **Visual language.** The product reference uses a dark neutral frame, structured panels, compact labels, outlines, and a vivid interaction accent. The website can use much louder creative compositions without forcing them into the editor. Webflow's redesign account describes correcting type size and background contrast after user feedback, and introducing styling variables to make the system more consistent. The page was updated October 24, 2025 but discusses work begun in 2023; the update date must not be mistaken for a wholly new 2025 redesign. [WE1]
 
 **Current interaction evidence.** The 2026 builder keynote shows visual editing for generated code components and a canvas displaying multiple responsive breakpoints together. A user can adjust an element directly or give the assistant scoped context rather than regenerate the whole page. The announcement distinguishes features launching then from those still coming. Its separate account of the 2026 “Papercuts Room” also emphasizes small workflow defects, clearer labels, and compact-navigation alignment. [WE2] [WE3]
+
+**Current homepage strategy.** The current page lets marketing, design, engineering and agency audiences enter through their own concerns. The marketing path pairs task-oriented headings with concrete capabilities, customer evidence and deeper product links. Its inspected hero composition combines an attractive finished site with the editor controls used to shape it. Summon can use a smaller version of this role-sensitive storytelling after the core explanation: recurring prompts, communication, and technical work can each have one specific example. A large role selector is unnecessary until those paths are genuinely distinct and useful. [MW1]
+
+![Webflow homepage asset showing a finished insurance website inside visual editing controls.](../images/references/webflow-homepage-desktop.webp)
+
+*Official current homepage promotional composition. Credit: Webflow; retrieved December 2, 2026. It combines result and editing context. [MW1]*
 
 **For Summon.** Adopt a shared card shell with consistent naming, status, focus, resize behavior, and local action placement. Adapt type-specific interiors: a Snippet needs composition and readable text, a Terminal needs terminal conventions, and a Browser needs navigation. Future widgets should be able to share the system without inheriting controls they do not need. This is a research recommendation, not an approved expansion of the current card model.
 
@@ -154,9 +192,19 @@ Avoid treating professional density as permission for small, low-contrast labels
 
 **Visual language.** Geist organizes typography by use—headings, labels, buttons, and multiline copy—rather than font size alone. Its color guidance separates backgrounds, interaction states, borders, and readable text. Material presets coordinate radius, fill, stroke, and shadow according to elevation. The guidance explicitly warns that a shadow alone is insufficient to convey state and that dark-mode separation needs checking. These are useful operational rules, not just a mood. [VE2] [VE3] [VE4]
 
-The October 30, 2026 Geist Serif release is a notable freshness correction: Vercel now explicitly distinguishes its sans product voice from a high-contrast editorial display voice for headlines. Its letterforms share underlying relationships with the wider family. This does not make fine hairline serifs appropriate for a compact toolbar. [VE5]
+The October 30, 2026 Geist Serif release expands this vocabulary: Vercel now explicitly distinguishes its sans product voice from a high-contrast editorial display voice for headlines. Its letterforms share underlying relationships with the wider family. This does not make fine hairline serifs appropriate for a compact toolbar. [VE5]
 
 **Product versus marketing.** The February 26, 2026 dashboard redesign uses a resizable sidebar, consistent navigation between team and project levels, and project selection as a filter. Its screenshot shows a light, information-dense interface; a dark developer landing page is an incomplete representation of Vercel's product design. [VE6]
+
+**Current homepage strategy.** Vercel's current page combines a category-level infrastructure promise, deployment/sales paths, customer-backed use cases, capability groups and recent shipping evidence. Its image assets include separate desktop and mobile compositions of the same Notion example. The tighter mobile framing preserves recognizable UI and emphasis instead of merely shrinking the wide artwork. This is useful responsive art-direction evidence for Summon: preserve the relationship to the desktop, then make the relevant card readable. The page's technical language fits its audience; Summon's headline should not assume the same context. [MV1]
+
+![Vercel homepage desktop customer-proof artwork framing a Notion interface.](../images/references/vercel-homepage-desktop-proof.webp)
+
+*Official desktop customer-proof artwork. Credit: Vercel / Notion; retrieved December 2, 2026. [MV1]*
+
+![Vercel homepage mobile customer-proof artwork with a tighter view of the same Notion interface.](../images/references/vercel-homepage-mobile-proof.webp)
+
+*Official mobile variant of the same example. Different framing preserves the subject at a narrow width. Credit: Vercel / Notion. [MV1]*
 
 **For Summon.** Adopt semantic roles and an explicit elevation hierarchy. A card at rest, its focused state, a temporary popover, and a modal editor should each have a reason for their surface treatment. Reuse the existing semantic theme owners rather than copying web CSS values into SwiftUI or Windows components. Adapt the distinction between compact labels and reading text so snippets remain comfortable to read while navigation remains efficient.
 
@@ -182,6 +230,12 @@ For a technical marketing direction, combine a precise grid, concise copy, and s
 
 The November 2026 engineering article describes bringing an existing web experience into the desktop with a mix of complete embedded surfaces and selected shared components. It also describes reviewable plans before file-changing actions and source-linked answers. This is relevant evidence for consistent behavior across surfaces, not proof that embedding an entire web application is the right technical choice for Summon. [DR4]
 
+**Current homepage strategy.** The public page connects file-related outcomes with product imagery, customer proof, capability explanations, industry paths and further reading. Retrieved variants differed in their exact hero copy, so the durable lesson is the hierarchy rather than a supposedly universal headline. The archived composition joins a document, people, a media preview and concrete prompts. It makes work recognizable through artifacts instead of relying entirely on an abstract feature diagram. For Summon, use plausible material from a real recurring task; keep the surrounding composition subordinate to what a card does. [MD1]
+
+![Dropbox homepage workflow composition with a document, people, media and specific action prompts.](../images/references/dropbox-homepage-workflow.webp)
+
+*Official homepage composition from the fetched page variant. Credit: Dropbox; retrieved December 2, 2026. It is promotional artwork, not a whole-page capture. [MD1]*
+
 **For Summon.** Adopt a recognizable default rhythm while permitting profiles and themes to express different kinds of work. Stable geometry, status, and input behavior should bind a warm theme and a technical dark theme into the same product. Adapt subtle playfulness to moments with low interruption cost: a first successful composition or an optional website interaction can be enjoyable without turning every copied snippet into a celebration.
 
 The marketing site could show how the same underlying card system adapts to an engineer, a creator, and a founder. Use real arrangements to show flexibility. A small library of illustrations can explain composition, local ownership, and returning to focus; it should not compete with the product demonstration.
@@ -198,6 +252,27 @@ Avoid treating a brand palette as a collection of arbitrary app accents. User-de
 
 *A grid combines color, letterforms, curves, icons, and brand imagery. This is a system overview, not a product screenshot. Credit: Dropbox; current guidelines site.*
 
+## Comparing current homepage structures
+
+These are content and asset observations from the public pages on December 2, 2026, not measured outcomes or claims about every viewport. The extended Linear and Raycast observations complement their [desktop-product studies](02-productivity-and-desktop-craft.md).
+
+| Company | Main visitor decision emphasized | Pattern worth studying | Summon adaptation |
+| --- | --- | --- | --- |
+| OpenAI | Enter a known product or explore the institution | Direct product entry beside editorial depth | Separate immediate use from deeper explanation. [MO1] |
+| Anthropic / Claude | Begin using the service, then compare plans | Human working context beside a short promise | Explain local value before account setup. [MA1] |
+| Squarespace | Imagine a result and choose a starting route | Outcome imagery followed by activity and template choices | Show plausible personal workspaces. [MS1] |
+| Figma | Understand a broad creative system | Expressive outputs paired with precise capabilities | Show range after one clear action. [MF1] |
+| Framer | Build, refine, publish | Workflow before platform breadth | Explain one complete job. [MR1] |
+| Webflow | Find the story relevant to a role | Task-oriented paths and nearby proof | Use a few concrete jobs before building audience navigation. [MW1] |
+| Vercel | Deploy or evaluate infrastructure | Capability narrative with customer evidence | Match claims to demonstrable proof. [MV1] |
+| Dropbox | Do useful work with files | Recognizable artifacts linked to outcomes | Put real working content in demonstrations. [MD1] |
+| Linear | Understand how product work progresses | Intake, planning, automation, building/reviewing/shipping form a sequence | Let the page follow the user's work rather than the internal feature list. [ML1] |
+| Raycast | Install a tool that fits the machine | Download requirements, keyboard identity, extensions and repeated-work examples | Keep platform/edition fit beside the next action. [MY1] |
+
+Linear's current page embeds specific issue/activity content within the story of work moving forward. It uses the product's own nouns and operations as proof. The lesson for Summon is specificity: a reusable review rule or an actual Browser task carries more meaning than anonymous rectangles. The risk is showing so much detailed product UI that a visitor cannot tell what to look at. [ML1]
+
+Raycast's page moves from launcher positioning and download into keyboard-oriented qualities, extension examples, AI assistance and recurring-work tools. It makes a broad ecosystem approachable through recognizable jobs, while preserving a direct installation route. Summon's site should retain that clarity without treating its spatial arrangement as simply another search launcher. No competitor's speed or reliability claim is evidence for Summon. [MY1]
+
 ## Cross-company implications for Summon
 
 1. **Give the app and website the same character at different intensities.** Product surfaces need repeated-use clarity; marketing can carry more dramatic typography, imagery, and motion.
@@ -211,7 +286,7 @@ Avoid treating a brand palette as a collection of arbitrary app accents. User-de
 
 ## Sources and freshness
 
-All sources retrieved December 1, 2026. Undated guides are current public pages at retrieval, not evidence that every detail was introduced in 2026. Image assets are reference material credited to their creators; they are not Summon marketing assets or a license to reuse another company's identity.
+Design accounts retain their publication dates below. Current homepage readings and added page assets were checked December 2, 2026; the original reference assets were retrieved December 1. Undated guides are current public pages at retrieval, not evidence that every detail was introduced in 2026. Exact retrieval dates and image provenance are recorded in the source register. These are attributed research references, not Summon marketing assets.
 
 | ID | Primary source | Date / evidence scope |
 | --- | --- | --- |
@@ -245,6 +320,16 @@ All sources retrieved December 1, 2026. Undated guides are current public pages 
 | DR2 | [Dropbox color](https://brand.dropbox.com/color) | Current color-system guide. |
 | DR3 | [Dropbox motion](https://brand.dropbox.com/motion) | Current motion principles. |
 | DR4 | [Building the new Dropbox experience](https://dropbox.tech/machine-learning/how-aiassisted-development-helped-us-build-the-new-dropbox-experience) | November 5, 2026 desktop/web engineering and interaction account. |
+| MO1 | [OpenAI homepage](https://openai.com/) | Current public page and editorial feature artwork; December 2, 2026 snapshot. |
+| MA1 | [Claude homepage](https://claude.com/) | Current public entry page and official hero-film poster. |
+| MS1 | [Squarespace homepage](https://www.squarespace.com/) | Current commercial page and hero poster; distinct from the Foundations brand site. |
+| MF1 | [Figma homepage](https://www.figma.com/) | Current creative-canvas story and expressive output specimen. |
+| MR1 | [Framer homepage](https://www.framer.com/) | Current workflow sequence and finished-site example; same URL as FR1. |
+| MW1 | [Webflow homepage](https://webflow.com/) | Current role-sensitive content paths and promotional editor artwork. |
+| MV1 | [Vercel homepage](https://vercel.com/) | Current infrastructure story; separate desktop/mobile customer-proof artwork. |
+| MD1 | [Dropbox homepage](https://www.dropbox.com/) | Public variants differed in exact hero text; content hierarchy and downloaded artwork observed. |
+| ML1 | [Linear homepage](https://linear.app/) | Current stage-based work narrative and concrete issue/activity content. |
+| MY1 | [Raycast homepage](https://www.raycast.com/) | Current launcher/extension story and requirements adjacent to download. |
 
 [OA1]: https://openai.com/brand/
 [OA2]: https://openai.com/index/gpt-6-for-everyone/
@@ -276,3 +361,14 @@ All sources retrieved December 1, 2026. Undated guides are current public pages 
 [DR2]: https://brand.dropbox.com/color
 [DR3]: https://brand.dropbox.com/motion
 [DR4]: https://dropbox.tech/machine-learning/how-aiassisted-development-helped-us-build-the-new-dropbox-experience
+
+[MO1]: https://openai.com/
+[MA1]: https://claude.com/
+[MS1]: https://www.squarespace.com/
+[MF1]: https://www.figma.com/
+[MR1]: https://www.framer.com/
+[MW1]: https://webflow.com/
+[MV1]: https://vercel.com/
+[MD1]: https://www.dropbox.com/
+[ML1]: https://linear.app/
+[MY1]: https://www.raycast.com/

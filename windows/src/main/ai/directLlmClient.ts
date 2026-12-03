@@ -1,0 +1,239 @@
+// Direct HTTPS SSE / NDJSON streaming client for BYOK APIs (Anthropic, OpenAI, OpenRouter, Gemini) & Ollama (`EXP07`).
+
+import { AIStreamEvent, ActiveAITaskHandle } from './agentHarnessAdapters';
+
+export interface DirectChatTurn {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export function parseAnthropicSSEData(jsonLine: string): AIStreamEvent[] {
+  try {
+    const obj = JSON.parse(jsonLine) as Record<string, unknown>;
+    if (obj.type === 'content_block_delta' && obj.delta && typeof obj.delta === 'object') {
+      const d = obj.delta as Record<string, unknown>;
+      if (typeof d.text === 'string') return [{ type: 'assistant_delta', text: d.text }];
+      if (typeof d.thinking === 'string') return [{ type: 'thinking_delta', text: d.thinking }];
+    }
+    if (obj.type === 'error' && obj.error && typeof obj.error === 'object') {
+      const msg = (obj.error as Record<string, unknown>).message;
+      if (typeof msg === 'string') return [{ type: 'turn_failed', errorMessage: msg }];
+    }
+  } catch {
+    // Ignore malformed partial
+  }
+  return [];
+}
+
+export function parseOpenAISSEData(jsonLine: string): AIStreamEvent[] {
+  const trimmed = jsonLine.trim();
+  if (!trimmed || trimmed === '[DONE]') return [];
+  try {
+    const obj = JSON.parse(trimmed) as Record<string, unknown>;
+    if (obj.error && typeof obj.error === 'object') {
+      const msg = (obj.error as Record<string, unknown>).message;
+      if (typeof msg === 'string') return [{ type: 'turn_failed', errorMessage: msg }];
+    }
+    const choices = Array.isArray(obj.choices) ? obj.choices : [];
+    const first = choices[0] as Record<string, unknown> | undefined;
+    const delta = (first?.delta && typeof first.delta === 'object' ? first.delta : null) as Record<string, unknown> | null;
+    if (!delta) return [];
+    const events: AIStreamEvent[] = [];
+    if (typeof delta.reasoning_content === 'string' && delta.reasoning_content) {
+      events.push({ type: 'thinking_delta', text: delta.reasoning_content });
+    }
+    if (typeof delta.content === 'string' && delta.content) {
+      events.push({ type: 'assistant_delta', text: delta.content });
+    }
+    return events;
+  } catch {
+    return [];
+  }
+}
+
+export function parseGeminiSSEData(jsonLine: string): AIStreamEvent[] {
+  try {
+    const obj = JSON.parse(jsonLine) as Record<string, unknown>;
+    const candidates = Array.isArray(obj.candidates) ? obj.candidates : [];
+    const first = candidates[0] as Record<string, unknown> | undefined;
+    const content = (first?.content && typeof first.content === 'object' ? first.content : null) as Record<string, unknown> | null;
+    const parts = Array.isArray(content?.parts) ? content.parts : [];
+    const events: AIStreamEvent[] = [];
+    for (const part of parts) {
+      if (part && typeof part === 'object' && typeof (part as Record<string, unknown>).text === 'string') {
+        events.push({ type: 'assistant_delta', text: (part as Record<string, unknown>).text as string });
+      }
+    }
+    return events;
+  } catch {
+    return [];
+  }
+}
+
+export function parseOllamaNDJSONLine(jsonLine: string): { events: AIStreamEvent[]; done: boolean } {
+  try {
+    const obj = JSON.parse(jsonLine) as Record<string, unknown>;
+    const done = Boolean(obj.done);
+    if (typeof obj.error === 'string') {
+      return { events: [{ type: 'turn_failed', errorMessage: obj.error }], done: true };
+    }
+    const msg = (obj.message && typeof obj.message === 'object' ? obj.message : null) as Record<string, unknown> | null;
+    if (msg && typeof msg.content === 'string' && msg.content) {
+      return { events: [{ type: 'assistant_delta', text: msg.content }], done };
+    }
+    return { events: [], done };
+  } catch {
+    return { events: [], done: false };
+  }
+}
+
+export function startDirectLLMStream(opts: {
+  providerId: string;
+  modelId: string;
+  systemInstructions: string;
+  history: readonly DirectChatTurn[];
+  apiKey: string | null;
+  ollamaBaseURL: string;
+  customOpenAIBaseURL: string;
+  onEvent: (event: AIStreamEvent) => void;
+}): ActiveAITaskHandle {
+  const controller = new AbortController();
+
+  void (async () => {
+    try {
+      let url: string;
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      let body: Record<string, unknown>;
+      let mode: 'anthropic' | 'openai' | 'gemini' | 'ollama';
+
+      if (opts.providerId === 'ollama:local') {
+        mode = 'ollama';
+        url = `${opts.ollamaBaseURL.replace(/\/+$/, '')}/api/chat`;
+        const messages = [
+          ...(opts.systemInstructions.trim() ? [{ role: 'system', content: opts.systemInstructions.trim() }] : []),
+          ...opts.history,
+        ];
+        body = { model: opts.modelId, stream: true, messages };
+      } else {
+        if (!opts.apiKey) {
+          opts.onEvent({
+            type: 'turn_failed',
+            errorMessage: `Missing API key for ${opts.providerId}. Configure it in Settings → AI & Agents.`,
+          });
+          return;
+        }
+
+        if (opts.providerId === 'byok:anthropic') {
+          mode = 'anthropic';
+          url = 'https://api.anthropic.com/v1/messages';
+          headers['x-api-key'] = opts.apiKey;
+          headers['anthropic-version'] = '2023-06-01';
+          body = {
+            model: opts.modelId,
+            max_tokens: 4096,
+            stream: true,
+            messages: opts.history,
+            ...(opts.systemInstructions.trim() ? { system: opts.systemInstructions.trim() } : {}),
+          };
+        } else if (opts.providerId === 'byok:gemini') {
+          mode = 'gemini';
+          url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(opts.modelId)}:streamGenerateContent?alt=sse`;
+          headers['x-goog-api-key'] = opts.apiKey;
+          body = {
+            contents: opts.history.map((t) => ({
+              role: t.role === 'assistant' ? 'model' : 'user',
+              parts: [{ text: t.content }],
+            })),
+            ...(opts.systemInstructions.trim()
+              ? { systemInstruction: { parts: [{ text: opts.systemInstructions.trim() }] } }
+              : {}),
+          };
+        } else {
+          mode = 'openai';
+          url =
+            opts.providerId === 'byok:openrouter'
+              ? `${opts.customOpenAIBaseURL.replace(/\/+$/, '')}/chat/completions`
+              : 'https://api.openai.com/v1/chat/completions';
+          headers.Authorization = `Bearer ${opts.apiKey}`;
+          const messages = [
+            ...(opts.systemInstructions.trim() ? [{ role: 'system', content: opts.systemInstructions.trim() }] : []),
+            ...opts.history,
+          ];
+          body = { model: opts.modelId, stream: true, messages };
+        }
+      }
+
+      const res = await fetch(url, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        opts.onEvent({
+          type: 'turn_failed',
+          errorMessage: `Provider returned HTTP ${res.status}. Verify your API key and model name.`,
+        });
+        return;
+      }
+      if (!res.body) {
+        opts.onEvent({ type: 'turn_completed', finalMarkdown: '' });
+        return;
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = '';
+      let accumulated = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        let nl = buf.indexOf('\n');
+        while (nl >= 0) {
+          const line = buf.slice(0, nl).trim();
+          buf = buf.slice(nl + 1);
+          nl = buf.indexOf('\n');
+          if (!line) continue;
+
+          if (mode === 'ollama') {
+            const parsed = parseOllamaNDJSONLine(line);
+            for (const ev of parsed.events) {
+              if (ev.type === 'assistant_delta') accumulated += ev.text;
+              opts.onEvent(ev);
+            }
+            if (parsed.done) break;
+          } else if (line.startsWith('data:')) {
+            const data = line.slice(5).trim();
+            const events =
+              mode === 'anthropic'
+                ? parseAnthropicSSEData(data)
+                : mode === 'gemini'
+                  ? parseGeminiSSEData(data)
+                  : parseOpenAISSEData(data);
+            for (const ev of events) {
+              if (ev.type === 'assistant_delta') accumulated += ev.text;
+              opts.onEvent(ev);
+            }
+          }
+        }
+      }
+
+      opts.onEvent({ type: 'turn_completed', finalMarkdown: accumulated });
+    } catch (err) {
+      if ((err as { name?: string })?.name === 'AbortError') return;
+      opts.onEvent({
+        type: 'turn_failed',
+        errorMessage: err instanceof Error ? err.message : String(err),
+      });
+    }
+  })();
+
+  return {
+    sendApprovalResponse(): void {},
+    cancel(): void {
+      controller.abort();
+    },
+  };
+}

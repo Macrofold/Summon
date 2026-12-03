@@ -768,6 +768,33 @@ private struct OverlayModalsLayer: View {
                 }
             }
 
+            if let aiTaskId = store.aiTaskManager.openResultWindowCardId,
+               let aiTaskCard = store.card(by: aiTaskId) {
+                modalScrim {
+                    store.aiTaskManager.closeResultWindow()
+                } content: {
+                    AITaskResultWindowView(
+                        card: aiTaskCard,
+                        store: store,
+                        onPinCard: { id in store.onTogglePinCard?(id) },
+                        onDismiss: { store.aiTaskManager.closeResultWindow() }
+                    )
+                }
+            }
+
+            if let aiChatId = store.aiQuickChatManager.expandedCardId,
+               let aiChatCard = store.card(by: aiChatId) {
+                modalScrim {
+                    store.aiQuickChatManager.minimize(cardId: aiChatId)
+                } content: {
+                    AIQuickChatWindowView(
+                        card: aiChatCard,
+                        store: store,
+                        onPinCard: { id in store.onTogglePinCard?(id) }
+                    )
+                }
+            }
+
             if let filler = store.activeFillerSession {
                 modalScrim {
                     store.activeFillerSession = nil

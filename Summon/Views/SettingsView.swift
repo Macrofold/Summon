@@ -54,6 +54,11 @@ private struct SettingsThemedContent: View {
                     Label("General", systemImage: "gearshape")
                 }
 
+            AISettingsTabView(store: store)
+                .tabItem {
+                    Label("AI & Agents", systemImage: "sparkles")
+                }
+
             privacyTab
                 .tabItem {
                     Label("Privacy & Storage", systemImage: "lock.shield")

@@ -85,6 +85,9 @@ public final class CanvasStore {
     public let terminalManager: TerminalSessionManager
     public let browserManager: BrowserSessionManager
     public let runtimeRegistry: ActiveCardRuntimeRegistry
+    public let aiAgentRegistry: AIAgentRegistry
+    public let aiTaskManager: AITaskSessionManager
+    public let aiQuickChatManager: AIQuickChatManager
     public let syncCoordinator: SyncCoordinator
 
     /// Enforces Basic creation/import limits (`3` workspaces / `50` cards total). Kept `false` by default
@@ -283,7 +286,13 @@ public final class CanvasStore {
         self.clipboard = clipboard ?? SystemClipboardService()
         self.terminalManager = terminalManager ?? TerminalSessionManager()
         self.browserManager = browserManager ?? BrowserSessionManager()
-        self.runtimeRegistry = runtimeRegistry ?? ActiveCardRuntimeRegistry()
+        let resolvedRuntime = runtimeRegistry ?? ActiveCardRuntimeRegistry()
+        self.runtimeRegistry = resolvedRuntime
+        let agentReg = AIAgentRegistry()
+        self.aiAgentRegistry = agentReg
+        let sharedWorktreeMgr = GitWorktreeManager()
+        self.aiTaskManager = AITaskSessionManager(registry: agentReg, worktreeManager: sharedWorktreeMgr, runtimeRegistry: resolvedRuntime)
+        self.aiQuickChatManager = AIQuickChatManager(registry: agentReg, worktreeManager: sharedWorktreeMgr, runtimeRegistry: resolvedRuntime)
         self.syncCoordinator = syncCoordinator ?? SyncCoordinator()
         self.enforcePlanLimits = enforcePlanLimits ?? false
 
@@ -316,6 +325,25 @@ public final class CanvasStore {
 
         if let loadErr = loaded.loadError {
             self.errorBanner = loadErr
+        }
+
+        self.aiAgentRegistry.syncCustomCLIAgents(self.customCLIAgents)
+        self.aiTaskManager.onAutoCopyOrPasteResult = { [weak self] cardTitle, finalMarkdown, safeToAutoPaste in
+            guard let self else { return }
+            _ = self.clipboard.publishPlainText(finalMarkdown)
+            if safeToAutoPaste && self.settings.autoPasteEnabled {
+                AutoPasteService.pasteIntoPreviousApp(NSWorkspace.shared.frontmostApplication)
+                self.showToast("“\(cardTitle)” pasted")
+            } else {
+                self.showToast(
+                    safeToAutoPaste
+                        ? "“\(cardTitle)” copied to clipboard"
+                        : "“\(cardTitle)” copied to clipboard (active window changed)"
+                )
+            }
+        }
+        self.aiTaskManager.onShowToast = { [weak self] msg in
+            self?.showToast(msg)
         }
 
         rebuildAllDerivedIndexes()
@@ -514,6 +542,14 @@ public final class CanvasStore {
         if isProfileManagementOpen { isProfileManagementOpen = false; return true }
         if isProfileSwitcherOpen { isProfileSwitcherOpen = false; return true }
         if editingCardId != nil { closeEditor(); return true }
+        if aiTaskManager.openResultWindowCardId != nil {
+            aiTaskManager.closeResultWindow()
+            return true
+        }
+        if let openChatId = aiQuickChatManager.expandedCardId {
+            aiQuickChatManager.minimize(cardId: openChatId)
+            return true
+        }
         // Minimize any expanded browser card before dismissing the whole overlay
         for card in activeProfileCardsSorted where card.cardType == .browser && browserManager.isExpanded(for: card.id) {
             browserManager.minimize(cardId: card.id)
@@ -899,9 +935,38 @@ public final class CanvasStore {
         )
     }
 
+    public func showToast(_ message: String) {
+        copiedToast = CopyToastState(
+            cardId: UUID(),
+            cardTitle: message,
+            invocationToken: currentInvocationToken,
+            profileId: activeProfileId
+        )
+        toastDismissTask?.cancel()
+        toastDismissTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 2_400_000_000)
+            guard !Task.isCancelled else { return }
+            self?.copiedToast = nil
+        }
+    }
+
+    public func buildRuntimeOutputSnapshot() -> RuntimeOutputSnapshot {
+        RuntimeOutputSnapshot(
+            terminalLinesByCardId: terminalManager.snapshotTerminalLines(),
+            aiTaskOutputByCardId: aiTaskManager.snapshotCompletedOutputs()
+        )
+    }
+
+    public func addCustomCLIAgent(_ profile: CustomCLIAgentProfile) {
+        customCLIAgents.removeAll { $0.id == profile.id }
+        customCLIAgents.append(profile)
+        aiAgentRegistry.syncCustomCLIAgents(customCLIAgents)
+        markDirtyAndCommitAsync(portable: false, local: true)
+    }
+
     /// Primary click action on any card (canvas or master list), dispatched by immutable `CardType`.
     /// Passing `skipAutoPaste: true` (e.g., `⌥+Click`) copies a Snippet without sending synthetic `⌘V`.
-    public func activateCard(cardId: UUID, skipAutoPaste: Bool = false) {
+    public func activateCard(cardId: UUID, skipAutoPaste: Bool = false, forceNewAITaskRun: Bool = false) {
         guard let card = cardsById[cardId], card.profileId == activeProfileId else { return }
         recordActivatedCard(cardId)
         switch card.cardType {
@@ -941,7 +1006,46 @@ public final class CanvasStore {
             } else {
                 openEditor(for: cardId, pushCurrentToBackStack: false)
             }
-        case .fileBoard, .launcher, .macro, .aiTask, .aiChat:
+        case .aiTask:
+            let runState = aiTaskManager.state(for: cardId)
+            if !forceNewAITaskRun && (runState.status == .running || runState.status == .needsInput || runState.status == .completed || runState.status == .failed) {
+                aiTaskManager.openResultWindow(for: cardId)
+                return
+            }
+            let runtimeSnapshot = buildRuntimeOutputSnapshot()
+            let resolvedPromptRes = ReferenceResolver.resolveCard(
+                cardId: cardId,
+                ownerProfileId: activeProfileId,
+                snapshot: cardsById,
+                runtimeOutputs: runtimeSnapshot
+            )
+            let templatePrompt: String
+            switch resolvedPromptRes {
+            case .success(let text):
+                templatePrompt = text
+            case .failure(let err):
+                errorBanner = err.localizedDescription
+                return
+            }
+            let dirOverride = localCardOverrides[cardId]?.terminalDirectoryOverride
+            let originatingPid = NSWorkspace.shared.frontmostApplication?.processIdentifier
+            runTemplateWithPlaceholders(
+                for: card,
+                template: templatePrompt,
+                primaryActionLabel: "Run Task ↵",
+                skipAutoPaste: skipAutoPaste
+            ) { [weak self] renderedPrompt, _ in
+                self?.aiTaskManager.startRun(
+                    card: card,
+                    resolvedPrompt: renderedPrompt,
+                    workingDirectoryOverride: dirOverride,
+                    originatingExternalPid: originatingPid
+                )
+            }
+        case .aiChat:
+            let dirOverride = localCardOverrides[cardId]?.terminalDirectoryOverride
+            aiQuickChatManager.expandOrLaunch(card: card, workingDirectoryOverride: dirOverride)
+        case .fileBoard, .launcher, .macro:
             openEditor(for: cardId, pushCurrentToBackStack: false)
         }
     }
@@ -1796,6 +1900,7 @@ public final class CanvasStore {
         let originatingProfileId = activeProfileId
         let cardTitle = targetCard.title
         let snapshotCards = cardsById
+        let runtimeOutputs = buildRuntimeOutputSnapshot()
         let delayNanos = simulatedCopyDelayNanoseconds
 
         latestCopyRequestId = requestId
@@ -1810,7 +1915,8 @@ public final class CanvasStore {
             let result = ReferenceResolver.resolveCard(
                 cardId: cardId,
                 ownerProfileId: originatingProfileId,
-                snapshot: snapshotCards
+                snapshot: snapshotCards,
+                runtimeOutputs: runtimeOutputs
             )
             finalizeCopyRequest(
                 requestId: requestId,
@@ -1825,7 +1931,7 @@ public final class CanvasStore {
         }
 
         isResolvingCopy = true
-        let task = Task.detached(priority: .userInitiated) { [snapshotCards, cardId, originatingProfileId, delayNanos] in
+        let task = Task.detached(priority: .userInitiated) { [snapshotCards, runtimeOutputs, cardId, originatingProfileId, delayNanos] in
             if delayNanos > 0 {
                 try? await Task.sleep(nanoseconds: delayNanos)
             }
@@ -1835,7 +1941,8 @@ public final class CanvasStore {
             let result = ReferenceResolver.resolveCard(
                 cardId: cardId,
                 ownerProfileId: originatingProfileId,
-                snapshot: snapshotCards
+                snapshot: snapshotCards,
+                runtimeOutputs: runtimeOutputs
             )
             await MainActor.run { [weak self] in
                 guard let self else { return }

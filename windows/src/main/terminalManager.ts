@@ -5,6 +5,7 @@ import { execFile, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { stripANSI } from '../shared/referenceResolver';
 import {
   TerminalProcessStateEvent,
   TerminalRunRequest,
@@ -781,6 +782,30 @@ export class TerminalManager {
       };
     }
     return this.buildStateEvent(session);
+  }
+
+  /** Extracts up to `maxLines` ANSI-stripped scrollback lines for `@Terminal` composition (`EXP09`, `OQ-COMP-04`). */
+  public extractRecentCleanLines(cardId: string, maxLines = 500): string[] | null {
+    const session = this.sessions.get(cardId);
+    if (!session) return null;
+    const clamped = Math.max(1, Math.min(500, maxLines));
+    const cleaned = stripANSI(session.replayBuffer)
+      .split('\n')
+      .map((line) => line.replace(/[ \t]+$/, ''));
+    while (cleaned.length > 0 && cleaned[cleaned.length - 1].trim().length === 0) {
+      cleaned.pop();
+    }
+    return cleaned.slice(-clamped);
+  }
+
+  /** Captures clean scrollback lines for every live Terminal session so `@Terminal` resolution works deterministically. */
+  public snapshotTerminalLines(maxLines = 500): Record<string, string[]> {
+    const out: Record<string, string[]> = {};
+    for (const cardId of this.sessions.keys()) {
+      const lines = this.extractRecentCleanLines(cardId, maxLines);
+      if (lines) out[cardId] = lines;
+    }
+    return out;
   }
 
   /** Exposed for unit tests to exercise native Win32 descendant polling deterministically. */

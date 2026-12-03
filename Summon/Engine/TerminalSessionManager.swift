@@ -151,6 +151,61 @@ public final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         startProcessMonitor()
     }
 
+    /// Boots an interactive CLI agent executable (e.g. `claude`, `codex`, `gemini`) directly in this PTY (`EXP07`).
+    /// Never modifies `terminalView.font` after launch so SwiftTerm never soft-resets active TUI modes.
+    public func startInteractiveExecutable(
+        executable: String,
+        args: [String] = [],
+        directory: String? = nil,
+        extraPathEntries: [String] = []
+    ) {
+        if isStarted { terminate() }
+        if let dir = directory, !dir.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            currentWorkingDirectory = Self.resolvedDirectory(dir)
+        }
+        if Self.isRunningInsideAppSandbox {
+            sandboxBlockedMessage = "Interactive CLI agent sessions require Summon Direct."
+            return
+        }
+        sandboxBlockedMessage = nil
+        let env = Self.buildShellEnvironment(extraPaths: extraPathEntries)
+        let execName = URL(fileURLWithPath: executable).lastPathComponent
+        terminalView.startProcess(
+            executable: executable,
+            args: args,
+            environment: env,
+            execName: execName,
+            currentDirectory: currentWorkingDirectory
+        )
+        isStarted = true
+        startProcessMonitor()
+    }
+
+    /// Extracts up to `maxLines` ANSI-clean scrollback + viewport lines directly from SwiftTerm's parsed buffer (`EXP09`, `OQ-COMP-04`).
+    public func extractRecentCleanLines(maxLines: Int = 500) -> [String] {
+        guard isStarted else { return recentPreviewLines }
+        let terminal = terminalView.getTerminal()
+        let clampedLimit = max(1, min(500, maxLines))
+        let totalRows = terminal.getTopVisibleRow() + terminal.rows
+        let startRow = max(0, totalRows - clampedLimit - 40)
+        var lines: [String] = []
+        lines.reserveCapacity(min(clampedLimit, totalRows - startRow + 1))
+
+        for row in startRow..<totalRows {
+            if let line = terminal.getScrollInvariantLine(row: row) {
+                let text = ReferenceResolver.stripANSI(line.translateToString(trimRight: true))
+                lines.append(text)
+            }
+        }
+        while let last = lines.last, last.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            lines.removeLast()
+        }
+        if lines.count > clampedLimit {
+            return Array(lines.suffix(clampedLimit))
+        }
+        return lines
+    }
+
     /// Runs the card's configured command ONLY when no process is currently running inside the terminal.
     /// Always `cd`s into the configured working directory first (if specified) before executing the command.
     /// If ANY command/server/CLI is already running, clicking the card safely does nothing.
@@ -459,9 +514,9 @@ public final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
-    private static func buildShellEnvironment() -> [String] {
+    private static func buildShellEnvironment(extraPaths: [String] = []) -> [String] {
         var env = ProcessInfo.processInfo.environment
-        let defaultPaths = [
+        let defaultPaths = extraPaths + [
             "/opt/homebrew/bin",
             "/opt/homebrew/sbin",
             "/usr/local/bin",
@@ -510,6 +565,15 @@ public final class TerminalSessionManager {
 
     public func isProcessRunning(for cardId: UUID) -> Bool {
         sessionsByCardId[cardId]?.isProcessRunning ?? false
+    }
+
+    /// Captures clean ANSI-stripped scrollback lines for all active Terminal sessions (`EXP09`, `OQ-COMP-04`).
+    public func snapshotTerminalLines(maxLines: Int = 500) -> [UUID: [String]] {
+        var result: [UUID: [String]] = [:]
+        for (cardId, session) in sessionsByCardId where session.isStarted {
+            result[cardId] = session.extractRecentCleanLines(maxLines: maxLines)
+        }
+        return result
     }
 
     public func runConfiguredCommandIfIdle(

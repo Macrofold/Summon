@@ -165,6 +165,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         hotKeyManager?.unregisterCurrentHotKey()
         store?.terminalManager.terminateAllSessions()
         store?.browserManager.closeAllSessions()
+        store?.aiTaskManager.terminateAll()
+        store?.aiQuickChatManager.terminateAll()
         _ = store?.flushPendingSave(checkpointForQuit: true)
         store?.persistence.closeForQuit()
         instanceLock?.release()

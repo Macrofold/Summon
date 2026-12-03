@@ -4,6 +4,7 @@
 import { create } from 'zustand';
 import { adaptedBrowserExpandedFrame } from '../../shared/geometryAdapter';
 import {
+  AITaskRunStatePayload,
   BrowserStateEvent,
   HotkeyRegistrationStatus,
   StoreHealthState,
@@ -84,9 +85,13 @@ export interface CanvasMirrorState {
   visibleCardIds: string[];
   backlinksByTarget: Record<string, Record<string, number>>;
 
-  // Live Terminal & Browser runtime statuses from Main
+  // Live Terminal, Browser & AI runtime statuses from Main
   terminalStatesByCardId: Record<string, TerminalProcessStateEvent>;
   browserStatesByCardId: Record<string, BrowserStateEvent>;
+  aiTaskStatesByCardId: Record<string, AITaskRunStatePayload>;
+  aiBadgeByCardId: Record<string, string>;
+  openAITaskCardId: string | null;
+  openAIChatCardId: string | null;
   browserSnapshotsByCardId: Record<string, string | null>;
   browserFindOpenByCardId: Record<string, boolean>;
   browserHistoryOpenByCardId: Record<string, boolean>;
@@ -156,8 +161,10 @@ export interface CanvasMirrorState {
   setBrowserClearConfirmCardId: (cardId: string | null) => void;
   syncBrowserOcclusion: () => Promise<void>;
 
+  setOpenAITaskCardId: (cardId: string | null) => void;
+  setOpenAIChatCardId: (cardId: string | null) => void;
   createCardAndEdit: (cardType: CardType) => Promise<void>;
-  activateCard: (cardId: string, opts?: { skipAutoPaste?: boolean }) => Promise<void>;
+  activateCard: (cardId: string, opts?: { skipAutoPaste?: boolean; forceNewAITaskRun?: boolean }) => Promise<void>;
   expandBrowserCard: (cardId: string, urlOverride?: string) => Promise<void>;
   handleEscapeKey: () => boolean;
 }
@@ -407,6 +414,10 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
 
   terminalStatesByCardId: {},
   browserStatesByCardId: {},
+  aiTaskStatesByCardId: {},
+  aiBadgeByCardId: {},
+  openAITaskCardId: null,
+  openAIChatCardId: null,
   browserSnapshotsByCardId: {},
   browserFindOpenByCardId: {},
   browserHistoryOpenByCardId: {},
@@ -479,6 +490,12 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
       });
       api.onOverlayPeekStateChanged?.((payload) => {
         set({ isPeekingOverlay: Boolean(payload.peeking) });
+      });
+      api.onAITaskStateChanged?.((payload) => {
+        set((s) => ({
+          aiTaskStatesByCardId: { ...s.aiTaskStatesByCardId, [payload.state.cardId]: payload.state },
+          aiBadgeByCardId: { ...s.aiBadgeByCardId, [payload.state.cardId]: payload.badge },
+        }));
       });
       api.onOverlayHidden(() => {
         set({
@@ -831,12 +848,25 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
     void get().syncBrowserOcclusion();
   },
 
+  setOpenAITaskCardId: (cardId) => {
+    set({ openAITaskCardId: cardId });
+    void window.summon.aiTaskSetOpenWindow?.(cardId);
+    void get().syncBrowserOcclusion();
+  },
+
+  setOpenAIChatCardId: (cardId) => {
+    set({ openAIChatCardId: cardId });
+    void get().syncBrowserOcclusion();
+  },
+
   syncBrowserOcclusion: async () => {
     const s = get();
     const shouldOcclude = Boolean(
       s.editingCardId ||
         s.activeFillerSession ||
         s.quickJumpOpen ||
+        s.openAITaskCardId ||
+        s.openAIChatCardId ||
         s.cardTypePickerOpen ||
         s.profileModalOpen ||
         s.themePopoverOpen ||
@@ -995,6 +1025,45 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
       return;
     }
 
+    if (card.cardType === 'ai_task') {
+      const existing = get().aiTaskStatesByCardId[card.id];
+      if (
+        !opts?.forceNewAITaskRun &&
+        existing &&
+        (existing.status === 'running' ||
+          existing.status === 'needs_input' ||
+          existing.status === 'completed' ||
+          existing.status === 'failed')
+      ) {
+        get().setOpenAITaskCardId(card.id);
+        return;
+      }
+      const runtimeOutputs = await window.summon.aiGetRuntimeOutputs?.().catch(() => undefined);
+      const resolved = resolveCard(card.id, card.profileId, cardsById, { runtimeOutputs });
+      if (!resolved.ok) {
+        showToast(resolved.message, 'error');
+        return;
+      }
+      await runWithPlaceholders(resolved.text, 'Run Task ↵', 'posix', async (renderedPrompt) => {
+        const nextState = await window.summon.aiTaskStart(card.id, renderedPrompt);
+        if (nextState) {
+          set((s) => ({
+            aiTaskStatesByCardId: { ...s.aiTaskStatesByCardId, [card.id]: nextState },
+          }));
+          const payload = card.typePayload as { deliveryMode?: string } | null;
+          if (!payload || payload.deliveryMode === 'open_window_live') {
+            get().setOpenAITaskCardId(card.id);
+          }
+        }
+      });
+      return;
+    }
+
+    if (card.cardType === 'ai_chat') {
+      get().setOpenAIChatCardId(card.id);
+      return;
+    }
+
     openCardEditor(card.id);
   },
 
@@ -1053,7 +1122,15 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
       s.setCardTypePickerOpen(false);
       return true;
     }
-    // 5. Card Editor (pop Back stack first, then close editor)
+    // 5. Card Editor & AI Windows (pop Back stack first, then close editor)
+    if (s.openAITaskCardId) {
+      s.setOpenAITaskCardId(null);
+      return true;
+    }
+    if (s.openAIChatCardId) {
+      s.setOpenAIChatCardId(null);
+      return true;
+    }
     if (s.editingCardId) {
       if (s.editorBackStack.length > 0) {
         s.navigateEditorBack();

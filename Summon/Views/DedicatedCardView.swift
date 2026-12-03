@@ -97,14 +97,32 @@ struct DedicatedCardView: View {
                 }
             )
 
-            // 3. Top-left Card Type corner badge (with configurable soft pulsating glow when Terminal/Browser is running)
-            CardTypeCornerBadgeView(
-                cardType: card.cardType,
-                foregroundColor: fgColor,
-                isRunning: isRunning,
-                runningGlowHex: store.settings.runningGlowColorHex,
-                compact: isCompact
-            )
+            // 3. Top-left Card Type corner badge (with configurable soft pulsating glow / Amber Needs-Input / Ready pill)
+            let runtimeBadge = store.runtimeBadgeState(for: card)
+            HStack(spacing: 4) {
+                CardTypeCornerBadgeView(
+                    cardType: card.cardType,
+                    foregroundColor: fgColor,
+                    isRunning: isRunning,
+                    runningGlowHex: runtimeBadge == .needsInput ? "#F59E0B" : store.settings.runningGlowColorHex,
+                    compact: isCompact
+                )
+                if runtimeBadge == .needsInput && !isCompact {
+                    Text("Needs input")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1.5)
+                        .background(Capsule().fill(Color.orange))
+                } else if runtimeBadge == .finishedUnread && !isCompact {
+                    Text("✓ Ready")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1.5)
+                        .background(Capsule().fill(Color.accentColor))
+                }
+            }
             .padding(isCompact ? 5 : 8)
 
             // 4. Top-right controls: Browser "Open in System Browser" (↗) + hover Pin & Edit buttons

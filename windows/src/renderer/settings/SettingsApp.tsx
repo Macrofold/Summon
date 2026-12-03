@@ -11,9 +11,10 @@ import { ExportModal, ImportPreviewModal } from '../components/ExchangeModals';
 import { IconGlyph } from '../components/IconGlyph';
 import { AccountSettingsTab } from '../components/SyncAndHistoryViews';
 import { ThemeStudio } from '../components/ThemeStudio';
+import { AISettingsTab } from './AISettingsTab';
 import { useCanvasStore } from '../store/useCanvasStore';
 
-type SettingsTab = 'appearance' | 'shortcut' | 'general' | 'storage' | 'account';
+type SettingsTab = 'appearance' | 'shortcut' | 'general' | 'ai' | 'storage' | 'account';
 
 function keyboardEventToElectronAccelerator(e: KeyboardEvent): string | null {
   if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return null;
@@ -132,6 +133,7 @@ export const SettingsApp: React.FC = () => {
             { id: 'appearance', label: 'Themes & Appearance', icon: 'Palette' },
             { id: 'shortcut', label: 'Global Shortcut', icon: 'Command' },
             { id: 'general', label: 'General & Terminal', icon: 'SlidersHorizontal' },
+            { id: 'ai', label: 'AI & Agents', icon: 'Sparkles' },
             { id: 'storage', label: 'Privacy & Storage', icon: 'HardDrive' },
             { id: 'account', label: 'Account & Sync', icon: 'User' },
           ] as const
@@ -183,6 +185,8 @@ export const SettingsApp: React.FC = () => {
         )}
 
         {tab === 'appearance' && <ThemeStudio compact={false} />}
+
+        {tab === 'ai' && <AISettingsTab />}
 
         {tab === 'shortcut' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>

@@ -386,6 +386,23 @@ export const IPC_CHANNELS = {
   // Deferred Auto-Update (WIN03)
   UPDATE_GET_STATUS: 'update:getStatus',
   UPDATE_CHECK: 'update:check',
+
+  // Wave 2 Unified AI Suite (`EXP07`, `EXP09`)
+  AI_GET_REGISTRY: 'ai:getRegistry',
+  AI_REFRESH_REGISTRY: 'ai:refreshRegistry',
+  AI_SAVE_API_KEY: 'ai:saveApiKey',
+  AI_SET_ENDPOINTS: 'ai:setEndpoints',
+  AI_LIST_WORKTREES: 'ai:listWorktrees',
+  AI_TASK_GET_ALL_STATES: 'ai:taskGetAllStates',
+  AI_TASK_START: 'ai:taskStart',
+  AI_TASK_FOLLOW_UP: 'ai:taskFollowUp',
+  AI_TASK_RESPOND_APPROVAL: 'ai:taskRespondApproval',
+  AI_TASK_STOP: 'ai:taskStop',
+  AI_TASK_INSPECT_WORKTREE: 'ai:taskInspectWorktree',
+  AI_TASK_CLEAN_UP: 'ai:taskCleanUp',
+  AI_TASK_SET_OPEN_WINDOW: 'ai:taskSetOpenWindow',
+  AI_TASK_STATE_CHANGED: 'ai:taskStateChanged',
+  AI_GET_RUNTIME_OUTPUTS: 'ai:getRuntimeOutputs',
 } as const;
 
 // MARK: - Preload API Exposed on window.summon
@@ -412,6 +429,89 @@ export interface WindowsSyncStatusSnapshot {
   storageBytesLimit: number;
   devices: WindowsSyncDeviceInfo[];
   errorMessage: string | null;
+}
+
+export interface AIAgentRegistrySnapshotPayload {
+  detectedCLIAgents: Array<{
+    id: string;
+    name: string;
+    executableName: string;
+    resolvedExecutablePath: string | null;
+    wslDistro: string | null;
+    availability: 'ready' | 'sign_in_needed' | 'not_installed';
+    statusDetail: string;
+    installCommand: string;
+    loginCommand: string;
+    modelAliases: string[];
+    isCustom: boolean;
+  }>;
+  ollamaModels: string[];
+  ollamaBaseURL: string;
+  customOpenAIBaseURL: string;
+  configuredBYOKProviders: string[];
+  groupedOptionsForTask: Array<{
+    category: 'cli_agent' | 'local' | 'byok';
+    title: string;
+    options: Array<{
+      id: string;
+      providerId: string;
+      modelId: string;
+      displayName: string;
+      category: 'cli_agent' | 'local' | 'byok';
+      supportsTerminalChat: boolean;
+      isReady: boolean;
+      unavailableReason: string | null;
+    }>;
+  }>;
+  groupedOptionsForChat: Array<{
+    category: 'cli_agent' | 'local' | 'byok';
+    title: string;
+    options: Array<{
+      id: string;
+      providerId: string;
+      modelId: string;
+      displayName: string;
+      category: 'cli_agent' | 'local' | 'byok';
+      supportsTerminalChat: boolean;
+      isReady: boolean;
+      unavailableReason: string | null;
+    }>;
+  }>;
+}
+
+export interface AITaskRunStatePayload {
+  cardId: string;
+  status: 'idle' | 'running' | 'needs_input' | 'completed' | 'failed';
+  sessionId: string | null;
+  messages: Array<{
+    id: string;
+    role: 'user' | 'assistant';
+    markdown: string;
+    thinkingText: string;
+    toolCalls: Array<{
+      id: string;
+      name: string;
+      summary: string;
+      outputPreview: string;
+      isFinished: boolean;
+      isError: boolean;
+    }>;
+    timestampMs: number;
+  }>;
+  pendingApproval: { id: string; toolName: string; details: string } | null;
+  rawLines: string[];
+  worktree: {
+    repoRoot: string;
+    worktreePath: string;
+    branchName: string;
+    baseBranch: string;
+    copiedEnvFiles: string[];
+    createdAtMs: number;
+  } | null;
+  errorMessage: string | null;
+  hasUnreadResult: boolean;
+  statusSubtitle: string;
+  lastCompletedMarkdown: string;
 }
 
 export interface ResolvedTerminalConfigResponse {
@@ -533,6 +633,29 @@ export interface SummonPreloadAPI {
     availableVersion: string | null;
     releaseUrl: string | null;
     message: string | null;
+  }>;
+
+  // Wave 2 Unified AI Suite (`EXP07`, `EXP09`)
+  aiGetRegistry(): Promise<AIAgentRegistrySnapshotPayload>;
+  aiRefreshRegistry(): Promise<AIAgentRegistrySnapshotPayload>;
+  aiSaveApiKey(providerId: string, apiKey: string): Promise<boolean>;
+  aiSetEndpoints(opts: { ollamaBaseURL?: string; customOpenAIBaseURL?: string }): Promise<void>;
+  aiListWorktrees(): Promise<string[]>;
+  aiTaskGetAllStates(): Promise<Record<string, AITaskRunStatePayload>>;
+  aiTaskStart(cardId: string, resolvedPrompt: string): Promise<AITaskRunStatePayload | null>;
+  aiTaskFollowUp(cardId: string, text: string): Promise<AITaskRunStatePayload | null>;
+  aiTaskRespondApproval(cardId: string, requestId: string, allow: boolean): Promise<void>;
+  aiTaskStop(cardId: string): Promise<void>;
+  aiTaskInspectWorktree(cardId: string): Promise<{
+    info: { branchName: string; worktreePath: string };
+    status: { dirtyFiles: string[]; unmergedCommits: string[]; isClean: boolean };
+  } | null>;
+  aiTaskCleanUp(cardId: string, opts?: { force?: boolean; keepBranch?: boolean }): Promise<void>;
+  aiTaskSetOpenWindow(cardId: string | null): Promise<void>;
+  onAITaskStateChanged(listener: (payload: { state: AITaskRunStatePayload; badge: string }) => void): () => void;
+  aiGetRuntimeOutputs(): Promise<{
+    terminalLinesByCardId: Record<string, string[]>;
+    aiTaskOutputByCardId: Record<string, string>;
   }>;
 }
 

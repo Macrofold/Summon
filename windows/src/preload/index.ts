@@ -133,6 +133,24 @@ const api: SummonPreloadAPI = {
   // Deferred Auto-Update (WIN03)
   updateGetStatus: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATE_GET_STATUS),
   updateCheck: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATE_CHECK),
+
+  // Wave 2 Unified AI Suite (`EXP07`, `EXP09`)
+  aiGetRegistry: () => ipcRenderer.invoke(IPC_CHANNELS.AI_GET_REGISTRY),
+  aiRefreshRegistry: () => ipcRenderer.invoke(IPC_CHANNELS.AI_REFRESH_REGISTRY),
+  aiSaveApiKey: (providerId, apiKey) => ipcRenderer.invoke(IPC_CHANNELS.AI_SAVE_API_KEY, providerId, apiKey),
+  aiSetEndpoints: (opts) => ipcRenderer.invoke(IPC_CHANNELS.AI_SET_ENDPOINTS, opts),
+  aiListWorktrees: () => ipcRenderer.invoke(IPC_CHANNELS.AI_LIST_WORKTREES),
+  aiTaskGetAllStates: () => ipcRenderer.invoke(IPC_CHANNELS.AI_TASK_GET_ALL_STATES),
+  aiTaskStart: (cardId, resolvedPrompt) => ipcRenderer.invoke(IPC_CHANNELS.AI_TASK_START, cardId, resolvedPrompt),
+  aiTaskFollowUp: (cardId, text) => ipcRenderer.invoke(IPC_CHANNELS.AI_TASK_FOLLOW_UP, cardId, text),
+  aiTaskRespondApproval: (cardId, requestId, allow) =>
+    ipcRenderer.invoke(IPC_CHANNELS.AI_TASK_RESPOND_APPROVAL, cardId, requestId, allow),
+  aiTaskStop: (cardId) => ipcRenderer.invoke(IPC_CHANNELS.AI_TASK_STOP, cardId),
+  aiTaskInspectWorktree: (cardId) => ipcRenderer.invoke(IPC_CHANNELS.AI_TASK_INSPECT_WORKTREE, cardId),
+  aiTaskCleanUp: (cardId, opts) => ipcRenderer.invoke(IPC_CHANNELS.AI_TASK_CLEAN_UP, cardId, opts),
+  aiTaskSetOpenWindow: (cardId) => ipcRenderer.invoke(IPC_CHANNELS.AI_TASK_SET_OPEN_WINDOW, cardId),
+  onAITaskStateChanged: (listener) => subscribe(IPC_CHANNELS.AI_TASK_STATE_CHANGED, listener),
+  aiGetRuntimeOutputs: () => ipcRenderer.invoke(IPC_CHANNELS.AI_GET_RUNTIME_OUTPUTS),
 };
 
 contextBridge.exposeInMainWorld('summon', api);

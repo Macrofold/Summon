@@ -1,0 +1,507 @@
+// Windows Main-process AI Task Session Manager (`EXP07`, `OQ-AI-03`, `OQ-AI-05`):
+// Owns live streaming runs, Electron Desktop Notifications, strict HWND Auto-Paste abort guard,
+// isolated Git worktrees, follow-up turns, and `@AITask` completed-output snapshots.
+
+import crypto from 'node:crypto';
+import { Notification } from 'electron';
+import { CardRuntimeBadgeState } from '../../shared/activeCardRuntimeRegistry';
+import { AITaskPayload, Card } from '../../shared/types';
+import { WindowsAIAgentRegistry } from './aiAgentRegistry';
+import {
+  AIStreamEvent,
+  ActiveAITaskHandle,
+  PendingApprovalRequest,
+  launchWindowsCLITask,
+} from './agentHarnessAdapters';
+import { DirectChatTurn, startDirectLLMStream } from './directLlmClient';
+import { ManagedWorktreeInfo, WindowsGitWorktreeManager, WorktreeDirtyStatus } from './gitWorktreeManager';
+
+export type AITaskExecutionStatus = 'idle' | 'running' | 'needs_input' | 'completed' | 'failed';
+
+export interface AIToolTraceItem {
+  id: string;
+  name: string;
+  summary: string;
+  outputPreview: string;
+  isFinished: boolean;
+  isError: boolean;
+}
+
+export interface AITaskMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  markdown: string;
+  thinkingText: string;
+  toolCalls: AIToolTraceItem[];
+  timestampMs: number;
+}
+
+export interface AITaskRunState {
+  cardId: string;
+  status: AITaskExecutionStatus;
+  sessionId: string | null;
+  messages: AITaskMessage[];
+  pendingApproval: PendingApprovalRequest | null;
+  rawLines: string[];
+  worktree: ManagedWorktreeInfo | null;
+  errorMessage: string | null;
+  hasUnreadResult: boolean;
+  statusSubtitle: string;
+  lastCompletedMarkdown: string;
+}
+
+export function shouldPerformWindowsAutoPaste(
+  originatingHwnd: number | null,
+  currentForegroundHwnd: number | null,
+  ownOverlayHwnd: number | null,
+): boolean {
+  if (!originatingHwnd || originatingHwnd <= 0) return false;
+  if (ownOverlayHwnd && originatingHwnd === ownOverlayHwnd) return false;
+  if (!currentForegroundHwnd || currentForegroundHwnd <= 0) return false;
+  return originatingHwnd === currentForegroundHwnd;
+}
+
+export interface WindowsAITaskManagerCallbacks {
+  onStateChanged: (state: AITaskRunState, badge: CardRuntimeBadgeState) => void;
+  onAutoCopyOrPasteResult: (cardTitle: string, finalMarkdown: string, safeToAutoPaste: boolean) => void;
+  onNotificationOpenCard: (cardId: string) => void;
+  getCurrentForegroundHwnd: () => number | null;
+  getOwnOverlayHwnd: () => number | null;
+}
+
+export class WindowsAITaskManager {
+  private readonly states = new Map<string, AITaskRunState>();
+  private readonly handles = new Map<string, ActiveAITaskHandle>();
+  private readonly originatingHwnds = new Map<string, number | null>();
+  private openResultCardId: string | null = null;
+
+  constructor(
+    public readonly registry: WindowsAIAgentRegistry,
+    public readonly worktreeManager: WindowsGitWorktreeManager,
+    private readonly callbacks: WindowsAITaskManagerCallbacks,
+  ) {}
+
+  public getState(cardId: string): AITaskRunState {
+    return (
+      this.states.get(cardId) ?? {
+        cardId,
+        status: 'idle',
+        sessionId: null,
+        messages: [],
+        pendingApproval: null,
+        rawLines: [],
+        worktree: null,
+        errorMessage: null,
+        hasUnreadResult: false,
+        statusSubtitle: '',
+        lastCompletedMarkdown: '',
+      }
+    );
+  }
+
+  public getAllStates(): Record<string, AITaskRunState> {
+    const out: Record<string, AITaskRunState> = {};
+    for (const [id, st] of this.states.entries()) {
+      out[id] = st;
+    }
+    return out;
+  }
+
+  public snapshotCompletedOutputs(): Record<string, string> {
+    const out: Record<string, string> = {};
+    for (const [id, st] of this.states.entries()) {
+      if (st.lastCompletedMarkdown) out[id] = st.lastCompletedMarkdown;
+    }
+    return out;
+  }
+
+  public markResultWindowOpen(cardId: string | null): void {
+    this.openResultCardId = cardId;
+    if (cardId) {
+      const st = this.states.get(cardId);
+      if (st && st.hasUnreadResult) {
+        st.hasUnreadResult = false;
+        this.emitState(st);
+      }
+    }
+  }
+
+  public async startRun(
+    card: Card,
+    resolvedPrompt: string,
+    workingDirectoryOverride?: string | null,
+    originatingHwnd?: number | null,
+  ): Promise<AITaskRunState> {
+    const payload = (card.typePayload as AITaskPayload | null) ?? defaultAITaskPayload();
+    const existing = this.states.get(card.id);
+    if (existing && (existing.status === 'running' || existing.status === 'needs_input')) {
+      return existing;
+    }
+
+    const st: AITaskRunState = existing ?? this.getState(card.id);
+    st.status = 'running';
+    st.pendingApproval = null;
+    st.errorMessage = null;
+    st.hasUnreadResult = false;
+    st.statusSubtitle = payload.worktreeMode === 'isolated_worktree' ? 'Preparing worktree…' : 'Running…';
+    st.messages = [
+      ...st.messages,
+      { id: crypto.randomUUID(), role: 'user', markdown: resolvedPrompt, thinkingText: '', toolCalls: [], timestampMs: Date.now() },
+      { id: crypto.randomUUID(), role: 'assistant', markdown: '', thinkingText: '', toolCalls: [], timestampMs: Date.now() },
+    ];
+    this.states.set(card.id, st);
+    this.originatingHwnds.set(card.id, originatingHwnd ?? this.callbacks.getCurrentForegroundHwnd());
+    this.emitState(st);
+
+    void this.launchExecution(card, payload, resolvedPrompt, workingDirectoryOverride ?? null, false);
+    return st;
+  }
+
+  public async sendFollowUp(
+    card: Card,
+    text: string,
+    workingDirectoryOverride?: string | null,
+  ): Promise<AITaskRunState> {
+    const trimmed = text.trim();
+    const st = this.getState(card.id);
+    if (!trimmed || st.status === 'running') return st;
+
+    const payload = (card.typePayload as AITaskPayload | null) ?? defaultAITaskPayload();
+    st.status = 'running';
+    st.pendingApproval = null;
+    st.errorMessage = null;
+    st.hasUnreadResult = false;
+    st.statusSubtitle = 'Continuing…';
+    st.messages = [
+      ...st.messages,
+      { id: crypto.randomUUID(), role: 'user', markdown: trimmed, thinkingText: '', toolCalls: [], timestampMs: Date.now() },
+      { id: crypto.randomUUID(), role: 'assistant', markdown: '', thinkingText: '', toolCalls: [], timestampMs: Date.now() },
+    ];
+    this.states.set(card.id, st);
+    this.emitState(st);
+
+    void this.launchExecution(card, payload, trimmed, workingDirectoryOverride ?? null, true);
+    return st;
+  }
+
+  public respondToApproval(cardId: string, requestId: string, allow: boolean): void {
+    const st = this.states.get(cardId);
+    if (!st) return;
+    st.pendingApproval = null;
+    st.status = 'running';
+    st.statusSubtitle = allow ? 'Approved — running…' : 'Denied — continuing…';
+    this.emitState(st);
+    this.handles.get(cardId)?.sendApprovalResponse(requestId, allow);
+  }
+
+  public stopRun(cardId: string): void {
+    const handle = this.handles.get(cardId);
+    if (handle) {
+      this.handles.delete(cardId);
+      handle.cancel();
+    }
+    const st = this.states.get(cardId);
+    if (st) {
+      st.status = 'idle';
+      st.pendingApproval = null;
+      st.statusSubtitle = 'Stopped';
+      this.emitState(st);
+    }
+  }
+
+  public async inspectWorktree(cardId: string): Promise<{ info: ManagedWorktreeInfo; status: WorktreeDirtyStatus } | null> {
+    const info = this.states.get(cardId)?.worktree;
+    if (!info) return null;
+    const status = await this.worktreeManager.inspectStatus(info);
+    return { info, status };
+  }
+
+  public async cleanUp(cardId: string, opts: { force?: boolean; keepBranch?: boolean } = {}): Promise<void> {
+    this.stopRun(cardId);
+    const info = this.states.get(cardId)?.worktree;
+    if (info) {
+      try {
+        await this.worktreeManager.removeWorktree(info, opts);
+      } catch {
+        // Best-effort
+      }
+    }
+    this.states.delete(cardId);
+    this.originatingHwnds.delete(cardId);
+    this.callbacks.onStateChanged(this.getState(cardId), { kind: 'idle' });
+  }
+
+  public terminateAll(): void {
+    for (const handle of this.handles.values()) {
+      handle.cancel();
+    }
+    this.handles.clear();
+  }
+
+  public applyStreamEvent(
+    event: AIStreamEvent,
+    cardId: string,
+    cardTitle: string,
+    payload: AITaskPayload,
+  ): void {
+    const st = this.states.get(cardId);
+    if (!st) return;
+
+    const ensureAssistant = () => {
+      if (st.messages.length === 0 || st.messages[st.messages.length - 1].role !== 'assistant') {
+        st.messages.push({
+          id: crypto.randomUUID(),
+          role: 'assistant',
+          markdown: '',
+          thinkingText: '',
+          toolCalls: [],
+          timestampMs: Date.now(),
+        });
+      }
+      return st.messages[st.messages.length - 1];
+    };
+
+    switch (event.type) {
+      case 'session_started':
+        st.sessionId = event.sessionId;
+        break;
+      case 'raw_line':
+        st.rawLines.push(event.line);
+        if (st.rawLines.length > 4000) st.rawLines.splice(0, st.rawLines.length - 4000);
+        break;
+      case 'thinking_delta': {
+        const msg = ensureAssistant();
+        msg.thinkingText += event.text;
+        st.statusSubtitle = 'Thinking…';
+        break;
+      }
+      case 'tool_started': {
+        const msg = ensureAssistant();
+        msg.toolCalls.push({
+          id: event.id,
+          name: event.name,
+          summary: event.summary,
+          outputPreview: '',
+          isFinished: false,
+          isError: false,
+        });
+        st.statusSubtitle = `Using ${event.name}…`;
+        break;
+      }
+      case 'tool_finished': {
+        const msg = ensureAssistant();
+        const found = msg.toolCalls.find((t) => t.id === event.id);
+        if (found) {
+          found.outputPreview = event.outputPreview;
+          found.isFinished = true;
+          found.isError = event.isError;
+        }
+        break;
+      }
+      case 'assistant_delta': {
+        const msg = ensureAssistant();
+        msg.markdown += event.text;
+        st.statusSubtitle = 'Writing answer…';
+        break;
+      }
+      case 'permission_requested':
+        st.status = 'needs_input';
+        st.pendingApproval = event.request;
+        st.statusSubtitle = `Needs approval: ${event.request.toolName}`;
+        if (payload.notifyMode === 'finished_or_input' || payload.notifyMode === 'input_only') {
+          this.postNotification(
+            cardId,
+            `“${cardTitle}” needs your approval`,
+            `Tool: ${event.request.toolName} — ${event.request.details.slice(0, 120)}`,
+          );
+        }
+        break;
+      case 'turn_completed': {
+        this.handles.delete(cardId);
+        const msg = ensureAssistant();
+        if (event.finalMarkdown && !msg.markdown) {
+          msg.markdown = event.finalMarkdown;
+        }
+        st.lastCompletedMarkdown = msg.markdown;
+        st.status = 'completed';
+        st.pendingApproval = null;
+        st.statusSubtitle = 'Ready';
+        st.hasUnreadResult = this.openResultCardId !== cardId;
+        if (payload.notifyMode === 'finished_or_input') {
+          const firstLine = msg.markdown.split(/\r?\n/)[0] || 'Task completed.';
+          this.postNotification(cardId, `“${cardTitle}” finished`, firstLine.slice(0, 140));
+        }
+        if (payload.deliveryMode === 'auto_copy_paste' && msg.markdown) {
+          const safe = shouldPerformWindowsAutoPaste(
+            this.originatingHwnds.get(cardId) ?? null,
+            this.callbacks.getCurrentForegroundHwnd(),
+            this.callbacks.getOwnOverlayHwnd(),
+          );
+          this.callbacks.onAutoCopyOrPasteResult(cardTitle, msg.markdown, safe);
+        }
+        break;
+      }
+      case 'turn_failed':
+        this.handles.delete(cardId);
+        st.status = 'failed';
+        st.pendingApproval = null;
+        st.errorMessage = event.errorMessage;
+        st.statusSubtitle = 'Failed';
+        st.hasUnreadResult = this.openResultCardId !== cardId;
+        if (payload.notifyMode === 'finished_or_input') {
+          this.postNotification(cardId, `“${cardTitle}” failed`, event.errorMessage.slice(0, 140));
+        }
+        break;
+    }
+
+    this.emitState(st);
+  }
+
+  private async launchExecution(
+    card: Card,
+    payload: AITaskPayload,
+    promptText: string,
+    workingDirectoryOverride: string | null,
+    isFollowUp: boolean,
+  ): Promise<void> {
+    if (payload.providerId.startsWith('agent:')) {
+      const st = this.states.get(card.id);
+      if (!st) return;
+
+      let effectiveDir = (workingDirectoryOverride || payload.workingDirectory || '~').trim() || '~';
+      if (payload.worktreeMode === 'isolated_worktree' && !st.worktree) {
+        try {
+          const wt = await this.worktreeManager.createWorktree({
+            projectDirectory: effectiveDir,
+            cardId: card.id,
+            cardTitle: card.title,
+            baseBranch: payload.baseBranch,
+            branchPattern: payload.branchPattern,
+            copyUntrackedEnv: payload.copyUntrackedEnv,
+            setupCommand: payload.setupCommand,
+          });
+          st.worktree = wt;
+          st.statusSubtitle = `Running in ${wt.branchName}…`;
+          this.emitState(st);
+          effectiveDir = wt.worktreePath;
+        } catch (err) {
+          this.applyStreamEvent(
+            { type: 'turn_failed', errorMessage: err instanceof Error ? err.message : String(err) },
+            card.id,
+            card.title,
+            payload,
+          );
+          return;
+        }
+      } else if (st.worktree) {
+        effectiveDir = st.worktree.worktreePath;
+      }
+
+      let agent = this.registry.findDetectedAgent(payload.providerId);
+      if (!agent) {
+        await this.registry.refreshAll();
+        agent = this.registry.findDetectedAgent(payload.providerId);
+      }
+      if (!agent || agent.availability !== 'ready') {
+        this.applyStreamEvent(
+          { type: 'turn_failed', errorMessage: `CLI agent (${payload.providerId}) is not ready. Check Settings → AI & Agents.` },
+          card.id,
+          card.title,
+          payload,
+        );
+        return;
+      }
+
+      const handle = launchWindowsCLITask({
+        agent,
+        modelId: payload.modelId,
+        workingDirectory: effectiveDir,
+        prompt: promptText,
+        systemInstructions: isFollowUp ? '' : payload.systemInstructions,
+        permissionMode: payload.permissionMode,
+        resumeSessionId: isFollowUp ? st.sessionId : null,
+        customProfile: this.registry.findCustomProfile(payload.providerId),
+        onEvent: (ev) => this.applyStreamEvent(ev, card.id, card.title, payload),
+        onExit: (code, stderr) => {
+          const current = this.states.get(card.id);
+          if (!current || (current.status !== 'running' && current.status !== 'needs_input')) return;
+          if (code === 0) {
+            this.applyStreamEvent({ type: 'turn_completed', finalMarkdown: '' }, card.id, card.title, payload);
+          } else {
+            this.applyStreamEvent(
+              { type: 'turn_failed', errorMessage: stderr.trim().slice(0, 300) || `Agent exited with code ${code}.` },
+              card.id,
+              card.title,
+              payload,
+            );
+          }
+        },
+      });
+      this.handles.set(card.id, handle);
+      return;
+    }
+
+    // Direct API / Ollama
+    const st = this.states.get(card.id);
+    const history: DirectChatTurn[] = (st?.messages ?? [])
+      .slice(0, -1)
+      .map((m) => ({ role: m.role, content: m.markdown }));
+
+    const handle = startDirectLLMStream({
+      providerId: payload.providerId,
+      modelId: payload.modelId,
+      systemInstructions: payload.systemInstructions,
+      history,
+      apiKey: this.registry.readApiKey(payload.providerId),
+      ollamaBaseURL: this.registry.getOllamaBaseURL(),
+      customOpenAIBaseURL: this.registry.getCustomOpenAIBaseURL(),
+      onEvent: (ev) => this.applyStreamEvent(ev, card.id, card.title, payload),
+    });
+    this.handles.set(card.id, handle);
+  }
+
+  private emitState(st: AITaskRunState): void {
+    const badge: CardRuntimeBadgeState =
+      st.status === 'needs_input'
+        ? { kind: 'needsInput', prompt: st.pendingApproval?.toolName ?? 'Approval required' }
+        : st.status === 'running'
+          ? { kind: 'running', detail: st.statusSubtitle || null }
+          : st.status === 'failed'
+            ? { kind: 'failed', message: st.errorMessage ?? 'Task failed' }
+            : st.status === 'completed'
+              ? { kind: 'completed', unread: st.hasUnreadResult }
+              : { kind: 'idle' };
+    this.callbacks.onStateChanged({ ...st, messages: [...st.messages], rawLines: [...st.rawLines] }, badge);
+  }
+
+  private postNotification(cardId: string, title: string, body: string): void {
+    try {
+      if (!Notification?.isSupported?.()) return;
+      const n = new Notification({ title, body });
+      n.on('click', () => this.callbacks.onNotificationOpenCard(cardId));
+      n.show();
+    } catch {
+      // Ignore in headless/test environments
+    }
+  }
+}
+
+function defaultAITaskPayload(): AITaskPayload {
+  return {
+    providerId: 'agent:claude-code',
+    modelId: 'default',
+    promptSegments: [],
+    systemInstructions: '',
+    rememberLastUsedInputs: false,
+    notifyMode: 'finished_or_input',
+    deliveryMode: 'open_window_live',
+    workingDirectory: '~',
+    worktreeMode: 'direct',
+    baseBranch: 'main',
+    branchPattern: 'summon/{slug}-{ts}',
+    copyUntrackedEnv: true,
+    setupCommand: '',
+    permissionMode: 'interactive',
+    expandedFrame: null,
+  };
+}

@@ -25,6 +25,8 @@ import { InlineMergeTagFillerModal } from './InlineMergeTagFillerModal';
 import { MasterListPanel } from './MasterListPanel';
 import { ProfileModals } from './ProfileModals';
 import { QuickJumpModal } from './QuickJumpModal';
+import { AITaskResultWindow } from './ai/AITaskResultWindow';
+import { AIQuickChatWindow } from './ai/AIQuickChatWindow';
 
 /** Isolated HTML5 <canvas> layer for 16-pt Shift grid dots & crosshair (zero React card re-renders!). */
 const ShiftGridCanvasLayer: React.FC = () => {
@@ -157,6 +159,8 @@ const ExpandedBrowsersLayer: React.FC = () => {
       s.editingCardId ||
         s.activeFillerSession ||
         s.quickJumpOpen ||
+        s.openAITaskCardId ||
+        s.openAIChatCardId ||
         s.cardTypePickerOpen ||
         s.profileModalOpen ||
         s.themePopoverOpen ||
@@ -190,6 +194,33 @@ const ExpandedBrowsersLayer: React.FC = () => {
           />
         );
       })}
+    </>
+  );
+};
+
+/** Layer 8b: Floating AI Task Result & AI Quick Chat Windows (`EXP07`). */
+const AIWindowsLayer: React.FC = () => {
+  const openAITaskCardId = useCanvasStore((s) => s.openAITaskCardId);
+  const openAIChatCardId = useCanvasStore((s) => s.openAIChatCardId);
+  const cardsById = useCanvasStore((s) => s.cardsById);
+  const setOpenAITaskCardId = useCanvasStore((s) => s.setOpenAITaskCardId);
+  const setOpenAIChatCardId = useCanvasStore((s) => s.setOpenAIChatCardId);
+
+  const aiTaskCard = openAITaskCardId ? cardsById[openAITaskCardId] : null;
+  const aiChatCard = openAIChatCardId ? cardsById[openAIChatCardId] : null;
+
+  return (
+    <>
+      {aiTaskCard && (
+        <AITaskResultWindow card={aiTaskCard} onClose={() => setOpenAITaskCardId(null)} />
+      )}
+      {aiChatCard && (
+        <AIQuickChatWindow
+          card={aiChatCard}
+          onMinimize={() => setOpenAIChatCardId(null)}
+          onEndAndCleanUp={() => setOpenAIChatCardId(null)}
+        />
+      )}
     </>
   );
 };
@@ -602,6 +633,7 @@ export const OverlayRoot: React.FC = () => {
       )}
       <QuickJumpModal />
       <InlineMergeTagFillerModal />
+      <AIWindowsLayer />
       {cardTypePickerOpen && <CardTypePickerModal />}
       {profileModalOpen && <ProfileModals />}
 

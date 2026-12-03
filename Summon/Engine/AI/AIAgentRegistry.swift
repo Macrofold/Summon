@@ -1,0 +1,696 @@
+import Foundation
+import Security
+import Observation
+#if canImport(FoundationModels)
+import FoundationModels
+#endif
+
+// MARK: - Unified AI Provider Models (`EXP07`, `OQ-AI-01`, `OQ-AI-02`)
+
+public enum AIProviderCategory: String, Codable, CaseIterable, Sendable {
+    case cliAgent = "cli_agent"
+    case localAndOnDevice = "local"
+    case byokApi = "byok"
+
+    public var displayTitle: String {
+        switch self {
+        case .cliAgent: return "Coding & Desktop Agents (Subscriptions)"
+        case .localAndOnDevice: return "On-Device & Local Models"
+        case .byokApi: return "API Key Models (BYOK)"
+        }
+    }
+}
+
+public enum CLIAgentAvailability: Equatable, Sendable {
+    case ready
+    case signInNeeded
+    case notInstalled
+    case directEditionRequired
+}
+
+public struct DetectedCLIAgent: Identifiable, Equatable, Sendable {
+    public let id: String // e.g. "agent:claude-code", "agent:codex", "agent:gemini", "agent:custom:<id>"
+    public let name: String
+    public let executableName: String
+    public let resolvedExecutablePath: String?
+    public let availability: CLIAgentAvailability
+    public let statusDetail: String
+    public let installCommand: String
+    public let loginCommand: String
+    public let modelAliases: [String]
+    public let isCustom: Bool
+
+    public init(
+        id: String,
+        name: String,
+        executableName: String,
+        resolvedExecutablePath: String?,
+        availability: CLIAgentAvailability,
+        statusDetail: String,
+        installCommand: String,
+        loginCommand: String,
+        modelAliases: [String],
+        isCustom: Bool = false
+    ) {
+        self.id = id
+        self.name = name
+        self.executableName = executableName
+        self.resolvedExecutablePath = resolvedExecutablePath
+        self.availability = availability
+        self.statusDetail = statusDetail
+        self.installCommand = installCommand
+        self.loginCommand = loginCommand
+        self.modelAliases = modelAliases
+        self.isCustom = isCustom
+    }
+}
+
+public enum AppleIntelligenceStatus: Equatable, Sendable {
+    case ready
+    case unavailable(String)
+    case hidden // Intel Mac or macOS < 26
+}
+
+public struct AIProviderOption: Identifiable, Equatable, Hashable, Sendable {
+    public var id: String { "\(providerId)|\(modelId)" }
+    public let providerId: String
+    public let modelId: String
+    public let displayName: String
+    public let category: AIProviderCategory
+    public let supportsTerminalChat: Bool
+    public let isReady: Bool
+    public let unavailableReason: String?
+
+    public init(
+        providerId: String,
+        modelId: String,
+        displayName: String,
+        category: AIProviderCategory,
+        supportsTerminalChat: Bool,
+        isReady: Bool = true,
+        unavailableReason: String? = nil
+    ) {
+        self.providerId = providerId
+        self.modelId = modelId
+        self.displayName = displayName
+        self.category = category
+        self.supportsTerminalChat = supportsTerminalChat
+        self.isReady = isReady
+        self.unavailableReason = unavailableReason
+    }
+}
+
+public enum BYOKProviderKind: String, CaseIterable, Identifiable, Sendable {
+    case anthropic = "byok:anthropic"
+    case openai = "byok:openai"
+    case gemini = "byok:gemini"
+    case openrouter = "byok:openrouter"
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .anthropic: return "Anthropic (Claude)"
+        case .openai: return "OpenAI"
+        case .gemini: return "Google Gemini"
+        case .openrouter: return "OpenRouter / OpenAI-Compatible"
+        }
+    }
+
+    public var defaultModels: [String] {
+        switch self {
+        case .anthropic: return ["claude-sonnet-4-5", "claude-opus-4-1", "claude-3-5-haiku-latest"]
+        case .openai: return ["gpt-5", "gpt-5-mini", "o3"]
+        case .gemini: return ["gemini-2.5-pro", "gemini-2.5-flash"]
+        case .openrouter: return ["anthropic/claude-sonnet-4.5", "openai/gpt-5"]
+        }
+    }
+}
+
+// MARK: - Hardened Keychain BYOK API Key Store (Never Synced, Never Exported)
+
+public final class BYOKKeychainStore: @unchecked Sendable {
+    public static let serviceName = "com.summon.ai.byok"
+    private let service: String
+    private let resolvedAccessGroup: String?
+
+    public init(service: String = BYOKKeychainStore.serviceName, bundle: Bundle = .main) {
+        self.service = service
+        let candidate = bundle.object(forInfoDictionaryKey: StorageLocationResolver.appGroupInfoPlistKey) as? String
+        self.resolvedAccessGroup = StorageLocationResolver.isValidMacOSAppGroupIdentifier(candidate) ? candidate : nil
+    }
+
+    public func readKey(for providerId: String) -> String? {
+        if let data = readRaw(account: providerId, useAccessGroup: resolvedAccessGroup != nil),
+           let str = String(data: data, encoding: .utf8), !str.isEmpty {
+            return str
+        }
+        if resolvedAccessGroup != nil,
+           let data = readRaw(account: providerId, useAccessGroup: false),
+           let str = String(data: data, encoding: .utf8), !str.isEmpty {
+            return str
+        }
+        return nil
+    }
+
+    @discardableResult
+    public func saveKey(_ apiKey: String, for providerId: String) -> Bool {
+        let trimmed = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let data = trimmed.data(using: .utf8) else {
+            deleteKey(for: providerId)
+            return true
+        }
+        let status = upsertRaw(data: data, account: providerId, useAccessGroup: resolvedAccessGroup != nil)
+        if status == errSecSuccess { return true }
+        if resolvedAccessGroup != nil && status == errSecMissingEntitlement {
+            return upsertRaw(data: data, account: providerId, useAccessGroup: false) == errSecSuccess
+        }
+        return false
+    }
+
+    public func deleteKey(for providerId: String) {
+        if resolvedAccessGroup != nil {
+            SecItemDelete(baseQuery(account: providerId, useAccessGroup: true) as CFDictionary)
+        }
+        SecItemDelete(baseQuery(account: providerId, useAccessGroup: false) as CFDictionary)
+    }
+
+    private func baseQuery(account: String, useAccessGroup: Bool) -> [String: Any] {
+        var q: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecAttrSynchronizable as String: kCFBooleanFalse as Any
+        ]
+        if useAccessGroup, let group = resolvedAccessGroup {
+            q[kSecAttrAccessGroup as String] = group
+        }
+        return q
+    }
+
+    private func readRaw(account: String, useAccessGroup: Bool) -> Data? {
+        var q = baseQuery(account: account, useAccessGroup: useAccessGroup)
+        q[kSecReturnData as String] = kCFBooleanTrue
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(q as CFDictionary, &item)
+        return status == errSecSuccess ? (item as? Data) : nil
+    }
+
+    private func upsertRaw(data: Data, account: String, useAccessGroup: Bool) -> OSStatus {
+        let q = baseQuery(account: account, useAccessGroup: useAccessGroup)
+        let update: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        ]
+        let status = SecItemUpdate(q as CFDictionary, update as CFDictionary)
+        if status == errSecItemNotFound {
+            var add = q
+            add[kSecValueData as String] = data
+            add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            return SecItemAdd(add as CFDictionary, nil)
+        }
+        return status
+    }
+}
+
+// MARK: - Central Unified AIAgentRegistry
+
+@MainActor
+@Observable
+public final class AIAgentRegistry {
+    public private(set) var detectedCLIAgents: [DetectedCLIAgent] = []
+    public private(set) var cachedLoginPathEntries: [String] = []
+    public private(set) var ollamaModels: [String] = []
+    public private(set) var ollamaBaseURL: String = "http://127.0.0.1:11434"
+    public private(set) var customOpenAIBaseURL: String = "https://openrouter.ai/api/v1"
+    public private(set) var configuredBYOKProviders: Set<String> = []
+    public private(set) var appleIntelligenceStatus: AppleIntelligenceStatus = .hidden
+    public private(set) var isRefreshing: Bool = false
+    public private(set) var lastRefreshedAt: Date?
+
+    @ObservationIgnored public let keychainStore: BYOKKeychainStore
+    @ObservationIgnored private var customCLIAgents: [CustomCLIAgentProfile] = []
+
+    public static var isDirectEdition: Bool {
+        #if DIRECT_DISTRIBUTION
+        return true
+        #else
+        return false
+        #endif
+    }
+
+    public init(keychainStore: BYOKKeychainStore = BYOKKeychainStore()) {
+        self.keychainStore = keychainStore
+        self.appleIntelligenceStatus = Self.probeAppleIntelligenceStatus()
+        refreshBYOKFlags()
+    }
+
+    public func syncCustomCLIAgents(_ profiles: [CustomCLIAgentProfile]) {
+        customCLIAgents = profiles
+    }
+
+    public func refreshBYOKFlags() {
+        var configured = Set<String>()
+        for kind in BYOKProviderKind.allCases {
+            if let key = keychainStore.readKey(for: kind.rawValue), !key.isEmpty {
+                configured.insert(kind.rawValue)
+            }
+        }
+        configuredBYOKProviders = configured
+    }
+
+    public func saveAPIKey(_ key: String, for kind: BYOKProviderKind) -> Bool {
+        let ok = keychainStore.saveKey(key, for: kind.rawValue)
+        refreshBYOKFlags()
+        return ok
+    }
+
+    public func removeAPIKey(for kind: BYOKProviderKind) {
+        keychainStore.deleteKey(for: kind.rawValue)
+        refreshBYOKFlags()
+    }
+
+    public func apiKey(for providerId: String) -> String? {
+        keychainStore.readKey(for: providerId)
+    }
+
+    public func updateOllamaBaseURL(_ raw: String) {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            ollamaBaseURL = trimmed.hasSuffix("/") ? String(trimmed.dropLast()) : trimmed
+        }
+    }
+
+    public func updateCustomOpenAIBaseURL(_ raw: String) {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            customOpenAIBaseURL = trimmed.hasSuffix("/") ? String(trimmed.dropLast()) : trimmed
+        }
+    }
+
+    /// Runs off-main-actor CLI discovery (`#if DIRECT_DISTRIBUTION`), localhost Ollama probe, and Apple Intelligence check.
+    public func refreshAll(customProfiles: [CustomCLIAgentProfile]? = nil) async {
+        if let customProfiles {
+            customCLIAgents = customProfiles
+        }
+        isRefreshing = true
+        defer {
+            isRefreshing = false
+            lastRefreshedAt = Date()
+        }
+
+        refreshBYOKFlags()
+        appleIntelligenceStatus = Self.probeAppleIntelligenceStatus()
+
+        let baseOllama = ollamaBaseURL
+        let customs = customCLIAgents
+
+        async let fetchedOllama = Self.probeOllamaModels(baseURL: baseOllama)
+        async let fetchedCLIs = Self.discoverCLIAgentsOffMainActor(customProfiles: customs)
+
+        let (models, cliResult) = await (fetchedOllama, fetchedCLIs)
+        ollamaModels = models
+        cachedLoginPathEntries = cliResult.pathEntries
+        detectedCLIAgents = cliResult.agents
+    }
+
+    /// Returns one unified, grouped list of available models & agents for every picker across Summon (`ai-models-and-agent-settings.md` §4.2).
+    public func groupedOptions(for cardType: CardType) -> [(category: AIProviderCategory, options: [AIProviderOption])] {
+        var groups: [(AIProviderCategory, [AIProviderOption])] = []
+
+        // Group 1: Subscription CLI Agents
+        var cliOptions: [AIProviderOption] = []
+        for agent in detectedCLIAgents {
+            let ready = agent.availability == .ready
+            let reason: String? = switch agent.availability {
+            case .ready: nil
+            case .signInNeeded: "Sign in needed in Settings → AI & Agents"
+            case .notInstalled: "Not installed (\(agent.executableName))"
+            case .directEditionRequired: "CLI Agents require Summon Direct"
+            }
+            for alias in agent.modelAliases {
+                let label = alias == "default" ? "\(agent.name) (Default)" : "\(agent.name) · \(alias)"
+                cliOptions.append(AIProviderOption(
+                    providerId: agent.id,
+                    modelId: alias,
+                    displayName: label,
+                    category: .cliAgent,
+                    supportsTerminalChat: true,
+                    isReady: ready,
+                    unavailableReason: reason
+                ))
+            }
+        }
+        if !cliOptions.isEmpty {
+            groups.append((.cliAgent, cliOptions))
+        }
+
+        // `AI Quick Chat` strictly launches interactive CLI agent harnesses
+        if cardType == .aiChat {
+            return groups
+        }
+
+        // Group 2: On-Device & Local Models
+        var localOptions: [AIProviderOption] = []
+        switch appleIntelligenceStatus {
+        case .ready:
+            localOptions.append(AIProviderOption(
+                providerId: "apple:foundation",
+                modelId: "default",
+                displayName: "Apple Intelligence (On-Device)",
+                category: .localAndOnDevice,
+                supportsTerminalChat: false,
+                isReady: true
+            ))
+        case .unavailable(let msg):
+            localOptions.append(AIProviderOption(
+                providerId: "apple:foundation",
+                modelId: "default",
+                displayName: "Apple Intelligence (On-Device)",
+                category: .localAndOnDevice,
+                supportsTerminalChat: false,
+                isReady: false,
+                unavailableReason: msg
+            ))
+        case .hidden:
+            break
+        }
+
+        for model in ollamaModels {
+            localOptions.append(AIProviderOption(
+                providerId: "ollama:local",
+                modelId: model,
+                displayName: "Ollama · \(model)",
+                category: .localAndOnDevice,
+                supportsTerminalChat: false,
+                isReady: true
+            ))
+        }
+        if !localOptions.isEmpty {
+            groups.append((.localAndOnDevice, localOptions))
+        }
+
+        // Group 3: BYOK API Key Models
+        var byokOptions: [AIProviderOption] = []
+        for kind in BYOKProviderKind.allCases {
+            let hasKey = configuredBYOKProviders.contains(kind.rawValue)
+            for model in kind.defaultModels {
+                byokOptions.append(AIProviderOption(
+                    providerId: kind.rawValue,
+                    modelId: model,
+                    displayName: "\(model) (\(kind.displayName))",
+                    category: .byokApi,
+                    supportsTerminalChat: false,
+                    isReady: hasKey,
+                    unavailableReason: hasKey ? nil : "Add \(kind.displayName) key in Settings → AI & Agents"
+                ))
+            }
+        }
+        if !byokOptions.isEmpty {
+            groups.append((.byokApi, byokOptions))
+        }
+
+        return groups
+    }
+
+    public func resolvedExecutablePath(for providerId: String) -> String? {
+        detectedCLIAgents.first(where: { $0.id == providerId })?.resolvedExecutablePath
+    }
+
+    public func customProfile(for providerId: String) -> CustomCLIAgentProfile? {
+        guard providerId.hasPrefix("agent:custom:") else { return nil }
+        let suffix = String(providerId.dropFirst("agent:custom:".count))
+        return customCLIAgents.first(where: { $0.id == suffix })
+    }
+
+    public func availabilityBanner(for providerId: String) -> String? {
+        if providerId.hasPrefix("agent:") {
+            if !Self.isDirectEdition {
+                return "CLI subscription agents require Summon Direct. Switch to an API Key, Ollama, or Apple Intelligence model to run on this Mac."
+            }
+            if let agent = detectedCLIAgents.first(where: { $0.id == providerId }) {
+                switch agent.availability {
+                case .ready: return nil
+                case .signInNeeded: return "\(agent.name) needs sign-in. Open Settings → AI & Agents to sign in."
+                case .notInstalled: return "\(agent.name) (`\(agent.executableName)`) was not found in your PATH."
+                case .directEditionRequired: return "CLI subscription agents require Summon Direct."
+                }
+            }
+            return nil
+        }
+        if providerId == "apple:foundation" {
+            switch appleIntelligenceStatus {
+            case .ready: return nil
+            case .unavailable(let reason): return reason
+            case .hidden: return "Apple Intelligence requires macOS 26+ on Apple Silicon. Pick another configured model in the dropdown."
+            }
+        }
+        if providerId.hasPrefix("byok:") {
+            if !configuredBYOKProviders.contains(providerId) {
+                return "Set up your API key for \(providerId) in Settings → AI & Agents."
+            }
+        }
+        return nil
+    }
+
+    // MARK: - Apple Intelligence Check (`OQ-AI-02`)
+
+    public static func probeAppleIntelligenceStatus() -> AppleIntelligenceStatus {
+        #if canImport(FoundationModels)
+        if #available(macOS 26.0, *) {
+            switch SystemLanguageModel.default.availability {
+            case .available:
+                return .ready
+            case .unavailable(.appleIntelligenceNotEnabled):
+                return .unavailable("Enable Apple Intelligence in macOS System Settings.")
+            case .unavailable(.modelNotReady):
+                return .unavailable("Apple Intelligence model is still downloading.")
+            case .unavailable(.deviceNotEligible):
+                return .hidden
+            @unknown default:
+                return .unavailable("On-device model currently unavailable.")
+            }
+        }
+        #endif
+        return .hidden
+    }
+
+    // MARK: - Localhost Ollama Probe
+
+    public static func probeOllamaModels(baseURL: String) async -> [String] {
+        guard let url = URL(string: "\(baseURL)/api/tags") else { return [] }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 1.5
+        do {
+            let (data, response) = try await URLSession.shared.data(for: req)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return [] }
+            struct OllamaTag: Decodable { let name: String }
+            struct OllamaTagsResponse: Decodable { let models: [OllamaTag] }
+            let decoded = try JSONDecoder().decode(OllamaTagsResponse.self, from: data)
+            return decoded.models.map(\.name).sorted()
+        } catch {
+            return []
+        }
+    }
+
+    // MARK: - Off-Main-Actor Login-Shell PATH & CLI Discovery (`#if DIRECT_DISTRIBUTION`)
+
+    private static func discoverCLIAgentsOffMainActor(
+        customProfiles: [CustomCLIAgentProfile]
+    ) async -> (pathEntries: [String], agents: [DetectedCLIAgent]) {
+        #if DIRECT_DISTRIBUTION
+        return await Task.detached(priority: .utility) {
+            let pathEntries = resolveLoginShellPath()
+            var results: [DetectedCLIAgent] = []
+
+            let builtIns: [(id: String, name: String, exe: String, install: String, login: String, aliases: [String], authProbe: ([String])?)] = [
+                (
+                    "agent:claude-code", "Claude Code", "claude",
+                    "npm install -g @anthropic-ai/claude-code", "claude login",
+                    ["default", "sonnet", "opus", "haiku"],
+                    ["auth", "status"]
+                ),
+                (
+                    "agent:codex", "OpenAI Codex", "codex",
+                    "npm install -g @openai/codex", "codex login",
+                    ["default", "gpt-5-codex", "o3"],
+                    ["login", "status"]
+                ),
+                (
+                    "agent:gemini", "Gemini CLI", "gemini",
+                    "npm install -g @google/gemini-cli", "gemini",
+                    ["default", "gemini-2.5-pro", "gemini-2.5-flash"],
+                    nil
+                )
+            ]
+
+            for spec in builtIns {
+                let foundPath = findExecutable(named: spec.exe, in: pathEntries)
+                let availability: CLIAgentAvailability
+                let detail: String
+                if let path = foundPath {
+                    if let probeArgs = spec.authProbe {
+                        let signedIn = probeAuthStatus(executablePath: path, args: probeArgs, pathEntries: pathEntries)
+                        availability = signedIn ? .ready : .signInNeeded
+                        detail = signedIn ? "Ready (\(path))" : "Installed — sign in to use your subscription"
+                    } else {
+                        availability = .ready
+                        detail = "Ready (\(path))"
+                    }
+                } else {
+                    availability = .notInstalled
+                    detail = "Install with: \(spec.install)"
+                }
+
+                results.append(DetectedCLIAgent(
+                    id: spec.id,
+                    name: spec.name,
+                    executableName: spec.exe,
+                    resolvedExecutablePath: foundPath,
+                    availability: availability,
+                    statusDetail: detail,
+                    installCommand: spec.install,
+                    loginCommand: spec.login,
+                    modelAliases: spec.aliases
+                ))
+            }
+
+            for custom in customProfiles {
+                let foundPath = findExecutable(named: custom.executable, in: pathEntries)
+                results.append(DetectedCLIAgent(
+                    id: "agent:custom:\(custom.id)",
+                    name: custom.name,
+                    executableName: custom.executable,
+                    resolvedExecutablePath: foundPath,
+                    availability: foundPath != nil ? .ready : .notInstalled,
+                    statusDetail: foundPath ?? "Executable not found: \(custom.executable)",
+                    installCommand: custom.executable,
+                    loginCommand: custom.executable,
+                    modelAliases: ["default"],
+                    isCustom: true
+                ))
+            }
+
+            return (pathEntries, results)
+        }.value
+        #else
+        let noticeAgents: [DetectedCLIAgent] = [
+            DetectedCLIAgent(
+                id: "agent:claude-code",
+                name: "Claude Code",
+                executableName: "claude",
+                resolvedExecutablePath: nil,
+                availability: .directEditionRequired,
+                statusDetail: "Available in Summon Direct (macOS App Sandbox restricts spawning external CLIs).",
+                installCommand: "npm install -g @anthropic-ai/claude-code",
+                loginCommand: "claude login",
+                modelAliases: ["default", "sonnet", "opus"]
+            ),
+            DetectedCLIAgent(
+                id: "agent:codex",
+                name: "OpenAI Codex",
+                executableName: "codex",
+                resolvedExecutablePath: nil,
+                availability: .directEditionRequired,
+                statusDetail: "Available in Summon Direct.",
+                installCommand: "npm install -g @openai/codex",
+                loginCommand: "codex login",
+                modelAliases: ["default", "gpt-5-codex"]
+            )
+        ]
+        return ([], noticeAgents)
+        #endif
+    }
+
+    #if DIRECT_DISTRIBUTION
+    nonisolated private static func resolveLoginShellPath() -> [String] {
+        let home = NSHomeDirectory()
+        var candidates: [String] = []
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        proc.arguments = ["-l", "-c", "printf '%s' \"$PATH\""]
+        let pipe = Pipe()
+        proc.standardOutput = pipe
+        proc.standardError = FileHandle.nullDevice
+
+        let sem = DispatchSemaphore(value: 0)
+        proc.terminationHandler = { _ in sem.signal() }
+        do {
+            try proc.run()
+            if sem.wait(timeout: .now() + 2.0) == .timedOut {
+                proc.terminate()
+            } else {
+                let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                if let str = String(data: data, encoding: .utf8) {
+                    candidates.append(contentsOf: str.split(separator: ":").map(String.init))
+                }
+            }
+        } catch {
+            // Fall through to standard paths
+        }
+
+        candidates.append(contentsOf: [
+            "\(home)/.local/bin",
+            "/opt/homebrew/bin",
+            "/opt/homebrew/sbin",
+            "/usr/local/bin",
+            "\(home)/.bun/bin",
+            "\(home)/.cargo/bin",
+            "\(home)/.npm-global/bin",
+            "/usr/bin",
+            "/bin"
+        ])
+
+        var seen = Set<String>()
+        return candidates.filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+
+    nonisolated private static func findExecutable(named exe: String, in pathEntries: [String]) -> String? {
+        let expanded = (exe as NSString).expandingTildeInPath
+        if expanded.contains("/") {
+            return FileManager.default.isExecutableFile(atPath: expanded) ? expanded : nil
+        }
+        for dir in pathEntries {
+            let full = (dir as NSString).appendingPathComponent(exe)
+            if FileManager.default.isExecutableFile(atPath: full) {
+                return full
+            }
+        }
+        return nil
+    }
+
+    nonisolated private static func probeAuthStatus(executablePath: String, args: [String], pathEntries: [String]) -> Bool {
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: executablePath)
+        proc.arguments = args
+        var env = ProcessInfo.processInfo.environment
+        env["PATH"] = pathEntries.joined(separator: ":")
+        proc.environment = env
+        let outPipe = Pipe()
+        proc.standardOutput = outPipe
+        proc.standardError = outPipe
+
+        let sem = DispatchSemaphore(value: 0)
+        proc.terminationHandler = { _ in sem.signal() }
+        do {
+            try proc.run()
+            if sem.wait(timeout: .now() + 1.5) == .timedOut {
+                proc.terminate()
+                // Treat timeout optimistically as ready if binary exists (avoid false negative offline)
+                return true
+            }
+            if proc.terminationStatus == 0 {
+                let output = String(data: outPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?.lowercased() ?? ""
+                if output.contains("not logged in") || output.contains("unauthenticated") || output.contains("\"loggedin\":false") {
+                    return false
+                }
+                return true
+            }
+            return false
+        } catch {
+            return false
+        }
+    }
+    #endif
+}

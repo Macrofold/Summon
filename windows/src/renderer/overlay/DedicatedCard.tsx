@@ -27,6 +27,7 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
   const isHighlighted = useCanvasStore((s) => s.highlightedCardId === cardId);
   const termState = useCanvasStore((s) => s.terminalStatesByCardId[cardId]);
   const browserState = useCanvasStore((s) => s.browserStatesByCardId[cardId]);
+  const aiBadge = useCanvasStore((s) => s.aiBadgeByCardId[cardId]);
 
   const mutate = useCanvasStore((s) => s.mutate);
   const activateCard = useCanvasStore((s) => s.activateCard);
@@ -83,7 +84,9 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
 
   const isLiveRunning =
     (card.cardType === 'terminal' && Boolean(termState?.running)) ||
-    (card.cardType === 'browser' && Boolean(browserState?.isAlive));
+    (card.cardType === 'browser' && Boolean(browserState?.isAlive)) ||
+    aiBadge === 'running' ||
+    aiBadge === 'needsInput';
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;

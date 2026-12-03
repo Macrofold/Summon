@@ -25,6 +25,9 @@ import { HotkeyManager } from './hotkeyManager';
 import { registerIpcHandlers } from './ipcHandlers';
 import { OverlayWindowController, resolveRendererPaths } from './overlayWindow';
 import { PinnedWindowManager } from './pinnedWindowManager';
+import { WindowsAIAgentRegistry } from './ai/aiAgentRegistry';
+import { WindowsAITaskManager } from './ai/aiTaskManager';
+import { WindowsGitWorktreeManager } from './ai/gitWorktreeManager';
 import { ImageAssetStore } from './persistence/imageAssetStore';
 import { StorePersistence } from './persistence/storePersistence';
 import { SettingsWindowController } from './settingsWindow';
@@ -349,6 +352,9 @@ app.whenReady().then(() => {
     showElevatedToast: () => elevatedToast?.show(overlay?.getLastWorkArea()),
   });
 
+  let aiRegistry: WindowsAIAgentRegistry | undefined;
+  let aiTaskManager: WindowsAITaskManager | undefined;
+
   terminalManager = new TerminalManager({
     win32,
     callbacks: {
@@ -356,6 +362,40 @@ app.whenReady().then(() => {
       onData: (cardId, chunk) => sendToOverlayWindow(IPC_CHANNELS.TERM_DATA, { cardId, chunk }),
       onProcessState: (state) => sendToOverlayWindow(IPC_CHANNELS.TERM_PROCESS_STATE, state),
       onExited: (cardId) => sendToOverlayWindow(IPC_CHANNELS.TERM_EXITED, { cardId }),
+    },
+  });
+
+  aiRegistry = new WindowsAIAgentRegistry(persistence.baseDirectory);
+  aiRegistry.syncCustomCLIAgents(workspace.getLocalSettings().customCLIAgents ?? []);
+  const worktreeManager = new WindowsGitWorktreeManager();
+  aiTaskManager = new WindowsAITaskManager(aiRegistry, worktreeManager, {
+    onStateChanged: (state, badge) => {
+      sendToOverlayWindow(IPC_CHANNELS.AI_TASK_STATE_CHANGED, { state, badge: badge.kind });
+    },
+    onAutoCopyOrPasteResult: (_cardTitle, finalMarkdown, safeToAutoPaste) => {
+      clipboardService.writePlainText(finalMarkdown);
+      if (safeToAutoPaste && workspace?.getLocalSettings().autoPasteEnabled) {
+        const hwnd = win32.getForegroundWindow();
+        if (hwnd > 0n) {
+          win32.sendCtrlV();
+        }
+      } else {
+        elevatedToast?.show();
+      }
+    },
+    onNotificationOpenCard: (cardId) => {
+      overlay?.show(getOwnHwnds());
+      sendToOverlayWindow(IPC_CHANNELS.AI_TASK_STATE_CHANGED, {
+        state: aiTaskManager!.getState(cardId),
+        badge: 'idle',
+        openWindow: true,
+      });
+    },
+    getCurrentForegroundHwnd: () => Number(win32.getForegroundWindow()),
+    getOwnOverlayHwnd: () => {
+      const own = getOwnHwnds();
+      const first = own.values().next().value;
+      return first !== undefined ? Number(first) : null;
     },
   });
 
@@ -430,6 +470,8 @@ app.whenReady().then(() => {
     terminal: terminalManager,
     browser: browserManager,
     pinned: pinnedManager,
+    aiRegistry,
+    aiTaskManager,
     sync: syncCoordinator,
     updates: updateService,
     broadcastToAllWindows,

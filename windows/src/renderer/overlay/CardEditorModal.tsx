@@ -13,6 +13,7 @@ import { getSortedBacklinksForCard, useCanvasStore } from '../store/useCanvasSto
 import { EdgeResizeOverlay } from './EdgeResizeOverlay';
 import { EmbeddedTerminal } from './EmbeddedTerminal';
 import { SnippetEditor } from './SnippetEditor';
+import { AICardEditorPanel, TokenMetricsFooter } from './ai/AICardEditorPanel';
 
 export const CardEditorModal: React.FC = () => {
   const editingCardId = useCanvasStore((s) => s.editingCardId);
@@ -897,6 +898,8 @@ export const CardEditorModal: React.FC = () => {
           )}
         </div>
 
+        {(card.cardType === 'ai_task' || card.cardType === 'ai_chat') && <AICardEditorPanel card={card} />}
+
         {/* Version History (Collapsible) */}
         <div
           style={{
@@ -955,6 +958,8 @@ export const CardEditorModal: React.FC = () => {
         >
           Delete Card
         </button>
+
+        <TokenMetricsFooter card={card} />
 
         <button type="button" className="summon-btn primary" onClick={closeCardEditor}>
           Done

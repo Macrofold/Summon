@@ -523,6 +523,58 @@ private struct PinnedCardContentView: View {
                 .padding(10)
             }
 
+        case .aiTask:
+            let runState = store.aiTaskManager.state(for: card.id)
+            VStack(alignment: .leading, spacing: 8) {
+                ScrollView {
+                    Text(runState.lastCompletedMarkdown.isEmpty ? (runState.statusSubtitle.isEmpty ? "Click Run to execute AI Task" : runState.statusSubtitle) : runState.lastCompletedMarkdown)
+                        .font(.system(size: 12.5))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled)
+                }
+                HStack {
+                    Text(runState.status.rawValue.capitalized)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Run") {
+                        store.activateCard(cardId: card.id, forceNewAITaskRun: true)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                }
+            }
+            .padding(10)
+
+        case .aiChat:
+            #if DIRECT_DISTRIBUTION
+            if let session = store.aiQuickChatManager.session(for: card.id) {
+                EmbeddedTerminalView(
+                    session: session,
+                    workingDirectory: card.typePayload.aiChatPayload?.workingDirectory ?? "~",
+                    isDark: theme.isDark
+                )
+                .padding(4)
+            } else {
+                VStack(spacing: 8) {
+                    Text("AI Quick Chat is closed.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                    Button("Start Chat") {
+                        store.activateCard(cardId: card.id)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                }
+                .padding(12)
+            }
+            #else
+            Text("Interactive AI Quick Chat requires Summon Direct.")
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .padding(12)
+            #endif
+
         default:
             let literalPreview = card.literalTextRuns.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
             VStack(alignment: .leading, spacing: 8) {

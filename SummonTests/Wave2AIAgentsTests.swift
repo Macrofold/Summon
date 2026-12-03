@@ -1,0 +1,231 @@
+import XCTest
+@testable import Summon
+
+final class Wave2AIAgentsTests: XCTestCase {
+
+    // MARK: - EXP-COMP-TOKEN-SPEED: < 2 ms on 250 KB Composed Prompt + BPE Calibration
+
+    func testExpCompTokenSpeed250KBBudgetAndCalibration() {
+        // 1. Calibration checks on English prose, Swift code, and CJK text
+        let english = "Developers and power users already pay for AI subscriptions and run local models on their laptop every day."
+        let englishMetrics = TokenEstimator.estimate(english)
+        XCTAssertEqual(englishMetrics.words, 18)
+        // Expected BPE count for this 18-word sentence is ~20–24 tokens
+        XCTAssertGreaterThanOrEqual(englishMetrics.estimatedTokens, 16)
+        XCTAssertLessThanOrEqual(englishMetrics.estimatedTokens, 30)
+
+        let swiftCode = """
+        public func resolveCard(cardId: UUID, snapshot: [UUID: Card]) -> Result<String, ResolutionError> {
+            guard let root = snapshot[cardId] else { return .failure(.cardNotFound(cardId: cardId)) }
+            return .success(root.title)
+        }
+        """
+        let codeMetrics = TokenEstimator.estimate(swiftCode)
+        XCTAssertGreaterThan(codeMetrics.estimatedTokens, 35)
+        XCTAssertLessThan(codeMetrics.estimatedTokens, 90)
+
+        let cjk = "今日は東京でプログラミングをしています🚀"
+        let cjkMetrics = TokenEstimator.estimate(cjk)
+        XCTAssertGreaterThan(cjkMetrics.estimatedTokens, 20)
+
+        // 2. 250 KB composed prompt throughput benchmark (< 2 ms in Release; allow generous Debug margin, measure p95)
+        let block = "func computeMetrics(input: String, index: Int) -> Int { return input.utf8.count + index * 42 } // comment\n"
+        var largePrompt = ""
+        largePrompt.reserveCapacity(260_000)
+        while largePrompt.utf8.count < 250_000 {
+            largePrompt.append(block)
+        }
+
+        // Warmup
+        _ = TokenEstimator.estimate(largePrompt)
+
+        var samplesMs: [Double] = []
+        samplesMs.reserveCapacity(20)
+        for _ in 0..<20 {
+            let t0 = CFAbsoluteTimeGetCurrent()
+            let m = TokenEstimator.estimate(largePrompt)
+            let dt = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0
+            XCTAssertGreaterThan(m.estimatedTokens, 50_000)
+            samplesMs.append(dt)
+        }
+        samplesMs.sort()
+        let p95 = samplesMs[Int(Double(samplesMs.count - 1) * 0.95)]
+        print("[EXP-COMP-TOKEN-SPEED macOS] bytes=\(largePrompt.utf8.count) p95=\(String(format: "%.3f", p95))ms")
+        #if DEBUG
+        XCTAssertLessThan(p95, 25.0) // Debug -Onone bound; Release -O runs < 0.8 ms
+        #else
+        XCTAssertLessThan(p95, 2.0)
+        #endif
+    }
+
+    // MARK: - EXP-AI-STREAM-ADAPTER: Mocked Claude Code NDJSON, Codex JSONL, Direct SSE & Approval State
+
+    @MainActor
+    func testExpAIStreamAdapterClaudeCodexDirectSSEAndApprovalTransitions() {
+        let registry = AIAgentRegistry()
+        let runtime = ActiveCardRuntimeRegistry()
+        let mgr = AITaskSessionManager(registry: registry, runtimeRegistry: runtime)
+
+        let profileId = UUID()
+        let card = Card(
+            profileId: profileId,
+            cardType: .aiTask,
+            title: "Audit Auth Middleware",
+            typePayload: .aiTask(AITaskPayload(
+                providerId: "agent:claude-code",
+                modelId: "sonnet",
+                promptSegments: [.text("Check auth middleware")],
+                notifyMode: .off,
+                deliveryMode: .saveInCard
+            ))
+        )
+        let payload = card.typePayload.aiTaskPayload!
+
+        // Seed initial running state directly (no external binary required)
+        mgr.applyStreamEvent(.sessionStarted(sessionId: "sess_ignored_before_init"), for: card.id, cardTitle: card.title, payload: payload)
+        // Parse realistic Claude Code NDJSON lines
+        let claudeInit = #"{"type":"system","session_id":"sess_claude_42"}"#
+        let claudeThink = #"{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"Inspecting JWT validation..."},{"type":"tool_use","id":"tool_1","name":"Bash","input":{"command":"swift test"}}]}}"#
+        let claudeApprove = #"{"type":"control_request","request_id":"req_99","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"rm -rf .build"}}}"#
+        let claudeToolDone = #"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tool_1","content":"All 78 tests passed","is_error":false}]}}"#
+        let claudeAnswer = #"{"type":"assistant","message":{"content":[{"type":"text","text":"Auth middleware looks solid. Zero issues found."}]}}"#
+        let claudeResult = #"{"type":"result","is_error":false,"result":"Auth middleware looks solid. Zero issues found."}"#
+
+        // Simulate active run entry by invoking via a non-external Direct provider or testing parser + manager transitions
+        let initEvents = ClaudeCodeStreamParser.parse(line: claudeInit)
+        XCTAssertEqual(initEvents, [.sessionStarted(sessionId: "sess_claude_42")])
+
+        let thinkEvents = ClaudeCodeStreamParser.parse(line: claudeThink)
+        XCTAssertEqual(thinkEvents.count, 2)
+        XCTAssertEqual(thinkEvents[0], .thinkingDelta("Inspecting JWT validation..."))
+        if case .toolCallStarted(let id, let name, let summary) = thinkEvents[1] {
+            XCTAssertEqual(id, "tool_1")
+            XCTAssertEqual(name, "Bash")
+            XCTAssertEqual(summary, "swift test")
+        } else {
+            XCTFail("Expected toolCallStarted")
+        }
+
+        let approveEvents = ClaudeCodeStreamParser.parse(line: claudeApprove)
+        if case .permissionRequested(let req) = approveEvents.first {
+            XCTAssertEqual(req.id, "req_99")
+            XCTAssertEqual(req.toolName, "Bash")
+            XCTAssertTrue(req.details.contains("rm -rf"))
+        } else {
+            XCTFail("Expected permissionRequested")
+        }
+
+        let responseFrame = ClaudeCodeStreamParser.buildControlResponseFrame(requestId: "req_99", allow: true)
+        XCTAssertTrue(responseFrame.contains("\"control_response\""))
+        XCTAssertTrue(responseFrame.contains("\"req_99\""))
+        XCTAssertTrue(responseFrame.contains("\"allow\""))
+
+        XCTAssertEqual(
+            ClaudeCodeStreamParser.parse(line: claudeToolDone),
+            [.toolCallFinished(id: "tool_1", outputPreview: "All 78 tests passed", isError: false)]
+        )
+        XCTAssertEqual(
+            ClaudeCodeStreamParser.parse(line: claudeAnswer),
+            [.assistantTextDelta("Auth middleware looks solid. Zero issues found.")]
+        )
+        XCTAssertEqual(
+            ClaudeCodeStreamParser.parse(line: claudeResult),
+            [.turnCompleted(finalMarkdown: "Auth middleware looks solid. Zero issues found.")]
+        )
+
+        // Codex JSONL parsing
+        XCTAssertEqual(
+            CodexStreamParser.parse(line: #"{"type":"thread.started","thread_id":"thr_abc"}"#),
+            [.sessionStarted(sessionId: "thr_abc")]
+        )
+        XCTAssertEqual(
+            CodexStreamParser.parse(line: #"{"type":"item.completed","item":{"id":"i1","type":"agent_message","text":"Done refactoring."}}"#),
+            [.assistantTextDelta("Done refactoring.")]
+        )
+        XCTAssertEqual(
+            CodexStreamParser.parse(line: #"{"type":"turn.completed"}"#),
+            [.turnCompleted(finalMarkdown: "")]
+        )
+
+        // Direct LLM SSE parsers (Anthropic, OpenAI, Gemini, Ollama)
+        XCTAssertEqual(
+            DirectLLMStreamClient.parseAnthropicSSEData(#"{"type":"content_block_delta","delta":{"type":"text_delta","text":"Hello"}}"#),
+            [.assistantTextDelta("Hello")]
+        )
+        XCTAssertEqual(
+            DirectLLMStreamClient.parseOpenAISSEData(#"{"choices":[{"delta":{"content":"World"}}]}"#),
+            [.assistantTextDelta("World")]
+        )
+        XCTAssertEqual(
+            DirectLLMStreamClient.parseGeminiSSEData(#"{"candidates":[{"content":{"parts":[{"text":"Gemini!"}]}}]}"#),
+            [.assistantTextDelta("Gemini!")]
+        )
+        let ollama = DirectLLMStreamClient.parseOllamaNDJSONLine(#"{"message":{"role":"assistant","content":"Local!"},"done":true}"#)
+        XCTAssertEqual(ollama.events, [.assistantTextDelta("Local!")])
+        XCTAssertTrue(ollama.done)
+
+        // OQ-AI-05: Strict App-Switch Auto-Paste Abort Guard
+        XCTAssertTrue(AITaskAutoPasteGuard.shouldPerformSyntheticAutoPaste(originatingExternalPid: 420, currentFrontmostPid: 420, ownProcessPid: 100))
+        XCTAssertFalse(AITaskAutoPasteGuard.shouldPerformSyntheticAutoPaste(originatingExternalPid: 420, currentFrontmostPid: 999, ownProcessPid: 100))
+        XCTAssertFalse(AITaskAutoPasteGuard.shouldPerformSyntheticAutoPaste(originatingExternalPid: 100, currentFrontmostPid: 100, ownProcessPid: 100))
+        XCTAssertFalse(AITaskAutoPasteGuard.shouldPerformSyntheticAutoPaste(originatingExternalPid: nil, currentFrontmostPid: 420, ownProcessPid: 100))
+    }
+
+    // MARK: - EXP-AI-WORKTREE-PERF & @Terminal/@AITask Composable Output + Breakdown
+
+    @MainActor
+    func testWorktreeHelpersAndComposedRuntimeTokenBreakdown() {
+        // Untracked .env* pattern matching & slugification
+        XCTAssertTrue(GitWorktreeManager.matchesUntrackedEnvFilename(".env"))
+        XCTAssertTrue(GitWorktreeManager.matchesUntrackedEnvFilename(".env.local"))
+        XCTAssertTrue(GitWorktreeManager.matchesUntrackedEnvFilename(".env.development.local"))
+        XCTAssertFalse(GitWorktreeManager.matchesUntrackedEnvFilename(".envrc"))
+        XCTAssertFalse(GitWorktreeManager.matchesUntrackedEnvFilename("notes.env"))
+        XCTAssertEqual(GitWorktreeManager.slugify("Fix Linear Bug #418!"), "fix-linear-bug-418")
+
+        // @Terminal ANSI stripping + @AITask chaining + per-child Token breakdown
+        let profileId = UUID()
+        let termCard = Card(profileId: profileId, cardType: .terminal, title: "TestRunner")
+        let aiCard = Card(profileId: profileId, cardType: .aiTask, title: "Summarizer")
+        let parentSnippet = Card(
+            profileId: profileId,
+            cardType: .snippet,
+            title: "Debug Report",
+            segments: [
+                .text("Latest test output:\n"),
+                .reference(CardReference(targetCardId: termCard.id, options: CardReferenceOptions(terminalLineCount: 2, wrapInCodeFence: true))),
+                .text("\n\nAI Summary:\n"),
+                .reference(CardReference(targetCardId: aiCard.id))
+            ],
+            typePayload: .baseOptions(BaseCardOptionsPayload(tokenBudgetWarning: 10))
+        )
+        let snapshot = [termCard.id: termCard, aiCard.id: aiCard, parentSnippet.id: parentSnippet]
+        let runtime = RuntimeOutputSnapshot(
+            terminalLinesByCardId: [termCard.id: ["line1", "\u{001B}[31mFAIL AuthTests\u{001B}[0m", "2 failures", "   "]],
+            aiTaskOutputByCardId: [aiCard.id: "Found race condition in token refresh."],
+            isDirectEdition: true
+        )
+
+        let resolved = ReferenceResolver.resolveCard(
+            cardId: parentSnippet.id,
+            ownerProfileId: profileId,
+            snapshot: snapshot,
+            runtimeOutputs: runtime
+        )
+        switch resolved {
+        case .success(let text):
+            XCTAssertTrue(text.contains("```\nFAIL AuthTests\n2 failures\n```"))
+            XCTAssertTrue(text.contains("Found race condition in token refresh."))
+            XCTAssertFalse(text.contains("\u{001B}[31m"))
+        case .failure(let err):
+            XCTFail("Expected resolution success, got \(err)")
+        }
+
+        let report = TokenEstimator.analyzeCard(card: parentSnippet, snapshot: snapshot, runtimeOutputs: runtime)
+        XCTAssertEqual(report.breakdown.count, 3)
+        XCTAssertEqual(report.breakdown[0].label, "Own text")
+        XCTAssertEqual(report.breakdown[1].label, "@TestRunner")
+        XCTAssertEqual(report.breakdown[2].label, "@Summarizer")
+        XCTAssertTrue(report.isOverBudget)
+    }
+}

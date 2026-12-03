@@ -102,7 +102,14 @@ struct CardEditorView: View {
                         case .browser:
                             browserConfigurationSection(scale: scale)
 
-                        case .checklist, .scratchpad, .fileBoard, .launcher, .macro, .aiTask, .aiChat:
+                        case .aiTask:
+                            AITaskEditorSectionView(card: card, store: store)
+                            usedBySection(parents: parents, scale: scale)
+
+                        case .aiChat:
+                            AIChatEditorSectionView(card: card, store: store)
+
+                        case .checklist, .scratchpad, .fileBoard, .launcher, .macro:
                             if CardBehaviorRegistry.isProseReferenceTarget(card.cardType) {
                                 usedBySection(parents: parents, scale: scale)
                             }
@@ -231,6 +238,10 @@ struct CardEditorView: View {
                             .tint(.red)
 
                             Spacer()
+
+                            if card.cardType == .snippet || card.cardType == .scratchpad || card.cardType == .aiTask {
+                                TokenMetricsFooterView(card: card, store: store)
+                            }
 
                             Text("Changes save automatically")
                                 .font(.system(size: 11.5))

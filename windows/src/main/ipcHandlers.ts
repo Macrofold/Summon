@@ -35,6 +35,8 @@ import {
 } from './persistence/workspaceExchange';
 import { SettingsWindowController } from './settingsWindow';
 import { PinnedWindowManager } from './pinnedWindowManager';
+import { WindowsAIAgentRegistry } from './ai/aiAgentRegistry';
+import { WindowsAITaskManager } from './ai/aiTaskManager';
 import { WindowsSyncCoordinator } from './sync/syncCoordinator';
 import { TerminalManager } from './terminalManager';
 import { WindowsUpdateService } from './updateService';
@@ -50,6 +52,8 @@ export interface IpcWiringContext {
   terminal: TerminalManager;
   browser: BrowserManager;
   pinned?: PinnedWindowManager;
+  aiRegistry?: WindowsAIAgentRegistry;
+  aiTaskManager?: WindowsAITaskManager;
   sync?: WindowsSyncCoordinator;
   updates?: WindowsUpdateService;
   broadcastToAllWindows: (channel: string, payload: unknown) => void;
@@ -527,4 +531,62 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
       message: null,
     }
   );
+
+  // MARK: - Wave 2 Unified AI Suite (`EXP07`, `EXP09`)
+
+  ipcMain.handle(IPC_CHANNELS.AI_GET_REGISTRY, () => ctx.aiRegistry?.getSnapshot() ?? null);
+  ipcMain.handle(IPC_CHANNELS.AI_REFRESH_REGISTRY, async () =>
+    ctx.aiRegistry?.refreshAll(ctx.workspace.getLocalSettings().customCLIAgents) ?? null
+  );
+  ipcMain.handle(IPC_CHANNELS.AI_SAVE_API_KEY, (_e, providerId: string, apiKey: string) =>
+    ctx.aiRegistry?.saveApiKey(providerId, apiKey) ?? false
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.AI_SET_ENDPOINTS,
+    (_e, opts: { ollamaBaseURL?: string; customOpenAIBaseURL?: string }) => {
+      if (opts?.ollamaBaseURL) ctx.aiRegistry?.setOllamaBaseURL(opts.ollamaBaseURL);
+      if (opts?.customOpenAIBaseURL) ctx.aiRegistry?.setCustomOpenAIBaseURL(opts.customOpenAIBaseURL);
+    }
+  );
+  ipcMain.handle(IPC_CHANNELS.AI_LIST_WORKTREES, () =>
+    ctx.aiTaskManager?.worktreeManager.listManagedWorktreeDirs() ?? []
+  );
+  ipcMain.handle(IPC_CHANNELS.AI_TASK_GET_ALL_STATES, () => ctx.aiTaskManager?.getAllStates() ?? {});
+  ipcMain.handle(IPC_CHANNELS.AI_TASK_START, async (_e, cardId: string, resolvedPrompt: string) => {
+    const card = ctx.workspace.getCard(cardId);
+    if (!card || !ctx.aiTaskManager) return null;
+    const override = ctx.workspace.getLocalSettings().cardLocalOverrides[cardId]?.terminalDirectoryOverride ?? null;
+    return ctx.aiTaskManager.startRun(card, resolvedPrompt, override);
+  });
+  ipcMain.handle(IPC_CHANNELS.AI_TASK_FOLLOW_UP, async (_e, cardId: string, text: string) => {
+    const card = ctx.workspace.getCard(cardId);
+    if (!card || !ctx.aiTaskManager) return null;
+    const override = ctx.workspace.getLocalSettings().cardLocalOverrides[cardId]?.terminalDirectoryOverride ?? null;
+    return ctx.aiTaskManager.sendFollowUp(card, text, override);
+  });
+  ipcMain.handle(
+    IPC_CHANNELS.AI_TASK_RESPOND_APPROVAL,
+    (_e, cardId: string, requestId: string, allow: boolean) => {
+      ctx.aiTaskManager?.respondToApproval(cardId, requestId, allow);
+    }
+  );
+  ipcMain.handle(IPC_CHANNELS.AI_TASK_STOP, (_e, cardId: string) => {
+    ctx.aiTaskManager?.stopRun(cardId);
+  });
+  ipcMain.handle(IPC_CHANNELS.AI_TASK_INSPECT_WORKTREE, async (_e, cardId: string) =>
+    (await ctx.aiTaskManager?.inspectWorktree(cardId)) ?? null
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.AI_TASK_CLEAN_UP,
+    async (_e, cardId: string, opts?: { force?: boolean; keepBranch?: boolean }) => {
+      await ctx.aiTaskManager?.cleanUp(cardId, opts);
+    }
+  );
+  ipcMain.handle(IPC_CHANNELS.AI_TASK_SET_OPEN_WINDOW, (_e, cardId: string | null) => {
+    ctx.aiTaskManager?.markResultWindowOpen(cardId);
+  });
+  ipcMain.handle(IPC_CHANNELS.AI_GET_RUNTIME_OUTPUTS, () => ({
+    terminalLinesByCardId: ctx.terminal.snapshotTerminalLines(),
+    aiTaskOutputByCardId: ctx.aiTaskManager?.snapshotCompletedOutputs() ?? {},
+  }));
 }

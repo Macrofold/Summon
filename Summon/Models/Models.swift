@@ -485,14 +485,53 @@ public enum BackdropBlurStyle: String, Codable, CaseIterable, Identifiable, Hash
         }
     }
 
+    public var symbolName: String {
+        switch self {
+        case .none: return "eye"
+        case .clearFrost: return "sparkles.rectangle.stack"
+        case .appleVibrancy: return "wand.and.rays"
+        case .softMist: return "cloud.fog"
+        case .cinemaBokeh: return "camera.aperture"
+        case .etchedGlass: return "square.dotted"
+        }
+    }
+
     public var shortDescription: String {
         switch self {
         case .none: return "Crisp unblurred desktop with tint only"
         case .clearFrost: return "Pure tint-free optical frosted glass blur"
-        case .appleVibrancy: return "Silky frosted glass with vivid color vibrancy"
-        case .softMist: return "Delicate low-radius photographic soft focus"
-        case .cinemaBokeh: return "Wide painterly bokeh melting background text"
-        case .etchedGlass: return "Frosted glass with subtle sandblasted grain"
+        case .appleVibrancy: return "Vivid color-boosted luminous glass blur"
+        case .softMist: return "Light 5 px soft-focus atmospheric veil"
+        case .cinemaBokeh: return "Deep 35 px painterly blur with subtle vignette"
+        case .etchedGlass: return "Matte sandblasted frost with tactile micro-grain"
+        }
+    }
+
+    public var detailedDescription: String {
+        switch self {
+        case .none:
+            return "Leaves desktop windows razor-sharp behind your cards, applying only your Light or Dark tint slider."
+        case .clearFrost:
+            return "Balanced, neutral optical glass blur that melts background text cleanly without shifting desktop colors."
+        case .appleVibrancy:
+            return "Boosts underlying wallpaper and window color saturation with a luminous glass sheen that pops through the tint veil."
+        case .softMist:
+            return "Delicate, low-radius soft focus with an airy atmospheric haze—calms visual clutter while keeping window structure recognizable."
+        case .cinemaBokeh:
+            return "Wide, deep painterly blur with a gentle edge vignette that melts entire desktop windows into calm abstract color pools."
+        case .etchedGlass:
+            return "Architectural matte sandblasted glass layered with crisp Retina micro-etch grain and muted color saturation."
+        }
+    }
+
+    public var tags: [String] {
+        switch self {
+        case .none: return ["0 px Blur", "Sharp Desktop", "Zero GPU Blur"]
+        case .clearFrost: return ["Balanced Blur", "True Color", "Crisp Glass"]
+        case .appleVibrancy: return ["2× Color Boost", "Luminous Sheen", "Rich Vibrancy"]
+        case .softMist: return ["Light Soft-Focus", "Airy Haze", "Fastest Blur"]
+        case .cinemaBokeh: return ["Deep Melt", "Lens Vignette", "Max Separation"]
+        case .etchedGlass: return ["Sandblasted Grain", "Matte Frost", "Architectural"]
         }
     }
 

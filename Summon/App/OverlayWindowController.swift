@@ -23,10 +23,13 @@ final class OverlayPanel: NSPanel {
     }
 }
 
-/// Manages overlay presentation, display selection, smooth Reduce-Motion-aware fading (120–180 ms),
+/// Manages overlay presentation, display selection, crisp Reduce-Motion-aware micro-fading (40 ms show / 125 ms hide),
 /// Shift-modifier tracking, deliberate app-switch dismissal, and focus restoration (§4).
 @MainActor
 final class OverlayWindowController: NSObject, NSWindowDelegate {
+    /// Ultra-short 40 ms summon fade-in softens initial appearance without adding perceptible input or visual lag.
+    static let summonFadeInDuration: TimeInterval = 0.04
+
     private let store: CanvasStore
     private var panel: OverlayPanel?
     private var previousFrontmostApp: NSRunningApplication?
@@ -94,6 +97,21 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
         }
     }
 
+    /// Pre-allocates the floating `OverlayPanel` and lays out its root SwiftUI hierarchy while hidden at launch
+    /// so even the very first global-shortcut summon (including `--no-initial-overlay` / Login Item launches)
+    /// avoids cold `NSPanel` and `NSHostingView` view-tree construction.
+    func prewarmOverlayPanel() {
+        guard panel == nil else { return }
+        let targetScreen = screenContainingPointer() ?? NSScreen.main ?? NSScreen.screens.first
+        let visibleFrame = targetScreen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        if store.usableCanvasSize != visibleFrame.size {
+            store.usableCanvasSize = visibleFrame.size
+        }
+        let prepared = ensurePanel(frame: visibleFrame)
+        applyAppearancePreference(to: prepared)
+        prepared.contentView?.layoutSubtreeIfNeeded()
+    }
+
     func showOverlay() {
         // 1. Capture previously active app before showing (excluding ourselves) (§4.1)
         let frontmost = NSWorkspace.shared.frontmostApplication
@@ -109,10 +127,13 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
 
         // Prepare window frame, appearance, and SwiftUI layout while hidden at alpha 0 so the behind-window
-        // blur and tint commit cleanly before the panel ever appears (eliminates the 1-frame open flash).
+        // blur and tint commit cleanly before the panel ever appears (eliminates the 1-frame open flash
+        // without forcing synchronous CPU backing-store rasterization when frame/appearance are unchanged).
         panel.alphaValue = reduceMotion ? 1.0 : 0.0
         applyAppearancePreference(to: panel)
-        panel.setFrame(visibleFrame, display: false)
+        if panel.frame != visibleFrame {
+            panel.setFrame(visibleFrame, display: false)
+        }
 
         // 3. Begin store invocation on the selected screen's usable bounds
         isAnimatingOut = false
@@ -123,16 +144,15 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
         installLocalEventMonitors()
 
         panel.contentView?.layoutSubtreeIfNeeded()
-        panel.displayIfNeeded()
         CATransaction.flush()
 
-        // 4. Present with restrained 140 ms fade-in (or instant under Reduce Motion) (§4.3)
+        // 4. Present with crisp 40 ms micro-fade (or instant 0 ms under Reduce Motion) (§2.4)
         panel.orderFrontRegardless()
         panel.makeKey()
         if !reduceMotion {
             NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.14
-                context.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
+                context.duration = Self.summonFadeInDuration
+                context.timingFunction = CAMediaTimingFunction(controlPoints: 0.16, 1.0, 0.30, 1.0)
                 panel.animator().alphaValue = 1.0
             }
         }
@@ -224,7 +244,10 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
     private func applyAppearancePreference(to panel: NSPanel, preference: AppearancePreference? = nil) {
         let pref = preference ?? store.settings.appearancePreference
         let effective = SystemAppearanceObserver.effectiveColorScheme(for: pref)
-        panel.appearance = NSAppearance(named: effective == .dark ? .darkAqua : .aqua)
+        let targetName: NSAppearance.Name = effective == .dark ? .darkAqua : .aqua
+        if panel.appearance?.name != targetName {
+            panel.appearance = NSAppearance(named: targetName)
+        }
     }
 
     private func ensurePanel(frame: NSRect) -> OverlayPanel {

@@ -32,6 +32,9 @@ private struct OverlayThemedCanvasView: View {
 
     var body: some View {
         let usableSize = store.usableCanvasSize
+        let hasActiveBackdropBlur = !reduceTransparency
+            && store.settings.backdropBlurStyle != .none
+            && store.settings.backdropBlurIntensity >= 0.01
 
         ZStack(alignment: .topLeading) {
             // 1. Live behind-window frosted-glass blur (respecting macOS Reduce Transparency) + Light/Dark backdrop tint
@@ -91,6 +94,8 @@ private struct OverlayThemedCanvasView: View {
             // 10. Floating Modals (Card Type Picker, New Profile, Manage Profiles, Delete, History, Trash, Sync)
             OverlayModalsLayer(store: store, onOpenSettings: onOpenSettings)
         }
+        .environment(\.hasActiveWindowBackdropBlur, hasActiveBackdropBlur)
+        .environment(\.isSurfaceAnimationActive, store.isOverlayVisible)
         .frame(width: usableSize.width, height: usableSize.height, alignment: .topLeading)
         .coordinateSpace(name: "canvasSpace")
     }

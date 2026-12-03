@@ -98,6 +98,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         registerShortcut(store.settings.shortcut)
         syncLoginItemStatusFromSystem()
 
+        // Pre-warm the hidden NSPanel + SwiftUI root hierarchy so the first hotkey summon is instantaneous
+        // even when launched quietly at macOS login or with `--no-initial-overlay`.
+        overlayController.prewarmOverlayPanel()
+
         // Present the floating canvas immediately on manual launch (Finder / Spotlight / Applications)
         // so users and App Review see immediate feedback instead of a silent menu-bar-only launch.
         // Stay quiet when launched automatically at macOS login or when suppressed for headless smoke tests.

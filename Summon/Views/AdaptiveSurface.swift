@@ -104,6 +104,62 @@ private enum SurfaceTextureCache {
         img.unlockFocus()
         return img
     }()
+
+    /// Retina-sharp 2x architectural sandblasted micro-etch grain rendered once on first use for `etchedGlass`.
+    static let etchedFrostGrain: NSImage = {
+        let pixelSize = 128
+        let pointSize = 64
+        let colorSpace = CGColorSpaceCreateDeviceGray()
+        guard let ctx = CGContext(
+            data: nil,
+            width: pixelSize,
+            height: pixelSize,
+            bitsPerComponent: 8,
+            bytesPerRow: pixelSize,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.none.rawValue
+        ), let ptr = ctx.data?.assumingMemoryBound(to: UInt8.self) else {
+            return NSImage(size: NSSize(width: pointSize, height: pointSize))
+        }
+        // High-contrast silica micro-crystal distribution centered around neutral 50% gray for clean `.overlay` blending
+        var state: UInt64 = 0xD1B54A32D192ED03
+        for i in 0..<(pixelSize * pixelSize) {
+            state = state &* 2862933555777941757 &+ 3037000493
+            let raw = Int((state >> 56) & 0xFF) - 128
+            let contrasted = max(0, min(255, 128 + Int(Double(raw) * 1.45)))
+            ptr[i] = UInt8(contrasted)
+        }
+        guard let cg = ctx.makeImage() else {
+            return NSImage(size: NSSize(width: pointSize, height: pointSize))
+        }
+        return NSImage(cgImage: cg, size: NSSize(width: pointSize, height: pointSize))
+    }()
+}
+
+// MARK: - Surface Compositing Environment Keys
+
+private struct HasActiveWindowBackdropBlurKey: EnvironmentKey {
+    static let defaultValue: Bool = false
+}
+
+private struct IsSurfaceAnimationActiveKey: EnvironmentKey {
+    static let defaultValue: Bool = true
+}
+
+extension EnvironmentValues {
+    /// True inside `OverlayRootView` when the full-screen `BackdropBlurLayer` is already blurring behind the window.
+    /// Child cards, panels, and HUD controls skip mounting redundant `NSVisualEffectView` (`CABackdropLayer`) views
+    /// when true—cutting WindowServer blur passes from 30+ down to 1 and letting the chosen backdrop blur shine through.
+    var hasActiveWindowBackdropBlur: Bool {
+        get { self[HasActiveWindowBackdropBlurKey.self] }
+        set { self[HasActiveWindowBackdropBlurKey.self] = newValue }
+    }
+
+    /// False while the floating overlay is ordered out so repeating SwiftUI halo animations pause cleanly at 0% CPU.
+    var isSurfaceAnimationActive: Bool {
+        get { self[IsSurfaceAnimationActiveKey.self] }
+        set { self[IsSurfaceAnimationActiveKey.self] = newValue }
+    }
 }
 
 // MARK: - Native NSVisualEffectView Bridge (Real Live Behind-Window Frosted Blur)
@@ -192,11 +248,109 @@ struct VisualEffectView: NSViewRepresentable {
     }
 }
 
+/// Deterministic per-preset optical profile driving `BackdropBlurLayer` and `OpticalBackdropBlurNSView`.
+/// Keeps all 6 `BackdropBlurStyle` presets unmistakably distinct in blur radius, color saturation, and atmospheric
+/// optical treatments across both Light and Dark modes without relying on AppKit's hardcoded dark HUD fill layer.
+struct BackdropBlurOpticalSpec: Equatable, Sendable {
+    let blurRadius: CGFloat
+    let saturation: CGFloat
+    let mistHazeOpacity: Double
+    let vibrancySheenOpacity: Double
+    let etchedGrainOpacity: Double
+    let etchedMatteLiftOpacity: Double
+    let cinemaVignetteOpacity: Double
+
+    static func resolve(style: BackdropBlurStyle, intensity: Double, isDark: Bool) -> BackdropBlurOpticalSpec {
+        let t = max(0.0, min(1.0, intensity))
+        guard style != .none, t >= 0.01 else {
+            return BackdropBlurOpticalSpec(
+                blurRadius: 0,
+                saturation: 1.0,
+                mistHazeOpacity: 0,
+                vibrancySheenOpacity: 0,
+                etchedGrainOpacity: 0,
+                etchedMatteLiftOpacity: 0,
+                cinemaVignetteOpacity: 0
+            )
+        }
+
+        let cgT = CGFloat(t)
+        switch style {
+        case .none:
+            return BackdropBlurOpticalSpec(
+                blurRadius: 0,
+                saturation: 1.0,
+                mistHazeOpacity: 0,
+                vibrancySheenOpacity: 0,
+                etchedGrainOpacity: 0,
+                etchedMatteLiftOpacity: 0,
+                cinemaVignetteOpacity: 0
+            )
+        case .softMist:
+            // Delicate 1.5..9 px soft-focus veil (~5.25 px at 50%) preserving readable window structure + airy pearl/slate haze
+            return BackdropBlurOpticalSpec(
+                blurRadius: 1.5 + 7.5 * cgT,
+                saturation: 0.88 - 0.14 * cgT,
+                mistHazeOpacity: (isDark ? 0.08 : 0.14) * t,
+                vibrancySheenOpacity: 0,
+                etchedGrainOpacity: 0,
+                etchedMatteLiftOpacity: 0,
+                cinemaVignetteOpacity: 0
+            )
+        case .clearFrost:
+            // Pure crystal tint-free optical frosted glass: fast 4..24 px radius (~14 px at 50%), true-to-life neutral color
+            return BackdropBlurOpticalSpec(
+                blurRadius: 4.0 + 20.0 * cgT,
+                saturation: 1.04,
+                mistHazeOpacity: 0,
+                vibrancySheenOpacity: 0,
+                etchedGrainOpacity: 0,
+                etchedMatteLiftOpacity: 0,
+                cinemaVignetteOpacity: 0
+            )
+        case .appleVibrancy:
+            // Rich luminous vibrancy: 6..30 px radius (~18 px at 50%) + strong 1.45..2.40× color boost + subtle specular bloom
+            return BackdropBlurOpticalSpec(
+                blurRadius: 6.0 + 24.0 * cgT,
+                saturation: 1.45 + 0.95 * cgT,
+                mistHazeOpacity: 0,
+                vibrancySheenOpacity: (isDark ? 0.075 : 0.105) * t,
+                etchedGrainOpacity: 0,
+                etchedMatteLiftOpacity: 0,
+                cinemaVignetteOpacity: 0
+            )
+        case .etchedGlass:
+            // Architectural sandblasted matte frost: 5..26 px radius (~15.5 px at 50%), muted 0.88× color + crisp Retina grain
+            return BackdropBlurOpticalSpec(
+                blurRadius: 5.0 + 21.0 * cgT,
+                saturation: 0.88,
+                mistHazeOpacity: 0,
+                vibrancySheenOpacity: 0,
+                etchedGrainOpacity: (isDark ? 0.15 : 0.17) * (0.45 + 0.55 * t),
+                etchedMatteLiftOpacity: (isDark ? 0.055 : 0.105) * t,
+                cinemaVignetteOpacity: 0
+            )
+        case .cinemaBokeh:
+            // Deep painterly bokeh: wide 14..56 px radius (~35 px at 50%) + 1.36× cinema color + subtle edge lens vignette
+            return BackdropBlurOpticalSpec(
+                blurRadius: 14.0 + 42.0 * cgT,
+                saturation: 1.22 + 0.28 * cgT,
+                mistHazeOpacity: 0,
+                vibrancySheenOpacity: 0,
+                etchedGrainOpacity: 0,
+                etchedMatteLiftOpacity: 0,
+                cinemaVignetteOpacity: (isDark ? 0.24 : 0.14) * t
+            )
+        }
+    }
+}
+
 /// Renders the selectable full-screen behind-window optical frosted-glass backdrop blur styles.
 /// - In `SummonDirect` (`DIRECT_DISTRIBUTION`), directly drives macOS's hardware-accelerated `CABackdropLayer`
-///   Gaussian blur radius (`0..56 px`) and color vibrancy saturation (`colorSaturate`) while stripping Apple's
-///   heavy 48% milky gray material fill—delivering true, crisp, tint-free optical frosted glass with zero open flash!
-/// - In the Mac App Store target (`Summon`), uses strictly public `NSVisualEffectView` / `NSGlassEffectView` APIs.
+///   Gaussian blur radius and color saturation (`colorSaturate`) while zeroing AppKit's opaque `fill`, `tone`,
+///   and `CAChameleonLayer` (`desktop tint`) sublayers so Light and Dark modes stay crisp and deterministic.
+/// - In the Mac App Store target (`Summon`), pairs public `NSVisualEffectView` materials with the same optical
+///   finishing layers (airy mist, vibrancy sheen, Retina sandblasted grain, and cinema vignette).
 struct BackdropBlurLayer: View {
     let style: BackdropBlurStyle
     let intensity: Double
@@ -204,26 +358,63 @@ struct BackdropBlurLayer: View {
 
     var body: some View {
         let clamped = max(0.0, min(1.0, intensity))
+        let spec = BackdropBlurOpticalSpec.resolve(style: style, intensity: clamped, isDark: isDark)
         if style == .none || clamped < 0.01 {
             EmptyView()
         } else {
             ZStack {
                 #if DIRECT_DISTRIBUTION
-                OpticalBackdropBlurRepresentable(style: style, intensity: clamped, isDark: isDark)
+                OpticalBackdropBlurRepresentable(spec: spec)
                 #else
                 VisualEffectView(
                     material: appStoreMaterial(for: style, isDark: isDark),
                     blendingMode: .behindWindow,
                     state: .active,
-                    maskAlpha: clamped
+                    maskAlpha: appStoreMaskAlpha(for: style, clampedIntensity: clamped)
                 )
                 #endif
 
-                if style == .etchedGlass {
-                    Image(nsImage: SurfaceTextureCache.paperGrain)
+                if spec.mistHazeOpacity > 0 {
+                    (isDark ? Color(white: 0.78) : Color.white)
+                        .opacity(spec.mistHazeOpacity)
+                }
+
+                if spec.vibrancySheenOpacity > 0 {
+                    LinearGradient(
+                        colors: [
+                            Color.white.opacity(spec.vibrancySheenOpacity),
+                            Color.clear,
+                            (isDark ? Color.cyan : Color.indigo).opacity(spec.vibrancySheenOpacity * 0.55)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                    .blendMode(.plusLighter)
+                }
+
+                if spec.etchedMatteLiftOpacity > 0 {
+                    (isDark ? Color(white: 0.85) : Color.white)
+                        .opacity(spec.etchedMatteLiftOpacity)
+                }
+
+                if spec.etchedGrainOpacity > 0 {
+                    Image(nsImage: SurfaceTextureCache.etchedFrostGrain)
                         .resizable(resizingMode: .tile)
-                        .opacity((isDark ? 0.065 : 0.055) * clamped)
+                        .opacity(spec.etchedGrainOpacity)
                         .blendMode(.overlay)
+                }
+
+                if spec.cinemaVignetteOpacity > 0 {
+                    RadialGradient(
+                        colors: [
+                            Color.clear,
+                            Color.black.opacity(spec.cinemaVignetteOpacity * 0.45),
+                            Color.black.opacity(spec.cinemaVignetteOpacity)
+                        ],
+                        center: .center,
+                        startRadius: 220,
+                        endRadius: 980
+                    )
                 }
             }
         }
@@ -233,11 +424,19 @@ struct BackdropBlurLayer: View {
     private func appStoreMaterial(for style: BackdropBlurStyle, isDark: Bool) -> NSVisualEffectView.Material {
         switch style {
         case .none: return .hudWindow
-        case .clearFrost: return .hudWindow
-        case .appleVibrancy: return .fullScreenUI
-        case .softMist: return isDark ? .menu : .popover
+        case .softMist: return .underWindowBackground
+        case .clearFrost: return isDark ? .hudWindow : .sheet
+        case .appleVibrancy: return .popover
+        case .etchedGlass: return isDark ? .sidebar : .headerView
         case .cinemaBokeh: return .fullScreenUI
-        case .etchedGlass: return .hudWindow
+        }
+    }
+
+    private func appStoreMaskAlpha(for style: BackdropBlurStyle, clampedIntensity: Double) -> Double {
+        switch style {
+        case .none: return 0.0
+        case .softMist: return 0.22 + 0.36 * clampedIntensity
+        case .clearFrost, .appleVibrancy, .etchedGlass, .cinemaBokeh: return clampedIntensity
         }
     }
     #endif
@@ -245,27 +444,27 @@ struct BackdropBlurLayer: View {
 
 #if DIRECT_DISTRIBUTION
 /// True optical behind-window Gaussian blur view backed by `NSVisualEffectView`'s WindowServer-registered
-/// `backdrop` layer—stripping the opaque milky/dark `fill` & `tone` sublayers so blur strength smoothly adjusts
-/// the real Gaussian blur pixel radius (`inputRadius`) and vibrancy saturation (`colorSaturate`).
+/// `backdrop` layer—zeroing the opaque `fill`, `tone`, and `CAChameleonLayer` (`desktop tint`) sublayers and
+/// updating `gaussianBlur.inputRadius` + `colorSaturate.inputAmount` only when the optical parameters change.
 private struct OpticalBackdropBlurRepresentable: NSViewRepresentable {
-    let style: BackdropBlurStyle
-    let intensity: Double
-    let isDark: Bool
+    let spec: BackdropBlurOpticalSpec
 
     func makeNSView(context: Context) -> OpticalBackdropBlurNSView {
         let view = OpticalBackdropBlurNSView()
-        view.configure(style: style, intensity: intensity, isDark: isDark)
+        view.configure(spec: spec)
         return view
     }
 
     func updateNSView(_ nsView: OpticalBackdropBlurNSView, context: Context) {
-        nsView.configure(style: style, intensity: intensity, isDark: isDark)
+        nsView.configure(spec: spec)
     }
 
     final class OpticalBackdropBlurNSView: NSVisualEffectView {
-        private var blurStyle: BackdropBlurStyle = .clearFrost
-        private var blurIntensity: Double = 0.50
-        private var isDarkAppearance: Bool = false
+        private var targetRadius: CGFloat = 14.0
+        private var targetSaturation: CGFloat = 1.04
+        private var lastAppliedBackdropId: ObjectIdentifier?
+        private var lastAppliedRadius: CGFloat = -1
+        private var lastAppliedSaturation: CGFloat = -1
 
         override init(frame frameRect: NSRect) {
             super.init(frame: frameRect)
@@ -286,61 +485,44 @@ private struct OpticalBackdropBlurRepresentable: NSViewRepresentable {
             maskImage = nil
         }
 
-        func configure(style: BackdropBlurStyle, intensity: Double, isDark: Bool) {
-            self.blurStyle = style
-            self.blurIntensity = max(0.0, min(1.0, intensity))
-            self.isDarkAppearance = isDark
-            if self.blendingMode != .behindWindow { self.blendingMode = .behindWindow }
-            if self.state != .active { self.state = .active }
-            if self.material != .hudWindow { self.material = .hudWindow }
-            applyOpticalParameters()
+        func configure(spec: BackdropBlurOpticalSpec) {
+            let changed = abs(targetRadius - spec.blurRadius) > 0.01 || abs(targetSaturation - spec.saturation) > 0.005
+            targetRadius = spec.blurRadius
+            targetSaturation = spec.saturation
+            if blendingMode != .behindWindow { blendingMode = .behindWindow }
+            if state != .active { state = .active }
+            if material != .hudWindow { material = .hudWindow }
+            if changed || lastAppliedBackdropId == nil {
+                applyOpticalParameters(force: changed)
+            }
         }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            applyOpticalParameters()
-            // Re-apply right after AppKit builds its initial material sublayers on first attach
-            DispatchQueue.main.async { [weak self] in
-                self?.applyOpticalParameters()
+            applyOpticalParameters(force: true)
+            if layer?.sublayers == nil {
+                // AppKit builds its internal material sublayers when the window first attaches to WindowServer
+                DispatchQueue.main.async { [weak self] in
+                    self?.applyOpticalParameters(force: true)
+                }
             }
         }
 
         override func updateLayer() {
             super.updateLayer()
-            applyOpticalParameters()
+            // AppKit may reset fill/tone/backdrop defaults during appearance or state updates; re-assert cleanly
+            applyOpticalParameters(force: true)
         }
 
         override func layout() {
             super.layout()
-            applyOpticalParameters()
-        }
-
-        private func opticalRecipe() -> (radius: CGFloat, saturation: CGFloat, fillOpacity: Float, toneOpacity: Float) {
-            let t = CGFloat(blurIntensity)
-            switch blurStyle {
-            case .none:
-                return (0.0, 1.0, 0.0, 0.0)
-            case .clearFrost:
-                // Pure crystal tint-free optical frosted glass: smooth 1..28 px radius, natural clarity
-                return (1.0 + 27.0 * t, 1.08 + 0.14 * t, 0.0, 0.0)
-            case .appleVibrancy:
-                // VisionOS / Control Center luminous vibrant glass: silky 3..38 px radius + rich saturation
-                return (3.0 + 35.0 * t, 1.35 + 0.55 * t, Float(0.11 * t), 0.0)
-            case .softMist:
-                // Airy photographic soft-focus mist: gentle 1..14 px radius + subtle luminous frost haze
-                return (1.0 + 13.0 * t, 0.96 - 0.10 * t, Float(0.16 * t), Float(0.08 * t))
-            case .cinemaBokeh:
-                // Deep cinema bokeh: wide 6..52 px painterly blur with zero muddy gray wall
-                return (6.0 + 46.0 * t, 1.15 + 0.25 * t, 0.0, 0.0)
-            case .etchedGlass:
-                // Architectural sandblasted frost: crisp 2..26 px radius + delicate matte lift
-                return (2.0 + 24.0 * t, 1.02, Float(0.09 * t), 0.0)
+            if lastAppliedBackdropId == nil {
+                applyOpticalParameters(force: true)
             }
         }
 
-        private func applyOpticalParameters() {
-            guard let rootSublayers = layer?.sublayers else { return }
-            let recipe = opticalRecipe()
+        private func applyOpticalParameters(force: Bool) {
+            guard let rootSublayers = layer?.sublayers, !rootSublayers.isEmpty else { return }
 
             CATransaction.begin()
             CATransaction.setDisableActions(true)
@@ -350,15 +532,23 @@ private struct OpticalBackdropBlurRepresentable: NSViewRepresentable {
                 let candidates = [container] + (container.sublayers ?? [])
                 for sub in candidates {
                     let name = sub.name ?? ""
-                    if name == "backdrop" || String(describing: type(of: sub)).contains("BackdropLayer") {
-                        sub.setValue(recipe.radius, forKeyPath: "filters.gaussianBlur.inputRadius")
-                        sub.setValue(recipe.saturation, forKeyPath: "filters.colorSaturate.inputAmount")
-                    } else if name == "fill" {
-                        sub.opacity = recipe.fillOpacity
-                    } else if name == "tone" {
-                        sub.opacity = recipe.toneOpacity
-                    } else if name == "Chameleon" {
-                        sub.opacity = 0.0
+                    let typeName = String(describing: type(of: sub))
+                    if name == "backdrop" || typeName.contains("BackdropLayer") {
+                        let currentId = ObjectIdentifier(sub)
+                        if force
+                            || lastAppliedBackdropId != currentId
+                            || abs(lastAppliedRadius - targetRadius) > 0.01
+                            || abs(lastAppliedSaturation - targetSaturation) > 0.005 {
+                            sub.setValue(targetRadius, forKeyPath: "filters.gaussianBlur.inputRadius")
+                            sub.setValue(targetSaturation, forKeyPath: "filters.colorSaturate.inputAmount")
+                            lastAppliedBackdropId = currentId
+                            lastAppliedRadius = targetRadius
+                            lastAppliedSaturation = targetSaturation
+                        }
+                    } else if name == "fill" || name == "tone" || name == "Chameleon" || name == "desktop tint" || typeName.contains("Chameleon") {
+                        if sub.opacity != 0.0 {
+                            sub.opacity = 0.0
+                        }
                     }
                 }
             }
@@ -584,6 +774,7 @@ struct AdaptiveGlassControlModifier: ViewModifier {
     @Environment(\.resolvedTheme) private var theme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.hasActiveWindowBackdropBlur) private var hasActiveWindowBackdropBlur
 
     func body(content: Content) -> some View {
         let radius = customCornerRadius ?? theme.traits.controlCornerRadius
@@ -601,6 +792,22 @@ struct AdaptiveGlassControlModifier: ViewModifier {
                 )
                 .overlay(ThemeMaterialRimOverlay(cornerRadius: radius, theme: theme, increasedContrast: contrast == .increased))
                 .shadow(color: Color.black.opacity(theme.isDark ? 0.30 : 0.08), radius: 10, x: 0, y: 4)
+        } else if hasActiveWindowBackdropBlur {
+            // Single-pass compositing: the full-screen `BackdropBlurLayer` already blurs behind the window,
+            // so HUD controls render pure GPU translucent glass without spawning extra `CABackdropLayer`s.
+            let surfaceAlpha: Double = material == .clearGlass
+                ? (theme.isDark ? 0.56 : 0.66)
+                : (theme.isDark ? 0.76 : 0.84)
+            content
+                .background(
+                    ZStack {
+                        theme.panelHeader.opacity(surfaceAlpha)
+                        ThemeMaterialTextureLayer(materialStyle: material, isDark: theme.isDark)
+                    }
+                    .clipShape(shape)
+                )
+                .overlay(ThemeMaterialRimOverlay(cornerRadius: radius, theme: theme, increasedContrast: contrast == .increased))
+                .shadow(color: Color.black.opacity(theme.isDark ? 0.32 : 0.10), radius: 12, x: 0, y: 4)
         } else if #available(macOS 26.0, *) {
             let tintAlpha: Double = material == .clearGlass
                 ? (theme.isDark ? 0.16 : 0.22)
@@ -641,21 +848,28 @@ struct ContentPanelSurfaceModifier: ViewModifier {
     @Environment(\.resolvedTheme) private var theme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.hasActiveWindowBackdropBlur) private var hasActiveWindowBackdropBlur
 
     func body(content: Content) -> some View {
         let radius = customCornerRadius ?? theme.traits.panelCornerRadius
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         let material = theme.effectiveMaterialStyle
-        let useBlur = !reduceTransparency && material.usesFrostedBackdrop
+        let mountOwnBackdrop = !reduceTransparency && material.usesFrostedBackdrop && !hasActiveWindowBackdropBlur
         let surfaceOpacity: Double = {
             if reduceTransparency { return 1.0 }
             switch material {
             case .clearGlass:
-                return theme.isDark ? 0.28 : 0.34
+                return hasActiveWindowBackdropBlur
+                    ? (theme.isDark ? 0.52 : 0.60)
+                    : (theme.isDark ? 0.28 : 0.34)
             case .frostedGlass:
-                return theme.isDark ? 0.54 : 0.60
+                return hasActiveWindowBackdropBlur
+                    ? (theme.isDark ? 0.74 : 0.80)
+                    : (theme.isDark ? 0.54 : 0.60)
             case .luminousGlass, .prismGlass:
-                return theme.isDark ? 0.64 : 0.70
+                return hasActiveWindowBackdropBlur
+                    ? (theme.isDark ? 0.82 : 0.86)
+                    : (theme.isDark ? 0.64 : 0.70)
             case .tactilePaper, .industrialMatte, .crtPhosphor:
                 return 0.985
             }
@@ -671,7 +885,7 @@ struct ContentPanelSurfaceModifier: ViewModifier {
         content
             .background(
                 ZStack {
-                    if useBlur {
+                    if mountOwnBackdrop {
                         VisualEffectView(
                             material: material == .clearGlass ? .fullScreenUI : (theme.isDark ? .hudWindow : .popover),
                             blendingMode: .behindWindow
@@ -715,28 +929,40 @@ struct ThemedCardSurfaceModifier: ViewModifier {
     @Environment(\.resolvedTheme) private var theme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.hasActiveWindowBackdropBlur) private var hasActiveWindowBackdropBlur
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         let bgColor = ColorPalette.color(fromHex: backgroundHex)
         let isCardDark = ColorPalette.relativeLuminance(ofHex: backgroundHex) < 0.35
         let material = theme.effectiveMaterialStyle
-        let useFrosted = !reduceTransparency && material.usesFrostedBackdrop
+        let useTranslucentGlass = !reduceTransparency && material.usesFrostedBackdrop
+        let mountOwnBackdrop = useTranslucentGlass && !hasActiveWindowBackdropBlur
 
         let fillOpacity: Double = {
-            guard useFrosted else { return 1.0 }
+            guard useTranslucentGlass else { return 1.0 }
             switch material {
-            case .clearGlass: return isCardDark ? 0.42 : 0.46
-            case .frostedGlass: return isCardDark ? 0.64 : 0.68
-            case .luminousGlass, .prismGlass: return isCardDark ? 0.72 : 0.76
-            default: return 1.0
+            case .clearGlass:
+                return hasActiveWindowBackdropBlur
+                    ? (isCardDark ? 0.56 : 0.62)
+                    : (isCardDark ? 0.42 : 0.46)
+            case .frostedGlass:
+                return hasActiveWindowBackdropBlur
+                    ? (isCardDark ? 0.76 : 0.80)
+                    : (isCardDark ? 0.64 : 0.68)
+            case .luminousGlass, .prismGlass:
+                return hasActiveWindowBackdropBlur
+                    ? (isCardDark ? 0.84 : 0.88)
+                    : (isCardDark ? 0.72 : 0.76)
+            default:
+                return 1.0
             }
         }()
 
         content
             .background(
                 ZStack {
-                    if useFrosted {
+                    if mountOwnBackdrop {
                         VisualEffectView(
                             material: material == .clearGlass ? .fullScreenUI : (isCardDark ? .hudWindow : .popover),
                             blendingMode: .behindWindow

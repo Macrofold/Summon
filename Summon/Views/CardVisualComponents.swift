@@ -255,6 +255,8 @@ private struct ResizeCursorRectView: NSViewRepresentable {
 
 /// Top-left card type corner badge (Copy/Paste, Terminal, Browser) with an optional soft, pulsating glow
 /// when a Terminal process or minimized/open Browser session is actively running.
+/// Uses a zero-filter GPU radial halo (rather than animated `.blur(radius:)`) and pauses automatically when
+/// `isSurfaceAnimationActive` is false (e.g. while the overlay is hidden) so idle background CPU stays at 0%.
 struct CardTypeCornerBadgeView: View {
     let cardType: CardType
     let foregroundColor: Color
@@ -264,20 +266,33 @@ struct CardTypeCornerBadgeView: View {
 
     @State private var pulsePhase: Bool = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isSurfaceAnimationActive) private var isSurfaceAnimationActive
 
     var body: some View {
         let glowColor = ColorPalette.color(fromHex: runningGlowHex)
         let iconSize: CGFloat = compact ? 10 : 11.5
         let boxSize: CGFloat = compact ? 20 : 24
+        let shouldPulse = isRunning && isSurfaceAnimationActive
 
         ZStack {
             if isRunning {
-                // Soft, pulsating outer halo glow (steady when Reduce Motion is enabled)
+                // Soft GPU radial halo glow (animates opacity/scale only — never re-rasterizes a Gaussian blur filter)
                 Circle()
-                    .fill(glowColor.opacity(pulsePhase ? 0.55 : 0.22))
-                    .frame(width: boxSize + 6, height: boxSize + 6)
-                    .blur(radius: pulsePhase ? 7 : 4)
-                    .scaleEffect(pulsePhase ? 1.18 : 0.94)
+                    .fill(
+                        RadialGradient(
+                            colors: [
+                                glowColor.opacity(0.62),
+                                glowColor.opacity(0.24),
+                                Color.clear
+                            ],
+                            center: .center,
+                            startRadius: 1,
+                            endRadius: (boxSize + 14) * 0.5
+                        )
+                    )
+                    .frame(width: boxSize + 14, height: boxSize + 14)
+                    .opacity(pulsePhase ? 1.0 : 0.48)
+                    .scaleEffect(pulsePhase ? 1.16 : 0.90)
             }
 
             Image(systemName: cardType.badgeIconName)
@@ -298,28 +313,34 @@ struct CardTypeCornerBadgeView: View {
         }
         .frame(width: boxSize, height: boxSize)
         .onAppear {
-            startPulseIfNeeded()
+            updatePulseAnimation(shouldAnimate: shouldPulse)
         }
-        .onChange(of: isRunning) { _, running in
-            if running {
-                startPulseIfNeeded()
-            } else {
-                pulsePhase = false
-            }
+        .onChange(of: shouldPulse) { _, active in
+            updatePulseAnimation(shouldAnimate: active)
+        }
+        .onChange(of: reduceMotion) { _, _ in
+            updatePulseAnimation(shouldAnimate: shouldPulse)
         }
         .allowsHitTesting(false)
         .accessibilityLabel(isRunning ? "\(cardType.displayName), running" : cardType.displayName)
     }
 
-    private func startPulseIfNeeded() {
-        guard isRunning else {
-            pulsePhase = false
+    private func updatePulseAnimation(shouldAnimate: Bool) {
+        guard shouldAnimate else {
+            // Immediately cancel any repeating SwiftUI animation transaction when hidden or stopped
+            withTransaction(Transaction(animation: nil)) {
+                pulsePhase = false
+            }
             return
         }
         if reduceMotion {
-            pulsePhase = true
+            withTransaction(Transaction(animation: nil)) {
+                pulsePhase = true
+            }
         } else {
-            pulsePhase = false
+            withTransaction(Transaction(animation: nil)) {
+                pulsePhase = false
+            }
             withAnimation(.easeInOut(duration: 1.35).repeatForever(autoreverses: true)) {
                 pulsePhase = true
             }

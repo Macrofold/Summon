@@ -41,7 +41,7 @@ The user can summon or dismiss Summon via any of three entry points:
   - On first launch or manual launch, the overlay opens visibly so the user immediately sees Summon (never silently disappearing behind a crowded notch or hidden tray). On an empty first-run canvas, Summon displays a calm, dismissible onboarding hint showing the active summon shortcut (e.g., `"Press Ctrl+Space anytime to summon"`) until dismissed or the first card is created.
 
 ### 2.4 Transition Timing & Initial Focus
-- **Show Animation:** Smooth, restrained **150 ms** fade-in (instant `0 ms` when OS Reduce Motion is enabled).
+- **Show Animation:** Crisp **40 ms** micro-fade-in (instant `0 ms` when OS Reduce Motion is enabled). The floating overlay panel and root view hierarchy are pre-warmed while hidden at app launch so even the first global-shortcut press after login avoids cold window/view-tree creation.
 - **Dismiss Animation:**
   - Standard dismissal: **125 ms** fade-out (`0 ms` under Reduce Motion).
   - Auto-Paste dismissal (after clicking a Snippet card): brisk **75 ms** fade-out (`0 ms` under Reduce Motion) so pasted text lands swiftly in the destination app.

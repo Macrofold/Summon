@@ -76,13 +76,14 @@ The full-screen backdrop veil sitting behind the canvas cards separates underlyi
 ### 5.3 Cross-Platform Visual Fidelity & Windows Acceptance Targets
 To ensure Windows visual craft matches macOS smoothly without focus-loss grey-out artifacts (such as static wallpaper-only backdrops turning flat grey when an overlay loses focus):
 - **Dynamic Behind-Overlay Backdrop:** Translucent presets on Windows blur the actual windows visible behind the Summon overlay (not merely a static wallpaper color) and maintain identical visual appearance regardless of window focus state.
+- **Single-Pass Window Backdrop Compositing:** When full-screen Backdrop Blur is active (`style != None` and strength `≥ 1%`), canvas cards, Master List/Editor panels, and top-bar HUD pills composite translucent glass tints, refraction sheens, and specular rims directly over that single GPU backdrop blur pass rather than spawning redundant per-card behind-window blur layers—keeping summon-open latency crisp while letting the active Backdrop Blur style shine consistently across the workspace. When Backdrop Blur is set to `None` (and OS Reduce Transparency is off), glass-material cards and panels retain their own per-surface behind-window frosted blur.
 - **Distinct Per-Preset Optical Targets (at default `50%` Blur Strength, scaling proportionally across `0%`–`100%`):**
   - **None:** `0 px` blur; Light/Dark tint veil only.
-  - **Clear Frost:** Neutral frosted optical blur (`~18–24 px` effective radius), neutral saturation (`1.0×`).
-  - **Vibrant Glass:** Frosted blur (`~20–26 px`) with gentle color vibrancy boost (`~1.25×`–`1.4×` saturation).
-  - **Soft Mist:** Delicate low-radius soft focus (`~6–10 px`) preserving readable layout structure underneath.
-  - **Cinema Bokeh:** Wide, painterly optical blur (`~36–48 px`) melting background text into calm color gradients.
-  - **Etched Glass:** Frosted blur (`~18–24 px`) layered with fine monochromatic sandblasted grain (`~3–6%` opacity).
+  - **Clear Frost:** Neutral frosted optical blur (`~14 px` effective radius at `50%`, up to `24 px` at `100%`), true-to-life saturation (`~1.04×`), zero color cast.
+  - **Vibrant Glass:** Luminous frosted blur (`~18 px` at `50%`) with strong color vibrancy boost (`~1.9×` saturation at `50%`) and subtle specular glass sheen that stays vivid beneath the tint scrim.
+  - **Soft Mist:** Delicate low-radius soft focus (`~5 px` at `50%`) with gentle desaturation (`~0.81×`) and an airy pearl/slate mist veil that preserves recognizable window structure underneath.
+  - **Cinema Bokeh:** Wide, painterly optical blur (`~35 px` at `50%`, up to `56 px` at `100%`) with rich cinema color (`~1.36×`) and a subtle peripheral lens vignette melting desktop windows into calm color pools.
+  - **Etched Glass:** Matte architectural sandblasted blur (`~15.5 px` at `50%`, `0.88×` muted saturation) layered with crisp Retina 2x micro-etch grain and a subtle frosted silica lift.
 - **Consistent Material Rendering:** All 7 physical surface materials (`Clear Glass` through `CRT Phosphor`) preserve their exact borders, bevels, subtle paper grain, iridescent rim gradients, or scanlines across both macOS and Windows.
 
 ---
@@ -112,8 +113,8 @@ Shared identically between **Settings → Themes & Appearance** (full size, 3-co
 ### 7.2 Route 2 — Edit Theme Panel
 Ordered from most frequently tuned to advanced, updating the live overlay instantaneously:
 1. **Sticky Header:** Back button, active theme title + `Custom`/`Modified`/`Saved` indicator, **`Revert`** (discards unsaved changes back to the base theme or saved custom theme), **`•••` menu** (for saved custom themes: `Save as Copy…`, `Rename…`, `Delete Theme`), and primary **`Save` / `Save Theme…`** button.
-2. **Backdrop Blur & Tint:** 6 Blur Style buttons, Blur Strength slider, Light Tint slider, Dark Tint slider.
-3. **Card Surface & Glow:** 8-option Surface Material picker (`Theme Auto` + 7 materials) and Glow & Highlight swatches + color picker.
+2. **Backdrop Blur & Tint:** 6 Blur Style buttons (with instant UI-designed floating hover popovers displaying each style's optical profile and characteristic tags), Blur Strength slider, Light Tint slider, Dark Tint slider.
+3. **Card Surface & Glow:** 7 Preset-Synced Surface Material chips (`Clear Glass` through `CRT Phosphor`, each surfacing an instant UI-designed floating hover popover with description, active/default status, and tags) and Glow & Highlight swatches + color picker.
 4. **Palette Colors (Independent Light / Dark Tabs):** Per-mode overrides with individual Reset buttons for:
    - **Accent Color** (buttons, active pills, selection indicators, modal text-input focus borders, and card-editor text selection highlights — native OS chrome outside themed surfaces respects the host OS System Accent Color with no hardcoded app-wide override)
    - **Panel Surface** (Master List, Card Editor, popovers)
@@ -124,6 +125,7 @@ Ordered from most frequently tuned to advanced, updating the live overlay instan
 
 ### 7.3 Route 3 — Change Theme Browser (`My Themes` vs. `Theme Library`)
 - Segmented filter switching between **My Themes** (user-created saved themes) and **Theme Library** (all 18 built-in themes filterable by category: `All`, `Editorial`, `Classics`, `Nature`, `Expressive`).
+- Hovering any built-in or saved custom theme tile immediately opens an anchored, non-blocking UI hover popover card showing the theme's signature surface finish, active status, description, and characteristic tags (without 1-second OS tooltip delay or a fixed bottom bar).
 - Selecting any built-in or saved custom theme applies its full configuration cleanly and clears unsaved edit state.
 
 ### 7.4 Custom Themes Lifecycle ("My Themes")

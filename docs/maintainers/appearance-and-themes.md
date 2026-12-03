@@ -5,7 +5,7 @@
 
 ## Current Progress
 
-Core macOS appearance work (`THM01`, `THM02`) and Windows Phase W2 visual craft & Theme Studio implementation (`THM04` code & automated tests) are implemented and verified by automated checks (including 18-theme WCAG 2.1 AA Light/Dark contrast audits on both Swift and TypeScript). Open items are human visual polish sign-off (`THM03`) and physical Windows 10/11 hardware verification & `EXP-W2-BLUR` benchmarking (`THM04`).
+Core macOS appearance work (`THM01`, `THM02`, `THM05`) and Windows Phase W2 visual craft & Theme Studio implementation (`THM04` code & automated tests) are implemented and verified by automated checks (including 18-theme WCAG 2.1 AA Light/Dark contrast audits and 6-preset optical distinctness assertions). Open items are human visual polish sign-off (`THM03`) and physical Windows 10/11 hardware verification & `EXP-W2-BLUR` benchmarking (`THM04`).
 
 ## Tasks & Verification Gates
 
@@ -28,6 +28,16 @@ Core macOS appearance work (`THM01`, `THM02`) and Windows Phase W2 visual craft 
 - [ ] **Open — Human visual review.**
   - [ ] Visually verify all 6 optical blur styles, Light/Dark tint sliders, Theme Studio inline rename/save focus rings, Reduce Transparency, Reduce Motion and Increase Contrast over bright, dark and busy desktop apps on macOS (`APP_STORE_SUBMISSION.md` A42).
   - [ ] Decide whether to regenerate `AppStore/Screenshots/03_kyoto_washi_themes_gallery.png` (via `AppStoreScreenshotGeneratorTests`) so App Store listing screenshots showcase the new Theme Studio UI and updated backdrop styling.
+
+### `THM05` — Summon Micro-Fade (`40 ms`), Single-Pass Blur Compositing, Distinct Optical Presets & Instant UI Hover Popovers
+- [x] **Completed December 2, 2026 (implementation & automated verification).**
+  - Shortened summon show transition in `OverlayWindowController.swift` from `140 ms` to a crisp **`40 ms` micro-fade** (`0 ms` under Reduce Motion), added launch-time hidden panel pre-warming (`prewarmOverlayPanel()` in `SummonApp.swift`), and guarded unchanged `@Observable` transient resets in `CanvasStore.swift`.
+  - Enabled single-pass WindowServer backdrop blur compositing (`\.hasActiveWindowBackdropBlur` in `AdaptiveSurface.swift` & `OverlayRootView.swift`) so cards, Master List/Editor panels, and HUD pills skip spawning 30+ redundant per-view `NSVisualEffectView` (`CABackdropLayer`) instances whenever full-screen `BackdropBlurLayer` is active—while preserving per-surface frosted blur when Backdrop Blur is `None`.
+  - Replaced continuous `.blur(radius:)` badge re-rasterization in `CardVisualComponents.swift` with a zero-filter GPU `RadialGradient` halo and paused `.repeatForever` animations while the overlay is hidden (`\.isSurfaceAnimationActive`) to eliminate background idle CPU burn.
+  - Separated all 6 `BackdropBlurStyle` optical profiles (`BackdropBlurOpticalSpec` in `AdaptiveSurface.swift`), fixed macOS 15 `CAChameleonLayer` (`"desktop tint"`) / dark HUD `fill` bleed, and added a Retina 2x `etchedFrostGrain` micro-crystal texture.
+  - Replaced the fixed bottom inspector bar and delayed macOS `.help()` tooltips in `ThemeStudioView.swift` & `ThemePickerView.swift` with an instant, non-blocking (`allowsHitTesting(false)`) UI-designed floating hover popover (`StyleHoverPopoverOverlay`) across Backdrop Blur presets, Surface Effect chips, and Theme tiles.
+  - **Evidence:** `./scripts/verify_app_store_ready.sh` passed all 6 stages (`69/69` Release `-O` XCTests incl. `testBackdropBlurOpticalDistinctnessHoverDetailsAndSummonTiming`, `1,060` doc links verified, Universal `x86_64 + arm64` App Store archive, sandboxed smoke launch), `./scripts/build_direct.sh` succeeded (`x86_64 + arm64` Direct archive), `0` Swift 6 warnings across both schemes, and reinstalled `/Applications/Summon Direct.app` (PID `24988`, matching `.summon.lock`, measured `0.0%` idle CPU vs. `13.8%` previously).
+  - **Note on Windows parity follow-up:** Aligning Windows `OverlayWindowController.ts` summon fade (`40 ms`) and `ThemeStudio.tsx` instant floating hover popovers can be folded into the open Windows Phase W2 polish pass (`THM04`).
 
 ### `THM04` — Windows Phase W2 Visual Craft & Theme Studio Parity
 - [ ] **In progress — Implementation & automated checks complete November 30, 2026; physical Windows 10/11 `EXP-W2-BLUR` benchmark & visual audit open ([Windows Direct Parity Design](../projects/windows-direct-parity-design.md#phase-w2--full-visual-craft--theme-studio-parity-win02--thm04)).**

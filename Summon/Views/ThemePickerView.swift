@@ -1,7 +1,26 @@
 import SwiftUI
 
-/// Shared hover detail payload displayed cleanly in the live inspector bar when hovering any
-/// Surface Effect chip or Theme tile in either the in-app popover or Settings gallery.
+/// Coordinate-space name shared by `ThemeStudioView` so hovered chips and theme cards anchor
+/// an instant floating UI popover without AppKit `NSPopover` focus-stealing or 1-second OS tooltip lag.
+let themeStudioCoordinateSpaceName = "themeStudioSpace"
+
+/// Identifies which style control is currently hovered so `ThemeStudioView` resolves live
+/// active/default badges and theme colors even while clicking options under the pointer.
+enum HoveredStyleTarget: Equatable, Hashable, Sendable {
+    case backdropBlur(BackdropBlurStyle)
+    case surfaceMaterial(ThemeMaterialStyle)
+    case builtInTheme(String)
+    case customTheme(String)
+}
+
+/// Live hover anchor pairing a `HoveredStyleTarget` with its measured frame in `themeStudioSpace`.
+struct AnchoredStyleHover: Equatable {
+    var target: HoveredStyleTarget
+    var anchorFrame: CGRect
+}
+
+/// Shared hover detail payload displayed in the instant floating UI hover popover when hovering any
+/// Backdrop Blur preset, Surface Effect chip, or Theme tile in either the HUD popover or Settings.
 struct StyleHoverDetail: Equatable {
     let title: String
     let subtitleBadge: String?
@@ -9,16 +28,18 @@ struct StyleHoverDetail: Equatable {
     let description: String
     let tags: [String]
     let accentColor: Color
+    let isCurrentlyActive: Bool
 
     static func forTheme(
         _ theme: AppTheme,
         scheme: ColorScheme,
+        isSelected: Bool = false,
         customMaterialOverride: ThemeMaterialStyle? = nil
     ) -> StyleHoverDetail {
         let resolved = theme.resolve(for: scheme)
         let displayedMaterial = customMaterialOverride ?? theme.traits.materialStyle
         let badge = customMaterialOverride != nil
-            ? "\(displayedMaterial.displayName) (Custom)"
+            ? "\(displayedMaterial.displayName) · Custom"
             : displayedMaterial.displayName
         let tags: [String] = {
             guard let customMaterialOverride else { return theme.tags }
@@ -34,99 +55,319 @@ struct StyleHoverDetail: Equatable {
                 ? "\(theme.tagline). Customized with \(displayedMaterial.displayName.lowercased()) — click \(theme.name) again to restore \(theme.traits.materialStyle.displayName.lowercased())."
                 : theme.detailedDescription,
             tags: tags,
-            accentColor: resolved.accent
+            accentColor: resolved.accent,
+            isCurrentlyActive: isSelected
         )
     }
 
     static func forMaterial(
         _ material: ThemeMaterialStyle,
         activeTheme: AppTheme,
-        resolved: ResolvedTheme
+        resolved: ResolvedTheme,
+        isSelected: Bool = false
     ) -> StyleHoverDetail {
         let isSignature = (material == activeTheme.traits.materialStyle)
-        let badge = isSignature ? "\(activeTheme.name) Default" : "Custom Finish"
+        let badge = isSignature ? "\(activeTheme.name) Default" : "Surface Finish"
         return StyleHoverDetail(
             title: material.displayName,
             subtitleBadge: badge,
             symbolName: material.symbolName,
             description: material.detailedDescription,
             tags: material.tags,
-            accentColor: resolved.accent
+            accentColor: resolved.accent,
+            isCurrentlyActive: isSelected
+        )
+    }
+
+    static func forBackdropBlur(
+        _ style: BackdropBlurStyle,
+        resolved: ResolvedTheme,
+        isSelected: Bool = false
+    ) -> StyleHoverDetail {
+        StyleHoverDetail(
+            title: style.displayName,
+            subtitleBadge: "Backdrop Blur",
+            symbolName: style.symbolName,
+            description: style.detailedDescription,
+            tags: style.tags,
+            accentColor: resolved.accent,
+            isCurrentlyActive: isSelected
         )
     }
 }
 
-/// Reusable fixed-height live detail & tags inspector bar for hovering themes and surface effects.
-struct StyleHoverInspectorBar: View {
+/// Directional pointer triangle connecting `StyleHoverPopoverCard` to the hovered control.
+private struct HoverPopoverCaret: Shape {
+    let pointingUp: Bool
+
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        if pointingUp {
+            p.move(to: CGPoint(x: rect.midX, y: rect.minY))
+            p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+            p.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        } else {
+            p.move(to: CGPoint(x: rect.minX, y: rect.minY))
+            p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+            p.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+        }
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// Instant, UI-designed floating hover card showing an option's icon badge, status pill, vivid description,
+/// and characteristic pill tags—positioned automatically above or below the hovered item without clipping
+/// or intercepting mouse clicks (`allowsHitTesting(false)`).
+struct StyleHoverPopoverOverlay: View {
     let detail: StyleHoverDetail
-    let isHoveredPreview: Bool
+    let anchorFrame: CGRect
+    let containerSize: CGSize
+    let compact: Bool
+
+    @State private var measuredCardHeight: CGFloat = 108
     @Environment(\.resolvedTheme) private var theme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Image(systemName: detail.symbolName)
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(detail.accentColor)
+        let horizontalMargin: CGFloat = 8
+        let maxWidth: CGFloat = compact ? 290 : 322
+        let cardWidth = min(maxWidth, max(210, containerSize.width - horizontalMargin * 2))
+        let caretWidth: CGFloat = 13
+        let caretHeight: CGFloat = 6.5
+        let gap: CGFloat = 6
 
-                Text(detail.title)
-                    .font(.system(size: 12, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
-                    .foregroundStyle(theme.textPrimary)
-                    .lineLimit(1)
+        // Prefer floating above the hovered chip; flip cleanly below when near the top of the panel/popover.
+        let spaceAbove = anchorFrame.minY
+        let spaceBelow = containerSize.height - anchorFrame.maxY
+        let placeAbove = spaceAbove >= (measuredCardHeight + caretHeight + gap + 8) || spaceAbove > spaceBelow
 
-                if let badge = detail.subtitleBadge {
-                    Text(badge)
-                        .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundStyle(detail.accentColor)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1.5)
-                        .background(Capsule().fill(detail.accentColor.opacity(0.13)))
-                }
+        let halfW = cardWidth * 0.5
+        let minCenterX = halfW + horizontalMargin
+        let maxCenterX = max(minCenterX, containerSize.width - halfW - horizontalMargin)
+        let clampedCenterX = min(max(minCenterX, anchorFrame.midX), maxCenterX)
+        let caretOffsetX = max(-halfW + 20, min(halfW - 20, anchorFrame.midX - clampedCenterX))
 
-                Spacer(minLength: 4)
+        let totalHeight = measuredCardHeight + caretHeight
+        let rawCenterY = placeAbove
+            ? (anchorFrame.minY - gap - totalHeight * 0.5)
+            : (anchorFrame.maxY + gap + totalHeight * 0.5)
+        let clampedCenterY = min(
+            max(totalHeight * 0.5 + 4, rawCenterY),
+            max(totalHeight * 0.5 + 4, containerSize.height - totalHeight * 0.5 - 4)
+        )
 
-                Text(isHoveredPreview ? "Previewing" : "Active")
-                    .font(.system(size: 9.5, weight: .medium))
-                    .foregroundStyle(theme.textTertiary)
+        VStack(spacing: 0) {
+            if !placeAbove {
+                HoverPopoverCaret(pointingUp: true)
+                    .fill(theme.panelSurface)
+                    .frame(width: caretWidth, height: caretHeight)
+                    .overlay(
+                        HoverPopoverCaret(pointingUp: true)
+                            .stroke(detail.accentColor.opacity(theme.isDark ? 0.48 : 0.36), lineWidth: 1)
+                    )
+                    .offset(x: caretOffsetX, y: 1)
+                    .zIndex(2)
             }
 
+            popoverBody(width: cardWidth)
+                .background(
+                    GeometryReader { geo in
+                        Color.clear
+                            .onAppear {
+                                if abs(measuredCardHeight - geo.size.height) > 0.5 {
+                                    measuredCardHeight = geo.size.height
+                                }
+                            }
+                            .onChange(of: geo.size.height) { _, newHeight in
+                                if abs(measuredCardHeight - newHeight) > 0.5 {
+                                    measuredCardHeight = newHeight
+                                }
+                            }
+                    }
+                )
+                .zIndex(1)
+
+            if placeAbove {
+                HoverPopoverCaret(pointingUp: false)
+                    .fill(theme.panelSurface)
+                    .frame(width: caretWidth, height: caretHeight)
+                    .overlay(
+                        HoverPopoverCaret(pointingUp: false)
+                            .stroke(detail.accentColor.opacity(theme.isDark ? 0.48 : 0.36), lineWidth: 1)
+                    )
+                    .offset(x: caretOffsetX, y: -1)
+                    .zIndex(2)
+            }
+        }
+        .shadow(color: Color.black.opacity(theme.isDark ? 0.42 : 0.14), radius: 2.5, x: 0, y: 1)
+        .shadow(color: Color.black.opacity(theme.isDark ? 0.52 : 0.20), radius: 18, x: 0, y: 8)
+        .position(x: clampedCenterX, y: clampedCenterY)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func popoverBody(width: CGFloat) -> some View {
+        let radius = max(11, min(15, theme.traits.controlCornerRadius + 3))
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+
+        return VStack(alignment: .leading, spacing: 8) {
+            // Top header: Tinted icon squircle + Title + Subtitle capsule + Active pill
+            HStack(spacing: 8) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(detail.accentColor.opacity(theme.isDark ? 0.20 : 0.13))
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .strokeBorder(detail.accentColor.opacity(0.32), lineWidth: 0.75)
+                    Image(systemName: detail.symbolName)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(detail.accentColor)
+                }
+                .frame(width: 26, height: 26)
+
+                VStack(alignment: .leading, spacing: 1.5) {
+                    HStack(spacing: 5) {
+                        Text(detail.title)
+                            .font(.system(size: 12.5, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
+                            .foregroundStyle(theme.textPrimary)
+                            .lineLimit(1)
+
+                        Spacer(minLength: 2)
+
+                        if detail.isCurrentlyActive {
+                            HStack(spacing: 3) {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .font(.system(size: 9, weight: .bold))
+                                Text("Active")
+                                    .font(.system(size: 9.5, weight: .semibold))
+                            }
+                            .foregroundStyle(detail.accentColor)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(detail.accentColor.opacity(theme.isDark ? 0.18 : 0.12)))
+                        }
+                    }
+
+                    if let badge = detail.subtitleBadge {
+                        Text(badge)
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(detail.accentColor.opacity(0.92))
+                            .lineLimit(1)
+                    }
+                }
+            }
+
+            // Rich multi-line description
             Text(detail.description)
-                .font(.system(size: 11))
+                .font(.system(size: 11.2, weight: .regular))
                 .foregroundStyle(theme.textSecondary)
-                .lineLimit(2)
+                .lineSpacing(1.6)
+                .lineLimit(3)
                 .fixedSize(horizontal: false, vertical: true)
 
+            // Characteristic pill tags
             HStack(spacing: 5) {
                 ForEach(detail.tags, id: \.self) { tag in
-                    Text(tag)
-                        .font(.system(size: 9.5, weight: .medium))
-                        .foregroundStyle(theme.textPrimary.opacity(0.86))
-                        .padding(.horizontal, 6.5)
-                        .padding(.vertical, 2)
-                        .background(
-                            Capsule().fill(theme.subtleFill)
-                        )
-                        .overlay(
-                            Capsule().strokeBorder(theme.border.opacity(0.7), lineWidth: 0.6)
-                        )
+                    HStack(spacing: 4) {
+                        Circle()
+                            .fill(detail.accentColor.opacity(0.80))
+                            .frame(width: 4, height: 4)
+                        Text(tag)
+                            .font(.system(size: 9.5, weight: .medium))
+                            .foregroundStyle(theme.textPrimary.opacity(0.90))
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 6.5)
+                    .padding(.vertical, 2.5)
+                    .background(Capsule().fill(theme.subtleFill))
+                    .overlay(
+                        Capsule().strokeBorder(theme.border.opacity(0.85), lineWidth: 0.65)
+                    )
                 }
                 Spacer(minLength: 0)
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity, minHeight: 74, alignment: .topLeading)
+        .padding(.horizontal, 11)
+        .padding(.vertical, 10)
+        .frame(width: width, alignment: .topLeading)
         .background(
-            RoundedRectangle(cornerRadius: max(8, theme.traits.controlCornerRadius), style: .continuous)
-                .fill(theme.inputBackground.opacity(theme.isDark ? 0.65 : 0.78))
+            ZStack {
+                theme.panelSurface.opacity(theme.isDark ? 0.98 : 0.99)
+                LinearGradient(
+                    colors: [
+                        detail.accentColor.opacity(theme.isDark ? 0.13 : 0.08),
+                        Color.clear
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            }
+            .clipShape(shape)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: max(8, theme.traits.controlCornerRadius), style: .continuous)
-                .strokeBorder(
-                    isHoveredPreview ? detail.accentColor.opacity(0.45) : theme.border,
-                    lineWidth: isHoveredPreview ? 1.1 : 0.8
-                )
+            shape.strokeBorder(
+                LinearGradient(
+                    colors: [
+                        detail.accentColor.opacity(theme.isDark ? 0.56 : 0.42),
+                        theme.border.opacity(0.95)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                lineWidth: 1.05
+            )
         )
+    }
+}
+
+/// Attaches zero-delay hover tracking in `themeStudioSpace` to any style chip or theme card.
+private struct StyleHoverAnchorModifier: ViewModifier {
+    let target: HoveredStyleTarget
+    @Binding var activeHover: AnchoredStyleHover?
+    let containerHeight: CGFloat
+
+    @State private var measuredFrame: CGRect = .zero
+    @State private var isPointerInside: Bool = false
+
+    func body(content: Content) -> some View {
+        content
+            .background(
+                GeometryReader { geo in
+                    let frame = geo.frame(in: .named(themeStudioCoordinateSpaceName))
+                    Color.clear
+                        .onAppear {
+                            measuredFrame = frame
+                        }
+                        .onChange(of: frame) { _, updated in
+                            measuredFrame = updated
+                            guard isPointerInside, activeHover?.target == target else { return }
+                            // Dismiss cleanly if scrolled out of the visible viewport; otherwise follow smoothly
+                            if containerHeight > 0 && (updated.maxY < 42 || updated.minY > containerHeight - 8) {
+                                activeHover = nil
+                            } else {
+                                activeHover = AnchoredStyleHover(target: target, anchorFrame: updated)
+                            }
+                        }
+                }
+            )
+            .onHover { hovering in
+                isPointerInside = hovering
+                if hovering {
+                    guard measuredFrame.width > 0 else { return }
+                    activeHover = AnchoredStyleHover(target: target, anchorFrame: measuredFrame)
+                } else if activeHover?.target == target {
+                    activeHover = nil
+                }
+            }
+    }
+}
+
+extension View {
+    func styleHoverPopoverTarget(
+        _ target: HoveredStyleTarget,
+        activeHover: Binding<AnchoredStyleHover?>,
+        containerHeight: CGFloat = 0
+    ) -> some View {
+        modifier(StyleHoverAnchorModifier(target: target, activeHover: activeHover, containerHeight: containerHeight))
     }
 }
 
@@ -136,8 +377,10 @@ struct SurfaceEffectPickerView: View {
     let activeMaterial: ThemeMaterialStyle
     let themeSignatureMaterial: ThemeMaterialStyle
     let compact: Bool
+    var activeHover: Binding<AnchoredStyleHover?>? = nil
+    var containerHeight: CGFloat = 0
     let onSelect: (ThemeMaterialStyle) -> Void
-    let onHoverChanged: (ThemeMaterialStyle?) -> Void
+    var onHoverChanged: ((ThemeMaterialStyle?) -> Void)? = nil
 
     @State private var hoveredMaterial: ThemeMaterialStyle?
     @Environment(\.resolvedTheme) private var theme
@@ -166,7 +409,7 @@ struct SurfaceEffectPickerView: View {
         let isHovered = (hoveredMaterial == material)
         let isSignature = (material == themeSignatureMaterial)
 
-        Button {
+        let button = Button {
             onSelect(material)
         } label: {
             HStack(spacing: 4) {
@@ -201,15 +444,24 @@ struct SurfaceEffectPickerView: View {
         .onHover { hovering in
             if hovering {
                 hoveredMaterial = material
-                onHoverChanged(material)
+                onHoverChanged?(material)
             } else if hoveredMaterial == material {
                 hoveredMaterial = nil
-                onHoverChanged(nil)
+                onHoverChanged?(nil)
             }
         }
-        .help("\(material.displayName) — \(material.detailedDescription)\nTags: \(material.tags.joined(separator: " • "))")
         .accessibilityLabel("\(material.displayName). \(material.detailedDescription)")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+
+        if let activeHover {
+            button.styleHoverPopoverTarget(
+                .surfaceMaterial(material),
+                activeHover: activeHover,
+                containerHeight: containerHeight
+            )
+        } else {
+            button
+        }
     }
 
     private func compactLabel(for material: ThemeMaterialStyle) -> String {
@@ -382,7 +634,6 @@ struct ThemePreviewCardView: View {
             isHovering = hovering
             onHoverChanged?(hovering)
         }
-        .help("\(appTheme.name) (\(displayedMaterial.displayName))\n\(appTheme.detailedDescription)\nTags: \(appTheme.tags.joined(separator: " • "))")
         .accessibilityLabel("\(appTheme.name) theme. \(appTheme.detailedDescription)")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }

@@ -416,8 +416,12 @@ public final class CanvasStore {
 
     public func beginOverlayInvocation(usableSize: CGSize) {
         currentInvocationToken = UUID()
-        usableCanvasSize = usableSize
-        isOverlayVisible = true
+        if usableCanvasSize != usableSize {
+            usableCanvasSize = usableSize
+        }
+        if !isOverlayVisible {
+            isOverlayVisible = true
+        }
         clearTransientStateForOverview()
         if let persistenceError {
             errorBanner = "Unsaved changes: \(persistenceError)"
@@ -430,7 +434,9 @@ public final class CanvasStore {
         sealActiveEditingRevisionIfNeeded()
         cancelPendingCopy()
         commitPendingSaveAsyncIfDirty()
-        isOverlayVisible = false
+        if isOverlayVisible {
+            isOverlayVisible = false
+        }
         clearTransientStateForOverview()
         currentInvocationToken = UUID()
     }
@@ -439,28 +445,28 @@ public final class CanvasStore {
         let closingCardId = editingCardId
         if closingCardId != nil {
             sealActiveEditingRevisionIfNeeded()
+            editingCardId = nil
         }
-        editingCardId = nil
-        editorBackStack.removeAll()
-        currentEditorCaretLocation = 0
-        isNewCardTypePickerOpen = false
-        isAtPickerOpen = false
-        isIconPickerOpen = false
-        isThemePickerOpen = false
-        isProfileSwitcherOpen = false
-        isProfileManagementOpen = false
-        isNewProfilePromptOpen = false
-        deleteBlockedParents = nil
-        deleteConfirmationCardId = nil
-        historyModalCardId = nil
-        isWorkspaceTrashOpen = false
-        pendingSyncOffTarget = nil
-        activeBasicLimitPrompt = nil
-        highlightedCardId = nil
-        activeDescriptionCardId = nil
-        isShiftSnappingActive = false
-        activeSnapPoint = nil
-        copiedToast = nil
+        if !editorBackStack.isEmpty { editorBackStack.removeAll() }
+        if currentEditorCaretLocation != 0 { currentEditorCaretLocation = 0 }
+        if isNewCardTypePickerOpen { isNewCardTypePickerOpen = false }
+        if isAtPickerOpen { isAtPickerOpen = false }
+        if isIconPickerOpen { isIconPickerOpen = false }
+        if isThemePickerOpen { isThemePickerOpen = false }
+        if isProfileSwitcherOpen { isProfileSwitcherOpen = false }
+        if isProfileManagementOpen { isProfileManagementOpen = false }
+        if isNewProfilePromptOpen { isNewProfilePromptOpen = false }
+        if deleteBlockedParents != nil { deleteBlockedParents = nil }
+        if deleteConfirmationCardId != nil { deleteConfirmationCardId = nil }
+        if historyModalCardId != nil { historyModalCardId = nil }
+        if isWorkspaceTrashOpen { isWorkspaceTrashOpen = false }
+        if pendingSyncOffTarget != nil { pendingSyncOffTarget = nil }
+        if activeBasicLimitPrompt != nil { activeBasicLimitPrompt = nil }
+        if highlightedCardId != nil { highlightedCardId = nil }
+        if activeDescriptionCardId != nil { activeDescriptionCardId = nil }
+        if isShiftSnappingActive { isShiftSnappingActive = false }
+        if activeSnapPoint != nil { activeSnapPoint = nil }
+        if copiedToast != nil { copiedToast = nil }
         toastDismissTask?.cancel()
         toastDismissTask = nil
         if let closingCardId {

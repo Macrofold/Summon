@@ -201,4 +201,78 @@ final class ThemeCatalogTests: XCTestCase {
         XCTAssertTrue(relaunched.settings.customThemes.isEmpty)
         XCTAssertEqual(relaunched.settings.themeId, ThemeCatalog.alabasterMonograph.id)
     }
+
+    @MainActor
+    func testBackdropBlurOpticalDistinctnessHoverDetailsAndSummonTiming() {
+        // 1. Summon show micro-fade stays locked at crisp 40 ms
+        XCTAssertEqual(OverlayWindowController.summonFadeInDuration, 0.04, accuracy: 0.0001)
+
+        // 2. Every BackdropBlurStyle exposes rich UI hover popover metadata
+        for style in BackdropBlurStyle.allCases {
+            XCTAssertFalse(style.symbolName.isEmpty)
+            XCTAssertFalse(style.shortDescription.isEmpty)
+            XCTAssertFalse(style.detailedDescription.isEmpty)
+            XCTAssertGreaterThanOrEqual(style.tags.count, 3)
+        }
+
+        // 3. All 6 BackdropBlurStyle presets produce clearly separated optical profiles in Light & Dark modes
+        for isDark in [false, true] {
+            let noneSpec = BackdropBlurOpticalSpec.resolve(style: .none, intensity: 0.5, isDark: isDark)
+            let mistSpec = BackdropBlurOpticalSpec.resolve(style: .softMist, intensity: 0.5, isDark: isDark)
+            let clearSpec = BackdropBlurOpticalSpec.resolve(style: .clearFrost, intensity: 0.5, isDark: isDark)
+            let vibrantSpec = BackdropBlurOpticalSpec.resolve(style: .appleVibrancy, intensity: 0.5, isDark: isDark)
+            let etchedSpec = BackdropBlurOpticalSpec.resolve(style: .etchedGlass, intensity: 0.5, isDark: isDark)
+            let cinemaSpec = BackdropBlurOpticalSpec.resolve(style: .cinemaBokeh, intensity: 0.5, isDark: isDark)
+
+            XCTAssertEqual(noneSpec.blurRadius, 0)
+            XCTAssertLessThan(mistSpec.blurRadius, clearSpec.blurRadius - 6.0)
+            XCTAssertGreaterThan(mistSpec.mistHazeOpacity, 0.03)
+
+            XCTAssertEqual(clearSpec.mistHazeOpacity, 0)
+            XCTAssertEqual(clearSpec.etchedGrainOpacity, 0)
+
+            XCTAssertGreaterThan(vibrantSpec.saturation, 1.85)
+            XCTAssertGreaterThan(vibrantSpec.vibrancySheenOpacity, 0.03)
+
+            XCTAssertGreaterThan(etchedSpec.etchedGrainOpacity, 0.10)
+            XCTAssertGreaterThan(etchedSpec.etchedMatteLiftOpacity, 0.02)
+            XCTAssertLessThan(etchedSpec.saturation, 0.95)
+
+            XCTAssertGreaterThan(cinemaSpec.blurRadius, clearSpec.blurRadius * 2.2)
+            XCTAssertGreaterThan(cinemaSpec.cinemaVignetteOpacity, 0.05)
+
+            // Every pair of presets must produce a distinct optical spec
+            let allSpecs = [noneSpec, mistSpec, clearSpec, vibrantSpec, etchedSpec, cinemaSpec]
+            for i in 0..<allSpecs.count {
+                for j in (i + 1)..<allSpecs.count {
+                    XCTAssertNotEqual(allSpecs[i], allSpecs[j], "Blur styles at indices \(i) and \(j) must differ")
+                }
+            }
+        }
+
+        // 4. Instant UI Hover Popover detail payloads accurately track active vs previewed states
+        let resolvedStudio = ThemeCatalog.studio.resolve(for: .dark)
+        let activeBlurDetail = StyleHoverDetail.forBackdropBlur(.clearFrost, resolved: resolvedStudio, isSelected: true)
+        XCTAssertTrue(activeBlurDetail.isCurrentlyActive)
+        XCTAssertEqual(activeBlurDetail.subtitleBadge, "Backdrop Blur")
+        XCTAssertEqual(activeBlurDetail.tags.count, 3)
+
+        let customMaterialDetail = StyleHoverDetail.forMaterial(
+            .prismGlass,
+            activeTheme: ThemeCatalog.studio,
+            resolved: resolvedStudio,
+            isSelected: false
+        )
+        XCTAssertFalse(customMaterialDetail.isCurrentlyActive)
+        XCTAssertEqual(customMaterialDetail.subtitleBadge, "Surface Finish")
+
+        let defaultMaterialDetail = StyleHoverDetail.forMaterial(
+            .frostedGlass,
+            activeTheme: ThemeCatalog.studio,
+            resolved: resolvedStudio,
+            isSelected: true
+        )
+        XCTAssertTrue(defaultMaterialDetail.isCurrentlyActive)
+        XCTAssertEqual(defaultMaterialDetail.subtitleBadge, "Studio Default")
+    }
 }

@@ -638,6 +638,7 @@ struct AdaptiveGlassControlModifier: ViewModifier {
 struct ContentPanelSurfaceModifier: ViewModifier {
     let customCornerRadius: CGFloat?
     let elevation: CGFloat
+    var isFocused: Bool = false
     @Environment(\.resolvedTheme) private var theme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
@@ -684,6 +685,13 @@ struct ContentPanelSurfaceModifier: ViewModifier {
             )
             .clipShape(shape)
             .overlay(ThemeMaterialRimOverlay(cornerRadius: radius, theme: theme, increasedContrast: contrast == .increased))
+            .overlay {
+                if isFocused {
+                    shape
+                        .strokeBorder(theme.accent.opacity(theme.isDark ? 0.72 : 0.62), lineWidth: 1.5)
+                        .allowsHitTesting(false)
+                }
+            }
             // Sharp contact shadow + diffuse realistic elevation shadow
             .shadow(color: Color.black.opacity(theme.isDark ? 0.34 : 0.09), radius: 2, x: 0, y: 1)
             .shadow(
@@ -861,8 +869,26 @@ extension View {
         modifier(AdaptiveGlassControlModifier(customCornerRadius: cornerRadius))
     }
 
-    func contentPanelSurface(cornerRadius: CGFloat? = nil, elevation: CGFloat = 18) -> some View {
-        modifier(ContentPanelSurfaceModifier(customCornerRadius: cornerRadius, elevation: elevation))
+    func contentPanelSurface(cornerRadius: CGFloat? = nil, elevation: CGFloat = 18, isFocused: Bool = false) -> some View {
+        modifier(ContentPanelSurfaceModifier(customCornerRadius: cornerRadius, elevation: elevation, isFocused: isFocused))
+    }
+
+    /// Passively registers this view's screen bounds with `OverlayPanel` so clicking anywhere inside it
+    /// (including buttons, scroll views, text fields, `WKWebView`, or `SwiftTerm`) reliably updates
+    /// `store.focusedSurface` without ever intercepting or blocking mouse events.
+    func trackOverlayFocusSurface(
+        _ surface: OverlayFocusedSurface,
+        layerPriority: Int,
+        subOrder: Int = 0
+    ) -> some View {
+        background(
+            OverlayFocusRegionBridge(
+                surface: surface,
+                layerPriority: layerPriority,
+                subOrder: subOrder
+            )
+            .allowsHitTesting(false)
+        )
     }
 
     func themedCardSurface(
@@ -881,6 +907,75 @@ extension View {
             isFocused: isFocused,
             isJustCopied: isJustCopied
         ))
+    }
+}
+
+/// Passive zero-hit-test AppKit marker registering a SwiftUI surface's frame with `OverlayPanel`.
+/// Because `hitTest(_:)` returns `nil`, it never steals clicks, drags, scroll events, or cursor rects.
+private struct OverlayFocusRegionBridge: NSViewRepresentable {
+    let surface: OverlayFocusedSurface
+    let layerPriority: Int
+    let subOrder: Int
+
+    func makeNSView(context: Context) -> FocusRegionMarkerNSView {
+        let view = FocusRegionMarkerNSView()
+        view.updateRegistration(surface: surface, layerPriority: layerPriority, subOrder: subOrder)
+        return view
+    }
+
+    func updateNSView(_ nsView: FocusRegionMarkerNSView, context: Context) {
+        nsView.updateRegistration(surface: surface, layerPriority: layerPriority, subOrder: subOrder)
+    }
+
+    final class FocusRegionMarkerNSView: NSView {
+        private let regionId = UUID()
+        private weak var registeredPanel: OverlayPanel?
+        private var currentSurface: OverlayFocusedSurface = .none
+        private var currentLayerPriority: Int = 0
+        private var currentSubOrder: Int = 0
+
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            nil
+        }
+
+        func updateRegistration(surface: OverlayFocusedSurface, layerPriority: Int, subOrder: Int) {
+            currentSurface = surface
+            currentLayerPriority = layerPriority
+            currentSubOrder = subOrder
+            syncWithPanel()
+        }
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            super.viewWillMove(toWindow: newWindow)
+            if newWindow == nil {
+                registeredPanel?.unregisterFocusRegion(id: regionId)
+                registeredPanel = nil
+            }
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            syncWithPanel()
+        }
+
+        private func syncWithPanel() {
+            if let panel = window as? OverlayPanel {
+                if let prev = registeredPanel, prev !== panel {
+                    prev.unregisterFocusRegion(id: regionId)
+                }
+                registeredPanel = panel
+                panel.registerFocusRegion(
+                    id: regionId,
+                    view: self,
+                    surface: currentSurface,
+                    layerPriority: currentLayerPriority,
+                    subOrder: currentSubOrder
+                )
+            } else if let prev = registeredPanel {
+                prev.unregisterFocusRegion(id: regionId)
+                registeredPanel = nil
+            }
+        }
     }
 }
 

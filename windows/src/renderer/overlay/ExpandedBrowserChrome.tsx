@@ -30,6 +30,10 @@ export const ExpandedBrowserChrome: React.FC<ExpandedBrowserChromeProps> = ({
   const setBrowserFindOpen = useCanvasStore((s) => s.setBrowserFindOpen);
   const setBrowserHistoryOpen = useCanvasStore((s) => s.setBrowserHistoryOpen);
   const setActiveExpandedBrowserCardId = useCanvasStore((s) => s.setActiveExpandedBrowserCardId);
+  const isFocusedSurface = useCanvasStore(
+    (s) => s.focusedSurface.kind === 'expandedBrowser' && s.focusedSurface.cardId === card.id
+  );
+  const browserZIndexOffset = useCanvasStore((s) => Math.max(0, s.browserZOrder.indexOf(card.id)));
 
   const adapted = adaptedBrowserExpandedFrame(card.browserExpandedFrame, usableSize);
   const [liveFrame, setLiveFrame] = useState<StoredRect | null>(null);
@@ -186,7 +190,8 @@ export const ExpandedBrowserChrome: React.FC<ExpandedBrowserChromeProps> = ({
         display: 'flex',
         flexDirection: 'column',
         overflow: 'hidden',
-        zIndex: 420,
+        zIndex: 420 + browserZIndexOffset,
+        outline: isFocusedSurface ? '1.5px solid var(--accent)' : undefined,
       }}
       onPointerDown={(e) => {
         e.stopPropagation();

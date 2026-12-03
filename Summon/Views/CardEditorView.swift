@@ -255,7 +255,7 @@ struct CardEditorView: View {
                 }
             }
             .frame(width: frame.width, height: frame.height)
-            .contentPanelSurface(elevation: 24)
+            .contentPanelSurface(elevation: 24, isFocused: store.focusedSurface == .cardEditor(card.id))
 
             // Native macOS 8-edge & corner window resize perimeter (with Shift-to-grid snap)
             EdgeResizeOverlay(
@@ -282,6 +282,7 @@ struct CardEditorView: View {
             )
         }
         .frame(width: frame.width, height: frame.height)
+        .trackOverlayFocusSurface(.cardEditor(card.id), layerPriority: 40)
         .onAppear {
             syncLocalFieldsFromStore()
         }
@@ -973,7 +974,7 @@ struct CardEditorView: View {
 
                 if isRunning {
                     Button("Close Session") {
-                        store.browserManager.close(cardId: card.id)
+                        store.closeBrowser(cardId: card.id)
                     }
                     .controlSize(.small)
                 }

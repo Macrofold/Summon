@@ -96,15 +96,85 @@ public struct OverlayPeekStateMachine: Sendable {
 /// Borderless non-activating floating NSPanel configured to appear over full-screen Spaces and Stage Manager
 /// without switching Spaces or stealing activation from the underlying app (§4.1, §4.3).
 final class OverlayPanel: NSPanel {
+    private struct FocusRegionEntry {
+        weak var view: NSView?
+        var surface: OverlayFocusedSurface
+        var layerPriority: Int
+        var subOrder: Int
+    }
+
     var onEscapePressed: (() -> Bool)?
     var onMouseDownInsidePanel: (() -> Void)?
+    /// Called on every mouse-down inside the panel with the topmost hit surface; returns `true` if focus changed.
+    var onMouseDownSurfaceDetected: ((OverlayFocusedSurface) -> Bool)?
+
+    private var focusRegions: [UUID: FocusRegionEntry] = [:]
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
+    func registerFocusRegion(
+        id: UUID,
+        view: NSView,
+        surface: OverlayFocusedSurface,
+        layerPriority: Int,
+        subOrder: Int
+    ) {
+        focusRegions[id] = FocusRegionEntry(
+            view: view,
+            surface: surface,
+            layerPriority: layerPriority,
+            subOrder: subOrder
+        )
+    }
+
+    func unregisterFocusRegion(id: UUID) {
+        focusRegions.removeValue(forKey: id)
+    }
+
+    func resolveTopmostSurface(atWindowPoint point: NSPoint) -> OverlayFocusedSurface {
+        var best: (surface: OverlayFocusedSurface, layer: Int, sub: Int)?
+        var deadIds: [UUID] = []
+
+        for (id, entry) in focusRegions {
+            guard let view = entry.view else {
+                deadIds.append(id)
+                continue
+            }
+            guard view.window === self,
+                  !view.isHiddenOrHasHiddenAncestor,
+                  view.bounds.width > 0,
+                  view.bounds.height > 0 else {
+                continue
+            }
+            let localPoint = view.convert(point, from: nil)
+            if view.bounds.contains(localPoint) {
+                if let current = best {
+                    if entry.layerPriority > current.layer
+                        || (entry.layerPriority == current.layer && entry.subOrder > current.sub) {
+                        best = (entry.surface, entry.layerPriority, entry.subOrder)
+                    }
+                } else {
+                    best = (entry.surface, entry.layerPriority, entry.subOrder)
+                }
+            }
+        }
+
+        for id in deadIds {
+            focusRegions.removeValue(forKey: id)
+        }
+        return best?.surface ?? .none
+    }
+
     override func sendEvent(_ event: NSEvent) {
         if event.type == .leftMouseDown || event.type == .rightMouseDown {
             onMouseDownInsidePanel?()
+            let hitSurface = resolveTopmostSurface(atWindowPoint: event.locationInWindow)
+            if onMouseDownSurfaceDetected?(hitSurface) == true {
+                // Resign embedded first responder (e.g. WKWebView / NSTextField / SwiftTerm) from the
+                // previous surface; if the click targets a control in the new surface, super.sendEvent promotes it.
+                makeFirstResponder(nil)
+            }
         }
         super.sendEvent(event)
     }
@@ -543,6 +613,10 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
         newPanel.onMouseDownInsidePanel = { [weak self] in
             self?.promotePeekToInteractiveIfNeeded()
         }
+        newPanel.onMouseDownSurfaceDetected = { [weak self] surface in
+            guard let self else { return false }
+            return self.store.focusSurface(surface)
+        }
 
         let rootView = OverlayRootView(
             store: store,
@@ -652,17 +726,31 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
 
             let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
 
-            // Close linked OAuth popup on Escape regardless of which panel is key
-            if event.keyCode == 53,
-               mods.intersection([.command, .option, .control]).isEmpty,
-               let eventWindow = event.window,
+            // Close linked OAuth popup on Escape or ⌘W regardless of which panel is key
+            if let eventWindow = event.window,
                eventWindow.identifier == BrowserSession.oauthPopupWindowIdentifier {
-                eventWindow.close()
-                return nil
+                if event.keyCode == 53, mods.intersection([.command, .option, .control]).isEmpty {
+                    eventWindow.close()
+                    return nil
+                }
+                if mods == [.command], event.charactersIgnoringModifiers?.lowercased() == "w" {
+                    eventWindow.close()
+                    return nil
+                }
             }
 
             // Never hijack keystrokes destined for Settings, Pinned Card windows, or native sheets
             guard event.window === self.panel else { return event }
+
+            // Focused-only Close Window (`⌘W`): closes ONLY the currently focused closable window
+            // (Expanded Browser, Card Editor, AI window, or active modal). Works inside WKWebView / text inputs
+            // and never closes an unfocused browser or the overlay panel itself.
+            if mods == [.command], event.charactersIgnoringModifiers?.lowercased() == "w" {
+                self.promotePeekToInteractiveIfNeeded()
+                _ = self.store.closeFocusedWindow()
+                return nil
+            }
+
             if TerminalSession.isTerminalView(self.panel?.firstResponder) {
                 return event
             }

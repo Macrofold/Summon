@@ -55,6 +55,16 @@ import {
 } from '../../shared/types';
 import type { ActivePlaceholderFillerSession } from '../overlay/InlineMergeTagFillerModal';
 
+export type OverlayFocusedSurface =
+  | { kind: 'none' }
+  | { kind: 'masterList' }
+  | { kind: 'card'; cardId: string }
+  | { kind: 'expandedBrowser'; cardId: string }
+  | { kind: 'cardEditor'; cardId: string }
+  | { kind: 'aiTaskWindow'; cardId: string }
+  | { kind: 'aiChatWindow'; cardId: string }
+  | { kind: 'modal' };
+
 export interface EditorBackStackEntry {
   cardId: string;
   profileId: string;
@@ -107,6 +117,8 @@ export interface CanvasMirrorState {
   browserHistoryOpenByCardId: Record<string, boolean>;
   browserClearConfirmCardId: string | null;
   activeExpandedBrowserCardId: string | null;
+  focusedSurface: OverlayFocusedSurface;
+  browserZOrder: string[];
 
   // Overlay & Transient UI state (local to Overlay renderer)
   isOverlayVisible: boolean;
@@ -197,6 +209,8 @@ export interface CanvasMirrorState {
   setBrowserHistoryOpen: (cardId: string, open: boolean) => void;
   setBrowserClearConfirmCardId: (cardId: string | null) => void;
   setActiveExpandedBrowserCardId: (cardId: string | null) => void;
+  focusSurface: (surface: OverlayFocusedSurface) => void;
+  closeFocusedWindow: () => boolean;
   syncBrowserOcclusion: () => Promise<void>;
 
   setOpenAITaskCardId: (cardId: string | null) => void;
@@ -498,6 +512,8 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
   pendingLauncherConfirmCardId: null,
   hoveredCardId: null,
   highlightedCardId: null,
+  focusedSurface: { kind: 'none' },
+  browserZOrder: [],
 
   editingCardId: null,
   editorBackStack: [],
@@ -1316,6 +1332,7 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
         editorBackStack: nextStack,
         editorRestoreCaretPos: null,
         hoveredCardId: null,
+        focusedSurface: { kind: 'cardEditor', cardId },
       };
     });
     void get().syncBrowserOcclusion();
@@ -1324,24 +1341,30 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
   navigateEditorBack: () => {
     set((s) => {
       if (s.editorBackStack.length === 0) {
-        return { editingCardId: null, editorRestoreCaretPos: null };
+        return {
+          editingCardId: null,
+          editorRestoreCaretPos: null,
+          focusedSurface: s.focusedSurface.kind === 'cardEditor' ? { kind: 'none' } : s.focusedSurface,
+        };
       }
       const prev = s.editorBackStack[s.editorBackStack.length - 1];
       return {
         editingCardId: prev.cardId,
         editorBackStack: s.editorBackStack.slice(0, -1),
         editorRestoreCaretPos: prev.caretPos,
+        focusedSurface: { kind: 'cardEditor', cardId: prev.cardId },
       };
     });
   },
 
   closeCardEditor: () => {
-    set({
+    set((s) => ({
       editingCardId: null,
       editorBackStack: [],
       editorRestoreCaretPos: null,
       highlightedCardId: null,
-    });
+      focusedSurface: s.focusedSurface.kind === 'cardEditor' ? { kind: 'none' } : s.focusedSurface,
+    }));
     void get().syncBrowserOcclusion();
   },
 
@@ -1435,16 +1458,111 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
     void get().syncBrowserOcclusion();
   },
 
-  setActiveExpandedBrowserCardId: (cardId) => set({ activeExpandedBrowserCardId: cardId }),
+  setActiveExpandedBrowserCardId: (cardId) =>
+    set((s) => {
+      if (!cardId) return { activeExpandedBrowserCardId: null };
+      return {
+        activeExpandedBrowserCardId: cardId,
+        focusedSurface: { kind: 'expandedBrowser', cardId },
+        browserZOrder: [...s.browserZOrder.filter((id) => id !== cardId), cardId],
+      };
+    }),
+
+  focusSurface: (surface) =>
+    set((s) => {
+      if (surface.kind === 'expandedBrowser') {
+        return {
+          focusedSurface: surface,
+          activeExpandedBrowserCardId: surface.cardId,
+          browserZOrder: [...s.browserZOrder.filter((id) => id !== surface.cardId), surface.cardId],
+        };
+      }
+      return { focusedSurface: surface };
+    }),
+
+  closeFocusedWindow: () => {
+    const s = get();
+    // Active blocking modals close first on Ctrl+W
+    if (s.activeFillerSession) { s.setActiveFillerSession(null); return true; }
+    if (s.quickJumpOpen) { s.setQuickJumpOpen(false); return true; }
+    if (s.pendingLauncherConfirmCardId) { s.setPendingLauncherConfirmCardId(null); return true; }
+    if (s.deleteConfirmCardId) { s.setDeleteConfirmCardId(null); return true; }
+    if (s.browserClearConfirmCardId) { s.setBrowserClearConfirmCardId(null); return true; }
+    if (s.importModalPayload) { s.setImportModalPayload(null); return true; }
+    if (s.exportModalScope) { s.setExportModalScope(null); return true; }
+    if (s.starterBoardsModalOpen) { s.setStarterBoardsModalOpen(false); return true; }
+    if (s.trashModalOpen) { s.setTrashModalOpen(false); return true; }
+    if (s.themePopoverOpen) { s.setThemePopoverOpen(false); return true; }
+    if (s.profileModalOpen) { s.setProfileModalOpen(false); return true; }
+    if (s.cardTypePickerOpen) { s.setCardTypePickerOpen(false); return true; }
+
+    switch (s.focusedSurface.kind) {
+      case 'expandedBrowser': {
+        const cid = s.focusedSurface.cardId;
+        if (!s.browserStatesByCardId[cid]?.isExpanded) {
+          set({ focusedSurface: { kind: 'none' } });
+          return false;
+        }
+        set((cur) => ({
+          focusedSurface: { kind: 'none' },
+          activeExpandedBrowserCardId:
+            cur.activeExpandedBrowserCardId === cid ? null : cur.activeExpandedBrowserCardId,
+          browserZOrder: cur.browserZOrder.filter((id) => id !== cid),
+        }));
+        void window.summon?.browserClose?.(cid);
+        return true;
+      }
+      case 'cardEditor': {
+        if (s.editingCardId !== s.focusedSurface.cardId) {
+          set({ focusedSurface: { kind: 'none' } });
+          return false;
+        }
+        s.closeCardEditor();
+        return true;
+      }
+      case 'aiTaskWindow': {
+        if (s.openAITaskCardId !== s.focusedSurface.cardId) {
+          set({ focusedSurface: { kind: 'none' } });
+          return false;
+        }
+        s.setOpenAITaskCardId(null);
+        return true;
+      }
+      case 'aiChatWindow': {
+        if (s.openAIChatCardId !== s.focusedSurface.cardId) {
+          set({ focusedSurface: { kind: 'none' } });
+          return false;
+        }
+        s.setOpenAIChatCardId(null);
+        return true;
+      }
+      default:
+        return false;
+    }
+  },
 
   setOpenAITaskCardId: (cardId) => {
-    set({ openAITaskCardId: cardId });
+    set((s) => ({
+      openAITaskCardId: cardId,
+      focusedSurface: cardId
+        ? { kind: 'aiTaskWindow', cardId }
+        : s.focusedSurface.kind === 'aiTaskWindow'
+          ? { kind: 'none' }
+          : s.focusedSurface,
+    }));
     void window.summon.aiTaskSetOpenWindow?.(cardId);
     void get().syncBrowserOcclusion();
   },
 
   setOpenAIChatCardId: (cardId) => {
-    set({ openAIChatCardId: cardId });
+    set((s) => ({
+      openAIChatCardId: cardId,
+      focusedSurface: cardId
+        ? { kind: 'aiChatWindow', cardId }
+        : s.focusedSurface.kind === 'aiChatWindow'
+          ? { kind: 'none' }
+          : s.focusedSurface,
+    }));
     void get().syncBrowserOcclusion();
   },
 
@@ -1497,7 +1615,7 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
     const { cardsById, usableSize } = get();
     const card = cardsById[cardId];
     if (!card || card.cardType !== 'browser') return;
-    set({ activeExpandedBrowserCardId: cardId });
+    get().focusSurface({ kind: 'expandedBrowser', cardId });
     const exp = adaptedBrowserExpandedFrame(card.browserExpandedFrame, usableSize);
     await window.summon.browserExpand(card.id, urlOverride ?? card.browserURL, {
       x: Math.round(exp.x + 8),

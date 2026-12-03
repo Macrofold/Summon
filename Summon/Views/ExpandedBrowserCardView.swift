@@ -130,7 +130,11 @@ struct ExpandedBrowserCardView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .frame(width: frame.width, height: frame.height)
-            .contentPanelSurface(cornerRadius: max(14, theme.traits.panelCornerRadius), elevation: 26)
+            .contentPanelSurface(
+                cornerRadius: max(14, theme.traits.panelCornerRadius),
+                elevation: 26,
+                isFocused: store.focusedSurface == .expandedBrowser(card.id)
+            )
 
             // Native 8-edge & corner resize perimeter with Shift-to-grid snapping
             EdgeResizeOverlay(
@@ -157,6 +161,11 @@ struct ExpandedBrowserCardView: View {
             )
         }
         .frame(width: frame.width, height: frame.height)
+        .trackOverlayFocusSurface(
+            .expandedBrowser(card.id),
+            layerPriority: 30,
+            subOrder: store.browserZOrderIndex(for: card.id)
+        )
         .onAppear {
             addressInput = session.currentURLString
         }
@@ -198,7 +207,7 @@ struct ExpandedBrowserCardView: View {
             // Top-left Close (×) & Minimize (–) controls
             HStack(spacing: 6) {
                 Button {
-                    session.close()
+                    store.closeBrowser(cardId: card.id)
                 } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 8.5, weight: .bold))
@@ -207,11 +216,11 @@ struct ExpandedBrowserCardView: View {
                         .background(Circle().fill(Color(red: 1.0, green: 0.37, blue: 0.34)))
                 }
                 .buttonStyle(.plain)
-                .help("Close browser session (returns to header)")
+                .help("Close browser session (⌘W when focused)")
                 .accessibilityLabel("Close browser")
 
                 Button {
-                    session.minimize()
+                    store.minimizeBrowser(cardId: card.id)
                 } label: {
                     Image(systemName: "minus")
                         .font(.system(size: 8.5, weight: .bold))

@@ -156,7 +156,7 @@ struct AIQuickChatWindowView: View {
             width: max(AIChatPayload.minimumExpandedSize.width, payload.expandedFrame?.width ?? AIChatPayload.defaultExpandedSize.width),
             height: max(AIChatPayload.minimumExpandedSize.height, payload.expandedFrame?.height ?? AIChatPayload.defaultExpandedSize.height)
         )
-        .contentPanelSurface(cornerRadius: 15, elevation: 26)
+        .contentPanelSurface(cornerRadius: 15, elevation: 26, isFocused: store.focusedSurface == .aiChatWindow(card.id))
         .alert(
             "Worktree Has Unsaved Changes",
             isPresented: Binding(

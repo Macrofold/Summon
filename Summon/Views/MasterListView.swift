@@ -65,7 +65,7 @@ struct MasterListView: View {
                 }
             }
             .frame(width: frame.width, height: frame.height)
-            .contentPanelSurface(elevation: 20)
+            .contentPanelSurface(elevation: 20, isFocused: store.focusedSurface == .masterList)
 
             // Native macOS 8-edge & corner invisible window resize perimeter (with Shift-to-grid snap)
             EdgeResizeOverlay(
@@ -92,6 +92,7 @@ struct MasterListView: View {
             )
         }
         .frame(width: frame.width, height: frame.height)
+        .trackOverlayFocusSurface(.masterList, layerPriority: 20)
         .onChange(of: store.isShiftSnappingActive) { _, shiftHeld in
             if isDragging, let raw = rawDragOrigin {
                 let snapped = shiftHeld ? GeometryAdapter.snapToGrid(raw) : raw
@@ -116,9 +117,9 @@ struct MasterListView: View {
     @ViewBuilder
     private func headerBar(scale: ReadingTextScale) -> some View {
         HStack(spacing: 8) {
-            // Active profile switcher button (clicking does NOT start a drag)
+            // Active profile switcher button (clicking does NOT start a drag; renders via in-overlay popover layer)
             Button {
-                store.isProfileSwitcherOpen.toggle()
+                store.toggleProfileSwitcher(from: .masterList)
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "square.stack.3d.up")
@@ -135,16 +136,10 @@ struct MasterListView: View {
                 .padding(.horizontal, 9)
                 .padding(.vertical, 5)
                 .adaptiveGlassControl()
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .layoutPriority(1)
-            .popover(isPresented: Binding(
-                get: { store.isProfileSwitcherOpen },
-                set: { store.isProfileSwitcherOpen = $0 }
-            ), arrowEdge: .bottom) {
-                ProfileSwitcherPopoverView(store: store)
-                    .applyAppTheme(store: store)
-            }
             .help("Switch or manage profiles")
             .accessibilityLabel("Profile switcher, active profile \(store.activeProfile.name)")
 
@@ -555,7 +550,7 @@ private struct MasterListRowView: View {
 
 // MARK: - Scrollable Keyboard-Navigable Profile Switcher Popover (§2.3)
 
-private struct ProfileSwitcherPopoverView: View {
+struct ProfileSwitcherPopoverView: View {
     let store: CanvasStore
     @State private var selectedIndex: Int = 0
     @FocusState private var isListFocused: Bool
@@ -567,7 +562,7 @@ private struct ProfileSwitcherPopoverView: View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Profiles")
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(theme.textSecondary)
                 .padding(.horizontal, 10)
                 .padding(.top, 6)
 
@@ -587,12 +582,12 @@ private struct ProfileSwitcherPopoverView: View {
                                     .frame(width: 14)
                                 Text(profile.name)
                                     .font(.system(size: 13, weight: isActive ? .semibold : .regular))
-                                    .foregroundStyle(.primary)
+                                    .foregroundStyle(theme.textPrimary)
                                     .lineLimit(1)
                                 Spacer()
                                 Text("\(store.cardCount(for: profile.id))")
                                     .font(.system(size: 11))
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(theme.textSecondary)
                             }
                             .padding(.horizontal, 8)
                             .padding(.vertical, 6)
@@ -620,6 +615,7 @@ private struct ProfileSwitcherPopoverView: View {
             } label: {
                 Label("New Profile…", systemImage: "plus")
                     .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(theme.textPrimary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
@@ -633,6 +629,21 @@ private struct ProfileSwitcherPopoverView: View {
             } label: {
                 Label("Manage Profiles…", systemImage: "slider.horizontal.3")
                     .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(theme.textPrimary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                store.isProfileSwitcherOpen = false
+                store.isStarterBoardsGalleryOpen = true
+            } label: {
+                Label("Browse Starter Boards…", systemImage: "sparkles.rectangle.stack")
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(theme.accent)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
@@ -641,8 +652,10 @@ private struct ProfileSwitcherPopoverView: View {
             .buttonStyle(.plain)
         }
         .padding(.vertical, 6)
-        .frame(width: 240)
+        .frame(width: 248)
+        .contentPanelSurface(cornerRadius: 13, elevation: 22)
         .focusable()
+        .focusEffectDisabled()
         .focused($isListFocused)
         .onAppear {
             if let activeIdx = profiles.firstIndex(where: { $0.id == store.activeProfileId }) {

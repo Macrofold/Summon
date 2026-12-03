@@ -234,7 +234,7 @@ struct AITaskResultWindowView: View {
             width: max(520, payload.expandedFrame?.width ?? AITaskPayload.defaultExpandedSize.width),
             height: max(380, payload.expandedFrame?.height ?? AITaskPayload.defaultExpandedSize.height)
         )
-        .contentPanelSurface(cornerRadius: 15, elevation: 26)
+        .contentPanelSurface(cornerRadius: 15, elevation: 26, isFocused: store.focusedSurface == .aiTaskWindow(card.id))
         .alert(
             "Worktree Has Unsaved Changes",
             isPresented: Binding(

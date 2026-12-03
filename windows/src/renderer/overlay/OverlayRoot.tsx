@@ -177,11 +177,17 @@ const ExpandedBrowsersLayer: React.FC = () => {
     )
   );
 
+  const browserZOrder = useCanvasStore((s) => s.browserZOrder);
+
   const expandedBrowsers = useMemo(() => {
-    return Object.values(browserStatesByCardId).filter(
-      (b) => b.isExpanded && cardsById[b.cardId]?.profileId === activeProfileId
-    );
-  }, [browserStatesByCardId, cardsById, activeProfileId]);
+    return Object.values(browserStatesByCardId)
+      .filter((b) => b.isExpanded && cardsById[b.cardId]?.profileId === activeProfileId)
+      .sort((a, b) => {
+        const ai = browserZOrder.indexOf(a.cardId);
+        const bi = browserZOrder.indexOf(b.cardId);
+        return ai - bi;
+      });
+  }, [browserStatesByCardId, cardsById, activeProfileId, browserZOrder]);
 
   if (expandedBrowsers.length === 0) return null;
   return (
@@ -535,6 +541,18 @@ export const OverlayRoot: React.FC = () => {
           e.stopPropagation();
         }
         return;
+      }
+      if (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && e.key.toLowerCase() === 'w') {
+        const el = document.activeElement;
+        const inDedicatedTerminal =
+          el instanceof HTMLElement &&
+          Boolean(el.closest('.xterm')) &&
+          useCanvasStore.getState().focusedSurface.kind === 'card';
+        if (!inDedicatedTerminal) {
+          e.preventDefault();
+          useCanvasStore.getState().closeFocusedWindow();
+          return;
+        }
       }
       if (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && !isInputFocused()) {
         const lower = e.key.toLowerCase();

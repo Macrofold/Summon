@@ -128,7 +128,10 @@ export const AIQuickChatWindow: React.FC<AIQuickChatWindowProps> = ({
           flexDirection: 'column',
           overflow: 'hidden',
         }}
-        onPointerDown={(e) => e.stopPropagation()}
+        onPointerDown={(e) => {
+          e.stopPropagation();
+          useCanvasStore.getState().focusSurface({ kind: 'aiChatWindow', cardId: card.id });
+        }}
       >
         <div
           style={{

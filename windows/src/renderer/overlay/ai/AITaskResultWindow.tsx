@@ -88,7 +88,10 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
           flexDirection: 'column',
           overflow: 'hidden',
         }}
-        onPointerDown={(e) => e.stopPropagation()}
+        onPointerDown={(e) => {
+          e.stopPropagation();
+          useCanvasStore.getState().focusSurface({ kind: 'aiTaskWindow', cardId: card.id });
+        }}
       >
         {/* Header Chrome */}
         <div

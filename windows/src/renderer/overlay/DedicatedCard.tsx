@@ -39,6 +39,10 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
     s.activeZoneDrag?.memberCardIdSet.has(cardId) ? s.activeZoneDrag.delta.y : 0
   );
 
+  const isFocusedSurface = useCanvasStore(
+    (s) => s.focusedSurface.kind === 'card' && s.focusedSurface.cardId === cardId
+  );
+  const focusSurface = useCanvasStore((s) => s.focusSurface);
   const mutate = useCanvasStore((s) => s.mutate);
   const activateCard = useCanvasStore((s) => s.activateCard);
   const openCardEditor = useCanvasStore((s) => s.openCardEditor);
@@ -120,6 +124,7 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
     aiBadge === 'needsInput';
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    focusSurface({ kind: 'card', cardId: card.id });
     if (e.button !== 0) return;
     if ((e.target as HTMLElement).closest('button, [data-resize-edge], .summon-xterm-host')) {
       return;
@@ -238,7 +243,7 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
         pointerEvents: 'auto',
         background: card.backgroundColorHex,
         color: card.foregroundColorHex,
-        border: `1px solid ${borderCss}`,
+        border: isFocusedSurface ? '1.5px solid var(--accent)' : `1px solid ${borderCss}`,
         cursor: 'pointer',
       }}
       onPointerDown={handlePointerDown}

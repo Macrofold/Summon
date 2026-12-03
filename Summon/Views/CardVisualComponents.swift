@@ -117,8 +117,8 @@ struct EdgeResizeOverlay: View {
     let onResizeChanged: (ResizeEdge, CGSize) -> Void
     let onResizeEnded: (ResizeEdge) -> Void
 
-    private let edgeThickness: CGFloat = 7
-    private let cornerSize: CGFloat = 13
+    private let edgeThickness: CGFloat = 6
+    private let cornerSize: CGFloat = 10
 
     var body: some View {
         GeometryReader { geo in

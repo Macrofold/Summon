@@ -285,7 +285,10 @@ export const CardEditorModal: React.FC = () => {
         flexDirection: 'column',
         overflow: 'hidden',
       }}
-      onPointerDown={(e) => e.stopPropagation()}
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        useCanvasStore.getState().focusSurface({ kind: 'cardEditor', cardId: card.id });
+      }}
     >
       {/* Draggable Header */}
       <div

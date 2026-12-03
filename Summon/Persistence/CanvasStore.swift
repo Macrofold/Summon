@@ -3,6 +3,22 @@ import CoreGraphics
 import Observation
 import AppKit
 
+public enum OverlayFocusedSurface: Equatable, Hashable, Sendable {
+    case none
+    case masterList
+    case card(UUID)
+    case expandedBrowser(UUID)
+    case cardEditor(UUID)
+    case aiTaskWindow(UUID)
+    case aiChatWindow(UUID)
+    case modal
+}
+
+public enum ProfileSwitcherAnchor: Equatable, Sendable {
+    case masterList
+    case topHudPill
+}
+
 public struct EditorHistoryEntry: Equatable, Sendable {
     public let cardId: UUID
     public let profileId: UUID
@@ -249,6 +265,7 @@ public final class CanvasStore {
     public var isIconPickerOpen: Bool = false
     public var isThemePickerOpen: Bool = false
     public var isProfileSwitcherOpen: Bool = false
+    public var profileSwitcherAnchor: ProfileSwitcherAnchor = .masterList
     public var isProfileManagementOpen: Bool = false
     public var isNewProfilePromptOpen: Bool = false
     public var deleteBlockedParents: [BacklinkEntry]?
@@ -260,6 +277,10 @@ public final class CanvasStore {
     public var lastExternalAppName: String = ""
     public var isPeekingOverlay: Bool = false
     public var recentActivatedCardIds: [UUID] = []
+
+    // Active Surface Focus & Floating Browser Z-Order (click-to-focus + focused-only ⌘W close)
+    public internal(set) var focusedSurface: OverlayFocusedSurface = .none
+    public internal(set) var browserZOrder: [UUID] = []
 
     // Hover & Highlight State (§6.2, §10, §11)
     public var highlightedCardId: UUID?
@@ -569,6 +590,7 @@ public final class CanvasStore {
         isProfileSwitcherOpen = false
         isProfileManagementOpen = false
         isNewProfilePromptOpen = false
+        focusedSurface = .none
         deleteBlockedParents = nil
         deleteConfirmationCardId = nil
         activeFillerSession = nil
@@ -589,49 +611,216 @@ public final class CanvasStore {
         }
     }
 
+    // MARK: - Surface Focus, Popovers & Focused-Only Window Close (⌘W)
+
+    /// Tracks which card or floating window inside the overlay currently holds focus.
+    /// Returns `true` when focus moved to a different surface.
+    @discardableResult
+    public func focusSurface(_ surface: OverlayFocusedSurface) -> Bool {
+        let changed = (focusedSurface != surface)
+        focusedSurface = surface
+        if case .expandedBrowser(let cardId) = surface {
+            browserZOrder.removeAll { $0 == cardId }
+            browserZOrder.append(cardId)
+        }
+        return changed
+    }
+
+    public func clearFocusedSurface() {
+        focusedSurface = .none
+    }
+
+    public func browserZOrderIndex(for cardId: UUID) -> Int {
+        browserZOrder.firstIndex(of: cardId) ?? 0
+    }
+
+    /// Expanded browser cards in the active profile sorted back-to-front by most-recent focus order.
+    public var activeExpandedBrowserCardsOrdered: [Card] {
+        let expanded = activeProfileCardsSorted.filter {
+            $0.cardType == .browser && !pinnedCardIds.contains($0.id) && browserManager.isExpanded(for: $0.id)
+        }
+        return expanded.sorted { lhs, rhs in
+            let lIdx = browserZOrder.firstIndex(of: lhs.id) ?? -1
+            let rIdx = browserZOrder.firstIndex(of: rhs.id) ?? -1
+            if lIdx != rIdx { return lIdx < rIdx }
+            return lhs.id.uuidString < rhs.id.uuidString
+        }
+    }
+
+    public func expandBrowser(card: Card, urlOverride: String? = nil) {
+        browserManager.expand(card: card, urlOverride: urlOverride)
+        _ = focusSurface(.expandedBrowser(card.id))
+    }
+
+    public func closeBrowser(cardId: UUID) {
+        browserManager.close(cardId: cardId)
+        browserZOrder.removeAll { $0 == cardId }
+        if focusedSurface == .expandedBrowser(cardId) {
+            focusedSurface = .none
+        }
+    }
+
+    public func minimizeBrowser(cardId: UUID) {
+        browserManager.minimize(cardId: cardId)
+        browserZOrder.removeAll { $0 == cardId }
+        if focusedSurface == .expandedBrowser(cardId) {
+            focusedSurface = .card(cardId)
+        }
+    }
+
+    public func toggleProfileSwitcher(from anchor: ProfileSwitcherAnchor) {
+        if isProfileSwitcherOpen && profileSwitcherAnchor == anchor {
+            isProfileSwitcherOpen = false
+            if focusedSurface == .modal {
+                focusedSurface = .none
+            }
+        } else {
+            isThemePickerOpen = false
+            profileSwitcherAnchor = anchor
+            isProfileSwitcherOpen = true
+            focusedSurface = .modal
+        }
+    }
+
+    public func toggleThemePicker() {
+        if isThemePickerOpen {
+            isThemePickerOpen = false
+            if focusedSurface == .modal {
+                focusedSurface = .none
+            }
+        } else {
+            isProfileSwitcherOpen = false
+            isThemePickerOpen = true
+            focusedSurface = .modal
+        }
+    }
+
+    public var hasActiveModalOrPopover: Bool {
+        isAtPickerOpen
+            || activeFillerSession != nil
+            || pendingLauncherConfirmCardId != nil
+            || pendingExternalImportPayload != nil
+            || isStarterBoardsGalleryOpen
+            || shouldShowFirstRunOnboarding
+            || isQuickJumpOpen
+            || isIconPickerOpen
+            || isThemePickerOpen
+            || isNewCardTypePickerOpen
+            || pendingSyncOffTarget != nil
+            || activeBasicLimitPrompt != nil
+            || pendingFirstSignIn != nil
+            || historyModalCardId != nil
+            || isWorkspaceTrashOpen
+            || deleteBlockedParents != nil
+            || deleteConfirmationCardId != nil
+            || isNewProfilePromptOpen
+            || isProfileManagementOpen
+            || isProfileSwitcherOpen
+    }
+
+    /// Closes only the topmost open modal or in-overlay popover; leaves floating windows and canvas untouched.
+    @discardableResult
+    public func closeTopmostModal() -> Bool {
+        let closed: Bool = {
+            if isAtPickerOpen { isAtPickerOpen = false; return true }
+            if let filler = activeFillerSession {
+                if filler.isSavingPreset {
+                    filler.isSavingPreset = false
+                } else {
+                    activeFillerSession = nil
+                }
+                return true
+            }
+            if pendingLauncherConfirmCardId != nil { pendingLauncherConfirmCardId = nil; return true }
+            if pendingExternalImportPayload != nil { pendingExternalImportPayload = nil; return true }
+            if isStarterBoardsGalleryOpen { isStarterBoardsGalleryOpen = false; return true }
+            if shouldShowFirstRunOnboarding { markOnboardingCompleted(); return true }
+            if isQuickJumpOpen { isQuickJumpOpen = false; return true }
+            if isIconPickerOpen { isIconPickerOpen = false; return true }
+            if isThemePickerOpen { isThemePickerOpen = false; return true }
+            if isNewCardTypePickerOpen { isNewCardTypePickerOpen = false; return true }
+            if pendingSyncOffTarget != nil { pendingSyncOffTarget = nil; return true }
+            if activeBasicLimitPrompt != nil { activeBasicLimitPrompt = nil; return true }
+            if pendingFirstSignIn != nil { pendingFirstSignIn = nil; return true }
+            if historyModalCardId != nil { historyModalCardId = nil; return true }
+            if isWorkspaceTrashOpen { isWorkspaceTrashOpen = false; return true }
+            if deleteBlockedParents != nil { deleteBlockedParents = nil; return true }
+            if deleteConfirmationCardId != nil { deleteConfirmationCardId = nil; return true }
+            if isNewProfilePromptOpen { isNewProfilePromptOpen = false; return true }
+            if isProfileManagementOpen { isProfileManagementOpen = false; return true }
+            if isProfileSwitcherOpen { isProfileSwitcherOpen = false; return true }
+            return false
+        }()
+        if closed && !hasActiveModalOrPopover && focusedSurface == .modal {
+            focusedSurface = .none
+        }
+        return closed
+    }
+
+    /// Closes ONLY the currently focused closable window (`⌘W` / `Ctrl+W`).
+    /// Never closes an unfocused Expanded Browser or dismisses the overlay when focus is on Master List or a canvas card.
+    @discardableResult
+    public func closeFocusedWindow() -> Bool {
+        if hasActiveModalOrPopover {
+            return closeTopmostModal()
+        }
+        switch focusedSurface {
+        case .expandedBrowser(let cardId):
+            guard browserManager.isExpanded(for: cardId) else {
+                focusedSurface = .none
+                return false
+            }
+            closeBrowser(cardId: cardId)
+            return true
+        case .cardEditor(let cardId):
+            guard editingCardId == cardId else {
+                focusedSurface = .none
+                return false
+            }
+            closeEditor()
+            return true
+        case .aiTaskWindow(let cardId):
+            guard aiTaskManager.openResultWindowCardId == cardId else {
+                focusedSurface = .none
+                return false
+            }
+            aiTaskManager.closeResultWindow()
+            focusedSurface = .none
+            return true
+        case .aiChatWindow(let cardId):
+            guard aiQuickChatManager.expandedCardId == cardId else {
+                focusedSurface = .none
+                return false
+            }
+            aiQuickChatManager.minimize(cardId: cardId)
+            focusedSurface = .card(cardId)
+            return true
+        case .modal:
+            return closeTopmostModal()
+        case .none, .masterList, .card:
+            return false
+        }
+    }
+
     /// Handles Escape key strictly in innermost-first order (§4.2, UI Blueprint §4.3).
     /// Returns `true` if Escape was consumed internally (overlay stays open); `false` if overlay should hide.
     public func handleEscapeKey() -> Bool {
-        if isAtPickerOpen { isAtPickerOpen = false; return true }
-        if let filler = activeFillerSession {
-            if filler.isSavingPreset {
-                filler.isSavingPreset = false
-            } else {
-                activeFillerSession = nil
-            }
-            return true
-        }
-        if pendingLauncherConfirmCardId != nil { pendingLauncherConfirmCardId = nil; return true }
         if !macroEngine.activeRunsByCardId.isEmpty { macroEngine.stopAll(); return true }
-        if pendingExternalImportPayload != nil { pendingExternalImportPayload = nil; return true }
-        if isStarterBoardsGalleryOpen { isStarterBoardsGalleryOpen = false; return true }
-        if shouldShowFirstRunOnboarding { markOnboardingCompleted(); return true }
-        if isQuickJumpOpen { isQuickJumpOpen = false; return true }
-        if isIconPickerOpen { isIconPickerOpen = false; return true }
-        if isThemePickerOpen { isThemePickerOpen = false; return true }
-        if isNewCardTypePickerOpen { isNewCardTypePickerOpen = false; return true }
-        if pendingSyncOffTarget != nil { pendingSyncOffTarget = nil; return true }
-        if activeBasicLimitPrompt != nil { activeBasicLimitPrompt = nil; return true }
-        if pendingFirstSignIn != nil { pendingFirstSignIn = nil; return true }
-        if historyModalCardId != nil { historyModalCardId = nil; return true }
-        if isWorkspaceTrashOpen { isWorkspaceTrashOpen = false; return true }
-        if deleteBlockedParents != nil { deleteBlockedParents = nil; return true }
-        if deleteConfirmationCardId != nil { deleteConfirmationCardId = nil; return true }
-        if isNewProfilePromptOpen { isNewProfilePromptOpen = false; return true }
-        if isProfileManagementOpen { isProfileManagementOpen = false; return true }
-        if isProfileSwitcherOpen { isProfileSwitcherOpen = false; return true }
+        if closeTopmostModal() { return true }
         if editingCardId != nil { closeEditor(); return true }
         if aiTaskManager.openResultWindowCardId != nil {
             aiTaskManager.closeResultWindow()
+            if case .aiTaskWindow = focusedSurface { focusedSurface = .none }
             return true
         }
         if let openChatId = aiQuickChatManager.expandedCardId {
             aiQuickChatManager.minimize(cardId: openChatId)
+            if case .aiChatWindow = focusedSurface { focusedSurface = .card(openChatId) }
             return true
         }
-        // Minimize any expanded browser card before dismissing the whole overlay
-        for card in activeProfileCardsSorted where card.cardType == .browser && browserManager.isExpanded(for: card.id) {
-            browserManager.minimize(cardId: card.id)
+        // Minimize topmost focused/recent expanded browser card before dismissing the whole overlay
+        if let topBrowser = activeExpandedBrowserCardsOrdered.last {
+            minimizeBrowser(cardId: topBrowser.id)
             return true
         }
         return false
@@ -1100,7 +1289,7 @@ public final class CanvasStore {
                 template: card.browserURL,
                 primaryActionLabel: "Open ↵"
             ) { [weak self] renderedURL, _ in
-                self?.browserManager.expand(card: card, urlOverride: renderedURL)
+                self?.expandBrowser(card: card, urlOverride: renderedURL)
             }
         case .scratchpad:
             if let md = card.typePayload.scratchpadPayload?.markdown, !md.isEmpty {
@@ -1118,6 +1307,7 @@ public final class CanvasStore {
             let runState = aiTaskManager.state(for: cardId)
             if !forceNewAITaskRun && (runState.status == .running || runState.status == .needsInput || runState.status == .completed || runState.status == .failed) {
                 aiTaskManager.openResultWindow(for: cardId)
+                _ = focusSurface(.aiTaskWindow(cardId))
                 onRequestShowOverlayInteractive?()
                 return
             }
@@ -1162,10 +1352,14 @@ public final class CanvasStore {
                     workingDirectoryOverride: dirOverride,
                     originatingExternalPid: originatingPid
                 )
+                if self.aiTaskManager.openResultWindowCardId == card.id {
+                    _ = self.focusSurface(.aiTaskWindow(card.id))
+                }
             }
         case .aiChat:
             let dirOverride = localCardOverrides[cardId]?.terminalDirectoryOverride
             aiQuickChatManager.expandOrLaunch(card: card, workingDirectoryOverride: dirOverride)
+            _ = focusSurface(.aiChatWindow(cardId))
         case .launcher:
             let lp = card.typePayload.launcherPayload ?? LauncherPayload()
             if lp.confirmBeforeLaunch {
@@ -1793,6 +1987,7 @@ public final class CanvasStore {
         editingCardId = cardId
         currentEditorCaretLocation = 0
         editorReloadVersion += 1
+        _ = focusSurface(.cardEditor(cardId))
         if let previousEditingId, previousEditingId != cardId {
             applyDeferredRemoteUpdateIfAny(for: previousEditingId)
         }
@@ -1814,6 +2009,7 @@ public final class CanvasStore {
         editingCardId = previous.cardId
         currentEditorCaretLocation = previous.caretLocation
         editorReloadVersion += 1
+        _ = focusSurface(.cardEditor(previous.cardId))
         if let leavingCardId, leavingCardId != previous.cardId {
             applyDeferredRemoteUpdateIfAny(for: leavingCardId)
         }
@@ -1833,6 +2029,9 @@ public final class CanvasStore {
         deleteBlockedParents = nil
         deleteConfirmationCardId = nil
         highlightedCardId = nil
+        if case .cardEditor = focusedSurface {
+            focusedSurface = .none
+        }
         if let closingCardId {
             applyDeferredRemoteUpdateIfAny(for: closingCardId)
         }
@@ -2238,12 +2437,18 @@ public final class CanvasStore {
         guard !removedIds.isEmpty else { return }
         for cardId in removedIds {
             terminalManager.terminateSession(for: cardId)
-            browserManager.close(cardId: cardId)
+            closeBrowser(cardId: cardId)
             aiTaskManager.stopRun(cardId: cardId)
             aiQuickChatManager.stopAndReset(cardId: cardId)
             macroEngine.stop(macroCardId: cardId)
             runtimeRegistry.clearState(for: cardId)
             onUnpinCard?(cardId)
+            switch focusedSurface {
+            case .card(cardId), .expandedBrowser(cardId), .cardEditor(cardId), .aiTaskWindow(cardId), .aiChatWindow(cardId):
+                focusedSurface = .none
+            default:
+                break
+            }
         }
         // Prune removed card IDs from any surviving Spatial Zones' `minimizedCardIds`.
         for (zoneId, zone) in zonesById where !zone.minimizedCardIds.isEmpty {

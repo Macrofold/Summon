@@ -560,11 +560,11 @@ public final class MacroExecutionEngine {
                 switch step.browserAction {
                 case .open:
                     let url = store.isPlaceholdersDisabled(for: card) ? card.browserURL : render(card.browserURL)
-                    store.browserManager.expand(card: card, urlOverride: url)
+                    store.expandBrowser(card: card, urlOverride: url)
                 case .minimize:
-                    store.browserManager.minimize(cardId: card.id)
+                    store.minimizeBrowser(cardId: card.id)
                 case .close:
-                    store.browserManager.close(cardId: card.id)
+                    store.closeBrowser(cardId: card.id)
                 }
                 return nil
 

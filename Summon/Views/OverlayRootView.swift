@@ -91,6 +91,10 @@ private struct OverlayThemedCanvasView: View {
             // 9. Top HUD Pill, Copy Confirmation & Status Banners
             OverlayTopChromeLayer(store: store, onOpenSettings: onOpenSettings)
 
+            // 9.5 In-Overlay Anchored Popovers (Profile Switcher & Theme Studio — reliable inside non-activating NSPanel)
+            ProfileSwitcherOverlayLayer(store: store)
+            ThemePickerOverlayLayer(store: store, onOpenSettings: onOpenSettings)
+
             // 10. Floating Modals (Card Type Picker, New Profile, Manage Profiles, Delete, History, Trash, Sync)
             OverlayModalsLayer(store: store, onOpenSettings: onOpenSettings)
         }
@@ -282,7 +286,7 @@ private struct ExpandedBrowsersLayer: View {
     let store: CanvasStore
 
     var body: some View {
-        ForEach(store.activeProfileCardsSorted.filter { $0.cardType == .browser && !store.pinnedCardIds.contains($0.id) }) { card in
+        ForEach(store.activeExpandedBrowserCardsOrdered) { card in
             if let session = store.browserManager.session(for: card.id), session.isExpanded {
                 ExpandedBrowserCardView(card: card, session: session, store: store)
             }
@@ -376,14 +380,32 @@ private struct OverlayTopChromeLayer: View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
                 HStack(spacing: 10) {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(theme.accent)
-                            .frame(width: 6.5, height: 6.5)
-                        Text(store.activeProfile.name)
-                            .font(.system(size: 12, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
-                            .foregroundStyle(theme.textPrimary)
+                    Button {
+                        store.toggleProfileSwitcher(from: .topHudPill)
+                    } label: {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(theme.accent)
+                                .frame(width: 6.5, height: 6.5)
+                            Text(store.activeProfile.name)
+                                .font(.system(size: 12, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
+                                .foregroundStyle(theme.textPrimary)
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.system(size: 8.5, weight: .semibold))
+                                .foregroundStyle(theme.textSecondary)
+                        }
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(
+                            Capsule().fill(store.isProfileSwitcherOpen && store.profileSwitcherAnchor == .topHudPill
+                                ? theme.accent.opacity(0.14)
+                                : Color.clear)
+                        )
+                        .contentShape(Capsule())
                     }
+                    .buttonStyle(.plain)
+                    .help("Switch or manage profiles")
+                    .accessibilityLabel("Profile switcher, active profile \(store.activeProfile.name)")
 
                     Text("•")
                         .foregroundStyle(theme.textTertiary)
@@ -394,7 +416,7 @@ private struct OverlayTopChromeLayer: View {
 
                     // Quick live Theme, Surface Effect & Light/Dark/System Switcher right on the floating canvas
                     Button {
-                        store.isThemePickerOpen.toggle()
+                        store.toggleThemePicker()
                     } label: {
                         HStack(spacing: 5) {
                             Image(systemName: theme.effectiveMaterialStyle.symbolName)
@@ -406,17 +428,10 @@ private struct OverlayTopChromeLayer: View {
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
                         .background(
-                            Capsule().fill(theme.accent.opacity(0.13))
+                            Capsule().fill(theme.accent.opacity(store.isThemePickerOpen ? 0.22 : 0.13))
                         )
                     }
                     .buttonStyle(.plain)
-                    .popover(isPresented: Binding(
-                        get: { store.isThemePickerOpen },
-                        set: { store.isThemePickerOpen = $0 }
-                    ), arrowEdge: .bottom) {
-                        OverlayThemeQuickPopoverView(store: store, onOpenSettings: onOpenSettings)
-                            .applyAppTheme(store: store)
-                    }
                     .help("Change theme or Light/Dark mode")
                     .accessibilityLabel("Theme and appearance switcher, current theme \(theme.theme.name)")
 
@@ -643,6 +658,92 @@ private struct OverlayTopChromeLayer: View {
     }
 }
 
+// MARK: - In-Overlay Anchored Popovers (Profile Switcher & Theme Studio)
+
+private struct ProfileSwitcherOverlayLayer: View {
+    let store: CanvasStore
+
+    var body: some View {
+        if store.isProfileSwitcherOpen {
+            let usable = store.usableCanvasSize
+            let popoverWidth: CGFloat = 248
+            let estimatedHeight: CGFloat = 310
+            let anchorOrigin: CGPoint = {
+                switch store.profileSwitcherAnchor {
+                case .topHudPill:
+                    return CGPoint(x: 16, y: 50)
+                case .masterList:
+                    let masterFrame = GeometryAdapter.adaptedMasterListFrame(
+                        stored: store.activeProfile.masterListFrame.cgRect,
+                        usableSize: usable
+                    )
+                    let x = max(12, min(usable.width - popoverWidth - 12, masterFrame.minX + 12))
+                    let belowY = masterFrame.minY + 48
+                    let y = (belowY + estimatedHeight <= usable.height - 12)
+                        ? belowY
+                        : max(12, usable.height - estimatedHeight - 12)
+                    return CGPoint(x: x, y: y)
+                }
+            }()
+
+            ZStack(alignment: .topLeading) {
+                Color.black.opacity(0.001)
+                    .ignoresSafeArea()
+                    .trackOverlayFocusSurface(.none, layerPriority: 52)
+                    .onTapGesture {
+                        store.isProfileSwitcherOpen = false
+                        if store.focusedSurface == .modal {
+                            store.clearFocusedSurface()
+                        }
+                    }
+
+                ProfileSwitcherPopoverView(store: store)
+                    .trackOverlayFocusSurface(.modal, layerPriority: 54)
+                    .offset(x: anchorOrigin.x, y: anchorOrigin.y)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+    }
+}
+
+private struct ThemePickerOverlayLayer: View {
+    let store: CanvasStore
+    let onOpenSettings: () -> Void
+
+    var body: some View {
+        if store.isThemePickerOpen {
+            let usable = store.usableCanvasSize
+            let popoverWidth = min(396, max(300, usable.width - 32))
+            let maxHeight = min(640, max(260, usable.height - 72))
+            let x = max(16, min(usable.width - popoverWidth - 16, 132))
+            let y: CGFloat = 50
+
+            ZStack(alignment: .topLeading) {
+                Color.black.opacity(0.001)
+                    .ignoresSafeArea()
+                    .trackOverlayFocusSurface(.none, layerPriority: 52)
+                    .onTapGesture {
+                        store.isThemePickerOpen = false
+                        if store.focusedSurface == .modal {
+                            store.clearFocusedSurface()
+                        }
+                    }
+
+                ScrollView(.vertical, showsIndicators: true) {
+                    OverlayThemeQuickPopoverView(store: store, onOpenSettings: onOpenSettings)
+                }
+                .frame(width: popoverWidth)
+                .frame(maxHeight: maxHeight)
+                .fixedSize(horizontal: false, vertical: true)
+                .contentPanelSurface(cornerRadius: 16, elevation: 24)
+                .trackOverlayFocusSurface(.modal, layerPriority: 54)
+                .offset(x: x, y: y)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+    }
+}
+
 // MARK: - Modals Layer
 
 private struct OverlayModalsLayer: View {
@@ -787,22 +888,27 @@ private struct OverlayModalsLayer: View {
 
             if let aiTaskId = store.aiTaskManager.openResultWindowCardId,
                let aiTaskCard = store.card(by: aiTaskId) {
-                modalScrim {
+                modalScrim(surface: .aiTaskWindow(aiTaskCard.id)) {
                     store.aiTaskManager.closeResultWindow()
+                    if case .aiTaskWindow = store.focusedSurface { store.clearFocusedSurface() }
                 } content: {
                     AITaskResultWindowView(
                         card: aiTaskCard,
                         store: store,
                         onPinCard: { id in store.onTogglePinCard?(id) },
-                        onDismiss: { store.aiTaskManager.closeResultWindow() }
+                        onDismiss: {
+                            store.aiTaskManager.closeResultWindow()
+                            if case .aiTaskWindow = store.focusedSurface { store.clearFocusedSurface() }
+                        }
                     )
                 }
             }
 
             if let aiChatId = store.aiQuickChatManager.expandedCardId,
                let aiChatCard = store.card(by: aiChatId) {
-                modalScrim {
+                modalScrim(surface: .aiChatWindow(aiChatCard.id)) {
                     store.aiQuickChatManager.minimize(cardId: aiChatId)
+                    if case .aiChatWindow = store.focusedSurface { store.focusSurface(.card(aiChatId)) }
                 } content: {
                     AIQuickChatWindowView(
                         card: aiChatCard,
@@ -914,14 +1020,17 @@ private struct OverlayModalsLayer: View {
 
     @ViewBuilder
     private func modalScrim<Content: View>(
+        surface: OverlayFocusedSurface = .modal,
         onDismiss: @escaping () -> Void,
         @ViewBuilder content: () -> Content
     ) -> some View {
         ZStack {
             Color.black.opacity(0.22)
                 .ignoresSafeArea()
+                .trackOverlayFocusSurface(.none, layerPriority: 55)
                 .onTapGesture(perform: onDismiss)
             content()
+                .trackOverlayFocusSurface(surface, layerPriority: 60)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

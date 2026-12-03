@@ -111,7 +111,7 @@ struct DedicatedCardView: View {
                 cornerRadius: cornerRadius,
                 isHovered: isHovering,
                 isDragging: isDragging,
-                isFocused: isCardFocused,
+                isFocused: isCardFocused || store.focusedSurface == .card(card.id),
                 isJustCopied: isJustCopied
             )
 
@@ -206,6 +206,7 @@ struct DedicatedCardView: View {
         // Strictly bound size, focus, and hover BEFORE offsetting so hit-testing & focus NEVER leak onto the canvas!
         // Keep hover scale at 1.0 (use shadow elevation instead) so WindowServer edge resize cursors stay rock-solid.
         .frame(width: frame.width, height: frame.height)
+        .trackOverlayFocusSurface(.card(card.id), layerPriority: 10, subOrder: card.zIndex)
         .scaleEffect(reduceMotion ? 1.0 : (isDragging ? 1.018 : 1.0))
         .animation(reduceMotion ? nil : .spring(response: 0.20, dampingFraction: 0.82), value: isDragging)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isHovering)

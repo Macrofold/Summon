@@ -27,6 +27,8 @@ export const MasterListPanel: React.FC = () => {
   const syncStatus = useCanvasStore((s) => s.syncStatus);
   const themePopoverOpen = useCanvasStore((s) => s.themePopoverOpen);
 
+  const isFocusedSurface = useCanvasStore((s) => s.focusedSurface.kind === 'masterList');
+  const focusSurface = useCanvasStore((s) => s.focusSurface);
   const mutate = useCanvasStore((s) => s.mutate);
   const activateCard = useCanvasStore((s) => s.activateCard);
   const openCardEditor = useCanvasStore((s) => s.openCardEditor);
@@ -166,8 +168,12 @@ export const MasterListPanel: React.FC = () => {
         display: 'flex',
         flexDirection: 'column',
         overflow: 'hidden',
+        outline: isFocusedSurface ? '1.5px solid var(--accent)' : undefined,
       }}
-      onPointerDown={(e) => e.stopPropagation()}
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        focusSurface({ kind: 'masterList' });
+      }}
     >
       {/* Draggable Header Bar */}
       <div

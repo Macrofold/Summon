@@ -277,4 +277,64 @@ describe('Pass-2 Hardening (Windows)', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('tracks focused surface and closes expanded browser on Ctrl+W only when focused', async () => {
+    const { useCanvasStore } = await import('../../src/renderer/store/useCanvasStore');
+    const closedBrowsers: string[] = [];
+    (globalThis as unknown as { window?: unknown }).window = {
+      location: { search: '', pathname: '/overlay.html' },
+      summon: {
+        browserClose: (cardId: string) => {
+          closedBrowsers.push(cardId);
+          return Promise.resolve();
+        },
+        browserSetOccluded: () => Promise.resolve({}),
+      },
+    };
+
+    try {
+      useCanvasStore.setState({
+        browserStatesByCardId: {
+          'BR-1': {
+            cardId: 'BR-1',
+            isAlive: true,
+            isExpanded: true,
+            url: 'https://example.com',
+            title: 'Example',
+            isLoading: false,
+            progress: 1,
+            canGoBack: false,
+            canGoForward: false,
+            zoomFactor: 1,
+            isMobileMode: false,
+            history: [],
+            findMatchCount: 0,
+            findActiveOrdinal: 0,
+          },
+        },
+        focusedSurface: { kind: 'expandedBrowser', cardId: 'BR-1' },
+        browserZOrder: ['BR-1'],
+        editingCardId: null,
+        cardTypePickerOpen: false,
+      });
+
+      // Clicking a card shifts focus away -> closeFocusedWindow MUST NOT close unfocused browser
+      useCanvasStore.getState().focusSurface({ kind: 'card', cardId: 'CARD-1' });
+      expect(useCanvasStore.getState().closeFocusedWindow()).toBe(false);
+      expect(closedBrowsers).toEqual([]);
+
+      // Clicking Master List shifts focus -> still MUST NOT close unfocused browser
+      useCanvasStore.getState().focusSurface({ kind: 'masterList' });
+      expect(useCanvasStore.getState().closeFocusedWindow()).toBe(false);
+      expect(closedBrowsers).toEqual([]);
+
+      // Clicking back into browser focuses it -> closeFocusedWindow closes ONLY that browser
+      useCanvasStore.getState().focusSurface({ kind: 'expandedBrowser', cardId: 'BR-1' });
+      expect(useCanvasStore.getState().closeFocusedWindow()).toBe(true);
+      expect(closedBrowsers).toEqual(['BR-1']);
+      expect(useCanvasStore.getState().focusedSurface).toEqual({ kind: 'none' });
+    } finally {
+      delete (globalThis as unknown as { window?: unknown }).window;
+    }
+  });
 });

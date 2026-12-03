@@ -130,4 +130,80 @@ final class Wave1FlowMultipliersTests: XCTestCase {
         XCTAssertEqual(matches.count, 1)
         XCTAssertLessThan(elapsedMs, 15.0)
     }
+
+    // MARK: - Surface Focus Tracking, Profile Switcher Anchors & Focused-Only ⌘W Window Close
+
+    @MainActor
+    func testSurfaceFocusTrackingAndFocusedOnlyCmdWClose() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("summon-focus-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let store = CanvasStore(persistence: CanvasStorePersistence(baseDirectory: tempDir), startSyncObservers: false)
+        let snippetCard = store.createCard(ofType: .snippet, openInEditor: false)
+        let browserCardA = store.createCard(ofType: .browser, openInEditor: false)
+        let browserCardB = store.createCard(ofType: .browser, openInEditor: false)
+
+        // 1. Expanding a browser focuses it and places it at the top of browserZOrder
+        store.expandBrowser(card: browserCardA)
+        XCTAssertEqual(store.focusedSurface, .expandedBrowser(browserCardA.id))
+        XCTAssertTrue(store.browserManager.isExpanded(for: browserCardA.id))
+
+        // 2. Clicking a card or Master List shifts focus away; ⌘W MUST NOT close the unfocused browser
+        XCTAssertTrue(store.focusSurface(.card(snippetCard.id)))
+        XCTAssertEqual(store.focusedSurface, .card(snippetCard.id))
+        XCTAssertFalse(store.closeFocusedWindow())
+        XCTAssertTrue(store.browserManager.isExpanded(for: browserCardA.id))
+
+        XCTAssertTrue(store.focusSurface(.masterList))
+        XCTAssertFalse(store.closeFocusedWindow())
+        XCTAssertTrue(store.browserManager.isExpanded(for: browserCardA.id))
+
+        // 3. Expanding a second browser stacks it on top; focusing the first brings it to front and ⌘W closes ONLY it
+        store.expandBrowser(card: browserCardB)
+        XCTAssertEqual(store.activeExpandedBrowserCardsOrdered.map(\.id), [browserCardA.id, browserCardB.id])
+        XCTAssertTrue(store.focusSurface(.expandedBrowser(browserCardA.id)))
+        XCTAssertEqual(store.activeExpandedBrowserCardsOrdered.map(\.id), [browserCardB.id, browserCardA.id])
+
+        XCTAssertTrue(store.closeFocusedWindow())
+        XCTAssertFalse(store.browserManager.isExpanded(for: browserCardA.id))
+        XCTAssertTrue(store.browserManager.isExpanded(for: browserCardB.id))
+        XCTAssertEqual(store.focusedSurface, .none)
+
+        // With focus now .none, pressing ⌘W again MUST NOT close the remaining unfocused browser B
+        XCTAssertFalse(store.closeFocusedWindow())
+        XCTAssertTrue(store.browserManager.isExpanded(for: browserCardB.id))
+
+        // Focusing browser B allows ⌘W to close it
+        XCTAssertTrue(store.focusSurface(.expandedBrowser(browserCardB.id)))
+        XCTAssertTrue(store.closeFocusedWindow())
+        XCTAssertFalse(store.browserManager.isExpanded(for: browserCardB.id))
+
+        // 4. Card editor focus & ⌘W close
+        store.openEditor(for: snippetCard.id, pushCurrentToBackStack: false)
+        XCTAssertEqual(store.focusedSurface, .cardEditor(snippetCard.id))
+        XCTAssertTrue(store.closeFocusedWindow())
+        XCTAssertNil(store.editingCardId)
+
+        // 5. Profile switcher anchor toggling (Master List & Top HUD pill) + dismissal via ⌘W / Esc
+        store.toggleProfileSwitcher(from: .topHudPill)
+        XCTAssertTrue(store.isProfileSwitcherOpen)
+        XCTAssertEqual(store.profileSwitcherAnchor, .topHudPill)
+        XCTAssertEqual(store.focusedSurface, .modal)
+
+        // Clicking Master List anchor moves the open popover instead of silently failing
+        store.toggleProfileSwitcher(from: .masterList)
+        XCTAssertTrue(store.isProfileSwitcherOpen)
+        XCTAssertEqual(store.profileSwitcherAnchor, .masterList)
+
+        // Clicking same anchor toggles it closed
+        store.toggleProfileSwitcher(from: .masterList)
+        XCTAssertFalse(store.isProfileSwitcherOpen)
+
+        // Reopen and close via closeFocusedWindow()
+        store.toggleProfileSwitcher(from: .topHudPill)
+        XCTAssertTrue(store.closeFocusedWindow())
+        XCTAssertFalse(store.isProfileSwitcherOpen)
+    }
 }

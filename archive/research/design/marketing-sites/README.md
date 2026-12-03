@@ -35,7 +35,7 @@ Compare the complete journey: understand the promise, try the main interaction, 
 
 ## Product truth and scope
 
-The pages introduce the current local-first product. They do not advertise unverified sync, team accounts, agents, an integration marketplace, or autonomous execution. The [research collection](../README.md) contains the wider product and design context.
+The pages introduce the current local-first product. They do not advertise unverified sync, team accounts, agents, an integration marketplace, or autonomous execution. The [research collection](https://github.com/Macrofold/Summon/tree/design/visual-language-research/archive/research/design) contains the wider product and design context.
 
 - **Reusable text:** `@` references compose literal text from Snippets in the same Profile. They do not generate an AI answer or run a prompt. The website examples show source edits changing composed text.
 - **Desktop behavior:** A successful whole-card Snippet copy resolves its references and dismisses the overlay. Browser and Direct-edition Terminal work can stay visible. Canvas Snippet cards are represented by their headers; text bodies appear in editor and composition illustrations.
@@ -59,3 +59,25 @@ These first-party websites were inspected during implementation. The lessons bel
 | [Craft](https://www.craft.do/) | Personal-tool appeal supported by concrete writing, planning, and creative uses. Warmth becomes persuasive when visitors recognize something they actually do. |
 | [Figma](https://www.figma.com/) | Expressive creative presentation alongside specific capabilities. Color and spatial play can communicate ownership while the product explanation stays precise. |
 | [Notion Notes](https://www.notion.com/notes) | Familiar jobs and straightforward questions structure a broad productivity story. Summon benefits from recognizable examples and clear answers about where it fits. |
+## Verification and practical limits
+
+Reviewed December 3, 2026. All ten pages and the gallery received source review for product accuracy, structure, local links, unique IDs, ARIA references, and inline JavaScript syntax. The HTML structure and JavaScript checks passed for all eleven documents.
+
+The ten sites were rendered in Chrome at a desktop viewport around 1,348px wide and in a 390px content viewport. All ten had matching viewport and document scroll widths after review. Prism, Blocks, Canvas, the shared availability dialog, and the gallery also received 320px checks. The phone-width checks used a constrained browser frame; they are responsive-layout checks, not physical-phone or touch-device certification.
+
+| Direction | Browser interaction exercised |
+| --- | --- |
+| Prism | Pointer-controlled tilt and light position; Snippet dismissal/reopening; editable composed text; phone availability dialog and Escape focus return. |
+| Studio | Snippet text shown in the example app, workspace dismissal and focus return; Browser-card action keeps the workspace visible. |
+| Fieldnotes | Editing the source changes the composed text; editorial phone layout and the separate FAQ/closing sections inspected. |
+| Blocks | Pointer dragging, arrow-key movement, explicit movement buttons, and a narrow arrangement viewport. |
+| Nocturne | Editing the voice changes the review example; Snippet activation returns to the illustrated app; decorative lighting stays within the phone viewport. |
+| Workshop | Edited rule text and paragraph breaks survive preset additions; exact-line preset states remain accurate; the hero review uses the current source. |
+| Meadow | Edited voice appears in the review example; dark appearance updates the Profile illustration. |
+| Signal | Edited rules update the composed review and the selected hero Snippet; phone layout inspected. |
+| Silverline | Pointer tilt and moving metallic highlight; Snippet activation reveals the example text. |
+| Canvas | Pointer dragging and keyboard movement; moved cards retain foreground order; title activation shows example text and dismisses the workspace. |
+
+The gallery’s filters and return links were exercised. The shared availability dialog was inspected at phone widths, including scrolling, Escape dismissal, and return of focus to its trigger. Local fonts loaded during review.
+
+Reduced-motion and keyboard treatments are present in the source. This review does not establish formal WCAG conformance, performance scores, Safari/Firefox compatibility, physical-device behavior, or conversion results. Those require targeted measurements or user sessions. The audience descriptions and direction preferences remain design judgments; none is presented as a measured winning variant.

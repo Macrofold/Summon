@@ -255,4 +255,25 @@ final class Wave1FlowMultipliersTests: XCTestCase {
         XCTAssertEqual(store.focusedSurface, .zone(zone.id))
         XCTAssertFalse(store.closeFocusedWindow())
     }
+
+    @MainActor
+    func testMasterListGlowFlashAndNoticeBannerAutoDismiss() async {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("SummonNoticeFlash-\(UUID().uuidString)")
+        let store = CanvasStore(persistence: CanvasStorePersistence(baseDirectory: dir))
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let card = store.createCard(ofType: .snippet, openInEditor: false)
+        let prevPulse = store.flashPulseVersion
+        store.flashCardGlow(cardId: card.id)
+        XCTAssertEqual(store.flashedCardId, card.id)
+        XCTAssertEqual(store.flashPulseVersion, prevPulse + 1)
+
+        // Transient notice banner starts countdown timer and auto-dismisses cleanly
+        store.noticeAutoDismissDurationSeconds = 0.08
+        store.errorBanner = "“Untitled Snippet” has no text to copy."
+        XCTAssertEqual(store.errorBannerDurationSeconds, 0.08)
+        try? await Task.sleep(nanoseconds: 180_000_000)
+        XCTAssertNil(store.errorBanner)
+        XCTAssertNil(store.errorBannerDurationSeconds)
+    }
 }

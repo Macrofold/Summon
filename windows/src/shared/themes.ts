@@ -961,6 +961,33 @@ export function materializeCustomTheme(custom: CustomTheme): AppTheme {
   });
 }
 
+export function defaultRunningGlowHexForTheme(themeId: string): string {
+  switch (themeId) {
+    case 'studio': return '#34D399';
+    case 'braun-swiss': return '#F97316';
+    case 'kyoto-washi': return '#E86A58';
+    case 'alabaster-monograph': return '#38BDF8';
+    case 'catppuccin': return '#89B4FA';
+    case 'rose-pine': return '#9CCFD8';
+    case 'nord': return '#A3BE8C';
+    case 'tokyo-night': return '#7DCFFF';
+    case 'kanagawa': return '#FFA066';
+    case 'gruvbox': return '#FABD2F';
+    case 'solarized': return '#2AA198';
+    case 'dracula': return '#50FA7B';
+    case 'everforest': return '#DBBC7F';
+    case 'ayu-mirage': return '#73D0FF';
+    case 'coastal-mist': return '#2DD4BF';
+    case 'monokai-pro': return '#FFD866';
+    case 'synthwave-84': return '#00E5FF';
+    case 'amber-terminal': return '#7EE787';
+    default: {
+      const theme = getThemeById(themeId);
+      return theme.dark.glowHex ?? theme.dark.accentHex;
+    }
+  }
+}
+
 export function resolveTheme(
   theme: AppTheme,
   colorScheme: ColorSchemeMode,

@@ -201,8 +201,11 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
     setActiveZoneDrag(null);
   };
 
+  const [isZoneFocused, setIsZoneFocused] = useState(false);
+
   return (
     <div
+      tabIndex={-1}
       style={{
         position: 'fixed',
         left: 0,
@@ -212,31 +215,37 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
         height: frame.height,
         zIndex: Math.max(0, zone.zIndex),
         pointerEvents: 'auto', // Real focusable card — clicking interior focuses zone instead of dismissing Summon
+        outline: 'none',
       }}
+      onFocus={() => setIsZoneFocused(true)}
+      onBlur={() => setIsZoneFocused(false)}
       onPointerDown={(e) => {
         e.stopPropagation();
+        e.currentTarget.focus();
         useCanvasStore.getState().focusSurface({ kind: 'none' });
       }}
     >
-      {/* Frosted blurred tinted surface so desktop text behind the zone never clashes with card content */}
+      {/* Seamless uniform high-opacity frosted blurred surface (no separate header bar!) */}
       <div
         style={{
           position: 'absolute',
           inset: 0,
           borderRadius: zone.isMinimized ? 14 : 16,
-          background: zone.isMinimized ? `rgba(${rgb}, 0.24)` : `rgba(${rgb}, 0.14)`,
-          backdropFilter: 'blur(16px)',
-          WebkitBackdropFilter: 'blur(16px)',
-          border: `1.5px ${zone.isMinimized ? 'solid' : 'dashed'} rgba(${rgb}, 0.45)`,
+          background: `color-mix(in srgb, var(--bg-panel) 84%, rgba(${rgb}, 0.22))`,
+          backdropFilter: 'blur(22px)',
+          WebkitBackdropFilter: 'blur(22px)',
+          border: isZoneFocused
+            ? '1.8px dotted var(--accent)'
+            : `1.2px solid rgba(${rgb}, 0.36)`,
           boxShadow:
             aggregateStatus !== 'idle'
               ? `0 0 0 1.5px ${aggregateStatus === 'needsInput' ? '#f59e0b' : glowHex}`
-              : undefined,
+              : '0 6px 20px rgba(0,0,0,0.14)',
           pointerEvents: 'none',
         }}
       />
 
-      {/* Interactive Header Bar (or whole tile when minimized) */}
+      {/* Seamless Floating Title Strip (no header bar fill!) */}
       <div
         onPointerDown={onHeaderPointerDown}
         onPointerMove={onHeaderPointerMove}
@@ -244,13 +253,12 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
         onPointerCancel={onHeaderPointerCancel}
         style={{
           position: 'relative',
-          height: zone.isMinimized ? '100%' : 28,
+          height: zone.isMinimized ? '100%' : 30,
           display: 'flex',
           alignItems: 'center',
           gap: 6,
-          padding: '0 10px',
-          borderRadius: zone.isMinimized ? 14 : '15px 15px 0 0',
-          background: zone.isMinimized ? 'transparent' : `rgba(${rgb}, 0.14)`,
+          padding: '4px 12px 0',
+          background: 'transparent',
           pointerEvents: 'auto',
           cursor: 'grab',
           userSelect: 'none',

@@ -110,10 +110,10 @@ struct CardVisualBadgeView: View {
     }
 }
 
-/// Native macOS-style invisible 8-edge & corner window resize perimeter overlay.
-/// Hovering any edge or corner shows the standard macOS resize cursor and dragging resizes cleanly
-/// from that edge/corner—no visible resize arrow glyph needed.
-struct EdgeResizeOverlay: View {
+/// Native macOS-style invisible 8-edge & corner window resize perimeter overlay backed by ONE lightweight
+/// AppKit `NSView` (8× fewer views & zero per-edge SwiftUI gestures compared to 8 separate strip overlays).
+/// Interior hits return `nil` from `hitTest` so card clicks, drag headers, buttons, and terminals stay untouched.
+struct EdgeResizeOverlay: NSViewRepresentable {
     let onResizeChanged: (ResizeEdge, CGSize) -> Void
     let onResizeEnded: (ResizeEdge) -> Void
     /// Slim top rim (`4 pt` by default) keeps window top drag bars immediately grabbable right up near the top border.
@@ -121,135 +121,217 @@ struct EdgeResizeOverlay: View {
     var edgeThickness: CGFloat = 6
     var cornerSize: CGFloat = 10
 
-    var body: some View {
-        GeometryReader { geo in
-            let w = geo.size.width
-            let h = geo.size.height
-            let hSpan = max(4, w - cornerSize * 2)
-            let vSpan = max(4, h - cornerSize * 2)
-
-            ZStack(alignment: .topLeading) {
-                // Top & Bottom edges
-                resizeZone(.top)
-                    .frame(width: hSpan, height: topEdgeThickness)
-                    .offset(x: cornerSize, y: 0)
-
-                resizeZone(.bottom)
-                    .frame(width: hSpan, height: edgeThickness)
-                    .offset(x: cornerSize, y: max(0, h - edgeThickness))
-
-                // Left & Right edges
-                resizeZone(.left)
-                    .frame(width: edgeThickness, height: vSpan)
-                    .offset(x: 0, y: cornerSize)
-
-                resizeZone(.right)
-                    .frame(width: edgeThickness, height: vSpan)
-                    .offset(x: max(0, w - edgeThickness), y: cornerSize)
-
-                // Four corners (layered above edges so corners win at intersections)
-                resizeZone(.topLeft)
-                    .frame(width: cornerSize, height: cornerSize)
-                    .offset(x: 0, y: 0)
-
-                resizeZone(.topRight)
-                    .frame(width: cornerSize, height: cornerSize)
-                    .offset(x: max(0, w - cornerSize), y: 0)
-
-                resizeZone(.bottomLeft)
-                    .frame(width: cornerSize, height: cornerSize)
-                    .offset(x: 0, y: max(0, h - cornerSize))
-
-                resizeZone(.bottomRight)
-                    .frame(width: cornerSize, height: cornerSize)
-                    .offset(x: max(0, w - cornerSize), y: max(0, h - cornerSize))
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func resizeZone(_ edge: ResizeEdge) -> some View {
-        ResizeHandleStrip(
-            edge: edge,
-            onChanged: { delta in onResizeChanged(edge, delta) },
-            onEnded: { onResizeEnded(edge) }
-        )
-    }
-}
-
-private struct ResizeHandleStrip: View {
-    let edge: ResizeEdge
-    let onChanged: (CGSize) -> Void
-    let onEnded: () -> Void
-
-    var body: some View {
-        ResizeCursorRectView(cursor: Self.cursor(for: edge))
-            .contentShape(Rectangle())
-            .highPriorityGesture(
-                DragGesture(minimumDistance: 1, coordinateSpace: .named("canvasSpace"))
-                    .onChanged { value in
-                        onChanged(value.translation)
-                    }
-                    .onEnded { _ in
-                        onEnded()
-                    }
-            )
-    }
-
-    private static func cursor(for edge: ResizeEdge) -> NSCursor {
-        if #available(macOS 15.0, *) {
-            switch edge {
-            case .left:        return .frameResize(position: .left, directions: .all)
-            case .right:       return .frameResize(position: .right, directions: .all)
-            case .top:         return .frameResize(position: .top, directions: .all)
-            case .bottom:      return .frameResize(position: .bottom, directions: .all)
-            case .topLeft:     return .frameResize(position: .topLeft, directions: .all)
-            case .topRight:    return .frameResize(position: .topRight, directions: .all)
-            case .bottomLeft:  return .frameResize(position: .bottomLeft, directions: .all)
-            case .bottomRight: return .frameResize(position: .bottomRight, directions: .all)
-            }
-        } else {
-            switch edge {
-            case .left, .right:
-                return .resizeLeftRight
-            case .top, .bottom:
-                return .resizeUpDown
-            case .topLeft, .bottomRight, .topRight, .bottomLeft:
-                return .crosshair
-            }
-        }
-    }
-}
-
-/// Native AppKit cursor-rect tracking view so macOS WindowServer holds the exact resize cursor
-/// solidly while hovering any edge or corner—zero flicker or fighting with SwiftUI hover states.
-private struct ResizeCursorRectView: NSViewRepresentable {
-    let cursor: NSCursor
-
-    func makeNSView(context: Context) -> CursorRectNSView {
-        let view = CursorRectNSView()
-        view.trackingCursor = cursor
+    func makeNSView(context: Context) -> UnifiedEdgeResizeNSView {
+        let view = UnifiedEdgeResizeNSView()
+        configure(view)
         return view
     }
 
-    func updateNSView(_ nsView: CursorRectNSView, context: Context) {
-        if nsView.trackingCursor !== cursor {
-            nsView.trackingCursor = cursor
-            nsView.window?.invalidateCursorRects(for: nsView)
+    func updateNSView(_ nsView: UnifiedEdgeResizeNSView, context: Context) {
+        configure(nsView)
+    }
+
+    private func configure(_ view: UnifiedEdgeResizeNSView) {
+        view.onResizeChanged = onResizeChanged
+        view.onResizeEnded = onResizeEnded
+        let dimsChanged = view.topEdgeThickness != topEdgeThickness
+            || view.edgeThickness != edgeThickness
+            || view.cornerSize != cornerSize
+        if dimsChanged {
+            view.topEdgeThickness = topEdgeThickness
+            view.edgeThickness = edgeThickness
+            view.cornerSize = cornerSize
+            view.window?.invalidateCursorRects(for: view)
         }
     }
 
-    final class CursorRectNSView: NSView {
-        var trackingCursor: NSCursor = .arrow
+    final class UnifiedEdgeResizeNSView: NSView {
+        var onResizeChanged: ((ResizeEdge, CGSize) -> Void)?
+        var onResizeEnded: ((ResizeEdge) -> Void)?
+        var topEdgeThickness: CGFloat = 4
+        var edgeThickness: CGFloat = 6
+        var cornerSize: CGFloat = 10
+
+        private var activeEdge: ResizeEdge?
+        private var dragStartScreen: NSPoint = .zero
+
+        override var isFlipped: Bool { true }
+
+        private func edgeAt(_ pt: NSPoint) -> ResizeEdge? {
+            let w = bounds.width
+            let h = bounds.height
+            guard w > 12, h > 12, bounds.contains(pt) else { return nil }
+            let c = min(cornerSize, min(w, h) * 0.35)
+            // Corners win at intersections
+            if pt.x <= c && pt.y <= c { return .topLeft }
+            if pt.x >= w - c && pt.y <= c { return .topRight }
+            if pt.x <= c && pt.y >= h - c { return .bottomLeft }
+            if pt.x >= w - c && pt.y >= h - c { return .bottomRight }
+            // Edges
+            if pt.y <= topEdgeThickness { return .top }
+            if pt.y >= h - edgeThickness { return .bottom }
+            if pt.x <= edgeThickness { return .left }
+            if pt.x >= w - edgeThickness { return .right }
+            return nil
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            let local = convert(point, from: superview)
+            return edgeAt(local) != nil ? self : nil
+        }
 
         override func resetCursorRects() {
             super.resetCursorRects()
-            addCursorRect(bounds, cursor: trackingCursor)
+            let w = bounds.width
+            let h = bounds.height
+            guard w > 12, h > 12 else { return }
+            let c = min(cornerSize, min(w, h) * 0.35)
+            let hSpan = max(0, w - c * 2)
+            let vSpan = max(0, h - c * 2)
+
+            if hSpan > 0 {
+                addCursorRect(NSRect(x: c, y: 0, width: hSpan, height: topEdgeThickness), cursor: Self.cursor(for: .top))
+                addCursorRect(NSRect(x: c, y: max(0, h - edgeThickness), width: hSpan, height: edgeThickness), cursor: Self.cursor(for: .bottom))
+            }
+            if vSpan > 0 {
+                addCursorRect(NSRect(x: 0, y: c, width: edgeThickness, height: vSpan), cursor: Self.cursor(for: .left))
+                addCursorRect(NSRect(x: max(0, w - edgeThickness), y: c, width: edgeThickness, height: vSpan), cursor: Self.cursor(for: .right))
+            }
+            addCursorRect(NSRect(x: 0, y: 0, width: c, height: c), cursor: Self.cursor(for: .topLeft))
+            addCursorRect(NSRect(x: max(0, w - c), y: 0, width: c, height: c), cursor: Self.cursor(for: .topRight))
+            addCursorRect(NSRect(x: 0, y: max(0, h - c), width: c, height: c), cursor: Self.cursor(for: .bottomLeft))
+            addCursorRect(NSRect(x: max(0, w - c), y: max(0, h - c), width: c, height: c), cursor: Self.cursor(for: .bottomRight))
         }
 
         override func setFrameSize(_ newSize: NSSize) {
             super.setFrameSize(newSize)
             window?.invalidateCursorRects(for: self)
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            let local = convert(event.locationInWindow, from: nil)
+            guard let edge = edgeAt(local) else {
+                super.mouseDown(with: event)
+                return
+            }
+            activeEdge = edge
+            dragStartScreen = NSEvent.mouseLocation
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard let edge = activeEdge else { return }
+            let cur = NSEvent.mouseLocation
+            // AppKit screen Y grows upward; SwiftUI canvas Y grows downward.
+            let delta = CGSize(width: cur.x - dragStartScreen.x, height: dragStartScreen.y - cur.y)
+            onResizeChanged?(edge, delta)
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            guard let edge = activeEdge else { return }
+            activeEdge = nil
+            onResizeEnded?(edge)
+        }
+
+        private static func cursor(for edge: ResizeEdge) -> NSCursor {
+            if #available(macOS 15.0, *) {
+                switch edge {
+                case .left:        return .frameResize(position: .left, directions: .all)
+                case .right:       return .frameResize(position: .right, directions: .all)
+                case .top:         return .frameResize(position: .top, directions: .all)
+                case .bottom:      return .frameResize(position: .bottom, directions: .all)
+                case .topLeft:     return .frameResize(position: .topLeft, directions: .all)
+                case .topRight:    return .frameResize(position: .topRight, directions: .all)
+                case .bottomLeft:  return .frameResize(position: .bottomLeft, directions: .all)
+                case .bottomRight: return .frameResize(position: .bottomRight, directions: .all)
+                }
+            } else {
+                switch edge {
+                case .left, .right:
+                    return .resizeLeftRight
+                case .top, .bottom:
+                    return .resizeUpDown
+                case .topLeft, .bottomRight, .topRight, .bottomLeft:
+                    return .crosshair
+                }
+            }
+        }
+    }
+}
+
+/// Native AppKit drag handle for the floating top Control Bar:
+/// - WindowServer-managed `.pointingHand` cursor rect (never flickers back to arrow inside NSPanel)
+/// - Pixel-1 zero-dead-zone screen-space tracking (no competing SwiftUI double-tap gesture delay)
+/// - Clean double-click callback to reset the Control Bar back to top center
+struct ControlBarDragHandleView: NSViewRepresentable {
+    let onDragStarted: () -> Void
+    let onDragChanged: (CGSize) -> Void
+    let onDragEnded: (Bool) -> Void
+    let onDoubleClick: () -> Void
+
+    func makeNSView(context: Context) -> DragHandleNSView {
+        let view = DragHandleNSView()
+        update(view)
+        return view
+    }
+
+    func updateNSView(_ nsView: DragHandleNSView, context: Context) {
+        update(nsView)
+    }
+
+    private func update(_ view: DragHandleNSView) {
+        view.onDragStarted = onDragStarted
+        view.onDragChanged = onDragChanged
+        view.onDragEnded = onDragEnded
+        view.onDoubleClick = onDoubleClick
+    }
+
+    final class DragHandleNSView: NSView {
+        var onDragStarted: (() -> Void)?
+        var onDragChanged: ((CGSize) -> Void)?
+        var onDragEnded: ((Bool) -> Void)?
+        var onDoubleClick: (() -> Void)?
+
+        private var dragStartScreen: NSPoint = .zero
+        private var didDrag = false
+        private var isTracking = false
+
+        override func resetCursorRects() {
+            super.resetCursorRects()
+            addCursorRect(bounds, cursor: .pointingHand)
+        }
+
+        override func setFrameSize(_ newSize: NSSize) {
+            super.setFrameSize(newSize)
+            window?.invalidateCursorRects(for: self)
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            dragStartScreen = NSEvent.mouseLocation
+            didDrag = false
+            isTracking = true
+            onDragStarted?()
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard isTracking else { return }
+            let cur = NSEvent.mouseLocation
+            let dx = cur.x - dragStartScreen.x
+            let dy = dragStartScreen.y - cur.y
+            if !didDrag && (abs(dx) >= 1 || abs(dy) >= 1) {
+                didDrag = true
+            }
+            onDragChanged?(CGSize(width: dx, height: dy))
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            guard isTracking else { return }
+            let moved = didDrag
+            isTracking = false
+            didDrag = false
+            onDragEnded?(moved)
+            if !moved && event.clickCount == 2 {
+                onDoubleClick?()
+            }
         }
     }
 }

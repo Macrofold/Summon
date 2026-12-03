@@ -304,16 +304,28 @@ public final class CanvasStore {
     /// Supplies the live OverlayPanel visible screen frame so Tear-Off Pinning spawns at the exact card position.
     @ObservationIgnored public var overlayScreenFrameProvider: (() -> NSRect?)?
 
-    // Hover & Highlight State (§6.2, §10, §11)
+    // Hover, Flash & Highlight State (§6.2, §10, §11)
     public var highlightedCardId: UUID?
+    public internal(set) var flashedCardId: UUID?
+    public internal(set) var flashPulseVersion: Int = 0
     public var activeDescriptionCardId: UUID?
     public var isShiftSnappingActive: Bool = false
     public var activeSnapPoint: CGPoint?
+    @ObservationIgnored private var flashGlowTask: Task<Void, Never>?
 
-    // Whole-Card Copy State & Cancellation (§12.2, A41, A43)
+    // Whole-Card Copy State, Auto-Dismissing Notice Banner & Cancellation (§12.2, A41, A43)
     public private(set) var isResolvingCopy: Bool = false
     public var copiedToast: CopyToastState?
-    public var errorBanner: String?
+    public var errorBanner: String? {
+        didSet {
+            guard errorBanner != oldValue else { return }
+            scheduleErrorBannerAutoDismissIfNeeded()
+        }
+    }
+    public internal(set) var errorBannerToken: UUID = UUID()
+    public internal(set) var errorBannerDurationSeconds: Double? = nil
+    @ObservationIgnored public var noticeAutoDismissDurationSeconds: Double = 10.0
+    @ObservationIgnored private var errorBannerDismissTask: Task<Void, Never>?
     @ObservationIgnored private var latestCopyRequestId: UUID?
     @ObservationIgnored private var activeCopyTask: Task<Void, Never>?
     @ObservationIgnored private var toastDismissTask: Task<Void, Never>?
@@ -576,25 +588,82 @@ public final class CanvasStore {
 
     public func beginOverlayInvocation(usableSize: CGSize, preserveActiveModal: Bool = false) {
         currentInvocationToken = UUID()
-        usableCanvasSize = usableSize
-        isOverlayVisible = true
+        // Guard every @Observable write so summoning on the same screen triggers ZERO spurious card re-evaluations.
+        if usableCanvasSize != usableSize {
+            usableCanvasSize = usableSize
+        }
+        if !isOverlayVisible {
+            isOverlayVisible = true
+        }
         if !preserveActiveModal {
             clearTransientStateForOverview()
         }
         if let persistenceError {
-            errorBanner = "Unsaved changes: \(persistenceError)"
+            let msg = "Unsaved changes: \(persistenceError)"
+            if errorBanner != msg { errorBanner = msg }
         }
         // Strictly detached background pull — never delays < 150 ms overlay summon.
         syncCoordinator.triggerNonBlockingSummonPull()
     }
 
-    public func endOverlayInvocation() {
-        sealActiveEditingRevisionIfNeeded()
+    /// Lightweight pre-fade dismissal step: stops any pending copy work without mutating visual SwiftUI
+    /// canvas state so the 100 ms ease-out fade animates cleanly with zero frame-0 layout stutter.
+    public func prepareOverlayDismiss() {
         cancelPendingCopy()
-        commitPendingSaveAsyncIfDirty()
-        isOverlayVisible = false
-        clearTransientStateForOverview()
         currentInvocationToken = UUID()
+    }
+
+    /// Post-fade dismissal cleanup executed once the overlay panel is ordered out.
+    public func finalizeOverlayDismiss() {
+        sealActiveEditingRevisionIfNeeded()
+        commitPendingSaveAsyncIfDirty()
+        if isOverlayVisible { isOverlayVisible = false }
+        clearTransientStateForOverview()
+    }
+
+    public func endOverlayInvocation() {
+        prepareOverlayDismiss()
+        finalizeOverlayDismiss()
+    }
+
+    /// Briefly pulses the luminous halo glow around a canvas card (e.g., on Master List click)
+    /// so the user immediately spots the card even if the pointer moves off the list row.
+    public func flashCardGlow(cardId: UUID) {
+        flashGlowTask?.cancel()
+        flashedCardId = cardId
+        flashPulseVersion &+= 1
+        let pulse = flashPulseVersion
+        flashGlowTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 560_000_000)
+            guard !Task.isCancelled, let self, self.flashPulseVersion == pulse else { return }
+            if self.flashedCardId == cardId {
+                self.flashedCardId = nil
+            }
+        }
+    }
+
+    private func scheduleErrorBannerAutoDismissIfNeeded() {
+        errorBannerDismissTask?.cancel()
+        errorBannerDismissTask = nil
+        guard let message = errorBanner, !message.isEmpty else {
+            if errorBannerDurationSeconds != nil { errorBannerDurationSeconds = nil }
+            return
+        }
+        let token = UUID()
+        errorBannerToken = token
+        // Never auto-dismiss disk persistence failure banners that require a Retry Save action.
+        guard persistenceError == nil else {
+            if errorBannerDurationSeconds != nil { errorBannerDurationSeconds = nil }
+            return
+        }
+        let duration = max(0.05, noticeAutoDismissDurationSeconds)
+        errorBannerDurationSeconds = duration
+        let delayNs = UInt64(duration * 1_000_000_000)
+        errorBannerDismissTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: delayNs)
+            guard !Task.isCancelled, let self, self.errorBannerToken == token else { return }
+            self.errorBanner = nil
+        }
     }
 
     internal func clearTransientStateForOverview() {
@@ -602,31 +671,34 @@ public final class CanvasStore {
         if closingCardId != nil {
             sealActiveEditingRevisionIfNeeded()
         }
-        editingCardId = nil
-        editorBackStack.removeAll()
-        currentEditorCaretLocation = 0
-        isNewCardTypePickerOpen = false
-        isAtPickerOpen = false
-        isIconPickerOpen = false
-        isThemePickerOpen = false
-        isProfileSwitcherOpen = false
-        isProfileManagementOpen = false
-        isNewProfilePromptOpen = false
-        focusedSurface = .none
+        if editingCardId != nil { editingCardId = nil }
+        if !editorBackStack.isEmpty { editorBackStack.removeAll() }
+        if currentEditorCaretLocation != 0 { currentEditorCaretLocation = 0 }
+        if isNewCardTypePickerOpen { isNewCardTypePickerOpen = false }
+        if isAtPickerOpen { isAtPickerOpen = false }
+        if isIconPickerOpen { isIconPickerOpen = false }
+        if isThemePickerOpen { isThemePickerOpen = false }
+        if isProfileSwitcherOpen { isProfileSwitcherOpen = false }
+        if isProfileManagementOpen { isProfileManagementOpen = false }
+        if isNewProfilePromptOpen { isNewProfilePromptOpen = false }
+        if focusedSurface != .none { focusedSurface = .none }
         tooltipManager.hideAll()
-        deleteBlockedParents = nil
-        deleteConfirmationCardId = nil
-        activeFillerSession = nil
-        isQuickJumpOpen = false
-        historyModalCardId = nil
-        isWorkspaceTrashOpen = false
-        pendingSyncOffTarget = nil
-        activeBasicLimitPrompt = nil
-        highlightedCardId = nil
-        activeDescriptionCardId = nil
-        isShiftSnappingActive = false
-        activeSnapPoint = nil
-        copiedToast = nil
+        if deleteBlockedParents != nil { deleteBlockedParents = nil }
+        if deleteConfirmationCardId != nil { deleteConfirmationCardId = nil }
+        if activeFillerSession != nil { activeFillerSession = nil }
+        if isQuickJumpOpen { isQuickJumpOpen = false }
+        if historyModalCardId != nil { historyModalCardId = nil }
+        if isWorkspaceTrashOpen { isWorkspaceTrashOpen = false }
+        if pendingSyncOffTarget != nil { pendingSyncOffTarget = nil }
+        if activeBasicLimitPrompt != nil { activeBasicLimitPrompt = nil }
+        if highlightedCardId != nil { highlightedCardId = nil }
+        if flashedCardId != nil { flashedCardId = nil }
+        flashGlowTask?.cancel()
+        flashGlowTask = nil
+        if activeDescriptionCardId != nil { activeDescriptionCardId = nil }
+        if isShiftSnappingActive { isShiftSnappingActive = false }
+        if activeSnapPoint != nil { activeSnapPoint = nil }
+        if copiedToast != nil { copiedToast = nil }
         toastDismissTask?.cancel()
         toastDismissTask = nil
         if let closingCardId {
@@ -2049,15 +2121,15 @@ public final class CanvasStore {
         if let saved = activeSavedCustomTheme {
             applySavedCustomTheme(saved)
         } else {
-            let baseId = activeBaseBuiltInTheme.id
-            settings.themeId = baseId
+            let baseTheme = activeBaseBuiltInTheme
+            settings.themeId = baseTheme.id
             settings.surfaceEffect = .themeDefault
             settings.themeOverrides = ThemeOverrides()
             settings.backdropBlurStyle = AppSettings.defaultBackdropBlurStyle
             settings.backdropBlurIntensity = AppSettings.defaultBackdropBlurIntensity
             settings.backdropTintLight = AppSettings.defaultBackdropTintLight
             settings.backdropTintDark = AppSettings.defaultBackdropTintDark
-            settings.runningGlowColorHex = "#3B82F6"
+            settings.runningGlowColorHex = baseTheme.defaultRunningGlowHex
             settings.hasUnsavedThemeEdits = false
             markPortableSettingsDirty()
         }
@@ -2877,12 +2949,19 @@ public final class CanvasStore {
             applySavedCustomTheme(saved)
             return
         }
-        let validId = ThemeCatalog.theme(id: id).id
+        let chosenTheme = ThemeCatalog.theme(id: id)
+        let validId = chosenTheme.id
+        let pairedGlow = chosenTheme.defaultRunningGlowHex
         // Preset-Sync: choosing a built-in theme applies its palette, signature surface finish,
-        // and clears any unsaved per-theme custom overrides.
-        guard settings.themeId != validId || settings.surfaceEffect != .themeDefault || !settings.themeOverrides.isEmpty || settings.hasUnsavedThemeEdits else { return }
+        // paired glow indicator color, and clears any unsaved per-theme custom overrides.
+        guard settings.themeId != validId
+                || settings.surfaceEffect != .themeDefault
+                || settings.runningGlowColorHex != pairedGlow
+                || !settings.themeOverrides.isEmpty
+                || settings.hasUnsavedThemeEdits else { return }
         settings.themeId = validId
         settings.surfaceEffect = .themeDefault
+        settings.runningGlowColorHex = pairedGlow
         settings.themeOverrides = ThemeOverrides()
         settings.hasUnsavedThemeEdits = false
         markPortableSettingsDirty()

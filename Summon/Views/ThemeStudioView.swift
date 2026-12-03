@@ -129,7 +129,8 @@ struct ThemeStudioView: View {
             }
         }
         .animation(.easeOut(duration: 0.14), value: nameSheetMode != nil)
-        .frame(width: compact ? 428 : nil, height: compact ? compactPopoverHeight : nil)
+        .frame(maxWidth: compact ? .infinity : nil)
+        .frame(height: compact ? compactPopoverHeight : nil)
         .onAppear {
             editingColorSchemeTab = resolvedTheme.colorScheme
             browserSource = store.activeSavedCustomTheme != nil ? .myThemes : .library
@@ -600,7 +601,16 @@ struct ThemeStudioView: View {
                                 Spacer()
 
                                 HStack(spacing: compact ? 5 : 6) {
-                                    ForEach(["#3B82F6", "#06B6D4", "#10B981", "#8B5CF6", "#F43F5E", "#F59E0B"], id: \.self) { hex in
+                                    let themePairedGlow = ColorPalette.normalizeHex(store.activeBaseBuiltInTheme.defaultRunningGlowHex)
+                                    let glowSwatches: [String] = {
+                                        let base = ["#3B82F6", "#06B6D4", "#10B981", "#8B5CF6", "#F43F5E", "#F59E0B"]
+                                        var list = [themePairedGlow]
+                                        for hex in base where !list.contains(hex) {
+                                            list.append(hex)
+                                        }
+                                        return Array(list.prefix(6))
+                                    }()
+                                    ForEach(glowSwatches, id: \.self) { hex in
                                         let selected = ColorPalette.normalizeHex(store.settings.runningGlowColorHex) == hex
                                         Button {
                                             store.updateRunningGlowColor(hex: hex)
@@ -614,6 +624,7 @@ struct ThemeStudioView: View {
                                                 )
                                         }
                                         .buttonStyle(.plain)
+                                        .summonTooltip(hex == themePairedGlow ? "Theme paired glow" : "Set glow color")
                                     }
 
                                     ColorPicker(

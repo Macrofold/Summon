@@ -115,35 +115,49 @@ private struct SpatialZoneItemView: View {
         let isFocused = (store.focusedSurface == .zone(zone.id))
 
         ZStack(alignment: .topLeading) {
-            // 1. Frosted Blurred Zone Surface & Border (actual interactive card — blocks click-through dismissal
-            //    and prevents background desktop text from clashing with zone headers and cards!)
+            // 1. Uniform high-opacity frosted blurred Zone Surface (NO separate header bar — one cohesive surface
+            //    with genuine behind-window frosted blur + high surface opacity so underlying desktop text never clashes,
+            //    and a crisp dotted focus border when focused).
             ZStack {
                 if !reduceTransparency {
                     VisualEffectView(
-                        material: theme.isDark ? .hudWindow : .popover,
+                        material: theme.isDark ? .fullScreenUI : .sidebar,
                         blendingMode: .behindWindow,
                         state: .active,
-                        maskAlpha: 0.92
+                        maskAlpha: 1.0
                     )
                 }
-                theme.panelSurface.opacity(reduceTransparency ? 0.96 : (theme.isDark ? 0.56 : 0.66))
-                tintColor.opacity(zone.isMinimized ? (theme.isDark ? 0.22 : 0.14) : (theme.isDark ? 0.14 : 0.09))
+                theme.panelSurface.opacity(reduceTransparency ? 0.97 : (theme.isDark ? 0.78 : 0.85))
+                tintColor.opacity(zone.isMinimized ? (theme.isDark ? 0.16 : 0.12) : (theme.isDark ? 0.12 : 0.08))
             }
             .clipShape(shape)
-            .overlay(
-                shape.strokeBorder(
-                    isFocused ? theme.accent.opacity(0.75) : tintColor.opacity(zone.isMinimized ? 0.44 : 0.34),
-                    lineWidth: isFocused ? 1.6 : 1.2
-                )
-            )
-            .shadow(color: Color.black.opacity(theme.isDark ? 0.22 : 0.07), radius: 10, y: 4)
+            .overlay {
+                if isFocused {
+                    shape
+                        .stroke(
+                            theme.accent.opacity(0.90),
+                            style: StrokeStyle(lineWidth: 1.8, lineCap: .round, dash: [3, 5])
+                        )
+                        .padding(0.9)
+                        .allowsHitTesting(false)
+                } else {
+                    shape
+                        .strokeBorder(
+                            tintColor.opacity(zone.isMinimized ? 0.44 : 0.32),
+                            lineWidth: 1.2
+                        )
+                        .allowsHitTesting(false)
+                }
+            }
+            .shadow(color: Color.black.opacity(theme.isDark ? 0.22 : 0.08), radius: 10, y: 4)
             .contentShape(shape)
             .onTapGesture {
                 _ = store.focusSurface(.zone(zone.id))
             }
+            .gesture(zoneDragGesture(currentFrame: frame, memberIds: memberIds))
             .contextMenu { zoneContextMenu }
 
-            // 2. Interactive Header Strip / Minimized Tile placed cleanly inside the full top bar
+            // 2. Seamless floating title / minimized content (no header bar fill!)
             if zone.isMinimized {
                 minimizedContent(memberCount: memberIds.count, badge: aggregateBadge)
                     .frame(width: frame.width, height: frame.height)
@@ -155,7 +169,7 @@ private struct SpatialZoneItemView: View {
                     .contextMenu { zoneContextMenu }
             } else {
                 expandedHeaderStrip(memberCount: memberIds.count, badge: aggregateBadge)
-                    .frame(width: frame.width, height: 30, alignment: .leading)
+                    .frame(width: frame.width, height: 32, alignment: .leading)
                     .contentShape(Rectangle())
                     .gesture(zoneDragGesture(currentFrame: frame, memberIds: memberIds))
                     .contextMenu { zoneContextMenu }
@@ -294,10 +308,9 @@ private struct SpatialZoneItemView: View {
 
             Spacer(minLength: 48)
         }
-        .padding(.horizontal, 10)
-        .frame(height: 28)
-        .background(tintColor.opacity(theme.isDark ? 0.14 : 0.09))
-        .clipShape(UnevenRoundedRectangle(topLeadingRadius: 15, bottomLeadingRadius: 0, bottomTrailingRadius: 0, topTrailingRadius: 15))
+        .padding(.horizontal, 12)
+        .padding(.top, 4)
+        .frame(height: 30)
     }
 
     @ViewBuilder

@@ -203,6 +203,7 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
     nonisolated(unsafe) private var keyMonitor: Any?
     private var isAnimatingOut = false
     private var isOutwardFileDragActive = false
+    private var hasCompletedInitialPaint = false
     private var stateMachine = OverlayPeekStateMachine()
     private var holdTimerTask: Task<Void, Never>?
     private var lastShownAt: ContinuousClock.Instant?
@@ -438,25 +439,34 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
         let panel = ensurePanel(frame: visibleFrame)
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
 
+        let frameChanged = (panel.frame != visibleFrame)
+        let appearanceChanged = applyAppearancePreference(to: panel)
+
         // Prepare window frame, appearance, and SwiftUI layout while hidden at alpha 0 so the behind-window
-        // blur and tint commit cleanly before the panel ever appears (eliminates the 1-frame open flash).
+        // blur and tint commit cleanly on first mount / display change without wasting full-tree redraws on repeat opens.
         panel.alphaValue = reduceMotion ? 1.0 : 0.0
-        applyAppearancePreference(to: panel)
-        panel.setFrame(visibleFrame, display: false)
+        if frameChanged {
+            panel.setFrame(visibleFrame, display: false)
+        }
 
         // 3. Begin store invocation on the selected screen's usable bounds
         isAnimatingOut = false
         lastShownAt = ContinuousClock.now
-        store.isPeekingOverlay = peekingImmediately
+        if store.isPeekingOverlay != peekingImmediately {
+            store.isPeekingOverlay = peekingImmediately
+        }
         store.beginOverlayInvocation(usableSize: visibleFrame.size, preserveActiveModal: preserveActiveModal)
 
         installLocalEventMonitors()
 
-        panel.contentView?.layoutSubtreeIfNeeded()
-        panel.displayIfNeeded()
-        CATransaction.flush()
+        if !hasCompletedInitialPaint || frameChanged || appearanceChanged {
+            panel.contentView?.layoutSubtreeIfNeeded()
+            panel.displayIfNeeded()
+            CATransaction.flush()
+            hasCompletedInitialPaint = true
+        }
 
-        // 4. Present with restrained 140 ms fade-in (or instant under Reduce Motion) (§4.3)
+        // 4. Present with snappy 110 ms ease-out fade-in (or instant under Reduce Motion) (§4.3)
         // CRITICAL: In Hold-to-Peek (makeKeyImmediately == false), NEVER call panel.makeKey() so underlying app keeps focus!
         panel.orderFrontRegardless()
         if makeKeyImmediately {
@@ -474,12 +484,14 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
                       store.aiTaskManager.openResultWindowCardId == nil,
                       store.aiQuickChatManager.expandedCardId == nil else { return }
                 panel.makeFirstResponder(nil)
-                store.activeDescriptionCardId = nil
+                if store.activeDescriptionCardId != nil {
+                    store.activeDescriptionCardId = nil
+                }
             }
         }
         if !reduceMotion {
             NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.14
+                context.duration = 0.11
                 context.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
                 panel.animator().alphaValue = 1.0
             }
@@ -518,14 +530,16 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
         autoPasteAfterRestore: Bool,
         fastFadeOverride: Double?
     ) {
-        // Flush pending edits & cancel unpublished copy requests immediately (§4.2, §7.2)
+        // Cancel any pending copy immediately without mutating visual SwiftUI state mid-fade
         let appToRestore = restorePreviousApp ? previousFrontmostApp : nil
         previousFrontmostApp = nil
         isAnimatingOut = true
-        store.isPeekingOverlay = false
+        if store.isPeekingOverlay {
+            store.isPeekingOverlay = false
+        }
 
         removeLocalEventMonitors()
-        store.endOverlayInvocation()
+        store.prepareOverlayDismiss()
 
         let finalizeRestoreAndPaste: @MainActor @Sendable () -> Void = { [weak self] in
             guard let self else { return }
@@ -542,6 +556,7 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
 
         guard let panel else {
             isAnimatingOut = false
+            store.finalizeOverlayDismiss()
             finalizeRestoreAndPaste()
             return
         }
@@ -554,18 +569,22 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
             panel.alphaValue = 0.0
             panel.orderOut(nil)
             isAnimatingOut = false
+            store.finalizeOverlayDismiss()
             finalizeRestoreAndPaste()
         } else {
-            let duration = fastFadeOverride ?? (autoPasteAfterRestore ? 0.075 : 0.125)
+            // Match fade-in's crisp ease-out curve (100 ms) so fade-out drops away immediately instead of lingering.
+            let duration = fastFadeOverride ?? 0.10
+            panel.resignKey()
             NSAnimationContext.runAnimationGroup({ context in
                 context.duration = duration
-                context.timingFunction = CAMediaTimingFunction(controlPoints: 0.4, 0.0, 1.0, 1.0)
+                context.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
                 panel.animator().alphaValue = 0.0
             }, completionHandler: { [weak self] in
                 Task { @MainActor [weak self] in
                     guard let self else { return }
                     if !self.stateMachine.state.isVisible {
                         panel.orderOut(nil)
+                        self.store.finalizeOverlayDismiss()
                     }
                     self.isAnimatingOut = false
                     finalizeRestoreAndPaste()
@@ -576,13 +595,19 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
 
     func applyAppearancePreference(_ preference: AppearancePreference) {
         guard let panel else { return }
-        applyAppearancePreference(to: panel, preference: preference)
+        _ = applyAppearancePreference(to: panel, preference: preference)
     }
 
-    private func applyAppearancePreference(to panel: NSPanel, preference: AppearancePreference? = nil) {
+    @discardableResult
+    private func applyAppearancePreference(to panel: NSPanel, preference: AppearancePreference? = nil) -> Bool {
         let pref = preference ?? store.settings.appearancePreference
         let effective = SystemAppearanceObserver.effectiveColorScheme(for: pref)
-        panel.appearance = NSAppearance(named: effective == .dark ? .darkAqua : .aqua)
+        let desiredName: NSAppearance.Name = (effective == .dark) ? .darkAqua : .aqua
+        if panel.appearance?.name == desiredName {
+            return false
+        }
+        panel.appearance = NSAppearance(named: desiredName)
+        return true
     }
 
     private func ensurePanel(frame: NSRect) -> OverlayPanel {

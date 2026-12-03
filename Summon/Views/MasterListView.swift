@@ -264,11 +264,11 @@ private struct MasterListRowView: View {
         let glowColor = ColorPalette.color(fromHex: store.settings.runningGlowColorHex)
 
         HStack(alignment: .center, spacing: 8) {
-            // Clicking a card in the Master List focuses & highlights it (does NOT activate/copy/run it!)
+            // Clicking a card in the Master List focuses it & briefly flashes its luminous glow (does NOT activate/copy/run it!)
             Button {
                 if card.isDedicatedVisible {
                     store.bringCardToFront(cardId: card.id)
-                    store.highlightedCardId = card.id
+                    store.flashCardGlow(cardId: card.id)
                 }
                 _ = store.focusSurface(.card(card.id))
             } label: {

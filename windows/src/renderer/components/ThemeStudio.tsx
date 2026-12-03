@@ -14,6 +14,7 @@ import {
   MATERIAL_STYLE_LABELS,
   THEME_CATEGORIES,
   ThemeCategory,
+  defaultRunningGlowHexForTheme,
   getThemeById,
   getThemesInCategory,
 } from '../../shared/themes';
@@ -84,6 +85,7 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
       patch: {
         themeId,
         surfaceEffect: 'themeDefault',
+        runningGlowColorHex: defaultRunningGlowHexForTheme(themeId),
         themeOverrides: {},
         hasUnsavedThemeEdits: false,
       },

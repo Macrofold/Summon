@@ -219,11 +219,59 @@ struct BackdropBlurLayer: View {
                 )
                 #endif
 
-                if style == .etchedGlass {
-                    Image(nsImage: SurfaceTextureCache.paperGrain)
-                        .resizable(resizingMode: .tile)
-                        .opacity((isDark ? 0.065 : 0.055) * clamped)
-                        .blendMode(.overlay)
+                // Distinct optical finish layers so every blur style has an unmistakable visual character
+                // at the same intensity percentage (not just different Gaussian radii!).
+                switch style {
+                case .none, .clearFrost:
+                    EmptyView()
+
+                case .appleVibrancy:
+                    // Luminous Control Center vibrancy sheen (lifts highlights without fogging colors)
+                    LinearGradient(
+                        colors: [
+                            Color.white.opacity((isDark ? 0.07 : 0.14) * clamped),
+                            Color.clear,
+                            Color.accentColor.opacity((isDark ? 0.08 : 0.05) * clamped)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+
+                case .softMist:
+                    // Dreamy milky low-contrast mist haze that softens harsh desktop text underneath
+                    (isDark ? Color(red: 0.16, green: 0.18, blue: 0.23) : Color(red: 0.96, green: 0.97, blue: 0.99))
+                        .opacity((isDark ? 0.28 : 0.34) * clamped)
+
+                case .cinemaBokeh:
+                    // Photographic telephoto edge vignette framing the center canvas
+                    RadialGradient(
+                        colors: [
+                            Color.clear,
+                            Color.black.opacity((isDark ? 0.36 : 0.22) * clamped)
+                        ],
+                        center: .center,
+                        startRadius: 220,
+                        endRadius: 960
+                    )
+
+                case .etchedGlass:
+                    // Architectural sandblasted privacy-glass micro-grain + diagonal frost reflection
+                    ZStack {
+                        Image(nsImage: SurfaceTextureCache.paperGrain)
+                            .resizable(resizingMode: .tile)
+                            .opacity((isDark ? 0.13 : 0.11) * clamped)
+                            .blendMode(.overlay)
+
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity((isDark ? 0.10 : 0.22) * clamped),
+                                Color.clear,
+                                Color.white.opacity((isDark ? 0.05 : 0.12) * clamped)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    }
                 }
             }
         }
@@ -321,20 +369,20 @@ private struct OpticalBackdropBlurRepresentable: NSViewRepresentable {
             case .none:
                 return (0.0, 1.0, 0.0, 0.0)
             case .clearFrost:
-                // Pure crystal tint-free optical frosted glass: smooth 1..28 px radius, natural clarity
-                return (1.0 + 27.0 * t, 1.08 + 0.14 * t, 0.0, 0.0)
+                // Pure crystal tint-free optical frosted glass: smooth 2..32 px Gaussian blur, natural color clarity
+                return (2.0 + 30.0 * t, 1.04, 0.0, 0.0)
             case .appleVibrancy:
-                // VisionOS / Control Center luminous vibrant glass: silky 3..38 px radius + rich saturation
-                return (3.0 + 35.0 * t, 1.35 + 0.55 * t, Float(0.11 * t), 0.0)
+                // VisionOS / Control Center vibrant glass: bold saturation boost (1.8x–2.7x) + luminous depth
+                return (2.0 + 30.0 * t, 1.80 + 0.90 * t, Float(0.08 * t), 0.0)
             case .softMist:
-                // Airy photographic soft-focus mist: gentle 1..14 px radius + subtle luminous frost haze
-                return (1.0 + 13.0 * t, 0.96 - 0.10 * t, Float(0.16 * t), Float(0.08 * t))
+                // Airy desaturated soft-focus mist: washes harsh background color into calm low-contrast frost
+                return (2.0 + 24.0 * t, max(0.30, 0.80 - 0.45 * t), Float(0.22 * t), Float(0.12 * t))
             case .cinemaBokeh:
-                // Deep cinema bokeh: wide 6..52 px painterly blur with zero muddy gray wall
-                return (6.0 + 46.0 * t, 1.15 + 0.25 * t, 0.0, 0.0)
+                // Deep telephoto bokeh: dramatic 10..62 px painterly blur + subtle richness (paired with edge vignette)
+                return (10.0 + 52.0 * t, 1.25 + 0.30 * t, 0.0, 0.0)
             case .etchedGlass:
-                // Architectural sandblasted frost: crisp 2..26 px radius + delicate matte lift
-                return (2.0 + 24.0 * t, 1.02, Float(0.09 * t), 0.0)
+                // Architectural sandblasted glass: crisp 3..26 px frosted privacy blur + matte grain overlay
+                return (3.0 + 23.0 * t, 0.88, Float(0.12 * t), 0.0)
             }
         }
 
@@ -731,12 +779,16 @@ struct ThemedCardSurfaceModifier: ViewModifier {
         let material = theme.effectiveMaterialStyle
         let useFrosted = !reduceTransparency && material.usesFrostedBackdrop
 
+        // Cards sit over the full-screen BackdropBlurLayer & frosted Spatial Zones. Avoiding per-card
+        // NSVisualEffectView eliminates N separate WindowServer GPU backdrop-blur passes during open/close,
+        // and placing the shadow on the simple RoundedRectangle background enables hardware path shadows
+        // instead of offscreen alpha-rasterizing every card's text/icons/terminals twice per frame!
         let fillOpacity: Double = {
             guard useFrosted else { return 1.0 }
             switch material {
-            case .clearGlass: return isCardDark ? 0.42 : 0.46
-            case .frostedGlass: return isCardDark ? 0.64 : 0.68
-            case .luminousGlass, .prismGlass: return isCardDark ? 0.72 : 0.76
+            case .clearGlass: return isCardDark ? 0.68 : 0.72
+            case .frostedGlass: return isCardDark ? 0.82 : 0.86
+            case .luminousGlass, .prismGlass: return isCardDark ? 0.86 : 0.90
             default: return 1.0
             }
         }()
@@ -744,32 +796,19 @@ struct ThemedCardSurfaceModifier: ViewModifier {
         content
             .background(
                 ZStack {
-                    if useFrosted {
-                        VisualEffectView(
-                            material: material == .clearGlass ? .fullScreenUI : (isCardDark ? .hudWindow : .popover),
-                            blendingMode: .behindWindow
+                    shape
+                        .fill(bgColor.opacity(fillOpacity))
+                        .shadow(
+                            color: Color.black.opacity(isDragging ? 0.30 : (isHovered ? 0.22 : 0.14)),
+                            radius: isDragging ? 20 : (isHovered ? 13 : 8),
+                            x: 0,
+                            y: isDragging ? 10 : (isHovered ? 6 : 3)
                         )
-                    }
-                    bgColor.opacity(fillOpacity)
                     ThemeMaterialTextureLayer(materialStyle: material, isDark: isCardDark)
+                        .clipShape(shape)
                 }
-                .clipShape(shape)
             )
-            .clipShape(shape)
             .overlay(cardBorderOverlay(shape: shape, isCardDark: isCardDark, material: material))
-            // Realistic dual shadow: crisp contact + atmospheric elevation
-            .shadow(
-                color: Color.black.opacity(isDragging ? 0.24 : (isHovered ? 0.16 : 0.11)),
-                radius: isDragging ? 3 : 1.5,
-                x: 0,
-                y: isDragging ? 2 : 1
-            )
-            .shadow(
-                color: Color.black.opacity(isDragging ? 0.28 : (isHovered ? 0.20 : 0.13)),
-                radius: isDragging ? 24 : (isHovered ? 16 : 10),
-                x: 0,
-                y: isDragging ? 14 : (isHovered ? 8 : 4)
-            )
     }
 
     @ViewBuilder

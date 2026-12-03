@@ -201,4 +201,32 @@ final class ThemeCatalogTests: XCTestCase {
         XCTAssertTrue(relaunched.settings.customThemes.isEmpty)
         XCTAssertEqual(relaunched.settings.themeId, ThemeCatalog.alabasterMonograph.id)
     }
+
+    @MainActor
+    func testSelectingBuiltInThemeUpdatesPairedGlowColor() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Summon_ThemeGlowTests_\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let store = CanvasStore(persistence: CanvasStorePersistence(baseDirectory: tempDir), clipboard: MockClipboard())
+
+        // Every built-in theme defines a valid hex defaultRunningGlowHex
+        for theme in ThemeCatalog.allThemes {
+            XCTAssertNotNil(ColorPalette.parseHex(theme.defaultRunningGlowHex), "Invalid paired glow hex on \(theme.id)")
+        }
+
+        store.updateTheme(id: ThemeCatalog.dracula.id)
+        XCTAssertEqual(store.settings.runningGlowColorHex, ThemeCatalog.dracula.defaultRunningGlowHex)
+
+        store.updateTheme(id: ThemeCatalog.rosePine.id)
+        XCTAssertEqual(store.settings.runningGlowColorHex, ThemeCatalog.rosePine.defaultRunningGlowHex)
+        XCTAssertNotEqual(ThemeCatalog.dracula.defaultRunningGlowHex, ThemeCatalog.rosePine.defaultRunningGlowHex)
+
+        // Manual override + revert restores the active built-in theme's paired glow (not hardcoded #3B82F6)
+        store.updateRunningGlowColor(hex: "#FF00FF")
+        XCTAssertEqual(store.settings.runningGlowColorHex, "#FF00FF")
+        store.revertUnsavedThemeEdits()
+        XCTAssertEqual(store.settings.runningGlowColorHex, ThemeCatalog.rosePine.defaultRunningGlowHex)
+    }
 }

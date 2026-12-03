@@ -341,10 +341,13 @@ private struct TargetHighlightLayer: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let activeHighlightId = store.flashedCardId ?? store.highlightedCardId
+        let isFlashing = (store.flashedCardId != nil && store.flashedCardId == activeHighlightId)
         let highlightedCards: [Card] = {
-            guard let highlightId = store.highlightedCardId,
+            guard let highlightId = activeHighlightId,
                   let targetCard = store.card(by: highlightId),
-                  targetCard.isDedicatedVisible else {
+                  targetCard.isDedicatedVisible,
+                  !store.pinnedCardIds.contains(targetCard.id) else {
                 return []
             }
             return [targetCard]
@@ -360,54 +363,82 @@ private struct TargetHighlightLayer: View {
                 )
                 TargetHighlightOverlayView(
                     frame: targetFrame,
-                    glowColorHex: store.settings.runningGlowColorHex
+                    glowColorHex: store.settings.runningGlowColorHex,
+                    isFlashing: isFlashing,
+                    flashPulseVersion: store.flashPulseVersion
                 )
                 .transition(.opacity)
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: store.highlightedCardId)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: activeHighlightId)
     }
 }
 
-/// Soft ambient halo glow fading in cleanly right around the highlighted card using the configured glow color.
+/// Soft ambient halo glow fading in cleanly right around the highlighted card using the configured glow color,
+/// plus a crisp luminous flash pulse when clicked in the Master List.
 private struct TargetHighlightOverlayView: View {
     let frame: CGRect
     let glowColorHex: String
+    let isFlashing: Bool
+    let flashPulseVersion: Int
+    @State private var pulseBoost: Bool = false
     @Environment(\.resolvedTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let cornerRadius = min(theme.traits.cardCornerRadius, min(frame.width, frame.height) * 0.28)
         let glowColor = ColorPalette.color(fromHex: glowColorHex)
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let boosted = isFlashing && pulseBoost
 
         ZStack {
             // Wide soft atmospheric bloom
             shape
-                .stroke(glowColor.opacity(theme.isDark ? 0.62 : 0.48), lineWidth: 7)
-                .blur(radius: 14)
+                .stroke(glowColor.opacity(boosted ? (theme.isDark ? 0.92 : 0.78) : (theme.isDark ? 0.62 : 0.48)), lineWidth: boosted ? 12 : 7)
+                .blur(radius: boosted ? 18 : 14)
 
             // Tighter inner halo glow
             shape
-                .stroke(glowColor.opacity(theme.isDark ? 0.78 : 0.64), lineWidth: 2.6)
-                .blur(radius: 4)
+                .stroke(glowColor.opacity(boosted ? 1.0 : (theme.isDark ? 0.78 : 0.64)), lineWidth: boosted ? 4.2 : 2.6)
+                .blur(radius: boosted ? 6 : 4)
 
             // Crisp luminous directional rim
             shape
                 .strokeBorder(
                     LinearGradient(
                         colors: [
-                            Color.white.opacity(theme.isDark ? 0.48 : 0.72),
-                            glowColor.opacity(theme.isDark ? 0.90 : 0.82),
-                            glowColor.opacity(theme.isDark ? 0.55 : 0.48)
+                            Color.white.opacity(boosted ? 0.95 : (theme.isDark ? 0.48 : 0.72)),
+                            glowColor.opacity(boosted ? 1.0 : (theme.isDark ? 0.90 : 0.82)),
+                            glowColor.opacity(boosted ? 0.88 : (theme.isDark ? 0.55 : 0.48))
                         ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
-                    lineWidth: 1.75
+                    lineWidth: boosted ? 2.6 : 1.75
                 )
         }
         .frame(width: frame.width, height: frame.height)
+        .scaleEffect(boosted && !reduceMotion ? 1.024 : 1.0)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: boosted)
         .offset(x: frame.minX, y: frame.minY)
+        .onAppear {
+            if isFlashing {
+                triggerPulse()
+            }
+        }
+        .onChange(of: flashPulseVersion) { _, _ in
+            if isFlashing {
+                triggerPulse()
+            }
+        }
+    }
+
+    private func triggerPulse() {
+        pulseBoost = true
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 220_000_000)
+            pulseBoost = false
+        }
     }
 }
 
@@ -445,59 +476,54 @@ private struct OverlayTopChromeLayer: View {
         ZStack(alignment: .topLeading) {
             // 1. Centered by default, freely draggable, persistent Control Bar
             HStack(spacing: 10) {
-                // Dedicated drag grip handle (drag anywhere on screen; double-click to reset to top center)
-                Image(systemName: "line.3.horizontal")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(theme.textTertiary)
-                    .frame(width: 18, height: 22)
-                    .contentShape(Rectangle())
-                    .onHover { hovering in
-                        if hovering { NSCursor.openHand.push() } else { NSCursor.pop() }
-                    }
-                    .onTapGesture(count: 2) {
-                        store.commitHudBarOrigin(nil)
-                    }
-                    .gesture(
-                        DragGesture(minimumDistance: 2, coordinateSpace: .named("canvasSpace"))
-                            .onChanged { value in
-                                if !isDraggingBar {
-                                    isDraggingBar = true
-                                    dragStartOrigin = baseBarFrame.origin
-                                    store.isProfileSwitcherOpen = false
-                                    store.isThemePickerOpen = false
-                                }
-                                if let start = dragStartOrigin {
-                                    let raw = CGPoint(
-                                        x: start.x + value.translation.width,
-                                        y: start.y + value.translation.height
-                                    )
-                                    let shiftHeld = NSEvent.modifierFlags.contains(.shift)
-                                    if store.isShiftSnappingActive != shiftHeld {
-                                        store.isShiftSnappingActive = shiftHeld
-                                    }
-                                    let clamped = GeometryAdapter.clampedSnappedOrigin(
-                                        raw,
-                                        size: baseBarFrame.size,
-                                        usableSize: usableSize,
-                                        snapToGrid: shiftHeld
-                                    )
-                                    liveBarOrigin = clamped
-                                    store.activeSnapPoint = shiftHeld ? clamped : nil
-                                }
+                // Native AppKit drag grip handle: WindowServer `.pointingHand` cursor + pixel-1 instant drag + double-click center
+                ZStack {
+                    Image(systemName: "line.3.horizontal")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(theme.textTertiary)
+                        .allowsHitTesting(false)
+
+                    ControlBarDragHandleView(
+                        onDragStarted: {
+                            isDraggingBar = true
+                            dragStartOrigin = baseBarFrame.origin
+                            if store.isProfileSwitcherOpen { store.isProfileSwitcherOpen = false }
+                            if store.isThemePickerOpen { store.isThemePickerOpen = false }
+                        },
+                        onDragChanged: { delta in
+                            guard let start = dragStartOrigin else { return }
+                            let raw = CGPoint(x: start.x + delta.width, y: start.y + delta.height)
+                            let shiftHeld = NSEvent.modifierFlags.contains(.shift)
+                            if store.isShiftSnappingActive != shiftHeld {
+                                store.isShiftSnappingActive = shiftHeld
                             }
-                            .onEnded { _ in
-                                if let finalOrigin = liveBarOrigin {
-                                    store.commitHudBarOrigin(finalOrigin)
-                                }
-                                isDraggingBar = false
-                                dragStartOrigin = nil
-                                liveBarOrigin = nil
-                                store.activeSnapPoint = nil
-                                store.isShiftSnappingActive = false
+                            let clamped = GeometryAdapter.clampedSnappedOrigin(
+                                raw,
+                                size: baseBarFrame.size,
+                                usableSize: usableSize,
+                                snapToGrid: shiftHeld
+                            )
+                            liveBarOrigin = clamped
+                            store.activeSnapPoint = shiftHeld ? clamped : nil
+                        },
+                        onDragEnded: { moved in
+                            if moved, let finalOrigin = liveBarOrigin {
+                                store.commitHudBarOrigin(finalOrigin)
                             }
+                            isDraggingBar = false
+                            dragStartOrigin = nil
+                            liveBarOrigin = nil
+                            if store.activeSnapPoint != nil { store.activeSnapPoint = nil }
+                            if store.isShiftSnappingActive { store.isShiftSnappingActive = false }
+                        },
+                        onDoubleClick: {
+                            store.commitHudBarOrigin(nil)
+                        }
                     )
-                    .summonTooltip("Drag to move control bar", subtitle: "Double-click to center · Hold Shift to snap")
-                    .accessibilityLabel("Move control bar")
+                }
+                .frame(width: 22, height: 22)
+                .summonTooltip("Drag to move control bar", subtitle: "Double-click to center · Hold Shift to snap")
+                .accessibilityLabel("Move control bar")
 
                 Button {
                     store.toggleProfileSwitcher(from: .topHudPill)
@@ -768,35 +794,14 @@ private struct OverlayTopChromeLayer: View {
                 }
 
                 if let errorBanner = store.errorBanner {
-                    HStack(spacing: 10) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange)
-                        Text(errorBanner)
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(theme.textPrimary)
-                            .lineLimit(3)
-                        if store.persistenceError != nil {
-                            Button("Retry Save") {
-                                store.retrySave()
-                            }
-                            .controlSize(.small)
-                            .buttonStyle(.borderedProminent)
-                        }
-                        Button {
-                            store.errorBanner = nil
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 10.5, weight: .semibold))
-                                .foregroundStyle(theme.textSecondary)
-                        }
-                        .buttonStyle(.plain)
-                        .summonTooltip("Dismiss notice")
-                        .accessibilityLabel("Dismiss notice")
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 9)
-                    .frame(maxWidth: 580)
-                    .contentPanelSurface(cornerRadius: 12, elevation: 14)
+                    DismissibleNoticeBannerView(
+                        message: errorBanner,
+                        token: store.errorBannerToken,
+                        durationSeconds: store.errorBannerDurationSeconds,
+                        showRetrySave: store.persistenceError != nil,
+                        onRetrySave: { store.retrySave() },
+                        onDismiss: { store.errorBanner = nil }
+                    )
                 }
             }
             .frame(maxWidth: .infinity, alignment: .top)
@@ -810,6 +815,85 @@ private struct OverlayTopChromeLayer: View {
         if abs(store.hudBarMeasuredSize.width - size.width) > 1 || abs(store.hudBarMeasuredSize.height - size.height) > 1 {
             DispatchQueue.main.async {
                 store.hudBarMeasuredSize = size
+            }
+        }
+    }
+}
+
+/// Auto-dismissing notice banner featuring a smoothly shrinking countdown bar (10s default)
+/// plus an immediate `×` close button so transient notices never linger indefinitely.
+private struct DismissibleNoticeBannerView: View {
+    let message: String
+    let token: UUID
+    let durationSeconds: Double?
+    let showRetrySave: Bool
+    let onRetrySave: () -> Void
+    let onDismiss: () -> Void
+
+    @State private var remainingFraction: CGFloat = 1.0
+    @Environment(\.resolvedTheme) private var theme
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+            Text(message)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(theme.textPrimary)
+                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
+            if showRetrySave {
+                Button("Retry Save", action: onRetrySave)
+                    .controlSize(.small)
+                    .buttonStyle(.borderedProminent)
+            }
+            Button(action: onDismiss) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(theme.textSecondary)
+                    .frame(width: 20, height: 20)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .summonTooltip("Close now")
+            .accessibilityLabel("Dismiss notice")
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 9)
+        .padding(.bottom, durationSeconds != nil ? 12 : 9)
+        .overlay(alignment: .bottom) {
+            if durationSeconds != nil {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule()
+                            .fill(theme.textTertiary.opacity(0.18))
+                        Capsule()
+                            .fill(Color.orange.opacity(0.78))
+                            .frame(width: max(0, geo.size.width * remainingFraction))
+                    }
+                }
+                .frame(height: 2.5)
+                .padding(.horizontal, 10)
+                .padding(.bottom, 4)
+                .allowsHitTesting(false)
+            }
+        }
+        .frame(maxWidth: 580)
+        .contentPanelSurface(cornerRadius: 12, elevation: 14)
+        .onAppear {
+            startCountdownIfNeeded()
+        }
+        .onChange(of: token) { _, _ in
+            startCountdownIfNeeded()
+        }
+    }
+
+    private func startCountdownIfNeeded() {
+        remainingFraction = 1.0
+        guard let durationSeconds, durationSeconds > 0 else { return }
+        DispatchQueue.main.async {
+            withAnimation(.linear(duration: durationSeconds)) {
+                remainingFraction = 0.0
             }
         }
     }
@@ -877,11 +961,11 @@ private struct ThemePickerOverlayLayer: View {
         if store.isThemePickerOpen {
             let usable = store.usableCanvasSize
             let bar = resolvedHudBarFrame(store: store, usableSize: usable)
-            let popoverWidth = min(396, max(300, usable.width - 32))
-            let maxHeight = min(640, max(260, usable.height - 72))
+            let popoverWidth = min(448, max(320, usable.width - 32))
+            let maxHeight = min(640, max(280, usable.height - 72))
             let x = max(12, min(usable.width - popoverWidth - 12, bar.midX - popoverWidth / 2))
             let belowY = bar.maxY + 8
-            let y: CGFloat = (belowY + 320 <= usable.height - 12)
+            let y: CGFloat = (belowY + 340 <= usable.height - 12)
                 ? belowY
                 : max(12, bar.minY - min(maxHeight, 440) - 8)
 
@@ -896,15 +980,12 @@ private struct ThemePickerOverlayLayer: View {
                         }
                     }
 
-                ScrollView(.vertical, showsIndicators: true) {
-                    OverlayThemeQuickPopoverView(store: store, onOpenSettings: onOpenSettings)
-                }
-                .frame(width: popoverWidth)
-                .frame(maxHeight: maxHeight)
-                .fixedSize(horizontal: false, vertical: true)
-                .contentPanelSurface(cornerRadius: 16, elevation: 24)
-                .trackOverlayFocusSurface(.modal, layerPriority: 54)
-                .offset(x: x, y: y)
+                OverlayThemeQuickPopoverView(store: store, onOpenSettings: onOpenSettings)
+                    .frame(width: popoverWidth)
+                    .frame(maxHeight: maxHeight)
+                    .contentPanelSurface(cornerRadius: 16, elevation: 24)
+                    .trackOverlayFocusSurface(.modal, layerPriority: 54)
+                    .offset(x: x, y: y)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }

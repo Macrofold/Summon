@@ -433,6 +433,35 @@ public extension CustomTheme {
     }
 }
 
+extension AppTheme {
+    /// Curated contrasting indicator/glow color paired with each built-in theme so switching themes
+    /// harmonizes both the focus accent color and the live/hover glow color automatically.
+    public var defaultRunningGlowHex: String {
+        switch id {
+        case "studio": return "#34D399"              // Luminous mint-emerald
+        case "braun-swiss": return "#F97316"         // Braun signal orange
+        case "kyoto-washi": return "#E86A58"         // Cinnabar vermilion
+        case "alabaster-monograph": return "#38BDF8" // Crisp cobalt sky contrast
+        case "catppuccin": return "#89B4FA"          // Catppuccin sapphire contrast
+        case "rose-pine": return "#9CCFD8"           // Rosé Pine foam cyan contrast
+        case "nord": return "#A3BE8C"                // Nord aurora emerald
+        case "tokyo-night": return "#7DCFFF"         // Tokyo Night electric cyan
+        case "kanagawa": return "#FFA066"            // Kanagawa surimi amber
+        case "gruvbox": return "#FABD2F"             // Gruvbox warm gold
+        case "solarized": return "#2AA198"           // Solarized signature cyan
+        case "dracula": return "#50FA7B"             // Dracula neon green contrast
+        case "everforest": return "#DBBC7F"          // Everforest sunbeam gold
+        case "ayu-mirage": return "#73D0FF"          // Ayu sky cyan contrast
+        case "coastal-mist": return "#2DD4BF"        // Coastal seafoam teal
+        case "monokai-pro": return "#FFD866"         // Monokai signature gold
+        case "synthwave-84": return "#00E5FF"        // Synthwave holo cyan contrast
+        case "amber-terminal": return "#7EE787"      // P31 phosphor green contrast
+        default:
+            return dark.glowHex ?? dark.accentHex
+        }
+    }
+}
+
 /// Concrete resolved colors & tokens for the currently active `ColorScheme` and `SurfaceEffectPreference`.
 public struct ResolvedTheme: Equatable, Sendable {
     public let theme: AppTheme

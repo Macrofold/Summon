@@ -4,7 +4,7 @@
 - **Status:** Canonical Target Specification *(Proposed — not yet implemented; see [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
 - **Tier:** **Pro** *(with non-destructive downgrade guarantees; see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
 - **Related Specs:** [Composable Card Outputs & Token Metrics](./composable-outputs-and-token-metrics.md), [AI Task Cards](../ai/ai-task-cards.md), [Snippet Cards & Composition](../cards/snippet-cards-and-composition.md), [Terminal Cards](../cards/terminal-cards.md), [Browser Cards](../cards/browser-cards.md), [Launcher & Macro Cards](../cards/launcher-and-macro-cards.md), [Overlay Lifecycle & Focus](../platform/overlay-lifecycle-and-focus.md)
-- **Related Research:** [Community Workflow Research §3.3 (Inline Merge-Tag Pills & Presets)](../../research/desktop-agent-and-hud-workflows.md#33-finding-7--inline-mad-libs-tag-pills--preset-switching-over-detached-forms)
+- **Related Research:** [Community Workflow Research §3.3](../../research/desktop-agent-and-hud-workflows.md#33-finding-7--inline-mad-libs-tag-pills--preset-switching)
 
 ## Maintained records
 
@@ -15,16 +15,16 @@
 
 ## 1. Purpose & Motivation
 
-Static templates break the instant a client name, branch, ticket ID, pasted paragraph, date, or tone changes. At the same time, conventional "form above a separate preview box" dialogs feel clunky, hide surrounding sentence grammar, and become tedious when a card has 10–20 variables that mostly fall into 4 or 5 recurring configurations.
+Static templates break the instant a client name, branch, ticket ID, pasted paragraph, date, or tone changes—and cards with 10–20 placeholders become tedious if every field must be re-entered from scratch on repeat runs.
 
-Summon solves this with one **generalized placeholder and input language (`{{...}}`)** shared across:
+Summon provides one **generalized placeholder and input language (`{{...}}`)** shared across:
 - **Snippet cards** (including deeply nested `@` reference graphs),
-- **AI Task cards** (letting any saved prompt or agent workflow accept pasted text, dropdown options, or parameters right before running!),
+- **AI Task cards** (letting any saved prompt or agent workflow accept pasted text, dropdown options, or parameters right before running),
 - **Terminal card commands** (e.g., `git checkout -b {{Branch}}`),
 - **Browser card Home URLs** and **Launcher card URLs / deep links / Shortcuts** (e.g., `https://linear.app/team/issue/{{clipboard}}`), and
 - **Macro cards** (prompting once up front across all steps in the macro).
 
-> **Community Workflow Grounding ([Research §3.3](../../research/desktop-agent-and-hud-workflows.md#33-finding-7--inline-mad-libs-tag-pills--preset-switching-over-detached-forms)):** Across modern power-user tools (Linear templates, Craft/Coda interactive docs, Raycast Snippets), users strongly prefer editing tag-like pills **directly inline inside the rendered sentence** rather than filling out a detached form above a duplicate preview—and rely heavily on **Named Presets** plus **Last Used** values for high-variable templates.
+*(See [Community Workflow Research §3.3](../../research/desktop-agent-and-hud-workflows.md#33-finding-7--inline-mad-libs-tag-pills--preset-switching) for user-behavior findings informing inline tag editing and preset switching.)*
 
 ---
 
@@ -60,10 +60,7 @@ System tokens resolve automatically at activation time. If a card contains *only
 | `{{date:+N days}}`, `{{date:-N days}}`, `{{date:+N business days}}`, `{{date:+N weeks}}` *(optional `\| FORMAT`)* | Relative local date offset (`business days` skips Saturday & Sunday). | Example: `{{date:+3 business days \| MMM D}}` → `Dec 7`. |
 | `{{time}}` / `{{time:HH:mm}}` / `{{time:h:mm a}}` | Current local time (`24h` default or custom format). | Example: `{{time:h:mm a}}` → `6:15 PM`. |
 | `{{datetime}}` | Local date and time (`2026-12-02 18:15`). | — |
-| `{{active_app}}` | Display name of the external app active immediately before Summon opened (e.g., `Cursor`, `Figma`, `Mail`). | Requires zero extra OS permissions on macOS or Windows. |
-| `{{active_window_title}}` | Frontmost external window title when obtainable by the OS. | Cleanly falls back to `{{active_app}}` or `""` inside the Mac App Store sandbox with an honest helper note in the editor. |
-| `{{profile}}` / `{{card_title}}` | Active Summon Profile name / root Card title. | Always available. |
-| `{{uuid}}` | Fresh lowercase UUID v4 per occurrence. | Useful for test payloads and request IDs. |
+| `{{active_app}}` | Display name of the external app active immediately before Summon opened (e.g., `Cursor`, `Figma`, `Mail`). | Resolves to `""` if no prior external app was recorded. Requires zero extra OS permissions on macOS or Windows. |
 
 ### 2.4 Nesting & Injection Safety
 - **System tokens inside defaults:** An interactive tag default MAY use a system token, e.g., `{{Ticket={{clipboard}}}}` or `{{Target Date={{date:+7 days}}}}`—pre-filling the inline tag with the live value so pressing `Enter` accepts it immediately or typing overrides it!
@@ -73,7 +70,7 @@ System tokens resolve automatically at activation time. If a card contains *only
 
 ## 3. Inline Merge-Tag Filler UX (Single Unified Surface)
 
-**Strict UX Invariant:** Summon MUST **NEVER** present a detached form stacked above a separate duplicate preview panel. Instead, clicking any card with interactive placeholders opens a single, serene **Inline Merge-Tag Filler** floating beside the card (or centered over the canvas):
+**Single-Surface Invariant:** Clicking any card with interactive placeholders opens a single **Inline Merge-Tag Filler** floating beside the card (or centered over the canvas), displaying the rendered prose/command/URL directly with interactive tag controls embedded inline inside the text:
 
 1. **Top Header Bar:**
    - Card icon + canonical title,

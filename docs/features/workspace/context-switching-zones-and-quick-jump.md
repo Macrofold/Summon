@@ -88,7 +88,7 @@ Zones use **natural spatial containment** (no rigid parent-child lock-in!):
 ## 4. Overlay Quick-Jump (`⌘K` / `Ctrl+K`) — Basic (Free)
 
 ### 4.1 Trigger & Scope
-While the Summon overlay is open (and focus is NOT inside a text input, terminal, or browser):
+While the Summon overlay is open (and focus is NOT inside a text input, unlocked Scratchpad editor, terminal, or browser—where `⌘K` / `Ctrl+K` performs its local editor or terminal shortcut, such as inserting a Scratchpad link):
 - Press **`⌘K` (macOS)** or **`Ctrl+K` (Windows)** — OR simply click the compact search icon in the top HUD pill — to open the centered **Quick-Jump Command Palette** (`width 520` pt, max `8` visible rows, virtualized across `3,000+` cards in `< 15 ms`!).
 - **Scope Toggle (Instant `Tab` or Pill Click):**
   - **`Current Profile`** *(Default — fastest)*: Searches all cards in the active profile (including cards hidden from the canvas!) plus quick workspace actions (`New Card…`, `New Zone`, `Switch Theme…`, `Unpin All`).

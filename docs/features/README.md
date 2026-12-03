@@ -8,7 +8,7 @@
 
 ## 1. Product Vision & Core Principles
 
-**Summon** is a fast, local-first, open-source summonable spatial HUD and composable workbench for macOS and Windows. Invoked above any active application via a global keyboard shortcut, Summon presents an instant 2D canvas of reusable composable cards—spanning **Snippet**, **Terminal**, **Browser**, **Checklist**, **Scratchpad** (rich Markdown + Cheat Sheet Lock), **Reference** (Color Palettes & Images), **Launcher**, **Macro**, **Focus Timer**, **File Board**, **AI Task**, and **AI Quick Chat** cards—organized into independent profiles and resizable/collapsible Spatial Zones so AI developers, builders, visual thinkers, and knowledge workers stay in flow without context switching.
+**Summon** is a fast, local-first, open-source summonable spatial HUD and composable workbench for macOS and Windows. Invoked above any active application via a global keyboard shortcut, Summon presents an instant 2D canvas of reusable cards, live terminals, persistent web views, notes, files, and AI agents organized into independent profiles—allowing users to act in seconds and return straight to flow.
 
 Every feature decision across Summon MUST adhere to six core principles:
 

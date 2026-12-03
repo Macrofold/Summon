@@ -8,8 +8,8 @@ This folder defines Summon's **generalized composition layer**—the shared rule
 
 | Document | Responsibility |
 | --- | --- |
-| [Dynamic Variables & Live System Tokens](./dynamic-variables-and-tokens.md) | Generalized `{{...}}` placeholder syntax, **Inline Merge-Tag Filler** UX (tag-like controls embedded directly inside the rendered text—never a detached form above a preview), **Named Presets (Saved Versions)**, **Remember Last Used** recall, graph-wide deduplication, escaping rules, and cross-card usage across Snippets, AI Tasks, Terminal commands, Browser URLs, Launchers, and Macros. |
-| [Composable Card Outputs & Token Metrics](./composable-outputs-and-token-metrics.md) | Generalized `@`-target output contract for composable card types (`Snippet`, `Checklist`, `Scratchpad`, `Reference` Color Palettes, `Terminal` recent output, `Focus Timer`, `Browser` URL, and `AI Task` results) plus live resolved Token, Word, and Character counters. |
+| [Dynamic Variables & Live System Tokens](./dynamic-variables-and-tokens.md) | Generalized `{{...}}` placeholder syntax, **Inline Merge-Tag Filler** UX (tag-like controls embedded directly inside the rendered text), **Named Presets (Saved Versions)**, **Remember Last Used** recall, graph-wide deduplication, escaping rules, and cross-card usage across Snippets, AI Tasks, Terminal commands, Browser URLs, Launchers, and Macros. |
+| [Composable Card Outputs & Token Metrics](./composable-outputs-and-token-metrics.md) | Generalized `@`-target output contract for text-producing card types (`Snippet`, `Checklist`, `Scratchpad`, `Terminal` recent output, and `AI Task` results) plus live resolved Token, Word, and Character counters. |
 
 ## Related Documents
 

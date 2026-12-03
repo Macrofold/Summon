@@ -2,8 +2,8 @@
 
 - **Applies To:** macOS (App Store & Direct), Windows (Direct)
 - **Status:** Canonical Target Specification *(Proposed — not yet implemented; see [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
-- **Tier:** Snippet-to-Snippet `@` composition & basic char/word counts are **Basic (Free)**; cross-type composable outputs (`Checklist`, `Scratchpad`, `Reference` Color Palettes, `Terminal` output, `Timer`, `Browser` URL, `AI Task` chaining) and AI Token Budget badges are **Pro** *(see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
-- **Related Specs:** [Dynamic Variables & Live System Tokens](./dynamic-variables-and-tokens.md), [AI Task Cards](../ai/ai-task-cards.md), [Snippet Cards & Composition](../cards/snippet-cards-and-composition.md), [Checklist Cards](../cards/checklist-cards.md), [Scratchpad & Reference Cards](../cards/scratchpad-and-reference-cards.md), [Terminal Cards](../cards/terminal-cards.md), [Timer Cards](../cards/timer-cards.md)
+- **Tier:** Snippet-to-Snippet `@` composition & basic char/word counts are **Basic (Free)**; cross-type composable outputs (`Checklist`, `Scratchpad`, `Terminal` output, `AI Task` chaining) and AI Token Budget badges are **Pro** *(see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
+- **Related Specs:** [Dynamic Variables & Live System Tokens](./dynamic-variables-and-tokens.md), [AI Task Cards](../ai/ai-task-cards.md), [Snippet Cards & Composition](../cards/snippet-cards-and-composition.md), [Checklist Cards](../cards/checklist-cards.md), [Scratchpad & Reference Cards](../cards/scratchpad-and-reference-cards.md), [Terminal Cards](../cards/terminal-cards.md)
 
 ## Maintained records
 
@@ -21,25 +21,20 @@ In Summon v1.0, only `Snippet` cards can be embedded via `@` references. Expandi
 - Embed a live **Terminal** card (`@TestRunner`) inside a Snippet or **AI Task** so clicking one card includes the last `N` lines of test failure output.
 - Chain an **AI Task** card's output (`@SummarizeUnreadEmails`) into a downstream Snippet or second **AI Task** (`@DraftMorningPlan`).
 
-*(Note: **File Board** cards are intentionally excluded from `@` text copy-paste composition—modern CLI coding agents in **AI Task** and **AI Quick Chat** cards read repository files directly in their working folder/worktree rather than requiring manual file copy-pasting; see [Community Workflow Research §2.4](../../research/desktop-agent-and-hud-workflows.md#24-finding-4--why-developers-dont-manually-drag-code-files-into-prompts-anymore).)*
-
 ---
 
 ## 2. Generalized `@` Reference Output Matrix
 
-Every card type explicitly declares whether it can be targeted by `@` inside text-composing cards (**Snippets** and **AI Task** prompt templates), and what UTF-8 text it emits when resolved:
+Only **text-producing card types** appear in the `@` Mention Picker inside Snippet and AI Task editors (keeping the picker fast, clean, and free of non-text utility tiles):
 
 | Card Type | Valid `@` Text Target? | Exact Emitted Output When Referenced | Reference Options (Click Chip to Configure) | Platform / Edition Notes |
 | --- | --- | --- | --- | --- |
 | **`snippet`** | **Yes** | Recursively expanded literal text + child references (verbatim). | None (always verbatim). | All platforms & editions. |
 | **`checklist`** | **Yes** | Emits all **currently checked** items in order. If a checked item links to a `@Card`, emits that linked card's resolved output; otherwise emits the item's text. Unchecked items are omitted cleanly (zero stray blank lines). | Separator style: `Double Newline` *(default for linked clauses)*, `Single Newline`, or `Markdown Bullets (- ...)`. | All platforms & editions. |
 | **`scratchpad`** | **Yes** | Current live Markdown content of the Scratchpad card verbatim (whether unlocked or locked in Read-Only mode). Empty scratchpad emits `""`. | None. | All platforms & editions. |
-| **`reference`** | **Yes** *(Color Palette mode only)* | Emits newline-separated `Name: #HEX` (or active token format) list for Color Swatch Palettes. *(Reference Image mode is purely visual and is not a text `@` target.)* | Format: `Name + Value` *(default)* or `Values Only`. | All platforms & editions. |
 | **`terminal`** | **Yes** *(Direct macOS & Windows; unavailable on Mac App Store)* | Last **`N`** lines of **ANSI-stripped** live terminal scrollback from the card's active session (default `N = 50`, configurable `10`–`500` lines), trimmed of trailing blank prompt padding. | Line count (`20` / `50` / `100` / `200` / custom `1–500`), optional `Wrap in code fence (```)` toggle *(default ON)*. | On Mac App Store edition (or if the terminal session has never started / has zero output), surfaces an honest resolution notice unless `"Allow empty"` is toggled ON on that chip. |
 | **`ai_task`** | **Yes** | Emits the card's **most recent completed final answer** (clean Markdown text) verbatim—enabling multi-step chaining (`@CheckUnreadEmails` → `@MorningBriefing`). | Optional `"Run automatically first if no result exists"` toggle when triggered inside a Macro. | All platforms & editions. |
-| **`timer`** | **Yes** | Emits a concise formatted status string (e.g., `24:15 elapsed` or `2/4 Pomodoros completed (50m logged)`), useful for time-logged standups or client notes. | Format: `Elapsed`, `Remaining`, or `Summary`. | All platforms & editions. |
-| **`browser`** | **Yes** *(URL only)* | Emits the card's **live current URL** if a session is active (expanded or minimized), or its configured **Home URL** if closed. | Format: `Raw URL` *(default)* or `Markdown Link ([Title](URL))`. | All platforms & editions. Never scrapes page DOM silently. |
-| **`launcher`** / **`macro`** / **`file_board`** / **`ai_chat`** | **No** *(not text targets)* | Interactive workflow/staging cards rather than text blocks. (`Launcher`, `AI Task`, `Terminal`, `Browser`, `Snippet`, `Checklist`, and `Timer` cards can all be invoked as steps inside a **Macro**!) | N/A | All platforms & editions. |
+| **`browser`** / **`reference`** / **`timer`** / **`launcher`** / **`macro`** / **`file_board`** / **`ai_chat`** | **No** *(not prose `@` targets)* | Interactive, visual, or staging cards rather than prose building blocks. *(All card types remain selectable as workflow steps inside a **Macro**!)* | N/A | All platforms & editions. |
 
 ---
 
@@ -69,8 +64,8 @@ Every card type explicitly declares whether it can be targeted by `@` inside tex
 
 ## 5. Concrete Worked Examples & Edge Cases
 
-- **Example 1 (Daily Standup From Scratchpad + Timer):**
-  - `@DailyStandup` Snippet embeds `"### Progress ({{date}})\n"` + `[Ref: @WorkScratchpad]` + `"\n\nFocus logged: "` + `[Ref: @PomodoroTimer (Summary)]`. Clicking `@DailyStandup` at 5 PM copies the day's rich Markdown notes + logged Pomodoro time in 1 click!
+- **Example 1 (Daily Standup From Scratchpad + Checklist):**
+  - `@DailyStandup` Snippet embeds `"### Progress ({{date}})\n"` + `[Ref: @WorkScratchpad]` + `"\n\n### Completed\n"` + `[Ref: @SprintChecklist (bullets)]`. Clicking `@DailyStandup` at 5 PM copies the day's rich Markdown notes + checked items in 1 click!
 - **Example 2 (Chaining Two AI Tasks in a Macro):**
   - Step 1 runs `@SummarizeGitLog` (`AI Task`); Step 2 copies `@ReleaseAnnouncement` (`Snippet` embedding `@SummarizeGitLog` + `{{Product Version}}`). Running the **Macro** asks for `Product Version` once up front, runs `@SummarizeGitLog`, and copies the finished announcement!
 - **Example 3 (Mac App Store User Imports a Prompt Referencing a Terminal Card):**

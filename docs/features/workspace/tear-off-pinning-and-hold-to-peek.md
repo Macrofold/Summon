@@ -30,8 +30,10 @@ Both capabilities are **100% Mac App Store sandbox safe** and work identically a
 > **Ergonomic Grounding ([Research §3.4](../../research/desktop-agent-and-hud-workflows.md#34-finding-8--hold-to-peek-threshold-ergonomics-on-shared-hotkeys)):** Unhurried normal two-key taps (`Ctrl+Space`) frequently last `200–320 ms`, making a `300 ms` threshold prone to accidental dismissal. A **`550 ms` (`0.55 s`)** threshold cleanly separates normal tap-to-open invocations from intentional hold-to-peek glances.
 
 1. **Press-and-Hold on Main Summon Shortcut *(Enabled by Default)*:**
-   - **Normal Tap (`< 550 ms`):** Pressing and releasing `⌃Space` (macOS) / `Ctrl+Space` (Windows) within `550 ms` toggles the overlay open normally (stays open until dismissed).
-   - **Intentional Hold (`≥ 550 ms`):** Continuing to hold `⌃Space` / `Ctrl+Space` past **`550 ms`** transitions the already-visible overlay into **Peek Mode** (revealing a calm `"Peeking — release to close"` pill in the top HUD right at the `550 ms` mark so you know releasing will dismiss it!). Releasing the keys hides the overlay immediately!
+   - When the Summon overlay is **closed**, pressing `⌃Space` (macOS) / `Ctrl+Space` (Windows) reveals the overlay immediately (`< 150 ms`) without stealing focus from the active app while OS key-repeat events on the held shortcut are ignored:
+     - **Normal Tap (`< 550 ms`):** Releasing within `550 ms` keeps the overlay open as a normal interactive Summon session.
+     - **Intentional Hold (`≥ 550 ms`):** Continuing to hold past **`550 ms`** transitions the visible overlay into **Peek Mode** (showing a calm `"Peeking · release to hide"` pill in the top HUD right at the `550 ms` mark); releasing the keys hides the overlay immediately.
+   - **Pressing Shortcut While Already Open:** Pressing `⌃Space` / `Ctrl+Space` while the Summon overlay is already open dismisses the overlay immediately on key-down without entering Peek Mode.
    - **Settings Controls:** Users can adjust the hold threshold (`350 ms`–`1,000 ms`, default `550 ms`) or toggle `"Hold summon shortcut to peek"` OFF if they want tap-only behavior.
 2. **Optional Dedicated Peek Shortcut:** Users may also record a separate dedicated global Peek hotkey (e.g., `⌥Space` on macOS / `Alt+Space` on Windows) that enters Peek Mode instantaneously (`0 ms` threshold) on key-down and hides on key-up.
 

@@ -3,7 +3,7 @@
 - **Applies To:** macOS (App Store & Direct), Windows (Direct)
 - **Status:** Canonical Target Specification *(Proposed — not yet implemented; see [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
 - **Tier:** **Pro** *(with non-destructive downgrade guarantees; see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
-- **Related Specs:** [Card Creation & Type System](../workspace/card-creation-and-type-system.md), [Spatial Canvas & Layout](../workspace/spatial-canvas-and-layout.md), [Tear-Off Pinning & Hold-to-Peek](../workspace/tear-off-pinning-and-hold-to-peek.md), [Launcher & Macro Cards](./launcher-and-macro-cards.md), [Composable Card Outputs & Token Metrics](../composition/composable-outputs-and-token-metrics.md)
+- **Related Specs:** [Card Creation & Type System](../workspace/card-creation-and-type-system.md), [Spatial Canvas & Layout](../workspace/spatial-canvas-and-layout.md), [Tear-Off Pinning & Hold-to-Peek](../workspace/tear-off-pinning-and-hold-to-peek.md), [Launcher & Macro Cards](./launcher-and-macro-cards.md)
 
 ## Maintained records
 
@@ -57,25 +57,14 @@ Configured per Timer card (all opt-in, default calm and non-intrusive):
 
 ---
 
-## 4. Composable `@` Output
-
-Referencing `@WorkTimer` inside a Snippet or Scratchpad template emits a clean formatted string based on the chip's format option:
-- **`Elapsed`:** e.g., `42m 15s` (or `00:42:15`)
-- **`Remaining`:** e.g., `12:40 remaining`
-- **`Summary`:** e.g., `Work Sprint — 2/4 Pomodoros completed (50m logged)`
-
-Useful for end-of-day standups, client time logs, and session summaries!
-
----
-
-## 5. Data Classification, Sync & Export
+## 4. Data Classification, Sync & Export
 
 - **Portable Workspace Data (Synced & Exported):** Mode (`pomodoro` / `countdown` / `stopwatch`), configured durations, cycle count, sound chime choice, auto-advance preference, and optional completion action reference.
 - **Strictly Local (Never Synced or Exported):** Live ticking state (`running` / `paused`), live remaining/elapsed seconds, and current session cycle counter (so starting a 25-minute timer on your laptop does not randomly start chiming on your unattended desktop Mac!).
 
 ---
 
-## 6. Concrete Worked Examples & Edge Cases
+## 5. Concrete Worked Examples & Edge Cases
 
 - **Example 1 (ADHD / Visual Thinker Pinned Focus Sprint):** User summons Summon, starts their `"Deep Focus (25m)"` Pomodoro card, and clicks **Pin (`📌`)**. Summon hides; only the clean frosted timer card stays floating at 70% opacity in the corner of their screen. When `00:00` arrives, a gentle chime plays and the pinned card updates to `"Break Ready — 5:00"` with a 1-click **Start Break** button—never ripping focus away from what they are typing.
 - **Example 2 (Developer Macro Integration):** `"Start Sprint"` Macro card runs `@ResetTop3Checklist` + starts `@DeepFocusTimer` + switches to `"Coding"` profile.
@@ -83,7 +72,7 @@ Useful for end-of-day standups, client time logs, and session summaries!
 
 ---
 
-## 7. Open Questions & Needs-Design Items
+## 6. Open Questions & Needs-Design Items
 
 | ID | Topic | Status | Recommended Default / Notes |
 | --- | --- | --- | --- |

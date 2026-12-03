@@ -37,7 +37,7 @@ To ground Summon's expanded specifications in **real daily-driver habits rather 
 ### 2.4 Finding 4 — Why Developers Don't Manually Drag Code Files Into Prompts Anymore
 - **Observed Behavior:** Earlier web-chat workflows required manually copying and pasting multiple source files into a browser prompt box. With modern CLI coding harnesses (`Claude Code`, `Codex`) that natively read, grep, and edit repository files directly inside a project folder or worktree, developers simply point the agent at the project folder and describe the goal.
 - **Design Impact in Summon ([File Board Cards](../features/cards/file-board-cards.md)):**
-  - Removed manual "code-file copy-paste context packing" from **File Board** so File Board focuses purely on real cross-app visual/document file staging, while code tasks run naturally through repo-aware **AI Task** and **AI Quick Chat** cards.
+  - Keep **File Board** focused strictly on cross-app visual and document file staging, while code tasks run natively through repo-aware **AI Task** and **AI Quick Chat** cards.
 
 ---
 
@@ -46,19 +46,19 @@ To ground Summon's expanded specifications in **real daily-driver habits rather 
 ### 3.1 Finding 5 — One Fast Rich-Markdown Scratchpad Beats Split "Note vs. Cheat Sheet" Types
 - **Observed Behavior:** In high-upvote `r/macapps` discussions around floating note utilities (such as Raycast Floating Notes, Scratchpad, Tot, and Itsypad), users consistently want **one** immediate floating note surface that supports both **live rich-text formatting** (bold, italics, bullet/numbered lists, headings, code blocks, links) and clean Markdown underneath—used interchangeably for mid-call brain dumps, daily checklists, and pinned reference notes.
 - **Design Impact in Summon ([Scratchpad & Reference Cards](../features/cards/scratchpad-and-reference-cards.md)):**
-  - Upgraded **Scratchpad** into a full rich-Markdown editor (with formatting toolbar buttons + Markdown shortcuts) and added a 1-click **Read-Only Lock (`🔒`)** toggle for accident-proof cheat sheets, keeping **Reference** strictly for visual **Color Swatch Palettes** and **Zoomable Images**.
+  - Give **Scratchpad** a full rich-Markdown editor (with contextual formatting buttons + Markdown shortcuts) and a 1-click **Read-Only Lock (`🔒`)** toggle for accident-proof cheat sheets, keeping **Reference** strictly for visual **Color Swatch Palettes** and **Zoomable Images**.
 
 ### 3.2 Finding 6 — Cross-Space Multi-File & Screenshot Staging (`r/macapps` Dropover / Yoink Patterns)
 - **Observed Behavior:** The highest-praised daily use case for floating file shelves on `r/macapps` is **bridging full-screen Spaces and cluttered windows**: collecting a batch of screenshots, PDFs, images, or web links from 2–3 different apps onto one floating shelf, switching to Mail, Slack, Keynote, or Figma, and dragging the entire batch out at once—without fighting macOS Space transitions mid-drag.
 - **Design Impact in Summon ([File Board Cards](../features/cards/file-board-cards.md)):**
   - **File Board** prioritizes multi-item drag-in, direct `⌘V` / `Ctrl+V` screenshot & file pasting, visual thumbnail grids, and a 1-click **`Drag All`** batch handle that fades the Summon overlay smoothly once an outward drag leaves the card.
 
-### 3.3 Finding 7 — Inline "Mad Libs" Tag Pills & Preset Switching Over Detached Forms
+### 3.3 Finding 7 — Inline "Mad Libs" Tag Pills & Preset Switching
 - **Observed Behavior:** Across modern power-user tools (Linear templates, Craft/Coda interactive docs, Raycast Snippets), users strongly prefer editing placeholder tags **inline inside the actual sentence** so surrounding context and grammar stay visible—and power users with complex templates want saved **Named Presets** plus **Last Used** recall rather than re-filling 10–20 fields on repeat runs.
 - **Design Impact in Summon ([Dynamic Variables & Live System Tokens](../features/composition/dynamic-variables-and-tokens.md)):**
-  - Replaced detached form-above-preview popovers with a single **Inline Merge-Tag Filler** containing embedded text/dropdown/toggle pills, a top **Preset Switcher** dropdown, and per-card **Remember Last Used** support.
+  - Use a single **Inline Merge-Tag Filler** surface with embedded text/dropdown/toggle pills inside the rendered sentence, a top **Preset Switcher** dropdown, and per-card **Remember Last Used** recall.
 
 ### 3.4 Finding 8 — Hold-to-Peek Threshold Ergonomics on Shared Hotkeys
 - **Observed Behavior:** In push-to-talk and hold-to-peek desktop utilities discussed on HN and `r/macapps`, hold thresholds around `250–300 ms` on a dual-purpose toggle shortcut cause frequent accidental dismissals during unhurried two-modifier taps, whereas **`500–600 ms` (`0.55 s`)** cleanly separates intentional taps from hold-to-peek glances.
 - **Design Impact in Summon ([Tear-Off Pinning & Hold-to-Peek](../features/workspace/tear-off-pinning-and-hold-to-peek.md)):**
-  - Defaulted press-and-hold Peek on `Ctrl+Space` to **`550 ms` (`0.55 s`)** (user-adjustable in Settings) with an immediate visual `"Peeking — release to close"` indicator at the threshold.
+  - Set the default press-and-hold Peek threshold on `Ctrl+Space` to **`550 ms` (`0.55 s`)** (user-adjustable in Settings) with an immediate visual `"Peeking · release to hide"` indicator at the threshold.

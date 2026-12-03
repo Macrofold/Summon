@@ -2,7 +2,7 @@
 
 - **Applies To:** macOS (App Store & Direct), Windows (Direct)
 - **Status:** Canonical Target Specification *(Proposed — not yet implemented; see [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
-- **Tier:** `Scratchpad` cards (including Read-Only Cheat Sheet Lock) and `Reference` (`Reference Image` mode) are **Basic (Free)**; `Reference` **`Color Swatch Palette`** mode and referencing `@Scratchpad` / `@Reference` inside parent prompts are **Pro** *(see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
+- **Tier:** `Scratchpad` cards (including Read-Only Cheat Sheet Lock) and `Reference` (`Reference Image` mode) are **Basic (Free)**; `Reference` **`Color Swatch Palette`** mode and referencing `@Scratchpad` inside parent prompts are **Pro** *(see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
 - **Related Specs:** [Card Creation & Type System](../workspace/card-creation-and-type-system.md), [Spatial Canvas & Layout](../workspace/spatial-canvas-and-layout.md), [Composable Card Outputs & Token Metrics](../composition/composable-outputs-and-token-metrics.md), [Tear-Off Pinning & Hold-to-Peek](../workspace/tear-off-pinning-and-hold-to-peek.md), [Overlay Lifecycle & Focus](../platform/overlay-lifecycle-and-focus.md)
 - **Related Research:** [Community Workflow Research §3.1 (Single Rich-Markdown Scratchpad vs. Split Note Types)](../../research/desktop-agent-and-hud-workflows.md#31-finding-5--one-fast-rich-markdown-scratchpad-beats-split-note-vs-cheat-sheet-types)
 
@@ -39,7 +39,7 @@ Underneath, every Scratchpad stores clean, portable **GitHub-Flavored Markdown**
   - **Inline Checkboxes** (`- [ ]` / `- [x]`) clickable directly inside the note,
   - **Inline `Code`** (`` `code` ``) and **Fenced Code Blocks** (` ```lang `) with syntax highlighting and a subtle hover **1-click Copy Block** button on every code block,
   - **Blockquotes** (`> `), **Horizontal Dividers** (`---`), and **Compact Tables** (clean grid table insertion & Tab-between-cells navigation),
-  - **Clickable Hyperlinks** (`⌘K` / `Ctrl+K` while text is selected to wrap a URL, or auto-linked `https://` URLs; `⌘+Click` / `Ctrl+Click` opens links while unlocked, single-click opens links when **Locked**!).
+  - **Clickable Hyperlinks** (`⌘K` / `Ctrl+K` while focused inside an unlocked Scratchpad inserts or edits a Markdown link—taking precedence over [Overlay Quick-Jump](../workspace/context-switching-zones-and-quick-jump.md#41-trigger--scope)—plus auto-linked `https://` URLs; `⌘+Click` / `Ctrl+Click` opens links while unlocked, single-click opens links when **Locked**!).
 - **Clean Contextual Rich-Text Toolbar:**
   - **Calm When Idle:** When a Scratchpad card is not focused for typing, formatting buttons stay tucked away so the canvas remains serene.
   - **Instant Toolbar on Focus / Selection:** Focusing inside an unlocked Scratchpad (or selecting text) reveals a crisp, compact formatting bar right below the card's header strip (and permanently at the top of the Shared Card Editor):

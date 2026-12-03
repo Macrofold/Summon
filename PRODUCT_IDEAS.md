@@ -34,8 +34,8 @@ Summon already combines primitives that almost nobody else brings together acros
 Every item on the canvas stays a lightweight, resizable, theme-harmonious card—plugging directly into Summon's `@` reference graph and inline `{{placeholder}}` system. *(Canonical behavioral specifications live in [`docs/features/`](docs/features/README.md).)*
 
 ### 2.1 Inline Merge-Tag Placeholders, Saved Presets & "Last Used" Recall
-Static templates break the moment one detail changes—and traditional form dialogs stacked above a preview box feel disconnected from what you're actually sending:
-- **Inline "Mad Libs" Tag Pills:** Clicking a card with placeholders (`{{Client Name}}`, `{{multiline: Draft Text}}`, `{{select: Tone | Direct, *Warm, Executive}}`, `{{toggle+: Unit Tests | Write unit tests.}}`) opens **one clean rendered text surface** with interactive tag pills embedded right inside the sentences—never a separate form panel sitting above a duplicate preview.
+Static templates break the moment one detail changes:
+- **Inline "Mad Libs" Tag Pills:** Clicking a card with placeholders (`{{Client Name}}`, `{{multiline: Draft Text}}`, `{{select: Tone | Direct, *Warm, Executive}}`, `{{toggle+: Unit Tests | Write unit tests.}}`) opens a clean rendered text surface with interactive tag pills embedded right inside the sentences.
 - **Saved Named Presets ("Versions"):** Have a rich card with 20 placeholders that mostly falls into 5 recurring setups? Pick a **Preset** from a single dropdown at the top (`Enterprise Security`, `Quick UI Polish`, `Startup Pitch`) to fill all 20 tags at once, optionally tweak one tag inline, and hit `Enter`.
 - **"Remember Last Used" Recall:** Automatically pre-fill tags with the values from your previous run (or recall recent values per tag with `↓`).
 - **Automatic Live System Tokens & Graph Deduplication:** `{{clipboard}}`, `{{date:+3 business days}}`, `{{time}}`, and `{{active_app}}` resolve automatically with zero extra prompts, and variables shared across nested `@` child cards or Macro steps are asked **once** and applied everywhere.
@@ -61,7 +61,7 @@ Turn parts of any profile into a persistent, multi-workspace **File Staging Boar
 
 ### 2.6 Focus Timers, Glanceable Telemetry & Personal Cockpit Cards
 Desktop widgets are invisible when buried under 12 windows; on a summonable HUD (or Tear-Off Pinned), they appear right when needed:
-- **Focus Timers, Pomodoro & Stopwatches:** Start/pause a 25-minute focus sprint, custom countdown, or client billing stopwatch right on the board—keeping accurate time in the background and emitting logged time into `@` summaries.
+- **Focus Timers, Pomodoro & Stopwatches:** Start/pause a 25-minute focus sprint, custom countdown, or client billing stopwatch right on the board—keeping accurate time in the background across profile switches and sleep.
 - **Future Personal & Dev Telemetry Tiles:** Opt-in **Next Meeting Countdown + 1-Click Join** (macOS Calendar / EventKit), world clock strips, live unit/currency/math converters, localhost port health pills (`:3000 ● UP`), or GitHub PR / CI status badges.
 
 ### 2.7 Unified AI & Subscription Agent Orchestration (`AI Task` + `AI Quick Chat`)

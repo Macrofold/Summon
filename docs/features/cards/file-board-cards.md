@@ -4,7 +4,7 @@
 - **Status:** Canonical Target Specification *(Proposed — not yet implemented; see [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
 - **Tier:** **Pro** *(with non-destructive downgrade guarantees; see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
 - **Related Specs:** [Card Creation & Type System](../workspace/card-creation-and-type-system.md), [Spatial Canvas & Layout](../workspace/spatial-canvas-and-layout.md), [Tear-Off Pinning & Hold-to-Peek](../workspace/tear-off-pinning-and-hold-to-peek.md), [Local Storage & Unification](../storage/local-storage-and-unification.md), [JSON Import & Export](../storage/json-import-export.md), [Personal Cloud Sync](../sync/personal-cloud-sync.md)
-- **Related Research:** [Community Workflow Research §2.4 & §3.2 (Cross-Space File Staging & Why File Board Stays Pure)](../../research/desktop-agent-and-hud-workflows.md#32-finding-6--cross-space-multi-file--screenshot-staging-rmacapps-dropover--yoink-patterns)
+- **Related Research:** [Community Workflow Research §3.2 (Cross-Space File & Screenshot Staging)](../../research/desktop-agent-and-hud-workflows.md#32-finding-6--cross-space-multi-file--screenshot-staging-rmacapps-dropover--yoink-patterns)
 
 ## Maintained records
 
@@ -20,8 +20,6 @@ Dragging files across full-screen macOS Spaces, maximized Windows desktops, or b
 **File Board Cards (`cardType = file_board`)** give every Summon profile a persistent, visual staging board for files, screenshots, images, documents, and folders:
 1. **Temporary Cross-App / Cross-Space Batch Staging:** Collect 4 screenshots, PDFs, or images from different apps onto a File Board (even **Pinned** to the corner of your screen!), switch to Mail, Slack, Keynote, or Figma, and drag one—or **`Drag All`**—straight into your destination window!
 2. **Permanent Brand & Document Kits:** Keep recurring SVG/PNG logos, transparent headshots, pitch decks, and contract templates organized spatially per profile, always one `⌃Space` / `Ctrl+Space` away.
-
-*(Design boundary: File Board is strictly for **human file staging and asset access**—not manual copy-pasting of source code into AI chats, which is handled natively by repo-aware [AI Task](../ai/ai-task-cards.md) and [AI Quick Chat](../ai/ai-quick-chat-cards.md) cards.)*
 
 ---
 

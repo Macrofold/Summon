@@ -194,6 +194,14 @@ public final class CanvasStore {
     @ObservationIgnored internal var backlinksByTarget: [UUID: [UUID: Int]] = [:]
     /// Monotonic token bumped whenever backlinks change so SwiftUI editors observe live backlink updates cheaply.
     public internal(set) var backlinkVersion: Int = 0
+    /// Monotonic token bumped when missing cloud images/vault assets finish downloading locally so views re-read thumbnails.
+    public internal(set) var assetRefreshVersion: Int = 0
+    /// Live set of card IDs currently hosted in floating always-on-top pinned panels (synced by `PinnedCardsWindowManager`).
+    public internal(set) var pinnedCardIds: Set<UUID> = []
+    /// Asset IDs temporarily shielded from disk pruning while an in-card Undo toast (e.g. File Board Clear All) is active.
+    @ObservationIgnored private var undoProtectedAssetIds: Set<String> = []
+    /// Set when `pruneUnreferencedImageAssets()` is requested while SQLite writes are still pending or in flight.
+    @ObservationIgnored private var pendingPruneAfterCommit: Bool = false
     /// O(1) max z-index for the active profile so drag-start z-ordering never allocates or scans.
     @ObservationIgnored internal var activeMaxZIndex: Int = 0
     /// Lazily cached pre-folded search indexes per profile; stays warm across profile switches!
@@ -523,11 +531,13 @@ public final class CanvasStore {
 
     // MARK: - Overlay Lifecycle
 
-    public func beginOverlayInvocation(usableSize: CGSize) {
+    public func beginOverlayInvocation(usableSize: CGSize, preserveActiveModal: Bool = false) {
         currentInvocationToken = UUID()
         usableCanvasSize = usableSize
         isOverlayVisible = true
-        clearTransientStateForOverview()
+        if !preserveActiveModal {
+            clearTransientStateForOverview()
+        }
         if let persistenceError {
             errorBanner = "Unsaved changes: \(persistenceError)"
         }
@@ -583,7 +593,14 @@ public final class CanvasStore {
     /// Returns `true` if Escape was consumed internally (overlay stays open); `false` if overlay should hide.
     public func handleEscapeKey() -> Bool {
         if isAtPickerOpen { isAtPickerOpen = false; return true }
-        if activeFillerSession != nil { activeFillerSession = nil; return true }
+        if let filler = activeFillerSession {
+            if filler.isSavingPreset {
+                filler.isSavingPreset = false
+            } else {
+                activeFillerSession = nil
+            }
+            return true
+        }
         if pendingLauncherConfirmCardId != nil { pendingLauncherConfirmCardId = nil; return true }
         if !macroEngine.activeRunsByCardId.isEmpty { macroEngine.stopAll(); return true }
         if pendingExternalImportPayload != nil { pendingExternalImportPayload = nil; return true }
@@ -1122,15 +1139,24 @@ public final class CanvasStore {
                 return
             }
             let dirOverride = localCardOverrides[cardId]?.terminalDirectoryOverride
-            let externalApp = previousFrontmostAppProvider?() ?? NSWorkspace.shared.frontmostApplication
-            let originatingPid = (externalApp?.bundleIdentifier == Bundle.main.bundleIdentifier) ? nil : externalApp?.processIdentifier
             runTemplateWithPlaceholders(
                 for: card,
                 template: templatePrompt,
                 primaryActionLabel: "Run Task ↵",
                 skipAutoPaste: skipAutoPaste
-            ) { [weak self] renderedPrompt, _ in
-                self?.aiTaskManager.startRun(
+            ) { [weak self] renderedPrompt, finalSkip in
+                guard let self else { return }
+                let frontmost = NSWorkspace.shared.frontmostApplication
+                let externalApp: NSRunningApplication?
+                if let frontmost, frontmost.bundleIdentifier != Bundle.main.bundleIdentifier {
+                    externalApp = frontmost
+                } else {
+                    externalApp = self.previousFrontmostAppProvider?()
+                }
+                let originatingPid: pid_t? = finalSkip
+                    ? nil
+                    : (externalApp?.bundleIdentifier == Bundle.main.bundleIdentifier ? nil : externalApp?.processIdentifier)
+                self.aiTaskManager.startRun(
                     card: card,
                     resolvedPrompt: renderedPrompt,
                     workingDirectoryOverride: dirOverride,
@@ -1258,18 +1284,20 @@ public final class CanvasStore {
                 ownerProfileId: card.profileId,
                 runtimeOutputs: runtimeSnap
             )
-            let doc = PlaceholderEngine.parse(combinedTemplate)
+            let doc = PlaceholderEngine.parse(combinedTemplate, disabled: isPlaceholdersDisabled(for: card))
             let ctx = makePlaceholderContext(shellDialect: .posix)
             if !doc.hasInteractiveFields {
                 macroEngine.execute(macroCard: card, flattenedSteps: steps, placeholderValues: [:], placeholderContext: ctx, store: self)
                 return
             }
+            let defaultPreset = card.presets.first(where: \.isDefaultPreset)
+            let remember = isRememberLastUsedEnabled(for: card)
             let initial = PlaceholderEngine.initialValues(
                 for: doc,
                 context: ctx,
-                activePresetValues: nil,
+                activePresetValues: defaultPreset?.values,
                 lastUsedValues: localCardOverrides[card.id]?.lastPlaceholderValues,
-                useLastUsed: false
+                useLastUsed: remember
             )
             activeFillerSession = InlineFillerSession(
                 card: card,
@@ -1278,11 +1306,12 @@ public final class CanvasStore {
                 primaryActionLabel: "Run Macro ↵",
                 skipAutoPasteDefault: true,
                 initialValues: initial,
-                initialPresetId: nil,
-                rememberLastUsed: false,
+                initialPresetId: defaultPreset?.id,
+                rememberLastUsed: remember,
                 onSubmit: { [weak self] _, submittedValues, _ in
                     guard let self else { return }
                     self.activeFillerSession = nil
+                    self.recordPlaceholderSubmission(cardId: card.id, values: submittedValues)
                     self.macroEngine.execute(
                         macroCard: card,
                         flattenedSteps: steps,
@@ -1295,6 +1324,7 @@ public final class CanvasStore {
                     self?.activeFillerSession = nil
                 }
             )
+            onRequestShowOverlayInteractive?()
         }
     }
 
@@ -1336,6 +1366,11 @@ public final class CanvasStore {
                 allZones: activeZonesOrdered,
                 cards: activeProfileCardsSorted
             )
+            // Preserve the user's saved `collapsedFrame` independently of `expandedFrame`, only clamping inside usable bounds.
+            let maxTileX = max(8.0, usableCanvasSize.width - zone.collapsedFrame.width - 8.0)
+            let maxTileY = max(8.0, usableCanvasSize.height - zone.collapsedFrame.height - 8.0)
+            zone.collapsedFrame.x = max(8.0, min(maxTileX, zone.collapsedFrame.x))
+            zone.collapsedFrame.y = max(8.0, min(maxTileY, zone.collapsedFrame.y))
             zone.isMinimized = true
         } else {
             zone.isMinimized = false
@@ -1355,8 +1390,9 @@ public final class CanvasStore {
     }
 
     /// Commits a 120 Hz Spatial Zone drag in a single batched write (`EXP-W3-ZONE-DRAG`: 0 SQLite writes during drag!).
-    /// Clamps the group delta uniformly against `usableCanvasSize` so member cards never drift against screen edges,
-    /// and stamps `fieldTimestampsMs["frame"]` cleanly for sync conflict resolution.
+    /// Clamps the expanded group delta once against the bounding union of `expandedFrame` and all member cards
+    /// so cards never drift relative to the zone or each other at screen edges, while moving minimized tiles
+    /// smoothly carries both `collapsedFrame` and the hidden group in lockstep.
     public func commitZoneDrag(zoneId: UUID, delta: CGSize, memberCardIds: [UUID]) {
         guard abs(delta.width) > 0.5 || abs(delta.height) > 0.5,
               var zone = zonesById[zoneId] else {
@@ -1364,31 +1400,48 @@ public final class CanvasStore {
             return
         }
 
-        let activeFrame = zone.isMinimized ? zone.collapsedFrame : zone.expandedFrame
-        let minX = 8.0 - activeFrame.x
-        let maxX = max(minX, usableCanvasSize.width - activeFrame.width - 8.0 - activeFrame.x)
-        let minY = 8.0 - activeFrame.y
-        let maxY = max(minY, usableCanvasSize.height - activeFrame.height - 8.0 - activeFrame.y)
-        let clampedDx = max(minX, min(maxX, delta.width))
-        let clampedDy = max(minY, min(maxY, delta.height))
-
         let idsToMove: [UUID]
         if zone.isMinimized {
-            zone.collapsedFrame.x += clampedDx
-            zone.collapsedFrame.y += clampedDy
-            zone.expandedFrame.x += clampedDx
-            zone.expandedFrame.y += clampedDy
+            let f = zone.collapsedFrame
+            let minX = 8.0 - f.x
+            let maxX = max(minX, usableCanvasSize.width - f.width - 8.0 - f.x)
+            let minY = 8.0 - f.y
+            let maxY = max(minY, usableCanvasSize.height - f.height - 8.0 - f.y)
+            zone.collapsedFrame.x += max(minX, min(maxX, delta.width))
+            zone.collapsedFrame.y += max(minY, min(maxY, delta.height))
             idsToMove = zone.minimizedCardIds
         } else {
-            zone.expandedFrame.x += clampedDx
-            zone.expandedFrame.y += clampedDy
             idsToMove = memberCardIds
         }
 
+        // Compute the bounding union of `expandedFrame` and every member card so one uniform delta keeps all relative offsets exact.
+        var unionMinX = zone.expandedFrame.x
+        var unionMinY = zone.expandedFrame.y
+        var unionMaxX = zone.expandedFrame.x + zone.expandedFrame.width
+        var unionMaxY = zone.expandedFrame.y + zone.expandedFrame.height
+        for cid in idsToMove {
+            if let c = cardsById[cid] {
+                unionMinX = min(unionMinX, c.frame.x)
+                unionMinY = min(unionMinY, c.frame.y)
+                unionMaxX = max(unionMaxX, c.frame.x + c.frame.width)
+                unionMaxY = max(unionMaxY, c.frame.y + c.frame.height)
+            }
+        }
+
+        let minDx = 8.0 - unionMinX
+        let maxDx = max(minDx, usableCanvasSize.width - 8.0 - unionMaxX)
+        let minDy = 8.0 - unionMinY
+        let maxDy = max(minDy, usableCanvasSize.height - 8.0 - unionMaxY)
+        let clampedDx = max(minDx, min(maxDx, delta.width))
+        let clampedDy = max(minDy, min(maxDy, delta.height))
+
+        zone.expandedFrame.x += clampedDx
+        zone.expandedFrame.y += clampedDy
+
         for cid in idsToMove {
             if var c = cardsById[cid] {
-                c.frame.x = max(8.0, min(max(8.0, usableCanvasSize.width - c.frame.width - 8.0), c.frame.x + clampedDx))
-                c.frame.y = max(8.0, min(max(8.0, usableCanvasSize.height - c.frame.height - 8.0), c.frame.y + clampedDy))
+                c.frame.x += clampedDx
+                c.frame.y += clampedDy
                 c.updatedAt = Date()
                 cardsById[cid] = c
                 dirtyCardIds.insert(cid)
@@ -1927,8 +1980,9 @@ public final class CanvasStore {
         if let cached = searchIndexByProfile[profileId] {
             index = cached
         } else {
-            let cards = cardsById.values.filter { $0.profileId == profileId }
-            let built = SearchEngine.buildIndex(for: profileId, cards: Array(cards))
+            let ids = cardIdsByProfile[profileId] ?? []
+            let cards = ids.compactMap { cardsById[$0] }
+            let built = SearchEngine.buildIndex(for: profileId, cards: cards)
             searchIndexByProfile[profileId] = built
             index = built
         }
@@ -2285,15 +2339,14 @@ public final class CanvasStore {
         let originatingProfileId = activeProfileId
         let ownerProfileId = targetCard.profileId
         let cardTitle = targetCard.title
+        let hasReferences = !targetCard.allOutgoingReferencedCardIds.isEmpty
         let snapshotCards = cardsById
-        let runtimeOutputs = buildRuntimeOutputSnapshot()
+        let runtimeOutputs = hasReferences ? buildRuntimeOutputSnapshot() : RuntimeOutputSnapshot()
         let shouldEscapeUntrusted = !isPlaceholdersDisabled(for: targetCard)
         let delayNanos = simulatedCopyDelayNanoseconds
 
         latestCopyRequestId = requestId
         errorBanner = nil
-
-        let hasReferences = !targetCard.allOutgoingReferencedCardIds.isEmpty
 
         if !hasReferences && delayNanos == 0 {
             let result = ReferenceResolver.resolveCard(
@@ -2643,6 +2696,7 @@ public final class CanvasStore {
             if copy.labelMode == .image && copy.imageAssetId == nil {
                 copy.labelMode = .text
             }
+            remapImportedVaultAssets(in: &copy, remap: stagedAssets.assetIdRemap)
             CardBehaviorRegistry.remapCardReferences(in: &copy, using: cardIdMap, profileIdMap: profileIdMap)
             importedCards.append(copy)
         }
@@ -2729,6 +2783,7 @@ public final class CanvasStore {
             if copy.labelMode == .image && copy.imageAssetId == nil {
                 copy.labelMode = .text
             }
+            remapImportedVaultAssets(in: &copy, remap: stagedAssets.assetIdRemap)
             CardBehaviorRegistry.remapCardReferences(in: &copy, using: cardIdMap)
             importedCards.append(copy)
         }
@@ -2816,6 +2871,7 @@ public final class CanvasStore {
             if copy.labelMode == .image && copy.imageAssetId == nil {
                 copy.labelMode = .text
             }
+            remapImportedVaultAssets(in: &copy, remap: stagedAssets.assetIdRemap)
             replacedCardsById[copy.id] = copy
         }
 
@@ -3027,6 +3083,21 @@ public final class CanvasStore {
         return imageStore.assetExists(original) ? original : nil
     }
 
+    private func remapImportedVaultAssets(in card: inout Card, remap: [String: String]) {
+        guard card.cardType == .fileBoard, var payload = card.typePayload.fileBoardPayload else { return }
+        var changed = false
+        for i in payload.items.indices where payload.items[i].mode == .managed {
+            guard let oldSha = payload.items[i].assetSha256 else { continue }
+            if let mapped = remap[oldSha], mapped != oldSha {
+                payload.items[i].assetSha256 = mapped
+                changed = true
+            }
+        }
+        if changed {
+            card.typePayload = .fileBoard(payload)
+        }
+    }
+
     private static func uniqueDisambiguatedName(_ base: String, existingLowercased: inout Set<String>) -> String {
         let trimmed = base.trimmingCharacters(in: .whitespacesAndNewlines)
         let candidateBase = trimmed.isEmpty ? "Imported" : trimmed
@@ -3149,6 +3220,10 @@ public final class CanvasStore {
         guard !batch.isEmpty else {
             hasUnsavedChanges = false
             isSaving = false
+            if pendingPruneAfterCommit {
+                pendingPruneAfterCommit = false
+                executePruneUnreferencedImageAssetsNow()
+            }
             return
         }
 
@@ -3173,6 +3248,10 @@ public final class CanvasStore {
                         self.persistenceError = nil
                         self.isSaving = false
                         self.onPersistenceHealthChanged?(true)
+                        if self.pendingPruneAfterCommit && self.pendingSaveTask == nil {
+                            self.pendingPruneAfterCommit = false
+                            self.executePruneUnreferencedImageAssetsNow()
+                        }
                     }
                     if hadOutbox {
                         self.syncCoordinator.scheduleDebouncedPush()
@@ -3226,6 +3305,10 @@ public final class CanvasStore {
             hasUnsavedChanges = false
             persistenceError = nil
             onPersistenceHealthChanged?(true)
+            if pendingPruneAfterCommit {
+                pendingPruneAfterCommit = false
+                executePruneUnreferencedImageAssetsNow()
+            }
             return true
         } catch {
             requeueFailedBatchQueues(batch)
@@ -3402,11 +3485,41 @@ public final class CanvasStore {
             }
     }
 
+    /// Temporarily pins managed vault asset SHAs against disk pruning while an in-card Undo toast is active.
+    public func protectAssetsForUndo(_ items: [FileBoardItem]) {
+        for item in items where item.mode == .managed {
+            if let sha = item.assetSha256, ImageAssetStore.isValidAssetId(sha) {
+                undoProtectedAssetIds.insert(sha)
+            }
+        }
+    }
+
+    /// Releases previously undo-protected vault asset SHAs and triggers a deferred prune check.
+    public func releaseUndoProtectedAssets(for items: [FileBoardItem]) {
+        var removedAny = false
+        for item in items where item.mode == .managed {
+            if let sha = item.assetSha256, undoProtectedAssetIds.remove(sha) != nil {
+                removedAny = true
+            }
+        }
+        if removedAny {
+            pruneUnreferencedImageAssets()
+        }
+    }
+
     /// Prunes unused PNG and Managed Vault files off `@MainActor` keeping the union of committed SQLite refs
-    /// (`cards` ∪ `card_revisions` ∪ `trash_items` ∪ `sync_outbox`) AND in-memory / unflushed refs
-    /// so debounced saves can never race with pruning to delete a newly attached, vaulted, or trashed asset.
+    /// (`cards` ∪ `card_revisions` ∪ `trash_items` ∪ `sync_outbox`), active undo-protected assets, and unflushed refs.
+    /// Defers until pending SQLite commits finish so pruning never races with the 250 ms save debounce.
     internal func pruneUnreferencedImageAssets() {
-        var protectedIds = Set<String>()
+        if hasUnsavedChanges || isSaving || pendingSaveTask != nil {
+            pendingPruneAfterCommit = true
+            return
+        }
+        executePruneUnreferencedImageAssetsNow()
+    }
+
+    private func executePruneUnreferencedImageAssetsNow() {
+        var protectedIds = undoProtectedAssetIds
         for card in cardsById.values {
             protectedIds.formUnion(CardBehaviorRegistry.referencedAssetIds(in: card))
         }

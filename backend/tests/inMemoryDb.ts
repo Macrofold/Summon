@@ -139,6 +139,10 @@ export class InMemoryDbPool implements DbPool {
 
   private execute(tag: string, p: unknown[]): unknown[] {
     switch (tag) {
+      // ── locks ────────────────────────────────────────────────────────────
+      case 'locks.userSync':
+        return [];
+
       // ── users ────────────────────────────────────────────────────────────
       case 'users.findById':
         return this.state.users.filter((u) => eqId(u.id, String(p[0])));
@@ -259,7 +263,9 @@ export class InMemoryDbPool implements DbPool {
 
       case 'entitlements.findByAppleOriginalTxId':
         return this.state.entitlements.filter(
-          (e) => e.apple_original_transaction_id === String(p[0])
+          (e) =>
+            e.apple_original_transaction_id === String(p[0]) ||
+            e.apple_pro_original_transaction_id === String(p[0])
         );
 
       case 'entitlements.findByStripeSubscriptionId':
@@ -309,6 +315,7 @@ export class InMemoryDbPool implements DbPool {
         const unlockPro = Boolean(p[10]);
         const paymentIntentId = (p[11] as string | null | undefined) ?? null;
         const revokePermanentPro = Boolean(p[12]);
+        const appleProTxId = (p[13] as string | null | undefined) ?? null;
         let row = this.state.entitlements.find((e) => eqId(e.user_id, userId));
         if (!row) {
           row = {
@@ -321,6 +328,7 @@ export class InMemoryDbPool implements DbPool {
             stripe_subscription_id: (p[5] as string | null) ?? null,
             stripe_pro_payment_intent_id: revokePermanentPro ? null : paymentIntentId,
             apple_original_transaction_id: (p[6] as string | null) ?? null,
+            apple_pro_original_transaction_id: revokePermanentPro ? null : appleProTxId,
             current_period_end: (p[7] as string | null) ?? null,
             cloud_archive_until: (p[8] as string | null) ?? null,
             updated_at: String(p[9])
@@ -337,8 +345,10 @@ export class InMemoryDbPool implements DbPool {
           if (p[5] !== null && p[5] !== undefined) row.stripe_subscription_id = String(p[5]);
           if (revokePermanentPro) {
             row.stripe_pro_payment_intent_id = null;
-          } else if (paymentIntentId !== null) {
-            row.stripe_pro_payment_intent_id = paymentIntentId;
+            row.apple_pro_original_transaction_id = null;
+          } else {
+            if (paymentIntentId !== null) row.stripe_pro_payment_intent_id = paymentIntentId;
+            if (appleProTxId !== null) row.apple_pro_original_transaction_id = appleProTxId;
           }
           if (p[6] !== null && p[6] !== undefined) row.apple_original_transaction_id = String(p[6]);
           row.current_period_end = (p[7] as string | null) ?? null;
@@ -665,12 +675,14 @@ export class InMemoryDbPool implements DbPool {
       }
 
       case 'zones.restoreByWorkspace': {
+        const minDeletedAtMs = p[3] ? toMs(String(p[3])) : Number.NEGATIVE_INFINITY;
         const restored: ZoneRow[] = [];
         for (const z of this.state.zones) {
           if (
             eqId(z.workspace_id, String(p[0])) &&
             eqId(z.owner_user_id, String(p[1])) &&
-            z.deleted_at !== null
+            z.deleted_at !== null &&
+            toMs(z.deleted_at) >= minDeletedAtMs
           ) {
             z.deleted_at = null;
             z.deleted_by_device_id = null;
@@ -809,6 +821,9 @@ export class InMemoryDbPool implements DbPool {
         c.deleted_at = null;
         c.deleted_by_device_id = null;
         c.updated_at = String(p[27]);
+        if (typeof p[28] === 'string' && p[28]) {
+          c.workspace_id = String(p[28]);
+        }
         return [c];
       }
 
@@ -856,12 +871,14 @@ export class InMemoryDbPool implements DbPool {
       }
 
       case 'cards.restoreByWorkspace': {
+        const minDeletedAtMs = p[3] ? toMs(String(p[3])) : Number.NEGATIVE_INFINITY;
         const restored: CardRow[] = [];
         for (const c of this.state.cards) {
           if (
             eqId(c.workspace_id, String(p[0])) &&
             eqId(c.owner_user_id, String(p[1])) &&
-            c.deleted_at !== null
+            c.deleted_at !== null &&
+            toMs(c.deleted_at) >= minDeletedAtMs
           ) {
             c.deleted_at = null;
             c.deleted_by_device_id = null;
@@ -1048,8 +1065,12 @@ export class InMemoryDbPool implements DbPool {
 
       // ── card_revisions ───────────────────────────────────────────────────
       case 'card_revisions.insert': {
+        const revId = String(p[0]);
+        if (this.state.cardRevisions.some((r) => eqId(r.id, revId))) {
+          return [];
+        }
         const row: CardRevisionRow = {
-          id: String(p[0]),
+          id: revId,
           card_id: String(p[1]),
           workspace_id: String(p[2]),
           owner_user_id: String(p[3]),
@@ -1306,9 +1327,12 @@ export class InMemoryDbPool implements DbPool {
         return this.state.entitlements
           .filter(
             (e) =>
-              e.status === 'lapsed' &&
               e.cloud_archive_until !== null &&
-              toMs(e.cloud_archive_until) < nowMs
+              toMs(e.cloud_archive_until) < nowMs &&
+              (e.status === 'lapsed' ||
+                ((e.status === 'active' || e.status === 'grace_period') &&
+                  e.current_period_end !== null &&
+                  toMs(e.current_period_end) < nowMs))
           )
           .map((e) => ({ user_id: e.user_id }));
       }
@@ -1324,6 +1348,12 @@ export class InMemoryDbPool implements DbPool {
       case 'cleanup.purgeUserThemes':
         this.state.customThemes = this.state.customThemes.filter(
           (t) => !eqId(t.owner_user_id, String(p[0]))
+        );
+        return [];
+
+      case 'cleanup.purgeUserPreferences':
+        this.state.userPreferences = this.state.userPreferences.filter(
+          (u) => !eqId(u.user_id, String(p[0]))
         );
         return [];
 
@@ -1373,9 +1403,15 @@ export class InMemoryDbPool implements DbPool {
             if (!eqId(c.owner_user_id, a.owner_user_id)) return false;
             if (c.image_asset_id?.trim().toLowerCase() === sha) return true;
             if (c.card_type === 'file_board' && Array.isArray(c.type_payload?.items)) {
-              return (c.type_payload.items as Array<Record<string, unknown>>).some(
-                (item) => typeof item?.vaultAssetHash === 'string' && item.vaultAssetHash.trim().toLowerCase() === sha
-              );
+              return (c.type_payload.items as Array<Record<string, unknown>>).some((item) => {
+                const rawHash =
+                  typeof item?.assetSha256 === 'string'
+                    ? item.assetSha256
+                    : typeof item?.vaultAssetHash === 'string'
+                      ? item.vaultAssetHash
+                      : '';
+                return rawHash.trim().toLowerCase() === sha;
+              });
             }
             return false;
           });
@@ -1386,9 +1422,15 @@ export class InMemoryDbPool implements DbPool {
             if (typeof snapAsset === 'string' && snapAsset.trim().toLowerCase() === sha) return true;
             const tp = r.snapshot?.typePayload as Record<string, unknown> | undefined;
             if (tp && Array.isArray(tp.items)) {
-              return (tp.items as Array<Record<string, unknown>>).some(
-                (item) => typeof item?.vaultAssetHash === 'string' && item.vaultAssetHash.trim().toLowerCase() === sha
-              );
+              return (tp.items as Array<Record<string, unknown>>).some((item) => {
+                const rawHash =
+                  typeof item?.assetSha256 === 'string'
+                    ? item.assetSha256
+                    : typeof item?.vaultAssetHash === 'string'
+                      ? item.vaultAssetHash
+                      : '';
+                return rawHash.trim().toLowerCase() === sha;
+              });
             }
             return false;
           });

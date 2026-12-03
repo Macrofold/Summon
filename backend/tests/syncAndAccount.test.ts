@@ -1004,15 +1004,33 @@ describe('Summon Personal Cloud Sync Backend API', () => {
     expect(lastUnlink.status).toBe(400);
     expect((lastUnlink.json.error as Record<string, unknown>).code).toBe('LAST_AUTH_METHOD');
 
-    // Link Google with refresh token, then verify we can unlink or retain for deletion test.
-    const linked = await h.request({
+    // Link Google requires a cryptographically verified secondaryAccessToken (spoofed raw provider/sub is rejected).
+    const spoofedLink = await h.request({
       method: 'POST',
       path: '/v1/account/link-identity',
       token: 'tok-fresh',
       body: {
         provider: 'google-oauth2',
-        providerSub: 'google-oauth2|999',
-        email: 'sam@gmail.com',
+        providerSub: 'google-oauth2|victim',
+        email: 'victim@gmail.com'
+      }
+    });
+    expect(spoofedLink.status).toBe(400);
+    expect((spoofedLink.json.error as Record<string, unknown>).code).toBe('SECONDARY_TOKEN_REQUIRED');
+
+    h.setClaims('tok-google-fresh', {
+      sub: 'google-oauth2|999',
+      email: 'sam@gmail.com',
+      emailVerified: true,
+      displayName: 'Sam',
+      authTimeSeconds: nowSec
+    });
+    const linked = await h.request({
+      method: 'POST',
+      path: '/v1/account/link-identity',
+      token: 'tok-fresh',
+      body: {
+        secondaryAccessToken: 'tok-google-fresh',
         idpRefreshToken: 'google-refresh-tok'
       }
     });

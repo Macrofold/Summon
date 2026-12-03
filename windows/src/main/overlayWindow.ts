@@ -231,7 +231,7 @@ export class OverlayWindowController {
 
     this.isMainHotkeyHeld = true;
     this.interactionState = 'pendingTapOrPeek';
-    this.showInternal(ownHwnds, { nonKeyInactive: true });
+    this.showInternal(ownHwnds);
 
     const { vkModifiers, vkKey } = parseAcceleratorToWin32Vks(opts.accelerator);
     const thresholdMs = Math.max(350, Math.min(1000, opts.holdToPeekMs || 550));
@@ -260,6 +260,7 @@ export class OverlayWindowController {
         const w = this.getWindow();
         if (w) {
           this.lastShownAt = performance.now();
+          w.show();
           w.focus();
         }
       } else if (this.interactionState === 'peeking') {
@@ -291,10 +292,10 @@ export class OverlayWindowController {
 
   public show(ownHwnds: ReadonlySet<bigint>): void {
     this.interactionState = 'interactive';
-    this.showInternal(ownHwnds, { nonKeyInactive: false });
+    this.showInternal(ownHwnds);
   }
 
-  private showInternal(ownHwnds: ReadonlySet<bigint>, opts: { nonKeyInactive: boolean }): void {
+  private showInternal(ownHwnds: ReadonlySet<bigint>): void {
     const win = this.prewarm();
 
     // Step 1: Capture previous foreground HWND & process exe name BEFORE showing overlay
@@ -344,10 +345,12 @@ export class OverlayWindowController {
         autoSwitchedAppName: autoSwitchRes.autoSwitchedAppName,
       });
 
-      // Step 5: Present non-key (`showInactive`) for Hold-to-Peek or interactive (`show` + `focus`)
+      // Step 5: Present non-key (`showInactive`) for Hold-to-Peek or interactive (`show` + `focus`).
+      // Check live `this.interactionState` (not stale captured `opts.nonKeyInactive`) in case a quick tap
+      // already released and promoted to `interactive` while an async backdrop snapshot was capturing.
       this.lastShownAt = performance.now();
       win.setAlwaysOnTop(true, 'screen-saver');
-      if (opts.nonKeyInactive) {
+      if (this.interactionState !== 'interactive') {
         win.showInactive();
       } else {
         win.show();
@@ -386,6 +389,9 @@ export class OverlayWindowController {
   }
 
   public destroy(): void {
+    this.stopPeekPoller();
+    this.isMainHotkeyHeld = false;
+    this.interactionState = 'hidden';
     if (this.displayChangeHandler) {
       screen.removeListener('display-metrics-changed', this.displayChangeHandler);
       screen.removeListener('display-removed', this.displayChangeHandler);

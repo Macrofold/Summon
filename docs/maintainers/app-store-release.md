@@ -6,7 +6,7 @@
 
 ## Current Progress
 
-Automated pre-flight verification (`REL01`) and submission-doc reconciliation (`REL04`) are complete (`95/95` Release `-O` tests passing with zero Swift 6 warnings, Universal `arm64 + x86_64` `build/Summon.app` audited with `SwiftTerm` strictly excluded from the App Store target, live sandboxed launch verified). Remaining work to ship on the Mac App Store is Apple Developer signing/upload + hosted privacy policy (`REL02`) and human interactive macOS matrix checks (`REL03`).
+Automated pre-flight verification (`REL01`) and submission-doc reconciliation (`REL04`) are complete (`96/96` Release `-O` tests passing with zero Swift 6 warnings, Universal `arm64 + x86_64` `build/Summon.app` audited with `SwiftTerm` and Direct external billing links strictly excluded from the App Store target, live sandboxed launch verified). Remaining work to ship on the Mac App Store is Apple Developer signing/upload + hosted privacy policy (`REL02`) and human interactive macOS matrix checks (`REL03`).
 
 ## Tasks & Release Gates
 
@@ -14,7 +14,7 @@ Automated pre-flight verification (`REL01`) and submission-doc reconciliation (`
 - [x] **Re-verified December 3, 2026 (`./scripts/verify_app_store_ready.sh`).**
   - Universal `arm64 + x86_64` Release binary (`build/Summon.app`), Apple public frameworks only (`otool -L`; `SwiftTerm` linked exclusively in `SummonDirect`).
   - Minimal sandboxed entitlements (`app-sandbox`, `files.user-selected.read-write` for label-image/File Board import & `.summon.json` export/import, `files.bookmarks.app-scope` for File Board local shortcuts, `network.client`, plus signed App Group & Keychain Access Group consistency `com.summon.shared` across MAS entitlements, Direct entitlements and `Info.plist`).
-  - `PrivacyInfo.xcprivacy` & `Info.plist` linted (`ITSAppUsesNonExemptEncryption = false`), `AppIcon.icns` & `Assets.car` verified, metadata character limits verified, 4 Retina `2560 × 1600` screenshots verified, `95/95` Release `-O` tests passed, live sandboxed launch succeeded.
+  - `PrivacyInfo.xcprivacy` & `Info.plist` linted (`ITSAppUsesNonExemptEncryption = false`), `AppIcon.icns` & `Assets.car` verified, metadata character limits verified, 4 Retina `2560 × 1600` screenshots verified, `96/96` Release `-O` tests passed, live sandboxed launch succeeded.
 
 ### `REL02` — Apple Developer Signing, Privacy Policy Hosting and Upload
 - [ ] **Open — Human/account-gated (requires Apple Developer Program enrollment & `TEAM_ID`).**

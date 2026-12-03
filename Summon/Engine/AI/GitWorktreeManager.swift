@@ -1,4 +1,7 @@
 import Foundation
+#if DIRECT_DISTRIBUTION
+import Darwin
+#endif
 
 // MARK: - Managed Git Worktree Models (`EXP07`, `OQ-AI-04`)
 
@@ -113,7 +116,7 @@ public actor GitWorktreeManager {
     ) async throws -> ManagedWorktreeInfo {
         #if DIRECT_DISTRIBUTION
         let expandedDir = (projectDirectory as NSString).expandingTildeInPath
-        let topLevel = try runGit(in: expandedDir, args: ["rev-parse", "--show-toplevel"])
+        let topLevel = try await runGit(in: expandedDir, args: ["rev-parse", "--show-toplevel"])
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !topLevel.isEmpty else {
             throw GitWorktreeError.notAGitRepository(expandedDir)
@@ -122,7 +125,7 @@ public actor GitWorktreeManager {
         let resolvedBase: String
         let trimmedBase = baseBranch.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmedBase.isEmpty || trimmedBase.lowercased() == "current" {
-            resolvedBase = (try? runGit(in: topLevel, args: ["rev-parse", "--abbrev-ref", "HEAD"])
+            resolvedBase = (try? await runGit(in: topLevel, args: ["rev-parse", "--abbrev-ref", "HEAD"])
                 .trimmingCharacters(in: .whitespacesAndNewlines)) ?? "HEAD"
         } else {
             guard !trimmedBase.hasPrefix("-") else {
@@ -131,7 +134,7 @@ public actor GitWorktreeManager {
             resolvedBase = trimmedBase
         }
 
-        let baseSHA = try? runGit(in: topLevel, args: ["rev-parse", "--verify", "\(resolvedBase)^{commit}"])
+        let baseSHA = try? await runGit(in: topLevel, args: ["rev-parse", "--verify", "\(resolvedBase)^{commit}"])
             .trimmingCharacters(in: .whitespacesAndNewlines)
 
         let slug = Self.slugify(cardTitle)
@@ -144,7 +147,7 @@ public actor GitWorktreeManager {
             branchName = "summon/\(slug)-\(ts)"
         }
         // Validate via git check-ref-format so malformed or option-like branch names are rejected safely.
-        _ = try runGit(in: topLevel, args: ["check-ref-format", "--branch", branchName])
+        _ = try await runGit(in: topLevel, args: ["check-ref-format", "--branch", branchName])
 
         let repoSlug = Self.slugify(URL(fileURLWithPath: topLevel).lastPathComponent)
         let cardShort = String(cardId.uuidString.prefix(8)).lowercased()
@@ -154,21 +157,21 @@ public actor GitWorktreeManager {
         try FileManager.default.createDirectory(at: worktreesRootURL, withIntermediateDirectories: true)
         let targetURL = worktreesRootURL.appendingPathComponent(folderName, isDirectory: true)
 
-        _ = try runGit(in: topLevel, args: ["worktree", "add", "-b", branchName, "--", targetURL.path, resolvedBase])
+        _ = try await runGit(in: topLevel, args: ["worktree", "add", "-b", branchName, "--", targetURL.path, resolvedBase])
 
         var copiedEnv: [String] = []
         if copyUntrackedEnv {
-            copiedEnv = copyUntrackedEnvFiles(fromRepoRoot: topLevel, toWorktreePath: targetURL.path)
+            copiedEnv = await copyUntrackedEnvFiles(fromRepoRoot: topLevel, toWorktreePath: targetURL.path)
         }
 
         let trimmedSetup = setupCommand.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedSetup.isEmpty {
             do {
-                try runShellSetup(command: trimmedSetup, workingDirectory: targetURL.path)
+                try await runShellSetup(command: trimmedSetup, workingDirectory: targetURL.path)
             } catch {
                 // Roll back the newly created worktree and branch cleanly on setup failure.
-                _ = try? runGit(in: topLevel, args: ["worktree", "remove", "--force", "--", targetURL.path])
-                _ = try? runGit(in: topLevel, args: ["branch", "-D", "--", branchName])
+                _ = try? await runGit(in: topLevel, args: ["worktree", "remove", "--force", "--", targetURL.path])
+                _ = try? await runGit(in: topLevel, args: ["branch", "-D", "--", branchName])
                 throw error
             }
         }
@@ -192,7 +195,7 @@ public actor GitWorktreeManager {
         guard FileManager.default.fileExists(atPath: info.worktreePath) else {
             return WorktreeDirtyStatus()
         }
-        let porcelain = (try? runGit(in: info.worktreePath, args: ["status", "--porcelain"])) ?? ""
+        let porcelain = (try? await runGit(in: info.worktreePath, args: ["status", "--porcelain"])) ?? ""
         let dirty = porcelain
             .split(whereSeparator: \.isNewline)
             .map { String($0).trimmingCharacters(in: .whitespaces) }
@@ -200,7 +203,7 @@ public actor GitWorktreeManager {
 
         // Anchor against the exact base commit SHA when available so detached-HEAD bases never compare `HEAD..HEAD`.
         let logBase = info.baseCommitSHA ?? info.baseBranch
-        let logOut = (try? runGit(in: info.worktreePath, args: ["log", "\(logBase)..HEAD", "--oneline"])) ?? ""
+        let logOut = (try? await runGit(in: info.worktreePath, args: ["log", "\(logBase)..HEAD", "--oneline"])) ?? ""
         let unmerged = logOut
             .split(whereSeparator: \.isNewline)
             .map { String($0).trimmingCharacters(in: .whitespaces) }
@@ -218,11 +221,11 @@ public actor GitWorktreeManager {
         if force { removeArgs.append("--force") }
         removeArgs.append("--")
         removeArgs.append(info.worktreePath)
-        _ = try runGit(in: info.repoRoot, args: removeArgs)
+        _ = try await runGit(in: info.repoRoot, args: removeArgs)
 
         if !keepBranch, !info.branchName.hasPrefix("-") {
             let deleteFlag = force ? "-D" : "-d"
-            _ = try? runGit(in: info.repoRoot, args: ["branch", deleteFlag, "--", info.branchName])
+            _ = try? await runGit(in: info.repoRoot, args: ["branch", deleteFlag, "--", info.branchName])
         }
         #else
         throw GitWorktreeError.directEditionRequired
@@ -240,29 +243,50 @@ public actor GitWorktreeManager {
         return urls.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
     }
 
+    /// Removes a managed worktree directory discovered from Settings (pruning Git worktree metadata if its repo is known).
+    public func removeManagedWorktreeDirectory(_ url: URL) async throws {
+        #if DIRECT_DISTRIBUTION
+        guard url.standardizedFileURL.path.hasPrefix(worktreesRootURL.standardizedFileURL.path + "/") else {
+            throw GitWorktreeError.gitCommandFailed("Refusing to remove directory outside Summon managed worktrees.")
+        }
+        let path = url.path
+        // Best-effort `git worktree remove --force` via its parent common git dir, then ensure folder is gone.
+        if let commonDir = try? await runGit(in: path, args: ["rev-parse", "--git-common-dir"]).trimmingCharacters(in: .whitespacesAndNewlines),
+           !commonDir.isEmpty {
+            let repoDir = URL(fileURLWithPath: commonDir, relativeTo: url).deletingLastPathComponent().standardizedFileURL.path
+            _ = try? await runGit(in: repoDir, args: ["worktree", "remove", "--force", "--", path])
+            _ = try? await runGit(in: repoDir, args: ["worktree", "prune"])
+        }
+        if FileManager.default.fileExists(atPath: path) {
+            try FileManager.default.removeItem(at: url)
+        }
+        #else
+        throw GitWorktreeError.directEditionRequired
+        #endif
+    }
+
     // MARK: - Private Git & .env* Helpers (`#if DIRECT_DISTRIBUTION`)
 
     #if DIRECT_DISTRIBUTION
-    private func copyUntrackedEnvFiles(fromRepoRoot repoRoot: String, toWorktreePath dstPath: String) -> [String] {
+    private func copyUntrackedEnvFiles(fromRepoRoot repoRoot: String, toWorktreePath dstPath: String) async -> [String] {
         guard let items = try? FileManager.default.contentsOfDirectory(atPath: repoRoot) else {
             return []
         }
         var copied: [String] = []
         for name in items where Self.matchesUntrackedEnvFilename(name) {
             // Confirm file is NOT tracked by Git (`git ls-files --error-unmatch` fails for untracked/ignored files)
-            if (try? runGit(in: repoRoot, args: ["ls-files", "--error-unmatch", name])) != nil {
+            if (try? await runGit(in: repoRoot, args: ["ls-files", "--error-unmatch", name])) != nil {
                 continue
             }
             let src = (repoRoot as NSString).appendingPathComponent(name)
             let dst = (dstPath as NSString).appendingPathComponent(name)
             let srcURL = URL(fileURLWithPath: src)
-            // Strictly reject symlinks (preventing `.env.local -> ~/.ssh/id_rsa` secret exfiltration) and directories.
-            if let values = try? srcURL.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey]),
-               values.isSymbolicLink == true || values.isRegularFile != true {
+            // Fail closed: require verified non-symlink regular file so `.env.local -> ~/.ssh/id_rsa` can never be copied.
+            guard let values = try? srcURL.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey]),
+                  values.isSymbolicLink != true,
+                  values.isRegularFile == true else {
                 continue
             }
-            var isDir: ObjCBool = false
-            guard FileManager.default.fileExists(atPath: src, isDirectory: &isDir), !isDir.boolValue else { continue }
             do {
                 if FileManager.default.fileExists(atPath: dst) {
                     try FileManager.default.removeItem(atPath: dst)
@@ -278,55 +302,101 @@ public actor GitWorktreeManager {
         return copied.sorted()
     }
 
-    private func runGit(in directory: String, args: [String]) throws -> String {
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/usr/bin/git")
-        proc.arguments = ["-C", directory] + args
-        let stdout = Pipe()
-        let stderr = Pipe()
-        proc.standardOutput = stdout
-        proc.standardError = stderr
-        try proc.run()
+    /// Runs a Git subprocess strictly off Swift's cooperative thread pool with concurrent pipe draining.
+    private func runGit(in directory: String, args: [String]) async throws -> String {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<String, Error>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let proc = Process()
+                proc.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+                proc.arguments = ["-C", directory] + args
+                proc.standardInput = FileHandle.nullDevice
+                let stdout = Pipe()
+                let stderr = Pipe()
+                proc.standardOutput = stdout
+                proc.standardError = stderr
+                do {
+                    try proc.run()
+                } catch {
+                    continuation.resume(throwing: error)
+                    return
+                }
 
-        // Drain stdout and stderr concurrently BEFORE `waitUntilExit()` to avoid >64 KB pipe buffer deadlocks.
-        let group = DispatchGroup()
-        let outBox = PipeDataBox()
-        let errBox = PipeDataBox()
-        group.enter()
-        DispatchQueue.global(qos: .userInitiated).async {
-            outBox.set(stdout.fileHandleForReading.readDataToEndOfFile())
-            group.leave()
-        }
-        group.enter()
-        DispatchQueue.global(qos: .userInitiated).async {
-            errBox.set(stderr.fileHandleForReading.readDataToEndOfFile())
-            group.leave()
-        }
-        proc.waitUntilExit()
-        group.wait()
+                let group = DispatchGroup()
+                let outBox = PipeDataBox()
+                let errBox = PipeDataBox()
+                group.enter()
+                DispatchQueue.global(qos: .userInitiated).async {
+                    outBox.set(stdout.fileHandleForReading.readDataToEndOfFile())
+                    group.leave()
+                }
+                group.enter()
+                DispatchQueue.global(qos: .userInitiated).async {
+                    errBox.set(stderr.fileHandleForReading.readDataToEndOfFile())
+                    group.leave()
+                }
+                proc.waitUntilExit()
+                group.wait()
 
-        let outStr = String(data: outBox.get(), encoding: .utf8) ?? ""
-        let errStr = String(data: errBox.get(), encoding: .utf8) ?? ""
-        guard proc.terminationStatus == 0 else {
-            throw GitWorktreeError.gitCommandFailed(errStr.isEmpty ? outStr : errStr)
+                let outStr = String(data: outBox.get(), encoding: .utf8) ?? ""
+                let errStr = String(data: errBox.get(), encoding: .utf8) ?? ""
+                if proc.terminationStatus == 0 {
+                    continuation.resume(returning: outStr)
+                } else {
+                    continuation.resume(throwing: GitWorktreeError.gitCommandFailed(errStr.isEmpty ? outStr : errStr))
+                }
+            }
         }
-        return outStr
     }
 
-    private func runShellSetup(command: String, workingDirectory: String) throws {
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/bin/zsh")
-        proc.arguments = ["-lc", command]
-        proc.currentDirectoryURL = URL(fileURLWithPath: workingDirectory)
-        let stderr = Pipe()
-        proc.standardError = stderr
-        proc.standardOutput = FileHandle.nullDevice
-        try proc.run()
-        let errData = stderr.fileHandleForReading.readDataToEndOfFile()
-        proc.waitUntilExit()
-        guard proc.terminationStatus == 0 else {
-            let errStr = String(data: errData, encoding: .utf8) ?? ""
-            throw GitWorktreeError.gitCommandFailed("Setup command failed: \(errStr)")
+    /// Runs an optional worktree setup command off Swift's cooperative pool with `/dev/null` stdin and a 120 s timeout.
+    private func runShellSetup(command: String, workingDirectory: String, timeoutSeconds: TimeInterval = 120) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let proc = Process()
+                proc.executableURL = URL(fileURLWithPath: "/bin/zsh")
+                proc.arguments = ["-lc", command]
+                proc.currentDirectoryURL = URL(fileURLWithPath: workingDirectory)
+                proc.standardInput = FileHandle.nullDevice
+                proc.standardOutput = FileHandle.nullDevice
+                let stderr = Pipe()
+                proc.standardError = stderr
+                do {
+                    try proc.run()
+                } catch {
+                    continuation.resume(throwing: error)
+                    return
+                }
+
+                let errBox = PipeDataBox()
+                let drainGroup = DispatchGroup()
+                drainGroup.enter()
+                DispatchQueue.global(qos: .userInitiated).async {
+                    errBox.set(stderr.fileHandleForReading.readDataToEndOfFile())
+                    drainGroup.leave()
+                }
+
+                let sem = DispatchSemaphore(value: 0)
+                proc.terminationHandler = { _ in sem.signal() }
+                let timedOut = sem.wait(timeout: .now() + timeoutSeconds) == .timedOut
+                if timedOut {
+                    proc.terminate()
+                    _ = sem.wait(timeout: .now() + 2.0)
+                    if proc.isRunning {
+                        kill(proc.processIdentifier, SIGKILL)
+                    }
+                    drainGroup.wait()
+                    continuation.resume(throwing: GitWorktreeError.gitCommandFailed("Setup command timed out after \(Int(timeoutSeconds))s."))
+                    return
+                }
+
+                drainGroup.wait()
+                if proc.terminationStatus == 0 {
+                    continuation.resume(returning: ())
+                } else {
+                    let errStr = String(data: errBox.get(), encoding: .utf8) ?? ""
+                    continuation.resume(throwing: GitWorktreeError.gitCommandFailed("Setup command failed: \(errStr)"))
+                }
+            }
         }
     }
     #endif

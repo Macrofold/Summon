@@ -59,6 +59,7 @@
 		416684C90F10AA41AB4FD098 /* Carbon.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 64DF5C462E259152EB263AF9 /* Carbon.framework */; };
 		4173967A47C74C3DF190E893 /* AITaskResultWindowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0ADC07EF62226B588D35E4C0 /* AITaskResultWindowView.swift */; };
 		433BB96C8D7F4BC7317E7055 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC22B4D210716294C0D8349E /* SettingsView.swift */; };
+		46990C8775056AB5ADAB8E9F /* QuickLookUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 61D0863FD49027DA1DB1E62B /* QuickLookUI.framework */; };
 		4810A40625346F4CF72B8375 /* GeometryAndLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B57B21D4A26E90C258ED813B /* GeometryAndLayoutTests.swift */; };
 		48272D8296828DAA530DD17F /* TokenEstimator.swift in Sources */ = {isa = PBXBuildFile; fileRef = CBF0FC54EDB03B79CC51546E /* TokenEstimator.swift */; };
 		49DE7FD95FB7D5CEFBD7DD43 /* PerformanceBenchmarkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D34EC88D602D159C59708D7 /* PerformanceBenchmarkTests.swift */; };
@@ -202,6 +203,7 @@
 		E0761058E086B30C2DD517DF /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 8B9C03C590965C0465FD2E19 /* Security.framework */; };
 		E0C9BC182024FB962700D166 /* KeychainSessionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B27863D4A65632788E3D2504 /* KeychainSessionStore.swift */; };
 		E0CD8AF62F58BD1E63EBF639 /* AISettingsTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3BEFBF5881A93CBB8BF9CC28 /* AISettingsTabView.swift */; };
+		E2521DA9B2586856A7247190 /* QuickLookUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 61D0863FD49027DA1DB1E62B /* QuickLookUI.framework */; };
 		E4E7A2357A47BCA4B0D9138A /* AuthSessionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D074DE0088C2957BA7555B4 /* AuthSessionManager.swift */; };
 		E61D6585E5D591A606F11C4E /* StatusBarController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52293FFFC863C09B3A3D26DD /* StatusBarController.swift */; };
 		E7F9135EA3506ED7B62112E9 /* CanvasStore+SyncAndHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7706F2A97822D1ECE5FB88F7 /* CanvasStore+SyncAndHistory.swift */; };
@@ -281,6 +283,7 @@
 		52293FFFC863C09B3A3D26DD /* StatusBarController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusBarController.swift; sourceTree = "<group>"; };
 		5462535CD72409AD32E9B33D /* SymbolCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SymbolCatalog.swift; sourceTree = "<group>"; };
 		58DD71963D862ADEB23F3D2A /* SnippetDiffEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnippetDiffEngine.swift; sourceTree = "<group>"; };
+		61D0863FD49027DA1DB1E62B /* QuickLookUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuickLookUI.framework; path = System/Library/Frameworks/QuickLookUI.framework; sourceTree = SDKROOT; };
 		64DF5C462E259152EB263AF9 /* Carbon.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Carbon.framework; path = System/Library/Frameworks/Carbon.framework; sourceTree = SDKROOT; };
 		663B367BD241A6ACEE4DD443 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		69A6073ED81067FA8B68A85E /* AIAgentRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIAgentRegistry.swift; sourceTree = "<group>"; };
@@ -379,6 +382,7 @@
 				9E86196D342333E0471442D8 /* StoreKit.framework in Frameworks */,
 				E0761058E086B30C2DD517DF /* Security.framework in Frameworks */,
 				B3B1D2ECAF389D30F64CF9B1 /* Network.framework in Frameworks */,
+				46990C8775056AB5ADAB8E9F /* QuickLookUI.framework in Frameworks */,
 				8773B627CB45838D2772CB71 /* libsqlite3.tbd in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -400,6 +404,7 @@
 				386057FEA35BA62FF70BF1A5 /* AuthenticationServices.framework in Frameworks */,
 				F6AFEB03D953AD434E3B4E4C /* Security.framework in Frameworks */,
 				DD26CB58BD9D52926AB90A7E /* Network.framework in Frameworks */,
+				E2521DA9B2586856A7247190 /* QuickLookUI.framework in Frameworks */,
 				54DC0C24C9C9F391B259DACA /* libsqlite3.tbd in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -644,6 +649,7 @@
 				18707D5B68C2F354DDB0F206 /* ImageIO.framework */,
 				CF30F5E9AD29ACA873255967 /* libsqlite3.tbd */,
 				A0649CD0C859ACB7666D7C7F /* Network.framework */,
+				61D0863FD49027DA1DB1E62B /* QuickLookUI.framework */,
 				8B9C03C590965C0465FD2E19 /* Security.framework */,
 				287BFFD1F2231E217C34E4A6 /* ServiceManagement.framework */,
 				0377FFDE80AF4448686322B1 /* StoreKit.framework */,

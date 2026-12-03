@@ -44,8 +44,10 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
   const openCardEditor = useCanvasStore((s) => s.openCardEditor);
   const setHoveredCardId = useCanvasStore((s) => s.setHoveredCardId);
   const setActiveSnapGuide = useCanvasStore((s) => s.setActiveSnapGuide);
+  const showToast = useCanvasStore((s) => s.showToast);
 
   const [liveFrame, setLiveFrame] = useState<StoredRect | null>(null);
+  const pendingCommitFrameRef = useRef<StoredRect | null>(null);
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
 
   const shiftUnsubRef = useRef<(() => void) | null>(null);
@@ -87,9 +89,24 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
     };
   }, [card?.labelMode, card?.imageAssetId]);
 
-  if (!card || !card.isDedicatedVisible) return null;
+  const adapted = card ? adaptedCardFrame(card.frame, usableSize) : null;
 
-  const adapted = adaptedCardFrame(card.frame, usableSize);
+  useEffect(() => {
+    const pending = pendingCommitFrameRef.current;
+    if (!pending || !adapted) return;
+    if (
+      Math.abs(adapted.x - pending.x) < 1 &&
+      Math.abs(adapted.y - pending.y) < 1 &&
+      Math.abs(adapted.width - pending.width) < 1 &&
+      Math.abs(adapted.height - pending.height) < 1
+    ) {
+      pendingCommitFrameRef.current = null;
+      setLiveFrame(null);
+    }
+  }, [adapted?.x, adapted?.y, adapted?.width, adapted?.height]);
+
+  if (!card || !card.isDedicatedVisible || !adapted) return null;
+
   const rawFrame = liveFrame ?? adapted;
   const activeFrame =
     zoneDragDx !== 0 || zoneDragDy !== 0
@@ -181,7 +198,8 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
 
     if (drag.hasCrossedThreshold) {
       const committed = drag.latestFrame;
-      setLiveFrame(null);
+      pendingCommitFrameRef.current = committed;
+      setLiveFrame(committed);
       void mutate({ type: 'updateCard', cardId: card.id, patch: { frame: committed } });
     } else {
       void activateCard(card.id, { skipAutoPaste: e.altKey });
@@ -281,9 +299,12 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
             type="button"
             className="summon-icon-btn"
             title={`Pin “${card.title}” as floating window`}
-            onClick={(e) => {
+            onClick={async (e) => {
               e.stopPropagation();
-              void window.summon.pinToggle(card.id);
+              const res = await window.summon.pinToggle(card.id);
+              if (!res.ok && res.error) {
+                showToast(res.error, 'error');
+              }
             }}
             style={{ width: 22, height: 22, color: card.foregroundColorHex }}
           >
@@ -380,7 +401,8 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
         usableSize={usableSize}
         onResizePreview={(next) => setLiveFrame(next)}
         onResizeCommit={(final) => {
-          setLiveFrame(null);
+          pendingCommitFrameRef.current = final;
+          setLiveFrame(final);
           void mutate({ type: 'updateCard', cardId: card.id, patch: { frame: final } });
         }}
       />

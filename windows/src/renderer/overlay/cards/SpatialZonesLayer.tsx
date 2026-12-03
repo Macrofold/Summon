@@ -4,7 +4,8 @@
 // - 120 Hz GPU-only drag via `activeZoneDrag` (0 SQLite/IPC writes during drag; single commit on pointerup).
 // - Holding Alt while dragging moves ONLY the Zone frame without moving member cards.
 
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { getSpatialZoneMemberCardIds } from '../../../shared/launcherAndMacro';
 import { SpatialZone, SpatialZoneTint, StoredRect } from '../../../shared/types';
 import { IconGlyph } from '../../components/IconGlyph';
@@ -30,7 +31,9 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
   const usableSize = useCanvasStore((s) => s.usableSize);
   const zonesById = useCanvasStore((s) => s.zonesById);
   const cardsById = useCanvasStore((s) => s.cardsById);
-  const activeZoneDrag = useCanvasStore((s) => s.activeZoneDrag);
+  // Primitive selectors prevent dragging Zone A from re-rendering sibling Zone B at 120 Hz
+  const dragDx = useCanvasStore((s) => (s.activeZoneDrag?.zoneId === zone.id ? s.activeZoneDrag.delta.x : 0));
+  const dragDy = useCanvasStore((s) => (s.activeZoneDrag?.zoneId === zone.id ? s.activeZoneDrag.delta.y : 0));
   const setActiveZoneDrag = useCanvasStore((s) => s.setActiveZoneDrag);
   const commitZoneDrag = useCanvasStore((s) => s.commitZoneDrag);
   const toggleZoneMinimized = useCanvasStore((s) => s.toggleZoneMinimized);
@@ -41,9 +44,33 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
   const glowHex = useCanvasStore((s) => s.settings.runningGlowColorHex);
 
   const [liveResizeFrame, setLiveResizeFrame] = useState<StoredRect | null>(null);
+  const pendingResizeRef = useRef<StoredRect | null>(null);
   const [editingTitle, setEditingTitle] = useState(false);
   const [draftTitle, setDraftTitle] = useState(zone.title);
-  const [tintMenuOpen, setTintMenuOpen] = useState(false);
+  const [tintMenuAnchor, setTintMenuAnchor] = useState<{ left: number; top: number } | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!tintMenuAnchor) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setTintMenuAnchor(null);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setTintMenuAnchor(null);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [tintMenuAnchor]);
 
   const dragRef = useRef<{
     startX: number;
@@ -86,8 +113,21 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
     height: Math.min(Math.max(minSize.height, stored.height), Math.max(minSize.height, usableSize.height - 16)),
   };
 
+  useEffect(() => {
+    const pending = pendingResizeRef.current;
+    if (!pending) return;
+    if (
+      Math.abs(baseFrame.x - pending.x) < 1 &&
+      Math.abs(baseFrame.y - pending.y) < 1 &&
+      Math.abs(baseFrame.width - pending.width) < 1 &&
+      Math.abs(baseFrame.height - pending.height) < 1
+    ) {
+      pendingResizeRef.current = null;
+      setLiveResizeFrame(null);
+    }
+  }, [baseFrame.x, baseFrame.y, baseFrame.width, baseFrame.height]);
+
   const frame = liveResizeFrame ?? baseFrame;
-  const dragDelta = activeZoneDrag && activeZoneDrag.zoneId === zone.id ? activeZoneDrag.delta : { x: 0, y: 0 };
   const rgb = ZONE_TINT_RGB[zone.tint] ?? ZONE_TINT_RGB.neutral;
 
   const onHeaderPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -164,7 +204,7 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
         position: 'fixed',
         left: 0,
         top: 0,
-        transform: `translate3d(${frame.x + dragDelta.x}px, ${frame.y + dragDelta.y}px, 0)`,
+        transform: `translate3d(${frame.x + dragDx}px, ${frame.y + dragDy}px, 0)`,
         width: frame.width,
         height: frame.height,
         zIndex: Math.max(0, zone.zIndex),
@@ -279,60 +319,75 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
               type="button"
               className="summon-icon-btn"
               title="Zone tint & options"
-              onClick={() => setTintMenuOpen((v) => !v)}
+              onClick={(e) => {
+                if (tintMenuAnchor) {
+                  setTintMenuAnchor(null);
+                  return;
+                }
+                const rect = e.currentTarget.getBoundingClientRect();
+                setTintMenuAnchor({
+                  left: Math.max(8, Math.min(rect.right - 168, window.innerWidth - 176)),
+                  top: Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - 130)),
+                });
+              }}
               style={{ padding: '1px 4px' }}
             >
               <IconGlyph lucideName="MoreHorizontal" size={12} />
             </button>
-            {tintMenuOpen && (
-              <div
-                className="summon-panel"
-                style={{
-                  position: 'absolute',
-                  right: 0,
-                  top: 24,
-                  zIndex: 500,
-                  padding: 8,
-                  width: 168,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 6,
-                }}
-              >
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
-                  {ALL_TINTS.map((t) => (
-                    <button
-                      key={t}
-                      type="button"
-                      title={t}
-                      onClick={() => {
-                        setTintMenuOpen(false);
-                        void mutate({ type: 'upsertZone', zone: { ...zone, tint: t } });
-                      }}
-                      style={{
-                        width: 18,
-                        height: 18,
-                        borderRadius: '50%',
-                        background: `rgb(${ZONE_TINT_RGB[t]})`,
-                        border: zone.tint === t ? '2px solid white' : '1px solid rgba(0,0,0,0.2)',
-                        cursor: 'pointer',
-                      }}
-                    />
-                  ))}
-                </div>
-                <button
-                  type="button"
-                  className="summon-btn danger"
-                  style={{ fontSize: 11, padding: '3px 6px' }}
-                  onClick={() => {
-                    setTintMenuOpen(false);
-                    void mutate({ type: 'deleteZone', zoneId: zone.id, deleteContainedCards: false });
+            {tintMenuAnchor &&
+              createPortal(
+                <div
+                  ref={menuRef}
+                  className="summon-panel"
+                  style={{
+                    position: 'fixed',
+                    left: tintMenuAnchor.left,
+                    top: tintMenuAnchor.top,
+                    zIndex: 985,
+                    padding: 8,
+                    width: 168,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 6,
+                    pointerEvents: 'auto',
                   }}
+                  onPointerDown={(e) => e.stopPropagation()}
                 >
-                  Delete Zone (Keep Cards)
-                </button>
-              </div>
-            )}
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                    {ALL_TINTS.map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        title={t}
+                        onClick={() => {
+                          setTintMenuAnchor(null);
+                          void mutate({ type: 'upsertZone', zone: { ...zone, tint: t } });
+                        }}
+                        style={{
+                          width: 18,
+                          height: 18,
+                          borderRadius: '50%',
+                          background: `rgb(${ZONE_TINT_RGB[t]})`,
+                          border: zone.tint === t ? '2px solid white' : '1px solid rgba(0,0,0,0.2)',
+                          cursor: 'pointer',
+                        }}
+                      />
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    className="summon-btn danger"
+                    style={{ fontSize: 11, padding: '3px 6px' }}
+                    onClick={() => {
+                      setTintMenuAnchor(null);
+                      void mutate({ type: 'deleteZone', zoneId: zone.id, deleteContainedCards: false });
+                    }}
+                  >
+                    Delete Zone (Keep Cards)
+                  </button>
+                </div>,
+                document.body
+              )}
           </div>
         )}
 
@@ -354,7 +409,8 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
         usableSize={usableSize}
         onResizePreview={(next) => setLiveResizeFrame(next)}
         onResizeCommit={(finalRect) => {
-          setLiveResizeFrame(null);
+          pendingResizeRef.current = finalRect;
+          setLiveResizeFrame(finalRect);
           const updated: SpatialZone = zone.isMinimized
             ? { ...zone, collapsedFrame: finalRect }
             : { ...zone, expandedFrame: finalRect };

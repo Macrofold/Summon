@@ -29,10 +29,26 @@ export const ExpandedBrowserChrome: React.FC<ExpandedBrowserChromeProps> = ({
   const historyOpen = useCanvasStore((s) => Boolean(s.browserHistoryOpenByCardId[card.id]));
   const setBrowserFindOpen = useCanvasStore((s) => s.setBrowserFindOpen);
   const setBrowserHistoryOpen = useCanvasStore((s) => s.setBrowserHistoryOpen);
+  const setActiveExpandedBrowserCardId = useCanvasStore((s) => s.setActiveExpandedBrowserCardId);
 
   const adapted = adaptedBrowserExpandedFrame(card.browserExpandedFrame, usableSize);
   const [liveFrame, setLiveFrame] = useState<StoredRect | null>(null);
+  const pendingCommitRef = useRef<StoredRect | null>(null);
   const activeFrame = liveFrame ?? adapted;
+
+  useEffect(() => {
+    const pending = pendingCommitRef.current;
+    if (!pending) return;
+    if (
+      Math.abs(adapted.x - pending.x) < 1 &&
+      Math.abs(adapted.y - pending.y) < 1 &&
+      Math.abs(adapted.width - pending.width) < 1 &&
+      Math.abs(adapted.height - pending.height) < 1
+    ) {
+      pendingCommitRef.current = null;
+      setLiveFrame(null);
+    }
+  }, [adapted.x, adapted.y, adapted.width, adapted.height]);
 
   const [addressInput, setAddressInput] = useState(browserState.url || card.browserURL);
   const [addressFocused, setAddressFocused] = useState(false);
@@ -74,7 +90,7 @@ export const ExpandedBrowserChrome: React.FC<ExpandedBrowserChromeProps> = ({
     return () => cancelAnimationFrame(raf);
   }, [activeFrame.x, activeFrame.y, activeFrame.width, activeFrame.height, findOpen, historyOpen, syncViewportBounds]);
 
-  // Ctrl+F shortcut inside expanded browser chrome (disabled when occluded by modals or focused in terminal)
+  // Ctrl+F shortcut inside expanded browser chrome (scoped strictly to the active/focused expanded browser)
   useEffect(() => {
     if (isOccluded) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -82,6 +98,11 @@ export const ExpandedBrowserChrome: React.FC<ExpandedBrowserChromeProps> = ({
         return;
       }
       if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') {
+        const st = useCanvasStore.getState();
+        const activeId = st.activeExpandedBrowserCardId;
+        if (activeId && activeId !== card.id && st.browserStatesByCardId[activeId]?.isExpanded) {
+          return;
+        }
         e.preventDefault();
         setBrowserFindOpen(card.id, true);
       }
@@ -130,9 +151,12 @@ export const ExpandedBrowserChrome: React.FC<ExpandedBrowserChromeProps> = ({
     } catch {
       // Ignore
     }
-    setLiveFrame(null);
     if (drag.latest) {
+      pendingCommitRef.current = drag.latest;
+      setLiveFrame(drag.latest);
       void mutate({ type: 'updateCard', cardId: card.id, patch: { browserExpandedFrame: drag.latest } });
+    } else {
+      setLiveFrame(null);
     }
   };
 
@@ -164,7 +188,10 @@ export const ExpandedBrowserChrome: React.FC<ExpandedBrowserChromeProps> = ({
         overflow: 'hidden',
         zIndex: 420,
       }}
-      onPointerDown={(e) => e.stopPropagation()}
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        setActiveExpandedBrowserCardId(card.id);
+      }}
     >
       {/* Draggable Browser Toolbar */}
       <div
@@ -393,8 +420,8 @@ export const ExpandedBrowserChrome: React.FC<ExpandedBrowserChromeProps> = ({
         </div>
       )}
 
-      {/* Main Content Row: Native WebContentsView Viewport + Optional Side-by-Side History Drawer */}
-      <div style={{ flex: 1, display: 'flex', minHeight: 0, overflow: 'hidden' }}>
+      {/* Main Content Row: Inset 8px on left/right/bottom so EdgeResizeOverlay handles stay clickable above Chromium WebContentsView */}
+      <div style={{ flex: 1, display: 'flex', minHeight: 0, overflow: 'hidden', padding: '0 8px 8px 8px' }}>
         <div
           ref={viewportHostRef}
           style={{
@@ -488,7 +515,8 @@ export const ExpandedBrowserChrome: React.FC<ExpandedBrowserChromeProps> = ({
         usableSize={usableSize}
         onResizePreview={(next) => setLiveFrame(next)}
         onResizeCommit={(final) => {
-          setLiveFrame(null);
+          pendingCommitRef.current = final;
+          setLiveFrame(final);
           void mutate({ type: 'updateCard', cardId: card.id, patch: { browserExpandedFrame: final } });
         }}
       />

@@ -289,6 +289,14 @@ export const MasterListPanel: React.FC = () => {
             className="summon-input"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                if (query) setQuery('');
+                else e.currentTarget.blur();
+              }
+            }}
             placeholder={`Search ${searchIndex.length} ${searchIndex.length === 1 ? 'card' : 'cards'}…`}
             style={{ padding: '5px 26px 5px 9px', fontSize: 12 }}
           />

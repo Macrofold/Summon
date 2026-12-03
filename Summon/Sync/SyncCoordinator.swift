@@ -24,6 +24,8 @@ public final class SyncCoordinator {
     private var pendingResyncRequested: Bool = false
     /// In-memory set of SHA-256 asset IDs already confirmed present in cloud S3 for the current session.
     private var knownUploadedAssetIds: Set<String> = []
+    /// SHA-256 asset IDs whose download failed or were not yet available on S3 so subsequent syncs retry them.
+    private var pendingMissingAssetIds: Set<String> = []
     private static let isoFormatter = ISO8601DateFormatter()
 
     private var debouncedPushTask: Task<Void, Never>?
@@ -88,6 +90,7 @@ public final class SyncCoordinator {
         // Best-effort flush before clearing local session
         _ = await flushOutboxNow(timeoutSeconds: 2.0)
         knownUploadedAssetIds.removeAll()
+        pendingMissingAssetIds.removeAll()
         authManager.signOutLocally()
         store.clearSignedInSessionUIState(keepLocalData: true)
     }
@@ -115,6 +118,7 @@ public final class SyncCoordinator {
             let freshSession = try await authManager.signIn(store: store, anchorWindow: anchorWindow, forceFreshAuth: true)
             try await apiClient.deleteAccount(accessToken: freshSession.accessToken, deviceId: store.syncMetadata.deviceId)
             knownUploadedAssetIds.removeAll()
+            pendingMissingAssetIds.removeAll()
             authManager.signOutLocally()
             store.handleCompletedAccountDeletion(wipeLocalData: wipeLocalData)
             return .success(())
@@ -387,9 +391,10 @@ public final class SyncCoordinator {
                 hasMore = pulled.hasMore && advanced && !Task.isCancelled
             }
 
-            // 3. Lazy-download any newly referenced PNG assets missing on local disk (checked & SHA-256 verified off-main-actor)
+            // 3. Lazy-download any newly referenced or previously failed PNG/Vault assets missing on local disk
+            candidateDownloadAssets.formUnion(pendingMissingAssetIds)
             if !candidateDownloadAssets.isEmpty {
-                try? await downloadMissingAssets(Array(candidateDownloadAssets), accessToken: token, store: store)
+                await downloadMissingAssets(Array(candidateDownloadAssets), accessToken: token, store: store)
             }
 
             consecutiveFailures = 0
@@ -542,7 +547,7 @@ public final class SyncCoordinator {
         }
     }
 
-    private func downloadMissingAssets(_ sha256s: [String], accessToken: String, store: CanvasStore) async throws {
+    private func downloadMissingAssets(_ sha256s: [String], accessToken: String, store: CanvasStore) async {
         // Distinguish label PNGs (`assets/*.png`) from File Board Managed Vault files (`vault/*.<ext>`).
         var vaultExtBySha: [String: String] = [:]
         var labelImageShas = Set<String>()
@@ -578,31 +583,64 @@ public final class SyncCoordinator {
                 return needsLabel || needsVault
             }
         }.value
+
+        // Any SHA already present locally can be cleared from retry tracking immediately.
+        let missingSet = Set(missing)
+        for sha in sha256s where !missingSet.contains(sha) {
+            pendingMissingAssetIds.remove(sha)
+        }
         guard !missing.isEmpty else { return }
 
+        var downloadedAny = false
         for start in stride(from: 0, to: missing.count, by: 200) {
             let chunk = Array(missing[start..<min(start + 200, missing.count)])
-            let response = try await apiClient.presignAssetDownloads(
-                accessToken: accessToken,
-                deviceId: store.syncMetadata.deviceId,
-                sha256s: chunk
-            )
+            let response: AssetPresignDownloadResponse
+            do {
+                response = try await apiClient.presignAssetDownloads(
+                    accessToken: accessToken,
+                    deviceId: store.syncMetadata.deviceId,
+                    sha256s: chunk
+                )
+            } catch {
+                pendingMissingAssetIds.formUnion(chunk)
+                continue
+            }
+
+            let returnedShas = Set(response.downloadUrls.map(\.sha256))
+            for sha in chunk where !returnedShas.contains(sha) {
+                pendingMissingAssetIds.insert(sha)
+            }
+
             for item in response.downloadUrls {
-                guard let url = URL(string: item.getUrl),
-                      let data = try? await apiClient.downloadBinaryFromPresignedURL(url) else { continue }
                 let sha = item.sha256
+                guard let url = URL(string: item.getUrl),
+                      let data = try? await apiClient.downloadBinaryFromPresignedURL(url) else {
+                    pendingMissingAssetIds.insert(sha)
+                    continue
+                }
                 let vaultExt = extSnapshot[sha] ?? (item.mimeType != nil && item.mimeType != "image/png" ? item.fileExt : nil)
                 let shouldStoreLabel = labelSnapshot.contains(sha) || (vaultExt == nil)
-                await Task.detached(priority: .utility) {
+                let storedOk: Bool = await Task.detached(priority: .utility) {
+                    var ok = true
                     if let ext = vaultExt {
-                        try? imageStore.storeDownloadedVaultAsset(data: data, expectedSha256: sha, fileExtension: ext)
+                        ok = ok && ((try? imageStore.storeDownloadedVaultAsset(data: data, expectedSha256: sha, fileExtension: ext)) != nil)
                     }
                     if shouldStoreLabel {
-                        try? imageStore.storeDownloadedAsset(data: data, expectedAssetId: sha)
+                        ok = ok && ((try? imageStore.storeDownloadedAsset(data: data, expectedAssetId: sha)) != nil)
                     }
+                    return ok
                 }.value
-                knownUploadedAssetIds.insert(sha)
+                if storedOk {
+                    knownUploadedAssetIds.insert(sha)
+                    pendingMissingAssetIds.remove(sha)
+                    downloadedAny = true
+                } else {
+                    pendingMissingAssetIds.insert(sha)
+                }
             }
+        }
+        if downloadedAny {
+            store.assetRefreshVersion &+= 1
         }
     }
 

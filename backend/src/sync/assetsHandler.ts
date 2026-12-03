@@ -1,6 +1,7 @@
 import {
   DeleteObjectsCommand,
   GetObjectCommand,
+  HeadObjectCommand,
   ListObjectsV2Command,
   PutObjectCommand,
   S3Client
@@ -21,6 +22,8 @@ export interface ObjectStorageService {
   presignPut(key: string, contentType: string, contentLength: number, ttlSeconds: number): Promise<string>;
   presignGet(key: string, ttlSeconds: number): Promise<string>;
   getObjectBuffer(key: string): Promise<Buffer | null>;
+  putObjectBuffer?(key: string, body: Buffer, contentType: string): Promise<void>;
+  objectExists?(key: string): Promise<boolean>;
   listKeysByPrefix(prefix: string): Promise<string[]>;
   deleteKeys(keys: string[]): Promise<number>;
 }
@@ -67,6 +70,26 @@ export class S3ObjectStorageService implements ObjectStorageService {
       return Buffer.from(bytes);
     } catch {
       return null;
+    }
+  }
+
+  async putObjectBuffer(key: string, body: Buffer, contentType: string): Promise<void> {
+    await this.client.send(
+      new PutObjectCommand({
+        Bucket: this.bucketName,
+        Key: key,
+        Body: body,
+        ContentType: contentType
+      })
+    );
+  }
+
+  async objectExists(key: string): Promise<boolean> {
+    try {
+      await this.client.send(new HeadObjectCommand({ Bucket: this.bucketName, Key: key }));
+      return true;
+    } catch {
+      return false;
     }
   }
 
@@ -190,27 +213,46 @@ export async function handlePresignUpload(params: {
     [params.ctx.userId, hashes]
   );
 
-  const existingSet = new Set(existingRes.rows.map((r) => r.sha256.trim().toLowerCase()));
+  const existingByHash = new Map(existingRes.rows.map((r) => [r.sha256.trim().toLowerCase(), r]));
   const alreadyExists: string[] = [];
-  const toUpload: Array<{ sha256: string; byteSize: number; mimeType: string; fileExt: string; s3Key: string }> = [];
+  const toInsert: Array<{ sha256: string; byteSize: number; mimeType: string; fileExt: string; s3Key: string }> = [];
+  const toPresign: Array<{ sha256: string; byteSize: number; mimeType: string; fileExt: string; s3Key: string }> = [];
   let additionalBytes = 0;
 
   for (const [sha256, meta] of dedupedByHash.entries()) {
-    if (existingSet.has(sha256)) {
-      alreadyExists.push(sha256);
+    const existingRow = existingByHash.get(sha256);
+    if (existingRow) {
+      // Verify S3 object actually landed when `objectExists` is available; if a prior PUT dropped mid-flight,
+      // re-issue a presigned PUT URL without double-charging quota.
+      const existsInS3 = params.storage.objectExists
+        ? await params.storage.objectExists(existingRow.s3_key)
+        : true;
+      if (existsInS3) {
+        alreadyExists.push(sha256);
+      } else {
+        toPresign.push({
+          sha256,
+          byteSize: meta.byteSize,
+          mimeType: existingRow.mime_type ?? meta.mimeType,
+          fileExt: sanitizeAssetExtension(existingRow.file_ext ?? meta.fileExt),
+          s3Key: existingRow.s3_key
+        });
+      }
     } else {
       additionalBytes += meta.byteSize;
-      toUpload.push({
+      const descriptor = {
         sha256,
         byteSize: meta.byteSize,
         mimeType: meta.mimeType,
         fileExt: meta.fileExt,
         s3Key: assetS3Key(params.ctx.userId, sha256, meta.fileExt)
-      });
+      };
+      toInsert.push(descriptor);
+      toPresign.push(descriptor);
     }
   }
 
-  if (toUpload.length > 0) {
+  if (toInsert.length > 0) {
     await params.db.withTransaction(async (tx) => {
       const userRes = await tx.query<UserRow>(
         `/* query:users.findById */
@@ -225,7 +267,7 @@ export async function handlePresignUpload(params: {
       }
 
       let insertedBytes = 0;
-      for (const item of toUpload) {
+      for (const item of toInsert) {
         const ins = await tx.query<{ byte_size: number }>(
           `/* query:assets.insert */
            INSERT INTO assets (owner_user_id, sha256, byte_size, mime_type, file_ext, s3_key, uploaded_at)
@@ -250,7 +292,7 @@ export async function handlePresignUpload(params: {
   }
 
   const uploadUrls = await Promise.all(
-    toUpload.map(async (item) => ({
+    toPresign.map(async (item) => ({
       sha256: item.sha256,
       putUrl: await params.storage.presignPut(
         item.s3Key,

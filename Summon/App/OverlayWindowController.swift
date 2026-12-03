@@ -190,7 +190,13 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
         }
 
         store.onRequestShowOverlayInteractive = { [weak self] in
-            self?.showOverlay(makeKeyImmediately: true)
+            guard let self else { return }
+            if self.isOverlayShown {
+                self.promotePeekToInteractiveIfNeeded()
+                self.panel?.makeKey()
+            } else {
+                self.showOverlay(makeKeyImmediately: true, preserveActiveModal: true)
+            }
         }
 
         store.previousFrontmostAppProvider = { [weak self] in
@@ -201,10 +207,9 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
             guard let self else { return }
             let targetApp = self.previousFrontmostApp
             if self.isOverlayShown {
-                self.hideOverlayInternal(
+                self.hideOverlay(
                     restorePreviousApp: true,
-                    autoPasteAfterRestore: AutoPasteService.isSupportedInBuild,
-                    fastFadeOverride: nil
+                    autoPasteAfterRestore: AutoPasteService.isSupportedInBuild
                 )
             } else if AutoPasteService.isSupportedInBuild {
                 let fallback = NSWorkspace.shared.frontmostApplication
@@ -320,14 +325,24 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
         }
     }
 
-    func showOverlay(makeKeyImmediately: Bool = true) {
+    func showOverlay(makeKeyImmediately: Bool = true, preserveActiveModal: Bool = false) {
+        holdTimerTask?.cancel()
+        holdTimerTask = nil
         if makeKeyImmediately {
             stateMachine.forceInteractiveShown()
         }
-        presentOverlayInternal(makeKeyImmediately: makeKeyImmediately, peekingImmediately: false)
+        presentOverlayInternal(
+            makeKeyImmediately: makeKeyImmediately,
+            peekingImmediately: false,
+            preserveActiveModal: preserveActiveModal
+        )
     }
 
-    private func presentOverlayInternal(makeKeyImmediately: Bool, peekingImmediately: Bool) {
+    private func presentOverlayInternal(
+        makeKeyImmediately: Bool,
+        peekingImmediately: Bool,
+        preserveActiveModal: Bool = false
+    ) {
         // 1. Capture previously active app before showing (excluding ourselves) (§4.1)
         let frontmost = NSWorkspace.shared.frontmostApplication
         if frontmost?.bundleIdentifier != Bundle.main.bundleIdentifier {
@@ -335,10 +350,12 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
         }
 
         // 1.5 Pre-paint App-Aware Auto-Profile Switching synchronously BEFORE layout & flush (`< 0.2 ms`, `EXP08a`)
-        store.applyAutoProfileSwitchIfNeeded(
-            bundleId: previousFrontmostApp?.bundleIdentifier,
-            appName: previousFrontmostApp?.localizedName
-        )
+        if !preserveActiveModal {
+            store.applyAutoProfileSwitchIfNeeded(
+                bundleId: previousFrontmostApp?.bundleIdentifier,
+                appName: previousFrontmostApp?.localizedName
+            )
+        }
 
         // 2. Select the display containing the mouse pointer; fixed for this invocation (§3.2)
         let targetScreen = screenContainingPointer() ?? NSScreen.main ?? NSScreen.screens.first
@@ -357,7 +374,7 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
         isAnimatingOut = false
         lastShownAt = ContinuousClock.now
         store.isPeekingOverlay = peekingImmediately
-        store.beginOverlayInvocation(usableSize: visibleFrame.size)
+        store.beginOverlayInvocation(usableSize: visibleFrame.size, preserveActiveModal: preserveActiveModal)
 
         installLocalEventMonitors()
 
@@ -370,9 +387,18 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
         panel.orderFrontRegardless()
         if makeKeyImmediately {
             panel.makeKey()
-            panel.makeFirstResponder(nil)
+            if !preserveActiveModal {
+                panel.makeFirstResponder(nil)
+            }
             DispatchQueue.main.async { [weak panel, weak store] in
-                guard let panel, let store, store.editingCardId == nil, !store.isQuickJumpOpen else { return }
+                guard let panel,
+                      let store,
+                      store.editingCardId == nil,
+                      !store.isQuickJumpOpen,
+                      store.activeFillerSession == nil,
+                      store.pendingLauncherConfirmCardId == nil,
+                      store.aiTaskManager.openResultWindowCardId == nil,
+                      store.aiQuickChatManager.expandedCardId == nil else { return }
                 panel.makeFirstResponder(nil)
                 store.activeDescriptionCardId = nil
             }
@@ -623,18 +649,26 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
 
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
             guard let self, self.isOverlayShown else { return event }
+
+            let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
+
+            // Close linked OAuth popup on Escape regardless of which panel is key
+            if event.keyCode == 53,
+               mods.intersection([.command, .option, .control]).isEmpty,
+               let eventWindow = event.window,
+               eventWindow.identifier == BrowserSession.oauthPopupWindowIdentifier {
+                eventWindow.close()
+                return nil
+            }
+
+            // Never hijack keystrokes destined for Settings, Pinned Card windows, or native sheets
+            guard event.window === self.panel else { return event }
             if TerminalSession.isTerminalView(self.panel?.firstResponder) {
                 return event
             }
 
-            let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
-
             // KeyCode 53 = Escape
             if event.keyCode == 53, mods.intersection([.command, .option, .control]).isEmpty {
-                if let eventWindow = event.window, eventWindow.identifier == BrowserSession.oauthPopupWindowIdentifier {
-                    eventWindow.close()
-                    return nil
-                }
                 if self.store.isPresentingAuxiliaryModal {
                     return event
                 }

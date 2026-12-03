@@ -3,7 +3,8 @@
 // Routes: Overview (active showcase) -> Edit Theme (blur, tint, 7 surface materials, glow, overrides, save)
 //         -> Change Theme (My Themes CRUD + 18-theme Library across 4 categories).
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { isLowContrast } from '../../shared/colorPalette';
 import {
   ALL_BACKDROP_BLUR_STYLES,
@@ -106,23 +107,68 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
     });
   };
 
-  const patchThemeEdit = (patch: Partial<typeof settings>) => {
-    void mutate({
-      type: 'updatePortableSettings',
-      patch: {
-        ...patch,
-        hasUnsavedThemeEdits: true,
-      },
-    });
+  const pendingThemePatchRef = useRef<Partial<typeof settings> | null>(null);
+  const patchDebounceTimerRef = useRef<number | null>(null);
+
+  const flushPendingThemePatch = () => {
+    if (patchDebounceTimerRef.current) {
+      window.clearTimeout(patchDebounceTimerRef.current);
+      patchDebounceTimerRef.current = null;
+    }
+    const pending = pendingThemePatchRef.current;
+    if (pending) {
+      pendingThemePatchRef.current = null;
+      void mutate({
+        type: 'updatePortableSettings',
+        patch: {
+          ...pending,
+          hasUnsavedThemeEdits: true,
+        },
+      });
+    }
   };
 
-  const patchOverride = (ovPatch: Partial<ThemeOverrides>) => {
-    patchThemeEdit({
-      themeOverrides: {
-        ...settings.themeOverrides,
-        ...ovPatch,
+  useEffect(() => flushPendingThemePatch, []);
+
+  const patchThemeEdit = (patch: Partial<typeof settings>, debounceMs = 0) => {
+    if (debounceMs <= 0) {
+      flushPendingThemePatch();
+      void mutate({
+        type: 'updatePortableSettings',
+        patch: {
+          ...patch,
+          hasUnsavedThemeEdits: true,
+        },
+      });
+      return;
+    }
+    pendingThemePatchRef.current = {
+      ...(pendingThemePatchRef.current ?? {}),
+      ...patch,
+      ...(patch.themeOverrides
+        ? {
+            themeOverrides: {
+              ...settings.themeOverrides,
+              ...(pendingThemePatchRef.current?.themeOverrides ?? {}),
+              ...patch.themeOverrides,
+            },
+          }
+        : {}),
+    };
+    if (patchDebounceTimerRef.current) window.clearTimeout(patchDebounceTimerRef.current);
+    patchDebounceTimerRef.current = window.setTimeout(flushPendingThemePatch, debounceMs);
+  };
+
+  const patchOverride = (ovPatch: Partial<ThemeOverrides>, debounceMs = 0) => {
+    patchThemeEdit(
+      {
+        themeOverrides: {
+          ...settings.themeOverrides,
+          ...ovPatch,
+        },
       },
-    });
+      debounceMs
+    );
   };
 
   const triggerSaveFlow = () => {
@@ -452,10 +498,12 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
                   type="button"
                   className="summon-btn"
                   onClick={() => {
-                    const base = activeCustomTheme
-                      ? activeCustomTheme.baseThemeId
-                      : resolved.theme.id;
-                    applyBuiltInTheme(base);
+                    flushPendingThemePatch();
+                    if (activeCustomTheme) {
+                      applyCustomTheme(activeCustomTheme);
+                    } else {
+                      applyBuiltInTheme(resolved.theme.id);
+                    }
                   }}
                 >
                   Revert
@@ -507,7 +555,8 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
                   max={1}
                   step={0.05}
                   value={settings.backdropBlurIntensity}
-                  onChange={(e) => patchThemeEdit({ backdropBlurIntensity: Number(e.target.value) })}
+                  onChange={(e) => patchThemeEdit({ backdropBlurIntensity: Number(e.target.value) }, 90)}
+                  onPointerUp={flushPendingThemePatch}
                 />
               </label>
             )}
@@ -523,7 +572,8 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
                   max={0.6}
                   step={0.02}
                   value={settings.backdropTintLight}
-                  onChange={(e) => patchThemeEdit({ backdropTintLight: Number(e.target.value) })}
+                  onChange={(e) => patchThemeEdit({ backdropTintLight: Number(e.target.value) }, 90)}
+                  onPointerUp={flushPendingThemePatch}
                 />
               </label>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
@@ -536,7 +586,8 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
                   max={0.6}
                   step={0.02}
                   value={settings.backdropTintDark}
-                  onChange={(e) => patchThemeEdit({ backdropTintDark: Number(e.target.value) })}
+                  onChange={(e) => patchThemeEdit({ backdropTintDark: Number(e.target.value) }, 90)}
+                  onPointerUp={flushPendingThemePatch}
                 />
               </label>
             </div>
@@ -594,9 +645,11 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
                     patchOverride(
                       editScheme === 'light'
                         ? { lightAccentHex: e.target.value }
-                        : { darkAccentHex: e.target.value }
+                        : { darkAccentHex: e.target.value },
+                      110
                     )
                   }
+                  onBlur={flushPendingThemePatch}
                   style={{ width: 28, height: 24, border: 'none', background: 'transparent' }}
                 />
               </label>
@@ -617,9 +670,11 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
                     patchOverride(
                       editScheme === 'light'
                         ? { lightPanelSurfaceHex: e.target.value }
-                        : { darkPanelSurfaceHex: e.target.value }
+                        : { darkPanelSurfaceHex: e.target.value },
+                      110
                     )
                   }
+                  onBlur={flushPendingThemePatch}
                   style={{ width: 28, height: 24, border: 'none', background: 'transparent' }}
                 />
               </label>
@@ -629,7 +684,8 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
                 <input
                   type="color"
                   value={settings.runningGlowColorHex}
-                  onChange={(e) => patchThemeEdit({ runningGlowColorHex: e.target.value })}
+                  onChange={(e) => patchThemeEdit({ runningGlowColorHex: e.target.value }, 110)}
+                  onBlur={flushPendingThemePatch}
                   style={{ width: 28, height: 24, border: 'none', background: 'transparent' }}
                 />
               </label>
@@ -652,7 +708,8 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
                   max={24}
                   step={1}
                   value={settings.themeOverrides.cardCornerRadius ?? resolved.theme.traits.cardCornerRadius}
-                  onChange={(e) => patchOverride({ cardCornerRadius: Number(e.target.value) })}
+                  onChange={(e) => patchOverride({ cardCornerRadius: Number(e.target.value) }, 90)}
+                  onPointerUp={flushPendingThemePatch}
                 />
               </label>
 
@@ -678,7 +735,14 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
                 <button
                   type="button"
                   className="summon-btn"
-                  onClick={() => applyBuiltInTheme(activeCustomTheme?.baseThemeId ?? resolved.theme.id)}
+                  onClick={() => {
+                    flushPendingThemePatch();
+                    if (activeCustomTheme) {
+                      applyCustomTheme(activeCustomTheme);
+                    } else {
+                      applyBuiltInTheme(resolved.theme.id);
+                    }
+                  }}
                 >
                   Revert
                 </button>
@@ -867,57 +931,59 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
         </div>
       )}
 
-      {/* Inline Save / Rename Theme Modal */}
-      {namePrompt && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 995,
-            background: 'rgba(0,0,0,0.45)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setNamePrompt(null);
-          }}
-        >
-          <div className="summon-panel" style={{ width: 340, padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <strong style={{ fontSize: 14 }}>
-              {namePrompt.kind === 'saveNew' ? 'Save to My Themes' : 'Rename Theme'}
-            </strong>
-            <input
-              className="summon-input"
-              autoFocus
-              value={promptInput}
-              onChange={(e) => setPromptInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') confirmNamePrompt();
-                if (e.key === 'Escape') {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setNamePrompt(null);
-                }
-              }}
-              placeholder="Theme name…"
-            />
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button type="button" className="summon-btn" onClick={() => setNamePrompt(null)}>
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="summon-btn primary"
-                disabled={!promptInput.trim()}
-                onClick={confirmNamePrompt}
-              >
-                {namePrompt.kind === 'saveNew' ? 'Save Theme' : 'Rename'}
-              </button>
+      {/* Inline Save / Rename Theme Modal (portaled to document.body so transformed ancestors never clip position: fixed) */}
+      {namePrompt &&
+        createPortal(
+          <div
+            style={{
+              position: 'fixed',
+              inset: 0,
+              zIndex: 995,
+              background: 'rgba(0,0,0,0.45)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setNamePrompt(null);
+            }}
+          >
+            <div className="summon-panel" style={{ width: 340, padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <strong style={{ fontSize: 14 }}>
+                {namePrompt.kind === 'saveNew' ? 'Save to My Themes' : 'Rename Theme'}
+              </strong>
+              <input
+                className="summon-input"
+                autoFocus
+                value={promptInput}
+                onChange={(e) => setPromptInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') confirmNamePrompt();
+                  if (e.key === 'Escape') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setNamePrompt(null);
+                  }
+                }}
+                placeholder="Theme name…"
+              />
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                <button type="button" className="summon-btn" onClick={() => setNamePrompt(null)}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="summon-btn primary"
+                  disabled={!promptInput.trim()}
+                  onClick={confirmNamePrompt}
+                >
+                  {namePrompt.kind === 'saveNew' ? 'Save Theme' : 'Rename'}
+                </button>
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync, StatementSync } from 'node:sqlite';
 import {
+  ALL_CARD_FIELD_GROUPS,
   CardRevisionRecord,
   CardRevisionSnapshot,
   RevisionKind,
@@ -287,6 +288,7 @@ export class SummonSqliteStore {
   private readonly stmtCache = new Map<string, StatementSync>();
   private txDepth = 0;
   private cachedDeviceId: string | null = null;
+  private cachedSyncMetadata: LocalSyncDeviceMetadata | null = null;
 
   constructor(baseDirectory: string) {
     this.baseDirectory = baseDirectory;
@@ -787,6 +789,33 @@ export class SummonSqliteStore {
     meta: { serverRev: number; fieldTimestamps: Record<string, number>; deletedAtMs: number | null }
   ): void {
     if (meta.deletedAtMs !== null) {
+      // Preserve any local-only cards inside the deleted remote workspace by converting the workspace
+      // to local-only and deleting only its synced cards; also never leave 0 profiles in the store.
+      const localOnlyCount = Number(
+        (
+          this.stmt("SELECT COUNT(*) AS c FROM cards WHERE profile_id = ? AND sync_mode = 'local_only';").get(profile.id) as
+            | { c?: number }
+            | undefined
+        )?.c ?? 0
+      );
+      if (localOnlyCount > 0) {
+        this.stmt("DELETE FROM cards WHERE profile_id = ? AND sync_mode != 'local_only';").run(profile.id);
+        this.stmt("UPDATE profiles SET sync_enabled = 0, server_rev = 0, field_timestamps_json = '{}' WHERE id = ?;").run(
+          profile.id
+        );
+        return;
+      }
+      const totalProfiles = Number(
+        (this.stmt('SELECT COUNT(*) AS c FROM profiles;').get() as { c?: number } | undefined)?.c ?? 0
+      );
+      if (totalProfiles <= 1) {
+        this.stmt('DELETE FROM cards WHERE profile_id = ?;').run(profile.id);
+        this.stmt('DELETE FROM zones WHERE profile_id = ?;').run(profile.id);
+        this.stmt("UPDATE profiles SET sync_enabled = 0, server_rev = 0, field_timestamps_json = '{}' WHERE id = ?;").run(
+          profile.id
+        );
+        return;
+      }
       this.stmt('DELETE FROM profiles WHERE id = ?;').run(profile.id);
       return;
     }
@@ -1235,15 +1264,18 @@ export class SummonSqliteStore {
   }
 
   public getSyncMetadata(): LocalSyncDeviceMetadata {
-    const r = this.db
-      .prepare('SELECT * FROM local_device_state WHERE singleton_id = 1;')
-      .get() as Record<string, unknown> | undefined;
-    const ps = this.db
-      .prepare('SELECT sync_active_appearance FROM portable_settings WHERE singleton_id = 1;')
-      .get() as { sync_active_appearance?: number } | undefined;
+    if (this.cachedSyncMetadata) {
+      return { ...this.cachedSyncMetadata };
+    }
+    const r = this.stmt('SELECT * FROM local_device_state WHERE singleton_id = 1;').get() as
+      | Record<string, unknown>
+      | undefined;
+    const ps = this.stmt('SELECT sync_active_appearance FROM portable_settings WHERE singleton_id = 1;').get() as
+      | { sync_active_appearance?: number }
+      | undefined;
 
     if (!r) {
-      return {
+      const fresh: LocalSyncDeviceMetadata = {
         deviceId: newUpperUUID(),
         ownerUserId: null,
         syncActiveAppearance: Number(ps?.sync_active_appearance ?? 0) !== 0,
@@ -1258,9 +1290,11 @@ export class SummonSqliteStore {
         cachedPeriodEndMs: null,
         cachedArchiveUntilMs: null,
       };
+      // Do not permanently cache an unsaved generated deviceId until written
+      return fresh;
     }
 
-    return {
+    const loaded: LocalSyncDeviceMetadata = {
       deviceId: String(r.device_id),
       ownerUserId: r.owner_user_id ? String(r.owner_user_id) : null,
       syncActiveAppearance: Number(ps?.sync_active_appearance ?? 0) !== 0,
@@ -1275,10 +1309,14 @@ export class SummonSqliteStore {
       cachedPeriodEndMs: r.cached_period_end_ms != null ? Number(r.cached_period_end_ms) : null,
       cachedArchiveUntilMs: r.cached_archive_until_ms != null ? Number(r.cached_archive_until_ms) : null,
     };
+    this.cachedDeviceId = loaded.deviceId;
+    this.cachedSyncMetadata = loaded;
+    return { ...loaded };
   }
 
   public updateSyncMetadata(meta: LocalSyncDeviceMetadata): void {
     this.cachedDeviceId = meta.deviceId;
+    this.cachedSyncMetadata = { ...meta };
     this.stmt(`
       INSERT INTO local_device_state (
         singleton_id, device_id, owner_user_id, shortcuts_by_os_json, shortcut_local_override,
@@ -1315,6 +1353,90 @@ export class SummonSqliteStore {
     this.stmt('UPDATE portable_settings SET sync_active_appearance = ? WHERE singleton_id = 1;').run(
       meta.syncActiveAppearance ? 1 : 0
     );
+  }
+
+  /**
+   * Enqueues all local synced workspaces, Spatial Zones, cards, and custom themes into `sync_outbox`
+   * for Scenario A initial upload when signing into an empty cloud account.
+   */
+  public enqueueAllSyncedEntitiesForInitialUpload(): number {
+    const { portable } = this.loadWorkspace();
+    const syncedProfileIds = new Set(
+      (this.stmt('SELECT id FROM profiles WHERE sync_enabled = 1;').all() as Array<{ id: string }>).map((r) => r.id)
+    );
+    const syncedCardIds = new Set(
+      (this.stmt("SELECT id FROM cards WHERE sync_mode != 'local_only';").all() as Array<{ id: string }>).map(
+        (r) => r.id
+      )
+    );
+    const nowMs = Date.now();
+    let count = 0;
+    this.runInTransaction(() => {
+      for (const profile of portable.profiles) {
+        if (!syncedProfileIds.has(profile.id)) continue;
+        this.enqueueOutbox({
+          mutationId: newUpperUUID(),
+          entityType: 'workspace',
+          entityId: profile.id,
+          operation: 'upsert',
+          changedFields: ['name', 'creationOrder', 'masterListFrame', 'appBindings'],
+          payloadJSON: JSON.stringify(profile),
+          baseRev: this.getProfileServerRev(profile.id),
+          clientTimestampMs: nowMs,
+          retryCount: 0,
+          nextRetryAtMs: 0,
+        });
+        count += 1;
+      }
+      for (const zone of portable.zones ?? []) {
+        if (!syncedProfileIds.has(zone.profileId)) continue;
+        this.enqueueOutbox({
+          mutationId: newUpperUUID(),
+          entityType: 'zone',
+          entityId: zone.id,
+          operation: 'upsert',
+          changedFields: ['title', 'tint', 'frame', 'minimized'],
+          payloadJSON: JSON.stringify(zone),
+          baseRev: this.getZoneServerRev(zone.id),
+          clientTimestampMs: nowMs,
+          retryCount: 0,
+          nextRetryAtMs: 0,
+        });
+        count += 1;
+      }
+      for (const card of portable.cards) {
+        if (!syncedProfileIds.has(card.profileId) || !syncedCardIds.has(card.id)) continue;
+        this.enqueueOutbox({
+          mutationId: newUpperUUID(),
+          entityType: 'card',
+          entityId: card.id,
+          operation: 'upsert',
+          changedFields: [...ALL_CARD_FIELD_GROUPS],
+          payloadJSON: JSON.stringify(card),
+          baseRev: this.getCardServerRev(card.id),
+          clientTimestampMs: nowMs,
+          retryCount: 0,
+          nextRetryAtMs: 0,
+        });
+        count += 1;
+      }
+      for (const theme of portable.settings.customThemes) {
+        this.enqueueOutbox({
+          mutationId: newUpperUUID(),
+          entityType: 'custom_theme',
+          entityId: theme.id,
+          operation: 'upsert',
+          changedFields: ['name', 'tokens'],
+          payloadJSON: JSON.stringify(theme),
+          baseRev: this.getCustomThemeServerRev(theme.id),
+          clientTimestampMs: nowMs,
+          retryCount: 0,
+          nextRetryAtMs: 0,
+        });
+        count += 1;
+      }
+    });
+    return count;
   }
 
   public clearAllOutbox(): void {
@@ -1471,6 +1593,10 @@ export class SummonSqliteStore {
 
   public deleteCardRow(cardId: string): void {
     this.stmt('DELETE FROM cards WHERE id = ?;').run(cardId);
+  }
+
+  public setCardSyncEnabled(cardId: string, enabled: boolean): void {
+    this.stmt('UPDATE cards SET sync_mode = ? WHERE id = ?;').run(enabled ? 'synced' : 'local_only', cardId);
   }
 
   public savePortableSettingsRow(settings: PortableSettings): void {
@@ -2056,6 +2182,7 @@ export class SummonSqliteStore {
 
   private saveLocalAndSyncMetaInternal(local: LocalDeviceSettings, meta: LocalSyncDeviceMetadata): void {
     this.cachedDeviceId = meta.deviceId;
+    this.cachedSyncMetadata = { ...meta };
     this.stmt(`
       INSERT INTO local_device_state (
         singleton_id, device_id, owner_user_id, shortcuts_by_os_json, shortcut_local_override,

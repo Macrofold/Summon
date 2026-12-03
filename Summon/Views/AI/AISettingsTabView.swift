@@ -258,6 +258,18 @@ struct AISettingsTabView: View {
                                         NSWorkspace.shared.activateFileViewerSelecting([dir])
                                     }
                                     .controlSize(.small)
+                                    Button("Remove", role: .destructive) {
+                                        Task {
+                                            do {
+                                                try await store.aiTaskManager.worktreeManager.removeManagedWorktreeDirectory(dir)
+                                                worktreeDirs = await store.aiTaskManager.worktreeManager.listManagedWorktreeDirectories()
+                                                statusBanner = "Removed worktree “\(dir.lastPathComponent)”."
+                                            } catch {
+                                                statusBanner = "Could not remove worktree: \(error.localizedDescription)"
+                                            }
+                                        }
+                                    }
+                                    .controlSize(.small)
                                 }
                             }
                         }
@@ -317,13 +329,36 @@ struct AISettingsTabView: View {
     }
 
     #if DIRECT_DISTRIBUTION
+    /// Opens an interactive Terminal window via a temporary executable `.command` file (no AppleEvents/osascript
+    /// entitlement required under Hardened Runtime). Falls back to copying the command if Terminal launch fails.
     private func launchSignInInTerminal(command: String) {
-        let script = "tell application \"Terminal\" to do script \"\(command.replacingOccurrences(of: "\"", with: "\\\""))\""
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        proc.arguments = ["-e", script]
-        try? proc.run()
-        statusBanner = "Opened Terminal to complete `\(command)`. Click Refresh when signed in."
+        let scriptURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("summon-cli-login-\(UUID().uuidString.prefix(8)).command")
+        let scriptBody = """
+        #!/bin/zsh -l
+        clear
+        echo "Summon — Running: \(command)"
+        echo ""
+        \(command)
+        echo ""
+        echo "You can close this window and click Refresh in Summon Settings."
+        rm -f "$0"
+        """
+        do {
+            try scriptBody.write(to: scriptURL, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: scriptURL.path)
+            if NSWorkspace.shared.open(scriptURL) {
+                statusBanner = "Opened Terminal to complete `\(command)`. Click Refresh when signed in."
+            } else {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(command, forType: .string)
+                statusBanner = "Could not open Terminal automatically. Copied `\(command)` to clipboard."
+            }
+        } catch {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(command, forType: .string)
+            statusBanner = "Could not launch Terminal (\(error.localizedDescription)). Copied `\(command)` to clipboard."
+        }
     }
     #endif
 }

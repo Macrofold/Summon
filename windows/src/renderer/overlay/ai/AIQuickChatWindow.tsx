@@ -9,7 +9,7 @@ import { EmbeddedTerminal } from '../EmbeddedTerminal';
 
 const SAFE_MODEL_ID_RE = /^[A-Za-z0-9._:/-]{1,80}$/;
 
-function buildSafeQuickChatCommand(
+export function buildSafeQuickChatCommand(
   payload: AIChatPayload | null,
   customAgents: ReadonlyArray<{ id: string; executable: string }>
 ): string {
@@ -34,7 +34,7 @@ function buildSafeQuickChatCommand(
   return safeModel ? `claude --model ${safeModel}` : 'claude';
 }
 
-function expandHomeDirectory(rawDir: string | undefined, homeDir: string, fallbackDir: string): string {
+export function expandHomeDirectory(rawDir: string | undefined, homeDir: string, fallbackDir: string): string {
   const trimmed = (rawDir ?? '').trim();
   if (!trimmed) return fallbackDir;
   if (trimmed === '~') return homeDir || fallbackDir;
@@ -59,6 +59,14 @@ export const AIQuickChatWindow: React.FC<AIQuickChatWindowProps> = ({
   const payload = (card.typePayload as AIChatPayload | null) ?? null;
 
   const launchAgentSession = useCallback(async (restartFirst: boolean) => {
+    const existing = restartFirst
+      ? null
+      : await window.summon.termGetState?.(card.id).catch(() => null);
+    // Reopening a minimized live chat session MUST preserve the running conversation without re-sending initialPrompt
+    if (!restartFirst && existing?.started) {
+      return;
+    }
+
     const cmd = buildSafeQuickChatCommand(payload, customAgents);
     const cfg = await window.summon.termResolveConfig(card.id);
     const effectiveDirectory = expandHomeDirectory(
@@ -75,14 +83,14 @@ export const AIQuickChatWindow: React.FC<AIQuickChatWindowProps> = ({
         rows: 30,
       });
     }
-    await window.summon.termRunIfIdle({
+    const runRes = await window.summon.termRunIfIdle({
       cardId: card.id,
       effectiveDirectory,
       effectiveShell: cfg.effectiveShell,
       command: cmd,
     });
     const initPrompt = payload?.initialPrompt?.trim();
-    if (initPrompt) {
+    if (initPrompt && runRes.ok && !runRes.busy) {
       setTimeout(() => {
         void window.summon.termWrite(card.id, `${initPrompt}\r`);
       }, 900);

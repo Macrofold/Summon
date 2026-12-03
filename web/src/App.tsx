@@ -31,9 +31,12 @@ export function App() {
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
 
-  const navigate = useCallback((nextPath: string) => {
+  const navigate = useCallback((nextPath: string, preserveError = false) => {
     if (window.location.pathname !== nextPath) {
       window.history.pushState({}, '', nextPath);
+    }
+    if (!preserveError) {
+      setAuthError(null);
     }
     setPathname(nextPath);
   }, []);
@@ -63,7 +66,7 @@ export function App() {
         }
         setProfile(null);
         setProfileRefreshTick((t) => t + 1);
-        navigate(res.returnTo || '/');
+        navigate(res.returnTo || '/', true);
         return;
       }
 
@@ -208,9 +211,38 @@ export function App() {
           </div>
         )}
 
-        {loading || !profile ? (
+        {loading ? (
           <section className="card">
             <p className="muted">Loading account…</p>
+          </section>
+        ) : !profile ? (
+          <section className="card stack-sm" aria-label="Account load error">
+            <h2 className="section-title">Unable to load your account</h2>
+            <p className="muted">
+              {authError || 'We could not connect to the Summon account service. Please try again.'}
+            </p>
+            <div className="row-gap">
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  setLoading(true);
+                  setAuthError(null);
+                  setProfileRefreshTick((t) => t + 1);
+                }}
+              >
+                Retry
+              </button>
+              {isAuthConfigured() && (
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => void startAuthorize({ returnTo: pathname })}
+                >
+                  Sign In Again
+                </button>
+              )}
+            </div>
           </section>
         ) : pathname === '/security' ? (
           <SecurityPage profile={profile} onProfileChange={setProfile} onNavigate={navigate} />

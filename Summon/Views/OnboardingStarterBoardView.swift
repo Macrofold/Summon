@@ -96,9 +96,13 @@ struct OnboardingStarterBoardView: View {
         return Button {
             guard installingBoardId == nil else { return }
             installingBoardId = board.id
-            _ = StarterBoardCatalog.installStarterBoard(board, into: store)
-            installingBoardId = nil
-            onDismiss()
+            Task { @MainActor in
+                let result = await StarterBoardCatalog.installStarterBoardAsync(board, into: store)
+                installingBoardId = nil
+                if case .success = result {
+                    onDismiss()
+                }
+            }
         } label: {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {

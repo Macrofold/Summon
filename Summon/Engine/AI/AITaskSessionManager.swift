@@ -69,6 +69,8 @@ public struct AITaskRunState: Equatable, Sendable {
     public var messages: [AITaskMessage] = []
     public var pendingApproval: PendingApprovalRequest? = nil
     public var rawLines: [String] = []
+    /// Monotonic index of `rawLines[0]` so SwiftUI log lists keep stable row IDs after ring-buffer trimming.
+    public var rawLineBaseOffset: Int = 0
     public var worktree: ManagedWorktreeInfo? = nil
     public var errorMessage: String? = nil
     public var hasUnreadResult: Bool = false
@@ -112,6 +114,8 @@ public final class AITaskSessionManager {
     @ObservationIgnored private weak var runtimeRegistry: ActiveCardRuntimeRegistry?
     @ObservationIgnored private var activeHandlesByCardId: [UUID: ActiveAITaskHandle] = [:]
     @ObservationIgnored private var launchTasksByCardId: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var runGenerationByCardId: [UUID: UInt64] = [:]
+    @ObservationIgnored private var needsParagraphBreakByCardId: Set<UUID> = []
     @ObservationIgnored private var pendingDeltasByCardId: [UUID: (text: String, thinking: String, rawLines: [String], title: String, payload: AITaskPayload)] = [:]
     @ObservationIgnored private var deltaFlushTask: Task<Void, Never>?
     @ObservationIgnored public var onAutoCopyOrPasteResult: ((_ cardTitle: String, _ finalMarkdown: String, _ shouldAutoPaste: Bool) -> Void)?
@@ -174,6 +178,15 @@ public final class AITaskSessionManager {
         }
 
         var st = statesByCardId[card.id] ?? AITaskRunState()
+        let nextGen = (runGenerationByCardId[card.id] ?? 0) &+ 1
+        runGenerationByCardId[card.id] = nextGen
+        needsParagraphBreakByCardId.remove(card.id)
+        pendingDeltasByCardId.removeValue(forKey: card.id)
+        if payload.worktreeMode == .direct {
+            st.worktree = nil
+        } else if let existingWT = st.worktree, !FileManager.default.fileExists(atPath: existingWT.worktreePath) {
+            st.worktree = nil
+        }
         st.status = .running
         st.pendingApproval = nil
         st.errorMessage = nil
@@ -188,6 +201,7 @@ public final class AITaskSessionManager {
             AITaskMessage(role: "assistant", markdown: "")
         ]
         st.rawLines = []
+        st.rawLineBaseOffset = 0
         statesByCardId[card.id] = st
         syncRuntimeBadge(for: card.id, state: st)
 
@@ -204,7 +218,8 @@ public final class AITaskSessionManager {
             payload: payload,
             promptText: resolvedPrompt,
             workingDirectoryOverride: workingDirectoryOverride,
-            isFollowUp: false
+            isFollowUp: false,
+            runGeneration: nextGen
         )
     }
 
@@ -216,6 +231,15 @@ public final class AITaskSessionManager {
         var st = statesByCardId[card.id] ?? AITaskRunState()
         guard st.status != .running && st.status != .needsInput else { return }
 
+        let nextGen = (runGenerationByCardId[card.id] ?? 0) &+ 1
+        runGenerationByCardId[card.id] = nextGen
+        needsParagraphBreakByCardId.remove(card.id)
+        pendingDeltasByCardId.removeValue(forKey: card.id)
+        if payload.worktreeMode == .direct {
+            st.worktree = nil
+        } else if let existingWT = st.worktree, !FileManager.default.fileExists(atPath: existingWT.worktreePath) {
+            st.worktree = nil
+        }
         st.status = .running
         st.pendingApproval = nil
         st.errorMessage = nil
@@ -231,12 +255,14 @@ public final class AITaskSessionManager {
             payload: payload,
             promptText: trimmed,
             workingDirectoryOverride: workingDirectoryOverride,
-            isFollowUp: true
+            isFollowUp: true,
+            runGeneration: nextGen
         )
     }
 
     public func respondToApproval(cardId: UUID, requestId: String, allow: Bool) {
         guard var st = statesByCardId[cardId] else { return }
+        let rawInputJSON = (st.pendingApproval?.id == requestId) ? st.pendingApproval?.rawInputJSON : nil
         st.pendingApproval = nil
         st.status = .running
         st.statusSubtitle = allow ? "Approved — running…" : "Denied — continuing…"
@@ -245,12 +271,14 @@ public final class AITaskSessionManager {
 
         if let handle = activeHandlesByCardId[cardId] {
             Task {
-                await handle.sendApprovalResponse(requestId: requestId, allow: allow)
+                await handle.sendApprovalResponse(requestId: requestId, allow: allow, rawInputJSON: rawInputJSON)
             }
         }
     }
 
     public func stopRun(cardId: UUID) {
+        runGenerationByCardId[cardId] = (runGenerationByCardId[cardId] ?? 0) &+ 1
+        needsParagraphBreakByCardId.remove(cardId)
         launchTasksByCardId.removeValue(forKey: cardId)?.cancel()
         pendingDeltasByCardId.removeValue(forKey: cardId)
         if let handle = activeHandlesByCardId.removeValue(forKey: cardId) {
@@ -291,12 +319,17 @@ public final class AITaskSessionManager {
         deltaFlushTask?.cancel()
         deltaFlushTask = nil
         pendingDeltasByCardId.removeAll()
+        needsParagraphBreakByCardId.removeAll()
+        for cardId in runGenerationByCardId.keys {
+            runGenerationByCardId[cardId] = (runGenerationByCardId[cardId] ?? 0) &+ 1
+        }
         for task in launchTasksByCardId.values {
             task.cancel()
         }
         launchTasksByCardId.removeAll()
+        // Synchronously tear down active CLI process groups so quitting Summon leaves zero orphaned agent trees.
         for handle in activeHandlesByCardId.values {
-            Task { await handle.cancel() }
+            handle.terminateImmediately()
         }
         activeHandlesByCardId.removeAll()
     }
@@ -349,7 +382,9 @@ public final class AITaskSessionManager {
         if !pending.rawLines.isEmpty {
             st.rawLines.append(contentsOf: pending.rawLines)
             if st.rawLines.count > AITaskRunState.maxRawLines {
-                st.rawLines.removeFirst(st.rawLines.count - AITaskRunState.maxRawLines)
+                let overflow = st.rawLines.count - AITaskRunState.maxRawLines
+                st.rawLines.removeFirst(overflow)
+                st.rawLineBaseOffset += overflow
             }
         }
         if !pending.thinking.isEmpty {
@@ -359,7 +394,14 @@ public final class AITaskSessionManager {
         }
         if !pending.text.isEmpty {
             ensureAssistantMessageExists(&st)
-            st.messages[st.messages.count - 1].markdown += pending.text
+            let lastIdx = st.messages.count - 1
+            if needsParagraphBreakByCardId.remove(cardId) != nil,
+               !st.messages[lastIdx].markdown.isEmpty,
+               !st.messages[lastIdx].markdown.hasSuffix("\n"),
+               !pending.text.hasPrefix("\n") {
+                st.messages[lastIdx].markdown += "\n\n"
+            }
+            st.messages[lastIdx].markdown += pending.text
             st.statusSubtitle = "Writing answer…"
         }
         statesByCardId[cardId] = st
@@ -381,7 +423,9 @@ public final class AITaskSessionManager {
         case .rawLine(let line):
             st.rawLines.append(line)
             if st.rawLines.count > AITaskRunState.maxRawLines {
-                st.rawLines.removeFirst(st.rawLines.count - AITaskRunState.maxRawLines)
+                let overflow = st.rawLines.count - AITaskRunState.maxRawLines
+                st.rawLines.removeFirst(overflow)
+                st.rawLineBaseOffset += overflow
             }
 
         case .thinkingDelta(let delta):
@@ -391,6 +435,9 @@ public final class AITaskSessionManager {
 
         case .toolCallStarted(let id, let name, let summary):
             ensureAssistantMessageExists(&st)
+            if !st.messages[st.messages.count - 1].markdown.isEmpty {
+                needsParagraphBreakByCardId.insert(cardId)
+            }
             st.messages[st.messages.count - 1].toolCalls.append(
                 AIToolTraceItem(id: id, name: name, summary: summary)
             )
@@ -399,6 +446,9 @@ public final class AITaskSessionManager {
         case .toolCallFinished(let id, let outputPreview, let isError):
             ensureAssistantMessageExists(&st)
             let lastIdx = st.messages.count - 1
+            if !st.messages[lastIdx].markdown.isEmpty {
+                needsParagraphBreakByCardId.insert(cardId)
+            }
             if let tIdx = st.messages[lastIdx].toolCalls.firstIndex(where: { $0.id == id }) {
                 st.messages[lastIdx].toolCalls[tIdx].outputPreview = outputPreview
                 st.messages[lastIdx].toolCalls[tIdx].isFinished = true
@@ -407,7 +457,14 @@ public final class AITaskSessionManager {
 
         case .assistantTextDelta(let delta):
             ensureAssistantMessageExists(&st)
-            st.messages[st.messages.count - 1].markdown += delta
+            let lastIdx = st.messages.count - 1
+            if needsParagraphBreakByCardId.remove(cardId) != nil,
+               !st.messages[lastIdx].markdown.isEmpty,
+               !st.messages[lastIdx].markdown.hasSuffix("\n"),
+               !delta.hasPrefix("\n") {
+                st.messages[lastIdx].markdown += "\n\n"
+            }
+            st.messages[lastIdx].markdown += delta
             st.statusSubtitle = "Writing answer…"
 
         case .permissionRequested(let req):
@@ -457,7 +514,10 @@ public final class AITaskSessionManager {
             }
 
         case .turnFailed(let err):
-            activeHandlesByCardId.removeValue(forKey: cardId)
+            if let handle = activeHandlesByCardId.removeValue(forKey: cardId) {
+                Task { await handle.cancel() }
+            }
+            needsParagraphBreakByCardId.remove(cardId)
             st.status = .failed
             st.pendingApproval = nil
             st.errorMessage = err
@@ -484,7 +544,8 @@ public final class AITaskSessionManager {
         payload: AITaskPayload,
         promptText: String,
         workingDirectoryOverride: String?,
-        isFollowUp: Bool
+        isFollowUp: Bool,
+        runGeneration: UInt64
     ) {
         let cardId = card.id
         let cardTitle = card.title
@@ -501,7 +562,9 @@ public final class AITaskSessionManager {
                 if self.registry.detectedCLIAgents.isEmpty {
                     await self.registry.refreshAll()
                 }
-                guard !Task.isCancelled, self.statesByCardId[cardId]?.status == .running else { return }
+                guard !Task.isCancelled,
+                      self.runGenerationByCardId[cardId] == runGeneration,
+                      self.statesByCardId[cardId]?.status == .running else { return }
                 guard let exePath = self.registry.resolvedExecutablePath(for: providerId) else {
                     self.applyStreamEvent(
                         .turnFailed(errorMessage: "CLI agent for \(providerId) is not installed. Check Settings → AI & Agents."),
@@ -527,7 +590,7 @@ public final class AITaskSessionManager {
                             copyUntrackedEnv: payload.copyUntrackedEnv,
                             setupCommand: payload.setupCommand
                         )
-                        if Task.isCancelled || self.statesByCardId[cardId]?.status != .running {
+                        if Task.isCancelled || self.runGenerationByCardId[cardId] != runGeneration || self.statesByCardId[cardId]?.status != .running {
                             try? await self.worktreeManager.removeWorktree(wt, force: true, keepBranch: false)
                             return
                         }
@@ -538,16 +601,18 @@ public final class AITaskSessionManager {
                         }
                         effectiveDir = wt.worktreePath
                     } catch {
-                        if !Task.isCancelled {
+                        if !Task.isCancelled && self.runGenerationByCardId[cardId] == runGeneration {
                             self.applyStreamEvent(.turnFailed(errorMessage: error.localizedDescription), for: cardId, cardTitle: cardTitle, payload: payload)
                         }
                         return
                     }
-                } else if let existingWT = self.statesByCardId[cardId]?.worktree {
+                } else if payload.worktreeMode == .isolatedWorktree, let existingWT = self.statesByCardId[cardId]?.worktree {
                     effectiveDir = existingWT.worktreePath
                 }
 
-                guard !Task.isCancelled, self.statesByCardId[cardId]?.status == .running else { return }
+                guard !Task.isCancelled,
+                      self.runGenerationByCardId[cardId] == runGeneration,
+                      self.statesByCardId[cardId]?.status == .running else { return }
                 let resumeId = isFollowUp ? self.statesByCardId[cardId]?.sessionId : nil
                 let pathEntries = self.registry.cachedLoginPathEntries
                 let customProfile = self.registry.customProfile(for: providerId)
@@ -566,12 +631,13 @@ public final class AITaskSessionManager {
                         customProfile: customProfile,
                         onEvent: { [weak self] ev in
                             Task { @MainActor [weak self] in
-                                self?.enqueueCoalescedEvent(ev, for: cardId, cardTitle: cardTitle, payload: payload)
+                                guard let self, self.runGenerationByCardId[cardId] == runGeneration else { return }
+                                self.enqueueCoalescedEvent(ev, for: cardId, cardTitle: cardTitle, payload: payload)
                             }
                         },
                         onExit: { [weak self] code, stderr in
                             Task { @MainActor [weak self] in
-                                guard let self else { return }
+                                guard let self, self.runGenerationByCardId[cardId] == runGeneration else { return }
                                 self.flushPendingDeltas(for: cardId)
                                 guard let current = self.statesByCardId[cardId] else { return }
                                 if current.status == .running || current.status == .needsInput {
@@ -592,7 +658,9 @@ public final class AITaskSessionManager {
                     )
                     self.activeHandlesByCardId[cardId] = handle
                 } catch {
-                    self.applyStreamEvent(.turnFailed(errorMessage: error.localizedDescription), for: cardId, cardTitle: cardTitle, payload: payload)
+                    if self.runGenerationByCardId[cardId] == runGeneration {
+                        self.applyStreamEvent(.turnFailed(errorMessage: error.localizedDescription), for: cardId, cardTitle: cardTitle, payload: payload)
+                    }
                 }
             }
             launchTasksByCardId[cardId] = task
@@ -623,7 +691,8 @@ public final class AITaskSessionManager {
             customOpenAIBaseURL: registry.customOpenAIBaseURL,
             onEvent: { [weak self] ev in
                 Task { @MainActor [weak self] in
-                    self?.enqueueCoalescedEvent(ev, for: cardId, cardTitle: cardTitle, payload: payload)
+                    guard let self, self.runGenerationByCardId[cardId] == runGeneration else { return }
+                    self.enqueueCoalescedEvent(ev, for: cardId, cardTitle: cardTitle, payload: payload)
                 }
             }
         )

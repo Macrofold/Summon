@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { BrowserWindow, app, clipboard, dialog, ipcMain, nativeImage, shell } from 'electron';
 import {
   MANAGED_VAULT_MAX_FILE_BYTES,
@@ -116,8 +117,8 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
     }
   );
 
-  ipcMain.handle(IPC_CHANNELS.OVERLAY_OPEN_SETTINGS, () => {
-    ctx.settingsWindow.open();
+  ipcMain.handle(IPC_CHANNELS.OVERLAY_OPEN_SETTINGS, (_e, initialTab?: string) => {
+    ctx.settingsWindow.open(typeof initialTab === 'string' && initialTab.trim() ? initialTab.trim() : undefined);
   });
 
   ipcMain.handle(IPC_CHANNELS.OVERLAY_SET_AUXILIARY_MODAL, (_e, open: boolean) => {
@@ -208,6 +209,8 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
     await ctx.terminal.listAvailableShellsAsync(false);
     return ctx.terminal.ensureStarted(cfg);
   });
+
+  ipcMain.handle(IPC_CHANNELS.TERM_GET_STATE, (_e, cardId: string) => ctx.terminal.getSessionState(cardId));
 
   ipcMain.handle(IPC_CHANNELS.TERM_RUN_IF_IDLE, async (_e, req: TerminalRunRequest) => {
     await ctx.terminal.listAvailableShellsAsync(false);
@@ -553,7 +556,12 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
 
   // MARK: - Wave 2 Unified AI Suite (`EXP07`, `EXP09`)
 
-  ipcMain.handle(IPC_CHANNELS.AI_GET_REGISTRY, () => ctx.aiRegistry?.getSnapshot() ?? null);
+  ipcMain.handle(IPC_CHANNELS.AI_GET_REGISTRY, () => {
+    if (ctx.aiRegistry && !ctx.aiRegistry.hasRefreshedOnce()) {
+      void ctx.aiRegistry.refreshAll(ctx.workspace.getLocalSettings().customCLIAgents);
+    }
+    return ctx.aiRegistry?.getSnapshot() ?? null;
+  });
   ipcMain.handle(IPC_CHANNELS.AI_REFRESH_REGISTRY, async () =>
     ctx.aiRegistry?.refreshAll(ctx.workspace.getLocalSettings().customCLIAgents) ?? null
   );
@@ -569,6 +577,12 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
   );
   ipcMain.handle(IPC_CHANNELS.AI_LIST_WORKTREES, () =>
     ctx.aiTaskManager?.worktreeManager.listManagedWorktreeDirs() ?? []
+  );
+  ipcMain.handle(IPC_CHANNELS.AI_REMOVE_WORKTREE, async (_e, worktreePath: string) =>
+    (await ctx.aiTaskManager?.worktreeManager.removeManagedWorktreeDirectory(worktreePath)) ?? {
+      ok: false,
+      error: 'AI worktree manager is unavailable.',
+    }
   );
   ipcMain.handle(IPC_CHANNELS.AI_TASK_GET_ALL_STATES, () => ctx.aiTaskManager?.getAllStates() ?? {});
   ipcMain.handle(IPC_CHANNELS.AI_TASK_START, async (_e, cardId: string, resolvedPrompt: string) => {
@@ -719,6 +733,59 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
           }
         }
 
+        // 1.5. Check Windows Explorer / OS copied files (`CF_HDROP`, `FileNameW`, or `text/uri-list`)
+        const copiedPaths = readClipboardFilePaths();
+        if (copiedPaths.length > 0) {
+          const stagedItems: FileBoardItem[] = [];
+          let remaining = req.remainingBoardVaultBytes;
+          for (const candidatePath of copiedPaths) {
+            if (!fs.existsSync(candidatePath)) continue;
+            const stat = await fs.promises.stat(candidatePath);
+            if (!stat.isFile()) continue;
+            const name = path.basename(candidatePath);
+            const ext = path.extname(name).replace(/^\./, '').toLowerCase() || 'bin';
+            if (req.mode === 'shortcut') {
+              stagedItems.push({
+                id: newUpperUUID(),
+                name,
+                mode: 'shortcut',
+                fileExt: ext,
+                mimeType: 'application/octet-stream',
+                byteSize: stat.size,
+                shortcutPath: candidatePath,
+                addedAtMs: Date.now(),
+              });
+              continue;
+            }
+            if (stat.size > MANAGED_VAULT_MAX_FILE_BYTES || stat.size > remaining) {
+              if (stagedItems.length > 0) {
+                return { ok: true, items: stagedItems };
+              }
+              return {
+                ok: false,
+                oversizedPath: candidatePath,
+                error: `“${name}” exceeds the Managed Vault limit.`,
+              };
+            }
+            const bytes = await fs.promises.readFile(candidatePath);
+            const sha = ctx.workspace.imageStore.importVaultBuffer(bytes, ext);
+            remaining -= bytes.byteLength;
+            stagedItems.push({
+              id: newUpperUUID(),
+              name,
+              mode: 'managed',
+              assetSha256: sha,
+              fileExt: ext,
+              mimeType: 'application/octet-stream',
+              byteSize: bytes.byteLength,
+              addedAtMs: Date.now(),
+            });
+          }
+          if (stagedItems.length > 0) {
+            return { ok: true, items: stagedItems };
+          }
+        }
+
         // 2. Check clipboard text for a web URL or local file path
         const text = clipboard.readText().trim();
         if (!text) {
@@ -814,15 +881,33 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
       }>
     ) => {
       const files: string[] = [];
+      let batchTempDir: string | undefined;
       for (const item of items) {
         if (item.mode === 'managed' && item.assetSha256) {
           const p = ctx.workspace.imageStore.findVaultAssetPath(item.assetSha256, item.fileExt);
-          if (p && fs.existsSync(p)) files.push(p);
+          if (p && fs.existsSync(p)) {
+            try {
+              const staged = ctx.workspace.imageStore.stageVaultFileForOutwardDrag(p, item.name, batchTempDir);
+              batchTempDir = staged.tempDir;
+              files.push(staged.stagedPath);
+            } catch {
+              files.push(p);
+            }
+          }
         } else if (item.mode === 'shortcut' && item.shortcutPath && fs.existsSync(item.shortcutPath)) {
           files.push(item.shortcutPath);
         }
       }
-      if (files.length === 0) return;
+      if (files.length === 0) {
+        if (batchTempDir) {
+          try {
+            fs.rmSync(batchTempDir, { recursive: true, force: true });
+          } catch {
+            // ignore
+          }
+        }
+        return;
+      }
 
       // Windows Electron OLE `startDrag` silently aborts if given `nativeImage.createEmpty()`.
       let icon = nativeImage.createEmpty();
@@ -855,6 +940,18 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
           ctx.overlay.hide({ restoreFocus: false, fastFade: true });
           overlayWin.setIgnoreMouseEvents(false);
           overlayWin.setOpacity(1);
+        }
+        if (batchTempDir) {
+          const dirToClean = batchTempDir;
+          // Delay cleanup briefly so target apps finishing asynchronous OLE drop reads still see the staged file
+          const cleanupTimer = setTimeout(() => {
+            try {
+              fs.rmSync(dirToClean, { recursive: true, force: true });
+            } catch {
+              // ignore locked temp file
+            }
+          }, 30_000);
+          cleanupTimer.unref?.();
         }
       }
     }
@@ -943,4 +1040,72 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
       return { ok: false, error: err instanceof Error ? err.message : 'Failed to install starter board.' };
     }
   });
+}
+
+/**
+ * Extracts local file paths copied in Windows Explorer (`CF_HDROP` / `FileNameW`) or POSIX file managers
+ * (`text/uri-list`) so Ctrl+V onto a File Board stages copied files natively.
+ */
+function readClipboardFilePaths(): string[] {
+  const results: string[] = [];
+  const seen = new Set<string>();
+  const add = (p: string) => {
+    const trimmed = p.trim();
+    if (trimmed && !seen.has(trimmed)) {
+      seen.add(trimmed);
+      results.push(trimmed);
+    }
+  };
+
+  try {
+    // 1. Windows multi-file Explorer copy (`CF_HDROP` DROPFILES header = 20 bytes)
+    const hdrop = clipboard.readBuffer('CF_HDROP');
+    if (hdrop && hdrop.byteLength > 20) {
+      const offset = hdrop.readUInt32LE(0);
+      const isWide = hdrop.readUInt32LE(16) !== 0;
+      if (offset >= 20 && offset < hdrop.byteLength) {
+        const body = hdrop.subarray(offset);
+        const decoded = isWide ? body.toString('utf16le') : body.toString('latin1');
+        for (const segment of decoded.split('\0')) {
+          if (!segment) break;
+          add(segment);
+        }
+      }
+    }
+  } catch {
+    // Ignore unsupported clipboard format
+  }
+
+  if (results.length === 0) {
+    try {
+      const fileNameW = clipboard.readBuffer('FileNameW');
+      if (fileNameW && fileNameW.byteLength >= 2) {
+        const decoded = fileNameW.toString('utf16le').replace(/\0+$/, '');
+        if (decoded) add(decoded);
+      }
+    } catch {
+      // Ignore unsupported clipboard format
+    }
+  }
+
+  if (results.length === 0) {
+    try {
+      const uriBuf = clipboard.readBuffer('text/uri-list');
+      if (uriBuf && uriBuf.byteLength > 0) {
+        for (const line of uriBuf.toString('utf8').split(/\r?\n/)) {
+          const trimmed = line.trim();
+          if (!trimmed || trimmed.startsWith('#') || !trimmed.toLowerCase().startsWith('file://')) continue;
+          try {
+            add(fileURLToPath(trimmed));
+          } catch {
+            // Skip invalid file URI
+          }
+        }
+      }
+    } catch {
+      // Ignore unsupported clipboard format
+    }
+  }
+
+  return results;
 }

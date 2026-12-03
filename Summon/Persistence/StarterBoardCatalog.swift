@@ -111,6 +111,53 @@ public enum StarterBoardCatalog {
         return try WorkspaceExchangeService.inspectImportData(data)
     }
 
+    /// Loads the `.summon.json` starter board and stages any embedded images/vault files off `@MainActor`,
+    /// then commits the validated workspace on `@MainActor` without blocking the floating overlay UI.
+    @MainActor
+    public static func installStarterBoardAsync(
+        _ board: StarterBoardDescriptor,
+        into store: CanvasStore,
+        bundle: Bundle = .main
+    ) async -> Result<ImportCommitResult, Error> {
+        let imageStore = store.imageStore
+        let preparedResult: Result<(ValidatedImportPayload, StagedImportAssets), Error> = await Task.detached(priority: .userInitiated) {
+            do {
+                let payload = try loadValidatedPayload(for: board, bundle: bundle)
+                let stagedImages = WorkspaceExchangeService.stageEmbeddedImages(payload.envelope.embeddedAssets, into: imageStore)
+                let stagedVault = WorkspaceExchangeService.stageEmbeddedVaultAssets(payload.envelope.embeddedVaultAssets, into: imageStore)
+                let mergedStaged = StagedImportAssets(
+                    assetIdRemap: stagedImages.assetIdRemap.merging(stagedVault.assetIdRemap) { _, newer in newer },
+                    importedCount: stagedImages.importedCount + stagedVault.importedCount,
+                    skippedCount: stagedImages.skippedCount + stagedVault.skippedCount
+                )
+                return .success((payload, mergedStaged))
+            } catch {
+                return .failure(error)
+            }
+        }.value
+
+        switch preparedResult {
+        case .failure(let error):
+            store.errorBanner = error.localizedDescription
+            return .failure(error)
+        case .success(let (payload, mergedStaged)):
+            do {
+                let result = try store.commitValidatedImport(
+                    payload,
+                    options: ImportOptions(mode: .importAsNewProfiles, importCustomThemes: true, applyImportedActiveTheme: false),
+                    stagedAssets: mergedStaged
+                )
+                store.markOnboardingCompleted()
+                store.isStarterBoardsGalleryOpen = false
+                store.showToast("Installed “\(board.title)” (\(result.importedCardCount) cards)")
+                return .success(result)
+            } catch {
+                store.errorBanner = error.localizedDescription
+                return .failure(error)
+            }
+        }
+    }
+
     @MainActor
     public static func installStarterBoard(
         _ board: StarterBoardDescriptor,

@@ -102,10 +102,10 @@ export function DataDangerPage({ profile }: DataDangerPageProps) {
             Delete Account Permanently
           </h2>
           <p className="muted">
-            Permanently erases your Summon cloud account, all synced workspaces, cards, custom
-            themes, uploaded label images, and cloud version history, revokes connected Apple/Google
-            tokens, and signs out every device immediately. Local copies on your computers stay
-            intact unless wiped locally.
+            Permanently erases your Summon cloud account, all synced workspaces, Spatial Zones,
+            cards, custom themes, uploaded label images, File Board Managed Vault files, and cloud
+            version history, revokes connected Apple/Google tokens, and signs out every device
+            immediately. Local copies on your computers stay intact unless wiped locally.
           </p>
         </div>
 

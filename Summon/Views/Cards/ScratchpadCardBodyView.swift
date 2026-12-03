@@ -208,6 +208,8 @@ struct BlockMarkdownView: View {
         case codeBlock(language: String, code: String)
         case table(headers: [String], rows: [[String]])
         case bulletList(items: [String])
+        case orderedList(items: [(number: Int, text: String)])
+        case taskList(items: [(checked: Bool, text: String)])
         case paragraph(text: String)
 
         var id: String {
@@ -216,9 +218,29 @@ struct BlockMarkdownView: View {
             case .codeBlock(let lang, let c): return "c:\(lang):\(c.prefix(32))"
             case .table(let h, let r): return "t:\(h.joined()):\(r.count)"
             case .bulletList(let items): return "b:\(items.count):\(items.first ?? "")"
+            case .orderedList(let items): return "o:\(items.count):\(items.first?.text ?? "")"
+            case .taskList(let items): return "k:\(items.count):\(items.first?.text ?? "")"
             case .paragraph(let t): return "p:\(t.prefix(40))"
             }
         }
+    }
+
+    private static func parseOrderedItem(_ trimmed: String) -> (Int, String)? {
+        let digits = trimmed.prefix(while: \.isNumber)
+        guard !digits.isEmpty, let num = Int(digits) else { return nil }
+        let rest = trimmed.dropFirst(digits.count)
+        guard rest.hasPrefix(". ") else { return nil }
+        return (num, String(rest.dropFirst(2)))
+    }
+
+    private static func parseTaskItem(_ trimmed: String) -> (Bool, String)? {
+        if trimmed.hasPrefix("- [ ] ") || trimmed.hasPrefix("* [ ] ") {
+            return (false, String(trimmed.dropFirst(6)))
+        }
+        if trimmed.hasPrefix("- [x] ") || trimmed.hasPrefix("- [X] ") || trimmed.hasPrefix("* [x] ") || trimmed.hasPrefix("* [X] ") {
+            return (true, String(trimmed.dropFirst(6)))
+        }
+        return nil
     }
 
     private static func parseBlocks(_ raw: String) -> [MarkdownBlock] {
@@ -291,11 +313,44 @@ struct BlockMarkdownView: View {
                 continue
             }
 
+            // Task checkbox list (- [ ] / - [x])
+            if parseTaskItem(trimmed) != nil {
+                var items: [(checked: Bool, text: String)] = []
+                while i < lines.count {
+                    let lt = lines[i].trimmingCharacters(in: .whitespaces)
+                    if let parsed = parseTaskItem(lt) {
+                        items.append(parsed)
+                        i += 1
+                    } else {
+                        break
+                    }
+                }
+                blocks.append(.taskList(items: items))
+                continue
+            }
+
+            // Numbered ordered list (1. 2. ...)
+            if parseOrderedItem(trimmed) != nil {
+                var items: [(number: Int, text: String)] = []
+                while i < lines.count {
+                    let lt = lines[i].trimmingCharacters(in: .whitespaces)
+                    if let parsed = parseOrderedItem(lt) {
+                        items.append(parsed)
+                        i += 1
+                    } else {
+                        break
+                    }
+                }
+                blocks.append(.orderedList(items: items))
+                continue
+            }
+
             // Bullet list
             if trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") {
                 var items: [String] = []
                 while i < lines.count {
                     let lt = lines[i].trimmingCharacters(in: .whitespaces)
+                    if parseTaskItem(lt) != nil { break }
                     if lt.hasPrefix("- ") || lt.hasPrefix("* ") {
                         items.append(String(lt.dropFirst(2)))
                         i += 1
@@ -312,8 +367,9 @@ struct BlockMarkdownView: View {
             i += 1
             while i < lines.count {
                 let nt = lines[i].trimmingCharacters(in: .whitespaces)
-                if nt.isEmpty || nt.hasPrefix("```") || nt.hasPrefix("# ") || nt.hasPrefix("## ") || nt.hasPrefix("### ")
+                if nt.isEmpty || nt.hasPrefix("```") || nt.hasPrefix("# ") || nt.hasPrefix("## ") || nt.hasPrefix("### ") || nt.hasPrefix("#### ")
                     || nt.hasPrefix("- ") || nt.hasPrefix("* ")
+                    || parseOrderedItem(nt) != nil
                     || (nt.contains("|") && i + 1 < lines.count && isTableDivider(lines[i + 1])) {
                     break
                 }
@@ -326,6 +382,28 @@ struct BlockMarkdownView: View {
     }
 
     private func inlineMarkdownText(_ raw: String) -> Text {
+        // Render `<u>...</u>` spans produced by ⌘U as native underlined text alongside standard inline Markdown.
+        if raw.contains("<u>") && raw.contains("</u>") {
+            var remaining = raw[...]
+            var result = AttributedString()
+            while let open = remaining.range(of: "<u>"),
+                  let close = remaining[open.upperBound...].range(of: "</u>") {
+                let prefix = String(remaining[..<open.lowerBound])
+                if !prefix.isEmpty {
+                    result += (try? AttributedString(markdown: prefix, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(prefix)
+                }
+                let inner = String(remaining[open.upperBound..<close.lowerBound])
+                var underlined = (try? AttributedString(markdown: inner, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(inner)
+                underlined.underlineStyle = .single
+                result += underlined
+                remaining = remaining[close.upperBound...]
+            }
+            if !remaining.isEmpty {
+                let tail = String(remaining)
+                result += (try? AttributedString(markdown: tail, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(tail)
+            }
+            return Text(result)
+        }
         if let attr = try? AttributedString(markdown: raw, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) {
             return Text(attr)
         }
@@ -396,6 +474,36 @@ struct BlockMarkdownView: View {
                             }
                         }
                     }
+                case .orderedList(let items):
+                    VStack(alignment: .leading, spacing: 3) {
+                        ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                            HStack(alignment: .top, spacing: 5) {
+                                Text("\(item.number).")
+                                    .font(.system(size: fontSize, weight: .semibold, design: .monospaced))
+                                    .foregroundStyle(foregroundColor.opacity(0.7))
+                                inlineMarkdownText(item.text)
+                                    .font(.system(size: fontSize))
+                                    .foregroundStyle(foregroundColor)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                    }
+                case .taskList(let items):
+                    VStack(alignment: .leading, spacing: 3) {
+                        ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                            HStack(alignment: .top, spacing: 5) {
+                                Image(systemName: item.checked ? "checkmark.square.fill" : "square")
+                                    .font(.system(size: max(11, fontSize - 0.5)))
+                                    .foregroundStyle(foregroundColor.opacity(item.checked ? 0.55 : 0.78))
+                                    .padding(.top, 1.5)
+                                inlineMarkdownText(item.text)
+                                    .font(.system(size: fontSize))
+                                    .foregroundStyle(foregroundColor.opacity(item.checked ? 0.55 : 1.0))
+                                    .strikethrough(item.checked)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                    }
                 case .paragraph(let text):
                     inlineMarkdownText(text)
                         .font(.system(size: fontSize))
@@ -422,6 +530,7 @@ struct ScratchpadCardBodyView: View {
     @State private var pendingUndoClearedMarkdown: String? = nil
     @State private var undoClearTask: Task<Void, Never>? = nil
     @State private var linkPopoverState: (range: NSRange, label: String, url: String)? = nil
+    @FocusState private var isLinkFieldFocused: Bool
     @Environment(\.resolvedTheme) private var theme
 
     private var payload: ScratchpadPayload {
@@ -535,11 +644,12 @@ struct ScratchpadCardBodyView: View {
                     ))
                     .textFieldStyle(.roundedBorder)
                     .controlSize(.small)
+                    .focused($isLinkFieldFocused)
+                    .onAppear { isLinkFieldFocused = true }
+                    .onSubmit { insertPendingLink(linkState) }
                     .onExitCommand { linkPopoverState = nil }
                     Button("Insert") {
-                        let label = linkState.label.isEmpty ? linkState.url : linkState.label
-                        activeTextView?.insertText("[\(label)](\(linkState.url))", replacementRange: linkState.range)
-                        linkPopoverState = nil
+                        insertPendingLink(linkState)
                     }
                     .controlSize(.small)
                     Button("Cancel") { linkPopoverState = nil }
@@ -619,6 +729,22 @@ struct ScratchpadCardBodyView: View {
             guard !Task.isCancelled else { return }
             pendingUndoClearedMarkdown = nil
         }
+    }
+
+    private func insertPendingLink(_ linkState: (range: NSRange, label: String, url: String)) {
+        let trimmedURL = linkState.url.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedURL.isEmpty, let tv = activeTextView else {
+            linkPopoverState = nil
+            return
+        }
+        let maxLen = (tv.string as NSString).length
+        let safeLoc = min(max(0, linkState.range.location), maxLen)
+        let safeLen = min(max(0, linkState.range.length), maxLen - safeLoc)
+        let safeRange = NSRange(location: safeLoc, length: safeLen)
+        let label = linkState.label.isEmpty ? trimmedURL : linkState.label
+        tv.insertText("[\(label)](\(trimmedURL))", replacementRange: safeRange)
+        linkPopoverState = nil
+        tv.window?.makeFirstResponder(tv)
     }
 
     private func restoreClearedMarkdown() {

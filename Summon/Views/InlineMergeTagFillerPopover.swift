@@ -452,7 +452,7 @@ private final class InlineTagAttachmentViewProvider: NSTextAttachmentViewProvide
     }
 }
 
-/// Custom single-line `NSTextField` supporting `Tab`/`Shift+Tab` jump, `↓` recent values popup, `Enter`/`⌥Enter` submit, and `Esc` cancel.
+/// Custom single-line `NSTextField` supporting `Tab`/`Shift+Tab` jump, `↓` recent values popup, `Enter`/`⌘Enter`/`⌥Enter` submit, and `Esc` cancel.
 private final class InlinePillTextField: NSTextField {
     var canonicalKey: String = ""
     var occurrenceId: String = ""
@@ -461,6 +461,7 @@ private final class InlinePillTextField: NSTextField {
     var onDownArrow: (() -> Void)?
     var onEnterSubmit: ((Bool) -> Void)?
     var onEscape: (() -> Void)?
+    var onIntrinsicSizeChanged: (() -> Void)?
 
     override var intrinsicContentSize: NSSize {
         let base = super.intrinsicContentSize
@@ -470,9 +471,20 @@ private final class InlinePillTextField: NSTextField {
         return NSSize(width: min(320, max(76, ceil(measured) + 22)), height: max(23, base.height))
     }
 
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if (event.keyCode == 36 || event.keyCode == 76) && mods.contains(.command) {
+            onEnterSubmit?(mods.contains(.option))
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
     override func textDidChange(_ notification: Notification) {
         super.textDidChange(notification)
         invalidateIntrinsicContentSize()
+        setFrameSize(intrinsicContentSize)
+        onIntrinsicSizeChanged?()
     }
 }
 
@@ -480,15 +492,25 @@ private final class InlinePillTextField: NSTextField {
 private final class InlineMultilineBlockTextView: NSTextView {
     var canonicalKey: String = ""
     var onValueChanged: ((String) -> Void)?
-    var onCommandEnter: (() -> Void)?
+    var onCommandEnter: ((Bool) -> Void)?
     var onTabNext: (() -> Void)?
     var onTabPrev: (() -> Void)?
     var onEscape: (() -> Void)?
 
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard window?.firstResponder === self else { return super.performKeyEquivalent(with: event) }
+        let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if (event.keyCode == 36 || event.keyCode == 76) && mods.contains(.command) {
+            onCommandEnter?(mods.contains(.option))
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
     override func keyDown(with event: NSEvent) {
         let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        if event.keyCode == 36 && mods.contains(.command) { // ⌘Enter submits
-            onCommandEnter?()
+        if (event.keyCode == 36 || event.keyCode == 76) && mods.contains(.command) { // ⌘Enter submits
+            onCommandEnter?(mods.contains(.option))
             return
         }
         if event.keyCode == 53 { // Esc
@@ -722,6 +744,7 @@ private struct InlineMergeTagTextSurface: NSViewRepresentable {
                     self?.session.attemptSubmit(skipAutoPaste: altHeld)
                 }
                 tf.onEscape = { [weak self] in self?.session.onCancel() }
+                tf.onIntrinsicSizeChanged = { [weak self] in self?.invalidateFlowLayout() }
 
                 textFieldsByKey[spec.canonicalKey, default: []].append(tf)
                 if isFirstForKey { tabOrderControls.append((spec.canonicalKey, tf)) }
@@ -730,7 +753,12 @@ private struct InlineMergeTagTextSurface: NSViewRepresentable {
 
             case .multiline:
                 let container = NSScrollView(frame: NSRect(x: 0, y: 0, width: 460, height: 86))
+                container.translatesAutoresizingMaskIntoConstraints = false
+                container.widthAnchor.constraint(equalToConstant: 460).isActive = true
+                container.heightAnchor.constraint(equalToConstant: 86).isActive = true
                 container.hasVerticalScroller = true
+                container.hasHorizontalScroller = false
+                container.autohidesScrollers = true
                 container.drawsBackground = true
                 container.backgroundColor = accentColor.withAlphaComponent(isDark ? 0.14 : 0.08)
                 container.wantsLayer = true
@@ -738,17 +766,26 @@ private struct InlineMergeTagTextSurface: NSViewRepresentable {
                 container.layer?.borderWidth = 1
                 container.layer?.borderColor = accentColor.withAlphaComponent(0.4).cgColor
 
-                let tv = InlineMultilineBlockTextView(frame: NSRect(x: 0, y: 0, width: 450, height: 82))
+                let tv = InlineMultilineBlockTextView(frame: NSRect(x: 0, y: 0, width: 452, height: 82))
                 tv.canonicalKey = spec.canonicalKey
                 tv.string = currentVal
                 tv.font = NSFont.systemFont(ofSize: 13)
+                tv.textColor = .labelColor
+                tv.insertionPointColor = .labelColor
                 tv.drawsBackground = false
                 tv.isRichText = false
+                tv.isVerticallyResizable = true
+                tv.isHorizontallyResizable = false
+                tv.minSize = NSSize(width: 0, height: 82)
+                tv.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+                tv.autoresizingMask = [.width]
+                tv.textContainer?.widthTracksTextView = true
+                tv.textContainer?.containerSize = NSSize(width: 452, height: CGFloat.greatestFiniteMagnitude)
                 tv.textContainerInset = NSSize(width: 6, height: 6)
                 tv.onValueChanged = { [weak self] text in
                     self?.propagateTextChange(key: spec.canonicalKey, value: text, sourceView: tv)
                 }
-                tv.onCommandEnter = { [weak self] in self?.session.attemptSubmit() }
+                tv.onCommandEnter = { [weak self] altHeld in self?.session.attemptSubmit(skipAutoPaste: altHeld) }
                 tv.onTabNext = { [weak self] in self?.focusRelative(from: spec.canonicalKey, delta: 1) }
                 tv.onTabPrev = { [weak self] in self?.focusRelative(from: spec.canonicalKey, delta: -1) }
                 tv.onEscape = { [weak self] in self?.session.onCancel() }
@@ -826,16 +863,28 @@ private struct InlineMergeTagTextSurface: NSViewRepresentable {
             textView?.needsLayout = true
         }
 
+        private func invalidateFlowLayout() {
+            guard let textView else { return }
+            if let lm = textView.textLayoutManager, let content = lm.textContentManager {
+                lm.invalidateLayout(for: content.documentRange)
+            }
+            textView.needsLayout = true
+            textView.needsDisplay = true
+        }
+
         private func propagateTextChange(key: String, value: String, sourceView: NSView) {
             guard !isSynchronizing else { return }
             isSynchronizing = true
             defer { isSynchronizing = false }
             session.updateValue(value, for: key)
 
+            var sizeInvalidated = false
             for tf in textFieldsByKey[key] ?? [] where tf !== sourceView {
                 if tf.stringValue != value {
                     tf.stringValue = value
                     tf.invalidateIntrinsicContentSize()
+                    tf.setFrameSize(tf.intrinsicContentSize)
+                    sizeInvalidated = true
                 }
             }
             for tv in multilineViewsByKey[key] ?? [] where tv !== sourceView {
@@ -847,6 +896,9 @@ private struct InlineMergeTagTextSurface: NSViewRepresentable {
                 let unsafe = PlaceholderEngine.containsShellControlCharacters(value)
                 tf.layer?.borderColor = (unsafe ? NSColor.systemOrange : accentColor.withAlphaComponent(0.45)).cgColor
                 tf.toolTip = unsafe ? "Contains shell control characters (;, |, &&, $(), `)" : nil
+            }
+            if sizeInvalidated {
+                invalidateFlowLayout()
             }
         }
 

@@ -117,7 +117,11 @@ struct ChecklistCardBodyView: View {
                                 .buttonStyle(.plain)
                                 .help("Click to run @\(linkedCard.title) · ⌥+Click to edit")
                                 .onHover { hovering in
-                                    store.highlightedCardId = hovering ? linkedCard.id : nil
+                                    if hovering {
+                                        store.highlightedCardId = linkedCard.id
+                                    } else if store.highlightedCardId == linkedCard.id {
+                                        store.highlightedCardId = nil
+                                    }
                                 }
                             }
                         }

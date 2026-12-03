@@ -79,6 +79,7 @@ targets:
       - sdk: StoreKit.framework
       - sdk: Security.framework
       - sdk: Network.framework
+      - sdk: QuickLookUI.framework
       - sdk: libsqlite3.tbd
 
   SummonDirect:
@@ -124,6 +125,7 @@ targets:
       - sdk: AuthenticationServices.framework
       - sdk: Security.framework
       - sdk: Network.framework
+      - sdk: QuickLookUI.framework
       - sdk: libsqlite3.tbd
 
   SummonTests:

@@ -228,25 +228,30 @@ export const portalApi = {
   },
 
   async linkIdentity(params: {
-    provider: string;
-    providerSub: string;
+    secondaryAccessToken?: string;
+    provider?: string;
+    providerSub?: string;
     email?: string | null;
   }): Promise<void> {
     if (!isLiveApiMode()) {
-      if (!DEMO_PROFILE.identities.some((i) => i.providerSub === params.providerSub)) {
+      const sub = params.providerSub ?? '';
+      if (sub && !DEMO_PROFILE.identities.some((i) => i.providerSub === sub)) {
         DEMO_PROFILE.identities.push({
           id: `ID-${Date.now()}`,
-          provider: params.provider,
-          providerSub: params.providerSub,
+          provider: params.provider ?? 'google-oauth2',
+          providerSub: sub,
           email: params.email ?? null,
           createdAt: new Date().toISOString()
         });
       }
       return;
     }
+    if (!params.secondaryAccessToken) {
+      throw new Error('A verified secondary sign-in token is required to link this provider.');
+    }
     await apiRequest('/account/link-identity', {
       method: 'POST',
-      body: JSON.stringify(params)
+      body: JSON.stringify({ secondaryAccessToken: params.secondaryAccessToken })
     });
   },
 
@@ -327,11 +332,28 @@ export function formatBytes(bytes: number): string {
 
 export function triggerJsonDownload(payload: Record<string, unknown>): void {
   const datePart = new Date().toISOString().slice(0, 10);
+  const fallbackName = `Summon-Workspace-${datePart}.summon.json`;
+
+  // Large cloud backups (> 4 MB) spill to a short-lived presigned S3 URL to stay under Lambda's 6 MB cap.
+  if (typeof payload.downloadUrl === 'string' && payload.downloadUrl.startsWith('https://')) {
+    const anchor = document.createElement('a');
+    anchor.href = payload.downloadUrl;
+    anchor.download =
+      typeof payload.fileName === 'string' && payload.fileName.trim()
+        ? payload.fileName
+        : fallbackName;
+    anchor.rel = 'noopener noreferrer';
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    return;
+  }
+
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;
-  anchor.download = `Summon-Workspace-${datePart}.summon.json`;
+  anchor.download = fallbackName;
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();

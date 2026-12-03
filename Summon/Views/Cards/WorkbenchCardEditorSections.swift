@@ -41,6 +41,14 @@ private struct ScratchpadEditorSection: View {
                 Text("Rich-Markdown Scratchpad")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.secondary)
+                if payload.isLocked {
+                    Text("Read-Only")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(.orange)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(Color.orange.opacity(0.14)))
+                }
                 Spacer()
                 Toggle("Raw Markdown", isOn: $rawMode)
                     .toggleStyle(.switch)
@@ -51,11 +59,14 @@ private struct ScratchpadEditorSection: View {
                 TextEditor(text: Binding(
                     get: { payload.markdown },
                     set: { val in
+                        guard !payload.isLocked else { return }
                         var next = payload
                         next.markdown = val
                         store.updateCardTypePayload(cardId: card.id, typePayload: .scratchpad(next))
                     }
                 ))
+                .disabled(payload.isLocked)
+                .opacity(payload.isLocked ? 0.72 : 1.0)
                 .font(.system(size: 12.5, design: .monospaced))
                 .frame(minHeight: 160, maxHeight: 280)
                 .padding(6)
@@ -79,8 +90,12 @@ private struct ScratchpadEditorSection: View {
 private struct ChecklistEditorRow: View {
     let card: Card
     let item: ChecklistItem
+    let canMoveUp: Bool
+    let canMoveDown: Bool
     let linkableCards: [Card]
     let store: CanvasStore
+    let onMoveUp: () -> Void
+    let onMoveDown: () -> Void
     let onToggleChecked: () -> Void
     let onChangeText: (String) -> Void
     let onSetLinkedCard: (UUID?) -> Void
@@ -125,6 +140,24 @@ private struct ChecklistEditorRow: View {
                     .frame(maxWidth: 110)
             }
             .menuStyle(.borderlessButton)
+
+            Button(action: onMoveUp) {
+                Image(systemName: "chevron.up")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(canMoveUp ? .secondary : .quaternary)
+            }
+            .buttonStyle(.plain)
+            .disabled(!canMoveUp)
+            .help("Move item up")
+
+            Button(action: onMoveDown) {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(canMoveDown ? .secondary : .quaternary)
+            }
+            .buttonStyle(.plain)
+            .disabled(!canMoveDown)
+            .help("Move item down")
 
             Button(action: onToggleDefaultChecked) {
                 Image(systemName: item.defaultChecked ? "star.fill" : "star")
@@ -186,13 +219,27 @@ private struct ChecklistEditorSection: View {
             }
 
             LazyVStack(spacing: 6) {
-                ForEach(payload.items) { item in
+                ForEach(Array(payload.items.enumerated()), id: \.element.id) { idx, item in
                     let itemId = item.id
                     ChecklistEditorRow(
                         card: card,
                         item: item,
+                        canMoveUp: idx > 0,
+                        canMoveDown: idx < payload.items.count - 1,
                         linkableCards: linkableCards,
                         store: store,
+                        onMoveUp: {
+                            mutate { p in
+                                guard let i = p.items.firstIndex(where: { $0.id == itemId }), i > 0 else { return }
+                                p.items.swapAt(i, i - 1)
+                            }
+                        },
+                        onMoveDown: {
+                            mutate { p in
+                                guard let i = p.items.firstIndex(where: { $0.id == itemId }), i < p.items.count - 1 else { return }
+                                p.items.swapAt(i, i + 1)
+                            }
+                        },
                         onToggleChecked: {
                             mutate { p in
                                 guard let i = p.items.firstIndex(where: { $0.id == itemId }) else { return }
@@ -393,6 +440,22 @@ private struct LauncherEditorSection: View {
                             panel.level = .floating
                             if NativePanelPresenter.runModal(panel, store: store) == .OK, let url = panel.url {
                                 mutate { $0.target = TerminalPathNormalizer.normalizeForStorage(url.path) }
+                                #if DIRECT_DISTRIBUTION
+                                let bookmarkOptions: URL.BookmarkCreationOptions = []
+                                #else
+                                let bookmarkOptions: URL.BookmarkCreationOptions = [.withSecurityScope]
+                                #endif
+                                if let bookmarkData = try? url.bookmarkData(
+                                    options: bookmarkOptions,
+                                    includingResourceValuesForKeys: nil,
+                                    relativeTo: nil
+                                ) {
+                                    store.setLocalBookmark(
+                                        cardId: card.id,
+                                        itemKey: "launcherTarget",
+                                        bookmarkBase64: bookmarkData.base64EncodedString()
+                                    )
+                                }
                             }
                         }
                     }
@@ -470,41 +533,57 @@ private struct MacroEditorSection: View {
                 .disabled(payload.steps.isEmpty)
             }
 
+            let atStepLimit = payload.steps.count >= MacroExecutionEngine.maxFlattenedSteps
             HStack(spacing: 6) {
                 Menu("+ Add Card Step") {
                     ForEach(sameProfileCards) { c in
                         Button("\(c.title) (\(c.cardType.displayName))") {
+                            guard payload.steps.count < MacroExecutionEngine.maxFlattenedSteps else { return }
                             mutate { $0.steps.append(MacroStep(kind: .card, targetCardId: c.id)) }
                         }
                     }
                 }
                 .menuStyle(.borderlessButton)
+                .disabled(atStepLimit)
 
                 Button("+ Wait 2s") {
+                    guard payload.steps.count < MacroExecutionEngine.maxFlattenedSteps else { return }
                     mutate { $0.steps.append(MacroStep(kind: .delay, delaySeconds: 2.0)) }
                 }
                 .controlSize(.small)
+                .disabled(atStepLimit)
 
                 Menu("+ Pin/Unpin") {
                     ForEach(sameProfileCards) { c in
                         Button("Pin \(c.title)") {
+                            guard payload.steps.count < MacroExecutionEngine.maxFlattenedSteps else { return }
                             mutate { $0.steps.append(MacroStep(kind: .pinToggle, targetCardId: c.id, pinAction: .pin)) }
                         }
                         Button("Unpin \(c.title)") {
+                            guard payload.steps.count < MacroExecutionEngine.maxFlattenedSteps else { return }
                             mutate { $0.steps.append(MacroStep(kind: .pinToggle, targetCardId: c.id, pinAction: .unpin)) }
                         }
                     }
                 }
                 .menuStyle(.borderlessButton)
+                .disabled(atStepLimit)
 
                 Menu("+ Switch Profile") {
                     ForEach(store.profiles) { p in
                         Button(p.name) {
+                            guard payload.steps.count < MacroExecutionEngine.maxFlattenedSteps else { return }
                             mutate { $0.steps.append(MacroStep(kind: .switchProfile, targetProfileId: p.id)) }
                         }
                     }
                 }
                 .menuStyle(.borderlessButton)
+                .disabled(atStepLimit)
+            }
+
+            if atStepLimit {
+                Text("Reached maximum of \(MacroExecutionEngine.maxFlattenedSteps) macro steps.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.orange)
             }
 
             VStack(spacing: 6) {
@@ -581,6 +660,32 @@ private struct MacroEditorSection: View {
                             ), in: 0.5...30, step: 0.5)
                             .controlSize(.small)
                         }
+
+                        Button {
+                            mutate { p in
+                                guard let i = p.steps.firstIndex(where: { $0.id == stepId }), i > 0 else { return }
+                                p.steps.swapAt(i, i - 1)
+                            }
+                        } label: {
+                            Image(systemName: "chevron.up").font(.system(size: 10, weight: .semibold))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(idx == 0)
+                        .foregroundStyle(idx > 0 ? .secondary : .quaternary)
+                        .help("Move step up")
+
+                        Button {
+                            mutate { p in
+                                guard let i = p.steps.firstIndex(where: { $0.id == stepId }), i < p.steps.count - 1 else { return }
+                                p.steps.swapAt(i, i + 1)
+                            }
+                        } label: {
+                            Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(idx >= payload.steps.count - 1)
+                        .foregroundStyle(idx < payload.steps.count - 1 ? .secondary : .quaternary)
+                        .help("Move step down")
 
                         Button(role: .destructive) {
                             mutate { $0.steps.removeAll { $0.id == stepId } }

@@ -29,8 +29,9 @@ func formatAIProviderDisplayName(providerId: String, modelId: String, registry: 
     return "\(providerName) · \(modelId)"
 }
 
-/// Reusable `@Card`-preserving prompt segment editor used by `AI Task` and `Launcher` Shortcut input editors
-/// so opening or typing never strips `@Card` reference segments.
+/// Reusable inline `@Card`-preserving prompt segment editor powered by `ReferenceTextEditorView` (TextKit 2).
+/// Preserves exact interleaved text and `@Card` order across `AI Task` and `Launcher` Shortcut input editors
+/// and supports live `@` typeahead autocomplete as well as the `+ Add @Card` menu.
 struct SegmentPromptEditorView: View {
     let cardId: UUID
     let profileId: UUID
@@ -39,15 +40,10 @@ struct SegmentPromptEditorView: View {
     let store: CanvasStore
     let onUpdateSegments: ([ContentSegment]) -> Void
 
+    @State private var mentionSession = AtMentionSession()
+    @State private var activeTextView: ReferenceNSTextView?
+    @State private var localReloadVersion: Int = 0
     @Environment(\.resolvedTheme) private var theme
-
-    private var references: [CardReference] {
-        segments.compactMap { if case .reference(let ref) = $0 { return ref } else { return nil } }
-    }
-
-    private var plainTextPortion: String {
-        segments.compactMap { if case .text(let s) = $0 { return s } else { return nil } }.joined()
-    }
 
     private var linkableProseCards: [Card] {
         store.activeProfileCardsSorted.filter { candidate in
@@ -75,9 +71,14 @@ struct SegmentPromptEditorView: View {
                     } else {
                         ForEach(linkableProseCards) { candidate in
                             Button("@\(candidate.title)") {
-                                var next = segments
-                                next.insert(.reference(CardReference(targetCardId: candidate.id)), at: 0)
-                                onUpdateSegments(ContentSegment.normalized(next))
+                                if let tv = activeTextView {
+                                    tv.insertCardReferenceAtSelection(candidate)
+                                } else {
+                                    var next = segments
+                                    next.append(.reference(CardReference(targetCardId: candidate.id)))
+                                    onUpdateSegments(ContentSegment.normalized(next))
+                                    localReloadVersion &+= 1
+                                }
                             }
                         }
                     }
@@ -89,60 +90,65 @@ struct SegmentPromptEditorView: View {
                 .fixedSize()
             }
 
-            if !references.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(references, id: \.occurrenceId) { ref in
-                            let title = store.cardsById[ref.targetCardId]?.title ?? "Missing card"
-                            HStack(spacing: 4) {
-                                Text("@\(title)")
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(theme.accent)
-                                Button {
-                                    var next = segments
-                                    next.removeAll { seg in
-                                        if case .reference(let r) = seg { return r.occurrenceId == ref.occurrenceId }
-                                        return false
-                                    }
-                                    onUpdateSegments(ContentSegment.normalized(next))
-                                } label: {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .font(.system(size: 10))
-                                        .foregroundStyle(.secondary)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .background(Capsule().fill(theme.accent.opacity(0.14)))
-                        }
+            ZStack(alignment: .topLeading) {
+                ReferenceTextEditorView(
+                    cardId: cardId,
+                    segments: segments,
+                    reloadVersion: localReloadVersion &+ store.editorReloadVersion,
+                    initialCaretLocation: 0,
+                    readingTextScale: store.settings.readingTextScale,
+                    resolvedTheme: theme,
+                    store: store,
+                    mentionSession: mentionSession,
+                    onSegmentsChanged: { nextSegments, _ in
+                        onUpdateSegments(ContentSegment.normalized(nextSegments))
+                    },
+                    onEditChildCard: { childId in
+                        store.openEditor(for: childId, pushCurrentToBackStack: true)
+                    },
+                    onCaretChanged: { _ in },
+                    onShowTransientError: { message in
+                        store.errorBanner = message
+                    },
+                    onTextViewReady: { textView in
+                        activeTextView = textView
                     }
+                )
+                .frame(minHeight: 92, maxHeight: 168)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(theme.inputBackground)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(theme.border, lineWidth: 1)
+                )
+
+                if mentionSession.isOpen {
+                    let anchorX = min(max(8, mentionSession.caretAnchorRect.minX), 200)
+                    let anchorY = min(mentionSession.caretAnchorRect.maxY + 4, 120)
+                    AtMentionPickerView(
+                        session: mentionSession,
+                        store: store,
+                        onSelectCard: { selectedCard in
+                            activeTextView?.insertMentionReference(for: selectedCard)
+                        },
+                        onDismiss: {
+                            activeTextView?.closeMentionPicker()
+                        }
+                    )
+                    .offset(x: anchorX, y: anchorY)
+                    .zIndex(50)
                 }
             }
-
-            TextEditor(text: Binding(
-                get: { plainTextPortion },
-                set: { newValue in
-                    // Preserve all existing `@Card` references cleanly while updating the prompt text!
-                    var preservedRefs: [ContentSegment] = segments.compactMap { seg in
-                        if case .reference = seg { return seg }
-                        return nil
-                    }
-                    if !newValue.isEmpty {
-                        preservedRefs.append(.text(newValue))
-                    }
-                    onUpdateSegments(ContentSegment.normalized(preservedRefs))
-                }
-            ))
-            .font(.system(size: 12.5))
-            .frame(minHeight: 88, maxHeight: 160)
-            .padding(6)
-            .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
+        }
+        .onDisappear {
+            activeTextView?.closeMentionPicker()
         }
     }
 }
 
-/// Compact live Token / Word / Character footer pill with debounced computation (~180 ms),
+/// Compact live Token / Word / Character footer pill with debounced off-main-actor computation (~180 ms),
 /// clickable per-child `@Card` breakdown popover, and amber budget warning (`EXP09`, `OQ-COMP-03`).
 struct TokenMetricsFooterView: View {
     let card: Card
@@ -159,6 +165,10 @@ struct TokenMetricsFooterView: View {
         h.combine(card.segments)
         h.combine(card.typePayload)
         h.combine(store.totalCardCount)
+        for targetId in card.allOutgoingReferencedCardIds {
+            h.combine(targetId)
+            h.combine(store.cardsById[targetId]?.updatedAt)
+        }
         return h.finalize()
     }
 
@@ -187,21 +197,21 @@ struct TokenMetricsFooterView: View {
             )
         }
         .buttonStyle(.plain)
-        .onAppear {
-            cachedReport = TokenEstimator.analyzeCard(
-                card: card,
-                snapshot: store.cardsById,
-                runtimeOutputs: store.buildRuntimeOutputSnapshot()
-            )
-        }
         .task(id: refreshKey) {
             try? await Task.sleep(nanoseconds: 180_000_000)
             guard !Task.isCancelled else { return }
-            cachedReport = TokenEstimator.analyzeCard(
-                card: card,
-                snapshot: store.cardsById,
-                runtimeOutputs: store.buildRuntimeOutputSnapshot()
-            )
+            let cardSnapshot = card
+            let cardsSnapshot = store.cardsById
+            let runtimeSnapshot = store.buildRuntimeOutputSnapshot()
+            let report = await Task.detached(priority: .utility) {
+                TokenEstimator.analyzeCard(
+                    card: cardSnapshot,
+                    snapshot: cardsSnapshot,
+                    runtimeOutputs: runtimeSnapshot
+                )
+            }.value
+            guard !Task.isCancelled else { return }
+            cachedReport = report
         }
         .popover(isPresented: $showBreakdown, arrowEdge: .top) {
             VStack(alignment: .leading, spacing: 10) {
@@ -265,6 +275,7 @@ struct AITaskEditorSectionView: View {
     @State private var baseBranchText: String = ""
     @State private var branchPatternText: String = ""
     @State private var setupCommandText: String = ""
+    @State private var isHydrating: Bool = false
 
     private var payload: AITaskPayload {
         card.typePayload.aiTaskPayload ?? AITaskPayload()
@@ -357,6 +368,7 @@ struct AITaskEditorSectionView: View {
                     .padding(5)
                     .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.04)))
                     .onChange(of: systemText) { _, newValue in
+                        guard !isHydrating, newValue != payload.systemInstructions else { return }
                         mutatePayload { $0.systemInstructions = newValue }
                     }
             }
@@ -392,7 +404,9 @@ struct AITaskEditorSectionView: View {
                     TextField("Working directory (~)", text: $workingDirText)
                         .textFieldStyle(.roundedBorder)
                         .onChange(of: workingDirText) { _, val in
-                            mutatePayload { $0.workingDirectory = TerminalPathNormalizer.normalizeForStorage(val) }
+                            let normalized = TerminalPathNormalizer.normalizeForStorage(val)
+                            guard !isHydrating, normalized != payload.workingDirectory else { return }
+                            mutatePayload { $0.workingDirectory = normalized }
                         }
                     Button("Choose…") {
                         pickFolder { path in
@@ -415,10 +429,16 @@ struct AITaskEditorSectionView: View {
                     HStack(spacing: 8) {
                         TextField("Base branch (main)", text: $baseBranchText)
                             .textFieldStyle(.roundedBorder)
-                            .onChange(of: baseBranchText) { _, val in mutatePayload { $0.baseBranch = val } }
+                            .onChange(of: baseBranchText) { _, val in
+                                guard !isHydrating, val != payload.baseBranch else { return }
+                                mutatePayload { $0.baseBranch = val }
+                            }
                         TextField("Branch pattern", text: $branchPatternText)
                             .textFieldStyle(.roundedBorder)
-                            .onChange(of: branchPatternText) { _, val in mutatePayload { $0.branchPattern = val } }
+                            .onChange(of: branchPatternText) { _, val in
+                                guard !isHydrating, val != payload.branchPattern else { return }
+                                mutatePayload { $0.branchPattern = val }
+                            }
                     }
                     Toggle("Copy untracked .env* files locally (0600, never staged)", isOn: Binding(
                         get: { payload.copyUntrackedEnv },
@@ -427,7 +447,10 @@ struct AITaskEditorSectionView: View {
                     .toggleStyle(.switch)
                     TextField("Optional post-worktree setup command (e.g. npm ci --prefer-offline)", text: $setupCommandText)
                         .textFieldStyle(.roundedBorder)
-                        .onChange(of: setupCommandText) { _, val in mutatePayload { $0.setupCommand = val } }
+                        .onChange(of: setupCommandText) { _, val in
+                            guard !isHydrating, val != payload.setupCommand else { return }
+                            mutatePayload { $0.setupCommand = val }
+                        }
                 }
 
                 Picker("Permission Mode", selection: Binding(
@@ -447,13 +470,19 @@ struct AITaskEditorSectionView: View {
     }
 
     private func syncFields() {
+        isHydrating = true
         let p = payload
         systemText = p.systemInstructions
         workingDirText = p.workingDirectory
         baseBranchText = p.baseBranch
         branchPatternText = p.branchPattern
         setupCommandText = p.setupCommand
-        Task { await store.aiAgentRegistry.refreshAll(customProfiles: store.customCLIAgents) }
+        DispatchQueue.main.async { isHydrating = false }
+        let registry = store.aiAgentRegistry
+        let stale = registry.lastRefreshedAt.map { Date().timeIntervalSince($0) > 60 } ?? true
+        if stale && !registry.isRefreshing {
+            Task { await registry.refreshAll(customProfiles: store.customCLIAgents) }
+        }
     }
 
     private func mutatePayload(_ update: (inout AITaskPayload) -> Void) {
@@ -482,6 +511,7 @@ struct AIChatEditorSectionView: View {
     @State private var workingDirText: String = ""
     @State private var baseBranchText: String = ""
     @State private var initialPromptText: String = ""
+    @State private var isHydrating: Bool = false
 
     private var payload: AIChatPayload {
         card.typePayload.aiChatPayload ?? AIChatPayload()
@@ -553,7 +583,9 @@ struct AIChatEditorSectionView: View {
                 TextField("Working directory (~)", text: $workingDirText)
                     .textFieldStyle(.roundedBorder)
                     .onChange(of: workingDirText) { _, val in
-                        mutatePayload { $0.workingDirectory = TerminalPathNormalizer.normalizeForStorage(val) }
+                        let normalized = TerminalPathNormalizer.normalizeForStorage(val)
+                        guard !isHydrating, normalized != payload.workingDirectory else { return }
+                        mutatePayload { $0.workingDirectory = normalized }
                     }
                 Button("Choose…") {
                     let panel = NSOpenPanel()
@@ -576,7 +608,10 @@ struct AIChatEditorSectionView: View {
             if payload.worktreeMode == .isolatedWorktree {
                 TextField("Base branch (main)", text: $baseBranchText)
                     .textFieldStyle(.roundedBorder)
-                    .onChange(of: baseBranchText) { _, val in mutatePayload { $0.baseBranch = val } }
+                    .onChange(of: baseBranchText) { _, val in
+                        guard !isHydrating, val != payload.baseBranch else { return }
+                        mutatePayload { $0.baseBranch = val }
+                    }
                 Toggle("Copy untracked .env* files (0600)", isOn: Binding(
                     get: { payload.copyUntrackedEnv },
                     set: { val in mutatePayload { $0.copyUntrackedEnv = val } }
@@ -586,13 +621,10 @@ struct AIChatEditorSectionView: View {
 
             TextField("Optional initial kickoff prompt or /command", text: $initialPromptText)
                 .textFieldStyle(.roundedBorder)
-                .onChange(of: initialPromptText) { _, val in mutatePayload { $0.initialPrompt = val } }
-
-            Toggle("Notify when minimized session waits for input", isOn: Binding(
-                get: { payload.notifyOnIdlePrompt },
-                set: { val in mutatePayload { $0.notifyOnIdlePrompt = val } }
-            ))
-            .toggleStyle(.switch)
+                .onChange(of: initialPromptText) { _, val in
+                    guard !isHydrating, val != payload.initialPrompt else { return }
+                    mutatePayload { $0.initialPrompt = val }
+                }
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.035)))
@@ -601,10 +633,16 @@ struct AIChatEditorSectionView: View {
     }
 
     private func syncChatFields() {
+        isHydrating = true
         workingDirText = payload.workingDirectory
         baseBranchText = payload.baseBranch
         initialPromptText = payload.initialPrompt
-        Task { await store.aiAgentRegistry.refreshAll(customProfiles: store.customCLIAgents) }
+        DispatchQueue.main.async { isHydrating = false }
+        let registry = store.aiAgentRegistry
+        let stale = registry.lastRefreshedAt.map { Date().timeIntervalSince($0) > 60 } ?? true
+        if stale && !registry.isRefreshing {
+            Task { await registry.refreshAll(customProfiles: store.customCLIAgents) }
+        }
     }
 
     private func mutatePayload(_ update: (inout AIChatPayload) -> Void) {

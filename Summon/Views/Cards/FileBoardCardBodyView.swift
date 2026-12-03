@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import QuickLookUI
 import UniformTypeIdentifiers
 
 // MARK: - Outward OS File-Drag State Machine (`EXP06`, `OQ-CARD-08`, `EXP-W3-FILE-DRAG`)
@@ -49,26 +50,106 @@ public struct OutwardFileDragStateMachine: Equatable, Sendable {
     }
 }
 
+/// Shared native Quick Look presenter for File Board items (`EXP06`).
+@MainActor
+private final class FileBoardQuickLookPresenter: NSObject, QLPreviewPanelDataSource {
+    static let shared = FileBoardQuickLookPresenter()
+    private var previewURL: URL?
+    private var didStartSecurityScope = false
+
+    func present(url: URL) {
+        releaseScope()
+        if url.isFileURL {
+            didStartSecurityScope = url.startAccessingSecurityScopedResource()
+        }
+        previewURL = url
+        guard let panel = QLPreviewPanel.shared() else { return }
+        panel.dataSource = self
+        panel.level = .floating
+        panel.reloadData()
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    private func releaseScope() {
+        if didStartSecurityScope, let previewURL {
+            previewURL.stopAccessingSecurityScopedResource()
+        }
+        didStartSecurityScope = false
+    }
+
+    nonisolated func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int {
+        MainActor.assumeIsolated { previewURL != nil ? 1 : 0 }
+    }
+
+    nonisolated func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> (any QLPreviewItem)! {
+        MainActor.assumeIsolated { previewURL as NSURL? }
+    }
+}
+
 /// Native AppKit `NSDraggingSource` view supporting single-file and multi-file (`Drag All`) OS drags
 /// while driving `OutwardFileDragStateMachine` safely across macOS Spaces.
 final class FileBoardNativeDragHandleView: NSView, NSDraggingSource {
-    var urlsProvider: (() -> [URL])?
+    var urlsProvider: (() -> (urls: [URL], tempDir: URL?))?
     var cardBoundsProvider: (() -> CGRect)?
     var onFadeOverlayForOutwardDrag: (() -> Void)?
     var onDragSessionFinished: ((Bool) -> Void)?
+    var onSingleClick: (() -> Void)?
+    var onDoubleClick: (() -> Void)?
+    var requiresDragThreshold: Bool = false
 
     private var stateMachine = OutwardFileDragStateMachine()
     private var activeSecurityScopedURLs: [URL] = []
+    private var activeStagingTempDir: URL?
 
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
         context == .outsideApplication ? .copy : [.copy, .move]
     }
 
     override func mouseDown(with event: NSEvent) {
-        let urls = urlsProvider?() ?? []
-        guard !urls.isEmpty else { return }
+        if requiresDragThreshold {
+            let downPt = event.locationInWindow
+            var beganDrag = false
+            window?.trackEvents(
+                matching: [.leftMouseDragged, .leftMouseUp],
+                timeout: 10.0,
+                mode: .eventTracking
+            ) { [weak self] nextEvent, stop in
+                guard let self, let nextEvent else { stop.pointee = true; return }
+                if nextEvent.type == .leftMouseUp {
+                    stop.pointee = true
+                    if !beganDrag {
+                        if event.clickCount >= 2 {
+                            self.onDoubleClick?()
+                        } else {
+                            self.onSingleClick?()
+                        }
+                    }
+                    return
+                }
+                let dist = hypot(nextEvent.locationInWindow.x - downPt.x, nextEvent.locationInWindow.y - downPt.y)
+                if dist >= 4 {
+                    beganDrag = true
+                    stop.pointee = true
+                    self.startOSDrag(with: event)
+                }
+            }
+            return
+        }
+        startOSDrag(with: event)
+    }
+
+    private func startOSDrag(with event: NSEvent) {
+        let staged: (urls: [URL], tempDir: URL?) = urlsProvider?() ?? ([], nil)
+        let urls = staged.urls
+        guard !urls.isEmpty else {
+            if let tempDir = staged.tempDir {
+                try? FileManager.default.removeItem(at: tempDir)
+            }
+            return
+        }
 
         releaseActiveSecurityScope()
+        activeStagingTempDir = staged.tempDir
         activeSecurityScopedURLs = urls.filter { $0.isFileURL && $0.startAccessingSecurityScopedResource() }
 
         let items: [NSDraggingItem] = urls.enumerated().map { idx, url in
@@ -94,6 +175,13 @@ final class FileBoardNativeDragHandleView: NSView, NSDraggingSource {
 
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
         releaseActiveSecurityScope()
+        if let dirToClean = activeStagingTempDir {
+            activeStagingTempDir = nil
+            // Keep staged hardlinks alive briefly so target apps finish async file reads before cleanup.
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 60) {
+                try? FileManager.default.removeItem(at: dirToClean)
+            }
+        }
         let shouldHide = stateMachine.dragSessionEnded() == .completeDragAndHideOverlay
         onDragSessionFinished?(shouldHide)
     }
@@ -109,7 +197,7 @@ final class FileBoardNativeDragHandleView: NSView, NSDraggingSource {
 private struct NativeDragPillRepresentable: NSViewRepresentable {
     let label: String
     let cardSize: CGSize
-    let urlsProvider: () -> [URL]
+    let urlsProvider: () -> (urls: [URL], tempDir: URL?)
     let onFadeOverlay: () -> Void
     let onDragEnded: (Bool) -> Void
 
@@ -148,16 +236,60 @@ private struct NativeDragPillRepresentable: NSViewRepresentable {
     }
 }
 
+/// Transparent single-item native OS drag overlay for individual grid tiles and list rows.
+private struct SingleItemDragOverlay: NSViewRepresentable {
+    let cardSize: CGSize
+    let urlsProvider: () -> (urls: [URL], tempDir: URL?)
+    let onSingleClick: () -> Void
+    let onDoubleClick: () -> Void
+    let onFadeOverlay: () -> Void
+    let onDragEnded: (Bool) -> Void
+
+    func makeNSView(context: Context) -> FileBoardNativeDragHandleView {
+        let v = FileBoardNativeDragHandleView(frame: .zero)
+        v.requiresDragThreshold = true
+        updateCallbacks(v)
+        return v
+    }
+
+    func updateNSView(_ nsView: FileBoardNativeDragHandleView, context: Context) {
+        nsView.requiresDragThreshold = true
+        updateCallbacks(nsView)
+    }
+
+    private func updateCallbacks(_ v: FileBoardNativeDragHandleView) {
+        let size = cardSize
+        v.urlsProvider = urlsProvider
+        v.onSingleClick = onSingleClick
+        v.onDoubleClick = onDoubleClick
+        v.cardBoundsProvider = { [weak v] in
+            guard let v, let window = v.window else { return .zero }
+            let tileRect = window.convertToScreen(v.convert(v.bounds, to: nil))
+            return CGRect(
+                x: tileRect.midX - size.width / 2,
+                y: tileRect.midY - size.height / 2,
+                width: max(tileRect.width, size.width),
+                height: max(tileRect.height, size.height)
+            )
+        }
+        v.onFadeOverlayForOutwardDrag = onFadeOverlay
+        v.onDragSessionFinished = onDragEnded
+    }
+}
+
 /// Interactive Cross-Space `File Board` Card Body (`EXP06`, `OQ-CARD-08`, `OQ-CARD-09`).
 struct FileBoardCardBodyView: View {
     let card: Card
     let store: CanvasStore
     var foregroundColor: Color = .primary
+    var isHostedInPinnedPanel: Bool = false
 
     @State private var isDropTargeted: Bool = false
     @State private var oversizedPromptURL: URL? = nil
     @State private var oversizedPromptScopedAccess: Bool = false
     @State private var undoClearItems: [FileBoardItem]? = nil
+    @State private var undoClearTask: Task<Void, Never>? = nil
+    @State private var selectedItemId: UUID? = nil
     @Environment(\.resolvedTheme) private var theme
 
     private var payload: FileBoardPayload {
@@ -206,9 +338,13 @@ struct FileBoardCardBodyView: View {
                     NativeDragPillRepresentable(
                         label: "Drag All (\(items.count))",
                         cardSize: CGSize(width: card.frame.width, height: card.frame.height),
-                        urlsProvider: { resolvedLocalURLs(for: items) },
-                        onFadeOverlay: { store.onFadeOverlayForFileDrag?() },
-                        onDragEnded: { shouldHide in store.onFinishOverlayFileDrag?(shouldHide) }
+                        urlsProvider: { stagedDragURLs(for: items) },
+                        onFadeOverlay: {
+                            if !isHostedInPinnedPanel { store.onFadeOverlayForFileDrag?() }
+                        },
+                        onDragEnded: { shouldHide in
+                            if !isHostedInPinnedPanel { store.onFinishOverlayFileDrag?(shouldHide) }
+                        }
                     )
                     .frame(width: 84, height: 20)
                     .background(Capsule().fill(theme.accent.opacity(0.18)))
@@ -262,7 +398,10 @@ struct FileBoardCardBodyView: View {
                         .font(.system(size: 10.5))
                     Spacer()
                     Button("Undo") {
+                        undoClearTask?.cancel()
+                        undoClearTask = nil
                         if let prev = undoClearItems {
+                            store.releaseUndoProtectedAssets(for: prev)
                             var next = payload
                             next.items = prev
                             store.updateCardTypePayload(cardId: card.id, typePayload: .fileBoard(next))
@@ -274,7 +413,7 @@ struct FileBoardCardBodyView: View {
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
-                .background(Color.accentColor.opacity(0.14))
+                .background(theme.accent.opacity(0.14))
             }
 
             if items.isEmpty {
@@ -317,11 +456,32 @@ struct FileBoardCardBodyView: View {
             handleDrop(providers: providers)
             return true
         }
+        .onPasteCommand(of: [.fileURL, .url, .image, .plainText]) { _ in
+            pasteFromClipboard()
+        }
+        .onKeyPress(.space) {
+            guard let id = selectedItemId,
+                  let item = payload.items.first(where: { $0.id == id }) else {
+                return .ignored
+            }
+            quickLookItem(item)
+            return .handled
+        }
+        .onDisappear {
+            if oversizedPromptScopedAccess, let url = oversizedPromptURL {
+                url.stopAccessingSecurityScopedResource()
+            }
+            oversizedPromptURL = nil
+            oversizedPromptScopedAccess = false
+        }
     }
 
     @ViewBuilder
     private func fileItemContextMenu(_ item: FileBoardItem) -> some View {
         Button("Open") { openItem(item) }
+        if item.mode != .url {
+            Button("Quick Look") { quickLookItem(item) }
+        }
         if let url = resolveURL(for: item) {
             Button("Reveal in Finder") {
                 let accessed = url.isFileURL ? url.startAccessingSecurityScopedResource() : false
@@ -330,8 +490,11 @@ struct FileBoardCardBodyView: View {
             }
             Button("Copy File") {
                 let accessed = url.isFileURL ? url.startAccessingSecurityScopedResource() : false
+                let urlToCopy: URL = (item.mode == .managed)
+                    ? store.imageStore.stageFileForOutwardDrag(sourceURL: url, displayName: item.name)
+                    : url
                 NSPasteboard.general.clearContents()
-                NSPasteboard.general.writeObjects([url as NSURL])
+                NSPasteboard.general.writeObjects([urlToCopy as NSURL])
                 if accessed { url.stopAccessingSecurityScopedResource() }
             }
         }
@@ -341,6 +504,7 @@ struct FileBoardCardBodyView: View {
 
     @ViewBuilder
     private func fileGridTile(_ item: FileBoardItem) -> some View {
+        let isSelected = selectedItemId == item.id
         VStack(spacing: 4) {
             Image(systemName: iconName(for: item))
                 .font(.system(size: 20))
@@ -355,25 +519,55 @@ struct FileBoardCardBodyView: View {
         }
         .padding(6)
         .frame(maxWidth: .infinity)
-        .background(RoundedRectangle(cornerRadius: 7).fill(foregroundColor.opacity(0.06)))
-        .onTapGesture(count: 2) { openItem(item) }
+        .background(RoundedRectangle(cornerRadius: 7).fill(isSelected ? theme.accent.opacity(0.18) : foregroundColor.opacity(0.06)))
+        .overlay(
+            SingleItemDragOverlay(
+                cardSize: CGSize(width: card.frame.width, height: card.frame.height),
+                urlsProvider: { stagedDragURLs(for: [item]) },
+                onSingleClick: { selectedItemId = item.id },
+                onDoubleClick: { openItem(item) },
+                onFadeOverlay: {
+                    if !isHostedInPinnedPanel { store.onFadeOverlayForFileDrag?() }
+                },
+                onDragEnded: { shouldHide in
+                    if !isHostedInPinnedPanel { store.onFinishOverlayFileDrag?(shouldHide) }
+                }
+            )
+        )
         .contextMenu { fileItemContextMenu(item) }
     }
 
     @ViewBuilder
     private func fileListRow(_ item: FileBoardItem) -> some View {
+        let isSelected = selectedItemId == item.id
         HStack(spacing: 6) {
-            Image(systemName: iconName(for: item))
-                .font(.system(size: 12))
-                .foregroundStyle(foregroundColor.opacity(0.8))
-            Text(item.name)
-                .font(.system(size: 11.5))
-                .foregroundStyle(foregroundColor)
-                .lineLimit(1)
-            Spacer()
-            Text(item.mode == .managed ? ByteCountFormatter.string(fromByteCount: item.byteSize, countStyle: .file) : item.mode.rawValue)
-                .font(.system(size: 10))
-                .foregroundStyle(foregroundColor.opacity(0.55))
+            HStack(spacing: 6) {
+                Image(systemName: iconName(for: item))
+                    .font(.system(size: 12))
+                    .foregroundStyle(foregroundColor.opacity(0.8))
+                Text(item.name)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(foregroundColor)
+                    .lineLimit(1)
+                Spacer()
+                Text(item.mode == .managed ? ByteCountFormatter.string(fromByteCount: item.byteSize, countStyle: .file) : item.mode.rawValue)
+                    .font(.system(size: 10))
+                    .foregroundStyle(foregroundColor.opacity(0.55))
+            }
+            .overlay(
+                SingleItemDragOverlay(
+                    cardSize: CGSize(width: card.frame.width, height: card.frame.height),
+                    urlsProvider: { stagedDragURLs(for: [item]) },
+                    onSingleClick: { selectedItemId = item.id },
+                    onDoubleClick: { openItem(item) },
+                    onFadeOverlay: {
+                        if !isHostedInPinnedPanel { store.onFadeOverlayForFileDrag?() }
+                    },
+                    onDragEnded: { shouldHide in
+                        if !isHostedInPinnedPanel { store.onFinishOverlayFileDrag?(shouldHide) }
+                    }
+                )
+            )
             Button {
                 removeItem(item.id)
             } label: {
@@ -385,8 +579,7 @@ struct FileBoardCardBodyView: View {
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 4)
-        .background(RoundedRectangle(cornerRadius: 6).fill(foregroundColor.opacity(0.05)))
-        .onTapGesture(count: 2) { openItem(item) }
+        .background(RoundedRectangle(cornerRadius: 6).fill(isSelected ? theme.accent.opacity(0.18) : foregroundColor.opacity(0.05)))
         .contextMenu { fileItemContextMenu(item) }
     }
 
@@ -440,6 +633,11 @@ struct FileBoardCardBodyView: View {
                 await MainActor.run {
                     switch result {
                     case .success(let sha256):
+                        let currentTotal = store.cardsById[cardId]?.typePayload.fileBoardPayload?.totalManagedBytes ?? 0
+                        if currentTotal + Int64(png.count) > FileBoardPayload.maxBoardTotalBytes {
+                            store.errorBanner = "File Board reached the 100 MB managed vault limit."
+                            return
+                        }
                         store.appendFileBoardItems(cardId: cardId, items: [
                             FileBoardItem(
                                 name: name,
@@ -491,25 +689,37 @@ struct FileBoardCardBodyView: View {
                         addWebURL(url)
                     }
                 }
-            } else if provider.hasItemConformingToTypeIdentifier(UTType.png.identifier) {
+            } else if let matchedType = ImageAssetStore.allowedImageUTTypes.first(where: {
+                provider.hasItemConformingToTypeIdentifier($0.identifier)
+            }) ?? (provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) ? UTType.image : nil) {
                 let cardId = card.id
                 let imageStore = store.imageStore
-                provider.loadDataRepresentation(forTypeIdentifier: UTType.png.identifier) { data, _ in
+                let ext = matchedType.preferredFilenameExtension ?? "png"
+                let mime = matchedType.preferredMIMEType ?? "image/png"
+                provider.loadDataRepresentation(forTypeIdentifier: matchedType.identifier) { data, _ in
                     guard let data, !data.isEmpty else { return }
                     Task.detached(priority: .userInitiated) {
-                        let result = Result { try imageStore.importVaultFile(data: data, fileExtension: "png") }
+                        let result = Result { try imageStore.importVaultFile(data: data, fileExtension: ext) }
                         await MainActor.run {
-                            if case .success(let sha) = result {
+                            switch result {
+                            case .success(let sha):
+                                let currentTotal = store.cardsById[cardId]?.typePayload.fileBoardPayload?.totalManagedBytes ?? 0
+                                if currentTotal + Int64(data.count) > FileBoardPayload.maxBoardTotalBytes {
+                                    store.errorBanner = "File Board reached the 100 MB managed vault limit."
+                                    return
+                                }
                                 store.appendFileBoardItems(cardId: cardId, items: [
                                     FileBoardItem(
-                                        name: "Dropped Image.png",
+                                        name: "Dropped Image.\(ext)",
                                         mode: .managed,
                                         assetSha256: sha,
-                                        fileExt: "png",
-                                        mimeType: "image/png",
+                                        fileExt: ext,
+                                        mimeType: mime,
                                         byteSize: Int64(data.count)
                                     )
                                 ])
+                            case .failure(let err):
+                                store.errorBanner = err.localizedDescription
                             }
                         }
                     }
@@ -613,6 +823,7 @@ struct FileBoardCardBodyView: View {
     private func resolveURL(for item: FileBoardItem) -> URL? {
         switch item.mode {
         case .managed:
+            _ = store.assetRefreshVersion
             guard let sha = item.assetSha256 else { return nil }
             return store.imageStore.findVaultAssetURL(for: sha, preferredExtension: item.fileExt)
         case .shortcut:
@@ -625,6 +836,18 @@ struct FileBoardCardBodyView: View {
                 let resolveOptions: URL.BookmarkResolutionOptions = [.withSecurityScope]
                 #endif
                 if let resolved = try? URL(resolvingBookmarkData: data, options: resolveOptions, relativeTo: nil, bookmarkDataIsStale: &stale) {
+                    if stale {
+                        #if DIRECT_DISTRIBUTION
+                        let refreshOpts: URL.BookmarkCreationOptions = []
+                        #else
+                        let refreshOpts: URL.BookmarkCreationOptions = [.withSecurityScope]
+                        #endif
+                        let accessed = resolved.startAccessingSecurityScopedResource()
+                        if let fresh = try? resolved.bookmarkData(options: refreshOpts, includingResourceValuesForKeys: nil, relativeTo: nil) {
+                            store.setLocalBookmark(cardId: card.id, itemKey: item.id.uuidString, bookmarkBase64: fresh.base64EncodedString())
+                        }
+                        if accessed { resolved.stopAccessingSecurityScopedResource() }
+                    }
                     return resolved
                 }
             }
@@ -638,8 +861,26 @@ struct FileBoardCardBodyView: View {
         }
     }
 
-    private func resolvedLocalURLs(for items: [FileBoardItem]) -> [URL] {
-        items.compactMap { resolveURL(for: $0) }.filter(\.isFileURL)
+    private func stagedDragURLs(for items: [FileBoardItem]) -> (urls: [URL], tempDir: URL?) {
+        let needsStaging = items.contains(where: { $0.mode == .managed })
+        let tempDir: URL? = needsStaging
+            ? FileManager.default.temporaryDirectory.appendingPathComponent("SummonDrag-\(UUID().uuidString)", isDirectory: true)
+            : nil
+        var result: [URL] = []
+        for item in items {
+            guard let url = resolveURL(for: item), url.isFileURL else { continue }
+            if item.mode == .managed {
+                result.append(store.imageStore.stageFileForOutwardDrag(sourceURL: url, displayName: item.name, batchDirectory: tempDir))
+            } else {
+                result.append(url)
+            }
+        }
+        return (result, result.isEmpty ? nil : tempDir)
+    }
+
+    private func quickLookItem(_ item: FileBoardItem) {
+        guard let url = resolveURL(for: item), url.isFileURL else { return }
+        FileBoardQuickLookPresenter.shared.present(url: url)
     }
 
     private func openItem(_ item: FileBoardItem) {
@@ -647,9 +888,16 @@ struct FileBoardCardBodyView: View {
             store.errorBanner = "File ‘\(item.name)’ is not available on this Mac."
             return
         }
-        let accessed = url.isFileURL ? url.startAccessingSecurityScopedResource() : false
-        NSWorkspace.shared.open(url)
-        if accessed { url.stopAccessingSecurityScopedResource() }
+        if url.isFileURL {
+            let accessed = url.startAccessingSecurityScopedResource()
+            NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration()) { _, _ in
+                if accessed {
+                    url.stopAccessingSecurityScopedResource()
+                }
+            }
+        } else {
+            NSWorkspace.shared.open(url)
+        }
     }
 
     private func removeItem(_ itemId: UUID) {
@@ -659,13 +907,20 @@ struct FileBoardCardBodyView: View {
     }
 
     private func clearBoardWithUndo() {
-        undoClearItems = payload.items
+        let snapshot = payload.items
+        guard !snapshot.isEmpty else { return }
+        undoClearItems = snapshot
+        store.protectAssetsForUndo(snapshot)
         var next = payload
         next.items = []
         store.updateCardTypePayload(cardId: card.id, typePayload: .fileBoard(next))
-        Task { @MainActor in
+        undoClearTask?.cancel()
+        undoClearTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 5_000_000_000)
+            guard !Task.isCancelled else { return }
+            store.releaseUndoProtectedAssets(for: snapshot)
             undoClearItems = nil
+            store.pruneUnreferencedImageAssets()
         }
     }
 }

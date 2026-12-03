@@ -1,6 +1,7 @@
 // Dedicated Settings BrowserWindow subscribing to Main WorkspaceController deltas.
 
 import { BrowserWindow } from 'electron';
+import { IPC_CHANNELS } from '../shared/ipcContract';
 import { readNativeWindowHandle } from './win32Native';
 
 export interface SettingsWindowOptions {
@@ -25,12 +26,15 @@ export class SettingsWindowController {
     this.opts.onVisibilityChanged?.(next);
   }
 
-  public open(): BrowserWindow {
+  public open(initialTab?: string): BrowserWindow {
     if (this.win && !this.win.isDestroyed()) {
       // Arm auxiliary modal guard BEFORE showing so Windows WM_KILLFOCUS on Overlay never dismisses the overlay
       this.setReportedVisible(true);
       this.win.show();
       this.win.focus();
+      if (initialTab) {
+        this.win.webContents.send(IPC_CHANNELS.SETTINGS_SELECT_TAB, initialTab);
+      }
       return this.win;
     }
 
@@ -55,6 +59,9 @@ export class SettingsWindowController {
       this.setReportedVisible(true);
       this.win?.show();
       this.win?.focus();
+      if (initialTab && this.win && !this.win.isDestroyed()) {
+        this.win.webContents.send(IPC_CHANNELS.SETTINGS_SELECT_TAB, initialTab);
+      }
     });
 
     this.win.on('show', () => this.setReportedVisible(true));
@@ -64,8 +71,11 @@ export class SettingsWindowController {
       this.win = null;
     });
 
+    const querySuffix = initialTab ? `?tab=${encodeURIComponent(initialTab)}` : '';
     if (this.opts.rendererUrl) {
-      void this.win.loadURL(`${this.opts.rendererUrl}/settings.html`);
+      void this.win.loadURL(`${this.opts.rendererUrl}/settings.html${querySuffix}`);
+    } else if (initialTab) {
+      void this.win.loadFile(this.opts.rendererHtmlPath, { query: { tab: initialTab } });
     } else {
       void this.win.loadFile(this.opts.rendererHtmlPath);
     }

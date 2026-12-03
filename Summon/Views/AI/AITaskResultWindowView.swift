@@ -152,9 +152,11 @@ struct AITaskResultWindowView: View {
             // Main Body: Clean Structured Timeline OR Instant Raw Log View
             if showRawLog {
                 ScrollView {
+                    let baseOffset = runState.rawLineBaseOffset
+                    let indexedLines = runState.rawLines.indices.map { (id: baseOffset + $0, text: runState.rawLines[$0]) }
                     LazyVStack(alignment: .leading, spacing: 2) {
-                        ForEach(Array(runState.rawLines.enumerated()), id: \.offset) { _, line in
-                            Text(line)
+                        ForEach(indexedLines, id: \.id) { row in
+                            Text(row.text)
                                 .font(.system(size: 11, design: .monospaced))
                                 .foregroundStyle(.secondary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -240,13 +242,13 @@ struct AITaskResultWindowView: View {
                 set: { if !$0 { dirtyCleanupPrompt = nil } }
             )
         ) {
-            if let prompt = dirtyCleanupPrompt, prompt.status.dirtyFiles.isEmpty {
-                Button("Keep Branch & Remove Worktree") {
+            if let prompt = dirtyCleanupPrompt {
+                Button(prompt.status.dirtyFiles.isEmpty ? "Keep Branch & Remove Worktree" : "Keep Branch (Discard Unstaged)") {
                     Task { await store.aiTaskManager.cleanUp(cardId: card.id, forceDeleteWorktree: true, keepBranch: true) }
                     dirtyCleanupPrompt = nil
                 }
             }
-            Button("Discard Changes & Delete Worktree", role: .destructive) {
+            Button("Discard Everything & Delete Branch", role: .destructive) {
                 Task { await store.aiTaskManager.cleanUp(cardId: card.id, forceDeleteWorktree: true, keepBranch: false) }
                 dirtyCleanupPrompt = nil
             }

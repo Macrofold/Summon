@@ -385,7 +385,7 @@ export function evaluateRevisionCoalescing(input: CoalescingInput): CoalescingAc
   if (
     input.lastKind === 'auto' &&
     input.lastDeviceId !== null &&
-    input.lastDeviceId === input.newDeviceId &&
+    input.lastDeviceId.trim().toUpperCase() === input.newDeviceId.trim().toUpperCase() &&
     input.lastCreatedAtMs !== null &&
     input.newTimestampMs - input.lastCreatedAtMs < COALESCING_WINDOW_MS
   ) {
@@ -456,6 +456,13 @@ export function resolveCustomThemeMerge(params: {
     };
   }
 
+  // Both macOS and Windows clients send `changedFields: ["payload"]` for whole-theme saves;
+  // expand `"payload"` (or an empty list) to all theme payload keys + `"name"` so edits never silently drop.
+  const effectiveChangedFields =
+    params.incomingChangedFields.length === 0 || params.incomingChangedFields.includes('payload')
+      ? keys
+      : params.incomingChangedFields;
+
   const outcome = mergeEntityFields<Record<string, unknown>>({
     serverRecord: serverCombined,
     serverRev: params.serverRev,
@@ -464,7 +471,7 @@ export function resolveCustomThemeMerge(params: {
     serverFieldRevs: params.serverFieldRevs,
     incomingBaseRev: params.incomingBaseRev,
     incomingTimestampMs: params.incomingTimestampMs,
-    incomingChangedFields: params.incomingChangedFields.length > 0 ? params.incomingChangedFields : keys,
+    incomingChangedFields: effectiveChangedFields,
     incomingPatch: incomingCombined,
     fieldExtractors,
     fieldAppliers

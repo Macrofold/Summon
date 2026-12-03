@@ -164,12 +164,25 @@ export function BillingPage({ profile }: BillingPageProps) {
                 <span className="pill">Mac App Store</span>
               )}
               {ent.source === 'stripe' && hasCloudSync && (
-                <span className="pill pill-success">Active (Stripe)</span>
+                <span className="pill pill-success">
+                  {ent.status === 'grace_period' ? 'Payment Retry (Grace Period)' : 'Active (Stripe)'}
+                </span>
+              )}
+              {ent.status === 'grace_period' && ent.source !== 'stripe' && (
+                <span className="pill pill-amber">Payment Issue — Grace Period</span>
               )}
               {ent.status === 'lapsed' && (
                 <span className="pill pill-amber">Cloud Sync Paused</span>
               )}
             </div>
+            {ent.status === 'grace_period' && (
+              <div className="banner banner-amber" role="alert" style={{ marginTop: 8 }}>
+                <span>
+                  Your latest Cloud Sync renewal payment failed. Update your payment method before{' '}
+                  {formatDate(ent.currentPeriodEnd)} to avoid interrupting cross-device sync.
+                </span>
+              </div>
+            )}
             <p className="muted">
               {isActiveTrial && ent.trialEndsAt
                 ? `Your free 14-day Cloud Sync + Pro trial runs through ${formatDate(ent.trialEndsAt)}.`
@@ -213,14 +226,24 @@ export function BillingPage({ profile }: BillingPageProps) {
         ) : (
           <div className="row-between">
             <span className="muted">Cancel anytime — local workspaces &amp; Pro unlock stay intact.</span>
-            <button
-              type="button"
-              className="btn"
-              disabled={busyAction !== null}
-              onClick={() => void launchCheckout('cloud_sync_monthly')}
-            >
-              {busyAction === 'cloud_sync_monthly' ? 'Redirecting…' : 'Subscribe to Cloud Sync ($3.99/mo)'}
-            </button>
+            <div className="row-gap">
+              <button
+                type="button"
+                className="btn"
+                disabled={busyAction !== null}
+                onClick={() => void launchCheckout('cloud_sync_monthly')}
+              >
+                {busyAction === 'cloud_sync_monthly' ? 'Redirecting…' : 'Monthly ($3.99/mo)'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={busyAction !== null}
+                onClick={() => void launchCheckout('cloud_sync_annual')}
+              >
+                {busyAction === 'cloud_sync_annual' ? 'Redirecting…' : 'Annual ($39.99/yr)'}
+              </button>
+            </div>
           </div>
         )}
       </section>

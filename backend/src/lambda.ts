@@ -72,14 +72,22 @@ async function getDependencies(): Promise<ApiDependencies> {
         stripe,
         email
       };
-    })();
+    })().catch((err) => {
+      cachedDepsPromise = null;
+      throw err;
+    });
   }
   return cachedDepsPromise;
 }
 
 async function getRouter(): Promise<(req: HttpRequest) => Promise<HttpResponse>> {
   if (!cachedRouterPromise) {
-    cachedRouterPromise = getDependencies().then((deps) => createApiRouter(deps));
+    cachedRouterPromise = getDependencies()
+      .then((deps) => createApiRouter(deps))
+      .catch((err) => {
+        cachedRouterPromise = null;
+        throw err;
+      });
   }
   return cachedRouterPromise;
 }

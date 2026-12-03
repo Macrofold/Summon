@@ -9,6 +9,7 @@ struct DedicatedCardView: View {
     let card: Card
     let displayFrame: CGRect
     var zoneDragOffset: CGSize = .zero
+    var isJustCopied: Bool = false
     let store: CanvasStore
     let onHoverCardChanged: (UUID, Bool) -> Void
     let onFocusCardChanged: (UUID, Bool) -> Void
@@ -24,6 +25,7 @@ struct DedicatedCardView: View {
     @State private var activeResizeEdge: ResizeEdge?
     @State private var lastResizeDelta: CGSize = .zero
     @State private var liveFrame: CGRect?
+    @State private var shiftMonitor: Any? = nil
 
     @FocusState private var isCardFocused: Bool
     @Environment(\.resolvedTheme) private var theme
@@ -56,7 +58,6 @@ struct DedicatedCardView: View {
         let cornerRadius = min(theme.traits.cardCornerRadius, min(frame.width, frame.height) * 0.28)
         let isCompact = frame.width < 118 || frame.height < 78
         let showEditControl = (isHovering || isCardFocused) && !isDragging && !isResizing
-        let isJustCopied = store.copiedToast?.cardId == card.id
         let isRunning = store.isCardRunning(card)
         let showMiniTerm = card.cardType == .terminal && card.showMiniTerminalOnCard && frame.height >= 100 && frame.width >= 150
         let showInlineScratchpad = card.cardType == .scratchpad && frame.width >= 160 && frame.height >= 100
@@ -123,11 +124,13 @@ struct DedicatedCardView: View {
                         activeResizeEdge = edge
                         store.activeDescriptionCardId = nil
                         store.bringCardToFront(cardId: card.id)
+                        installShiftMonitorIfNeeded()
                     }
                     lastResizeDelta = delta
                     applyResize(edge: edge, delta: delta, shiftHeld: NSEvent.modifierFlags.contains(.shift))
                 },
                 onResizeEnded: { _ in
+                    removeShiftMonitor()
                     if let finalFrame = liveFrame {
                         store.commitCardFrame(cardId: card.id, frame: finalFrame)
                     }
@@ -218,27 +221,20 @@ struct DedicatedCardView: View {
         .onChange(of: isCardFocused) { _, focused in
             onFocusCardChanged(card.id, focused)
         }
-        .onChange(of: store.isShiftSnappingActive) { _, shiftHeld in
-            if isDragging, let raw = rawDragOrigin {
-                let positioned = shiftHeld ? GeometryAdapter.snapToGrid(raw) : raw
-                let clamped = GeometryAdapter.clampedDragOrigin(
-                    positioned,
-                    size: displayFrame.size,
-                    usableSize: store.usableCanvasSize
-                )
-                liveOrigin = clamped
-                store.activeSnapPoint = shiftHeld ? clamped : nil
-            } else if isResizing, let edge = activeResizeEdge {
-                applyResize(edge: edge, delta: lastResizeDelta, shiftHeld: shiftHeld)
-            }
+        .onDisappear {
+            removeShiftMonitor()
         }
         .onKeyPress(.return) {
-            if TerminalSession.isAnyTerminalFocused { return .ignored }
+            if shouldIgnoreCardActivationKey(inlineBodyActive: showInlineScratchpad || showInlineChecklist || showInlineFileBoard) {
+                return .ignored
+            }
             store.activateCard(cardId: card.id, skipAutoPaste: NSEvent.modifierFlags.contains(.option))
             return .handled
         }
         .onKeyPress(.space) {
-            if TerminalSession.isAnyTerminalFocused { return .ignored }
+            if shouldIgnoreCardActivationKey(inlineBodyActive: showInlineScratchpad || showInlineChecklist || showInlineFileBoard) {
+                return .ignored
+            }
             store.activateCard(cardId: card.id, skipAutoPaste: NSEvent.modifierFlags.contains(.option))
             return .handled
         }
@@ -340,6 +336,7 @@ struct DedicatedCardView: View {
         let effectiveDir = store.effectiveTerminalConfig(for: card).effectiveDirectory
         let session = store.terminalManager.getOrCreateSession(for: card, workingDirectoryOverride: effectiveDir)
         let isEditingThisCard = (store.editingCardId == card.id)
+        let isPinned = store.pinnedCardIds.contains(card.id)
         let glowColor = ColorPalette.color(fromHex: store.settings.runningGlowColorHex)
 
         VStack(alignment: .leading, spacing: 6) {
@@ -367,14 +364,15 @@ struct DedicatedCardView: View {
             .contentShape(Rectangle())
             .gesture(cardDragAndClickGesture(currentDisplayFrame: displayFrame))
 
-            // Real interactive SwiftTerm PTY directly inside the card (transfers cleanly to editor when editing)
-            if isEditingThisCard || session.sandboxBlockedMessage != nil {
+            // Real interactive SwiftTerm PTY directly inside the card (transfers cleanly to editor or floating pinned panel)
+            if isEditingThisCard || isPinned || session.sandboxBlockedMessage != nil {
                 MiniTerminalPreviewView(
                     session: session,
                     commandHint: card.terminalCommand,
                     isRunning: isRunning,
                     runningGlowHex: store.settings.runningGlowColorHex,
-                    hostedInEditor: isEditingThisCard
+                    hostedInEditor: isEditingThisCard || isPinned,
+                    hostedLabel: isPinned ? "Live terminal open in pinned window" : nil
                 )
             } else {
                 EmbeddedTerminalView(
@@ -407,9 +405,11 @@ struct DedicatedCardView: View {
         let innerH = max(24, size.height - padding * 2)
         let isWideStrip = size.width > size.height * 1.65 || size.height < 86
         let hasValidSymbol = card.labelMode == .icon && card.symbolName.map(SymbolCatalog.isSymbolAvailable) == true
-        let resolvedImage: NSImage? = (card.labelMode == .image)
-            ? card.imageAssetId.flatMap { store.imageStore.thumbnail(for: $0, maxPixelSize: 512) }
-            : nil
+        let resolvedImage: NSImage? = {
+            guard card.labelMode == .image else { return nil }
+            _ = store.assetRefreshVersion
+            return card.imageAssetId.flatMap { store.imageStore.thumbnail(for: $0, maxPixelSize: 512) }
+        }()
         let showTitle = card.showTitleOnCard || (!hasValidSymbol && resolvedImage == nil)
 
         Group {
@@ -530,6 +530,50 @@ struct DedicatedCardView: View {
 
     // MARK: - Shift-Snap Resize & Drag/Click Gestures
 
+    private func shouldIgnoreCardActivationKey(inlineBodyActive: Bool) -> Bool {
+        if TerminalSession.isAnyTerminalFocused || inlineBodyActive {
+            return true
+        }
+        if let responder = NSApp.keyWindow?.firstResponder {
+            if responder is NSTextView || responder is NSTextField {
+                return true
+            }
+        }
+        return false
+    }
+
+    private func installShiftMonitorIfNeeded() {
+        guard shiftMonitor == nil else { return }
+        shiftMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { event in
+            let shiftHeld = event.modifierFlags.contains(.shift)
+            Task { @MainActor in
+                if isDragging, let raw = rawDragOrigin {
+                    if store.isShiftSnappingActive != shiftHeld {
+                        store.isShiftSnappingActive = shiftHeld
+                    }
+                    let positioned = shiftHeld ? GeometryAdapter.snapToGrid(raw) : raw
+                    let clamped = GeometryAdapter.clampedDragOrigin(
+                        positioned,
+                        size: displayFrame.size,
+                        usableSize: store.usableCanvasSize
+                    )
+                    liveOrigin = clamped
+                    store.activeSnapPoint = shiftHeld ? clamped : nil
+                } else if isResizing, let edge = activeResizeEdge {
+                    applyResize(edge: edge, delta: lastResizeDelta, shiftHeld: shiftHeld)
+                }
+            }
+            return event
+        }
+    }
+
+    private func removeShiftMonitor() {
+        if let monitor = shiftMonitor {
+            NSEvent.removeMonitor(monitor)
+            shiftMonitor = nil
+        }
+    }
+
     private func applyResize(edge: ResizeEdge, delta: CGSize, shiftHeld: Bool) {
         guard let start = resizeStartFrame else { return }
         if store.isShiftSnappingActive != shiftHeld {
@@ -556,6 +600,7 @@ struct DedicatedCardView: View {
                     dragStartOrigin = currentDisplayFrame.origin
                     store.activeDescriptionCardId = nil
                     store.bringCardToFront(cardId: card.id)
+                    installShiftMonitorIfNeeded()
                 }
 
                 if isDragging, let start = dragStartOrigin {
@@ -579,6 +624,7 @@ struct DedicatedCardView: View {
                 }
             }
             .onEnded { _ in
+                removeShiftMonitor()
                 if isDragging {
                     if let finalOrigin = liveOrigin {
                         let finalFrame = CGRect(origin: finalOrigin, size: currentDisplayFrame.size)

@@ -159,11 +159,8 @@ export async function handleSyncPull(params: {
       [params.ctx.userId, Array.from(revisionIds)]
     );
     for (const row of res.rows) {
-      revisions.push(
-        serializeRevisionWire(row, {
-          includeSnapshot: row.revision_kind === 'conflict_backup' || row.is_pinned
-        })
-      );
+      // Include full snapshot for every pulled revision so pin/unpin/rename updates apply cleanly on both macOS and Windows.
+      revisions.push(serializeRevisionWire(row, { includeSnapshot: true }));
     }
   }
 

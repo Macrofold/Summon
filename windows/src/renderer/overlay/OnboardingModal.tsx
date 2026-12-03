@@ -169,7 +169,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isFirstRun, on
               onClick={() => {
                 dismissOnboarding();
                 onDismiss();
-                void window.summon.openSettings();
+                void window.summon.openSettings('account');
               }}
             >
               Already have a Summon account? Sign in

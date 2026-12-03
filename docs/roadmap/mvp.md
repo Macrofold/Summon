@@ -2,7 +2,7 @@
 
 | Status | Current progress | Last updated |
 | --- | --- | --- |
-| In progress | Waves 1–3 agent-verifiable MVP (`EXP00`–`EXP04`, `EXP06`–`EXP11`, `OSS01`–`OSS04`) and cross-platform review hardening are implemented and verified across macOS (`95/95` Release `-O` XCTests, App Store + Direct Universal archives), Windows (`63/63` Vitest + Electron build), backend (`26/26` Vitest + CDK/app typecheck + Lambda build), and web portal on `feat/composable-mvp`; human/account/physical-hardware launch gates (`OSS05`, live Auth0/Stripe/Apple credentials, live macOS/Windows desktop checks) remain open. | 2026-12-03 |
+| In progress | Waves 1–3 agent-verifiable MVP (`EXP00`–`EXP04`, `EXP06`–`EXP11`, `OSS01`–`OSS04`) and Pass-1 & Pass-2 cross-platform review hardening are implemented and verified across macOS (`96/96` Release `-O` XCTests, App Store + Direct Universal archives), Windows (`71/71` Vitest + Electron build), backend (`27/27` Vitest + CDK/app typecheck + Lambda build), and web portal on `feat/composable-mvp`; human/account/physical-hardware launch gates (`OSS05`, live Auth0/Stripe/Apple credentials, AWS RDS CA PEM bundling, live macOS/Windows desktop checks) remain open. | 2026-12-03 |
 
 - **Technical Architecture & Execution Plans:** [Wave 1 Design](../projects/composable-foundation-and-wave1-design.md) · [Wave 2 Design](../projects/ai-agents-and-wave2-design.md) · [Wave 3 Design](../projects/workbench-cards-and-wave3-design.md)
 - **Behavioral Specifications:** [`docs/features/`](../features/README.md) *(Note: feature specs define desired user behavior, inputs, and outcomes—not pixel styling or UI libraries; visual components inherit Summon's theme tokens during implementation)*

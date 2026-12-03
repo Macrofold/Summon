@@ -47,6 +47,7 @@ export interface WorkspaceBootstrapState {
   highContrast: boolean;
   reduceTransparency?: boolean;
   hotkeyStatus: HotkeyRegistrationStatus;
+  pendingExternalImport?: ValidatedImportPayload | null;
 }
 
 export type WorkspaceMutation =
@@ -325,6 +326,7 @@ export const IPC_CHANNELS = {
 
   // Terminal PTY
   TERM_ENSURE_STARTED: 'term:ensureStarted',
+  TERM_GET_STATE: 'term:getState',
   TERM_RUN_IF_IDLE: 'term:runIfIdle',
   TERM_WRITE: 'term:write',
   TERM_RESIZE: 'term:resize',
@@ -397,6 +399,7 @@ export const IPC_CHANNELS = {
   AI_SAVE_API_KEY: 'ai:saveApiKey',
   AI_SET_ENDPOINTS: 'ai:setEndpoints',
   AI_LIST_WORKTREES: 'ai:listWorktrees',
+  AI_REMOVE_WORKTREE: 'ai:removeWorktree',
   AI_TASK_GET_ALL_STATES: 'ai:taskGetAllStates',
   AI_TASK_START: 'ai:taskStart',
   AI_TASK_FOLLOW_UP: 'ai:taskFollowUp',
@@ -420,6 +423,7 @@ export const IPC_CHANNELS = {
   // Wave 3 Starter Boards & External `.summon.json` Open (`EXP10`, `OQ-FLOW-06`)
   STARTER_INSTALL_BOARD: 'starter:installBoard',
   EXCHANGE_EXTERNAL_IMPORT_PAYLOAD: 'exchange:externalImportPayload',
+  SETTINGS_SELECT_TAB: 'settings:selectTab',
 } as const;
 
 // MARK: - Preload API Exposed on window.summon
@@ -556,7 +560,8 @@ export interface SummonPreloadAPI {
 
   // Overlay & Hotkey
   hideOverlay(opts?: { restoreFocus?: boolean; fastFade?: boolean }): Promise<void>;
-  openSettings(): Promise<void>;
+  openSettings(initialTab?: string): Promise<void>;
+  onSettingsSelectTab(listener: (tab: string) => void): () => void;
   setAuxiliaryModal(open: boolean): Promise<void>;
   setProfileLocked(locked: boolean): Promise<void>;
   promotePeek(): Promise<void>;
@@ -579,6 +584,7 @@ export interface SummonPreloadAPI {
 
   // Terminal PTY
   termEnsureStarted(cfg: TerminalStartConfig): Promise<TerminalStartResponse>;
+  termGetState(cardId: string): Promise<{ started: boolean; replayBuffer: string; state: TerminalProcessStateEvent | null }>;
   termRunIfIdle(req: TerminalRunRequest): Promise<{ ok: boolean; busy?: boolean; error?: string }>;
   termWrite(cardId: string, data: string): Promise<void>;
   termResize(cardId: string, cols: number, rows: number): Promise<void>;
@@ -663,6 +669,7 @@ export interface SummonPreloadAPI {
   aiSaveApiKey(providerId: string, apiKey: string): Promise<boolean>;
   aiSetEndpoints(opts: { ollamaBaseURL?: string; customOpenAIBaseURL?: string }): Promise<void>;
   aiListWorktrees(): Promise<string[]>;
+  aiRemoveWorktree(worktreePath: string): Promise<{ ok: boolean; error?: string }>;
   aiTaskGetAllStates(): Promise<Record<string, AITaskRunStatePayload>>;
   aiTaskStart(cardId: string, resolvedPrompt: string): Promise<AITaskRunStatePayload | null>;
   aiTaskFollowUp(cardId: string, text: string): Promise<AITaskRunStatePayload | null>;

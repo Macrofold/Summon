@@ -45,8 +45,11 @@ public final class PinnedCardsWindowManager: NSObject, NSWindowDelegate {
     public private(set) var statesByCardId: [UUID: PinnedCardLocalState] = [:]
     public private(set) var temporarilyUnlockedCardIds: Set<UUID> = []
 
-    @ObservationIgnored nonisolated(unsafe) private var globalMonitor: Any?
-    @ObservationIgnored nonisolated(unsafe) private var localMonitor: Any?
+    @ObservationIgnored nonisolated(unsafe) private var globalFlagsMonitor: Any?
+    @ObservationIgnored nonisolated(unsafe) private var localFlagsMonitor: Any?
+    @ObservationIgnored nonisolated(unsafe) private var globalMouseMonitor: Any?
+    @ObservationIgnored nonisolated(unsafe) private var localMouseMonitor: Any?
+    @ObservationIgnored private var debouncedPersistTasks: [UUID: Task<Void, Never>] = [:]
 
     public var pinnedCardIds: [UUID] {
         Array(panelsByCardId.keys)
@@ -58,8 +61,10 @@ public final class PinnedCardsWindowManager: NSObject, NSWindowDelegate {
     }
 
     deinit {
-        if let globalMonitor { NSEvent.removeMonitor(globalMonitor) }
-        if let localMonitor { NSEvent.removeMonitor(localMonitor) }
+        if let globalFlagsMonitor { NSEvent.removeMonitor(globalFlagsMonitor) }
+        if let localFlagsMonitor { NSEvent.removeMonitor(localFlagsMonitor) }
+        if let globalMouseMonitor { NSEvent.removeMonitor(globalMouseMonitor) }
+        if let localMouseMonitor { NSEvent.removeMonitor(localMouseMonitor) }
     }
 
     public func isPinned(_ cardId: UUID) -> Bool {
@@ -101,6 +106,7 @@ public final class PinnedCardsWindowManager: NSObject, NSWindowDelegate {
             hideFromCapture: false
         )
         state.isPinned = true
+        state.frame = StoredRect(clampedPinFrame(state.frame.cgRect))
         statesByCardId[cardId] = state
 
         let rect = state.frame.cgRect
@@ -113,15 +119,18 @@ public final class PinnedCardsWindowManager: NSObject, NSWindowDelegate {
         panel.level = .floating
         panel.isFloatingPanel = true
         panel.hidesOnDeactivate = false
-        panel.becomesKeyOnlyIfNeeded = true
+        panel.becomesKeyOnlyIfNeeded = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
         panel.minSize = NSSize(width: 200, height: 110)
-        panel.isMovableByWindowBackground = true
+        panel.isMovableByWindowBackground = false
         panel.delegate = self
         panel.identifier = NSUserInterfaceItemIdentifier("summon-pinned-\(cardId.uuidString)")
+
+        // Update store.pinnedCardIds BEFORE creating SwiftUI content so canvas views release shared NSViews immediately.
+        store.pinnedCardIds.insert(cardId)
 
         let contentView = PinnedCardContentView(
             cardId: cardId,
@@ -159,12 +168,14 @@ public final class PinnedCardsWindowManager: NSObject, NSWindowDelegate {
         }
 
         panelsByCardId[cardId] = panel
-        persistPinnedState(cardId: cardId, state: state)
+        persistPinnedState(cardId: cardId, state: state, debounced: false)
         refreshClickThroughMonitors()
         return true
     }
 
     public func unpinCard(cardId: UUID) {
+        debouncedPersistTasks.removeValue(forKey: cardId)?.cancel()
+        store.pinnedCardIds.remove(cardId)
         if let panel = panelsByCardId.removeValue(forKey: cardId) {
             panel.orderOut(nil)
             panel.close()
@@ -173,9 +184,9 @@ public final class PinnedCardsWindowManager: NSObject, NSWindowDelegate {
         if var state = statesByCardId[cardId] {
             state.isPinned = false
             statesByCardId.removeValue(forKey: cardId)
-            persistPinnedState(cardId: cardId, state: state)
+            persistPinnedState(cardId: cardId, state: state, debounced: false)
         } else {
-            persistPinnedState(cardId: cardId, state: nil)
+            persistPinnedState(cardId: cardId, state: nil, debounced: false)
         }
         refreshClickThroughMonitors()
     }
@@ -204,7 +215,7 @@ public final class PinnedCardsWindowManager: NSObject, NSWindowDelegate {
             reduceTransparency: NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
         )
         panel.alphaValue = effective
-        persistPinnedState(cardId: cardId, state: state)
+        persistPinnedState(cardId: cardId, state: state, debounced: true)
     }
 
     public func setClickThrough(cardId: UUID, enabled: Bool) {
@@ -213,7 +224,7 @@ public final class PinnedCardsWindowManager: NSObject, NSWindowDelegate {
         statesByCardId[cardId] = state
         temporarilyUnlockedCardIds.remove(cardId)
         panel.ignoresMouseEvents = enabled
-        persistPinnedState(cardId: cardId, state: state)
+        persistPinnedState(cardId: cardId, state: state, debounced: false)
         refreshClickThroughMonitors()
     }
 
@@ -222,7 +233,7 @@ public final class PinnedCardsWindowManager: NSObject, NSWindowDelegate {
         state.hideFromCapture = hidden
         statesByCardId[cardId] = state
         panel.sharingType = hidden ? .none : .readOnly
-        persistPinnedState(cardId: cardId, state: state)
+        persistPinnedState(cardId: cardId, state: state, debounced: false)
     }
 
     public func bringToCenter(cardId: UUID) {
@@ -260,7 +271,33 @@ public final class PinnedCardsWindowManager: NSObject, NSWindowDelegate {
         guard var state = statesByCardId[cardId] else { return }
         state.frame = StoredRect(frame)
         statesByCardId[cardId] = state
-        persistPinnedState(cardId: cardId, state: state)
+        persistPinnedState(cardId: cardId, state: state, debounced: true)
+    }
+
+    /// Clamps a saved pin frame onto connected displays so disconnecting an external monitor never leaves a pinned card off-screen.
+    private func clampedPinFrame(_ rect: CGRect) -> CGRect {
+        let screens = NSScreen.screens
+        guard !screens.isEmpty else { return rect }
+        let width = max(200, rect.width)
+        let height = max(110, rect.height)
+        let candidate = CGRect(x: rect.origin.x, y: rect.origin.y, width: width, height: height)
+        if let containing = screens.first(where: { $0.visibleFrame.intersects(candidate) }) {
+            let vf = containing.visibleFrame
+            let clampedW = min(width, vf.width - 16)
+            let clampedH = min(height, vf.height - 16)
+            let x = max(vf.minX + 8, min(candidate.origin.x, vf.maxX - clampedW - 8))
+            let y = max(vf.minY + 8, min(candidate.origin.y, vf.maxY - clampedH - 8))
+            return CGRect(x: x, y: y, width: clampedW, height: clampedH)
+        }
+        let fallbackVF = (NSScreen.main ?? screens[0]).visibleFrame
+        let clampedW = min(width, fallbackVF.width - 16)
+        let clampedH = min(height, fallbackVF.height - 16)
+        return CGRect(
+            x: fallbackVF.midX - clampedW / 2,
+            y: fallbackVF.midY - clampedH / 2,
+            width: clampedW,
+            height: clampedH
+        )
     }
 
     private func defaultPinFrame(for card: Card) -> StoredRect {
@@ -277,19 +314,33 @@ public final class PinnedCardsWindowManager: NSObject, NSWindowDelegate {
         )
     }
 
-    private func persistPinnedState(cardId: UUID, state: PinnedCardLocalState?) {
-        var override = store.localCardOverrides[cardId] ?? CardLocalOverride()
-        override.pinnedState = state
-        if override.isEmpty {
-            store.localCardOverrides.removeValue(forKey: cardId)
-            store.dirtyOverrideCardIds.remove(cardId)
-            store.deletedOverrideCardIds.insert(cardId)
-        } else {
-            store.localCardOverrides[cardId] = override
-            store.deletedOverrideCardIds.remove(cardId)
-            store.dirtyOverrideCardIds.insert(cardId)
+    private func persistPinnedState(cardId: UUID, state: PinnedCardLocalState?, debounced: Bool = false) {
+        let applyNow: @MainActor () -> Void = { [weak self] in
+            guard let self else { return }
+            var override = self.store.localCardOverrides[cardId] ?? CardLocalOverride()
+            override.pinnedState = state
+            if override.isEmpty {
+                self.store.localCardOverrides.removeValue(forKey: cardId)
+                self.store.dirtyOverrideCardIds.remove(cardId)
+                self.store.deletedOverrideCardIds.insert(cardId)
+            } else {
+                self.store.localCardOverrides[cardId] = override
+                self.store.deletedOverrideCardIds.remove(cardId)
+                self.store.dirtyOverrideCardIds.insert(cardId)
+            }
+            self.store.markDirtyAndScheduleSave(portable: false, local: true)
         }
-        store.markDirtyAndScheduleSave(portable: false, local: true)
+        debouncedPersistTasks.removeValue(forKey: cardId)?.cancel()
+        if debounced {
+            debouncedPersistTasks[cardId] = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 200_000_000)
+                guard !Task.isCancelled else { return }
+                self?.debouncedPersistTasks.removeValue(forKey: cardId)
+                applyNow()
+            }
+        } else {
+            applyNow()
+        }
     }
 
     // MARK: - Option-Hover Click-Through Temporary Unlock Monitors (`OQ-FLOW-01`)
@@ -297,29 +348,72 @@ public final class PinnedCardsWindowManager: NSObject, NSWindowDelegate {
     private func refreshClickThroughMonitors() {
         let hasAnyClickThrough = statesByCardId.values.contains(where: \.clickThrough)
         if !hasAnyClickThrough {
-            if let globalMonitor {
-                NSEvent.removeMonitor(globalMonitor)
-                self.globalMonitor = nil
-            }
-            if let localMonitor {
-                NSEvent.removeMonitor(localMonitor)
-                self.localMonitor = nil
-            }
+            removeFlagsMonitors()
+            removeMouseMonitors()
             temporarilyUnlockedCardIds.removeAll()
             return
         }
 
-        guard globalMonitor == nil else { return }
-        globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged, .mouseMoved]) { [weak self] _ in
+        guard globalFlagsMonitor == nil else { return }
+        // Monitor ONLY `.flagsChanged` persistently; install `.mouseMoved` dynamically ONLY while Option is held!
+        globalFlagsMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged]) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.handleModifierFlagsChanged()
+            }
+        }
+        localFlagsMonitor = NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged]) { [weak self] event in
+            MainActor.assumeIsolated {
+                self?.handleModifierFlagsChanged()
+            }
+            return event
+        }
+        handleModifierFlagsChanged()
+    }
+
+    private func handleModifierFlagsChanged() {
+        let optionDown = NSEvent.modifierFlags.contains(.option)
+        if optionDown {
+            installMouseMonitorsIfNeeded()
+        } else {
+            removeMouseMonitors()
+        }
+        evaluateClickThroughUnlock()
+    }
+
+    private func installMouseMonitorsIfNeeded() {
+        guard globalMouseMonitor == nil else { return }
+        globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved]) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.evaluateClickThroughUnlock()
             }
         }
-        localMonitor = NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged, .mouseMoved]) { [weak self] event in
+        localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved]) { [weak self] event in
             MainActor.assumeIsolated {
                 self?.evaluateClickThroughUnlock()
             }
             return event
+        }
+    }
+
+    private func removeFlagsMonitors() {
+        if let globalFlagsMonitor {
+            NSEvent.removeMonitor(globalFlagsMonitor)
+            self.globalFlagsMonitor = nil
+        }
+        if let localFlagsMonitor {
+            NSEvent.removeMonitor(localFlagsMonitor)
+            self.localFlagsMonitor = nil
+        }
+    }
+
+    private func removeMouseMonitors() {
+        if let globalMouseMonitor {
+            NSEvent.removeMonitor(globalMouseMonitor)
+            self.globalMouseMonitor = nil
+        }
+        if let localMouseMonitor {
+            NSEvent.removeMonitor(localMouseMonitor)
+            self.localMouseMonitor = nil
         }
     }
 
@@ -435,7 +529,12 @@ private struct PinnedCardContentView: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 7)
-                .background(Color.primary.opacity(0.05))
+                .background(
+                    ZStack {
+                        Color.primary.opacity(0.05)
+                        PinnedWindowDragHeaderView()
+                    }
+                )
 
                 Divider().opacity(0.35)
 
@@ -497,14 +596,14 @@ private struct PinnedCardContentView: View {
                             .lineLimit(1)
                             .truncationMode(.middle)
                         Button("Load Page") {
-                            session.expand(homeURL: card.browserURL)
+                            session.ensureLive(homeURL: card.browserURL)
                         }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.small)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .onAppear {
-                        session.expand(homeURL: card.browserURL)
+                        session.ensureLive(homeURL: card.browserURL)
                     }
                 }
             }
@@ -518,7 +617,7 @@ private struct PinnedCardContentView: View {
                 .padding(6)
 
         case .fileBoard:
-            FileBoardCardBodyView(card: card, store: store)
+            FileBoardCardBodyView(card: card, store: store, isHostedInPinnedPanel: true)
                 .padding(6)
 
         case .aiTask:
@@ -597,8 +696,32 @@ private struct PinnedCardContentView: View {
     }
 }
 
+private struct PinnedWindowDragHeaderView: NSViewRepresentable {
+    final class DragNSView: NSView {
+        override func mouseDown(with event: NSEvent) {
+            window?.performDrag(with: event)
+        }
+    }
+    func makeNSView(context: Context) -> DragNSView { DragNSView() }
+    func updateNSView(_ nsView: DragNSView, context: Context) {}
+}
+
 private struct BrowserWebViewContainer: NSViewRepresentable {
     let webView: NSView
-    func makeNSView(context: Context) -> NSView { webView }
-    func updateNSView(_ nsView: NSView, context: Context) {}
+    func makeNSView(context: Context) -> NSView {
+        let host = NSView()
+        attach(webView, to: host)
+        return host
+    }
+    func updateNSView(_ nsView: NSView, context: Context) {
+        if webView.superview !== nsView {
+            attach(webView, to: nsView)
+        }
+    }
+    private func attach(_ child: NSView, to host: NSView) {
+        child.removeFromSuperview()
+        child.frame = host.bounds
+        child.autoresizingMask = [.width, .height]
+        host.addSubview(child)
+    }
 }

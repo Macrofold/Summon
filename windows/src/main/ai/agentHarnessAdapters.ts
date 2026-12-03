@@ -4,6 +4,7 @@
 
 import { ChildProcess, execFile, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { AITaskPermissionMode, CustomCLIAgentProfile } from '../../shared/types';
@@ -14,6 +15,8 @@ export interface PendingApprovalRequest {
   id: string;
   toolName: string;
   details: string;
+  /** Original `request.input` echoed back as `updatedInput` when allowing Claude Code control requests. */
+  rawInput?: unknown;
 }
 
 export type AIStreamEvent =
@@ -28,8 +31,9 @@ export type AIStreamEvent =
   | { type: 'turn_failed'; errorMessage: string };
 
 export interface ActiveAITaskHandle {
-  sendApprovalResponse(requestId: string, allow: boolean): void;
+  sendApprovalResponse(requestId: string, allow: boolean, rawInput?: unknown): void;
   cancel(): void;
+  cancelAndWait?(): Promise<void>;
 }
 
 export function buildClaudeUserMessageFrame(text: string): string {
@@ -41,15 +45,58 @@ export function buildClaudeUserMessageFrame(text: string): string {
   );
 }
 
-export function buildClaudeControlResponseFrame(requestId: string, allow: boolean, message?: string): string {
-  const decision: Record<string, unknown> = { behavior: allow ? 'allow' : 'deny' };
-  if (!allow && message) decision.message = message;
+export function buildClaudeControlResponseFrame(
+  requestId: string,
+  allow: boolean,
+  updatedInput?: unknown,
+  message?: string,
+): string {
+  const innerResponse: Record<string, unknown> = allow
+    ? {
+        behavior: 'allow',
+        updatedInput: updatedInput !== undefined && updatedInput !== null ? updatedInput : {},
+      }
+    : {
+        behavior: 'deny',
+        message: message || 'Denied by user in Summon',
+      };
   return (
     JSON.stringify({
       type: 'control_response',
-      response: { subtype: 'success', request_id: requestId, decision },
+      response: { subtype: 'success', request_id: requestId, response: innerResponse },
     }) + '\n'
   );
+}
+
+/**
+ * Resolves an npm-generated Windows `.cmd` shim (e.g. `claude.cmd`, `codex.cmd`, `gemini.cmd`)
+ * directly to `[node.exe, <cli-entry.js>]` so we can spawn with `shell: false` (full 32 KB `CreateProcessW`
+ * arguments, preserved multiline prompts, and zero `cmd.exe` metacharacter mangling).
+ */
+export function resolveNpmCmdShimToNode(
+  cmdFilePath: string,
+  readFileSyncImpl: (filePath: string, enc: BufferEncoding) => string = (p, e) => fs.readFileSync(p, e),
+  existsSyncImpl: (filePath: string) => boolean = (p) => fs.existsSync(p),
+): { executable: string; prefixArgs: string[] } | null {
+  if (!/\.cmd$/i.test(cmdFilePath)) return null;
+  let content: string;
+  try {
+    content = readFileSyncImpl(cmdFilePath, 'utf8');
+  } catch {
+    return null;
+  }
+  const shimDir = path.dirname(cmdFilePath);
+  // Standard npm/pnpm/yarn `.cmd` shims invoke `"%_prog%" ... "%dp0%\node_modules\...\cli.js" %*`
+  // or `node "%~dp0\node_modules\...\index.js" %*`.
+  const jsMatch = content.match(/"(?:%~?dp0%?)\\([^"]+\.(?:[cm]?js))"/i);
+  if (!jsMatch) return null;
+  const relScript = jsMatch[1].replace(/\\/g, path.sep);
+  const resolvedScript = path.resolve(shimDir, relScript);
+  if (!existsSyncImpl(resolvedScript)) return null;
+
+  const siblingNode = path.join(shimDir, 'node.exe');
+  const nodeExecutable = existsSyncImpl(siblingNode) ? siblingNode : 'node.exe';
+  return { executable: nodeExecutable, prefixArgs: [resolvedScript] };
 }
 
 export function parseClaudeCodeNDJSONLine(line: string): AIStreamEvent[] {
@@ -81,7 +128,10 @@ export function parseClaudeCodeNDJSONLine(line: string): AIStreamEvent[] {
         : typeof request.description === 'string'
           ? request.description
           : 'Permission requested';
-    events.push({ type: 'permission_requested', request: { id: reqId, toolName, details } });
+    events.push({
+      type: 'permission_requested',
+      request: { id: reqId, toolName, details, rawInput: request.input },
+    });
   } else if (msgType === 'assistant') {
     const msg = (json.message && typeof json.message === 'object' ? json.message : {}) as Record<string, unknown>;
     const content = Array.isArray(msg.content) ? msg.content : [];
@@ -194,24 +244,48 @@ export function parseCodexJSONLLine(line: string): AIStreamEvent[] {
   return [];
 }
 
-function killProcessTree(child: ChildProcess): void {
+function killProcessTree(child: ChildProcess): Promise<void> {
   const pid = child.pid;
-  if (!pid || pid <= 0) return;
+  if (!pid || pid <= 0) return Promise.resolve();
   if (process.platform === 'win32') {
-    execFile('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { timeout: 2000 }, () => {
-      // Best-effort full Windows process-tree teardown
+    return new Promise((resolve) => {
+      execFile('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { timeout: 2500 }, () => {
+        resolve();
+      });
     });
-  } else {
+  }
+  try {
+    process.kill(-pid, 'SIGTERM');
+  } catch {
     try {
-      process.kill(-pid, 'SIGTERM');
+      child.kill('SIGTERM');
     } catch {
-      try {
-        child.kill('SIGTERM');
-      } catch {
-        // Ignore
-      }
+      // Ignore
     }
   }
+  return new Promise((resolve) => {
+    if (child.exitCode !== null || child.signalCode !== null) {
+      resolve();
+      return;
+    }
+    const timer = setTimeout(() => {
+      try {
+        process.kill(-pid, 'SIGKILL');
+      } catch {
+        try {
+          child.kill('SIGKILL');
+        } catch {
+          // Ignore
+        }
+      }
+      resolve();
+    }, 300);
+    timer.unref?.();
+    child.once('close', () => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
 }
 
 export function launchWindowsCLITask(opts: {
@@ -236,6 +310,7 @@ export function launchWindowsCLITask(opts: {
 
   let cliArgs: string[] = [];
   let initialStdin: string | null = null;
+  let keepStdinOpen = false;
   let parser: (line: string) => AIStreamEvent[];
 
   if (opts.agent.id === 'agent:claude-code') {
@@ -246,8 +321,6 @@ export function launchWindowsCLITask(opts: {
       '--output-format',
       'stream-json',
       '--verbose',
-      '--permission-prompt-tool',
-      'stdio',
     ];
     if (opts.modelId && opts.modelId !== 'default') cliArgs.push('--model', opts.modelId);
     const perm =
@@ -257,25 +330,32 @@ export function launchWindowsCLITask(opts: {
           ? 'acceptEdits'
           : 'bypassPermissions';
     cliArgs.push('--permission-mode', perm);
+    if (opts.permissionMode === 'interactive' || opts.permissionMode === 'auto_edit') {
+      cliArgs.push('--permission-prompt-tool', 'stdio');
+    }
     if (opts.resumeSessionId) cliArgs.push('--resume', opts.resumeSessionId);
     initialStdin = buildClaudeUserMessageFrame(fullPrompt);
+    keepStdinOpen = true;
     parser = parseClaudeCodeNDJSONLine;
   } else if (opts.agent.id === 'agent:codex') {
     const cwdForCodex = opts.agent.wslDistro ? translateToWSLPath(expandedDir) : expandedDir;
     if (opts.resumeSessionId) {
-      cliArgs = ['exec', 'resume', opts.resumeSessionId, '--json', '--', fullPrompt];
+      cliArgs = ['exec', 'resume', opts.resumeSessionId, '--json'];
     } else {
       cliArgs = ['exec', '--json', '-C', cwdForCodex];
-      if (opts.permissionMode === 'interactive') cliArgs.push('--sandbox', 'read-only');
-      else if (opts.permissionMode === 'auto_edit') cliArgs.push('--sandbox', 'workspace-write');
-      else cliArgs.push('--full-auto');
-      if (opts.modelId && opts.modelId !== 'default') cliArgs.push('-m', opts.modelId);
-      cliArgs.push('--', fullPrompt);
     }
+    if (opts.permissionMode === 'interactive') cliArgs.push('--sandbox', 'read-only');
+    else if (opts.permissionMode === 'auto_edit') cliArgs.push('--sandbox', 'workspace-write');
+    else cliArgs.push('--full-auto');
+    if (opts.modelId && opts.modelId !== 'default') cliArgs.push('-m', opts.modelId);
+    cliArgs.push('--', fullPrompt);
     parser = parseCodexJSONLLine;
   } else if (opts.agent.id === 'agent:gemini') {
     cliArgs = [];
-    if (opts.modelId && opts.modelId !== 'default') cliArgs.push('--model', opts.modelId);
+    if (opts.modelId && opts.modelId !== 'default') cliArgs.push('-m', opts.modelId);
+    if (opts.permissionMode === 'auto_edit' || opts.permissionMode === 'autonomous_in_worktree') {
+      cliArgs.push('--yolo');
+    }
     cliArgs.push('-p', fullPrompt);
     parser = (line) => [{ type: 'assistant_delta', text: `${line}\n` }];
   } else {
@@ -295,15 +375,21 @@ export function launchWindowsCLITask(opts: {
     spawnCmd = opts.agent.resolvedExecutablePath || opts.agent.executableName;
     spawnArgs = cliArgs;
     if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(spawnCmd)) {
-      // Node >= 20 rejects direct `spawn` of `.cmd`/`.bat` shims with EINVAL unless routed via `cmd.exe`.
-      useWindowsCmdWrapper = true;
-      const quoteCmdToken = (token: string): string => {
-        const sanitized = token.replace(/[\r\n]/g, ' ').replace(/"/g, '""');
-        return `"${sanitized.replace(/%/g, '%%')}"`;
-      };
-      const commandLine = [quoteCmdToken(spawnCmd), ...spawnArgs.map(quoteCmdToken)].join(' ');
-      spawnCmd = process.env.COMSPEC || 'cmd.exe';
-      spawnArgs = ['/d', '/s', '/c', `"${commandLine}"`];
+      const directNode = resolveNpmCmdShimToNode(spawnCmd);
+      if (directNode) {
+        spawnCmd = directNode.executable;
+        spawnArgs = [...directNode.prefixArgs, ...cliArgs];
+      } else {
+        // Fallback for non-Node `.cmd`/`.bat` wrappers when Node >= 20 rejects direct batch spawn.
+        useWindowsCmdWrapper = true;
+        const quoteCmdToken = (token: string): string => {
+          const sanitized = token.replace(/[\r\n]/g, ' ').replace(/"/g, '""');
+          return `"${sanitized.replace(/%/g, '%%')}"`;
+        };
+        const commandLine = [quoteCmdToken(spawnCmd), ...spawnArgs.map(quoteCmdToken)].join(' ');
+        spawnCmd = process.env.COMSPEC || 'cmd.exe';
+        spawnArgs = ['/d', '/s', '/c', `"${commandLine}"`];
+      }
     }
   }
 
@@ -313,10 +399,11 @@ export function launchWindowsCLITask(opts: {
     detached: process.platform !== 'win32',
     windowsHide: true,
     windowsVerbatimArguments: useWindowsCmdWrapper,
-    stdio: ['pipe', 'pipe', 'pipe'],
+    stdio: [keepStdinOpen ? 'pipe' : 'ignore', 'pipe', 'pipe'],
   });
 
   let cancelled = false;
+  let exited = false;
   let stdoutBuf = '';
   let stderrBuf = '';
 
@@ -340,10 +427,13 @@ export function launchWindowsCLITask(opts: {
     }
   });
 
-  child.on('exit', (code) => {
+  // Listen on `'close'` (after stdout/stderr streams reach EOF) rather than `'exit'` so trailing JSON frames never drop.
+  child.on('close', (code) => {
+    exited = true;
     if (stdoutBuf.trim()) {
       opts.onEvent({ type: 'raw_line', line: stdoutBuf });
       for (const ev of parser(stdoutBuf)) opts.onEvent(ev);
+      stdoutBuf = '';
     }
     if (!cancelled) {
       opts.onExit(code ?? 1, stderrBuf);
@@ -351,29 +441,38 @@ export function launchWindowsCLITask(opts: {
   });
 
   child.on('error', (err) => {
+    exited = true;
     if (!cancelled) {
       opts.onEvent({ type: 'turn_failed', errorMessage: err.message });
     }
   });
 
-  if (initialStdin && child.stdin) {
+  if (keepStdinOpen && initialStdin && child.stdin) {
     child.stdin.write(initialStdin);
   }
 
+  const terminateTree = (): Promise<void> => {
+    cancelled = true;
+    try {
+      child.stdin?.end();
+    } catch {
+      // Ignore
+    }
+    if (exited) return Promise.resolve();
+    return killProcessTree(child);
+  };
+
   return {
-    sendApprovalResponse(requestId: string, allow: boolean): void {
+    sendApprovalResponse(requestId: string, allow: boolean, rawInput?: unknown): void {
       if (child.stdin && !child.stdin.destroyed) {
-        child.stdin.write(buildClaudeControlResponseFrame(requestId, allow));
+        child.stdin.write(buildClaudeControlResponseFrame(requestId, allow, rawInput));
       }
     },
     cancel(): void {
-      cancelled = true;
-      try {
-        child.stdin?.end();
-      } catch {
-        // Ignore
-      }
-      killProcessTree(child);
+      void terminateTree();
+    },
+    cancelAndWait(): Promise<void> {
+      return terminateTree();
     },
   };
 }

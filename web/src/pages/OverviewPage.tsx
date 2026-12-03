@@ -172,7 +172,8 @@ export function OverviewPage({ profile, onProfileChange, onNavigate }: OverviewP
               Cloud Storage
             </h2>
             <p className="muted">
-              Synced workspaces, cards, deduplicated label images, and version history.
+              Synced workspaces, Spatial Zones, cards, deduplicated label images, File Board Managed
+              Vault files, and version history.
             </p>
           </div>
           <span className="mono">

@@ -147,17 +147,18 @@ export async function handleAppleVerifyTransaction(params: {
     throw Errors.badRequest('MISSING_TRANSACTION_ID', 'Transaction is missing originalTransactionId.');
   }
 
-  // Prevent cross-account receipt replay when an Apple transaction is already bound to another active Summon account.
+  // Prevent cross-account receipt replay across both Cloud Sync subscriptions and one-time Pro receipts.
   const boundRes = await params.db.query<EntitlementRow>(
     `/* query:entitlements.findByAppleOriginalTxId */
-     SELECT * FROM entitlements WHERE apple_original_transaction_id = $1`,
+     SELECT * FROM entitlements
+     WHERE apple_original_transaction_id = $1 OR apple_pro_original_transaction_id = $1`,
     [originalTransactionId]
   );
   const bound = boundRes.rows[0];
   if (bound && bound.user_id.toUpperCase() !== params.ctx.userId.toUpperCase()) {
     throw Errors.conflict(
       'TRANSACTION_ALREADY_LINKED',
-      'This App Store subscription is already linked to another Summon account.'
+      'This App Store purchase is already linked to another Summon account.'
     );
   }
 
@@ -181,7 +182,7 @@ export async function handleAppleVerifyTransaction(params: {
       status: existing?.status ?? 'inactive',
       proUnlockedPermanently: !isRevoked,
       revokePermanentPro: isRevoked,
-      appleOriginalTransactionId: originalTransactionId,
+      appleProOriginalTransactionId: originalTransactionId,
       currentPeriodEnd: existing?.current_period_end ? new Date(existing.current_period_end) : null,
       now
     });
@@ -248,7 +249,8 @@ export async function handleAppleWebhook(params: {
   if (!userId && originalTransactionId) {
     const existing = await params.db.query<EntitlementRow>(
       `/* query:entitlements.findByAppleOriginalTxId */
-       SELECT * FROM entitlements WHERE apple_original_transaction_id = $1`,
+       SELECT * FROM entitlements
+       WHERE apple_original_transaction_id = $1 OR apple_pro_original_transaction_id = $1`,
       [originalTransactionId]
     );
     userId = existing.rows[0]?.user_id ?? null;
@@ -281,7 +283,7 @@ export async function handleAppleWebhook(params: {
       status: existing?.status ?? 'inactive',
       proUnlockedPermanently: !isRevoked,
       revokePermanentPro: isRevoked,
-      appleOriginalTransactionId: originalTransactionId,
+      appleProOriginalTransactionId: originalTransactionId,
       currentPeriodEnd: existing?.current_period_end ? new Date(existing.current_period_end) : null,
       now
     });

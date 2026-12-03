@@ -137,6 +137,7 @@ export class WorkspaceController {
     conflictMessage: null,
     suggestedAlternates: ['Alt+Space', 'Control+Shift+Space', 'Control+Alt+S'],
   };
+  private pendingExternalImport: ValidatedImportPayload | null = null;
 
   constructor(
     persistence: StorePersistence,
@@ -241,6 +242,10 @@ export class WorkspaceController {
     this.hotkeyStatus = status;
   }
 
+  public setPendingExternalImport(payload: ValidatedImportPayload | null): void {
+    this.pendingExternalImport = payload;
+  }
+
   public reportSaveError(message: string): void {
     this.health = {
       status: 'saveError',
@@ -253,6 +258,8 @@ export class WorkspaceController {
   // MARK: - Read Accessors
 
   public getBootstrapState(): WorkspaceBootstrapState {
+    const pendingImport = this.pendingExternalImport;
+    this.pendingExternalImport = null;
     return {
       profiles: [...this.profiles],
       zones: Object.values(this.zonesById),
@@ -266,6 +273,7 @@ export class WorkspaceController {
       highContrast: this.highContrast,
       reduceTransparency: this.reduceTransparency,
       hotkeyStatus: this.hotkeyStatus,
+      ...(pendingImport ? { pendingExternalImport: pendingImport } : {}),
     };
   }
 
@@ -1583,12 +1591,22 @@ export class WorkspaceController {
       const nextZ = (this.maxZByProfile.get(targetProfileId) ?? 0) + 1;
       const restoredImageId =
         decoded.imageAssetId && this.imageStore.hasAsset(decoded.imageAssetId) ? decoded.imageAssetId : null;
+      // Strip any cross-profile or dangling references when restoring into a different workspace
+      // (or when a previously referenced card no longer exists in `targetProfileId`).
+      let cleanedCard: Card = decoded;
+      const targetProfileCardIds = this.cardIdsByProfile.get(targetProfileId) ?? new Set<string>();
+      for (const refId of getOutgoingReferencedCardIds(decoded)) {
+        if (!targetProfileCardIds.has(refId) || refId === cardId) {
+          cleanedCard = stripReferencesToCard(cleanedCard, refId);
+        }
+      }
       const restored: Card = {
-        ...decoded,
+        ...cleanedCard,
         id: cardId,
         profileId: targetProfileId,
         imageAssetId: restoredImageId,
-        labelMode: decoded.labelMode === 'image' && !restoredImageId ? 'text' : decoded.labelMode,
+        labelMode: cleanedCard.labelMode === 'image' && !restoredImageId ? 'text' : cleanedCard.labelMode,
+        segments: normalizeSegments(cleanedCard.segments),
         zIndex: nextZ,
         updatedAt: formatIso8601UtcSeconds(),
       };
@@ -2359,10 +2377,10 @@ export class WorkspaceController {
     if (!this.hooks.enforcePlanLimits) return null;
     if (this.hooks.isProEntitled?.()) return null;
     if (nextWorkspaceCount > BASIC_MAX_WORKSPACES) {
-      return `Basic includes up to ${BASIC_MAX_WORKSPACES} workspaces. Upgrade to Pro for unlimited workspaces and Cloud Sync.`;
+      return `Basic includes up to ${BASIC_MAX_WORKSPACES} workspaces. Unlock Summon Pro ($29 one-time) or Personal Cloud Sync ($3.99/mo) for unlimited workspaces.`;
     }
     if (nextCardCount > BASIC_MAX_CARDS) {
-      return `Basic includes up to ${BASIC_MAX_CARDS} cards across your workspaces. Upgrade to Pro for unlimited cards and Cloud Sync.`;
+      return `Basic includes up to ${BASIC_MAX_CARDS} cards across your workspaces. Unlock Summon Pro ($29 one-time) or Personal Cloud Sync ($3.99/mo) for unlimited cards.`;
     }
     return null;
   }

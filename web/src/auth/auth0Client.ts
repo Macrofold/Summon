@@ -151,7 +151,12 @@ export async function handleAuthCallback(
 ): Promise<{
   returnTo: string;
   error?: string;
-  linkedIdentity?: { provider: string; providerSub: string; email: string | null };
+  linkedIdentity?: {
+    secondaryAccessToken: string;
+    provider: string;
+    providerSub: string;
+    email: string | null;
+  };
 }> {
   const params = new URLSearchParams(search);
   const rawPkce = sessionStorage.getItem(PKCE_KEY);
@@ -237,7 +242,12 @@ export async function handleAuthCallback(
         : null);
     return {
       returnTo: pkce.returnTo || '/security',
-      linkedIdentity: { provider, providerSub, email }
+      linkedIdentity: {
+        secondaryAccessToken: data.access_token,
+        provider,
+        providerSub,
+        email
+      }
     };
   }
 

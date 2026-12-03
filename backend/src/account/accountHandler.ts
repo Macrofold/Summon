@@ -1,3 +1,4 @@
+import * as crypto from 'node:crypto';
 import type { Auth0ManagementService } from '../auth/auth0Management';
 import { assertFreshAuth } from '../auth/jwtVerifier';
 import {
@@ -408,8 +409,13 @@ export async function handleAccountExport(params: {
     }
     if (c.card_type === 'file_board' && c.type_payload && Array.isArray(c.type_payload.items)) {
       for (const item of c.type_payload.items as Array<Record<string, unknown>>) {
-        const vHash =
-          typeof item?.vaultAssetHash === 'string' ? item.vaultAssetHash.trim().toLowerCase() : '';
+        const rawHash =
+          typeof item?.assetSha256 === 'string'
+            ? item.assetSha256
+            : typeof item?.vaultAssetHash === 'string'
+              ? item.vaultAssetHash
+              : '';
+        const vHash = rawHash.trim().toLowerCase();
         if (vHash && shaRe.test(vHash)) {
           vaultAssetHashSet.add(vHash);
         }
@@ -419,7 +425,7 @@ export async function handleAccountExport(params: {
   const allAssetHashes = Array.from(new Set([...labelAssetHashSet, ...vaultAssetHashSet]));
 
   const embeddedAssets: Record<string, string> = {};
-  const embeddedVaultAssets: Record<string, { dataBase64: string; mimeType: string; fileExt: string }> = {};
+  const embeddedVaultAssets: Record<string, { base64: string; mimeType: string; fileExt: string }> = {};
   if (allAssetHashes.length > 0) {
     const assetsRes = await params.db.query<AssetRow>(
       `/* query:assets.findByOwnerAndHashes */
@@ -447,7 +453,7 @@ export async function handleAccountExport(params: {
         }
         if (vaultAssetHashSet.has(item.hash)) {
           embeddedVaultAssets[item.hash] = {
-            dataBase64: b64,
+            base64: b64,
             mimeType: item.mimeType,
             fileExt: item.fileExt
           };
@@ -465,7 +471,7 @@ export async function handleAccountExport(params: {
   const appearancePayload =
     Object.keys(mergedAppearance).length > 0 ? mergedAppearance : null;
 
-  return {
+  const exportDocument: Record<string, unknown> = {
     format: 'summon-export',
     exportVersion: 1,
     schemaVersion: 1,
@@ -508,4 +514,26 @@ export async function handleAccountExport(params: {
     embeddedAssets,
     ...(Object.keys(embeddedVaultAssets).length > 0 ? { embeddedVaultAssets } : {})
   };
+
+  // AWS Lambda synchronous responses cap at 6 MB. For large exports (> 4 MB), stage to temporary S3
+  // (`exports/<id>/...`, auto-expired after 1 day via bucket lifecycle rule) and return a presigned URL.
+  const INLINE_EXPORT_LIMIT_BYTES = 4 * 1024 * 1024;
+  if (params.storage.putObjectBuffer) {
+    const serialized = Buffer.from(JSON.stringify(exportDocument), 'utf8');
+    if (serialized.byteLength > INLINE_EXPORT_LIMIT_BYTES) {
+      const datePart = now.toISOString().slice(0, 10);
+      const fileName = `Summon-Workspace-${datePart}.summon.json`;
+      const exportKey = `exports/${params.ctx.userId.toUpperCase()}/${datePart}-${crypto.randomUUID()}.summon.json`;
+      await params.storage.putObjectBuffer(exportKey, serialized, 'application/json; charset=utf-8');
+      const downloadUrl = await params.storage.presignGet(exportKey, SYNC_QUOTAS.PRESIGN_TTL_SECONDS);
+      return {
+        downloadUrl,
+        expiresInSeconds: SYNC_QUOTAS.PRESIGN_TTL_SECONDS,
+        fileName,
+        byteSize: serialized.byteLength
+      };
+    }
+  }
+
+  return exportDocument;
 }

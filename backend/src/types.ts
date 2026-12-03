@@ -131,6 +131,7 @@ export interface EntitlementRow {
   stripe_subscription_id: string | null;
   stripe_pro_payment_intent_id?: string | null;
   apple_original_transaction_id: string | null;
+  apple_pro_original_transaction_id?: string | null;
   current_period_end: Date | string | null;
   cloud_archive_until: Date | string | null;
   updated_at: Date | string;
@@ -322,6 +323,12 @@ export const SYNC_QUOTAS = {
 export function toIsoWholeSecond(input: Date | string | number): string {
   const date = input instanceof Date ? input : new Date(input);
   return date.toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isValidUuid(id: string): boolean {
+  return UUID_RE.test(id.trim());
 }
 
 export function normalizeUuid(id: string): string {

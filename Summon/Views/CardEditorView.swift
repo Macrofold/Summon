@@ -120,7 +120,7 @@ struct CardEditorView: View {
                         appearanceSection(scale: scale)
 
                         // 5.5 Dynamic Placeholders & Presets controls (`EXP01`)
-                        if card.cardType == .snippet || card.cardType == .terminal || card.cardType == .browser || card.cardType == .launcher || card.cardType == .aiTask {
+                        if card.cardType == .snippet || card.cardType == .terminal || card.cardType == .browser || card.cardType == .launcher || card.cardType == .aiTask || card.cardType == .macro {
                             VStack(alignment: .leading, spacing: 8) {
                                 HStack {
                                     Text("Placeholders & Presets")
@@ -132,29 +132,31 @@ struct CardEditorView: View {
                                             .font(.system(size: 11 * scale.multiplier))
                                             .foregroundStyle(.secondary)
                                     }
-                                    Menu("Insert {{…}}") {
-                                        Button("Text Variable  {{Field}}") { insertPlaceholderSyntax("{{Field}}") }
-                                        Button("Default Value  {{Field=value}}") { insertPlaceholderSyntax("{{Field=default}}") }
-                                        Button("Multi-Line Block  {{multiline: Notes}}") { insertPlaceholderSyntax("{{multiline: Notes}}") }
-                                        Button("Dropdown  {{select: Tone | *Warm, Direct}}") { insertPlaceholderSyntax("{{select: Tone | *Warm, Direct}}") }
-                                        Button("Toggle Clause  {{toggle+: Tests | Include tests.}}") { insertPlaceholderSyntax("{{toggle+: Tests | Include tests.}}") }
-                                        Button("Optional  {{optional: Reviewer}}") { insertPlaceholderSyntax("{{optional: Reviewer}}") }
-                                        Divider()
-                                        Button("Clipboard  {{clipboard}}") { insertPlaceholderSyntax("{{clipboard}}") }
-                                        Button("Today's Date  {{date}}") { insertPlaceholderSyntax("{{date}}") }
-                                        Button("Relative Date  {{date:+3 business days | MMM D}}") { insertPlaceholderSyntax("{{date:+3 business days | MMM D}}") }
-                                        Button("Active App  {{active_app}}") { insertPlaceholderSyntax("{{active_app}}") }
-                                        if card.cardType == .terminal {
+                                    if card.cardType != .macro {
+                                        Menu("Insert {{…}}") {
+                                            Button("Text Variable  {{Field}}") { insertPlaceholderSyntax("{{Field}}") }
+                                            Button("Default Value  {{Field=value}}") { insertPlaceholderSyntax("{{Field=default}}") }
+                                            Button("Multi-Line Block  {{multiline: Notes}}") { insertPlaceholderSyntax("{{multiline: Notes}}") }
+                                            Button("Dropdown  {{select: Tone | *Warm, Direct}}") { insertPlaceholderSyntax("{{select: Tone | *Warm, Direct}}") }
+                                            Button("Toggle Clause  {{toggle+: Tests | Include tests.}}") { insertPlaceholderSyntax("{{toggle+: Tests | Include tests.}}") }
+                                            Button("Optional  {{optional: Reviewer}}") { insertPlaceholderSyntax("{{optional: Reviewer}}") }
                                             Divider()
-                                            Button("Shell-Safe Quote  {{shellquote: Arg}}") { insertPlaceholderSyntax("{{shellquote: Arg}}") }
+                                            Button("Clipboard  {{clipboard}}") { insertPlaceholderSyntax("{{clipboard}}") }
+                                            Button("Today's Date  {{date}}") { insertPlaceholderSyntax("{{date}}") }
+                                            Button("Relative Date  {{date:+3 business days | MMM D}}") { insertPlaceholderSyntax("{{date:+3 business days | MMM D}}") }
+                                            Button("Active App  {{active_app}}") { insertPlaceholderSyntax("{{active_app}}") }
+                                            if card.cardType == .terminal {
+                                                Divider()
+                                                Button("Shell-Safe Quote  {{shellquote: Arg}}") { insertPlaceholderSyntax("{{shellquote: Arg}}") }
+                                            }
+                                            if card.cardType == .browser || card.cardType == .launcher {
+                                                Divider()
+                                                Button("URL Encode  {{urlencode: Query}}") { insertPlaceholderSyntax("{{urlencode: Query}}") }
+                                            }
                                         }
-                                        if card.cardType == .browser || card.cardType == .launcher {
-                                            Divider()
-                                            Button("URL Encode  {{urlencode: Query}}") { insertPlaceholderSyntax("{{urlencode: Query}}") }
-                                        }
+                                        .menuStyle(.borderlessButton)
+                                        .fixedSize()
                                     }
-                                    .menuStyle(.borderlessButton)
-                                    .fixedSize()
                                 }
 
                                 Toggle(isOn: Binding(
@@ -430,8 +432,7 @@ struct CardEditorView: View {
                 #if DIRECT_DISTRIBUTION
                 let isRunning = store.terminalManager.isProcessRunning(for: card.id)
                 Button {
-                    let effectiveDir = store.effectiveTerminalConfig(for: card).effectiveDirectory
-                    store.terminalManager.runConfiguredCommandIfIdle(for: card, workingDirectoryOverride: effectiveDir)
+                    store.activateCard(cardId: card.id)
                 } label: {
                     Label(isRunning ? "Running" : "Run", systemImage: isRunning ? "waveform" : "play.fill")
                         .font(.system(size: 12, weight: .medium))
@@ -448,7 +449,7 @@ struct CardEditorView: View {
 
             case .browser:
                 Button {
-                    store.browserManager.expand(card: card)
+                    store.activateCard(cardId: card.id)
                 } label: {
                     Label("Open Browser", systemImage: "globe")
                         .font(.system(size: 12, weight: .medium))
@@ -843,7 +844,7 @@ struct CardEditorView: View {
                     Spacer()
 
                     Button {
-                        store.terminalManager.runConfiguredCommandIfIdle(for: card, workingDirectoryOverride: effective.effectiveDirectory)
+                        store.activateCard(cardId: card.id)
                     } label: {
                         Label("Run", systemImage: "play.fill")
                             .font(.system(size: 10.5, weight: .semibold))
@@ -954,7 +955,7 @@ struct CardEditorView: View {
 
             HStack(spacing: 8) {
                 Button {
-                    store.browserManager.expand(card: card)
+                    store.activateCard(cardId: card.id)
                 } label: {
                     Label(isExpanded ? "Browser Open" : (isRunning ? "Resume Browser" : "Open Browser"), systemImage: "globe")
                         .font(.system(size: 12, weight: .medium))
@@ -1566,10 +1567,14 @@ struct CardEditorView: View {
     private func insertPlaceholderSyntax(_ token: String) {
         switch card.cardType {
         case .snippet:
-            var next = card.segments
-            next.append(.text(token))
-            if store.updateCardSegments(cardId: card.id, segments: next) == nil {
-                store.editorReloadVersion &+= 1
+            if let tv = activeTextView {
+                tv.insertText(token, replacementRange: tv.selectedRange())
+            } else {
+                var next = card.segments
+                next.append(.text(token))
+                if store.updateCardSegments(cardId: card.id, segments: next) == nil {
+                    store.editorReloadVersion &+= 1
+                }
             }
         case .terminal:
             let updated = terminalCommandInput + token
@@ -1587,6 +1592,7 @@ struct CardEditorView: View {
             var p = card.typePayload.aiTaskPayload ?? AITaskPayload()
             p.promptSegments.append(.text(token))
             store.updateCardTypePayload(cardId: card.id, typePayload: .aiTask(p))
+            store.editorReloadVersion &+= 1
         default:
             break
         }

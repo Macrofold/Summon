@@ -45,9 +45,13 @@ enum WorkspaceExchangePanelHelper {
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = [.json]
+        var types: [UTType] = [.json]
+        if let summonType = UTType(filenameExtension: "summon") {
+            types.append(summonType)
+        }
+        panel.allowedContentTypes = types
         panel.prompt = "Inspect…"
-        panel.message = "Select a Summon export (.summon.json) or local store.json backup."
+        panel.message = "Select a Summon export (.summon.json / .summon) or local store.json backup."
         return NativePanelPresenter.runModal(panel, store: store) == .OK ? panel.url : nil
     }
 }

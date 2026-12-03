@@ -3,6 +3,7 @@
 // isolated Git worktrees, follow-up turns, and `@AITask` completed-output snapshots.
 
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import { Notification } from 'electron';
 import { CardRuntimeBadgeState } from '../../shared/activeCardRuntimeRegistry';
 import { AITaskPayload, Card, canonicalizeAIProviderId } from '../../shared/types';
@@ -53,10 +54,14 @@ export interface AITaskRunState {
 export function shouldPerformWindowsAutoPaste(
   originatingHwnd: number | null,
   currentForegroundHwnd: number | null,
-  ownOverlayHwnd: number | null,
+  ownHwnds: number | ReadonlySet<number> | null,
 ): boolean {
   if (!originatingHwnd || originatingHwnd <= 0) return false;
-  if (ownOverlayHwnd && originatingHwnd === ownOverlayHwnd) return false;
+  if (typeof ownHwnds === 'number') {
+    if (ownHwnds && originatingHwnd === ownHwnds) return false;
+  } else if (ownHwnds && ownHwnds.has(originatingHwnd)) {
+    return false;
+  }
   if (!currentForegroundHwnd || currentForegroundHwnd <= 0) return false;
   return originatingHwnd === currentForegroundHwnd;
 }
@@ -67,6 +72,7 @@ export interface WindowsAITaskManagerCallbacks {
   onNotificationOpenCard: (cardId: string) => void;
   getCurrentForegroundHwnd: () => number | null;
   getOwnOverlayHwnd: () => number | null;
+  getOwnHwnds?: () => ReadonlySet<number>;
 }
 
 export class WindowsAITaskManager {
@@ -74,6 +80,7 @@ export class WindowsAITaskManager {
   private readonly handles = new Map<string, ActiveAITaskHandle>();
   private readonly originatingHwnds = new Map<string, number | null>();
   private readonly runGeneration = new Map<string, number>();
+  private readonly needsParagraphBreak = new Set<string>();
   private readonly emitTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private openResultCardId: string | null = null;
 
@@ -146,8 +153,14 @@ export class WindowsAITaskManager {
 
     const gen = (this.runGeneration.get(card.id) ?? 0) + 1;
     this.runGeneration.set(card.id, gen);
+    this.needsParagraphBreak.delete(card.id);
 
     const st: AITaskRunState = existing ?? this.getState(card.id);
+    if (payload.worktreeMode === 'direct') {
+      st.worktree = null;
+    } else if (st.worktree && !fs.existsSync(st.worktree.worktreePath)) {
+      st.worktree = null;
+    }
     st.status = 'running';
     st.sessionId = null;
     st.pendingApproval = null;
@@ -183,6 +196,12 @@ export class WindowsAITaskManager {
     };
     const gen = (this.runGeneration.get(card.id) ?? 0) + 1;
     this.runGeneration.set(card.id, gen);
+    this.needsParagraphBreak.delete(card.id);
+    if (payload.worktreeMode === 'direct') {
+      st.worktree = null;
+    } else if (st.worktree && !fs.existsSync(st.worktree.worktreePath)) {
+      st.worktree = null;
+    }
 
     st.status = 'running';
     st.pendingApproval = null;
@@ -204,15 +223,17 @@ export class WindowsAITaskManager {
   public respondToApproval(cardId: string, requestId: string, allow: boolean): void {
     const st = this.states.get(cardId);
     if (!st) return;
+    const rawInput = st.pendingApproval?.id === requestId ? st.pendingApproval.rawInput : undefined;
     st.pendingApproval = null;
     st.status = 'running';
     st.statusSubtitle = allow ? 'Approved — running…' : 'Denied — continuing…';
     this.emitState(st);
-    this.handles.get(cardId)?.sendApprovalResponse(requestId, allow);
+    this.handles.get(cardId)?.sendApprovalResponse(requestId, allow, rawInput);
   }
 
   public stopRun(cardId: string): void {
     this.runGeneration.set(cardId, (this.runGeneration.get(cardId) ?? 0) + 1);
+    this.needsParagraphBreak.delete(cardId);
     this.clearPendingEmitTimer(cardId);
     const handle = this.handles.get(cardId);
     if (handle) {
@@ -236,14 +257,22 @@ export class WindowsAITaskManager {
   }
 
   public async cleanUp(cardId: string, opts: { force?: boolean; keepBranch?: boolean } = {}): Promise<void> {
-    this.stopRun(cardId);
+    this.runGeneration.set(cardId, (this.runGeneration.get(cardId) ?? 0) + 1);
+    this.needsParagraphBreak.delete(cardId);
+    this.clearPendingEmitTimer(cardId);
+    const handle = this.handles.get(cardId);
+    if (handle) {
+      this.handles.delete(cardId);
+      if (handle.cancelAndWait) {
+        await handle.cancelAndWait();
+      } else {
+        handle.cancel();
+      }
+    }
     const info = this.states.get(cardId)?.worktree;
     if (info) {
-      try {
-        await this.worktreeManager.removeWorktree(info, opts);
-      } catch {
-        // Best-effort
-      }
+      // Surface real cleanup errors (e.g. locked file handle) instead of silently swallowing them.
+      await this.worktreeManager.removeWorktree(info, opts);
     }
     this.states.delete(cardId);
     this.originatingHwnds.delete(cardId);
@@ -300,6 +329,7 @@ export class WindowsAITaskManager {
       }
       case 'tool_started': {
         const msg = ensureAssistant();
+        if (msg.markdown.length > 0) this.needsParagraphBreak.add(cardId);
         msg.toolCalls.push({
           id: event.id,
           name: event.name,
@@ -313,6 +343,7 @@ export class WindowsAITaskManager {
       }
       case 'tool_finished': {
         const msg = ensureAssistant();
+        if (msg.markdown.length > 0) this.needsParagraphBreak.add(cardId);
         const found = msg.toolCalls.find((t) => t.id === event.id);
         if (found) {
           found.outputPreview = event.outputPreview;
@@ -323,6 +354,14 @@ export class WindowsAITaskManager {
       }
       case 'assistant_delta': {
         const msg = ensureAssistant();
+        if (
+          this.needsParagraphBreak.delete(cardId) &&
+          msg.markdown.length > 0 &&
+          !msg.markdown.endsWith('\n') &&
+          !event.text.startsWith('\n')
+        ) {
+          msg.markdown += '\n\n';
+        }
         msg.markdown += event.text;
         st.statusSubtitle = 'Writing answer…';
         break;
@@ -340,7 +379,13 @@ export class WindowsAITaskManager {
         }
         break;
       case 'turn_completed': {
-        this.handles.delete(cardId);
+        // Close stdin & tear down persistent stream-json CLI processes (e.g. Claude Code) so worktree handles are released!
+        const completedHandle = this.handles.get(cardId);
+        if (completedHandle) {
+          this.handles.delete(cardId);
+          completedHandle.cancel();
+        }
+        this.needsParagraphBreak.delete(cardId);
         const msg = ensureAssistant();
         if (event.finalMarkdown && !msg.markdown) {
           msg.markdown = event.finalMarkdown;
@@ -355,17 +400,23 @@ export class WindowsAITaskManager {
           this.postNotification(cardId, `“${cardTitle}” finished`, firstLine.slice(0, 140));
         }
         if (payload.deliveryMode === 'auto_copy_paste' && msg.markdown) {
+          const ownHwnds = this.callbacks.getOwnHwnds?.() ?? this.callbacks.getOwnOverlayHwnd();
           const safe = shouldPerformWindowsAutoPaste(
             this.originatingHwnds.get(cardId) ?? null,
             this.callbacks.getCurrentForegroundHwnd(),
-            this.callbacks.getOwnOverlayHwnd(),
+            ownHwnds,
           );
           this.callbacks.onAutoCopyOrPasteResult(cardTitle, msg.markdown, safe);
         }
         break;
       }
-      case 'turn_failed':
-        this.handles.delete(cardId);
+      case 'turn_failed': {
+        const failedHandle = this.handles.get(cardId);
+        if (failedHandle) {
+          this.handles.delete(cardId);
+          failedHandle.cancel();
+        }
+        this.needsParagraphBreak.delete(cardId);
         st.status = 'failed';
         st.pendingApproval = null;
         st.errorMessage = event.errorMessage;
@@ -375,6 +426,7 @@ export class WindowsAITaskManager {
           this.postNotification(cardId, `“${cardTitle}” failed`, event.errorMessage.slice(0, 140));
         }
         break;
+      }
     }
 
     const isHighFrequencyDelta =

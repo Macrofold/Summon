@@ -43,6 +43,7 @@ extension CanvasStore {
         profiles.count == 1
             && profiles[0].name == "Personal"
             && cardsById.isEmpty
+            && zonesById.isEmpty
             && settings.customThemes.isEmpty
     }
 
@@ -211,7 +212,7 @@ extension CanvasStore {
             pendingRevisions.removeAll()
         }
         if !pendingRevisionPruneCardIds.isEmpty {
-            let isPro = syncMetadata.entitlement.isProOrTrial
+            let isPro = syncMetadata.entitlement.hasLocalPro
             let keepCount = isPro ? 500 : VersionHistoryRecorder.basicLocalRetentionCount
             let maxAgeMs: Int64? = isPro ? (90 * 86_400 * 1000) : nil
             batch.pruneUnpinnedRevisionsForCardIds = pendingRevisionPruneCardIds.map { ($0, keepCount, maxAgeMs) }
@@ -829,7 +830,7 @@ extension CanvasStore {
             meta.syncEnabled = true
             profileSyncMeta[profileId] = meta
             dirtyProfileIds.insert(profileId)
-            enqueueWorkspaceUpsertIfSynced(profile, changedFields: ["name", "creationOrder", "masterListFrame"])
+            enqueueWorkspaceUpsertIfSynced(profile, changedFields: ["name", "creationOrder", "masterListFrame", "appBindings"])
             for zid in zoneIdsByProfile[profileId] ?? [] {
                 if let zone = zonesById[zid] {
                     var zMeta = zoneSyncMeta[zid] ?? SyncEntityMeta()
@@ -1452,8 +1453,11 @@ extension CanvasStore {
             }
         }
 
-        // 1. Workspaces (including remote-workspace-delete vs local_only card protection + name disambiguation!)
-        for wsDelta in changes.workspaces {
+        // 1. Workspaces: apply live upserts BEFORE deletes so replacing the only workspace in one pull page
+        //    never skips the delete due to `profiles.count > 1`.
+        let orderedWorkspaces = changes.workspaces.filter { $0.deletedAtMs == nil }
+            + changes.workspaces.filter { $0.deletedAtMs != nil }
+        for wsDelta in orderedWorkspaces {
             let pid = wsDelta.profile.id
             if wsDelta.deletedAtMs != nil {
                 let localOnlyCards = (cardIdsByProfile[pid] ?? []).filter { !isCardSyncEnabled($0) }

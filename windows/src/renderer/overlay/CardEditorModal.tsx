@@ -36,11 +36,14 @@ export const CardEditorModal: React.FC = () => {
   const navigateEditorBack = useCanvasStore((s) => s.navigateEditorBack);
   const openCardEditor = useCanvasStore((s) => s.openCardEditor);
   const expandBrowserCard = useCanvasStore((s) => s.expandBrowserCard);
+  const activateCard = useCanvasStore((s) => s.activateCard);
   const setHighlightedCardId = useCanvasStore((s) => s.setHighlightedCardId);
   const setDeleteConfirmCardId = useCanvasStore((s) => s.setDeleteConfirmCardId);
   const showToast = useCanvasStore((s) => s.showToast);
 
   const [liveFrame, setLiveFrame] = useState<StoredRect | null>(null);
+  const pendingCommitFrameRef = useRef<StoredRect | null>(null);
+  const snippetInsertTextRef = useRef<((text: string) => void) | null>(null);
   const [titleInput, setTitleInput] = useState('');
   const [symbolPickerOpen, setSymbolPickerOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -127,9 +130,24 @@ export const CardEditorModal: React.FC = () => {
     return getSortedBacklinksForCard(card.id, backlinksByTarget, cardsById);
   }, [card, backlinksByTarget, cardsById]);
 
+  const adapted = adaptedEditorFrame(storedEditorFrame, usableSize);
+
+  useEffect(() => {
+    const pending = pendingCommitFrameRef.current;
+    if (!pending) return;
+    if (
+      Math.abs(adapted.x - pending.x) < 1 &&
+      Math.abs(adapted.y - pending.y) < 1 &&
+      Math.abs(adapted.width - pending.width) < 1 &&
+      Math.abs(adapted.height - pending.height) < 1
+    ) {
+      pendingCommitFrameRef.current = null;
+      setLiveFrame(null);
+    }
+  }, [adapted.x, adapted.y, adapted.width, adapted.height]);
+
   if (!editingCardId || !card) return null;
 
-  const adapted = adaptedEditorFrame(storedEditorFrame, usableSize);
   const activeFrame = liveFrame ?? adapted;
   const lowContrast = isLowContrast(card.foregroundColorHex, card.backgroundColorHex);
   const titleInvalid = titleInput.trim().length === 0;
@@ -232,9 +250,12 @@ export const CardEditorModal: React.FC = () => {
     } catch {
       // Ignore
     }
-    setLiveFrame(null);
     if (drag.latest) {
+      pendingCommitFrameRef.current = drag.latest;
+      setLiveFrame(drag.latest);
       void mutate({ type: 'updatePortableSettings', patch: { editorFrame: drag.latest } });
+    } else {
+      setLiveFrame(null);
     }
   };
 
@@ -378,6 +399,7 @@ export const CardEditorModal: React.FC = () => {
               cardTitle={card.title}
               segments={card.segments}
               restoreCaretPos={restoreCaretPos}
+              insertTextRef={snippetInsertTextRef}
               onChangeSegments={(next) =>
                 void mutate({ type: 'updateCard', cardId: card.id, patch: { segments: next } })
               }
@@ -404,13 +426,18 @@ export const CardEditorModal: React.FC = () => {
                     type="button"
                     className="summon-btn"
                     style={{ fontSize: 11, padding: '2px 6px' }}
-                    onClick={() =>
-                      void mutate({
-                        type: 'updateCard',
-                        cardId: card.id,
-                        patch: { segments: [...card.segments, { type: 'text', text: tok }] },
-                      })
-                    }
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      if (snippetInsertTextRef.current) {
+                        snippetInsertTextRef.current(tok);
+                      } else {
+                        void mutate({
+                          type: 'updateCard',
+                          cardId: card.id,
+                          patch: { segments: [...card.segments, { type: 'text', text: tok }] },
+                        });
+                      }
+                    }}
                   >
                     {tok}
                   </button>
@@ -631,16 +658,7 @@ export const CardEditorModal: React.FC = () => {
                   type="button"
                   className="summon-btn primary"
                   style={{ padding: '3px 8px', fontSize: 11.5 }}
-                  onClick={async () => {
-                    const cfg = await window.summon.termResolveConfig(card.id);
-                    const res = await window.summon.termRunIfIdle({
-                      cardId: card.id,
-                      effectiveDirectory: cfg.effectiveDirectory,
-                      effectiveShell: cfg.effectiveShell,
-                      command: card.terminalCommand,
-                    });
-                    if (res.busy) showToast('Terminal is currently running a command.', 'info');
-                  }}
+                  onClick={() => void activateCard(card.id)}
                 >
                   Run
                 </button>
@@ -980,7 +998,8 @@ export const CardEditorModal: React.FC = () => {
         usableSize={usableSize}
         onResizePreview={(next) => setLiveFrame(next)}
         onResizeCommit={(final) => {
-          setLiveFrame(null);
+          pendingCommitFrameRef.current = final;
+          setLiveFrame(final);
           void mutate({ type: 'updatePortableSettings', patch: { editorFrame: final } });
         }}
       />

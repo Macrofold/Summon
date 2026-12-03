@@ -1,6 +1,7 @@
 // Direct HTTPS SSE / NDJSON streaming client for BYOK APIs (Anthropic, OpenAI, OpenRouter, Gemini) & Ollama (`EXP07`).
 
 import { AIStreamEvent, ActiveAITaskHandle } from './agentHarnessAdapters';
+import { BYOK_PROVIDERS } from './aiAgentRegistry';
 
 export interface DirectChatTurn {
   role: 'user' | 'assistant';
@@ -120,9 +121,10 @@ export function startDirectLLMStream(opts: {
         body = { model: opts.modelId, stream: true, messages };
       } else {
         if (!opts.apiKey) {
+          const friendlyName = BYOK_PROVIDERS.find((p) => p.id === opts.providerId)?.displayName ?? opts.providerId;
           opts.onEvent({
             type: 'turn_failed',
-            errorMessage: `Missing API key for ${opts.providerId}. Configure it in Settings → AI & Agents.`,
+            errorMessage: `Missing API key for ${friendlyName}. Configure it in Settings → AI & Agents.`,
           });
           return;
         }
@@ -140,8 +142,16 @@ export function startDirectLLMStream(opts: {
             ...(opts.systemInstructions.trim() ? { system: opts.systemInstructions.trim() } : {}),
           };
         } else if (opts.providerId === 'byok:gemini') {
+          const trimmedModel = opts.modelId.trim();
+          if (!trimmedModel || trimmedModel.includes('..') || /[\\/:?#]/.test(trimmedModel)) {
+            opts.onEvent({
+              type: 'turn_failed',
+              errorMessage: `Invalid Gemini model identifier: ${opts.modelId}`,
+            });
+            return;
+          }
           mode = 'gemini';
-          url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(opts.modelId)}:streamGenerateContent?alt=sse`;
+          url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(trimmedModel)}:streamGenerateContent?alt=sse`;
           headers['x-goog-api-key'] = opts.apiKey;
           body = {
             contents: opts.history.map((t) => ({
@@ -217,42 +227,59 @@ export function startDirectLLMStream(opts: {
       let accumulated = '';
       let failed = false;
 
+      const processLine = (line: string): boolean => {
+        if (!line) return false;
+        if (mode === 'ollama') {
+          const parsed = parseOllamaNDJSONLine(line);
+          for (const ev of parsed.events) {
+            if (ev.type === 'assistant_delta') accumulated += ev.text;
+            if (ev.type === 'turn_failed') failed = true;
+            opts.onEvent(ev);
+          }
+          return parsed.done || failed;
+        }
+        if (line.startsWith('data:')) {
+          const data = line.slice(5).trim();
+          const events =
+            mode === 'anthropic'
+              ? parseAnthropicSSEData(data)
+              : mode === 'gemini'
+                ? parseGeminiSSEData(data)
+                : parseOpenAISSEData(data);
+          for (const ev of events) {
+            if (ev.type === 'assistant_delta') accumulated += ev.text;
+            if (ev.type === 'turn_failed') failed = true;
+            opts.onEvent(ev);
+          }
+          return failed;
+        }
+        return false;
+      };
+
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
         buf += decoder.decode(value, { stream: true });
         let nl = buf.indexOf('\n');
+        let stopEarly = false;
         while (nl >= 0) {
           const line = buf.slice(0, nl).trim();
           buf = buf.slice(nl + 1);
           nl = buf.indexOf('\n');
-          if (!line) continue;
-
-          if (mode === 'ollama') {
-            const parsed = parseOllamaNDJSONLine(line);
-            for (const ev of parsed.events) {
-              if (ev.type === 'assistant_delta') accumulated += ev.text;
-              if (ev.type === 'turn_failed') failed = true;
-              opts.onEvent(ev);
-            }
-            if (parsed.done || failed) break;
-          } else if (line.startsWith('data:')) {
-            const data = line.slice(5).trim();
-            const events =
-              mode === 'anthropic'
-                ? parseAnthropicSSEData(data)
-                : mode === 'gemini'
-                  ? parseGeminiSSEData(data)
-                  : parseOpenAISSEData(data);
-            for (const ev of events) {
-              if (ev.type === 'assistant_delta') accumulated += ev.text;
-              if (ev.type === 'turn_failed') failed = true;
-              opts.onEvent(ev);
-            }
-            if (failed) break;
+          if (processLine(line)) {
+            stopEarly = true;
+            break;
           }
         }
-        if (failed) break;
+        if (stopEarly || failed) break;
+      }
+
+      // Flush final decoder bytes and any trailing SSE/NDJSON line without a terminating newline.
+      buf += decoder.decode();
+      if (!failed && buf.trim()) {
+        for (const trailing of buf.split(/\r?\n/)) {
+          if (processLine(trailing.trim())) break;
+        }
       }
 
       if (!failed) {
@@ -271,6 +298,10 @@ export function startDirectLLMStream(opts: {
     sendApprovalResponse(): void {},
     cancel(): void {
       controller.abort();
+    },
+    cancelAndWait(): Promise<void> {
+      controller.abort();
+      return Promise.resolve();
     },
   };
 }

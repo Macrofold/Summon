@@ -45,6 +45,16 @@ public final class BrowserSession: NSObject, WKNavigationDelegate, WKUIDelegate,
         super.init()
     }
 
+    /// Ensures the backing `WKWebView` is live and loaded WITHOUT expanding the main-overlay browser card
+    /// (used when hosting the live session directly inside a floating Tear-Off Pinned Card panel).
+    public func ensureLive(homeURL: String) {
+        if !isSessionAlive || webView == nil {
+            createWebView()
+            isSessionAlive = true
+            navigate(to: Self.normalizedURLString(homeURL))
+        }
+    }
+
     /// Expands the browser card; creates & loads the configured home URL if not already live,
     /// or navigates immediately when `navigateToOverride` is explicitly provided (e.g. filled `{{placeholders}}`).
     public func expand(homeURL: String, navigateToOverride: String? = nil) {

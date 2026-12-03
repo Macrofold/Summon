@@ -131,6 +131,11 @@ export const EmbeddedTerminal: React.FC<EmbeddedTerminalProps> = ({
       if (!startedRef.current) {
         startedRef.current = true;
         if (!autoStartShellIfStopped) {
+          const existing = await window.summon.termGetState?.(cardId).catch(() => null);
+          if (cancelled) return;
+          if (existing?.started && existing.replayBuffer) {
+            term.write(existing.replayBuffer);
+          }
           readyForLiveOutput = true;
           void window.summon.termResize(cardId, cols, rows);
           if (autoFocusRef.current) term.focus();

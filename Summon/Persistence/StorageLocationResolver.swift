@@ -174,25 +174,27 @@ public enum StorageLocationResolver {
                 attributes: [.posixPermissions: 0o700]
             )
 
-            // 1. Copy SHA-256 label image assets first so cards never reference missing images
-            let legacyAssets = legacyDir.appendingPathComponent("assets", isDirectory: true)
-            let destAssets = destinationDir.appendingPathComponent("assets", isDirectory: true)
-            if fm.fileExists(atPath: legacyAssets.path) {
-                try fm.createDirectory(
-                    at: destAssets,
-                    withIntermediateDirectories: true,
-                    attributes: [.posixPermissions: 0o700]
-                )
-                let files = try fm.contentsOfDirectory(
-                    at: legacyAssets,
-                    includingPropertiesForKeys: [.isRegularFileKey],
-                    options: [.skipsHiddenFiles]
-                )
-                for file in files {
-                    let target = destAssets.appendingPathComponent(file.lastPathComponent, isDirectory: false)
-                    if !fm.fileExists(atPath: target.path) {
-                        try fm.copyItem(at: file, to: target)
-                        try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: target.path)
+            // 1. Copy SHA-256 label image assets AND File Board Managed Vault files first so cards never reference missing files
+            for subdir in ["assets", "vault"] {
+                let legacySubdir = legacyDir.appendingPathComponent(subdir, isDirectory: true)
+                let destSubdir = destinationDir.appendingPathComponent(subdir, isDirectory: true)
+                if fm.fileExists(atPath: legacySubdir.path) {
+                    try fm.createDirectory(
+                        at: destSubdir,
+                        withIntermediateDirectories: true,
+                        attributes: [.posixPermissions: 0o700]
+                    )
+                    let files = try fm.contentsOfDirectory(
+                        at: legacySubdir,
+                        includingPropertiesForKeys: [.isRegularFileKey],
+                        options: [.skipsHiddenFiles]
+                    )
+                    for file in files {
+                        let target = destSubdir.appendingPathComponent(file.lastPathComponent, isDirectory: false)
+                        if !fm.fileExists(atPath: target.path) {
+                            try fm.copyItem(at: file, to: target)
+                            try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: target.path)
+                        }
                     }
                 }
             }

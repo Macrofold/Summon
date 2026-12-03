@@ -163,8 +163,14 @@ export class PinnedWindowManager {
     win.on('moved', persistBounds);
     win.on('resized', persistBounds);
     win.on('closed', () => {
-      this.windowsByCardId.delete(cardId);
+      const hadWindow = this.windowsByCardId.delete(cardId);
+      const cur = this.statesByCardId.get(cardId);
+      this.statesByCardId.delete(cardId);
       this.tempUnlockedCardIds.delete(cardId);
+      if (hadWindow) {
+        // OS-initiated close (e.g., Alt+F4 or taskbar close) rather than `unpinCard()`
+        this.opts.onPersistState(cardId, cur ? { ...cur, isPinned: false } : null);
+      }
       this.refreshAltHoverPoller();
       this.opts.onPinnedListChanged?.();
     });
@@ -231,10 +237,14 @@ export class PinnedWindowManager {
     if (!win || win.isDestroyed()) return;
     const area = screen.getPrimaryDisplay().workArea;
     const b = win.getBounds();
-    win.setPosition(
-      Math.round(area.x + (area.width - b.width) / 2),
-      Math.round(area.y + (area.height - b.height) / 2)
-    );
+    const nextX = Math.round(area.x + (area.width - b.width) / 2);
+    const nextY = Math.round(area.y + (area.height - b.height) / 2);
+    win.setPosition(nextX, nextY);
+    const cur = this.statesByCardId.get(cardId);
+    if (cur) {
+      cur.frame = { x: nextX, y: nextY, width: b.width, height: b.height };
+      this.opts.onPersistState(cardId, { ...cur });
+    }
     win.showInactive();
   }
 

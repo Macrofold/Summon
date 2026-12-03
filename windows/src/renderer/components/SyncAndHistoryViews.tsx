@@ -264,7 +264,7 @@ export const AccountSettingsTab: React.FC<{
                   className="summon-btn primary"
                   onClick={() => void window.summon.browserOpenExternal('https://account.getsummon.app/billing')}
                 >
-                  Upgrade to Pro ↗
+                  Unlock Pro ($29) or Cloud Sync ($3.99/mo) ↗
                 </button>
               </div>
             )}

@@ -31,15 +31,28 @@ public struct EntitlementState: Codable, Equatable, Hashable, Sendable {
     public var source: EntitlementSource
     public var status: EntitlementStatus
     public var proUnlockedPermanently: Bool
+    public var hasStripeCustomer: Bool
+    public var serverHasLocalPro: Bool?
+    public var serverHasCloudSync: Bool?
     public var trialEndsAt: Date?
     public var currentPeriodEnd: Date?
     public var cloudArchiveUntil: Date?
+
+    private enum CodingKeys: String, CodingKey {
+        case plan, source, status, proUnlockedPermanently, hasStripeCustomer
+        case serverHasLocalPro = "hasLocalPro"
+        case serverHasCloudSync = "hasCloudSync"
+        case trialEndsAt, currentPeriodEnd, cloudArchiveUntil
+    }
 
     public init(
         plan: AccountPlan = .basic,
         source: EntitlementSource = .none,
         status: EntitlementStatus = .inactive,
         proUnlockedPermanently: Bool = false,
+        hasStripeCustomer: Bool = false,
+        serverHasLocalPro: Bool? = nil,
+        serverHasCloudSync: Bool? = nil,
         trialEndsAt: Date? = nil,
         currentPeriodEnd: Date? = nil,
         cloudArchiveUntil: Date? = nil
@@ -48,6 +61,9 @@ public struct EntitlementState: Codable, Equatable, Hashable, Sendable {
         self.source = source
         self.status = status
         self.proUnlockedPermanently = proUnlockedPermanently
+        self.hasStripeCustomer = hasStripeCustomer
+        self.serverHasLocalPro = serverHasLocalPro
+        self.serverHasCloudSync = serverHasCloudSync
         self.trialEndsAt = trialEndsAt
         self.currentPeriodEnd = currentPeriodEnd
         self.cloudArchiveUntil = cloudArchiveUntil
@@ -59,6 +75,9 @@ public struct EntitlementState: Codable, Equatable, Hashable, Sendable {
         self.source = try c.decodeIfPresent(EntitlementSource.self, forKey: .source) ?? .none
         self.status = try c.decodeIfPresent(EntitlementStatus.self, forKey: .status) ?? .inactive
         self.proUnlockedPermanently = try c.decodeIfPresent(Bool.self, forKey: .proUnlockedPermanently) ?? false
+        self.hasStripeCustomer = try c.decodeIfPresent(Bool.self, forKey: .hasStripeCustomer) ?? false
+        self.serverHasLocalPro = try c.decodeIfPresent(Bool.self, forKey: .serverHasLocalPro)
+        self.serverHasCloudSync = try c.decodeIfPresent(Bool.self, forKey: .serverHasCloudSync)
         self.trialEndsAt = try c.decodeIfPresent(Date.self, forKey: .trialEndsAt)
         self.currentPeriodEnd = try c.decodeIfPresent(Date.self, forKey: .currentPeriodEnd)
         self.cloudArchiveUntil = try c.decodeIfPresent(Date.self, forKey: .cloudArchiveUntil)
@@ -70,13 +89,19 @@ public struct EntitlementState: Codable, Equatable, Hashable, Sendable {
 
     /// True whenever Personal Cloud Sync ($3.99/mo subscription or active 14-day trial) is active.
     public var hasCloudSync: Bool {
+        if let serverHasCloudSync {
+            return serverHasCloudSync
+        }
         if isTrialActive { return true }
         return plan == .pro && (status == .active || status == .gracePeriod)
     }
 
     /// True whenever local Pro features ($29 one-time unlock, active trial, or active Cloud Sync) are unlocked.
     public var hasLocalPro: Bool {
-        proUnlockedPermanently || hasCloudSync
+        if let serverHasLocalPro {
+            return serverHasLocalPro || proUnlockedPermanently
+        }
+        return proUnlockedPermanently || hasCloudSync
     }
 
     /// Compatibility helper used by Cloud Sync and plan-limit checks.

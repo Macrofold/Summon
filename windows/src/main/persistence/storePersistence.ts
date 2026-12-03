@@ -200,7 +200,7 @@ function parsePortableStoreRaw(raw: unknown): {
     }
   }
 
-  const knownRoot = new Set(['schemaVersion', 'profiles', 'cards', 'settings', 'drafts']);
+  const knownRoot = new Set(['schemaVersion', 'profiles', 'zones', 'cards', 'settings', 'drafts']);
   let unknownFields: Record<string, unknown> | undefined;
   for (const key of Object.keys(obj)) {
     if (!knownRoot.has(key)) {

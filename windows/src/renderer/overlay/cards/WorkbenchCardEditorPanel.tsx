@@ -467,7 +467,7 @@ export const WorkbenchCardEditorPanel: React.FC<WorkbenchCardEditorPanelProps> =
                   )}
                   {step.kind === 'card' && step.targetCardId && cardsById[step.targetCardId]?.cardType === 'ai_task' && (
                     <select
-                      value={step.aiRunMode ?? 'wait'}
+                      value={step.aiRunMode === 'background' ? 'background' : 'wait'}
                       onChange={(e) => {
                         const next = [...mp.steps];
                         next[idx] = { ...step, aiRunMode: e.target.value as MacroStep['aiRunMode'] };
@@ -476,7 +476,7 @@ export const WorkbenchCardEditorPanel: React.FC<WorkbenchCardEditorPanelProps> =
                       style={{ fontSize: 11, padding: '2px 4px', borderRadius: 6 }}
                     >
                       <option value="wait">Wait for output</option>
-                      <option value="fire_and_forget">Run in background</option>
+                      <option value="background">Run in background</option>
                     </select>
                   )}
                 </>

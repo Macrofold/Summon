@@ -58,17 +58,20 @@ final class AtMentionSession {
 final class EmbeddedCardAttachment: NSTextAttachment {
     let occurrenceId: UUID
     let targetCardId: UUID
+    let options: CardReferenceOptions?
     weak var store: CanvasStore?
     var onEditChild: (@MainActor (UUID) -> Void)?
 
     init(
         occurrenceId: UUID = UUID(),
         targetCardId: UUID,
+        options: CardReferenceOptions? = nil,
         store: CanvasStore?,
         onEditChild: (@MainActor (UUID) -> Void)?
     ) {
         self.occurrenceId = occurrenceId
         self.targetCardId = targetCardId
+        self.options = options
         self.store = store
         self.onEditChild = onEditChild
         super.init(data: nil, ofType: nil)
@@ -77,6 +80,7 @@ final class EmbeddedCardAttachment: NSTextAttachment {
     required init?(coder: NSCoder) {
         self.occurrenceId = UUID()
         self.targetCardId = UUID()
+        self.options = nil
         super.init(coder: coder)
     }
 
@@ -302,6 +306,7 @@ final class ReferenceNSTextView: NSTextView {
                 let attachment = EmbeddedCardAttachment(
                     occurrenceId: ref.occurrenceId,
                     targetCardId: ref.targetCardId,
+                    options: ref.options,
                     store: store,
                     onEditChild: { [weak self] childId in
                         self?.onEditChildCard?(childId)
@@ -344,7 +349,8 @@ final class ReferenceNSTextView: NSTextView {
                 for _ in 0..<subRange.length {
                     segments.append(.reference(CardReference(
                         occurrenceId: attachment.occurrenceId,
-                        targetCardId: attachment.targetCardId
+                        targetCardId: attachment.targetCardId,
+                        options: attachment.options
                     )))
                 }
             } else {
@@ -464,8 +470,17 @@ final class ReferenceNSTextView: NSTextView {
                 onShowTransientError?(rejection.detailedMessage)
                 // Revert editor contents cleanly to the last valid stored segments
                 if let validCard = store.card(by: cardId) {
+                    let validSegments: [ContentSegment]
+                    switch validCard.cardType {
+                    case .aiTask:
+                        validSegments = validCard.typePayload.aiTaskPayload?.promptSegments ?? validCard.segments
+                    case .launcher:
+                        validSegments = validCard.typePayload.launcherPayload?.shortcutInputSegments ?? validCard.segments
+                    default:
+                        validSegments = validCard.segments
+                    }
                     let font = AppTypography.nsBodyFont(store.settings.readingTextScale)
-                    loadSegments(validCard.segments, caretLocation: selectedRange().location, font: font)
+                    loadSegments(validSegments, caretLocation: selectedRange().location, font: font)
                 }
                 closeMentionPicker()
                 return
@@ -610,6 +625,43 @@ final class ReferenceNSTextView: NSTextView {
             textStorage.replaceCharacters(in: replaceRange, with: attachAttr)
             textStorage.endEditing()
             setSelectedRange(NSRange(location: replaceRange.location + 1, length: 0))
+            didChangeText()
+        }
+    }
+
+    /// Inserts a validated `@Card` attachment directly at the current selection (used by "+ Add @Card" menus).
+    func insertCardReferenceAtSelection(_ targetCard: Card) {
+        guard let store, let cardId, let textStorage else { return }
+        if let rejection = ReferenceGraph.validateReference(
+            from: cardId,
+            to: targetCard.id,
+            in: store.activeProfileId,
+            cardsById: store.cardsById,
+            requireProseReferenceTarget: true
+        ) {
+            onShowTransientError?(rejection.detailedMessage)
+            return
+        }
+        let range = selectedRange()
+        let attachment = EmbeddedCardAttachment(
+            occurrenceId: UUID(),
+            targetCardId: targetCard.id,
+            store: store,
+            onEditChild: { [weak self] childId in
+                self?.onEditChildCard?(childId)
+            }
+        )
+        let font = AppTypography.nsBodyFont(store.settings.readingTextScale)
+        let attachAttr = NSMutableAttributedString(attachment: attachment)
+        attachAttr.addAttributes([
+            .font: font,
+            .foregroundColor: activeTextColor
+        ], range: NSRange(location: 0, length: attachAttr.length))
+        if shouldChangeText(in: range, replacementString: "\u{FFFC}") {
+            textStorage.beginEditing()
+            textStorage.replaceCharacters(in: range, with: attachAttr)
+            textStorage.endEditing()
+            setSelectedRange(NSRange(location: range.location + 1, length: 0))
             didChangeText()
         }
     }
@@ -769,6 +821,7 @@ final class ReferenceNSTextView: NSTextView {
                 let attachment = EmbeddedCardAttachment(
                     occurrenceId: UUID(), // Distinct occurrence identity
                     targetCardId: ref.targetCardId,
+                    options: ref.options,
                     store: store,
                     onEditChild: { [weak self] childId in
                         self?.onEditChildCard?(childId)

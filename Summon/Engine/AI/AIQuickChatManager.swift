@@ -143,27 +143,35 @@ public final class AIQuickChatManager {
             let baseDir = workingDirectoryOverride ?? payload.workingDirectory
             var effectiveDir = baseDir.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? NSHomeDirectory() : baseDir
 
-            if payload.worktreeMode == .isolatedWorktree && self.activeWorktreeByCardId[cardId] == nil {
-                do {
-                    let wt = try await self.worktreeManager.createWorktree(
-                        projectDirectory: effectiveDir,
-                        cardId: cardId,
-                        cardTitle: card.title,
-                        baseBranch: payload.baseBranch,
-                        branchPattern: "summon/chat-{slug}-{ts}",
-                        copyUntrackedEnv: payload.copyUntrackedEnv
-                    )
-                    if Task.isCancelled {
-                        try? await self.worktreeManager.removeWorktree(wt, force: true, keepBranch: false)
+            if payload.worktreeMode == .off {
+                self.activeWorktreeByCardId.removeValue(forKey: cardId)
+            } else if payload.worktreeMode == .isolatedWorktree {
+                if let existingWT = self.activeWorktreeByCardId[cardId],
+                   FileManager.default.fileExists(atPath: existingWT.worktreePath) {
+                    effectiveDir = existingWT.worktreePath
+                } else {
+                    self.activeWorktreeByCardId.removeValue(forKey: cardId)
+                    do {
+                        let wt = try await self.worktreeManager.createWorktree(
+                            projectDirectory: effectiveDir,
+                            cardId: cardId,
+                            cardTitle: card.title,
+                            baseBranch: payload.baseBranch,
+                            branchPattern: "summon/chat-{slug}-{ts}",
+                            copyUntrackedEnv: payload.copyUntrackedEnv
+                        )
+                        if Task.isCancelled {
+                            try? await self.worktreeManager.removeWorktree(wt, force: true, keepBranch: false)
+                            return
+                        }
+                        self.activeWorktreeByCardId[cardId] = wt
+                        effectiveDir = wt.worktreePath
+                    } catch {
+                        if !Task.isCancelled {
+                            self.statusErrorByCardId[cardId] = error.localizedDescription
+                        }
                         return
                     }
-                    self.activeWorktreeByCardId[cardId] = wt
-                    effectiveDir = wt.worktreePath
-                } catch {
-                    if !Task.isCancelled {
-                        self.statusErrorByCardId[cardId] = error.localizedDescription
-                    }
-                    return
                 }
             }
 

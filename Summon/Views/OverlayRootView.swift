@@ -205,6 +205,7 @@ private struct DedicatedCardsLayer: View {
     var body: some View {
         let usableSize = store.usableCanvasSize
         let activeDrag = store.activeZoneDrag
+        let copiedCardId = store.copiedToast?.cardId
         ForEach(store.activeDedicatedCardsOrdered) { card in
             let displayFrame = GeometryAdapter.adaptedCardFrame(
                 stored: card.frame.cgRect,
@@ -217,6 +218,7 @@ private struct DedicatedCardsLayer: View {
                 card: card,
                 displayFrame: displayFrame,
                 zoneDragOffset: zoneDelta,
+                isJustCopied: copiedCardId == card.id,
                 store: store,
                 onHoverCardChanged: onHoverCardChanged,
                 onFocusCardChanged: onFocusCardChanged
@@ -280,7 +282,7 @@ private struct ExpandedBrowsersLayer: View {
     let store: CanvasStore
 
     var body: some View {
-        ForEach(store.activeProfileCardsSorted.filter { $0.cardType == .browser }) { card in
+        ForEach(store.activeProfileCardsSorted.filter { $0.cardType == .browser && !store.pinnedCardIds.contains($0.id) }) { card in
             if let session = store.browserManager.session(for: card.id), session.isExpanded {
                 ExpandedBrowserCardView(card: card, session: session, store: store)
             }

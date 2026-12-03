@@ -23,8 +23,11 @@ public enum DirectLLMStreamClient {
         public init(task: Task<Void, Never>) {
             self.task = task
         }
-        public func sendApprovalResponse(requestId: String, allow: Bool) async {}
+        public func sendApprovalResponse(requestId: String, allow: Bool, rawInputJSON: String?) async {}
         public func cancel() async {
+            task.cancel()
+        }
+        public func terminateImmediately() {
             task.cancel()
         }
     }
@@ -62,7 +65,8 @@ public enum DirectLLMStreamClient {
                 }
 
                 guard let key = apiKey, !key.isEmpty else {
-                    onEvent(.turnFailed(errorMessage: "Missing API key for \(providerId). Configure it in Settings → AI & Agents."))
+                    let friendlyName = BYOKProviderKind(rawValue: providerId)?.displayName ?? providerId
+                    onEvent(.turnFailed(errorMessage: "Missing API key for \(friendlyName). Configure it in Settings → AI & Agents."))
                     return
                 }
 
@@ -232,6 +236,7 @@ public enum DirectLLMStreamClient {
     ) async throws {
         guard let url = URL(string: "https://api.anthropic.com/v1/messages") else { return }
         var req = URLRequest(url: url)
+        req.timeoutInterval = 300
         req.httpMethod = "POST"
         req.setValue(apiKey, forHTTPHeaderField: "x-api-key")
         req.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
@@ -284,6 +289,7 @@ public enum DirectLLMStreamClient {
             return
         }
         var req = URLRequest(url: url)
+        req.timeoutInterval = 300
         req.httpMethod = "POST"
         req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -326,12 +332,17 @@ public enum DirectLLMStreamClient {
         history: [DirectChatTurn],
         onEvent: @escaping @Sendable (AIStreamEvent) -> Void
     ) async throws {
-        let encodedModel = modelId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? modelId
-        guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(encodedModel):streamGenerateContent?alt=sse") else {
+        let trimmedModel = modelId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let allowedSegment = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._"))
+        guard !trimmedModel.isEmpty,
+              !trimmedModel.contains(".."),
+              let encodedModel = trimmedModel.addingPercentEncoding(withAllowedCharacters: allowedSegment),
+              let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(encodedModel):streamGenerateContent?alt=sse") else {
             onEvent(.turnFailed(errorMessage: "Invalid Gemini model identifier: \(modelId)"))
             return
         }
         var req = URLRequest(url: url)
+        req.timeoutInterval = 300
         req.httpMethod = "POST"
         req.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -379,6 +390,7 @@ public enum DirectLLMStreamClient {
             return
         }
         var req = URLRequest(url: url)
+        req.timeoutInterval = 300
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
 

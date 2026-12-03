@@ -2,6 +2,7 @@
 // lossless ContentSegment[] serialization, `@` mention picker + `@@` escape, and process-private clipboard.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Editor, JSONContent, Node, mergeAttributes } from '@tiptap/core';
 import { EditorContent, NodeViewProps, NodeViewWrapper, ReactNodeViewRenderer, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
@@ -195,6 +196,7 @@ export interface SnippetEditorProps {
   cardTitle: string;
   segments: ContentSegment[];
   restoreCaretPos?: number | null;
+  insertTextRef?: React.MutableRefObject<((text: string) => void) | null>;
   onChangeSegments: (next: ContentSegment[]) => void;
 }
 
@@ -204,12 +206,14 @@ export const SnippetEditor: React.FC<SnippetEditorProps> = ({
   cardTitle,
   segments,
   restoreCaretPos,
+  insertTextRef,
   onChangeSegments,
 }) => {
   const searchIndex = useCanvasStore((s) => s.searchIndex);
   const backlinksByTarget = useCanvasStore((s) => s.backlinksByTarget);
   const cardsById = useCanvasStore((s) => s.cardsById);
   const showToast = useCanvasStore((s) => s.showToast);
+  const clearEditorRestoreCaretPos = useCanvasStore((s) => s.clearEditorRestoreCaretPos);
 
   const [mention, setMention] = useState<MentionTriggerState | null>(null);
   const [selectedIdx, setSelectedIdx] = useState(0);
@@ -338,8 +342,25 @@ export const SnippetEditor: React.FC<SnippetEditorProps> = ({
     if (typeof restoreCaretPos === 'number') {
       const safePos = Math.max(1, Math.min(editor.state.doc.content.size, restoreCaretPos));
       editor.commands.focus(safePos);
+      // Consume one-shot caret restoration so subsequent keystrokes never jump the cursor back
+      clearEditorRestoreCaretPos();
     }
-  }, [editor, cardId, segments, restoreCaretPos]);
+  }, [editor, cardId, segments, restoreCaretPos, clearEditorRestoreCaretPos]);
+
+  // Expose caret-aware text insertion for placeholder quick-insert chips
+  useEffect(() => {
+    if (!insertTextRef) return;
+    if (!editor) {
+      insertTextRef.current = null;
+      return;
+    }
+    insertTextRef.current = (text: string) => {
+      editor.chain().focus().insertContent(text).run();
+    };
+    return () => {
+      insertTextRef.current = null;
+    };
+  }, [editor, insertTextRef]);
 
   const insertReference = useCallback(
     (result: CardSearchResult) => {
@@ -466,98 +487,100 @@ export const SnippetEditor: React.FC<SnippetEditorProps> = ({
         Type <code>@</code> to link another card · Type <code>@@</code> for a literal @ symbol
       </div>
 
-      {mention && (
-        <div
-          className="summon-panel"
-          style={{
-            position: 'fixed',
-            left: Math.min(mention.anchorX, window.innerWidth - 350),
-            top: Math.min(mention.anchorY, window.innerHeight - 270),
-            width: 336,
-            maxHeight: 256,
-            overflowY: 'auto',
-            zIndex: 990,
-            padding: 6,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 2,
-          }}
-        >
-          {mentionResults.length === 0 ? (
-            <div style={{ padding: '10px 8px', fontSize: 12, color: 'var(--text-secondary)' }}>
-              No matching cards in this profile.
-            </div>
-          ) : (
-            mentionResults.map((res, idx) => {
-              const active = idx === selectedIdx;
-              return (
-                <button
-                  key={res.card.id}
-                  type="button"
-                  disabled={!res.isSelectable}
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    insertReference(res);
-                  }}
-                  onMouseEnter={() => setSelectedIdx(idx)}
-                  style={{
-                    width: '100%',
-                    textAlign: 'left',
-                    padding: '6px 8px',
-                    borderRadius: 7,
-                    border: 'none',
-                    background: active ? 'var(--bg-subtle)' : 'transparent',
-                    opacity: res.isSelectable ? 1 : 0.48,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 2,
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                    <span style={{ fontWeight: 600, fontSize: 12.5 }}>
-                      <HighlightedText text={res.card.title} range={res.titleHighlightRange} />
-                    </span>
-                    {res.tier && (
-                      <span
+      {mention &&
+        createPortal(
+          <div
+            className="summon-panel"
+            style={{
+              position: 'fixed',
+              left: Math.max(8, Math.min(mention.anchorX, window.innerWidth - 350)),
+              top: Math.max(8, Math.min(mention.anchorY, window.innerHeight - 270)),
+              width: 336,
+              maxHeight: 256,
+              overflowY: 'auto',
+              zIndex: 990,
+              padding: 6,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 2,
+            }}
+          >
+            {mentionResults.length === 0 ? (
+              <div style={{ padding: '10px 8px', fontSize: 12, color: 'var(--text-secondary)' }}>
+                No matching cards in this profile.
+              </div>
+            ) : (
+              mentionResults.map((res, idx) => {
+                const active = idx === selectedIdx;
+                return (
+                  <button
+                    key={res.card.id}
+                    type="button"
+                    disabled={!res.isSelectable}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      insertReference(res);
+                    }}
+                    onMouseEnter={() => setSelectedIdx(idx)}
+                    style={{
+                      width: '100%',
+                      textAlign: 'left',
+                      padding: '6px 8px',
+                      borderRadius: 7,
+                      border: 'none',
+                      background: active ? 'var(--bg-subtle)' : 'transparent',
+                      opacity: res.isSelectable ? 1 : 0.48,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 2,
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                      <span style={{ fontWeight: 600, fontSize: 12.5 }}>
+                        <HighlightedText text={res.card.title} range={res.titleHighlightRange} />
+                      </span>
+                      {res.tier && (
+                        <span
+                          style={{
+                            fontSize: 10,
+                            padding: '1px 5px',
+                            borderRadius: 4,
+                            background: 'var(--bg-header)',
+                            color: 'var(--text-secondary)',
+                          }}
+                        >
+                          {SEARCH_TIER_LABEL[res.tier]}
+                        </span>
+                      )}
+                    </div>
+                    {res.matchedExcerpt && (
+                      <div
                         style={{
-                          fontSize: 10,
-                          padding: '1px 5px',
-                          borderRadius: 4,
-                          background: 'var(--bg-header)',
+                          fontSize: 11,
                           color: 'var(--text-secondary)',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
                         }}
                       >
-                        {SEARCH_TIER_LABEL[res.tier]}
-                      </span>
+                        <HighlightedText
+                          text={res.matchedExcerpt.text}
+                          range={res.matchedExcerpt.highlightRange}
+                        />
+                      </div>
                     )}
-                  </div>
-                  {res.matchedExcerpt && (
-                    <div
-                      style={{
-                        fontSize: 11,
-                        color: 'var(--text-secondary)',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      <HighlightedText
-                        text={res.matchedExcerpt.text}
-                        range={res.matchedExcerpt.highlightRange}
-                      />
-                    </div>
-                  )}
-                  {res.disabledReason && (
-                    <div style={{ fontSize: 10.5, color: '#f87171' }}>
-                      {formatRejectionShort(res.disabledReason)}
-                    </div>
-                  )}
-                </button>
-              );
-            })
-          )}
-        </div>
-      )}
+                    {res.disabledReason && (
+                      <div style={{ fontSize: 10.5, color: '#f87171' }}>
+                        {formatRejectionShort(res.disabledReason)}
+                      </div>
+                    )}
+                  </button>
+                );
+              })
+            )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

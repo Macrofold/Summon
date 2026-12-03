@@ -34,7 +34,8 @@ const api: SummonPreloadAPI = {
 
   // Overlay & Hotkey
   hideOverlay: (opts) => ipcRenderer.invoke(IPC_CHANNELS.OVERLAY_HIDE, opts ?? {}),
-  openSettings: () => ipcRenderer.invoke(IPC_CHANNELS.OVERLAY_OPEN_SETTINGS),
+  openSettings: (initialTab) => ipcRenderer.invoke(IPC_CHANNELS.OVERLAY_OPEN_SETTINGS, initialTab),
+  onSettingsSelectTab: (listener) => subscribe<string>(IPC_CHANNELS.SETTINGS_SELECT_TAB, listener),
   setAuxiliaryModal: (open) => ipcRenderer.invoke(IPC_CHANNELS.OVERLAY_SET_AUXILIARY_MODAL, open),
   setProfileLocked: (locked) => ipcRenderer.invoke(IPC_CHANNELS.OVERLAY_SET_PROFILE_LOCKED, locked),
   promotePeek: () => ipcRenderer.invoke(IPC_CHANNELS.OVERLAY_PROMOTE_PEEK),
@@ -64,6 +65,7 @@ const api: SummonPreloadAPI = {
 
   // Terminal PTY
   termEnsureStarted: (cfg) => ipcRenderer.invoke(IPC_CHANNELS.TERM_ENSURE_STARTED, cfg),
+  termGetState: (cardId) => ipcRenderer.invoke(IPC_CHANNELS.TERM_GET_STATE, cardId),
   termRunIfIdle: (req) => ipcRenderer.invoke(IPC_CHANNELS.TERM_RUN_IF_IDLE, req),
   termWrite: (cardId, data) => ipcRenderer.invoke(IPC_CHANNELS.TERM_WRITE, cardId, data),
   termResize: (cardId, cols, rows) => ipcRenderer.invoke(IPC_CHANNELS.TERM_RESIZE, cardId, cols, rows),
@@ -142,6 +144,7 @@ const api: SummonPreloadAPI = {
   aiSaveApiKey: (providerId, apiKey) => ipcRenderer.invoke(IPC_CHANNELS.AI_SAVE_API_KEY, providerId, apiKey),
   aiSetEndpoints: (opts) => ipcRenderer.invoke(IPC_CHANNELS.AI_SET_ENDPOINTS, opts),
   aiListWorktrees: () => ipcRenderer.invoke(IPC_CHANNELS.AI_LIST_WORKTREES),
+  aiRemoveWorktree: (worktreePath) => ipcRenderer.invoke(IPC_CHANNELS.AI_REMOVE_WORKTREE, worktreePath),
   aiTaskGetAllStates: () => ipcRenderer.invoke(IPC_CHANNELS.AI_TASK_GET_ALL_STATES),
   aiTaskStart: (cardId, resolvedPrompt) => ipcRenderer.invoke(IPC_CHANNELS.AI_TASK_START, cardId, resolvedPrompt),
   aiTaskFollowUp: (cardId, text) => ipcRenderer.invoke(IPC_CHANNELS.AI_TASK_FOLLOW_UP, cardId, text),

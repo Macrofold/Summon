@@ -53,7 +53,8 @@ export async function runNightlyCleanup(params: {
     addFreedBytes(rev.owner_user_id, Number(rev.byte_size ?? 0));
   }
 
-  // 2. Purge Trash cards, zones, and workspaces older than 30 days, reclaiming cascade card bytes and batched revisions.
+  // 2. Purge Trash cards, zones, and workspaces older than 30 days, reclaiming cascade card bytes,
+  // batched revisions, and emitting `'trash'` tombstones so signed-in devices drop expired items.
   const purgedCards = await params.db.query<Record<string, unknown>>(
     `/* query:cleanup.purgeExpiredTrashCards */
      DELETE FROM cards
@@ -79,6 +80,13 @@ export async function runNightlyCleanup(params: {
     const list = cardIdsByOwner.get(ownerId) ?? [];
     list.push(cardId);
     cardIdsByOwner.set(ownerId, list);
+    await params.db.query(
+      `/* query:sync_changes.insert */
+       INSERT INTO sync_changes (owner_user_id, entity_type, entity_id, server_rev, created_at)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING seq`,
+      [ownerId, 'trash', cardId, 1, now.toISOString()]
+    );
   }
   for (const [ownerId, cardIds] of cardIdsByOwner.entries()) {
     const revFreed = await params.db.query<{ total_bytes: number | string }>(
@@ -120,6 +128,13 @@ export async function runNightlyCleanup(params: {
     const list = wsIdsByOwner.get(ownerId) ?? [];
     list.push(wsId);
     wsIdsByOwner.set(ownerId, list);
+    await params.db.query(
+      `/* query:sync_changes.insert */
+       INSERT INTO sync_changes (owner_user_id, entity_type, entity_id, server_rev, created_at)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING seq`,
+      [ownerId, 'trash', wsId, 1, now.toISOString()]
+    );
   }
   for (const [ownerId, wsIds] of wsIdsByOwner.entries()) {
     const revFreed = await params.db.query<{ total_bytes: number | string }>(
@@ -143,11 +158,17 @@ export async function runNightlyCleanup(params: {
     );
   }
 
-  // 3. Purge expired 90-day read-only lapse archives while leaving the Basic account intact.
+  // 3. Purge expired 90-day read-only lapse archives (including expired 14-day trials whose status stayed 'active' in RDS)
+  // while leaving the Basic account and any permanent $29 Pro unlock intact.
   const expiredArchiveUsers = await params.db.query<{ user_id: string }>(
     `/* query:cleanup.findExpiredLapseArchiveUsers */
      SELECT user_id FROM entitlements
-     WHERE status = 'lapsed' AND cloud_archive_until IS NOT NULL AND cloud_archive_until < $1`,
+     WHERE (
+       status = 'lapsed'
+       OR (status IN ('active', 'grace_period') AND current_period_end IS NOT NULL AND current_period_end < $1)
+     )
+       AND cloud_archive_until IS NOT NULL
+       AND cloud_archive_until < $1`,
     [now.toISOString()]
   );
 
@@ -161,6 +182,11 @@ export async function runNightlyCleanup(params: {
       await tx.query(
         `/* query:cleanup.purgeUserThemes */
          DELETE FROM custom_themes WHERE owner_user_id = $1`,
+        [row.user_id]
+      );
+      await tx.query(
+        `/* query:cleanup.purgeUserPreferences */
+         DELETE FROM user_preferences WHERE user_id = $1`,
         [row.user_id]
       );
       await tx.query(
@@ -180,7 +206,7 @@ export async function runNightlyCleanup(params: {
       );
       await tx.query(
         `/* query:cleanup.markArchivePurged */
-         UPDATE entitlements SET status = 'inactive', cloud_archive_until = NULL, updated_at = $2
+         UPDATE entitlements SET plan = 'basic', status = 'inactive', cloud_archive_until = NULL, updated_at = $2
          WHERE user_id = $1`,
         [row.user_id, now.toISOString()]
       );
@@ -201,6 +227,7 @@ export async function runNightlyCleanup(params: {
 
   // 5. Garbage-collect orphan assets unreferenced by any surviving card (label image OR File Board vault) OR revision snapshot.
   // Uses a set-based CTE + 1-hour upload grace window so in-flight presigned uploads are never deleted before card sync lands.
+  // Reads canonical `assetSha256` (with `vaultAssetHash` fallback) so macOS & Windows File Board vault assets are preserved.
   const orphanGraceCutoff = new Date(now.getTime() - ORPHAN_ASSET_GRACE_MS);
   const orphanAssets = await params.db.query<AssetRow>(
     `/* query:cleanup.findOrphanAssets */
@@ -209,24 +236,24 @@ export async function runNightlyCleanup(params: {
        FROM cards
        WHERE image_asset_id IS NOT NULL
        UNION
-       SELECT c.owner_user_id, LOWER(TRIM(item->>'vaultAssetHash')) AS sha256
+       SELECT c.owner_user_id, LOWER(TRIM(COALESCE(item->>'assetSha256', item->>'vaultAssetHash'))) AS sha256
        FROM cards c,
             LATERAL jsonb_array_elements(
               CASE WHEN jsonb_typeof(c.type_payload->'items') = 'array' THEN c.type_payload->'items' ELSE '[]'::jsonb END
             ) AS item
        WHERE c.card_type = 'file_board'
-         AND item ? 'vaultAssetHash'
+         AND COALESCE(item->>'assetSha256', item->>'vaultAssetHash') IS NOT NULL
        UNION
        SELECT owner_user_id, LOWER(TRIM(snapshot->>'imageAssetId')) AS sha256
        FROM card_revisions
        WHERE snapshot ? 'imageAssetId' AND snapshot->>'imageAssetId' IS NOT NULL
        UNION
-       SELECT r.owner_user_id, LOWER(TRIM(item->>'vaultAssetHash')) AS sha256
+       SELECT r.owner_user_id, LOWER(TRIM(COALESCE(item->>'assetSha256', item->>'vaultAssetHash'))) AS sha256
        FROM card_revisions r,
             LATERAL jsonb_array_elements(
               CASE WHEN jsonb_typeof(r.snapshot->'typePayload'->'items') = 'array' THEN r.snapshot->'typePayload'->'items' ELSE '[]'::jsonb END
             ) AS item
-       WHERE item ? 'vaultAssetHash'
+       WHERE COALESCE(item->>'assetSha256', item->>'vaultAssetHash') IS NOT NULL
      )
      SELECT a.*
      FROM assets a

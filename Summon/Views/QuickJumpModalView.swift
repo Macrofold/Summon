@@ -28,10 +28,10 @@ struct QuickJumpModalView: View {
 
         if trimmed.isEmpty {
             let scopedCards: [Card] = searchAllProfiles
-                ? Array(store.cardsById.values).sorted(by: Card.compareByTitleAndID)
+                ? Array(store.cardsById.values)
                 : store.activeProfileCardsSorted
 
-            // Boost up to 6 most recently activated cards at the top when query is empty
+            // Boost up to 6 most recently activated cards at the top when query is empty (single sort pass).
             let recentRank = Dictionary(uniqueKeysWithValues: store.recentActivatedCardIds.prefix(6).enumerated().map { ($1, $0) })
             let ordered = scopedCards.sorted { a, b in
                 let ra = recentRank[a.id] ?? Int.max
@@ -227,6 +227,14 @@ struct QuickJumpModalView: View {
         }
         .onKeyPress(.upArrow) {
             if !items.isEmpty { selectedIndex = (selectedIndex - 1 + items.count) % items.count }
+            return .handled
+        }
+        .onKeyPress(keys: [.return]) { press in
+            // SwiftUI `TextField.onSubmit` does not fire on Option+Return (`⌥↵`), so intercept it here.
+            guard press.modifiers.contains(.option), let entry = items[safe: selectedIndex] else {
+                return .ignored
+            }
+            execute(entry: entry, skipAutoPaste: true)
             return .handled
         }
         .onKeyPress(characters: CharacterSet(charactersIn: "eEpPlL")) { press in

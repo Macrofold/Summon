@@ -401,15 +401,6 @@ export async function handleStripeWebhook(params: {
       ) {
         return { received: true, eventType: event.type, updatedUserId: null };
       }
-      // Ignore out-of-order stale Stripe events for the same subscription.
-      if (
-        typeof event.created === 'number' &&
-        existing?.stripe_subscription_id === sub.id &&
-        existing.updated_at &&
-        event.created * 1000 < new Date(existing.updated_at).getTime()
-      ) {
-        return { received: true, eventType: event.type, updatedUserId: null };
-      }
 
       const mapped =
         event.type === 'customer.subscription.deleted'
@@ -436,6 +427,10 @@ export async function handleStripeWebhook(params: {
     }
   } else if (event.type === 'invoice.payment_failed') {
     const invoice = event.data.object as Stripe.Invoice;
+    // Never grant a 7-day Pro grace period when an initial checkout payment fails before activation.
+    if (invoice.billing_reason === 'subscription_create') {
+      return { received: true, eventType: event.type, updatedUserId: null };
+    }
     const customerId = typeof invoice.customer === 'string' ? invoice.customer : invoice.customer?.id ?? null;
     const subscriptionId =
       typeof invoice.subscription === 'string' ? invoice.subscription : invoice.subscription?.id ?? null;
@@ -465,6 +460,11 @@ export async function handleStripeWebhook(params: {
       ) {
         return { received: true, eventType: event.type, updatedUserId: null };
       }
+      // Keep the original 7-day grace deadline across payment retries so repeated failures cannot extend Pro forever.
+      const graceEnd =
+        existing?.status === 'grace_period' && existing.current_period_end
+          ? new Date(existing.current_period_end)
+          : new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
       await upsertBillingEntitlement(params.db, {
         userId,
         plan: 'pro',
@@ -472,7 +472,7 @@ export async function handleStripeWebhook(params: {
         status: 'grace_period',
         stripeCustomerId: customerId,
         stripeSubscriptionId: subscriptionId,
-        currentPeriodEnd: new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000),
+        currentPeriodEnd: graceEnd,
         now
       });
       updatedUserId = userId;

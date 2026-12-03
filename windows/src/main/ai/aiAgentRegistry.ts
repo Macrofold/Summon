@@ -70,6 +70,8 @@ export class WindowsAIAgentRegistry {
   private customOpenAIBaseURL = 'https://openrouter.ai/api/v1';
   private customCLIAgents: CustomCLIAgentProfile[] = [];
   private encryptedKeys: Record<string, string> = {};
+  private refreshedOnce = false;
+  private refreshInFlight: Promise<AIAgentRegistrySnapshot> | null = null;
 
   constructor(baseDirectory: string) {
     this.secretsPath = path.join(baseDirectory, 'ai-byok-keys.dpapi.json');
@@ -158,15 +160,31 @@ export class WindowsAIAgentRegistry {
     return this.customCLIAgents.find((c) => c.id === id) ?? null;
   }
 
+  public hasRefreshedOnce(): boolean {
+    return this.refreshedOnce;
+  }
+
   public async refreshAll(customProfiles?: readonly CustomCLIAgentProfile[]): Promise<AIAgentRegistrySnapshot> {
     if (customProfiles) this.customCLIAgents = [...customProfiles];
-    const [cliAgents, ollama] = await Promise.all([
-      this.discoverCLIAgents(),
-      this.probeOllamaModels(),
-    ]);
-    this.detectedCLIAgents = cliAgents;
-    this.ollamaModels = ollama;
-    return this.getSnapshot();
+    if (this.refreshInFlight) return this.refreshInFlight;
+    const run = (async () => {
+      const [cliAgents, ollama] = await Promise.all([
+        this.discoverCLIAgents(),
+        this.probeOllamaModels(),
+      ]);
+      this.detectedCLIAgents = cliAgents;
+      this.ollamaModels = ollama;
+      this.refreshedOnce = true;
+      return this.getSnapshot();
+    })();
+    this.refreshInFlight = run;
+    try {
+      return await run;
+    } finally {
+      if (this.refreshInFlight === run) {
+        this.refreshInFlight = null;
+      }
+    }
   }
 
   public getSnapshot(): AIAgentRegistrySnapshot {
@@ -404,7 +422,7 @@ export class WindowsAIAgentRegistry {
 
   private async listWslDistros(): Promise<string[]> {
     try {
-      const { stdout } = await execFileAsync('wsl.exe', ['-l', '-q'], { encoding: 'buffer', timeout: 1500 });
+      const { stdout } = await execFileAsync('wsl.exe', ['-l', '-q'], { encoding: 'buffer', timeout: 4500 });
       return parseWslListOutput(stdout);
     } catch {
       return [];
@@ -416,7 +434,7 @@ export class WindowsAIAgentRegistry {
       const { stdout } = await execFileAsync(
         'wsl.exe',
         ['-d', distro, '--', 'bash', '-lc', `command -v ${exe}`],
-        { timeout: 1800 },
+        { timeout: 4500 },
       );
       const first = stdout.trim();
       return first || null;

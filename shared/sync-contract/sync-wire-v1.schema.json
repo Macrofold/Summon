@@ -18,8 +18,14 @@
         "name",
         "creationOrder",
         "masterListFrame",
-        "masterListScrollOffset",
         "appBindings"
+      ]
+    },
+    "customThemeFieldGroup": {
+      "type": "string",
+      "enum": [
+        "payload",
+        "name"
       ]
     },
     "zoneFieldGroup": {

@@ -15,7 +15,7 @@
 | Private Frameworks | Verified | `otool -L` confirms strictly Apple public system frameworks only across both `arm64` and `x86_64` (`SwiftTerm` is linked exclusively in `SummonDirect`). |
 | Login Items API | Verified | Uses modern Mac App Store-compliant `SMAppService.mainApp`. |
 | Global Shortcut API | Verified | Uses Carbon `RegisterEventHotKey` (works inside App Sandbox without Accessibility permission). |
-| Automated Test Suite | Verified | 95/95 Release `-O` unit, TextKit 2 editor, placeholder/composition, AI/workbench card, Spatial Zone, security, unified SQLite WAL (`summon.sqlite`) persistence, Version History/Trash/Myers diff, Basic/Pro/Cloud Sync split & mocked-HTTP sync, `.summon.json` export/import & cross-OS golden vectors, unified App Group storage/locking, 18-theme WCAG AA Light/Dark contrast, and 3,000-card benchmark tests passing (zero Swift 6 warnings). |
+| Automated Test Suite | Verified | 96/96 Release `-O` unit, TextKit 2 editor, placeholder/composition, AI/workbench card, Spatial Zone, security, unified SQLite WAL (`summon.sqlite`) persistence, Version History/Trash/Myers diff, Basic/Pro/Cloud Sync split & mocked-HTTP sync, `.summon.json` export/import & cross-OS golden vectors, unified App Group storage/locking, 18-theme WCAG AA Light/Dark contrast, and 3,000-card benchmark tests passing (zero Swift 6 warnings). |
 | App Store Assets | Verified | Ready-to-paste copy in `AppStore/Metadata/` (length-checked), `privacy_policy.html`, and 4 Retina `2560 × 1600` PNG screenshots in `AppStore/Screenshots/`. |
 
 ## 2. Automated Verification & One-Command Upload

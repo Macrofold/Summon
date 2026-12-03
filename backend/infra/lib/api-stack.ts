@@ -72,6 +72,8 @@ export class ApiStack extends cdk.Stack {
       AUTH0_M2M_SECRET_ARN: props.auth0M2mSecret.secretArn,
       STRIPE_SECRET_ARN: props.stripeSecret.secretArn,
       APPLE_SECRET_ARN: props.appleSecret.secretArn,
+      APPLE_ENVIRONMENT: isProd ? 'PRODUCTION' : 'SANDBOX',
+      APPLE_BUNDLE_ID: 'com.summon.app',
       WEB_PORTAL_ORIGIN: props.webPortalOrigin,
       SES_SENDER_EMAIL: props.sesSenderEmail
     };
@@ -182,6 +184,17 @@ export class ApiStack extends cdk.Stack {
       methods: [apigwv2.HttpMethod.GET],
       integration: apiIntegration
     });
+
+    // Apply baseline default-stage throttling to protect the `db.t4g.micro` connection budget from spikes.
+    const defaultStageCfn = this.httpApi.defaultStage?.node.defaultChild as
+      | apigwv2.CfnStage
+      | undefined;
+    if (defaultStageCfn) {
+      defaultStageCfn.defaultRouteSettings = {
+        throttlingRateLimit: 100,
+        throttlingBurstLimit: 200
+      };
+    }
 
     // Nightly retention pruning & orphan S3 PNG garbage collection at 04:00 UTC.
     const nightlyRule = new events.Rule(this, 'NightlyCleanupSchedule', {

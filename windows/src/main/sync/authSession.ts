@@ -71,6 +71,8 @@ export class WindowsAuthSessionManager {
   private readonly openExternal: (url: string) => Promise<void>;
   private readonly fetchImpl: typeof fetch;
   private inFlightRefreshPromise: Promise<string> | null = null;
+  /** In-memory cache preventing repeated synchronous disk reads + DPAPI decrypts on hot mutation paths. */
+  private cachedSession: StoredWindowsSession | null | undefined = undefined;
 
   constructor(opts: {
     baseDirectory: string;
@@ -87,15 +89,24 @@ export class WindowsAuthSessionManager {
   }
 
   public loadSession(): StoredWindowsSession | null {
-    if (!fs.existsSync(this.sessionFilePath)) return null;
+    if (this.cachedSession !== undefined) {
+      return this.cachedSession;
+    }
+    if (!fs.existsSync(this.sessionFilePath)) {
+      this.cachedSession = null;
+      return null;
+    }
     try {
       const raw = fs.readFileSync(this.sessionFilePath);
       const jsonText =
         this.safeStorage && this.safeStorage.isEncryptionAvailable()
           ? this.safeStorage.decryptString(raw)
           : raw.toString('utf8');
-      return JSON.parse(jsonText) as StoredWindowsSession;
+      const parsed = JSON.parse(jsonText) as StoredWindowsSession;
+      this.cachedSession = parsed;
+      return parsed;
     } catch {
+      this.cachedSession = null;
       return null;
     }
   }
@@ -108,10 +119,12 @@ export class WindowsAuthSessionManager {
         : Buffer.from(jsonText, 'utf8');
     fs.mkdirSync(path.dirname(this.sessionFilePath), { recursive: true, mode: 0o700 });
     fs.writeFileSync(this.sessionFilePath, payload, { mode: 0o600 });
+    this.cachedSession = session;
   }
 
   public clearSession(): void {
     this.inFlightRefreshPromise = null;
+    this.cachedSession = null;
     if (fs.existsSync(this.sessionFilePath)) {
       fs.unlinkSync(this.sessionFilePath);
     }
@@ -197,6 +210,19 @@ export class WindowsAuthSessionManager {
           reject(new Error('Sign-in timed out.'));
         }
       }, timeoutMs);
+
+      server.on('error', (err) => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          try {
+            server.close();
+          } catch {
+            // Ignore
+          }
+          reject(err);
+        }
+      });
 
       server.listen(0, '127.0.0.1', () => {
         const addr = server.address();

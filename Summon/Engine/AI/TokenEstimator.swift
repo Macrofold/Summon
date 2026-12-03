@@ -233,11 +233,26 @@ public enum TokenEstimator {
                 }
             }
 
+            let systemInstructions = card.cardType == .aiTask
+                ? (card.typePayload.aiTaskPayload?.systemInstructions.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
+                : ""
+            if !systemInstructions.isEmpty {
+                fullResolvedParts.insert(systemInstructions + "\n\n", at: 0)
+            }
+
             let combined = fullResolvedParts.joined()
             let hasPlaceholders = PlaceholderEngine.parse(combined).hasInteractiveFields
             let totalMetrics = estimate(combined, hasApproximatePlaceholders: hasPlaceholders)
 
             var breakdown: [TokenBreakdownEntry] = []
+            if !systemInstructions.isEmpty {
+                breakdown.append(TokenBreakdownEntry(
+                    id: "system",
+                    label: "System instructions",
+                    cardType: .aiTask,
+                    metrics: estimate(systemInstructions)
+                ))
+            }
             let ownText = ownTextParts.joined()
             if !ownText.isEmpty {
                 breakdown.append(TokenBreakdownEntry(

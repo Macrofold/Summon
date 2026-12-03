@@ -210,6 +210,11 @@ export const ChecklistCardBody: React.FC<ChecklistCardBodyProps> = ({ card }) =>
             if (e.key === 'Enter') {
               e.preventDefault();
               addItem();
+            } else if (e.key === 'Escape') {
+              e.preventDefault();
+              e.stopPropagation();
+              if (newItemText) setNewItemText('');
+              else e.currentTarget.blur();
             }
           }}
           placeholder="+ Add item…"

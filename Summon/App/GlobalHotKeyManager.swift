@@ -50,6 +50,7 @@ public final class GlobalHotKeyManager {
     @ObservationIgnored private var isMainHotKeyDown = false
     @ObservationIgnored private var isPeekHotKeyDown = false
     @ObservationIgnored private var releaseWatchdogTask: Task<Void, Never>?
+    @ObservationIgnored private var releaseWatchdogGeneration: UInt64 = 0
 
     private static let hotKeySignature = OSType(0x53554D4E) // 'SUMN'
     private static let mainHotKeyId: UInt32 = 1
@@ -259,6 +260,8 @@ public final class GlobalHotKeyManager {
     /// 200 ms watchdog synthesizing release if macOS drops `kEventHotKeyReleased` across a Space transition.
     private func startReleaseWatchdogIfNeeded() {
         guard releaseWatchdogTask == nil else { return }
+        releaseWatchdogGeneration &+= 1
+        let gen = releaseWatchdogGeneration
         releaseWatchdogTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 200_000_000)
@@ -273,7 +276,9 @@ public final class GlobalHotKeyManager {
                     self.handleCarbonHotKeyReleased(id: Self.peekHotKeyId)
                 }
             }
-            self?.releaseWatchdogTask = nil
+            if let self, self.releaseWatchdogGeneration == gen {
+                self.releaseWatchdogTask = nil
+            }
         }
     }
 

@@ -89,16 +89,8 @@ private struct SpatialZoneItemView: View {
     }
 
     private var tintColor: Color {
-        switch zone.tint {
-        case .neutral: return theme.textPrimary
-        case .slate: return Color(red: 0.45, green: 0.52, blue: 0.62)
-        case .blue: return Color(red: 0.25, green: 0.52, blue: 0.96)
-        case .teal: return Color(red: 0.14, green: 0.68, blue: 0.66)
-        case .green: return Color(red: 0.22, green: 0.72, blue: 0.44)
-        case .amber: return Color(red: 0.92, green: 0.62, blue: 0.16)
-        case .rose: return Color(red: 0.90, green: 0.34, blue: 0.48)
-        case .violet: return Color(red: 0.58, green: 0.38, blue: 0.92)
-        }
+        if zone.tint == .neutral { return theme.textPrimary }
+        return ColorPalette.color(fromHex: zone.tint.accentHex)
     }
 
     var body: some View {
@@ -121,13 +113,27 @@ private struct SpatialZoneItemView: View {
                     RoundedRectangle(cornerRadius: zone.isMinimized ? 14 : 16, style: .continuous)
                         .strokeBorder(tintColor.opacity(zone.isMinimized ? 0.42 : 0.28), lineWidth: 1.2)
                 )
-                .allowsHitTesting(zone.isMinimized)
-                .onTapGesture(count: 2) {
-                    if zone.isMinimized { store.toggleZoneMinimized(zoneId: zone.id) }
-                }
+                .allowsHitTesting(false)
 
-            // 2. 8-Edge Independent Resize Perimeter placed BELOW header controls so top-right corner
-            // never steals clicks from minimize/expand/color buttons!
+            // 2. Interactive Header Strip / Minimized Tile placed below 8-edge resize perimeter,
+            // with top-right action controls inset slightly so top/corner resize strips always work cleanly!
+            if zone.isMinimized {
+                minimizedContent(memberCount: memberIds.count, badge: aggregateBadge)
+                    .frame(width: frame.width, height: frame.height)
+                    .contentShape(Rectangle())
+                    .onTapGesture(count: 2) {
+                        store.toggleZoneMinimized(zoneId: zone.id)
+                    }
+                    .gesture(zoneDragGesture(currentFrame: frame, memberIds: memberIds))
+                    .contextMenu { zoneContextMenu }
+            } else {
+                expandedHeaderStrip(memberCount: memberIds.count, badge: aggregateBadge)
+                    .frame(width: frame.width, height: 28, alignment: .leading)
+                    .gesture(zoneDragGesture(currentFrame: frame, memberIds: memberIds))
+                    .contextMenu { zoneContextMenu }
+            }
+
+            // 3. 8-Edge Independent Resize Perimeter clamped inside usableSize
             EdgeResizeOverlay(
                 onResizeChanged: { edge, delta in
                     if resizeStartFrame == nil {
@@ -135,24 +141,17 @@ private struct SpatialZoneItemView: View {
                     }
                     guard let start = resizeStartFrame else { return }
                     let minSize = zone.isMinimized ? SpatialZone.minimumCollapsedSize : SpatialZone.minimumExpandedSize
-                    var next = start
                     let shiftHeld = NSEvent.modifierFlags.contains(.shift)
-                    let dx = shiftHeld ? round(delta.width / 16) * 16 : delta.width
-                    let dy = shiftHeld ? round(delta.height / 16) * 16 : delta.height
-
-                    if edge.resizesRight { next.size.width = max(minSize.width, start.width + dx) }
-                    if edge.resizesBottom { next.size.height = max(minSize.height, start.height + dy) }
-                    if edge.resizesLeft {
-                        let newW = max(minSize.width, start.width - dx)
-                        next.origin.x = start.maxX - newW
-                        next.size.width = newW
-                    }
-                    if edge.resizesTop {
-                        let newH = max(minSize.height, start.height - dy)
-                        next.origin.y = start.maxY - newH
-                        next.size.height = newH
-                    }
-                    liveResizeFrame = next
+                    let clamped = GeometryAdapter.resizedRect(
+                        from: start,
+                        edge: edge,
+                        delta: delta,
+                        minSize: minSize,
+                        usableSize: usableSize,
+                        margin: 8,
+                        snapToGrid: shiftHeld
+                    )
+                    liveResizeFrame = clamped
                 },
                 onResizeEnded: { _ in
                     if let finalFrame = liveResizeFrame {
@@ -164,20 +163,60 @@ private struct SpatialZoneItemView: View {
             )
             .frame(width: frame.width, height: frame.height)
 
-            // 3. Interactive Header Strip (draggable for 120 Hz group move; Option-drag moves frame only!)
-            if zone.isMinimized {
-                minimizedContent(memberCount: memberIds.count, badge: aggregateBadge)
-                    .frame(width: frame.width, height: frame.height)
-                    .gesture(zoneDragGesture(currentFrame: frame, memberIds: memberIds))
-            } else {
-                expandedHeaderStrip(memberCount: memberIds.count, badge: aggregateBadge)
-                    .frame(width: frame.width, height: 28, alignment: .leading)
-                    .gesture(zoneDragGesture(currentFrame: frame, memberIds: memberIds))
+            // 4. Top-right Zone controls rendered above the resize overlay, inset away from outer 6 pt resize handles
+            HStack(spacing: 6) {
+                Spacer()
+                Menu {
+                    zoneContextMenu
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(theme.textSecondary)
+                        .frame(width: 18, height: 18)
+                        .contentShape(Rectangle())
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+
+                Button {
+                    store.toggleZoneMinimized(zoneId: zone.id)
+                } label: {
+                    Image(systemName: zone.isMinimized ? "plus" : "minus")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(theme.textSecondary)
+                        .frame(width: 18, height: 18)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(zone.isMinimized ? "Expand zone" : "Minimize zone into a compact tile")
             }
+            .padding(.top, 5)
+            .padding(.trailing, 8)
+            .frame(width: frame.width, alignment: .topTrailing)
         }
         .frame(width: frame.width, height: frame.height)
         .offset(x: frame.minX + activeDragDelta.width, y: frame.minY + activeDragDelta.height)
         .zIndex(Double(zone.zIndex))
+    }
+
+    @ViewBuilder
+    private var zoneContextMenu: some View {
+        Button(zone.isMinimized ? "Expand Zone" : "Minimize Zone") {
+            store.toggleZoneMinimized(zoneId: zone.id)
+        }
+        Divider()
+        ForEach(SpatialZoneTint.allCases, id: \.self) { tint in
+            Button(tint.displayName) {
+                var updated = zone
+                updated.tint = tint
+                store.upsertZone(updated, changedFields: ["tint"])
+            }
+        }
+        Divider()
+        Button("Delete Zone (Keeps Cards)", role: .destructive) {
+            store.deleteZone(zoneId: zone.id)
+        }
     }
 
     @ViewBuilder
@@ -217,37 +256,7 @@ private struct SpatialZoneItemView: View {
                 .font(.system(size: 10.5))
                 .foregroundStyle(theme.textSecondary)
 
-            Spacer()
-
-            Menu {
-                ForEach(SpatialZoneTint.allCases, id: \.self) { tint in
-                    Button(tint.displayName) {
-                        var updated = zone
-                        updated.tint = tint
-                        store.upsertZone(updated)
-                    }
-                }
-                Divider()
-                Button("Delete Zone (Keeps Cards)", role: .destructive) {
-                    store.deleteZone(zoneId: zone.id)
-                }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(theme.textSecondary)
-            }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-
-            Button {
-                store.toggleZoneMinimized(zoneId: zone.id)
-            } label: {
-                Image(systemName: "minus")
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(theme.textSecondary)
-            }
-            .buttonStyle(.plain)
-            .help("Minimize zone into a compact tile")
+            Spacer(minLength: 48)
         }
         .padding(.horizontal, 10)
         .frame(height: 28)
@@ -277,19 +286,8 @@ private struct SpatialZoneItemView: View {
                 .font(.system(size: 10))
                 .foregroundStyle(theme.textSecondary)
         }
-        .padding(8)
-        .overlay(alignment: .topTrailing) {
-            Button {
-                store.toggleZoneMinimized(zoneId: zone.id)
-            } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(theme.textSecondary)
-                    .padding(6)
-            }
-            .buttonStyle(.plain)
-            .help("Expand zone")
-        }
+        .padding(.top, 18)
+        .padding([.horizontal, .bottom], 8)
     }
 
     private func commitZoneTitle() {

@@ -228,4 +228,52 @@ final class Wave2AIAgentsTests: XCTestCase {
         XCTAssertEqual(report.breakdown[2].label, "@Summarizer")
         XCTAssertTrue(report.isOverBudget)
     }
+
+    func testPass2HardeningClaudeControlResponseTokenSystemAndSyncWireDecoding() throws {
+        // 1. Claude Code control_response schema (`response.response.behavior` + echoed `updatedInput`)
+        let rawInput = #"{"command":"npm test"}"#
+        let allowFrame = ClaudeCodeStreamParser.buildControlResponseFrame(
+            requestId: "req_42",
+            allow: true,
+            updatedInputJSON: rawInput
+        )
+        let allowObj = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: Data(allowFrame.utf8)) as? [String: Any]
+        )
+        let outerResp = try XCTUnwrap(allowObj["response"] as? [String: Any])
+        XCTAssertEqual(outerResp["subtype"] as? String, "success")
+        XCTAssertEqual(outerResp["request_id"] as? String, "req_42")
+        let innerResp = try XCTUnwrap(outerResp["response"] as? [String: Any])
+        XCTAssertEqual(innerResp["behavior"] as? String, "allow")
+        let updatedInput = try XCTUnwrap(innerResp["updatedInput"] as? [String: Any])
+        XCTAssertEqual(updatedInput["command"] as? String, "npm test")
+
+        // 2. TokenEstimator includes AI Task system instructions in total & breakdown
+        let aiCard = Card(
+            profileId: UUID(),
+            cardType: .aiTask,
+            title: "Reviewer",
+            typePayload: .aiTask(AITaskPayload(
+                promptSegments: [.text("Review this diff.")],
+                systemInstructions: "You are a strict security auditor."
+            ))
+        )
+        let aiReport = TokenEstimator.analyzeCard(card: aiCard, snapshot: [aiCard.id: aiCard])
+        XCTAssertEqual(aiReport.breakdown.first?.label, "System instructions")
+        XCTAssertGreaterThan(aiReport.total.estimatedTokens, TokenEstimator.estimate("Review this diff.").estimatedTokens)
+
+        // 3. PulledPreferencesDelta must NOT decode empty `{}` activeAppearance as default "studio"
+        let emptyPrefJSON = Data(#"{"ergonomics":{},"activeAppearance":{},"shortcutsByOS":{},"serverRev":7}"#.utf8)
+        let decodedPrefs = try JSONDecoder().decode(PulledPreferencesDelta.self, from: emptyPrefJSON)
+        XCTAssertNil(decodedPrefs.activeAppearance)
+        XCTAssertNil(decodedPrefs.ergonomics)
+        XCTAssertEqual(decodedPrefs.serverRev, 7)
+
+        // 4. EntitlementState decodes server split flags (`hasLocalPro`, `hasCloudSync`, `hasStripeCustomer`)
+        let entJSON = Data(#"{"plan":"basic","source":"stripe","status":"inactive","proUnlockedPermanently":true,"hasLocalPro":true,"hasCloudSync":false,"hasStripeCustomer":true}"#.utf8)
+        let ent = try JSONDecoder().decode(EntitlementState.self, from: entJSON)
+        XCTAssertTrue(ent.hasLocalPro)
+        XCTAssertFalse(ent.hasCloudSync)
+        XCTAssertTrue(ent.hasStripeCustomer)
+    }
 }

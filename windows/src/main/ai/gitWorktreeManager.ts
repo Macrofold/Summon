@@ -194,6 +194,50 @@ export class WindowsGitWorktreeManager {
       .map((d) => path.join(this.worktreesRootDir, d.name));
   }
 
+  /**
+   * Safely removes a single managed worktree directory directly under `worktreesRootDir`
+   * (used by Settings -> AI & Agents orphan cleanup). Detaches it from its parent Git repo if discoverable,
+   * then deletes any leftover directory cleanly.
+   */
+  public async removeManagedWorktreeDirectory(dirPath: string): Promise<{ ok: boolean; error?: string }> {
+    const resolvedRoot = path.resolve(this.worktreesRootDir);
+    const resolvedTarget = path.resolve(dirPath);
+    const relative = path.relative(resolvedRoot, resolvedTarget);
+    if (!relative || relative.startsWith('..') || path.isAbsolute(relative) || relative.includes(path.sep)) {
+      return { ok: false, error: 'Refused to remove a path outside Summon managed worktrees.' };
+    }
+    if (!fs.existsSync(resolvedTarget)) {
+      return { ok: true };
+    }
+    // Best-effort git worktree prune via the worktree's `.git` gitdir pointer
+    try {
+      const gitFile = path.join(resolvedTarget, '.git');
+      if (fs.existsSync(gitFile) && fs.statSync(gitFile).isFile()) {
+        const content = fs.readFileSync(gitFile, 'utf8');
+        const match = /^gitdir:\s*(.+)$/im.exec(content);
+        if (match) {
+          const gitDir = path.resolve(resolvedTarget, match[1].trim());
+          // Worktree gitdir lives at `<repo>/.git/worktrees/<name>`
+          const repoGitDir = path.resolve(gitDir, '..', '..');
+          const repoRoot = path.dirname(repoGitDir);
+          if (fs.existsSync(repoRoot)) {
+            await this.runGit(repoRoot, ['worktree', 'remove', '--force', resolvedTarget]).catch(() => undefined);
+          }
+        }
+      }
+    } catch {
+      // Fall through to filesystem cleanup
+    }
+    try {
+      if (fs.existsSync(resolvedTarget)) {
+        fs.rmSync(resolvedTarget, { recursive: true, force: true });
+      }
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
   private async copyUntrackedEnvFiles(repoRoot: string, dstPath: string): Promise<string[]> {
     const copied: string[] = [];
     let entries: fs.Dirent[] = [];

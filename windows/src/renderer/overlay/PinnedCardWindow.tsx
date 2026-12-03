@@ -1,11 +1,13 @@
 // Floating Tear-Off Pinned Card Window (`EXP08a`) on Windows.
 // Rendered when `overlay.html?pinnedCardId=<id>` is opened by `PinnedWindowManager`.
 
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AIChatPayload, AITaskPayload, CARD_TYPE_META, LauncherPayload, MacroPayload } from '../../shared/types';
 import { IconGlyph } from '../components/IconGlyph';
 import { useCanvasStore } from '../store/useCanvasStore';
 import { EmbeddedTerminal } from './EmbeddedTerminal';
+import { InlineMergeTagFillerModal } from './InlineMergeTagFillerModal';
+import { buildSafeQuickChatCommand, expandHomeDirectory } from './ai/AIQuickChatWindow';
 import { ChecklistCardBody } from './cards/ChecklistCardBody';
 import { FileBoardCardBody } from './cards/FileBoardCardBody';
 import { ScratchpadCardBody } from './cards/ScratchpadCardBody';
@@ -17,7 +19,12 @@ interface PinnedCardWindowProps {
 export const PinnedCardWindow: React.FC<PinnedCardWindowProps> = ({ cardId }) => {
   const card = useCanvasStore((s) => s.cardsById[cardId]);
   const pinOverride = useCanvasStore((s) => s.local.cardLocalOverrides[cardId]?.pinnedState);
+  const customAgents = useCanvasStore((s) => s.local.customCLIAgents ?? []);
   const aiState = useCanvasStore((s) => s.aiTaskStatesByCardId[cardId]);
+  const activeFillerSession = useCanvasStore((s) => s.activeFillerSession);
+  const pendingLauncherConfirmCardId = useCanvasStore((s) => s.pendingLauncherConfirmCardId);
+  const setPendingLauncherConfirmCardId = useCanvasStore((s) => s.setPendingLauncherConfirmCardId);
+  const executeLauncherCard = useCanvasStore((s) => s.executeLauncherCard);
   const activateCard = useCanvasStore((s) => s.activateCard);
   const showToast = useCanvasStore((s) => s.showToast);
   const toast = useCanvasStore((s) => s.bannerToast);
@@ -26,6 +33,53 @@ export const PinnedCardWindow: React.FC<PinnedCardWindowProps> = ({ cardId }) =>
   const opacity = pinOverride?.opacity ?? 0.96;
   const clickThrough = Boolean(pinOverride?.clickThrough);
   const hideFromCapture = Boolean(pinOverride?.hideFromCapture);
+
+  const launchPinnedQuickChat = useCallback(
+    async (restartFirst: boolean) => {
+      if (!card || card.cardType !== 'ai_chat') return;
+      const chatPayload = (card.typePayload as AIChatPayload | null) ?? null;
+      const existing = restartFirst
+        ? null
+        : await window.summon.termGetState?.(card.id).catch(() => null);
+      if (!restartFirst && existing?.started) return;
+
+      const cmd = buildSafeQuickChatCommand(chatPayload, customAgents);
+      const cfg = await window.summon.termResolveConfig(card.id);
+      const effectiveDirectory = expandHomeDirectory(
+        chatPayload?.workingDirectory,
+        cfg.homeDirectory,
+        cfg.effectiveDirectory
+      );
+      if (restartFirst) {
+        await window.summon.termRestart({
+          cardId: card.id,
+          effectiveDirectory,
+          effectiveShell: cfg.effectiveShell,
+          cols: 80,
+          rows: 22,
+        });
+      }
+      const runRes = await window.summon.termRunIfIdle({
+        cardId: card.id,
+        effectiveDirectory,
+        effectiveShell: cfg.effectiveShell,
+        command: cmd,
+      });
+      const initPrompt = chatPayload?.initialPrompt?.trim();
+      if (initPrompt && runRes.ok && !runRes.busy) {
+        setTimeout(() => {
+          void window.summon.termWrite(card.id, `${initPrompt}\r`);
+        }, 900);
+      }
+    },
+    [card, customAgents]
+  );
+
+  useEffect(() => {
+    if (card?.cardType === 'ai_chat') {
+      void launchPinnedQuickChat(false);
+    }
+  }, [card?.id, card?.cardType, launchPinnedQuickChat]);
 
   const body = useMemo(() => {
     if (!card) return null;
@@ -38,33 +92,128 @@ export const PinnedCardWindow: React.FC<PinnedCardWindowProps> = ({ cardId }) =>
     if (card.cardType === 'file_board') {
       return <FileBoardCardBody card={card} />;
     }
-    if (card.cardType === 'terminal' || card.cardType === 'ai_chat') {
+    if (card.cardType === 'terminal') {
       return (
         <div style={{ flex: 1, minHeight: 0, padding: 6 }}>
-          <EmbeddedTerminal
-            cardId={card.id}
-            autoStartShellIfStopped={card.cardType === 'terminal'}
-          />
+          <EmbeddedTerminal cardId={card.id} autoStartShellIfStopped />
+        </div>
+      );
+    }
+    if (card.cardType === 'ai_chat') {
+      return (
+        <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 4, padding: 6 }}>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
+            <button
+              type="button"
+              className="summon-btn"
+              style={{ fontSize: 10.5, padding: '2px 7px' }}
+              onClick={() => void launchPinnedQuickChat(true)}
+            >
+              New Session
+            </button>
+          </div>
+          <div style={{ flex: 1, minHeight: 0 }}>
+            <EmbeddedTerminal cardId={card.id} autoStartShellIfStopped={false} />
+          </div>
         </div>
       );
     }
     if (card.cardType === 'ai_task') {
       const payload = card.typePayload as AITaskPayload | null;
       const lastAssistant = aiState?.messages.filter((m) => m.role === 'assistant').slice(-1)[0];
+      const outputText = lastAssistant?.markdown || aiState?.lastCompletedMarkdown || '';
+      const isRunning = aiState?.status === 'running' || aiState?.status === 'needs_input';
+      const pendingApproval = aiState?.pendingApproval ?? null;
       return (
         <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 6, padding: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--text-secondary)' }}>
-            <span>{aiState?.statusSubtitle || `${payload?.providerId ?? 'AI Task'} · Ready`}</span>
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {aiState?.statusSubtitle || `${payload?.providerId ?? 'AI Task'} · Ready`}
+            </span>
             <div style={{ flex: 1 }} />
-            <button
-              type="button"
-              className="summon-btn primary"
-              style={{ fontSize: 11, padding: '2px 8px' }}
-              onClick={() => void activateCard(card.id, { forceNewAITaskRun: true })}
-            >
-              {aiState?.status === 'running' ? 'Running…' : 'Run'}
-            </button>
+            {outputText && (
+              <button
+                type="button"
+                className="summon-btn"
+                style={{ fontSize: 11, padding: '2px 7px' }}
+                onClick={() => {
+                  void window.summon.writePlainClipboard(outputText);
+                  showToast('Copied AI output', 'info');
+                }}
+              >
+                Copy
+              </button>
+            )}
+            {isRunning ? (
+              <button
+                type="button"
+                className="summon-btn danger"
+                style={{ fontSize: 11, padding: '2px 8px' }}
+                onClick={() => void window.summon.aiTaskStop(card.id)}
+              >
+                Stop
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="summon-btn primary"
+                style={{ fontSize: 11, padding: '2px 8px' }}
+                onClick={() => void activateCard(card.id, { forceNewAITaskRun: true })}
+              >
+                Run
+              </button>
+            )}
           </div>
+          {pendingApproval && (
+            <div
+              style={{
+                padding: '6px 8px',
+                borderRadius: 8,
+                border: '1px solid rgba(245, 158, 11, 0.5)',
+                background: 'rgba(245, 158, 11, 0.14)',
+                fontSize: 11,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 5,
+              }}
+            >
+              <div>
+                <strong>Approval needed:</strong> {pendingApproval.toolName} — {pendingApproval.details}
+              </div>
+              <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
+                <button
+                  type="button"
+                  className="summon-btn"
+                  style={{ fontSize: 10.5, padding: '2px 7px' }}
+                  onClick={() => void window.summon.aiTaskRespondApproval(card.id, pendingApproval.id, false)}
+                >
+                  Deny
+                </button>
+                <button
+                  type="button"
+                  className="summon-btn primary"
+                  style={{ fontSize: 10.5, padding: '2px 7px' }}
+                  onClick={() => void window.summon.aiTaskRespondApproval(card.id, pendingApproval.id, true)}
+                >
+                  Allow
+                </button>
+              </div>
+            </div>
+          )}
+          {aiState?.errorMessage && (
+            <div
+              style={{
+                padding: '5px 8px',
+                borderRadius: 7,
+                background: 'rgba(239, 68, 68, 0.14)',
+                border: '1px solid rgba(239, 68, 68, 0.4)',
+                color: '#f87171',
+                fontSize: 11,
+              }}
+            >
+              {aiState.errorMessage}
+            </div>
+          )}
           <div
             style={{
               flex: 1,
@@ -79,7 +228,7 @@ export const PinnedCardWindow: React.FC<PinnedCardWindowProps> = ({ cardId }) =>
               border: '1px solid var(--border)',
             }}
           >
-            {lastAssistant?.markdown || aiState?.lastCompletedMarkdown || card.cardDescription || 'Click Run to execute this AI Task.'}
+            {outputText || card.cardDescription || 'Click Run to execute this AI Task.'}
           </div>
         </div>
       );
@@ -164,8 +313,8 @@ export const PinnedCardWindow: React.FC<PinnedCardWindowProps> = ({ cardId }) =>
             className="summon-btn primary"
             style={{ flex: 1, fontSize: 11.5 }}
             onClick={async () => {
-              await activateCard(card.id, { skipAutoPaste: true });
-              showToast(`Copied “${card.title}”`, 'info');
+              const ok = await activateCard(card.id, { skipAutoPaste: true });
+              if (ok) showToast(`Copied “${card.title}”`, 'info');
             }}
           >
             Copy Snippet
@@ -173,7 +322,7 @@ export const PinnedCardWindow: React.FC<PinnedCardWindowProps> = ({ cardId }) =>
         </div>
       </div>
     );
-  }, [activateCard, aiState, card, showToast]);
+  }, [activateCard, aiState, card, launchPinnedQuickChat, showToast]);
 
   if (!card) {
     return (
@@ -342,6 +491,48 @@ export const PinnedCardWindow: React.FC<PinnedCardWindowProps> = ({ cardId }) =>
       <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
         {body}
       </div>
+
+      {activeFillerSession && <InlineMergeTagFillerModal />}
+
+      {pendingLauncherConfirmCardId === card.id && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 960,
+            background: 'rgba(0,0,0,0.48)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 12,
+          }}
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setPendingLauncherConfirmCardId(null);
+          }}
+        >
+          <div className="summon-panel" style={{ width: '100%', maxWidth: 320, padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ fontWeight: 700, fontSize: 13 }}>Launch “{card.title}”?</div>
+            <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', wordBreak: 'break-all' }}>
+              {(card.typePayload as { target?: string } | null)?.target ?? ''}
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
+              <button type="button" className="summon-btn" onClick={() => setPendingLauncherConfirmCardId(null)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="summon-btn primary"
+                onClick={() => {
+                  setPendingLauncherConfirmCardId(null);
+                  void executeLauncherCard(card.id);
+                }}
+              >
+                Launch
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {toast && (
         <div

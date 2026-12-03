@@ -226,6 +226,7 @@ export function createApiRouter(deps: ApiDependencies): (req: HttpRequest) => Pr
         const result = await handleLinkIdentity({
           db: deps.db,
           auth0: deps.auth0,
+          verifyJwt: deps.verifyJwt,
           ctx,
           body: parseJsonBody(req.rawBody),
           now

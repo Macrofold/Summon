@@ -166,7 +166,7 @@ const ExpandedBrowsersLayer: React.FC = () => {
         s.cardTypePickerOpen ||
         s.profileModalOpen ||
         s.starterBoardsModalOpen ||
-        (s.initialized && !s.onboardingDismissed && Object.keys(s.cardsById).length === 0) ||
+        (s.initialized && !s.onboardingDismissed && s.cardCount === 0) ||
         s.themePopoverOpen ||
         s.trashModalOpen ||
         s.exportModalScope ||
@@ -491,7 +491,9 @@ export const OverlayRoot: React.FC = () => {
   const starterBoardsModalOpen = useCanvasStore((s) => s.starterBoardsModalOpen);
   const onboardingDismissed = useCanvasStore((s) => s.onboardingDismissed);
   const initialized = useCanvasStore((s) => s.initialized);
-  const hasAnyCards = useCanvasStore((s) => Object.keys(s.cardsById).length > 0);
+  const hasAnyCards = useCanvasStore((s) => s.cardCount > 0);
+  const quickJumpOpen = useCanvasStore((s) => s.quickJumpOpen);
+  const hasActiveFillerSession = useCanvasStore((s) => s.activeFillerSession !== null);
   const setStarterBoardsModalOpen = useCanvasStore((s) => s.setStarterBoardsModalOpen);
   const themePopoverOpen = useCanvasStore((s) => s.themePopoverOpen);
   const trashModalOpen = useCanvasStore((s) => s.trashModalOpen);
@@ -697,8 +699,8 @@ export const OverlayRoot: React.FC = () => {
           )}
         </div>
       )}
-      <QuickJumpModal />
-      <InlineMergeTagFillerModal />
+      {quickJumpOpen && <QuickJumpModal />}
+      {hasActiveFillerSession && <InlineMergeTagFillerModal />}
       <AIWindowsLayer />
       {cardTypePickerOpen && <CardTypePickerModal />}
       {profileModalOpen && <ProfileModals />}

@@ -7,11 +7,14 @@ public struct PendingApprovalRequest: Identifiable, Equatable, Sendable {
     public let id: String // request_id
     public let toolName: String
     public let details: String
+    /// Raw JSON representation of `request.input` echoed back as `updatedInput` when approving Claude Code control requests.
+    public let rawInputJSON: String?
 
-    public init(id: String, toolName: String, details: String) {
+    public init(id: String, toolName: String, details: String, rawInputJSON: String? = nil) {
         self.id = id
         self.toolName = toolName
         self.details = details
+        self.rawInputJSON = rawInputJSON
     }
 }
 
@@ -50,15 +53,23 @@ public enum ClaudeCodeStreamParser {
             let reqId = (json["request_id"] as? String) ?? UUID().uuidString
             let request = json["request"] as? [String: Any] ?? [:]
             let toolName = (request["tool_name"] as? String) ?? (request["subtype"] as? String) ?? "Tool"
+            let rawInputJSON: String?
             let details: String
             if let input = request["input"],
                let raw = try? JSONSerialization.data(withJSONObject: input, options: [.sortedKeys]),
                let str = String(data: raw, encoding: .utf8) {
+                rawInputJSON = str
                 details = str
             } else {
+                rawInputJSON = nil
                 details = (request["description"] as? String) ?? "Permission requested"
             }
-            events.append(.permissionRequested(PendingApprovalRequest(id: reqId, toolName: toolName, details: details)))
+            events.append(.permissionRequested(PendingApprovalRequest(
+                id: reqId,
+                toolName: toolName,
+                details: details,
+                rawInputJSON: rawInputJSON
+            )))
 
         case "assistant":
             if let message = json["message"] as? [String: Any],
@@ -135,17 +146,30 @@ public enum ClaudeCodeStreamParser {
         return "\n"
     }
 
-    public static func buildControlResponseFrame(requestId: String, allow: Bool, message: String? = nil) -> String {
-        var decision: [String: Any] = ["behavior": allow ? "allow" : "deny"]
-        if !allow, let message {
-            decision["message"] = message
+    public static func buildControlResponseFrame(
+        requestId: String,
+        allow: Bool,
+        updatedInputJSON: String? = nil,
+        message: String? = nil
+    ) -> String {
+        var innerResponse: [String: Any] = ["behavior": allow ? "allow" : "deny"]
+        if allow {
+            if let updatedInputJSON,
+               let data = updatedInputJSON.data(using: .utf8),
+               let parsed = try? JSONSerialization.jsonObject(with: data) {
+                innerResponse["updatedInput"] = parsed
+            } else {
+                innerResponse["updatedInput"] = [String: Any]()
+            }
+        } else {
+            innerResponse["message"] = message ?? "Denied by user in Summon"
         }
         let payload: [String: Any] = [
             "type": "control_response",
             "response": [
                 "subtype": "success",
                 "request_id": requestId,
-                "decision": decision
+                "response": innerResponse
             ]
         ]
         if let data = try? JSONSerialization.data(withJSONObject: payload),
@@ -239,156 +263,255 @@ public enum CodexStreamParser {
 // MARK: - Live Process-Group CLI Adapters (`#if DIRECT_DISTRIBUTION`)
 
 public protocol ActiveAITaskHandle: AnyObject, Sendable {
-    func sendApprovalResponse(requestId: String, allow: Bool) async
+    func sendApprovalResponse(requestId: String, allow: Bool, rawInputJSON: String?) async
     func cancel() async
+    /// Synchronous teardown used during `applicationWillTerminate` so child process trees are killed before exit.
+    func terminateImmediately()
 }
 
 #if DIRECT_DISTRIBUTION
-/// Executes a CLI agent subprocess inside its own process group (`setpgid`) so `cancel()` kills the
-/// entire process tree (`kill(-pgid, SIGTERM)` -> `SIGKILL`) leaving zero orphaned child tools/servers.
+/// Executes a CLI agent subprocess inside its own kernel-assigned process group (`POSIX_SPAWN_SETPGROUP`)
+/// so `cancel()` / `terminateImmediately()` kills the entire process tree (`kill(-pgid, SIGTERM)` -> `SIGKILL`)
+/// leaving zero orphaned child tools/servers, and drains stdout/stderr completely to EOF before `onExit`.
 public final class ProcessGroupCLIRunner: ActiveAITaskHandle, @unchecked Sendable {
-    private let process: Process
-    private let stdinPipe: Pipe
+    private let stdinPipe: Pipe?
     private let lock = NSLock()
-    private var pgid: pid_t = 0
+    private let pid: pid_t
+    private let pgid: pid_t
     private var isCancelled = false
+    private var hasExited = false
 
     public init(
         executablePath: String,
         arguments: [String],
         workingDirectory: String,
         pathEntries: [String],
+        keepStdinOpen: Bool = false,
         initialStdinPayload: String? = nil,
         lineParser: @escaping @Sendable (String) -> [AIStreamEvent],
         onEvent: @escaping @Sendable (AIStreamEvent) -> Void,
         onExit: @escaping @Sendable (Int32, String) -> Void
     ) throws {
-        self.process = Process()
-        self.stdinPipe = Pipe()
+        let stdinPipe: Pipe? = keepStdinOpen ? Pipe() : nil
+        self.stdinPipe = stdinPipe
         let stdoutPipe = Pipe()
         let stderrPipe = Pipe()
 
-        // Launch through a tiny `/bin/sh -c 'exec "$@"'` wrapper or direct process with own process group via setsid/setpgid
-        process.executableURL = URL(fileURLWithPath: executablePath)
-        process.arguments = arguments
-        process.currentDirectoryURL = URL(fileURLWithPath: (workingDirectory as NSString).expandingTildeInPath)
-
+        let expandedDir = (workingDirectory as NSString).expandingTildeInPath
         var env = ProcessInfo.processInfo.environment
         if !pathEntries.isEmpty {
             env["PATH"] = pathEntries.joined(separator: ":")
         }
         env["NO_COLOR"] = "1"
-        process.environment = env
 
-        process.standardInput = stdinPipe
-        process.standardOutput = stdoutPipe
-        process.standardError = stderrPipe
+        var fileActions: posix_spawn_file_actions_t?
+        posix_spawn_file_actions_init(&fileActions)
+        defer { posix_spawn_file_actions_destroy(&fileActions) }
+
+        if let stdinPipe {
+            posix_spawn_file_actions_adddup2(&fileActions, stdinPipe.fileHandleForReading.fileDescriptor, STDIN_FILENO)
+        } else {
+            posix_spawn_file_actions_addopen(&fileActions, STDIN_FILENO, "/dev/null", O_RDONLY, 0)
+        }
+        posix_spawn_file_actions_adddup2(&fileActions, stdoutPipe.fileHandleForWriting.fileDescriptor, STDOUT_FILENO)
+        posix_spawn_file_actions_adddup2(&fileActions, stderrPipe.fileHandleForWriting.fileDescriptor, STDERR_FILENO)
+        if !expandedDir.isEmpty {
+            posix_spawn_file_actions_addchdir_np(&fileActions, expandedDir)
+        }
+
+        var attr: posix_spawnattr_t?
+        posix_spawnattr_init(&attr)
+        defer { posix_spawnattr_destroy(&attr) }
+        posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT))
+        posix_spawnattr_setpgroup(&attr, 0)
+
+        let argvStrings = [executablePath] + arguments
+        let envStrings = env.map { "\($0.key)=\($0.value)" }
+        var cArgv: [UnsafeMutablePointer<CChar>?] = argvStrings.map { strdup($0) } + [nil]
+        defer { for ptr in cArgv { free(ptr) } }
+        var cEnvp: [UnsafeMutablePointer<CChar>?] = envStrings.map { strdup($0) } + [nil]
+        defer { for ptr in cEnvp { free(ptr) } }
+
+        var spawnedPid: pid_t = 0
+        let spawnErr = posix_spawn(&spawnedPid, executablePath, &fileActions, &attr, &cArgv, &cEnvp)
+
+        // Close child-side descriptors in parent immediately so EOF propagates cleanly when child exits.
+        try? stdoutPipe.fileHandleForWriting.close()
+        try? stderrPipe.fileHandleForWriting.close()
+        try? stdinPipe?.fileHandleForReading.close()
+
+        guard spawnErr == 0, spawnedPid > 0 else {
+            try? stdoutPipe.fileHandleForReading.close()
+            try? stderrPipe.fileHandleForReading.close()
+            try? stdinPipe?.fileHandleForWriting.close()
+            let errText = String(cString: strerror(spawnErr))
+            throw NSError(
+                domain: NSPOSIXErrorDomain,
+                code: Int(spawnErr),
+                userInfo: [NSLocalizedDescriptionKey: "Failed to start CLI agent (\(executablePath)): \(errText)"]
+            )
+        }
+
+        self.pid = spawnedPid
+        self.pgid = spawnedPid
+
+        if let stdinPipe, let initialStdinPayload, let data = initialStdinPayload.data(using: .utf8) {
+            try? stdinPipe.fileHandleForWriting.write(contentsOf: data)
+        }
 
         let stderrBuffer = LockedByteBuffer()
         let stdoutRemainder = LockedByteBuffer()
+        let eventQueue = DispatchQueue(label: "com.summon.ai.cli.events.\(spawnedPid)", qos: .userInitiated)
+        let pipeGroup = DispatchGroup()
 
-        stdoutPipe.fileHandleForReading.readabilityHandler = { handle in
-            let data = handle.availableData
-            if data.isEmpty {
-                handle.readabilityHandler = nil
-                return
+        let outRead = stdoutPipe.fileHandleForReading
+        pipeGroup.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            defer {
+                try? outRead.close()
+                pipeGroup.leave()
             }
-            let lines = stdoutRemainder.appendAndDrainLines(data)
-            for line in lines {
-                onEvent(.rawLine(line))
-                for ev in lineParser(line) {
-                    onEvent(ev)
-                }
-            }
-        }
-
-        stderrPipe.fileHandleForReading.readabilityHandler = { handle in
-            let data = handle.availableData
-            if data.isEmpty {
-                handle.readabilityHandler = nil
-                return
-            }
-            let lines = stderrBuffer.appendAndDrainLines(data, keepSnapshot: true)
-            for line in lines where !line.isEmpty {
-                onEvent(.rawLine("[stderr] \(line)"))
-            }
-        }
-
-        process.terminationHandler = { [weak self] proc in
-            stdoutPipe.fileHandleForReading.readabilityHandler = nil
-            stderrPipe.fileHandleForReading.readabilityHandler = nil
-            // Drain any remaining unread bytes before closing so final result/turn.completed frames are never dropped.
-            let remainingStdout = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-            if !remainingStdout.isEmpty {
-                for line in stdoutRemainder.appendAndDrainLines(remainingStdout) {
-                    onEvent(.rawLine(line))
-                    for ev in lineParser(line) {
-                        onEvent(ev)
+            while true {
+                let chunk = (try? outRead.read(upToCount: 8192)) ?? nil
+                guard let chunk, !chunk.isEmpty else { break }
+                let lines = stdoutRemainder.appendAndDrainLines(chunk)
+                if !lines.isEmpty {
+                    eventQueue.sync {
+                        for line in lines {
+                            onEvent(.rawLine(line))
+                            for ev in lineParser(line) {
+                                onEvent(ev)
+                            }
+                        }
                     }
                 }
             }
             let tail = stdoutRemainder.drainRemaining()
             if !tail.isEmpty {
-                onEvent(.rawLine(tail))
-                for ev in lineParser(tail) {
-                    onEvent(ev)
+                eventQueue.sync {
+                    onEvent(.rawLine(tail))
+                    for ev in lineParser(tail) {
+                        onEvent(ev)
+                    }
                 }
             }
-            let remainingStderr = stderrPipe.fileHandleForReading.readDataToEndOfFile()
-            if !remainingStderr.isEmpty {
-                for line in stderrBuffer.appendAndDrainLines(remainingStderr, keepSnapshot: true) where !line.isEmpty {
-                    onEvent(.rawLine("[stderr] \(line)"))
+        }
+
+        let errRead = stderrPipe.fileHandleForReading
+        pipeGroup.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            defer {
+                try? errRead.close()
+                pipeGroup.leave()
+            }
+            while true {
+                let chunk = (try? errRead.read(upToCount: 8192)) ?? nil
+                guard let chunk, !chunk.isEmpty else { break }
+                let lines = stderrBuffer.appendAndDrainLines(chunk, keepSnapshot: true)
+                if !lines.isEmpty {
+                    eventQueue.sync {
+                        for line in lines where !line.isEmpty {
+                            onEvent(.rawLine("[stderr] \(line)"))
+                        }
+                    }
                 }
             }
             let errTail = stderrBuffer.drainRemaining()
             if !errTail.isEmpty {
-                onEvent(.rawLine("[stderr] \(errTail)"))
-            }
-            let cancelled = self?.readCancelled() ?? false
-            if !cancelled {
-                onExit(proc.terminationStatus, stderrBuffer.snapshot())
+                eventQueue.sync {
+                    onEvent(.rawLine("[stderr] \(errTail)"))
+                }
             }
         }
 
-        try process.run()
-        let pid = process.processIdentifier
-        _ = setpgid(pid, pid)
-        self.pgid = pid
-
-        if let initialStdinPayload, let data = initialStdinPayload.data(using: .utf8) {
-            try? stdinPipe.fileHandleForWriting.write(contentsOf: data)
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            var rawStatus: Int32 = 0
+            while true {
+                let res = waitpid(spawnedPid, &rawStatus, 0)
+                if res == -1 && errno == EINTR {
+                    continue
+                }
+                break
+            }
+            self?.markExited()
+            // Wait until both stdout and stderr reach EOF and finish draining through `eventQueue` before calling `onExit`.
+            pipeGroup.wait()
+            let exitCode: Int32
+            if (rawStatus & 0x7f) == 0 {
+                exitCode = (rawStatus >> 8) & 0xff
+            } else {
+                exitCode = 128 + (rawStatus & 0x7f)
+            }
+            let cancelled = self?.readCancelled() ?? false
+            if !cancelled {
+                eventQueue.sync {
+                    onExit(exitCode, stderrBuffer.snapshot())
+                }
+            }
         }
     }
 
     public func writeStdin(_ text: String) {
-        guard let data = text.data(using: .utf8) else { return }
+        guard let stdinPipe, let data = text.data(using: .utf8) else { return }
         try? stdinPipe.fileHandleForWriting.write(contentsOf: data)
     }
 
-    public func sendApprovalResponse(requestId: String, allow: Bool) async {
-        let frame = ClaudeCodeStreamParser.buildControlResponseFrame(requestId: requestId, allow: allow)
+    public func sendApprovalResponse(requestId: String, allow: Bool, rawInputJSON: String?) async {
+        let frame = ClaudeCodeStreamParser.buildControlResponseFrame(
+            requestId: requestId,
+            allow: allow,
+            updatedInputJSON: rawInputJSON
+        )
         writeStdin(frame)
     }
 
-    private func markCancelledAndSnapshotPids() -> (group: pid_t, pid: pid_t) {
+    private func markCancelledAndSnapshot() -> (group: pid_t, pid: pid_t, exited: Bool) {
         lock.lock()
         defer { lock.unlock() }
         isCancelled = true
-        return (pgid, process.processIdentifier)
+        return (pgid, pid, hasExited)
+    }
+
+    private func markExited() {
+        lock.lock()
+        hasExited = true
+        lock.unlock()
+    }
+
+    private func isStillAlive() -> Bool {
+        lock.lock()
+        let exited = hasExited
+        lock.unlock()
+        guard !exited else { return false }
+        return kill(pid, 0) == 0
     }
 
     public func cancel() async {
-        let (group, pid) = markCancelledAndSnapshotPids()
+        let (group, pid, exited) = markCancelledAndSnapshot()
+        try? stdinPipe?.fileHandleForWriting.close()
+        guard !exited else { return }
 
-        try? stdinPipe.fileHandleForWriting.close()
-        if group > 0 {
-            kill(-group, SIGTERM)
-        }
-        if pid > 0 {
-            kill(pid, SIGTERM)
-        }
+        if group > 0 { kill(-group, SIGTERM) }
+        if pid > 0 { kill(pid, SIGTERM) }
         try? await Task.sleep(nanoseconds: 250_000_000)
-        if process.isRunning {
+        if isStillAlive() {
+            if group > 0 { kill(-group, SIGKILL) }
+            if pid > 0 { kill(pid, SIGKILL) }
+        }
+    }
+
+    public func terminateImmediately() {
+        let (group, pid, exited) = markCancelledAndSnapshot()
+        try? stdinPipe?.fileHandleForWriting.close()
+        guard !exited else { return }
+
+        if group > 0 { kill(-group, SIGTERM) }
+        if pid > 0 { kill(pid, SIGTERM) }
+        for _ in 0..<8 {
+            if !isStillAlive() { return }
+            usleep(10_000)
+        }
+        if isStillAlive() {
             if group > 0 { kill(-group, SIGKILL) }
             if pid > 0 { kill(pid, SIGKILL) }
         }
@@ -487,7 +610,7 @@ public enum AgentHarnessLauncher {
             case .autonomousInWorktree: "bypassPermissions"
             }
             args += ["--permission-mode", permFlag]
-            if permissionMode == .interactive {
+            if permissionMode == .interactive || permissionMode == .autoEdit {
                 args += ["--permission-prompt-tool", "stdio"]
             }
             if let resumeSessionId, !resumeSessionId.isEmpty {
@@ -499,6 +622,7 @@ public enum AgentHarnessLauncher {
                 arguments: args,
                 workingDirectory: workingDirectory,
                 pathEntries: pathEntries,
+                keepStdinOpen: true,
                 initialStdinPayload: initialFrame,
                 lineParser: { ClaudeCodeStreamParser.parse(line: $0) },
                 onEvent: onEvent,
@@ -509,27 +633,28 @@ public enum AgentHarnessLauncher {
         if canonicalProvider == "agent:codex" {
             var args: [String]
             if let resumeSessionId, !resumeSessionId.isEmpty {
-                args = ["exec", "resume", resumeSessionId, "--json", "--", fullPrompt]
+                args = ["exec", "resume", resumeSessionId, "--json"]
             } else {
                 args = ["exec", "--json", "-C", (workingDirectory as NSString).expandingTildeInPath]
-                switch permissionMode {
-                case .interactive:
-                    args += ["--sandbox", "read-only"]
-                case .autoEdit:
-                    args += ["--sandbox", "workspace-write"]
-                case .autonomousInWorktree:
-                    args += ["--full-auto"]
-                }
-                if modelId != "default" && !modelId.isEmpty {
-                    args += ["-m", modelId]
-                }
-                args += ["--", fullPrompt]
             }
+            switch permissionMode {
+            case .interactive:
+                args += ["--sandbox", "read-only"]
+            case .autoEdit:
+                args += ["--sandbox", "workspace-write"]
+            case .autonomousInWorktree:
+                args += ["--full-auto"]
+            }
+            if modelId != "default" && !modelId.isEmpty {
+                args += ["-m", modelId]
+            }
+            args += ["--", fullPrompt]
             return try ProcessGroupCLIRunner(
                 executablePath: executablePath,
                 arguments: args,
                 workingDirectory: workingDirectory,
                 pathEntries: pathEntries,
+                keepStdinOpen: false,
                 initialStdinPayload: nil,
                 lineParser: { CodexStreamParser.parse(line: $0) },
                 onEvent: onEvent,
@@ -551,6 +676,7 @@ public enum AgentHarnessLauncher {
                 arguments: args,
                 workingDirectory: workingDirectory,
                 pathEntries: pathEntries,
+                keepStdinOpen: false,
                 initialStdinPayload: nil,
                 lineParser: { line in [.assistantTextDelta(line + "\n")] },
                 onEvent: onEvent,
@@ -570,6 +696,7 @@ public enum AgentHarnessLauncher {
             arguments: resolvedArgs,
             workingDirectory: workingDirectory,
             pathEntries: pathEntries,
+            keepStdinOpen: false,
             initialStdinPayload: nil,
             lineParser: { line in [.assistantTextDelta(line + "\n")] },
             onEvent: onEvent,

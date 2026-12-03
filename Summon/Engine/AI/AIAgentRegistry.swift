@@ -183,6 +183,8 @@ public final class BYOKKeychainStore: @unchecked Sendable {
             kSecAttrSynchronizable as String: kCFBooleanFalse as Any
         ]
         if useAccessGroup, let group = resolvedAccessGroup {
+            // Data Protection Keychain is required on macOS for cross-app shared Keychain Access Groups.
+            q[kSecUseDataProtectionKeychain as String] = kCFBooleanTrue
             q[kSecAttrAccessGroup as String] = group
         }
         return q
@@ -463,7 +465,8 @@ public final class AIAgentRegistry {
         }
         if providerId.hasPrefix("byok:") {
             if !configuredBYOKProviders.contains(providerId) {
-                return "Set up your API key for \(providerId) in Settings → AI & Agents."
+                let friendlyName = BYOKProviderKind(rawValue: providerId)?.displayName ?? providerId
+                return "Set up your \(friendlyName) API key in Settings → AI & Agents."
             }
         }
         return nil
@@ -612,6 +615,17 @@ public final class AIAgentRegistry {
                 installCommand: "npm install -g @openai/codex",
                 loginCommand: "codex login",
                 modelAliases: ["default", "gpt-5-codex"]
+            ),
+            DetectedCLIAgent(
+                id: "agent:gemini",
+                name: "Gemini CLI",
+                executableName: "gemini",
+                resolvedExecutablePath: nil,
+                availability: .directEditionRequired,
+                statusDetail: "Available in Summon Direct.",
+                installCommand: "npm install -g @google/gemini-cli",
+                loginCommand: "gemini",
+                modelAliases: ["default", "gemini-2.5-pro", "gemini-2.5-flash"]
             )
         ]
         return ([], noticeAgents)
@@ -622,9 +636,12 @@ public final class AIAgentRegistry {
     nonisolated private static func resolveLoginShellPath() -> [String] {
         let home = NSHomeDirectory()
         var candidates: [String] = []
+        let startMarker = "__SUMMON_PATH_START__"
+        let endMarker = "__SUMMON_PATH_END__"
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/bin/zsh")
-        proc.arguments = ["-l", "-c", "printf '%s' \"$PATH\""]
+        proc.arguments = ["-l", "-c", "printf '%s%s%s' '\(startMarker)' \"$PATH\" '\(endMarker)'"]
+        proc.standardInput = FileHandle.nullDevice
         let pipe = Pipe()
         proc.standardOutput = pipe
         proc.standardError = FileHandle.nullDevice
@@ -637,8 +654,11 @@ public final class AIAgentRegistry {
                 proc.terminate()
             } else {
                 let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                if let str = String(data: data, encoding: .utf8) {
-                    candidates.append(contentsOf: str.split(separator: ":").map(String.init))
+                if let str = String(data: data, encoding: .utf8),
+                   let startRange = str.range(of: startMarker),
+                   let endRange = str.range(of: endMarker, range: startRange.upperBound..<str.endIndex) {
+                    let extractedPath = str[startRange.upperBound..<endRange.lowerBound]
+                    candidates.append(contentsOf: extractedPath.split(separator: ":").map(String.init))
                 }
             }
         } catch {

@@ -354,6 +354,13 @@ public struct PulledPreferencesDelta: Codable, Equatable, Sendable {
         case ergonomics, activeAppearance, shortcutsByOS, serverRev
     }
 
+    private struct DynamicCodingKey: CodingKey {
+        var stringValue: String
+        var intValue: Int?
+        init?(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { self.stringValue = "\(intValue)"; self.intValue = intValue }
+    }
+
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         if let decodedErg = try? c.decodeIfPresent(SyncedErgonomics.self, forKey: .ergonomics),
@@ -362,8 +369,11 @@ public struct PulledPreferencesDelta: Codable, Equatable, Sendable {
         } else {
             self.ergonomics = nil
         }
-        // Tolerate empty `{}` object from backend when opt-in appearance sync has never been pushed.
-        if let decoded = try? c.decodeIfPresent(PortableSettings.self, forKey: .activeAppearance),
+        // Strictly ignore empty `{}` objects from the backend when opt-in appearance sync has never been pushed;
+        // otherwise `PortableSettings.init(from:)` would fill default `themeId = "studio"` and reset the user's theme!
+        if let nested = try? c.nestedContainer(keyedBy: DynamicCodingKey.self, forKey: .activeAppearance),
+           !nested.allKeys.isEmpty,
+           let decoded = try? c.decode(PortableSettings.self, forKey: .activeAppearance),
            !decoded.themeId.isEmpty {
             self.activeAppearance = decoded
         } else {

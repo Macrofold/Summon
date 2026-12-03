@@ -139,6 +139,7 @@ struct MiniTerminalPreviewView: View {
     let isRunning: Bool
     let runningGlowHex: String
     var hostedInEditor: Bool = false
+    var hostedLabel: String? = nil
 
     var body: some View {
         let styledLines = session?.recentStyledPreviewLines ?? []
@@ -151,7 +152,7 @@ struct MiniTerminalPreviewView: View {
                     Circle()
                         .fill(isRunning ? glowColor : SwiftUI.Color.white.opacity(0.45))
                         .frame(width: 6, height: 6)
-                    Text("Live terminal open in editor")
+                    Text(hostedLabel ?? "Live terminal open in editor")
                         .font(.system(size: 10, weight: .medium, design: .monospaced))
                         .foregroundStyle(SwiftUI.Color.white.opacity(0.72))
                 }

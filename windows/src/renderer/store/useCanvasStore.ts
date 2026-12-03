@@ -77,6 +77,7 @@ export interface CanvasMirrorState {
   profiles: Profile[];
   zonesById: Record<string, SpatialZone>;
   cardsById: Record<string, Card>;
+  cardCount: number;
   settings: PortableSettings;
   local: LocalDeviceSettings;
   activeProfileId: string;
@@ -105,6 +106,7 @@ export interface CanvasMirrorState {
   browserFindOpenByCardId: Record<string, boolean>;
   browserHistoryOpenByCardId: Record<string, boolean>;
   browserClearConfirmCardId: string | null;
+  activeExpandedBrowserCardId: string | null;
 
   // Overlay & Transient UI state (local to Overlay renderer)
   isOverlayVisible: boolean;
@@ -174,6 +176,7 @@ export interface CanvasMirrorState {
   openCardEditor: (cardId: string, pushCurrent?: { caretPos: number }) => void;
   navigateEditorBack: () => void;
   closeCardEditor: () => void;
+  clearEditorRestoreCaretPos: () => void;
   setActiveFillerSession: (session: ActivePlaceholderFillerSession | null) => void;
   setQuickJumpOpen: (open: boolean) => void;
   setIsPeekingOverlay: (peeking: boolean) => void;
@@ -193,12 +196,13 @@ export interface CanvasMirrorState {
   setBrowserFindOpen: (cardId: string, open: boolean) => void;
   setBrowserHistoryOpen: (cardId: string, open: boolean) => void;
   setBrowserClearConfirmCardId: (cardId: string | null) => void;
+  setActiveExpandedBrowserCardId: (cardId: string | null) => void;
   syncBrowserOcclusion: () => Promise<void>;
 
   setOpenAITaskCardId: (cardId: string | null) => void;
   setOpenAIChatCardId: (cardId: string | null) => void;
   createCardAndEdit: (cardType: CardType) => Promise<void>;
-  activateCard: (cardId: string, opts?: { skipAutoPaste?: boolean; forceNewAITaskRun?: boolean }) => Promise<void>;
+  activateCard: (cardId: string, opts?: { skipAutoPaste?: boolean; forceNewAITaskRun?: boolean }) => Promise<boolean>;
   expandBrowserCard: (cardId: string, urlOverride?: string) => Promise<void>;
   handleEscapeKey: () => boolean;
 }
@@ -405,6 +409,15 @@ export function upsertInSearchIndex(
   return withoutOld;
 }
 
+function isMainOverlayWindow(): boolean {
+  if (typeof window === 'undefined') return false;
+  const search = window.location?.search ?? '';
+  const pathname = window.location?.pathname ?? '';
+  if (search.includes('pinnedCardId=')) return false;
+  if (pathname.endsWith('settings.html')) return false;
+  return true;
+}
+
 function hydrateBootstrap(data: WorkspaceBootstrapState): Partial<CanvasMirrorState> {
   const cardsById: Record<string, Card> = {};
   for (const c of data.cards) cardsById[c.id] = c;
@@ -415,6 +428,7 @@ function hydrateBootstrap(data: WorkspaceBootstrapState): Partial<CanvasMirrorSt
     profiles: data.profiles,
     zonesById,
     cardsById,
+    cardCount: data.cards.length,
     settings: data.settings,
     local: data.local,
     activeProfileId: data.activeProfileId,
@@ -437,6 +451,7 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
   profiles: [],
   zonesById: {},
   cardsById: {},
+  cardCount: 0,
   settings: createDefaultPortableSettings(),
   local: createDefaultLocalDeviceSettings(),
   activeProfileId: '',
@@ -468,6 +483,7 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
   browserFindOpenByCardId: {},
   browserHistoryOpenByCardId: {},
   browserClearConfirmCardId: null,
+  activeExpandedBrowserCardId: null,
 
   isOverlayVisible: true,
   invocationToken: 0,
@@ -604,20 +620,37 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
       });
     }
 
-    const [snap, browserStates, syncSt] = await Promise.all([
+    const [snap, browserStates, syncSt, aiTaskStates] = await Promise.all([
       api.getSnapshot(),
       api.browserGetAllStates().catch(() => [] as BrowserStateEvent[]),
       api.syncGetStatus().catch(() => null),
+      api.aiTaskGetAllStates?.().catch(() => ({} as Record<string, AITaskRunStatePayload>)) ??
+        Promise.resolve({} as Record<string, AITaskRunStatePayload>),
     ]);
     const browserMap: Record<string, BrowserStateEvent> = {};
     for (const b of browserStates) {
       if (b.isAlive) browserMap[b.cardId] = b;
     }
+    const aiBadgeMap: Record<string, string> = {};
+    for (const [cid, st] of Object.entries(aiTaskStates ?? {})) {
+      aiBadgeMap[cid] =
+        st.status === 'needs_input'
+          ? 'needsInput'
+          : st.status === 'running'
+            ? 'running'
+            : st.status === 'failed'
+              ? 'failed'
+              : 'idle';
+    }
     set({
       ...hydrateBootstrap(snap),
       browserStatesByCardId: browserMap,
+      aiTaskStatesByCardId: aiTaskStates ?? {},
+      aiBadgeByCardId: aiBadgeMap,
       syncStatus: syncSt,
+      ...(snap.pendingExternalImport ? { importModalPayload: snap.pendingExternalImport } : {}),
     });
+    void get().syncBrowserOcclusion();
   },
 
   applyDelta: (delta) => {
@@ -657,6 +690,7 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
 
           return {
             cardsById,
+            cardCount: prevCard ? s.cardCount : s.cardCount + 1,
             visibleCardIds,
             searchIndex: upsertInSearchIndex(s.searchIndex, prevCard, delta.card, s.activeProfileId),
             backlinksByTarget: updateBacklinksOnCardChange(
@@ -678,6 +712,7 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
             : s.visibleCardIds;
           return {
             cardsById,
+            cardCount: prevCard ? Math.max(0, s.cardCount - 1) : s.cardCount,
             visibleCardIds,
             editingCardId,
             editorBackStack: s.editorBackStack.filter((e) => e.cardId !== delta.cardId),
@@ -749,6 +784,7 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
             profiles,
             zonesById,
             cardsById,
+            cardCount: Object.keys(cardsById).length,
             activeProfileId,
             editingCardId: null,
             editorBackStack: [],
@@ -849,9 +885,24 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
         Object.values(s.zonesById),
         Object.values(s.cardsById)
       );
+      // Keep user's custom collapsedFrame while clamping cleanly inside current usableSize
+      const cw = Math.max(150, Math.min(zone.collapsedFrame.width, Math.max(150, s.usableSize.width - 16)));
+      const ch = Math.max(44, Math.min(zone.collapsedFrame.height, Math.max(44, s.usableSize.height - 16)));
+      const clampedCollapsed = {
+        x: Math.min(Math.max(8, zone.collapsedFrame.x), Math.max(8, s.usableSize.width - cw - 8)),
+        y: Math.min(Math.max(8, zone.collapsedFrame.y), Math.max(8, s.usableSize.height - ch - 8)),
+        width: cw,
+        height: ch,
+      };
       await s.mutate({
         type: 'upsertZone',
-        zone: { ...zone, isMinimized: true, minimizedCardIds: members, updatedAt: new Date().toISOString() },
+        zone: {
+          ...zone,
+          collapsedFrame: clampedCollapsed,
+          isMinimized: true,
+          minimizedCardIds: members,
+          updatedAt: new Date().toISOString(),
+        },
       });
     } else {
       await s.mutate({
@@ -1048,7 +1099,17 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
       set((st) => ({ aiBadgeByCardId: { ...st.aiBadgeByCardId, [cardId]: 'running' } }));
 
       let didAutoPasteDismiss = false;
-      const renderStr = (tpl: string) => renderPlaceholders(parsePlaceholders(tpl, false), values, ctx);
+      const renderStr = (
+        tpl: string,
+        disabled = false,
+        shellDialect: PlaceholderShellDialect = 'posix'
+      ) =>
+        renderPlaceholders(parsePlaceholders(tpl, disabled), values, {
+          ...ctx,
+          shellDialect,
+        });
+      const isCardPlaceholdersDisabled = (c: Card): boolean =>
+        Boolean((c.typePayload as BaseCardOptionsPayload | null | undefined)?.disablePlaceholders);
       const handleStepFailure = (msg: string): boolean => {
         if (mp.errorPolicy === 'stop_on_error') {
           get().showToast(`Macro stopped: ${msg}`, 'error');
@@ -1098,7 +1159,7 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
                 if (handleStepFailure(res.message)) return;
                 continue;
               }
-              const renderedText = renderStr(res.text);
+              const renderedText = renderStr(res.text, isCardPlaceholdersDisabled(target), 'posix');
               if (isFinalStep && mp.dismissOverlayOnComplete && get().local.autoPasteEnabled) {
                 const copyRes = await window.summon.copySnippetAndDismiss({
                   cardId: target.id,
@@ -1113,17 +1174,23 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
               }
             } else if (target.cardType === 'terminal') {
               const cfg = await window.summon.termResolveConfig(target.id);
+              const shellLower = (cfg.effectiveShell ?? '').toLowerCase();
+              const dialect: PlaceholderShellDialect = shellLower.includes('cmd')
+                ? 'cmd'
+                : shellLower.includes('pwsh') || shellLower.includes('powershell')
+                  ? 'powershell'
+                  : 'posix';
               const r = await window.summon.termRunIfIdle({
                 cardId: target.id,
                 effectiveDirectory: cfg.effectiveDirectory,
                 effectiveShell: cfg.effectiveShell,
-                command: renderStr(target.terminalCommand),
+                command: renderStr(target.terminalCommand, isCardPlaceholdersDisabled(target), dialect),
               });
               if (!r.ok && handleStepFailure(r.error ?? 'Terminal command failed.')) return;
             } else if (target.cardType === 'browser') {
               if (step.browserAction === 'close') await window.summon.browserClose(target.id);
               else if (step.browserAction === 'minimize') await window.summon.browserMinimize(target.id);
-              else await get().expandBrowserCard(target.id, renderStr(target.browserURL));
+              else await get().expandBrowserCard(target.id, renderStr(target.browserURL, isCardPlaceholdersDisabled(target), 'posix'));
             } else if (target.cardType === 'checklist') {
               const cp = target.typePayload as ChecklistPayload | null;
               if (cp?.items) {
@@ -1142,8 +1209,9 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
               }
             } else if (target.cardType === 'launcher') {
               const lp = target.typePayload as LauncherPayload | null;
+              const lpDisabled = isCardPlaceholdersDisabled(target);
               if (lp?.kind === 'system_preset') {
-                const renderedTarget = renderStr(lp.target);
+                const renderedTarget = renderStr(lp.target, lpDisabled, 'posix');
                 if (renderedTarget.startsWith('switch_profile:')) {
                   await get().mutate({
                     type: 'switchProfile',
@@ -1157,7 +1225,10 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
                   await window.summon.writePlainClipboard(new Date().toISOString());
                 }
               } else if (lp && (lp.kind === 'url' || lp.kind === 'open_target')) {
-                const r = await window.summon.launcherExecute({ kind: lp.kind, target: renderStr(lp.target) });
+                const r = await window.summon.launcherExecute({
+                  kind: lp.kind,
+                  target: renderStr(lp.target, lpDisabled, 'posix'),
+                });
                 if (!r.ok && handleStepFailure(r.error ?? 'Launcher failed.')) return;
               }
             } else if (target.cardType === 'ai_task') {
@@ -1170,7 +1241,10 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
                 if (handleStepFailure(res.message)) return;
                 continue;
               }
-              const started = await window.summon.aiTaskStart(target.id, renderStr(res.text));
+              const started = await window.summon.aiTaskStart(
+                target.id,
+                renderStr(res.text, isCardPlaceholdersDisabled(target), 'posix')
+              );
               if (!started) {
                 if (handleStepFailure(`Failed to start AI Task “${target.title}”.`)) return;
                 continue;
@@ -1271,6 +1345,8 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
     void get().syncBrowserOcclusion();
   },
 
+  clearEditorRestoreCaretPos: () => set({ editorRestoreCaretPos: null }),
+
   setActiveFillerSession: (session) => {
     set({ activeFillerSession: session });
     void get().syncBrowserOcclusion();
@@ -1359,6 +1435,8 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
     void get().syncBrowserOcclusion();
   },
 
+  setActiveExpandedBrowserCardId: (cardId) => set({ activeExpandedBrowserCardId: cardId }),
+
   setOpenAITaskCardId: (cardId) => {
     set({ openAITaskCardId: cardId });
     void window.summon.aiTaskSetOpenWindow?.(cardId);
@@ -1371,9 +1449,11 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
   },
 
   syncBrowserOcclusion: async () => {
+    // Only the main Overlay window hosts Chromium WebContentsViews; Pinned & Settings windows MUST NOT toggle main occlusion!
+    if (!isMainOverlayWindow()) return;
     const s = get();
     const showFirstRunOnboarding =
-      s.initialized && !s.onboardingDismissed && Object.keys(s.cardsById).length === 0;
+      s.initialized && !s.onboardingDismissed && s.cardCount === 0;
     const shouldOcclude = Boolean(
       s.editingCardId ||
         s.activeFillerSession ||
@@ -1417,16 +1497,17 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
     const { cardsById, usableSize } = get();
     const card = cardsById[cardId];
     if (!card || card.cardType !== 'browser') return;
+    set({ activeExpandedBrowserCardId: cardId });
     const exp = adaptedBrowserExpandedFrame(card.browserExpandedFrame, usableSize);
     await window.summon.browserExpand(card.id, urlOverride ?? card.browserURL, {
-      x: Math.round(exp.x),
+      x: Math.round(exp.x + 8),
       y: Math.round(exp.y + 44),
-      width: Math.round(exp.width),
-      height: Math.round(Math.max(120, exp.height - 44)),
+      width: Math.round(Math.max(100, exp.width - 16)),
+      height: Math.round(Math.max(120, exp.height - 52)),
     });
   },
 
-  activateCard: async (cardId, opts) => {
+  activateCard: async (cardId, opts): Promise<boolean> => {
     const {
       cardsById,
       local,
@@ -1439,7 +1520,7 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
       openCardEditor,
     } = get();
     const card = cardsById[cardId];
-    if (!card) return;
+    if (!card) return false;
 
     // Record recency for Quick-Jump
     set((s) => ({
@@ -1454,8 +1535,8 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
       template: string,
       primaryActionLabel: string,
       shellDialect: PlaceholderShellDialect,
-      onResolved: (rendered: string, skipAutoPaste: boolean) => Promise<void>
-    ) => {
+      onResolved: (rendered: string, skipAutoPaste: boolean) => Promise<boolean>
+    ): Promise<boolean> => {
       const doc = parsePlaceholders(template, placeholdersDisabled);
       const clip = await window.summon.readPlainClipboard().catch(() => '');
       const ctx = {
@@ -1466,8 +1547,7 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
       };
       if (!doc.hasInteractiveFields) {
         const rendered = renderPlaceholders(doc, {}, ctx);
-        await onResolved(rendered, Boolean(opts?.skipAutoPaste));
-        return;
+        return await onResolved(rendered, Boolean(opts?.skipAutoPaste));
       }
       setActiveFillerSession({
         cardId: card.id,
@@ -1479,6 +1559,7 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
           await onResolved(rendered, skip);
         },
       });
+      return false;
     };
 
     if (card.cardType === 'snippet') {
@@ -1489,21 +1570,22 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
       });
       if (!resolved.ok) {
         showToast(resolved.message, 'error');
-        return;
+        return false;
       }
       const primaryLabel = local.autoPasteEnabled && !opts?.skipAutoPaste ? 'Paste ↵' : 'Copy ↵';
-      await runWithPlaceholders(resolved.text, primaryLabel, 'posix', async (rendered, skip) => {
+      return await runWithPlaceholders(resolved.text, primaryLabel, 'posix', async (rendered, skip) => {
         const res = await window.summon.copySnippetAndDismiss({
           cardId: card.id,
           profileId: card.profileId,
           skipAutoPaste: skip,
           overridePlainText: rendered,
         });
-        if (!res.ok && res.errorMessage) {
-          showToast(res.errorMessage, 'error');
+        if (!res.ok) {
+          if (res.errorMessage) showToast(res.errorMessage, 'error');
+          return false;
         }
+        return true;
       });
-      return;
     }
 
     if (card.cardType === 'terminal') {
@@ -1514,35 +1596,38 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
         : shellLower.includes('pwsh') || shellLower.includes('powershell')
           ? 'powershell'
           : 'posix';
-      await runWithPlaceholders(card.terminalCommand, 'Run Command ↵', dialect, async (renderedCmd) => {
+      return await runWithPlaceholders(card.terminalCommand, 'Run Command ↵', dialect, async (renderedCmd) => {
         const res = await window.summon.termRunIfIdle({
           cardId: card.id,
           effectiveDirectory: cfg.effectiveDirectory,
           effectiveShell: cfg.effectiveShell,
           command: renderedCmd,
         });
-        if (!res.ok && res.error) {
-          showToast(res.error, 'error');
-        } else if (res.busy) {
+        if (!res.ok) {
+          if (res.error) showToast(res.error, 'error');
+          return false;
+        }
+        if (res.busy) {
           const procName = terminalStatesByCardId[card.id]?.processName;
           showToast(
             procName ? `“${card.title}” is already running (${procName}).` : `“${card.title}” is already running.`,
             'info'
           );
+          return false;
         }
+        return true;
       });
-      return;
     }
 
     if (card.cardType === 'browser') {
       if (browserStatesByCardId[card.id]?.isExpanded) {
         await window.summon.browserMinimize(card.id);
-      } else {
-        await runWithPlaceholders(card.browserURL, 'Open ↵', 'posix', async (renderedUrl) => {
-          await expandBrowserCard(card.id, renderedUrl);
-        });
+        return true;
       }
-      return;
+      return await runWithPlaceholders(card.browserURL, 'Open ↵', 'posix', async (renderedUrl) => {
+        await expandBrowserCard(card.id, renderedUrl);
+        return true;
+      });
     }
 
     if (card.cardType === 'ai_task') {
@@ -1556,7 +1641,7 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
           existing.status === 'failed')
       ) {
         get().setOpenAITaskCardId(card.id);
-        return;
+        return true;
       }
       const runtimeOutputs = await window.summon.aiGetRuntimeOutputs?.().catch(() => undefined);
       const resolved = resolveCard(card.id, card.profileId, cardsById, {
@@ -1565,9 +1650,9 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
       });
       if (!resolved.ok) {
         showToast(resolved.message, 'error');
-        return;
+        return false;
       }
-      await runWithPlaceholders(resolved.text, 'Run Task ↵', 'posix', async (renderedPrompt) => {
+      return await runWithPlaceholders(resolved.text, 'Run Task ↵', 'posix', async (renderedPrompt) => {
         const nextState = await window.summon.aiTaskStart(card.id, renderedPrompt);
         if (nextState) {
           set((s) => ({
@@ -1577,32 +1662,34 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
           if (!payload || payload.deliveryMode === 'open_window_live') {
             get().setOpenAITaskCardId(card.id);
           }
+          return true;
         }
+        return false;
       });
-      return;
     }
 
     if (card.cardType === 'ai_chat') {
       get().setOpenAIChatCardId(card.id);
-      return;
+      return true;
     }
 
     if (card.cardType === 'launcher') {
       const lp = card.typePayload as LauncherPayload | null;
       if (lp?.confirmBeforeLaunch) {
         get().setPendingLauncherConfirmCardId(card.id);
-      } else {
-        await get().executeLauncherCard(card.id);
+        return false;
       }
-      return;
+      await get().executeLauncherCard(card.id);
+      return true;
     }
 
     if (card.cardType === 'macro') {
       await get().executeMacroCard(card.id);
-      return;
+      return true;
     }
 
     openCardEditor(card.id);
+    return true;
   },
 
   /**

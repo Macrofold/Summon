@@ -330,6 +330,50 @@ public final class ImageAssetStore: @unchecked Sendable {
         return str
     }
 
+    /// Stages a Managed Vault file under its human-readable `displayName` inside a per-drag temporary directory
+    /// (hardlink first, copy fallback) so outward OS drags to Finder/Slack/Mail never expose raw `<sha256>.<ext>` filenames.
+    public func stageFileForOutwardDrag(sourceURL: URL, displayName: String, batchDirectory: URL? = nil) -> URL {
+        let rawName = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sanitizedBase = rawName
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: ":", with: "-")
+            .replacingOccurrences(of: "\0", with: "")
+        let finalName: String
+        if sanitizedBase.isEmpty || sanitizedBase == "." || sanitizedBase == ".." {
+            finalName = sourceURL.lastPathComponent
+        } else if !sourceURL.pathExtension.isEmpty,
+                  URL(fileURLWithPath: sanitizedBase).pathExtension.isEmpty {
+            finalName = "\(sanitizedBase).\(sourceURL.pathExtension)"
+        } else {
+            finalName = sanitizedBase
+        }
+
+        let dir = batchDirectory ?? FileManager.default.temporaryDirectory
+            .appendingPathComponent("SummonDrag-\(UUID().uuidString)", isDirectory: true)
+        do {
+            try fileManager.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            var dest = dir.appendingPathComponent(finalName, isDirectory: false)
+            if fileManager.fileExists(atPath: dest.path) {
+                let stem = dest.deletingPathExtension().lastPathComponent
+                let ext = dest.pathExtension
+                var idx = 2
+                while fileManager.fileExists(atPath: dest.path) {
+                    let candidate = ext.isEmpty ? "\(stem) (\(idx))" : "\(stem) (\(idx)).\(ext)"
+                    dest = dir.appendingPathComponent(candidate, isDirectory: false)
+                    idx += 1
+                }
+            }
+            do {
+                try fileManager.linkItem(at: sourceURL, to: dest)
+            } catch {
+                try fileManager.copyItem(at: sourceURL, to: dest)
+            }
+            return dest
+        } catch {
+            return sourceURL
+        }
+    }
+
     public func vaultAssetURL(for sha256: String, fileExtension: String) -> URL? {
         let normalized = sha256.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard Self.isValidAssetId(normalized) else { return nil }

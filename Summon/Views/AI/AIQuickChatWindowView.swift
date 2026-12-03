@@ -164,14 +164,14 @@ struct AIQuickChatWindowView: View {
                 set: { if !$0 { dirtyCleanupPrompt = nil } }
             )
         ) {
-            if let prompt = dirtyCleanupPrompt, prompt.status.dirtyFiles.isEmpty {
-                Button("Keep Branch & Remove Worktree") {
+            if let prompt = dirtyCleanupPrompt {
+                Button(prompt.status.dirtyFiles.isEmpty ? "Keep Branch & Remove Worktree" : "Keep Branch (Discard Unstaged)") {
                     let restart = prompt.restartAfter
                     dirtyCleanupPrompt = nil
                     Task { await finishCleanup(restartAfter: restart, force: true, keepBranch: true) }
                 }
             }
-            Button("Discard Changes & Delete Worktree", role: .destructive) {
+            Button("Discard Everything & Delete Branch", role: .destructive) {
                 let restart = dirtyCleanupPrompt?.restartAfter ?? false
                 dirtyCleanupPrompt = nil
                 Task { await finishCleanup(restartAfter: restart, force: true, keepBranch: false) }

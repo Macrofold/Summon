@@ -66,14 +66,52 @@ public enum LauncherExecutor {
                 return .failure(.invalidTarget("Open target path is empty."))
             }
             let expanded = (trimmed as NSString).expandingTildeInPath
-            let url = URL(fileURLWithPath: expanded)
-            guard FileManager.default.fileExists(atPath: expanded) else {
+            // Prefer security-scoped bookmark stored when the user picked the file/folder via NSOpenPanel (essential under MAS App Sandbox!)
+            var targetURL = URL(fileURLWithPath: expanded)
+            var usedBookmark = false
+            if let b64 = store.localCardOverrides[card.id]?.bookmarksByKey["launcherTarget"],
+               let bookmarkData = Data(base64Encoded: b64) {
+                var stale = false
+                #if DIRECT_DISTRIBUTION
+                let resolveOpts: URL.BookmarkResolutionOptions = []
+                #else
+                let resolveOpts: URL.BookmarkResolutionOptions = [.withSecurityScope]
+                #endif
+                if let resolved = try? URL(resolvingBookmarkData: bookmarkData, options: resolveOpts, relativeTo: nil, bookmarkDataIsStale: &stale) {
+                    let resolvedNorm = TerminalPathNormalizer.normalizeForStorage(resolved.path)
+                    if resolvedNorm == TerminalPathNormalizer.normalizeForStorage(expanded) {
+                        targetURL = resolved
+                        usedBookmark = true
+                        if stale {
+                            let accessed = resolved.startAccessingSecurityScopedResource()
+                            #if DIRECT_DISTRIBUTION
+                            let createOpts: URL.BookmarkCreationOptions = []
+                            #else
+                            let createOpts: URL.BookmarkCreationOptions = [.withSecurityScope]
+                            #endif
+                            if let fresh = try? resolved.bookmarkData(options: createOpts, includingResourceValuesForKeys: nil, relativeTo: nil) {
+                                store.setLocalBookmark(cardId: card.id, itemKey: "launcherTarget", bookmarkBase64: fresh.base64EncodedString())
+                            }
+                            if accessed { resolved.stopAccessingSecurityScopedResource() }
+                        }
+                    }
+                }
+            }
+            let accessed = usedBookmark ? targetURL.startAccessingSecurityScopedResource() : false
+            guard FileManager.default.fileExists(atPath: targetURL.path) else {
+                if accessed { targetURL.stopAccessingSecurityScopedResource() }
                 return .failure(.launchFailed("Path not found on this Mac: \(trimmed)"))
             }
-            let opened = NSWorkspace.shared.open(url)
-            return opened
-                ? .success("Opened \(url.lastPathComponent)")
-                : .failure(.launchFailed("macOS could not open \(trimmed)."))
+            let openErr: Error? = await withCheckedContinuation { continuation in
+                NSWorkspace.shared.open(targetURL, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+                    if accessed { targetURL.stopAccessingSecurityScopedResource() }
+                    continuation.resume(returning: error)
+                }
+            }
+            if let openErr {
+                return .failure(.launchFailed("macOS could not open \(trimmed): \(openErr.localizedDescription)"))
+            }
+            return .success("Opened \(targetURL.lastPathComponent)")
 
         case .appleShortcut:
             let name = renderedTarget.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -81,7 +119,7 @@ public enum LauncherExecutor {
                 return .failure(.invalidTarget("Apple Shortcut name is empty."))
             }
             #if DIRECT_DISTRIBUTION
-            // Run `/usr/bin/shortcuts run <name>` silently off `@MainActor` piping text via stdin (`OQ-CARD-06`)
+            // Run `/usr/bin/shortcuts run <name>` off `@MainActor`, draining stderr asynchronously with a 30 s timeout (`OQ-CARD-06`)
             return await Task.detached(priority: .userInitiated) {
                 let proc = Process()
                 proc.executableURL = URL(fileURLWithPath: "/usr/bin/shortcuts")
@@ -91,20 +129,56 @@ public enum LauncherExecutor {
                 proc.standardInput = stdinPipe
                 proc.standardOutput = FileHandle.nullDevice
                 proc.standardError = stderrPipe
+                final class LockedStderrBuffer: @unchecked Sendable {
+                    private let lock = NSLock()
+                    private var data = Data()
+                    func append(_ chunk: Data) {
+                        lock.lock()
+                        if data.count < 64 * 1024 { data.append(chunk) }
+                        lock.unlock()
+                    }
+                    func stringValue() -> String {
+                        lock.lock()
+                        defer { lock.unlock() }
+                        return String(data: data, encoding: .utf8)?
+                            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    }
+                }
+                let stderrBox = LockedStderrBuffer()
+                stderrPipe.fileHandleForReading.readabilityHandler = { handle in
+                    let chunk = handle.availableData
+                    guard !chunk.isEmpty else { return }
+                    stderrBox.append(chunk)
+                }
                 do {
                     try proc.run()
                     if let data = renderedShortcutInput.data(using: .utf8), !data.isEmpty {
                         try? stdinPipe.fileHandleForWriting.write(contentsOf: data)
                     }
                     try? stdinPipe.fileHandleForWriting.close()
-                    proc.waitUntilExit()
+
+                    let deadline = Date().addingTimeInterval(30)
+                    while proc.isRunning && Date() < deadline {
+                        try? await Task.sleep(nanoseconds: 50_000_000)
+                    }
+                    let didTimeout = proc.isRunning
+                    if didTimeout {
+                        proc.terminate()
+                        try? await Task.sleep(nanoseconds: 200_000_000)
+                    }
+                    stderrPipe.fileHandleForReading.readabilityHandler = nil
+                    stderrBox.append(stderrPipe.fileHandleForReading.readDataToEndOfFile())
+                    let errStr = stderrBox.stringValue()
+
+                    if didTimeout {
+                        return .failure(.launchFailed("Shortcut ‘\(name)’ timed out after 30 seconds."))
+                    }
                     if proc.terminationStatus == 0 {
                         return .success("Ran shortcut ‘\(name)’")
                     }
-                    let errStr = String(data: stderrPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
-                        .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                     return .failure(.launchFailed(errStr.isEmpty ? "Shortcut ‘\(name)’ exited with code \(proc.terminationStatus)." : errStr))
                 } catch {
+                    stderrPipe.fileHandleForReading.readabilityHandler = nil
                     return .failure(.launchFailed(error.localizedDescription))
                 }
             }.value
@@ -258,13 +332,15 @@ public final class MacroExecutionEngine {
         var parts: [String] = []
         for step in steps where step.kind == .card {
             guard let tid = step.targetCardId, let card = snapshot[tid] else { continue }
+            guard !card.typePayload.disablePlaceholders else { continue }
             switch card.cardType {
             case .snippet, .aiTask:
                 if case .success(let text) = ReferenceResolver.resolveCard(
                     cardId: tid,
                     ownerProfileId: ownerProfileId,
                     snapshot: snapshot,
-                    runtimeOutputs: runtimeOutputs
+                    runtimeOutputs: runtimeOutputs,
+                    escapeUntrustedPlaceholders: true
                 ) {
                     parts.append(text)
                 }
@@ -282,7 +358,8 @@ public final class MacroExecutionEngine {
                            sourceCardTitle: card.title,
                            ownerProfileId: ownerProfileId,
                            snapshot: snapshot,
-                           runtimeOutputs: runtimeOutputs
+                           runtimeOutputs: runtimeOutputs,
+                           escapeUntrustedPlaceholders: true
                        ) {
                         parts.append(txt)
                     }
@@ -471,7 +548,7 @@ public final class MacroExecutionEngine {
 
             case .terminal:
                 let cfg = store.effectiveTerminalConfig(for: card)
-                let cmd = render(card.terminalCommand, dialect: .posix)
+                let cmd = store.isPlaceholdersDisabled(for: card) ? card.terminalCommand : render(card.terminalCommand, dialect: .posix)
                 store.terminalManager.runConfiguredCommandIfIdle(
                     for: card,
                     workingDirectoryOverride: cfg.effectiveDirectory,
@@ -482,7 +559,8 @@ public final class MacroExecutionEngine {
             case .browser:
                 switch step.browserAction {
                 case .open:
-                    store.browserManager.expand(card: card, urlOverride: render(card.browserURL))
+                    let url = store.isPlaceholdersDisabled(for: card) ? card.browserURL : render(card.browserURL)
+                    store.browserManager.expand(card: card, urlOverride: url)
                 case .minimize:
                     store.browserManager.minimize(cardId: card.id)
                 case .close:
@@ -502,7 +580,8 @@ public final class MacroExecutionEngine {
 
             case .launcher:
                 let lp = card.typePayload.launcherPayload ?? LauncherPayload()
-                let renderedTarget = render(lp.target)
+                let disabled = store.isPlaceholdersDisabled(for: card)
+                let renderedTarget = disabled ? lp.target : render(lp.target)
                 let renderedInput: String
                 if !lp.shortcutInputSegments.isEmpty,
                    case .success(let rawInput) = ReferenceResolver.resolveSelection(
@@ -511,9 +590,10 @@ public final class MacroExecutionEngine {
                        sourceCardTitle: card.title,
                        ownerProfileId: card.profileId,
                        snapshot: store.cardsById,
-                       runtimeOutputs: store.buildRuntimeOutputSnapshot()
+                       runtimeOutputs: store.buildRuntimeOutputSnapshot(),
+                       escapeUntrustedPlaceholders: !disabled
                    ) {
-                    renderedInput = render(rawInput)
+                    renderedInput = disabled ? rawInput : render(rawInput)
                 } else {
                     renderedInput = ""
                 }

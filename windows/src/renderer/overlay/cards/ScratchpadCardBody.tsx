@@ -15,7 +15,7 @@ interface ScratchpadCardBodyProps {
 /** Pure React JSX inline Markdown renderer (zero `dangerouslySetInnerHTML`) for locked Cheat Sheet mode. */
 function renderInlineMarkdown(line: string, keyPrefix: string): React.ReactNode[] {
   const nodes: React.ReactNode[] = [];
-  const pattern = /(\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|`([^`]+)`|\*\*([^*]+)\*\*|~~([^~]+)~~|\*([^*]+)\*)/g;
+  const pattern = /(\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|`([^`]+)`|\*\*([^*]+)\*\*|~~([^~]+)~~|<u>([^<]+)<\/u>|\*([^*]+)\*)/g;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
   let part = 0;
@@ -59,7 +59,9 @@ function renderInlineMarkdown(line: string, keyPrefix: string): React.ReactNode[
     } else if (match[6] !== undefined) {
       nodes.push(<del key={key}>{match[6]}</del>);
     } else if (match[7] !== undefined) {
-      nodes.push(<em key={key}>{match[7]}</em>);
+      nodes.push(<u key={key}>{match[7]}</u>);
+    } else if (match[8] !== undefined) {
+      nodes.push(<em key={key}>{match[8]}</em>);
     }
     lastIndex = pattern.lastIndex;
   }
@@ -75,6 +77,35 @@ function renderLockedMarkdown(markdown: string): React.ReactNode {
   let i = 0;
   while (i < lines.length) {
     const line = lines[i];
+    // Fenced code blocks (```)
+    if (line.trim().startsWith('```')) {
+      const codeLines: string[] = [];
+      const startIdx = i;
+      i += 1;
+      while (i < lines.length && !lines[i].trim().startsWith('```')) {
+        codeLines.push(lines[i]);
+        i += 1;
+      }
+      if (i < lines.length) i += 1; // consume closing ```
+      blocks.push(
+        <pre
+          key={`code-${startIdx}`}
+          style={{
+            margin: '4px 0',
+            padding: '6px 8px',
+            borderRadius: 6,
+            background: 'rgba(128,128,128,0.16)',
+            fontFamily: 'monospace',
+            fontSize: 11,
+            overflowX: 'auto',
+            whiteSpace: 'pre',
+          }}
+        >
+          <code>{codeLines.join('\n')}</code>
+        </pre>
+      );
+      continue;
+    }
     // Markdown pipe table detection
     if (
       line.trim().startsWith('|') &&
@@ -199,6 +230,11 @@ export const ScratchpadCardBody: React.FC<ScratchpadCardBodyProps> = ({ card }) 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const saveTimerRef = useRef<number | null>(null);
   const undoTimerRef = useRef<number | null>(null);
+  const pendingWriteRef = useRef<{ markdown: string; isLocked: boolean } | null>(null);
+  const payloadRef = useRef(payload);
+  payloadRef.current = payload;
+  const cardIdRef = useRef(card.id);
+  cardIdRef.current = card.id;
 
   useEffect(() => {
     if (!focused && payload.markdown !== draft) {
@@ -208,23 +244,44 @@ export const ScratchpadCardBody: React.FC<ScratchpadCardBodyProps> = ({ card }) 
 
   useEffect(() => {
     return () => {
-      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+      if (saveTimerRef.current) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      // Flush any unsaved debounced markdown on unmount so hiding the overlay never drops recent typing
+      if (pendingWriteRef.current) {
+        const pending = pendingWriteRef.current;
+        pendingWriteRef.current = null;
+        void mutate({
+          type: 'updateCard',
+          cardId: cardIdRef.current,
+          patch: { typePayload: { ...payloadRef.current, markdown: pending.markdown, isLocked: pending.isLocked } },
+        });
+      }
       if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
     };
-  }, []);
+  }, [mutate]);
 
   const commitMarkdown = (nextMd: string, nextLocked = payload.isLocked, immediate = false) => {
     setDraft(nextMd);
-    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    if (saveTimerRef.current) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
     const write = () => {
+      pendingWriteRef.current = null;
       void mutate({
         type: 'updateCard',
         cardId: card.id,
-        patch: { typePayload: { markdown: nextMd, isLocked: nextLocked } },
+        patch: { typePayload: { ...payloadRef.current, markdown: nextMd, isLocked: nextLocked } },
       });
     };
-    if (immediate) write();
-    else saveTimerRef.current = window.setTimeout(write, 220);
+    if (immediate) {
+      write();
+    } else {
+      pendingWriteRef.current = { markdown: nextMd, isLocked: nextLocked };
+      saveTimerRef.current = window.setTimeout(write, 220);
+    }
   };
 
   const wrapSelection = (prefix: string, suffix: string = prefix) => {
@@ -261,6 +318,16 @@ export const ScratchpadCardBody: React.FC<ScratchpadCardBodyProps> = ({ card }) 
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      if (linkPopoverOpen) {
+        setLinkPopoverOpen(false);
+      } else {
+        e.currentTarget.blur();
+      }
+      return;
+    }
     if (payload.isLocked) return;
     const mod = e.ctrlKey || e.metaKey;
     if (!mod) return;

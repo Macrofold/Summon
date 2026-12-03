@@ -39,6 +39,7 @@ CREATE TABLE entitlements (
     stripe_subscription_id        TEXT UNIQUE,
     stripe_pro_payment_intent_id  TEXT UNIQUE,
     apple_original_transaction_id TEXT UNIQUE,
+    apple_pro_original_transaction_id TEXT UNIQUE,
     current_period_end            TIMESTAMPTZ,
     cloud_archive_until           TIMESTAMPTZ,                      -- >= current_period_end + 90 days on lapse
     updated_at                    TIMESTAMPTZ NOT NULL DEFAULT now()

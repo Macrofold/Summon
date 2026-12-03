@@ -77,7 +77,7 @@ export async function ensureInitialTrialIfEligible(
       updatedUser = userRes.rows[0];
     }
 
-    if (entitlement.source === 'none' && entitlement.status === 'inactive') {
+    if (entitlement.status === 'inactive' && !entitlement.current_period_end) {
       const cloudArchiveUntil = new Date(
         trialEndsAt.getTime() + SYNC_QUOTAS.LAPSE_ARCHIVE_DAYS * DAY_MS
       );
@@ -241,6 +241,7 @@ export async function upsertBillingEntitlement(
     stripeSubscriptionId?: string | null;
     stripeProPaymentIntentId?: string | null;
     appleOriginalTransactionId?: string | null;
+    appleProOriginalTransactionId?: string | null;
     currentPeriodEnd?: Date | null;
     cloudArchiveUntil?: Date | null;
     now?: Date;
@@ -264,9 +265,9 @@ export async function upsertBillingEntitlement(
        user_id, plan, source, status,
        stripe_customer_id, stripe_subscription_id, apple_original_transaction_id,
        current_period_end, cloud_archive_until, updated_at,
-       pro_unlocked_permanently, stripe_pro_payment_intent_id
+       pro_unlocked_permanently, stripe_pro_payment_intent_id, apple_pro_original_transaction_id
      )
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $14)
      ON CONFLICT (user_id) DO UPDATE SET
        plan = EXCLUDED.plan,
        source = EXCLUDED.source,
@@ -282,6 +283,10 @@ export async function upsertBillingEntitlement(
          ELSE COALESCE(EXCLUDED.stripe_pro_payment_intent_id, entitlements.stripe_pro_payment_intent_id)
        END,
        apple_original_transaction_id = COALESCE(EXCLUDED.apple_original_transaction_id, entitlements.apple_original_transaction_id),
+       apple_pro_original_transaction_id = CASE
+         WHEN $13 THEN NULL
+         ELSE COALESCE(EXCLUDED.apple_pro_original_transaction_id, entitlements.apple_pro_original_transaction_id)
+       END,
        current_period_end = EXCLUDED.current_period_end,
        cloud_archive_until = COALESCE(EXCLUDED.cloud_archive_until, entitlements.cloud_archive_until),
        updated_at = EXCLUDED.updated_at
@@ -299,7 +304,8 @@ export async function upsertBillingEntitlement(
       now.toISOString(),
       revokePermanentPro ? false : Boolean(params.proUnlockedPermanently),
       revokePermanentPro ? null : (params.stripeProPaymentIntentId ?? null),
-      revokePermanentPro
+      revokePermanentPro,
+      revokePermanentPro ? null : (params.appleProOriginalTransactionId ?? null)
     ]
   );
 

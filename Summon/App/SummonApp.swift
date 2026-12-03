@@ -3,6 +3,7 @@ import AppKit
 import Carbon
 import SwiftUI
 import ServiceManagement
+import UserNotifications
 
 @main
 struct SummonMain {
@@ -15,7 +16,7 @@ struct SummonMain {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUserNotificationCenterDelegate {
     private var instanceLock: SingleInstanceLock?
     private var store: CanvasStore?
     private var hotKeyManager: GlobalHotKeyManager?
@@ -23,6 +24,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var pinnedManager: PinnedCardsWindowManager?
     private var statusBarController: StatusBarController?
     private var settingsWindow: NSWindow?
+    /// Buffers URLs delivered via `application(_:open:)` before `applicationDidFinishLaunching` finishes initializing `store`.
+    private var pendingOpenURLs: [URL] = []
+    private var didHandleColdLaunchOpenURL: Bool = false
 
     private var isRunningUnitTests: Bool {
         ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
@@ -116,15 +120,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         syncLoginItemStatusFromSystem()
         pinnedManager.restoreSavedPinsIfEnabled()
 
+        if Bundle.main.bundleIdentifier != nil {
+            UNUserNotificationCenter.current().delegate = self
+        }
+
+        // Replay any deep links or double-clicked `.summon.json` files that arrived before `store` existed.
+        if !pendingOpenURLs.isEmpty {
+            let queued = pendingOpenURLs
+            pendingOpenURLs.removeAll()
+            didHandleColdLaunchOpenURL = true
+            handleOpenURLs(queued)
+        }
+
         // Present the floating canvas immediately on manual launch (Finder / Spotlight / Applications)
         // so users and App Review see immediate feedback instead of a silent menu-bar-only launch.
-        // Stay quiet when launched automatically at macOS login or when suppressed for headless smoke tests.
+        // Stay quiet when launched automatically at macOS login, suppressed for smoke tests, or opened via a `.summon.json` file.
         let launchedAsLoginItem = Self.wasLaunchedAsLoginItem()
         let suppressInitialOverlay = ProcessInfo.processInfo.arguments.contains("--no-initial-overlay")
-        if !launchedAsLoginItem && !suppressInitialOverlay {
+        if !launchedAsLoginItem && !suppressInitialOverlay && !didHandleColdLaunchOpenURL {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
                 guard let self, let overlay = self.overlayController else { return }
-                if !overlay.isOverlayShown {
+                if !overlay.isOverlayShown && !self.didHandleColdLaunchOpenURL {
                     overlay.showOverlay()
                 }
             }
@@ -183,6 +199,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
+        guard store != nil else {
+            pendingOpenURLs.append(contentsOf: urls)
+            return
+        }
+        didHandleColdLaunchOpenURL = true
+        handleOpenURLs(urls)
+    }
+
+    private func handleOpenURLs(_ urls: [URL]) {
         guard let store else { return }
         for url in urls {
             if url.scheme == "summon" {
@@ -210,10 +235,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                         case .failure(let error):
                             store.errorBanner = "Could not open “\(fileName)”: \(error.localizedDescription)"
                         }
-                        if let overlayController = self?.overlayController, !overlayController.isOverlayShown {
-                            overlayController.showOverlay()
+                        if let overlayController = self?.overlayController {
+                            if !overlayController.isOverlayShown {
+                                overlayController.showOverlay(makeKeyImmediately: true, preserveActiveModal: true)
+                            }
                         }
                     }
+                }
+            }
+        }
+    }
+
+    // MARK: - UNUserNotificationCenterDelegate
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification
+    ) async -> UNNotificationPresentationOptions {
+        [.banner, .sound]
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse
+    ) async {
+        let cardIdString = response.notification.request.content.userInfo["cardId"] as? String
+        await MainActor.run { [weak self] in
+            guard let self, let store = self.store,
+                  let cardIdString, let cardId = UUID(uuidString: cardIdString) else { return }
+            if let card = store.cardsById[cardId], card.profileId != store.activeProfileId {
+                store.switchProfile(to: card.profileId)
+            }
+            store.aiTaskManager.openResultWindow(for: cardId)
+            if let overlay = self.overlayController {
+                if overlay.isOverlayShown {
+                    store.onRequestShowOverlayInteractive?()
+                } else {
+                    overlay.showOverlay(makeKeyImmediately: true, preserveActiveModal: true)
                 }
             }
         }

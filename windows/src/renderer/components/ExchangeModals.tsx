@@ -1,7 +1,9 @@
 // Shared `.summon.json` Export Sheet and 3-Mode Import Preview Modal used by both Overlay and Settings.
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  CARD_TYPE_META,
+  CardType,
   ExportOptions,
   ExportScope,
   ImportCommitResult,
@@ -30,6 +32,18 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [omitImages, setOmitImages] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!busy) onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [busy, onClose]);
 
   const handleExport = async () => {
     setBusy(true);
@@ -64,7 +78,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         padding: 20,
       }}
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (!busy && e.target === e.currentTarget) onClose();
       }}
     >
       <div
@@ -80,7 +94,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               Creates a single cross-OS <code>.summon.json</code> file compatible with macOS &amp; Windows.
             </div>
           </div>
-          <button type="button" className="summon-icon-btn" onClick={onClose} aria-label="Close">
+          <button type="button" className="summon-icon-btn" onClick={() => !busy && onClose()} disabled={busy} aria-label="Close">
             <IconGlyph lucideName="X" size={16} />
           </button>
         </div>
@@ -181,6 +195,18 @@ export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!busy) onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [busy, onClose]);
+
   const handleModeChange = (nextMode: ImportMode) => {
     setMode(nextMode);
     if (nextMode === 'replaceWorkspace') {
@@ -221,7 +247,7 @@ export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
         padding: 20,
       }}
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (!busy && e.target === e.currentTarget) onClose();
       }}
     >
       <div
@@ -248,7 +274,7 @@ export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
               · Source: {summary.sourcePlatform} · {new Date(summary.exportedAt).toLocaleString()}
             </div>
           </div>
-          <button type="button" className="summon-icon-btn" onClick={onClose} aria-label="Close">
+          <button type="button" className="summon-icon-btn" onClick={() => !busy && onClose()} disabled={busy} aria-label="Close">
             <IconGlyph lucideName="X" size={16} />
           </button>
         </div>
@@ -266,10 +292,26 @@ export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
             }}
           >
             <div><strong>{summary.profileCount}</strong> {summary.profileCount === 1 ? 'Profile' : 'Profiles'}</div>
-            <div><strong>{summary.snippetCount}</strong> Snippets</div>
-            <div><strong>{summary.terminalCount}</strong> Terminals</div>
-            <div><strong>{summary.browserCount}</strong> Browsers</div>
+            <div><strong>{summary.totalCardCount}</strong> {summary.totalCardCount === 1 ? 'Card' : 'Cards'}</div>
+            <div><strong>{summary.zoneCount ?? 0}</strong> {(summary.zoneCount ?? 0) === 1 ? 'Zone' : 'Zones'}</div>
+            {(Object.entries(summary.cardCountsByType ?? {}) as Array<[CardType, number]>)
+              .filter(([, count]) => count > 0)
+              .map(([cardType, count]) => (
+                <div key={cardType}>
+                  <strong>{count}</strong> {CARD_TYPE_META[cardType]?.displayName ?? cardType}
+                </div>
+              ))}
+            {(!summary.cardCountsByType || Object.keys(summary.cardCountsByType).length === 0) && (
+              <>
+                <div><strong>{summary.snippetCount}</strong> Snippets</div>
+                <div><strong>{summary.terminalCount}</strong> Terminals</div>
+                <div><strong>{summary.browserCount}</strong> Browsers</div>
+              </>
+            )}
             <div><strong>{summary.embeddedImageCount}</strong> Label Images</div>
+            {(summary.embeddedVaultFileCount ?? 0) > 0 && (
+              <div><strong>{summary.embeddedVaultFileCount}</strong> Vault Files</div>
+            )}
             <div><strong>{summary.customThemeCount}</strong> Custom Themes</div>
           </div>
 

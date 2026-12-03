@@ -16,6 +16,49 @@ import { useCanvasStore } from '../store/useCanvasStore';
 
 type SettingsTab = 'appearance' | 'shortcut' | 'general' | 'ai' | 'storage' | 'account';
 
+const VALID_SETTINGS_TABS: ReadonlySet<SettingsTab> = new Set([
+  'appearance',
+  'shortcut',
+  'general',
+  'ai',
+  'storage',
+  'account',
+]);
+
+function readInitialSettingsTab(): SettingsTab {
+  if (typeof window === 'undefined') return 'appearance';
+  const param = new URLSearchParams(window.location.search).get('tab');
+  return param && VALID_SETTINGS_TABS.has(param as SettingsTab) ? (param as SettingsTab) : 'appearance';
+}
+
+const CODE_TO_ELECTRON_KEY: Record<string, string> = {
+  Space: 'Space',
+  Tab: 'Tab',
+  Enter: 'Return',
+  Backspace: 'Backspace',
+  Delete: 'Delete',
+  Insert: 'Insert',
+  Home: 'Home',
+  End: 'End',
+  PageUp: 'PageUp',
+  PageDown: 'PageDown',
+  ArrowUp: 'Up',
+  ArrowDown: 'Down',
+  ArrowLeft: 'Left',
+  ArrowRight: 'Right',
+  Semicolon: ';',
+  Equal: '=',
+  Comma: ',',
+  Minus: '-',
+  Period: '.',
+  Slash: '/',
+  Backquote: '`',
+  BracketLeft: '[',
+  Backslash: '\\',
+  BracketRight: ']',
+  Quote: "'",
+};
+
 function keyboardEventToElectronAccelerator(e: KeyboardEvent): string | null {
   if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return null;
   const parts: string[] = [];
@@ -25,10 +68,23 @@ function keyboardEventToElectronAccelerator(e: KeyboardEvent): string | null {
   if (e.metaKey) parts.push('Super');
   if (parts.length === 0) return null; // Require at least one modifier
 
-  let keyName = e.key;
-  if (e.code === 'Space' || keyName === ' ') keyName = 'Space';
-  else if (keyName.length === 1) keyName = keyName.toUpperCase();
-  else if (keyName.startsWith('Arrow')) keyName = keyName.replace('Arrow', '');
+  // Prefer physical `e.code` so Shift+punctuation (e.g. Ctrl+Shift+;) records `;` instead of shifted `:`
+  let keyName: string | null = null;
+  if (e.code && e.code in CODE_TO_ELECTRON_KEY) {
+    keyName = CODE_TO_ELECTRON_KEY[e.code];
+  } else if (/^Key([A-Z])$/.test(e.code)) {
+    keyName = e.code.slice(3);
+  } else if (/^Digit([0-9])$/.test(e.code)) {
+    keyName = e.code.slice(5);
+  } else if (/^F([1-9]|1[0-9]|2[0-4])$/.test(e.code)) {
+    keyName = e.code;
+  } else if (e.key.length === 1) {
+    keyName = e.key.toUpperCase();
+  } else if (e.key.startsWith('Arrow')) {
+    keyName = e.key.replace('Arrow', '');
+  } else {
+    keyName = e.key;
+  }
 
   parts.push(keyName);
   return parts.join('+');
@@ -43,7 +99,7 @@ export const SettingsApp: React.FC = () => {
   const hotkeyStatus = useCanvasStore((s) => s.hotkeyStatus);
   const mutate = useCanvasStore((s) => s.mutate);
 
-  const [tab, setTab] = useState<SettingsTab>('appearance');
+  const [tab, setTab] = useState<SettingsTab>(readInitialSettingsTab);
   const [recordingShortcut, setRecordingShortcut] = useState(false);
   const [liveHotkeyStatus, setLiveHotkeyStatus] = useState(hotkeyStatus);
   const [shells, setShells] = useState<AvailableShellInfo[]>([]);
@@ -67,6 +123,14 @@ export const SettingsApp: React.FC = () => {
   useEffect(() => {
     void window.summon.termListShells().then(setShells);
     void window.summon.updateGetStatus().then(setUpdateStatus).catch(() => null);
+    const unsubTab = window.summon.onSettingsSelectTab?.((nextTab) => {
+      if (VALID_SETTINGS_TABS.has(nextTab as SettingsTab)) {
+        setTab(nextTab as SettingsTab);
+      }
+    });
+    return () => {
+      unsubTab?.();
+    };
   }, []);
 
   useEffect(() => {

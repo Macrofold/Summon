@@ -27,6 +27,7 @@ public final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     @ObservationIgnored public var onProcessTerminated: (@MainActor (Int32?) -> Void)?
     @ObservationIgnored nonisolated(unsafe) private var monitorTimer: Timer?
     @ObservationIgnored private var appliedIsDark: Bool?
+    @ObservationIgnored private var activeShellPid: pid_t = 0
 
     /// Returns true whenever any embedded SwiftTerm terminal currently holds keyboard focus.
     public static var isAnyTerminalFocused: Bool {
@@ -155,6 +156,7 @@ public final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
             execName: execName,
             currentDirectory: currentWorkingDirectory
         )
+        activeShellPid = terminalView.process.shellPid
         isStarted = true
         startProcessMonitor()
     }
@@ -185,6 +187,7 @@ public final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
             execName: execName,
             currentDirectory: currentWorkingDirectory
         )
+        activeShellPid = terminalView.process.shellPid
         isStarted = true
         startProcessMonitor()
     }
@@ -290,6 +293,7 @@ public final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     public func terminate() {
         monitorTimer?.invalidate()
         monitorTimer = nil
+        activeShellPid = 0
         if isStarted {
             let pid = terminalView.process.shellPid
             if pid > 0 {
@@ -361,25 +365,28 @@ public final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
 
     public func refreshPreviewLines() {
         guard isStarted else { return }
+        // Skip preview extraction when no Summon window is visible on screen (idle background overhead = 0).
+        guard NSApp.windows.contains(where: { $0.isVisible }) else { return }
         let terminal = terminalView.getTerminal()
         let rows = terminal.rows
-        var plainLines: [String] = []
-        var styledLines: [AttributedString] = []
-        plainLines.reserveCapacity(rows)
-        styledLines.reserveCapacity(rows)
+        var nonEmptyRows: [(row: Int, text: String)] = []
+        nonEmptyRows.reserveCapacity(rows)
 
         for row in 0..<rows {
             guard let line = terminal.getLine(row: row) else { continue }
             let text = line.translateToString(trimRight: true)
             guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { continue }
-            plainLines.append(text)
-            styledLines.append(Self.attributedLine(from: line, terminal: terminal, maxColumns: terminal.cols))
+            nonEmptyRows.append((row, text))
         }
 
-        let plainTail = Array(plainLines.suffix(7))
-        if recentPreviewLines != plainTail {
-            recentPreviewLines = plainTail
-            recentStyledPreviewLines = Array(styledLines.suffix(7))
+        let tailEntries = nonEmptyRows.suffix(7)
+        let plainTail = tailEntries.map(\.text)
+        // Only construct styled AttributedStrings for the visible 7-line tail when plain text actually changed.
+        guard recentPreviewLines != plainTail else { return }
+        recentPreviewLines = plainTail
+        recentStyledPreviewLines = tailEntries.compactMap { entry in
+            guard let line = terminal.getLine(row: entry.row) else { return nil }
+            return Self.attributedLine(from: line, terminal: terminal, maxColumns: terminal.cols)
         }
     }
 
@@ -478,6 +485,12 @@ public final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     nonisolated public func processTerminated(source: TerminalView, exitCode: Int32?) {
         Task { @MainActor [weak self] in
             guard let self else { return }
+            // Ignore late termination callbacks from a superseded shell after `restartShell` / `startInteractiveExecutable`.
+            let currentPid = self.terminalView.process.shellPid
+            if self.isStarted, self.activeShellPid > 0, currentPid == self.activeShellPid, kill(currentPid, 0) == 0 {
+                return
+            }
+            self.activeShellPid = 0
             self.isStarted = false
             self.isProcessRunning = false
             self.runningProcessName = nil

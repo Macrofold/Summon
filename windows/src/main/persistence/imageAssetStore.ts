@@ -3,6 +3,7 @@
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { isValidAssetId } from '../../shared/types';
 
@@ -289,6 +290,18 @@ export class ImageAssetStore {
     }
   }
 
+  /** Returns the byte size of an existing sanitized PNG asset without reading its contents into RAM. */
+  public statAssetByteSize(assetId: string): number | null {
+    const p = this.assetPath(assetId);
+    if (!p) return null;
+    try {
+      const st = fs.statSync(p);
+      return st.isFile() ? st.size : null;
+    } catch {
+      return null;
+    }
+  }
+
   /**
    * Validates header bounds -> strips metadata & downscales to `<= 1024 px` PNG -> SHA-256 content-addresses
    * atomically into `assets/<sha256>.png`.
@@ -303,7 +316,7 @@ export class ImageAssetStore {
     const finalPath = path.join(this.assetsDirectory, `${sha256}.png`);
 
     if (!fs.existsSync(finalPath)) {
-      this.writePngAtomically(sha256, finalPath, sanitizedPng);
+      this.writeFileAtomically(this.assetsDirectory, sha256, finalPath, sanitizedPng);
     }
 
     this.putInCache(sha256, sanitizedPng);
@@ -327,21 +340,19 @@ export class ImageAssetStore {
 
     const finalPath = path.join(this.assetsDirectory, `${expectedAssetId}.png`);
     if (!fs.existsSync(finalPath)) {
-      this.writePngAtomically(expectedAssetId, finalPath, pngBytes);
+      this.writeFileAtomically(this.assetsDirectory, expectedAssetId, finalPath, pngBytes);
     }
     this.putInCache(expectedAssetId, pngBytes);
     return true;
   }
 
-  private writePngAtomically(assetId: string, finalPath: string, pngBytes: Buffer): void {
-    const tmpPath = path.join(
-      this.assetsDirectory,
-      `${assetId}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`
-    );
+  /** Atomically writes `data` via temp file + `fsync` + `rename` inside `dir`. */
+  private writeFileAtomically(dir: string, prefix: string, finalPath: string, data: Buffer): void {
+    const tmpPath = path.join(dir, `${prefix}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`);
     let fd: number | null = null;
     try {
       fd = fs.openSync(tmpPath, 'w', 0o600);
-      fs.writeFileSync(fd, pngBytes);
+      fs.writeFileSync(fd, data);
       fs.fsyncSync(fd);
       fs.closeSync(fd);
       fd = null;
@@ -424,9 +435,57 @@ export class ImageAssetStore {
     fs.mkdirSync(this.vaultDirectory, { recursive: true, mode: 0o700 });
     const finalPath = path.join(this.vaultDirectory, `${sha256}.${ext}`);
     if (!fs.existsSync(finalPath)) {
-      this.writeVaultAtomically(sha256, finalPath, data);
+      this.writeFileAtomically(this.vaultDirectory, sha256, finalPath, data);
     }
     return sha256;
+  }
+
+  /** Returns byte size and sanitized extension of a Managed Vault asset without reading it into RAM. */
+  public statVaultAsset(sha256: string, preferredExt?: string): { byteSize: number; fileExt: string } | null {
+    const filePath = this.findVaultAssetPath(sha256, preferredExt);
+    if (!filePath) return null;
+    try {
+      const st = fs.statSync(filePath);
+      if (!st.isFile()) return null;
+      const ext = sanitizeVaultExtension(path.extname(filePath).replace(/^\./, ''));
+      return { byteSize: st.size, fileExt: ext };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Stages a Managed Vault blob under a temporary directory with its human-readable `displayName`
+   * (using hard-link with copy fallback) so dragging out of a File Board into Slack/VS Code/Explorer
+   * drops `"Spec.pdf"` instead of `"<sha256>.pdf"`.
+   */
+  public stageVaultFileForOutwardDrag(sourcePath: string, displayName: string, batchDir?: string): {
+    stagedPath: string;
+    tempDir: string;
+  } {
+    const dir = batchDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'summon-drag-'));
+    const rawBase = path.basename(displayName || path.basename(sourcePath));
+    const safeName =
+      rawBase
+        .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
+        .replace(/^\.+$/, 'file')
+        .slice(0, 160) || path.basename(sourcePath);
+    let candidate = path.join(dir, safeName);
+    if (fs.existsSync(candidate)) {
+      const ext = path.extname(safeName);
+      const stem = ext ? safeName.slice(0, -ext.length) : safeName;
+      let idx = 2;
+      while (fs.existsSync(candidate)) {
+        candidate = path.join(dir, `${stem} (${idx})${ext}`);
+        idx += 1;
+      }
+    }
+    try {
+      fs.linkSync(sourcePath, candidate);
+    } catch {
+      fs.copyFileSync(sourcePath, candidate);
+    }
+    return { stagedPath: candidate, tempDir: dir };
   }
 
   /** Reads a Managed Vault asset from disk along with its sanitized file extension. */
@@ -457,39 +516,9 @@ export class ImageAssetStore {
     fs.mkdirSync(this.vaultDirectory, { recursive: true, mode: 0o700 });
     const finalPath = path.join(this.vaultDirectory, `${normalized}.${ext}`);
     if (!fs.existsSync(finalPath)) {
-      this.writeVaultAtomically(normalized, finalPath, rawBytes);
+      this.writeFileAtomically(this.vaultDirectory, normalized, finalPath, rawBytes);
     }
     return true;
-  }
-
-  private writeVaultAtomically(sha256: string, finalPath: string, data: Buffer): void {
-    const tmpPath = path.join(
-      this.vaultDirectory,
-      `${sha256}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`
-    );
-    let fd: number | null = null;
-    try {
-      fd = fs.openSync(tmpPath, 'w', 0o600);
-      fs.writeFileSync(fd, data);
-      fs.fsyncSync(fd);
-      fs.closeSync(fd);
-      fd = null;
-      fs.renameSync(tmpPath, finalPath);
-    } catch (err) {
-      if (fd !== null) {
-        try {
-          fs.closeSync(fd);
-        } catch {
-          // ignore
-        }
-      }
-      try {
-        if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
-      } catch {
-        // ignore
-      }
-      throw err;
-    }
   }
 
   /** Removes any `assets/<sha256>.png` and `vault/<sha256>.<ext>` files no longer referenced by any card, revision, trash, or outbox. */

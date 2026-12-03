@@ -3,6 +3,37 @@
 import React, { useEffect, useState } from 'react';
 import { AIAgentRegistrySnapshotPayload } from '../../shared/ipcContract';
 import { CustomCLIAgentProfile, newUpperUUID } from '../../shared/types';
+import { useCanvasStore } from '../store/useCanvasStore';
+
+/** Splits a CLI argument string while preserving single- or double-quoted phrases cleanly. */
+export function parseQuotedCliArgs(input: string): string[] {
+  const out: string[] = [];
+  let cur = '';
+  let quote: '"' | "'" | null = null;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    if (quote) {
+      if (ch === quote) {
+        quote = null;
+      } else if (ch === '\\' && quote === '"' && i + 1 < input.length) {
+        cur += input[++i];
+      } else {
+        cur += ch;
+      }
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (/\s/.test(ch)) {
+      if (cur.length > 0) {
+        out.push(cur);
+        cur = '';
+      }
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur.length > 0) out.push(cur);
+  return out;
+}
 
 const BYOK_LIST = [
   { id: 'byok:anthropic', label: 'Anthropic (Claude)' },
@@ -12,13 +43,15 @@ const BYOK_LIST = [
 ];
 
 export const AISettingsTab: React.FC = () => {
+  const customAgents = useCanvasStore((s) => s.local.customCLIAgents ?? []);
+  const mutate = useCanvasStore((s) => s.mutate);
   const [snapshot, setSnapshot] = useState<AIAgentRegistrySnapshotPayload | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [keyDrafts, setKeyDrafts] = useState<Record<string, string>>({});
   const [ollamaUrl, setOllamaUrl] = useState('http://127.0.0.1:11434');
   const [customOpenAiUrl, setCustomOpenAiUrl] = useState('https://openrouter.ai/api/v1');
   const [worktrees, setWorktrees] = useState<string[]>([]);
-  const [customAgents, setCustomAgents] = useState<CustomCLIAgentProfile[]>([]);
+  const [removingWorktree, setRemovingWorktree] = useState<string | null>(null);
   const [newAgentName, setNewAgentName] = useState('');
   const [newAgentExe, setNewAgentExe] = useState('');
   const [newAgentArgs, setNewAgentArgs] = useState('-p {prompt}');
@@ -27,24 +60,21 @@ export const AISettingsTab: React.FC = () => {
   const load = async (refresh = false) => {
     setRefreshing(true);
     try {
-      const [snap, wts, bootstrap] = await Promise.all([
+      const [snap, wts] = await Promise.all([
         refresh ? window.summon.aiRefreshRegistry() : window.summon.aiGetRegistry(),
         window.summon.aiListWorktrees(),
-        window.summon.getSnapshot(),
       ]);
       setSnapshot(snap);
       setOllamaUrl(snap.ollamaBaseURL);
       setCustomOpenAiUrl(snap.customOpenAIBaseURL);
       setWorktrees(wts);
-      setCustomAgents(bootstrap.local.customCLIAgents ?? []);
     } finally {
       setRefreshing(false);
     }
   };
 
   const saveCustomAgents = async (next: CustomCLIAgentProfile[], msg: string) => {
-    setCustomAgents(next);
-    await window.summon.mutate({
+    await mutate({
       type: 'updateLocalSettings',
       patch: { customCLIAgents: next },
     });
@@ -165,10 +195,7 @@ export const AISettingsTab: React.FC = () => {
               className="summon-btn primary"
               disabled={!newAgentName.trim() || !newAgentExe.trim()}
               onClick={() => {
-                const args = newAgentArgs
-                  .trim()
-                  .split(/\s+/)
-                  .filter(Boolean);
+                const args = parseQuotedCliArgs(newAgentArgs.trim());
                 const profile: CustomCLIAgentProfile = {
                   id: newUpperUUID(),
                   name: newAgentName.trim(),
@@ -282,8 +309,49 @@ export const AISettingsTab: React.FC = () => {
           <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>No active managed worktrees on disk.</div>
         ) : (
           worktrees.map((dir) => (
-            <div key={dir} style={{ fontSize: 11.5, fontFamily: 'monospace', color: 'var(--text-secondary)' }}>
-              {dir}
+            <div
+              key={dir}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                paddingTop: 4,
+                borderTop: '1px solid var(--border)',
+              }}
+            >
+              <span
+                style={{
+                  fontSize: 11.5,
+                  fontFamily: 'monospace',
+                  color: 'var(--text-secondary)',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+                title={dir}
+              >
+                {dir}
+              </span>
+              <button
+                type="button"
+                className="summon-btn danger"
+                style={{ fontSize: 11, padding: '2px 8px', flexShrink: 0 }}
+                disabled={removingWorktree === dir}
+                onClick={async () => {
+                  setRemovingWorktree(dir);
+                  const res = await window.summon.aiRemoveWorktree(dir);
+                  setRemovingWorktree(null);
+                  if (res.ok) {
+                    setWorktrees((prev) => prev.filter((d) => d !== dir));
+                    setBanner(`Removed worktree ${dir}`);
+                  } else {
+                    setBanner(res.error ?? 'Could not remove worktree.');
+                  }
+                }}
+              >
+                {removingWorktree === dir ? 'Removing…' : 'Remove'}
+              </button>
             </div>
           ))
         )}

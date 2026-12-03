@@ -235,6 +235,9 @@ function handlePotentialWorkspaceFileArgs(argv: string[]): void {
     const stat = fs.statSync(fileArg);
     if (!stat.isFile() || stat.size > MAX_IMPORT_FILE_BYTES) return;
     const payload = inspectImportBytes(fs.readFileSync(fileArg));
+    // Buffer on WorkspaceController so cold-launch renders consume it in `bootstrap()` even if
+    // the IPC event fires before the React listener finishes mounting.
+    workspace?.setPendingExternalImport(payload);
     overlay?.show(getOwnHwnds());
     sendToOverlayWindow(IPC_CHANNELS.EXCHANGE_EXTERNAL_IMPORT_PAYLOAD, payload);
   } catch {
@@ -442,6 +445,7 @@ app.whenReady().then(() => {
       const first = own.values().next().value;
       return first !== undefined ? Number(first) : null;
     },
+    getOwnHwnds: () => new Set([...getOwnHwnds()].map((h) => Number(h))),
   });
   aiTaskManagerRef = aiTaskManager;
 

@@ -514,6 +514,23 @@ export class TerminalManager {
     return shells[0];
   }
 
+  /** Returns current session state and replay scrollback without spawning a new PTY if stopped. */
+  public getSessionState(cardId: string): {
+    started: boolean;
+    replayBuffer: string;
+    state: TerminalProcessStateEvent | null;
+  } {
+    const existing = this.sessions.get(cardId);
+    if (!existing) {
+      return { started: false, replayBuffer: '', state: null };
+    }
+    return {
+      started: true,
+      replayBuffer: existing.replayBuffer,
+      state: this.buildStateEvent(existing),
+    };
+  }
+
   public ensureStarted(cfg: TerminalStartConfig): TerminalStartResponse {
     const existing = this.sessions.get(cfg.cardId);
     if (existing) {

@@ -43,9 +43,11 @@ To prevent adding 7 new card types from turning `CanvasStore`, `DedicatedCardVie
    - `outgoingReferencedCardIds(Card) -> [UUID]` (drives `ReferenceGraph`, live **"Used by"** backlinks, and the Reference-Safe Deletion Guard automatically across Snippets, `AI Tasks`, Checklists, and Macros!)
    - `searchableLiteralText(Card) -> String` (drives `SearchEngine` Tier 3 and `⌘K` Quick-Jump automatically!)
    - `referencedAssetIds(Card) -> Set<String>` (unions `card.imageAssetId` + `fileBoardPayload.items[].assetSha256` so `ImageAssetStore` / `SummonSQLiteStore` orphan GC **never** accidentally deletes `File Board` Managed Vault files!)
+   - `remapCardReferences(in: inout Card, using cardIdMap: [UUID: UUID])` (shared by **both** `WorkspaceExchangeService` additive `.summon.json` import AND `SyncConflictResolver` Option-B profile duplication so `segments`, `aiTaskPayload.promptSegments`, `checklistPayload.items[].linkedCardId`, `launcherPayload.shortcutInputSegments`, and `macroPayload.steps[].targetCardId` remap in one DRY function!)
    - `sanitizeForSharing(Card, options) -> Card` (strips local directories, localhost URLs, and optional Presets/Vault blobs in one place).
 3. **Engine Runtime Aggregator (`ActiveCardRuntimeRegistry` on `CanvasStore` / `WorkspaceController`):**
    - Exposes **one** reactive method `runtimeBadgeState(for cardId: UUID) -> CardRuntimeBadgeState` (`.idle` | `.running` | `.needsInput` | `.finishedUnread`) aggregating `TerminalSessionManager`, `BrowserSessionManager`, `AITaskSessionManager`, `AIQuickChatManager`, and `MacroExecutionEngine`—consumed uniformly by Canvas cards, Master List rows, Pinned panels, and Minimized `SpatialZone` tiles.
+   - **Pre-Billing Safety Default:** Flip `CanvasStore.enforcePlanLimits` (macOS) and `WorkspaceController.enforcePlanLimits` (Windows) default to `false` in `EXP00` until live Stripe/Auth0 billing switches on in Wave 3 (`EXP11`), keeping explicit `enforcePlanLimits = true` unit tests intact.
 
 ### 2.2 Direct Canonical SQLite Schema (`SummonSQLiteStore.swift` & `windows/src/main/sync/sqliteStore.ts`)
 Because there are **zero production users**, fold these columns and `zones` directly into the canonical `CREATE TABLE` DDL (`currentSchemaVersion = 1`), using a 6-line idempotent `ensureColumnExists` helper on startup solely so local developer `summon.sqlite` stores upgrade seamlessly with zero multi-version migration code:
@@ -103,10 +105,12 @@ pinned_state_json                 TEXT  -- {isPinned, frame, opacity, clickThrou
 2. **`shared/sync-contract/sync-wire-v1.schema.json` & `conflictResolver.ts`:**
    - Add `"zone"` to `entityType` (`UPSERT_ORDER`: `workspace: 0, zone: 1, card: 2, custom_theme: 3, preferences: 4, revision: 5, trash: 6`; `DELETE_ORDER` reversed) and `zones: object[]` to `pullResponse.changes`.
    - Add `"presets"` and `"typePayload"` to `cardFieldGroup` (`ALL_CARD_FIELD_GROUPS`), and `"appBindings"` to workspace field groups.
-3. **`.summon.json` Export / Import Envelope (`WorkspaceExchangeService.swift` & `workspaceExchange.ts`):**
-   - Each exported `Profile` adds optional `appBindings: AppBindingRule[]` (`default []`) and `zones: SpatialZone[]` (`default []`, with `id` and `minimizedCardIds` UUID-remapped alongside card UUIDs during additive `"Import as New Profile"`!).
-   - Each exported `Card` adds optional `presets: CardPlaceholderPreset[]` (`default []`, stripped when `"Sanitize for Sharing → Strip Presets"` is checked) and `typePayload: Record<string, unknown>` (`default {}`, with any internal `linkedCardId` / `targetCardId` / `promptSegments` UUIDs remapped on additive import!).
-   - Top-level export root adds optional `vaultAssets: Record<Sha256Hex, { base64: string, mimeType: string, fileExt: string }>` alongside existing PNG `assets` (omitted when `"Omit managed File Board files"` is checked).
+3. **Version History, Trash & `.summon.json` Envelope (`VersionHistoryRecorder`, `pushHandler.ts`, `WorkspaceExchangeService`):**
+   - **Revision & Trash Snapshots:** Add `presets` and `typePayload` into `CardRevisionSnapshot` (`VersionHistoryRecorder.swift`, `syncConflictResolver.ts`, and `backend/src/sync/pushHandler.ts` `buildCardSnapshot`) so restoring any `Checklist`, `Scratchpad`, `File Board`, `Launcher`, `Macro`, or `AI Task` from Version History or 30-day Trash restores 100% of its card-specific content!
+   - **`SummonExportEnvelope` (`.summon.json` in `WorkspaceExchangeService.swift` & `workspaceExchange.ts`):**
+     - `Profile` adds `appBindings: [AppBindingRule]` (`decodeIfPresent ?? []`).
+     - `Card` adds `presets: [CardPlaceholderPreset]` and `typePayload` (`decodeIfPresent`, stripped/remapped via `CardBehaviorRegistry`).
+     - Top-level `SummonExportEnvelope` adds `zones: [SpatialZone]` (`decodeIfPresent ?? []`, alongside existing top-level `profiles` and `cards`, remapping `zone.profileId` and `zone.minimizedCardIds` on additive import and Option-B duplication) and `embeddedVaultAssets: [String: EmbeddedVaultAsset]` (`{ base64, mimeType, fileExt }`, alongside existing PNG `embeddedAssets: [String: String]`).
 
 ---
 

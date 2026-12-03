@@ -58,7 +58,7 @@ Hardware macro pads cost \$150–\$250, stay stuck on one desk, and separate act
 | **Open AI Quick Chat (`@AIQuickChatCard`)** | Expands the target [AI Quick Chat](../ai/ai-quick-chat-cards.md) floating terminal window. | Instant *(Direct/Windows)*. |
 | **Copy / Auto-Paste Snippet (`@SnippetCard`)** | Resolves and copies (or auto-pastes if it is the final step and Auto-Paste is ON) the Snippet card. | Advances once clipboard write succeeds. |
 | **Reset Checklist (`@ChecklistCard`)** | Resets the target Checklist card to its default checked states. | Instant. |
-| **Control Timer (`@TimerCard`)** | Starts, pauses, or resets the target Focus Timer card. | Instant. |
+| **Control Timer (`@TimerCard`)** *(Post-MVP)* | Starts, pauses, or resets the target Focus Timer card *(when `timer` ships post-MVP)*. | Instant. |
 | **Pin / Unpin Any Card (`@AnyCard`)** | Pins the target card independently onto the desktop (e.g., pinning talking points + a timer when starting a meeting!), or unpins it. | Instant. |
 | **Wait / Delay (`delay`)** | Pauses `0.5 s` to `30 s` (e.g., wait `2 s` for a dev server Terminal step to listen before opening a `localhost` Browser step). | Cancellable via **Stop** / `Esc`. |
 | **Switch Profile (`profile_switch`)** | Switches Summon to another Profile as the final step. | Instant. |
@@ -86,8 +86,8 @@ Hardware macro pads cost \$150–\$250, stay stuck on one desk, and separate act
   - User creates a Macro card `"Morning Triage"` with 3 steps: (1) Start `@CheckUnreadEmails` (`AI Task`, background), (2) Start `@SummarizeOvernightPRs` (`AI Task`, background), (3) Pin `@TodaysTop3` (`Checklist`). One click kicks off both subscription agents in the background and floats today's checklist on the desktop!
 - **Example 2 (Developer `"Start Full Stack"` Macro):**
   - Steps: (1) Run `@BackendServer` (`Terminal`), (2) Wait `2 s`, (3) Open `@LocalhostWeb` (`Browser`), (4) Open `@RepoQuickChat` (`AI Quick Chat`). If `@BackendServer` is already running from earlier, Step 1 safely leaves it untouched and jumps straight to the preview and chat!
-- **Example 3 (Mac App Store `"Start Client Call"` Macro):**
-  - Steps: (1) Run Launcher `"Focus: Meetings"` (Apple Shortcut), (2) Run Launcher `"Client Zoom Room"` (`url`), (3) Pin `"Call Agenda"` (`Scratchpad`, locked), (4) Start `"Call Timer"` (`Focus Timer`).
+- **Example 3 (`"Start Client Call"` Macro):**
+  - Steps: (1) Run Launcher `"Focus: Meetings"` (Apple Shortcut), (2) Run Launcher `"Client Zoom Room"` (`url`), (3) Pin `"Call Agenda"` (`Scratchpad`, locked).
 
 ---
 

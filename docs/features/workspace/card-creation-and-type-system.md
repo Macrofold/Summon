@@ -1,7 +1,7 @@
 # Feature Spec: Generalized Card Creation, Type System & Visual Labels
 
 - **Applies To:** macOS (App Store & Direct), Windows (Direct)
-- **Status:** Canonical Specification *(Core `snippet`, `terminal`, `browser` types implemented; expanded 9 card types are Target Specifications — see [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
+- **Status:** Canonical Specification *(Core `snippet`, `terminal`, `browser` types implemented; 7 additional MVP card types designed for Waves 2–3 and 2 card types (`reference`, `timer`) deferred post-MVP — see [MVP Rollout Plan](../../roadmap/mvp.md))*
 - **Related Specs:** [Spatial Canvas & Layout](./spatial-canvas-and-layout.md), [Generalized Composition Engine](../composition/README.md), [AI & Agent Suite](../ai/README.md), [Card-Type Specs](../cards/README.md), [Themes & Theme Studio](../appearance/themes-and-theme-studio.md), [JSON Import & Export](../storage/json-import-export.md), [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md)
 
 ---
@@ -24,10 +24,10 @@ Every card has an **immutable `cardType`** selected at creation time:
 | `browser` | **Browser** | `globe` / `globe` | Basic | Expands into saved browser window size & loads configured Home URL (or restores live session) | **Yes** — active whenever web session is alive (expanded or minimized) | `Web Page` |
 | `checklist` | **Checklist** | `checklist` / `list-checks` | Basic *(clauses: Pro)* | Toggles checkboxes inline on canvas; header click opens editor or copies checked `@` clause output | No | `Checklist` |
 | `scratchpad` | **Scratchpad** | `note.text` / `sticky-note` | Basic | Rich-Markdown editor inline on canvas (with 1-click Read-Only Cheat Sheet Lock `🔒`) | No | `Scratchpad` |
-| `reference` | **Reference** | `swatchpalette` / `palette` | Basic *(Palette: Pro)* | Displays clickable **Color Swatch Palette** or **Zoomable Reference Image** inline | No | `Reference` |
+| `reference` *(Post-MVP)* | **Reference** | `swatchpalette` / `palette` | Post-MVP | Deferred post-MVP: clickable **Color Swatch Palette** or **Zoomable Reference Image** | No | `Reference` |
 | `launcher` | **Launcher** | `bolt.fill` / `zap` | Pro | Launches parameterized URL/deep link, runs Apple Shortcut (macOS), opens app/folder, or runs preset | No | `Launcher` |
 | `macro` | **Macro** | `square.stack.3d.up` / `layers` | Pro | Runs an ordered multi-step sequence of existing cards with unified up-front input prompting | **Yes** — active while macro steps or delays execute | `Macro` |
-| `timer` | **Focus Timer** | `timer` / `timer` | Pro | Starts/pauses Pomodoro, countdown, or stopwatch inline on canvas | **Yes** — active while timer is ticking | `Focus Timer` |
+| `timer` *(Post-MVP)* | **Focus Timer** | `timer` / `timer` | Post-MVP | Deferred post-MVP: starts/pauses Pomodoro, countdown, or stopwatch inline on canvas | **Yes** — active while timer is ticking | `Focus Timer` |
 | `file_board` | **File Board** | `tray.and.arrow.down` / `folder-down` | Pro | Drag/paste files, screenshots, logos, and PDFs onto the board and drag them out across Spaces/apps | No | `File Board` |
 | `ai_task` | **AI Task** | `sparkles` / `wand-sparkles` | Pro | Runs 1-click or input-driven AI/Agent task (subscription CLI agent + worktree, API key, Ollama, or Apple Intelligence) with UI-fied result & chat | **Yes** — pulses while running; **Amber** when waiting for input/approval | `AI Task` |
 | `ai_chat` | **AI Quick Chat** | `bubble.left.and.terminal` / `message-square-code` | Pro *(Direct/Win)* | Opens a sizable resizable floating terminal session running a configured subscription CLI agent | **Yes** — active while session is alive; **Amber** when waiting for input | `AI Quick Chat` |

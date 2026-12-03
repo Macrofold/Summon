@@ -1,0 +1,220 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000" viewBox="0 0 1600 1000" role="img" aria-labelledby="title desc">
+<title id="title">Summon concept C: Precision Instrument</title><desc id="desc">Original design study, proposed and not current UI. A floating workspace with Avina Profile, Master List, reusable prompt cards, Browser and Terminal, paired with a proposed marketing hero.</desc>
+<defs>
+    <linearGradient id="glass" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#FFFFFF" stop-opacity=".91"/><stop offset="1" stop-color="#F5F8FC" stop-opacity=".68"/></linearGradient>
+    <radialGradient id="field"><stop stop-color="#824ACC" stop-opacity=".35"/><stop offset="1" stop-color="#342147" stop-opacity="0"/></radialGradient>
+    <linearGradient id="edge" x1="0" x2="1"><stop stop-color="#85A7E8"/><stop offset=".5" stop-color="#D5B8F0"/><stop offset="1" stop-color="#9ECBC4"/></linearGradient>
+    <linearGradient id="dawn" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#D9E5F5"/><stop offset="1" stop-color="#C3CFDF"/></linearGradient>
+    </defs>
+<rect x="0" y="0" width="1600" height="1000" rx="0" fill="#0C1017"/>
+<rect x="48" y="36" width="44" height="28" rx="14" fill="#F0F4FC"/>
+<text x="59" y="55" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" font-weight="600" fill="#0C1017">C</text>
+<text x="108" y="64" font-family="DejaVu Sans, Arial, sans-serif" font-size="36" font-weight="600" fill="#F0F4FC">Precision Instrument</text>
+<text x="49" y="103" font-family="DejaVu Sans, Arial, sans-serif" font-size="17" font-weight="400" fill="#A2B0C6">Focused controls for work in motion</text>
+<text x="1552" y="47" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" font-weight="600" fill="#A2B0C6" text-anchor="end" letter-spacing="1.3">SUMMON / DESIGN RESEARCH</text>
+<text x="1552" y="72" font-family="DejaVu Sans, Arial, sans-serif" font-size="13" font-weight="400" fill="#A2B0C6" text-anchor="end">Original concept study — proposed, not current UI</text>
+<path d="M48 128 L1552 128" stroke="#344257" stroke-width="1"/>
+<text x="48" y="156" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" font-weight="600" fill="#A2B0C6" letter-spacing="1.1">01  APP SURFACE</text>
+<text x="1058" y="156" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" font-weight="600" fill="#A2B0C6" letter-spacing="1.1">02  PAIRED MARKETING HERO</text>
+<g transform="translate(48 177)">
+<rect x="0" y="0" width="960" height="630" rx="8" fill="#131A25" stroke="#344257" stroke-width="1"/>
+<path d="M20 80 L20 630" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M44 80 L44 630" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M68 80 L68 630" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M92 80 L92 630" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M116 80 L116 630" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M140 80 L140 630" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M164 80 L164 630" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M188 80 L188 630" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M212 80 L212 630" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M236 80 L236 630" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M260 80 L260 630" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M284 80 L284 630" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M308 80 L308 630" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M332 80 L332 630" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M356 80 L356 630" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M380 80 L380 630" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M404 80 L404 630" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M428 80 L428 630" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M452 80 L452 630" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M476 80 L476 630" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M500 80 L500 630" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M524 80 L524 630" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M548 80 L548 630" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M572 80 L572 630" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M596 80 L596 630" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M620 80 L620 630" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M644 80 L644 630" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M668 80 L668 630" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M692 80 L692 630" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M716 80 L716 630" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M740 80 L740 630" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M764 80 L764 630" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M788 80 L788 630" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M812 80 L812 630" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M836 80 L836 630" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M860 80 L860 630" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M884 80 L884 630" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M908 80 L908 630" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M932 80 L932 630" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M956 80 L956 630" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M0 80 L960 80" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M0 104 L960 104" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M0 128 L960 128" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M0 152 L960 152" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M0 176 L960 176" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M0 200 L960 200" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M0 224 L960 224" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M0 248 L960 248" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M0 272 L960 272" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M0 296 L960 296" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M0 320 L960 320" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M0 344 L960 344" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M0 368 L960 368" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M0 392 L960 392" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M0 416 L960 416" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M0 440 L960 440" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M0 464 L960 464" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M0 488 L960 488" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M0 512 L960 512" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M0 536 L960 536" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M0 560 L960 560" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M0 584 L960 584" stroke="#1C2636" stroke-width="0.5"/>
+<path d="M0 608 L960 608" stroke="#1C2636" stroke-width="0.5"/>
+<rect x="0" y="0" width="960" height="70" rx="8" fill="#1D2634"/>
+<path d="M0 70 L960 70" stroke="#344257" stroke-width="1"/>
+<rect x="40" y="35" width="6" height="6" rx="1.5" fill="#6D93FF"/>
+<rect x="50" y="35" width="6" height="6" rx="1.5" fill="#6D93FF"/>
+<rect x="40" y="45" width="6" height="6" rx="1.5" fill="#6D93FF"/>
+<rect x="50" y="45" width="6" height="6" rx="1.5" fill="#6D93FF"/>
+<text x="69" y="47" font-family="DejaVu Sans, Arial, sans-serif" font-size="13" font-weight="700" fill="#F0F4FC" letter-spacing="1">SUMMON</text>
+<text x="224" y="47" font-family="DejaVu Sans, Arial, sans-serif" font-size="13" font-weight="400" fill="#A2B0C6">Profile</text>
+<text x="274" y="47" font-family="DejaVu Sans, Arial, sans-serif" font-size="16" font-weight="600" fill="#F0F4FC">Avina</text>
+<path d="M329 40 l4 4 4-4" fill="none" stroke="#A2B0C6" stroke-width="1.5"/>
+<rect x="795" y="30" width="120" height="28" rx="14" fill="#243C63"/>
+<text x="806" y="49" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" font-weight="600" fill="#6D93FF">Ctrl + Space</text>
+<rect x="0" y="70" width="216" height="560" rx="0" fill="#17202D"/>
+<path d="M216 70 L216 630" stroke="#344257" stroke-width="1"/>
+<text x="43" y="127" font-family="DejaVu Sans, Arial, sans-serif" font-size="18" font-weight="600" fill="#F0F4FC">Master List</text>
+<rect x="40" y="148" width="162" height="34" rx="8" fill="#243C63"/>
+<text x="53" y="170" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" font-weight="400" fill="#A2B0C6">Find a card…</text>
+<rect x="36" y="199" width="170" height="34" rx="8" fill="#243C63"/>
+<rect x="47" y="207" width="15" height="18" rx="3" fill="none" stroke="#6D93FF" stroke-width="1.5"/>
+<path d="M51 213 L58 213" stroke="#6D93FF" stroke-width="1"/>
+<path d="M51 217 L58 217" stroke="#6D93FF" stroke-width="1"/>
+<text x="73" y="222" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" font-weight="600" fill="#F0F4FC">Review Prompt</text>
+<rect x="47" y="246" width="15" height="18" rx="3" fill="none" stroke="#A2B0C6" stroke-width="1.5"/>
+<path d="M51 252 L58 252" stroke="#A2B0C6" stroke-width="1"/>
+<path d="M51 256 L58 256" stroke="#A2B0C6" stroke-width="1"/>
+<text x="73" y="261" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" font-weight="400" fill="#F0F4FC">Review Rules</text>
+<rect x="47" y="285" width="15" height="18" rx="3" fill="none" stroke="#A2B0C6" stroke-width="1.5"/>
+<path d="M51 291 L58 291" stroke="#A2B0C6" stroke-width="1"/>
+<path d="M51 295 L58 295" stroke="#A2B0C6" stroke-width="1"/>
+<text x="73" y="300" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" font-weight="400" fill="#F0F4FC">Direct Tone</text>
+<circle cx="55" cy="332" r="8" fill="none" stroke="#A2B0C6" stroke-width="1.5"/><path d="M47 332h16 M55 324c-5 5-5 11 0 16 M55 324c5 5 5 11 0 16" stroke="#A2B0C6" stroke-width="1.2" fill="none"/>
+<text x="73" y="339" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" font-weight="400" fill="#F0F4FC">Research</text>
+<text x="47" y="378" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="18" font-weight="600" fill="#A2B0C6">&gt;_</text>
+<text x="73" y="378" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" font-weight="400" fill="#F0F4FC">Ready</text>
+<path d="M43 455 L195 455" stroke="#344257" stroke-width="1"/>
+<text x="45" y="482" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" font-weight="400" fill="#A2B0C6">5 cards · Avina</text>
+<text x="45" y="511" font-family="DejaVu Sans, Arial, sans-serif" font-size="13" font-weight="600" fill="#6D93FF">+ New card</text>
+<rect x="238" y="92" width="288" height="180" rx="8" fill="#1D2634" stroke="#344257" stroke-width="1"/>
+<rect x="257" y="113" width="15" height="18" rx="3" fill="none" stroke="#6D93FF" stroke-width="1.5"/>
+<path d="M261 119 L268 119" stroke="#6D93FF" stroke-width="1"/>
+<path d="M261 123 L268 123" stroke="#6D93FF" stroke-width="1"/>
+<text x="281" y="127" font-family="DejaVu Sans, Arial, sans-serif" font-size="11" font-weight="400" fill="#A2B0C6">Snippet</text>
+<text x="256" y="159" font-family="DejaVu Sans, Arial, sans-serif" font-size="23" font-weight="600" fill="#F0F4FC">Review Prompt</text>
+<text x="257" y="187" font-family="DejaVu Sans, Arial, sans-serif" font-size="14" font-weight="400" fill="#A2B0C6">Check scope, edge cases,</text>
+<text x="257" y="207" font-family="DejaVu Sans, Arial, sans-serif" font-size="14" font-weight="400" fill="#A2B0C6">and clarity.</text>
+<rect x="255" y="227" width="112" height="28" rx="14" fill="#243C63"/>
+<text x="266" y="246" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" font-weight="600" fill="#6D93FF">2 references</text>
+<rect x="479" y="232" width="12" height="15" rx="2" fill="none" stroke="#F0F4FC" stroke-width="1.5"/>
+<rect x="484" y="237" width="12" height="15" rx="2" fill="#1D2634" stroke="#F0F4FC" stroke-width="1.5"/>
+<rect x="548" y="92" width="184" height="125" rx="8" fill="#1D2634" stroke="#344257" stroke-width="1"/>
+<rect x="750" y="92" width="184" height="125" rx="8" fill="#1D2634" stroke="#344257" stroke-width="1"/>
+<text x="564" y="123" font-family="DejaVu Sans, Arial, sans-serif" font-size="16" font-weight="600" fill="#F0F4FC">Review Rules</text>
+<path d="M564 139 L716 139" stroke="#344257" stroke-width="1"/>
+<text x="564" y="165" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" font-weight="400" fill="#A2B0C6">Preserve intent.</text>
+<text x="564" y="186" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" font-weight="400" fill="#A2B0C6">Explain tradeoffs.</text>
+<text x="766" y="123" font-family="DejaVu Sans, Arial, sans-serif" font-size="16" font-weight="600" fill="#F0F4FC">Direct Tone</text>
+<path d="M766 139 L918 139" stroke="#344257" stroke-width="1"/>
+<text x="766" y="165" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" font-weight="400" fill="#A2B0C6">Clear. Thoughtful.</text>
+<text x="766" y="186" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" font-weight="400" fill="#A2B0C6">Concrete.</text>
+<rect x="238" y="292" width="288" height="245" rx="8" fill="#1D2634" stroke="#344257" stroke-width="1"/>
+<circle cx="264" cy="319" r="8" fill="none" stroke="#6D93FF" stroke-width="1.5"/><path d="M256 319h16 M264 311c-5 5-5 11 0 16 M264 311c5 5 5 11 0 16" stroke="#6D93FF" stroke-width="1.2" fill="none"/>
+<text x="282" y="325" font-family="DejaVu Sans, Arial, sans-serif" font-size="15" font-weight="600" fill="#F0F4FC">Browser / Research</text>
+<path d="M255 344 L509 344" stroke="#344257" stroke-width="1"/>
+<rect x="255" y="359" width="254" height="29" rx="7" fill="#243C63"/>
+<text x="269" y="379" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" font-weight="400" fill="#A2B0C6">Design references</text>
+<rect x="255" y="405" width="76" height="77" rx="6" fill="#243C63"/>
+<rect x="342" y="405" width="167" height="11" rx="4" fill="#344257"/>
+<rect x="342" y="427" width="140" height="7" rx="3" fill="#344257"/>
+<rect x="342" y="443" width="156" height="7" rx="3" fill="#344257"/>
+<rect x="342" y="459" width="113" height="7" rx="3" fill="#344257"/>
+<text x="256" y="514" font-family="DejaVu Sans, Arial, sans-serif" font-size="11" font-weight="400" fill="#A2B0C6">A useful view, beside your work.</text>
+<rect x="548" y="237" width="386" height="97" rx="8" fill="#152136" stroke="#344257" stroke-width="1"/>
+<text x="565" y="271" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="18" font-weight="600" fill="#D8E3FA">&gt;_</text>
+<text x="600" y="271" font-family="DejaVu Sans, Arial, sans-serif" font-size="14" font-weight="600" fill="#D8E3FA">Terminal / Ready</text>
+<text x="568" y="307" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="19" font-weight="400" fill="#D8E3FA">$ _</text>
+<circle cx="909" cy="265" r="4" fill="#8CBF9C"/>
+<rect x="548" y="354" width="386" height="223" rx="8" fill="#1D2634" stroke="#6D93FF" stroke-width="1"/>
+<text x="566" y="384" font-family="DejaVu Sans, Arial, sans-serif" font-size="18" font-weight="600" fill="#F0F4FC">Review Prompt</text>
+<text x="916" y="382" font-family="DejaVu Sans, Arial, sans-serif" font-size="10" font-weight="600" fill="#A2B0C6" text-anchor="end" letter-spacing=".9">EDITOR</text>
+<path d="M565 400 L917 400" stroke="#344257" stroke-width="1"/>
+<text x="566" y="427" font-family="DejaVu Sans, Arial, sans-serif" font-size="14" font-weight="400" fill="#F0F4FC">Review this change.</text>
+<text x="566" y="455" font-family="DejaVu Sans, Arial, sans-serif" font-size="14" font-weight="400" fill="#F0F4FC">Use</text>
+<rect x="599" y="436" width="129" height="28" rx="14" fill="#243C63"/>
+<text x="610" y="455" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" font-weight="600" fill="#6D93FF">@ Review Rules</text>
+<text x="740" y="455" font-family="DejaVu Sans, Arial, sans-serif" font-size="14" font-weight="400" fill="#F0F4FC">and</text>
+<rect x="778" y="436" width="137" height="28" rx="14" fill="#243C63"/>
+<text x="789" y="455" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" font-weight="600" fill="#6D93FF">@ Direct Tone</text>
+<text x="566" y="491" font-family="DejaVu Sans, Arial, sans-serif" font-size="14" font-weight="400" fill="#F0F4FC">Make the next step clear.</text>
+<path d="M565 516 L917 516" stroke="#344257" stroke-width="1"/>
+<text x="566" y="547" font-family="DejaVu Sans, Arial, sans-serif" font-size="11" font-weight="400" fill="#A2B0C6">Local workspace</text>
+<rect x="806" y="528" width="111" height="28" rx="14" fill="#6D93FF"/>
+<text x="817" y="547" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" font-weight="600" fill="#152136">Copy text</text>
+<text x="27" y="607" font-family="DejaVu Sans, Arial, sans-serif" font-size="11" font-weight="400" fill="#A2B0C6">Same example content in every concept</text>
+<text x="932" y="607" font-family="DejaVu Sans, Arial, sans-serif" font-size="11" font-weight="400" fill="#A2B0C6" text-anchor="end">Illustrative layout</text>
+</g>
+<g transform="translate(1058 177)">
+<rect x="0" y="0" width="494" height="630" rx="7" fill="#1D2634" stroke="#344257" stroke-width="1"/>
+<text x="29" y="44" font-family="DejaVu Sans, Arial, sans-serif" font-size="21" font-weight="700" fill="#F0F4FC">Summon</text>
+<text x="463" y="44" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" font-weight="400" fill="#A2B0C6" text-anchor="end">Explore</text>
+<path d="M28 66 L466 66" stroke="#344257" stroke-width="1"/>
+<text x="30" y="113" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="11" font-weight="600" fill="#6D93FF">PERSONAL WORKSPACE / 01</text>
+<text x="30" y="165" font-family="DejaVu Sans, Arial, sans-serif" font-size="40" font-weight="600" fill="#F0F4FC">Your workspace,</text>
+<text x="30" y="218" font-family="DejaVu Sans, Arial, sans-serif" font-size="40" font-weight="600" fill="#F0F4FC">one shortcut</text>
+<text x="30" y="271" font-family="DejaVu Sans, Arial, sans-serif" font-size="40" font-weight="600" fill="#F0F4FC">away.</text>
+<text x="31" y="334" font-family="DejaVu Sans, Arial, sans-serif" font-size="14" font-weight="400" fill="#A2B0C6">Bring the pieces you use together.</text>
+<text x="31" y="356" font-family="DejaVu Sans, Arial, sans-serif" font-size="14" font-weight="400" fill="#A2B0C6">Keep your place in the work.</text>
+<rect x="30" y="380" width="203" height="42" rx="6" fill="#6D93FF"/>
+<text x="48" y="407" font-family="DejaVu Sans, Arial, sans-serif" font-size="13" font-weight="600" fill="#152136">See the workflow</text>
+<rect x="30" y="452" width="434" height="125" rx="12" fill="#131A25" stroke="#344257" stroke-width="1"/>
+<rect x="44" y="467" width="164" height="92" rx="8" fill="#1D2634" stroke="#344257" stroke-width="1"/>
+<rect x="221" y="467" width="108" height="40" rx="8" fill="#1D2634" stroke="#344257" stroke-width="1"/>
+<rect x="341" y="467" width="108" height="40" rx="8" fill="#1D2634" stroke="#344257" stroke-width="1"/>
+<text x="56" y="491" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" font-weight="600" fill="#F0F4FC">Review Prompt</text>
+<text x="233" y="492" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" font-weight="600" fill="#F0F4FC">Rules</text>
+<text x="353" y="492" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" font-weight="600" fill="#F0F4FC">Tone</text>
+<path d="M72 511 L183 511" stroke="#344257" stroke-width="1"/>
+<path d="M72 525 L169 525" stroke="#344257" stroke-width="1"/>
+<path d="M72 539 L177 539" stroke="#344257" stroke-width="1"/>
+<text x="222" y="546" font-family="DejaVu Sans, Arial, sans-serif" font-size="13" font-weight="400" fill="#6D93FF">@ linked pieces</text>
+<text x="31" y="606" font-family="DejaVu Sans, Arial, sans-serif" font-size="10" font-weight="400" fill="#A2B0C6">Proposed marketing hero · illustrative interface</text>
+</g>
+<text x="49" y="849" font-family="DejaVu Sans, Arial, sans-serif" font-size="11" font-weight="700" fill="#A2B0C6" letter-spacing="1">DESIGN LEVERS</text>
+<text x="49" y="879" font-family="DejaVu Sans, Arial, sans-serif" font-size="17" font-weight="600" fill="#F0F4FC">Crisp panels · controlled contrast · exact alignment</text>
+<text x="49" y="907" font-family="DejaVu Sans, Arial, sans-serif" font-size="14" font-weight="400" fill="#A2B0C6">Immediate feedback, minimal travel</text>
+<text x="49" y="941" font-family="DejaVu Sans, Arial, sans-serif" font-size="13" font-weight="400" fill="#A2B0C6">Reference lenses: Linear · Vercel · Raycast</text>
+<rect x="1058" y="837" width="85" height="45" rx="8" fill="#1D2634" stroke="#344257" stroke-width="1"/>
+<text x="1058" y="906" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="11" font-weight="400" fill="#A2B0C6">#1D2634</text>
+<rect x="1158" y="837" width="85" height="45" rx="8" fill="#131A25" stroke="#344257" stroke-width="1"/>
+<text x="1158" y="906" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="11" font-weight="400" fill="#A2B0C6">#131A25</text>
+<rect x="1258" y="837" width="85" height="45" rx="8" fill="#F0F4FC" stroke="#344257" stroke-width="1"/>
+<text x="1258" y="906" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="11" font-weight="400" fill="#A2B0C6">#F0F4FC</text>
+<rect x="1358" y="837" width="85" height="45" rx="8" fill="#6D93FF" stroke="#344257" stroke-width="1"/>
+<text x="1358" y="906" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="11" font-weight="400" fill="#A2B0C6">#6D93FF</text>
+<rect x="1458" y="837" width="85" height="45" rx="8" fill="#243C63" stroke="#344257" stroke-width="1"/>
+<text x="1458" y="906" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="11" font-weight="400" fill="#A2B0C6">#243C63</text>
+<text x="1058" y="941" font-family="DejaVu Sans, Arial, sans-serif" font-size="11" font-weight="400" fill="#A2B0C6">Palette candidates · contrast and motion require validation</text>
+</svg>

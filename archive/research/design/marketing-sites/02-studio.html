@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Summon — Everything you reach for</title>
+<meta name="description" content="Bring your useful snippets and tools above the app you're using. A personal desktop workspace, always within reach.">
+<meta name="theme-color" content="#f8faff">
+<link rel="stylesheet" href="assets/fonts.css">
+<style>
+:root{color-scheme:light;--ink:#172235;--muted:#58667b;--blue:#165fdb;--line:#dce4ee;--soft:#f1f5fb;--paper:#fff;--radius:24px;font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ink);background:#fff}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:100px}
+body{margin:0}
+button,input,textarea{font:inherit}
+button,a{-webkit-tap-highlight-color:transparent}
+a{color:inherit}
+button{cursor:pointer}
+button:disabled{cursor:default}
+button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #165fdb;outline-offset:5px}
+button{color:inherit}
+svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.wrap{max-width:1200px;margin:0 auto;padding:0 32px}
+.skip{position:fixed;left:16px;top:-100px;z-index:100;padding:16px;background:var(--ink);color:#fff}
+.skip:focus{top:16px}
+.nav{height:92px;display:flex;align-items:center;justify-content:space-between;gap:24px}
+.brand{text-decoration:none;font-weight:650;font-size:25px;letter-spacing:-1px;display:flex;align-items:center;gap:10px}
+.brand svg{width:30px;height:30px;stroke-width:1.8}
+.navlinks{display:flex;gap:30px;align-items:center;font-size:14px}
+.navlinks a{text-decoration:none;color:var(--muted)}
+.navlinks a:hover{color:var(--blue)}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 24px;border:1px solid transparent;border-radius:100px;text-decoration:none;font-size:15px;font-weight:600;background:var(--blue);color:#fff;transition:background .18s,transform .18s}
+.btn:hover{background:#0c4fbf;transform:translateY(-2px)}
+.btn.secondary{background:#fff;color:var(--ink);border-color:var(--line)}
+.btn.secondary:hover{background:var(--soft)}
+.nav .btn{min-height:40px;padding:0 20px;font-size:14px}
+.hero{text-align:center;padding:68px 0 0;background:linear-gradient(#fff 60%,#f4f8ff)}
+.eyebrow{font-size:14px;font-weight:550;letter-spacing:.01em;color:var(--blue);margin:0 0 24px}
+.hero h1{font-size:clamp(48px,6.5vw,88px);line-height:1.04;letter-spacing:-.065em;font-weight:570;margin:0 auto 28px;max-width:1060px}
+.hero h1 span{color:#687e9c}
+.hero .intro{font-size:20px;line-height:1.6;max-width:560px;color:var(--muted);margin:0 auto 28px}
+.actions{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+.shortcut-note{color:var(--muted);font-size:13px;margin:19px 0 0}
+.shortcut-note kbd{font:inherit;color:var(--ink);padding:3px 6px;background:#f0f3f7;border:1px solid #e1e7ef;border-radius:5px}
+.demo-wrap{margin:55px auto 0;max-width:1136px;position:relative}
+.desktop{height:560px;border:1px solid #d8e2ef;border-radius:22px 22px 0 0;background:radial-gradient(ellipse at 28% 75%,#d4e8ff,transparent 52%),radial-gradient(ellipse at 85% 10%,#e7dcff,transparent 60%),#edf2f9;overflow:hidden;position:relative;box-shadow:0 40px 100px -50px #8cafd4}
+.window{position:absolute;inset:44px 76px 50px;background:#ffffffee;border:1px solid #dce2eb;border-radius:13px;box-shadow:0 15px 45px #36516a10;text-align:left;overflow:hidden}
+.window-bar{height:42px;border-bottom:1px solid #e9edf3;display:flex;align-items:center;padding:0 15px;gap:7px;font-size:12px;color:#65748a}
+.window-bar i{width:8px;height:8px;border:1px solid #c4cdd8;border-radius:50%}
+.window-bar span{margin-left:auto;margin-right:auto}
+.writing{padding:32px 44px;max-width:670px}
+.writing .doc-name{font-size:12px;letter-spacing:.05em;color:#7a879a}
+.writing h3{font-size:29px;letter-spacing:-1px;margin:22px 0 14px;font-weight:550}
+.writing p{font-size:15px;line-height:1.7;color:#637189;margin:0 0 18px}
+.doc-lines{height:56px;background:linear-gradient(#e9edf3 1px,transparent 1px) 0 0/100% 19px;width:80%}
+.demo-result{background:#edf5ff;color:#214d86;border-left:3px solid #4f8ee8;padding:18px;font-size:14px;line-height:1.6;white-space:pre-line;max-height:160px;overflow:auto}
+.demo-result:empty{display:none}
+.workspace{position:absolute;top:100px;left:50%;width:calc(100% - 96px);max-width:800px;transform:translateX(-50%);transition:opacity .16s,transform .16s;opacity:1}
+.workspace[hidden]{display:none}
+.hud{display:flex;justify-content:space-between;align-items:center;gap:15px;background:#fffefef2;border:1px solid #ffffff;border-radius:12px;padding:10px 12px 10px 18px;box-shadow:0 8px 35px #2e4c7620;margin:0 auto 16px;max-width:500px;font-size:14px}
+.hud-title{font-weight:600;display:flex;align-items:center;gap:9px}
+.hud-title svg{width:19px;height:19px}
+.profiles{display:flex;padding:3px;background:#eef2f7;border-radius:8px;gap:2px}
+.profiles button{border:0;background:transparent;border-radius:6px;color:#5a6980;padding:7px 11px;font-size:12px;min-height:32px}
+.profiles button[aria-pressed=true]{background:#fff;color:#172235;box-shadow:0 1px 3px #233d6320}
+.card-grid{display:grid;grid-template-columns:1fr 1.1fr 1fr;gap:14px}
+.tool-card{border:1px solid #ffffff;background:#ffffffed;border-radius:15px;padding:21px;text-align:left;min-height:103px;box-shadow:0 9px 25px #2e4c7620;display:flex;align-items:center;gap:14px;transition:transform .15s,box-shadow .15s}
+.tool-card:hover{transform:translateY(-3px);box-shadow:0 13px 35px #2e4c7630}
+.tool-card strong{font-size:15px;font-weight:570;line-height:1.3}
+.tool-icon{display:grid;place-items:center;width:34px;height:39px;flex-shrink:0;color:#3470be}
+.tool-card:nth-child(2) .tool-icon{color:#8a6ba7}
+.tool-card:nth-child(3) .tool-icon{color:#a57238}
+.tool-card:nth-child(4) .tool-icon{color:#478c7a}
+.browser-card{grid-column:2/4;min-height:100px;display:block;padding:15px 19px;background:#fbfcffed}
+.browser-title{display:flex;justify-content:space-between;gap:10px;align-items:center;font-size:13px}
+.browser-title span{display:flex;align-items:center;gap:7px}
+.browser-title svg{width:16px;height:16px}
+.browser-card p{color:#68778c;font-size:12px;line-height:1.5;margin:13px 0 0}
+.browser-line{margin-top:10px;border-top:1px solid #e1e7ef;padding-top:9px;font-size:13px;color:#2762ad}
+.browser-card:focus-visible{outline-offset:3px}
+.demo-controls{position:absolute;bottom:22px;left:20px;right:20px;display:flex;justify-content:center;align-items:center;gap:16px}
+.summon-toggle{border:1px solid #ffffff;background:#fffefef5;color:#1c385f;border-radius:100px;min-height:44px;padding:0 20px;font-size:14px;box-shadow:0 5px 24px #35577c13;font-weight:550}
+.summon-toggle kbd{font:inherit;color:#6e7e94;margin-left:14px}
+.demo-note{font-size:12px;text-align:center;line-height:1.5;margin:16px auto 0;color:#65748b;min-height:36px;max-width:660px;padding:0 20px}
+.hero-bottom{padding:28px 0 30px;display:flex;justify-content:center;gap:48px;color:#53657f;font-size:13px}
+.hero-bottom span{display:flex;align-items:center;gap:8px}
+.hero-bottom svg{width:17px;height:17px}
+.section{padding:112px 0}
+.section h2{font-size:clamp(36px,4vw,53px);font-weight:550;letter-spacing:-.045em;line-height:1.12;margin:0 0 24px}
+.section .lead{font-size:18px;line-height:1.7;color:var(--muted);max-width:580px}
+.center{text-align:center}
+.center .lead{margin:0 auto}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:60px;margin-top:64px}
+.step svg{width:36px;height:36px;color:#2c6cc8}
+.step h3{font-size:21px;letter-spacing:-.5px;font-weight:580;margin:22px 0 12px}
+.step p{font-size:16px;line-height:1.7;color:var(--muted);margin:0}
+.compose-section{background:#f6f8fb}
+.split{display:grid;grid-template-columns:1fr 1.15fr;gap:90px;align-items:center}
+.label{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--blue);margin:0 0 22px;font-weight:600}
+.compose-board{background:#e9eff8;border:1px solid #e1e8f2;border-radius:24px;padding:28px}
+.source-row{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:18px}
+.source-piece{background:#fff;border-radius:12px;padding:17px;border:1px solid #dce5f0;box-shadow:0 5px 15px #284c7510}
+.source-piece b{font-size:13px;font-weight:550;color:#315c95;display:block;margin-bottom:9px}
+.source-piece p{font-size:14px;line-height:1.6;margin:0}
+.compose-output{background:white;border:1px solid #dce5f0;border-radius:13px;padding:22px}
+.compose-output .small{font-size:12px;color:#5e6d83;margin:0 0 14px}
+.compose-output h3{font-size:20px;margin:0 0 16px;font-weight:580}
+.compose-output p{font-size:15px;line-height:1.75;margin:0;color:#3e526c;white-space:pre-line}
+.tone-switch{display:flex;gap:6px;margin-top:20px;align-items:center;flex-wrap:wrap;font-size:13px;color:#5e6d83}
+.tone-switch button{background:transparent;border:1px solid #b9cbe3;border-radius:100px;min-height:35px;padding:0 13px;font-size:12px}
+.tone-switch button[aria-pressed=true]{background:#174f9e;border-color:#174f9e;color:#fff}
+.caption{font-size:12px;line-height:1.6;color:var(--muted);margin:15px 0 0}
+.profile-block{display:grid;grid-template-columns:1.12fr 1fr;gap:80px;align-items:center}
+.profile-display{border:1px solid #dde5ef;border-radius:24px;padding:28px;background:#eff4fa;--tile:#fff;--tile-ink:#20324c;--tile-line:#dbe5f0;transition:background .2s}
+.profile-display.dark{background:#17243b;--tile:#28374e;--tile-ink:#edf3fd;--tile-line:#415270}
+.appearance-controls{display:flex;justify-content:center;gap:7px;padding:5px;background:#ffffffd9;border-radius:100px;width:max-content;margin:0 auto 30px}
+.appearance-controls button{border:0;background:transparent;padding:9px 16px;border-radius:100px;font-size:13px}
+.appearance-controls button[aria-pressed=true]{background:#1f3658;color:#fff}
+.profile-mini{background:var(--tile);color:var(--tile-ink);border:1px solid var(--tile-line);border-radius:12px;padding:21px;margin:12px 0;display:flex;gap:16px;align-items:center;box-shadow:0 5px 20px #12325807}
+.profile-mini:nth-of-type(2){margin-left:32px}
+.profile-mini:nth-of-type(3){margin-right:30px}
+.profile-mini svg{width:27px;height:27px}
+.profile-mini strong{font-size:16px;display:block;font-weight:570}
+.profile-mini span{font-size:12px;opacity:.78;display:block;margin-top:4px}
+.profile-copy ul{padding:0;margin:26px 0 0;list-style:none}
+.profile-copy li{border-top:1px solid var(--line);padding:17px 0;display:flex;justify-content:space-between;gap:24px;font-size:15px}
+.profile-copy li span{color:var(--muted);text-align:right}
+.faq{border-top:1px solid var(--line);padding-top:80px;padding-bottom:90px}
+.faq-grid{display:grid;grid-template-columns:.8fr 1.2fr;gap:100px}
+.faq h2{font-size:36px}
+.faq details{border-bottom:1px solid var(--line);padding:20px 0}
+.faq details:first-child{padding-top:0}
+.faq summary{cursor:pointer;list-style:none;display:flex;gap:24px;justify-content:space-between;font-size:16px;font-weight:550;line-height:1.5}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary::after{content:'+';font-size:22px;font-weight:400}
+.faq details[open] summary::after{content:'−'}
+.faq details p{font-size:15px;line-height:1.75;color:var(--muted);max-width:520px;margin:16px 0 0}
+.closing{background:radial-gradient(ellipse at bottom,#dbe9ff,transparent 80%),#f5f8fd;text-align:center;padding:88px 24px 96px;border-radius:32px;margin:0 auto 60px;max-width:1136px}
+.closing h2{font-size:clamp(36px,4.5vw,58px);letter-spacing:-.05em;font-weight:550;margin:0 0 20px;line-height:1.13}
+.closing p{font-size:17px;color:var(--muted);line-height:1.65;margin:0 0 28px}
+.footer{display:flex;justify-content:space-between;align-items:center;gap:25px;padding-top:0;padding-bottom:35px;font-size:13px;color:var(--muted)}
+.footer .brand{font-size:20px;color:var(--ink)}
+.footer .links{display:flex;gap:24px;flex-wrap:wrap}
+.footer .links a{text-decoration:none}
+.footer .links a:hover{text-decoration:underline}
+
+@media(max-width:900px){.hero h1{font-size:64px}
+.navlinks{gap:20px}
+.split,.profile-block{gap:38px}
+.steps{gap:30px}
+.window{inset:44px 35px 50px}
+.workspace{width:calc(100% - 60px)}
+.tool-card{padding:15px;gap:10px}
+.tool-card strong{font-size:14px}
+.section{padding:85px 0}
+.faq-grid{gap:50px}
+.hero-bottom{gap:25px}
+.hud{max-width:460px}
+}
+
+@media(max-width:600px){.wrap{padding:0 22px}
+.nav{height:76px}
+.brand{font-size:23px}
+.navlinks>a{display:none}
+.nav .btn{min-height:40px;padding:0 16px}
+.hero{padding-top:44px}
+.eyebrow{font-size:13px;margin-bottom:20px}
+.hero h1{font-size:46px;line-height:1.08;letter-spacing:-.06em}
+.hero .intro{font-size:17px;line-height:1.65;max-width:330px}
+.hero .intro br{display:none}
+.btn{min-height:47px;padding:0 20px;font-size:14px}
+.demo-wrap{margin-top:38px}
+.desktop{height:565px;border-radius:19px 19px 0 0}
+.window{inset:26px 14px 52px}
+.window-bar{font-size:12px}
+.writing{padding:25px 18px}
+.writing h3{font-size:23px}
+.writing p{font-size:13px}
+.demo-result{font-size:13px;max-height:210px;padding:14px}
+.workspace{top:70px;width:calc(100% - 34px)}
+.hud{padding:8px 8px 8px 11px;gap:7px;margin-bottom:12px}
+.hud-title{font-size:12px;gap:6px}
+.hud-title svg{width:16px;height:16px}
+.profiles button{padding:6px 8px;font-size:12px}
+.card-grid{grid-template-columns:1fr 1fr;gap:10px}
+.tool-card{min-height:95px;padding:13px;display:flex;flex-direction:column;align-items:flex-start;gap:7px;border-radius:12px}
+.tool-icon{height:25px;width:27px}
+.tool-icon svg{width:22px;height:22px}
+.tool-card strong{font-size:13px}
+.browser-card{grid-column:1/-1;display:block;min-height:93px;padding:13px 15px}
+.browser-card p{margin-top:8px;font-size:12px}
+.browser-line{font-size:12px}
+.browser-title{font-size:12px}
+.summon-toggle{padding:0 16px;font-size:13px}
+.summon-toggle kbd{margin-left:12px}
+.demo-note{min-height:55px;font-size:12px;padding:0 5px}
+.hero-bottom{gap:15px;flex-wrap:wrap;padding:12px 15px 30px;font-size:12px}
+.hero-bottom svg{width:15px;height:15px}
+.section{padding:72px 0}
+.section h2{font-size:36px}
+.section .lead{font-size:17px}
+.steps{grid-template-columns:1fr;gap:30px;margin-top:42px;text-align:left}
+.step{display:grid;grid-template-columns:36px 1fr;gap:0 18px}
+.step svg{grid-row:1/3;width:29px;height:29px;margin-top:3px}
+.step h3{margin:0 0 8px;font-size:19px}
+.step p{grid-column:2;font-size:15px}
+.split,.profile-block{grid-template-columns:1fr;gap:35px}
+.compose-board{padding:18px;border-radius:18px}
+.source-row{gap:9px}
+.source-piece{padding:13px}
+.source-piece p{font-size:13px}
+.source-piece b{font-size:12px}
+.compose-output{padding:19px}
+.compose-output p{font-size:14px}
+.profile-display{padding:20px;order:2}
+.profile-copy{order:1}
+.profile-copy li{font-size:14px}
+.profile-copy li span{max-width:160px}
+.faq{padding:65px 0}
+.faq-grid{grid-template-columns:1fr;gap:20px}
+.faq h2{margin-bottom:0}
+.faq details:first-child{padding-top:18px}
+.closing{margin:0 16px 40px;padding:57px 20px 64px;border-radius:24px}
+.closing h2{font-size:38px}
+.closing p{font-size:16px}
+.footer{align-items:flex-start;flex-direction:column;gap:20px;padding-bottom:30px}
+.footer .links{gap:22px;font-size:12px}
+}
+
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}
+*,*::before,*::after{animation:none!important;transition:none!important}
+.btn:hover,.tool-card:hover{transform:none}
+}
+
+
+/* Keep reading and interaction text legible at compact widths. */
+.step p,.faq details p{font-size:16px}
+.profiles button,.tone-switch button,.appearance-controls button{font-size:14px;min-height:40px}
+.tool-card strong{font-size:14px}
+.summon-toggle{font-size:14px}
+.source-piece p,.compose-output p{font-size:15px}
+
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="wrap"><nav class="nav" aria-label="Main navigation"><a class="brand" href="#main" aria-label="Summon home"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="3" width="11" height="11" rx="3"/><rect x="18" y="3" width="11" height="11" rx="3"/><rect x="3" y="18" width="11" height="11" rx="3"/><path d="M18 23.5h11M23.5 18v11"/></svg>summon</a><div class="navlinks"><a href="#how">How it works</a><a href="#your-space">Your space</a><a href="#questions">Questions</a><button class="btn" type="button" data-get>Get Summon</button></div></nav></header>
+<main id="main">
+<section class="hero" aria-labelledby="hero-title"><div class="wrap"><p class="eyebrow">A little closer to your best work.</p><h1 id="hero-title">Everything you reach for.<br><span>Right where you are.</span></h1><p class="intro">Bring your snippets and tools above the app you’re using. Take what you need. Keep your train of thought.</p><div class="actions"><a class="btn" href="#demo">Try the workspace</a><button class="btn secondary" type="button" data-get>Get Summon</button></div><p class="shortcut-note">Your desktop, one <kbd>control</kbd> + <kbd>space</kbd> away.</p>
+<div class="demo-wrap" id="demo"><div class="desktop" tabindex="-1" aria-label="Interactive illustration of Summon over a writing app"><div class="window"><div class="window-bar"><i></i><i></i><i></i><span>Launch notes · Your writing app</span></div><div class="writing"><div class="doc-name">TODAY’S WORK</div><h3>A thoughtful introduction.</h3><p>The idea is ready. Now, let’s put the right words around it.</p><div class="doc-lines" aria-hidden="true"></div><div class="demo-result" id="studio-result"></div></div></div>
+<div class="workspace" id="studio-workspace"><div class="hud"><span class="hud-title"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="7" height="6" rx="1.5"/><rect x="14" y="4" width="7" height="6" rx="1.5"/><rect x="3" y="14" width="7" height="6" rx="1.5"/><rect x="14" y="14" width="7" height="6" rx="1.5"/></svg>Your workspace</span><div class="profiles" aria-label="Example profile"><button type="button" data-profile="writing" aria-pressed="true">Writing</button><button type="button" data-profile="building" aria-pressed="false">Building</button></div></div>
+<div class="card-grid"><button class="tool-card" type="button" data-card="0"><span class="tool-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg></span><strong>Brand voice</strong></button><button class="tool-card" type="button" data-card="1"><span class="tool-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 4 6 6-10 10H4v-6zM12 6l6 6"/></svg></span><strong>Better first draft</strong></button><button class="tool-card" type="button" data-card="2"><span class="tool-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v12H4zM4 6l8 7 8-7"/></svg></span><strong>Thoughtful follow-up</strong></button><button class="tool-card" type="button" data-card="3"><span class="tool-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h12v16H8zM4 8v12M11 8h6M11 12h6M11 16h4"/></svg></span><strong>A little context</strong></button><button class="tool-card browser-card" type="button" id="studio-browser"><span class="browser-title"><span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c4 5 4 13 0 18-4-5-4-13 0-18"/></svg>Reference browser</span><span>Browser card</span></span><p>Keep a useful page beside your reusable words.</p><div class="browser-line" id="browser-example">Select to explore the example</div></button></div></div>
+<div class="demo-controls"><button type="button" class="summon-toggle" id="studio-toggle" aria-controls="studio-workspace" aria-expanded="true">Hide workspace <kbd>control + space</kbd></button></div></div><p class="demo-note" id="studio-status" role="status" aria-live="polite">Interactive illustration. Choose a Snippet to see the return to work. This demo stays on the page.</p></div>
+<div class="hero-bottom"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 11V7a6 6 0 0 1 12 0v4M4 11h16v10H4z"/></svg>Local-first</span><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v13H4zM8 21h8M12 17v4"/></svg>Made for desktop work</span><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>No account needed for local use</span></div></div></section>
+<section class="section wrap" id="how"><div class="center"><h2>Less looking.<br>More doing.</h2><p class="lead">The useful things you’ve already made should be easy to use again. Summon keeps them close without taking over your screen.</p></div><div class="steps"><article class="step"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18v13H3zM6 4h12M6 11h4M14 11h4M6 16h12"/></svg><h3>Bring it into view.</h3><p>Use your shortcut to reveal a familiar arrangement above your current app. Your tools meet you where the work is happening.</p></article><article class="step"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="11" height="13" rx="2"/><path d="M9 20h11V9M7 8h5M7 12h5"/></svg><h3>Reach for the right piece.</h3><p>Copy a reusable prompt, response, or reference. Open a Browser card when you need a little more context.</p></article><article class="step"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 12 4 4 8-9M3 4h18v16H3"/></svg><h3>Continue your thought.</h3><p>Copying a Snippet puts its resolved text on the clipboard and dismisses Summon. Your original app is ready for you.</p></article></div></section>
+<section class="section compose-section" id="compose"><div class="wrap split"><div><p class="label">Keep the good parts</p><h2>Write it once.<br>Make it useful<br>everywhere.</h2><p class="lead">Your voice. Your review rules. The context you’re always explaining. Reference one Snippet inside another with <strong>@</strong>, and reuse the original text.</p><p class="lead">When a source changes, the Snippets that use it resolve with the new wording. Your best instructions can stay in one place.</p></div><div><div class="compose-board"><div class="source-row"><div class="source-piece"><b>@Voice</b><p id="studio-tone">Be clear, direct, and specific.</p></div><div class="source-piece"><b>@Context</b><p>We’re introducing a new desktop tool.</p></div></div><div class="compose-output"><p class="small">COMPOSED TEXT · ILLUSTRATIVE EXAMPLE</p><h3>A better introduction</h3><p id="studio-composed" aria-live="polite">Be clear, direct, and specific.
+
+We’re introducing a new desktop tool.
+
+Help me improve this introduction:</p></div><div class="tone-switch"><span>Change the source:</span><button type="button" data-tone="clear" aria-pressed="true">Clear</button><button type="button" data-tone="warm" aria-pressed="false">Warm</button></div></div><p class="caption">The example combines existing text. Summon doesn’t generate or run the prompt.</p></div></div></section>
+<section class="section wrap" id="your-space"><div class="profile-block"><div class="profile-display" id="studio-appearance"><div class="appearance-controls" aria-label="Illustrated appearance"><button type="button" data-appearance="light" aria-pressed="true">Light</button><button type="button" data-appearance="dark" aria-pressed="false">Dark</button></div><div class="profile-mini"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18v14H3zM8 7V3h8v4M3 12h18"/></svg><div><strong>The day job</strong><span>Replies, context, review rules</span></div></div><div class="profile-mini"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 4 6 6-10 10H4v-6zM12 6l6 6"/></svg><div><strong>The side project</strong><span>Ideas worth coming back to</span></div></div><div class="profile-mini"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10 12 3l8 7v11H4zM9 21v-8h6v8"/></svg><div><strong>The rest of life</strong><span>Your own useful little things</span></div></div></div><div class="profile-copy"><p class="label">A space that feels like yours</p><h2>Different work.<br>Same familiar feeling.</h2><p class="lead">Keep separate Profiles for the different parts of your day. Arrange and resize your cards, choose recognizable labels, and give each workspace room to make sense.</p><ul><li><strong>Your arrangement</strong><span>Freeform placement and sizing</span></li><li><strong>Your appearance</strong><span>18 built-in themes, plus your own</span></li><li><strong>Your starting point</strong><span>Local use without an account</span></li></ul></div></div></section>
+<section class="faq wrap" id="questions"><div class="faq-grid"><h2>A few useful<br>answers.</h2><div><details open><summary>Does Summon replace my other apps?</summary><p>It works alongside them. Keep writing, coding, or researching in the apps you already use, and bring a personal collection of snippets and tools above that work when you need it.</p></details><details><summary>What can I keep in my workspace?</summary><p>Reusable text Snippets and embedded Browser cards. The Direct edition also supports live Terminal cards and optional Auto-Paste. Different card types have different jobs; a live tool can stay open while you work.</p></details><details><summary>Where is my work stored?</summary><p>Your local workspace lives on your device. Local use doesn’t require an account. Browser cards connect to the websites you choose to open.</p></details><details><summary>Can I try the desktop app?</summary><p>The project currently provides source and build instructions. Public installers aren’t linked yet. Choose Get Summon for current availability and access to the project.</p></details></div></div></section>
+<section class="closing"><h2>Make room for your flow.</h2><p>Start with the useful things you reach for every day.</p><div class="actions"><a class="btn" href="#demo">Explore the workspace</a><button class="btn secondary" type="button" data-get>Get Summon</button></div></section>
+</main>
+<footer class="wrap footer"><a class="brand" href="#main">summon</a><span>Your work, within reach.</span><div class="links"><a href="https://github.com/Macrofold/Summon">GitHub</a><a href="#questions">Questions</a><a href="index.html">All directions</a></div></footer>
+<script>
+(()=>{'use strict';
+const workspace=document.getElementById('studio-workspace'),toggle=document.getElementById('studio-toggle'),status=document.getElementById('studio-status'),result=document.getElementById('studio-result');
+const profiles={writing:[['Brand voice','Be clear, direct, and specific. Prefer a useful example to a grand claim.'],['Better first draft','Keep the core idea. Remove repeated points. Make the next step easy to understand.'],['Thoughtful follow-up','Thanks for the conversation. Here’s the useful next step we discussed, with the context you need.'],['A little context','We’re introducing a personal desktop workspace for reusable snippets and tools.']],building:[['Review rules','Look for correctness, clear ownership, and meaningful failure handling. Explain each suggested change.'],['Project context','This is a local-first desktop application. Preserve existing user data and predictable focus behavior.'],['Explain this change','Explain the problem, the change, and the resulting behavior. Keep the explanation concrete.'],['Release checklist','Review the change. Check affected behavior. Confirm the release instructions match the build.']]};let active='writing';
+function showWorkspace(visible){workspace.hidden=!visible;toggle.setAttribute('aria-expanded',String(visible));toggle.innerHTML=(visible?'Hide workspace':'Summon workspace')+' <kbd>control + space</kbd>';}
+toggle.addEventListener('click',()=>{const visible=workspace.hidden;showWorkspace(visible);status.textContent=visible?'Choose a Snippet, or open the Browser card. This illustration stays inside the page.':'Your original app stays in view. Summon again whenever you need a useful piece.';});
+document.querySelectorAll('[data-profile]').forEach(button=>button.addEventListener('click',()=>{active=button.dataset.profile;document.querySelectorAll('[data-profile]').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));document.querySelectorAll('[data-card]').forEach((card,i)=>card.querySelector('strong').textContent=profiles[active][i][0]);status.textContent=(active==='writing'?'Writing':'Building')+' Profile selected. Familiar places, different useful pieces.';}));
+document.querySelectorAll('[data-card]').forEach(button=>button.addEventListener('click',()=>{const item=profiles[active][Number(button.dataset.card)];result.textContent=item[1];showWorkspace(false);toggle.focus({preventScroll:true});status.textContent='Example selected: '+item[0]+'. In the desktop app, the resolved text is copied and Summon dismisses. This page illustrates the result.';}));
+document.getElementById('studio-browser').addEventListener('click',()=>{document.getElementById('browser-example').textContent='Example page: a small collection of writing references.';status.textContent='A Browser card stays open so you can keep working. This example doesn’t load an external website.';});
+document.querySelector('.desktop').addEventListener('keydown',event=>{if(event.isComposing||/INPUT|TEXTAREA|SELECT/.test(event.target.tagName))return;if(event.key==='Escape'&&!workspace.hidden){event.preventDefault();showWorkspace(false);toggle.focus({preventScroll:true});status.textContent='Workspace dismissed. Your example work is still here.';}});
+const tones={clear:'Be clear, direct, and specific.',warm:'Be warm, thoughtful, and easy to understand.'};document.querySelectorAll('[data-tone]').forEach(button=>button.addEventListener('click',()=>{document.querySelectorAll('[data-tone]').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));document.getElementById('studio-tone').textContent=tones[button.dataset.tone];document.getElementById('studio-composed').textContent=tones[button.dataset.tone]+'\n\nWe’re introducing a new desktop tool.\n\nHelp me improve this introduction:';}));
+document.querySelectorAll('[data-appearance]').forEach(button=>button.addEventListener('click',()=>{document.getElementById('studio-appearance').classList.toggle('dark',button.dataset.appearance==='dark');document.querySelectorAll('[data-appearance]').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));}));
+})();
+</script>
+<!-- Shared release information is kept identical across the ten alternatives. -->
+<style>
+.summon-availability{font:16px/1.65 'Inter',system-ui,sans-serif!important;color:#292b31!important;background:#fafafa!important;border:1px solid #d6d7de!important;border-radius:22px!important;padding:0!important;width:min(550px,calc(100vw - 32px))!important;max-width:550px!important;max-height:calc(100dvh - 40px)!important;box-shadow:0 25px 100px #10101f55!important;overscroll-behavior:contain}.summon-availability:not([open]){display:none!important}.summon-availability::backdrop{background:#18182099;backdrop-filter:blur(5px)}.summon-availability .availability-inner{padding:32px}.summon-availability .availability-top{display:flex;justify-content:space-between;align-items:center;gap:20px;margin-bottom:25px}.summon-availability .availability-label{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:#646575;font-weight:650}.summon-availability .availability-close{all:unset;box-sizing:border-box;cursor:pointer;border:1px solid #cdd0d8;border-radius:50%;width:40px;height:40px;display:grid;place-items:center;font:24px/1 system-ui;color:#3a3c44;background:white;flex:none}.summon-availability h2{font:600 32px/1.15 'Inter',system-ui,sans-serif!important;letter-spacing:-1.3px!important;margin:0 0 18px!important;color:#25272f!important;text-transform:none!important;max-width:none!important}.summon-availability p{font:15px/1.75 'Inter',system-ui,sans-serif!important;color:#575b68!important;margin:0 0 20px!important;max-width:none!important}.summon-availability .availability-facts{font:14px/1.7 'Inter',system-ui,sans-serif!important;background:#eeeff3;border-radius:12px;padding:17px 20px;margin:22px 0 25px;display:grid;gap:12px}.summon-availability .availability-facts strong{font-weight:650;color:#353842}.summon-availability .availability-actions{display:flex;flex-wrap:wrap;gap:11px}.summon-availability .availability-actions a{font:600 14px/1.4 'Inter',system-ui,sans-serif!important;display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:12px 18px!important;border-radius:10px!important;text-decoration:none!important;border:1px solid #c6c8d0!important;background:white!important;color:#30333c!important}.summon-availability .availability-actions a:first-child{background:#282b35!important;color:white!important;border-color:#282b35!important}.summon-availability :is(a,button):focus-visible{outline:3px solid #6153a9!important;outline-offset:4px!important}.summon-availability .availability-note{font-size:12px!important;margin-top:20px!important;margin-bottom:0!important}@media(max-width:480px){.summon-availability .availability-inner{padding:24px}.summon-availability h2{font-size:28px!important}.summon-availability .availability-actions a{flex:1;min-width:150px}}@media(prefers-reduced-motion:reduce){.summon-availability,.summon-availability::backdrop{animation:none!important;transition:none!important}}
+</style>
+<dialog class="summon-availability" id="summon-availability" aria-labelledby="availability-title" aria-describedby="availability-description"><div class="availability-inner"><div class="availability-top"><span class="availability-label">Getting Summon</span><button class="availability-close" type="button" aria-label="Close availability information" autofocus>×</button></div><h2 id="availability-title">A useful tool.<br>A work in progress.</h2><p id="availability-description">You can build Summon from source today. Public installers haven’t been published yet.</p><div class="availability-facts"><div><strong>macOS 14 and later</strong><br>Apple silicon and Intel. The App Store edition supports Snippets and Browser cards; Direct adds live Terminals and optional Auto-Paste.</div><div><strong>Windows</strong><br>Implementation is in the repository. Release and hardware verification are still in progress.</div></div><div class="availability-actions"><a href="https://github.com/Macrofold/Summon#requirements--building" target="_blank" rel="noopener noreferrer">Source & build guide</a><a href="https://github.com/Macrofold/Summon/releases" target="_blank" rel="noopener noreferrer">Check releases</a></div><p class="availability-note">These website demonstrations run locally in your browser. They don’t control your desktop or send your example text anywhere.</p></div></dialog>
+<script>
+(() => {
+  const dialog=document.getElementById('summon-availability');let trigger=null;
+  document.querySelectorAll('[data-get]').forEach(button=>button.addEventListener('click',event=>{event.preventDefault();trigger=button;if(!dialog.open)dialog.showModal();}));
+  dialog.querySelector('.availability-close').addEventListener('click',()=>dialog.close());
+  dialog.addEventListener('click',event=>{if(event.target!==dialog)return;const rect=dialog.getBoundingClientRect();if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)dialog.close();});
+  dialog.addEventListener('close',()=>{if(trigger&&document.contains(trigger))trigger.focus({preventScroll:true});});
+})();
+</script>
+
+</body>
+</html>

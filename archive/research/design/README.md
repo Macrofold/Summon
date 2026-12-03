@@ -4,6 +4,10 @@
 
 A design foundation for Summon's desktop app, future marketing site, and account surfaces: **30 company/product-maker studies, 151 distinct sources, 69 attributed visual references, six original visual directions, and eight original teaching figures.** The research combines modern product and website examples with the fundamentals needed to make independent design decisions.
 
+## Implemented marketing directions
+
+The [ten-website gallery](marketing-sites/index.html) contains complete, distinct HTML marketing sites based on this research, including interactive holographic foil and brushed-metal directions. Read the [implementation guide](marketing-sites/README.md) for the audience hypotheses, controls, current product boundaries, and verification scope.
+
 ## The design opportunity
 
 Summon can make a personal working surface feel close at hand: a familiar arrangement appears above the current app, offers reusable pieces and tools, and lets the person continue. Its identity should come from that relationship between **temporary presence, persistent personal structure, and composition**.
@@ -73,8 +77,8 @@ The research branch starts at [`5c63b0045187babed49bdde2ddf02878e9a52390`](https
 
 Current behavior remains owned by [feature specifications](../../../docs/features/README.md); long-term ambition remains in [PRODUCT_IDEAS.md](../../../PRODUCT_IDEAS.md). Research recommendations and original illustrations are proposals. The studies do not establish performance, accessibility conformance, market demand or a universal usability ranking from appearance alone. Reference imagery is attributed research material, not a production asset library.
 
-The requested research is complete. Final visual direction and initial audience remain the next choices under [`THM05`](../../../docs/maintainers/appearance-and-themes.md#thm05--design-language-and-marketing-research) / [`OQ-VIS-01`](../../../docs/maintainers/needs-design.md#visual-language-and-marketing-direction-oq-vis-01). Subsequent component design, runtime changes and marketing-site implementation are separate work. Existing release and hardware gates remain with their focused owners.
+The requested research is complete. Final visual direction and initial audience remain the next choices under [`THM05`](../../../docs/maintainers/appearance-and-themes.md#thm05--design-language-and-marketing-research) / [`OQ-VIS-01`](../../../docs/maintainers/needs-design.md#visual-language-and-marketing-direction-oq-vis-01). Ten marketing-site alternatives are now implemented in the [gallery](marketing-sites/index.html). Choosing a brand, adopting its component system, and changing the native runtime remain separate decisions. Existing release and hardware gates remain with their focused owners.
 
 ## Verification scope
 
-The corpus received source and affected-content review, link/anchor and citation checks, provenance/hash/dimension checks, and visual inspection of reference images and rendered original SVGs. The atlas has local assets, a static no-JavaScript collection, and syntax-checked interaction code. Live-browser rendering and interaction were not exercised in this environment. No native application or production website was built or measured by this research.
+The corpus received source and affected-content review, link/anchor and citation checks, provenance/hash/dimension checks, and visual inspection of reference images and rendered original SVGs. The atlas has local assets, a static no-JavaScript collection, and syntax-checked interaction code. The research atlas itself was not exercised in a live browser. The subsequent [marketing-site collection](marketing-sites/README.md) has its own implementation and browser-verification scope; no native application was built or measured by the research.

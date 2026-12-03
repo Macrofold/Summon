@@ -28,7 +28,7 @@ No open product or design blockers remain for the contracted Personal Cloud Sync
 
 | ID | Disposition | Decision and evidence | Owner |
 | --- | --- | --- | --- |
-| `OQ-VIS-01` | Decision required before subsequent design/implementation | Select the shared Summon visual direction and initial marketing audience from the [six researched directions](../../archive/research/design/04-design-directions.md). Research recommends comparing Quiet Studio, Editorial Workbench and Playful Modular with the same tasks and content; no final brand, theme replacement, marketing implementation, pricing or release claim is approved by this research. | [Appearance & Themes — THM05](appearance-and-themes.md#thm05--design-language-and-marketing-research) |
+| `OQ-VIS-01` | Decision required before adopting a shared brand and component system | Select the shared Summon visual direction and initial marketing audience using the [ten implemented marketing websites](../../archive/research/design/marketing-sites/index.html), their [comparison guide](../../archive/research/design/marketing-sites/README.md), and the [six researched directions](../../archive/research/design/04-design-directions.md). Mike authorized implementing these alternatives; a final brand, native theme replacement, pricing, and public installer release remain unselected. | [Appearance & Themes — THM05](appearance-and-themes.md#thm05--design-language-and-marketing-research) |
 
 ## Maintenance Rules
 

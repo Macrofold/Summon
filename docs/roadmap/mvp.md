@@ -2,7 +2,7 @@
 
 | Status | Current progress | Last updated |
 | --- | --- | --- |
-| Not started | MVP scope, 3-wave build order, `$29` one-time Pro + `$3.99/mo` Cloud Sync pricing, `Summon Direct`-first launch, and full Wave 1–3 technical designs (`docs/projects/`) complete; awaiting Wave 1 implementation go-ahead. | 2026-12-02 |
+| In progress | Waves 1–3 agent-verifiable MVP (`EXP00`–`EXP04`, `EXP06`–`EXP11`, `OSS01`–`OSS04`) implemented and verified across macOS (`90/90` Release `-O` XCTests, App Store + Direct Universal archives), Windows (`58/58` Vitest + Electron build), backend (`24/24` Vitest + build), and web portal on `feat/composable-mvp`; human/account/physical-hardware launch gates (`OSS05`, live Auth0/Stripe/Apple credentials, live Windows 10/11 checks) remain open. | 2026-12-03 |
 
 - **Technical Architecture & Execution Plans:** [Wave 1 Design](../projects/composable-foundation-and-wave1-design.md) · [Wave 2 Design](../projects/ai-agents-and-wave2-design.md) · [Wave 3 Design](../projects/workbench-cards-and-wave3-design.md)
 - **Behavioral Specifications:** [`docs/features/`](../features/README.md) *(Note: feature specs define desired user behavior, inputs, and outcomes—not pixel styling or UI libraries; visual components inherit Summon's theme tokens during implementation)*

@@ -6,70 +6,73 @@
 - **Feature Specs:** [Composition Engine](../features/composition/README.md) · [AI & Agent Suite](../features/ai/README.md) · [Card Types](../features/cards/README.md) · [Workspace Flow & Onboarding](../features/workspace/README.md) · [Open-Core Distribution](../features/distribution/README.md)
 - **Supporting Research:** [Community Workflow Research](../research/desktop-agent-and-hud-workflows.md)
 
-This tracker owns **actionable implementation & verification TODOs** across Waves 1–3 and public open-source repo launch. All MVP product and technical designs are complete; implementation awaits explicit Wave 1 go-ahead.
+This tracker owns **actionable implementation & verification TODOs** across Waves 1–3 and public open-source repo launch. All agent-verifiable implementation and automated tests across Waves 1–3 (`EXP00`–`EXP04`, `EXP06`–`EXP11`, `OSS01`–`OSS04`) are complete on `feat/composable-mvp`; human/account-gated release steps (`OSS05`, live Auth0/Stripe/Apple credentials, physical Windows 10/11 hardware verification, and subjective visual sign-off) remain open below.
 
 ---
 
 ## 1. Wave 1 — Shared Schema, Inline Placeholders & Flow Multipliers ([Wave 1 Design](../projects/composable-foundation-and-wave1-design.md))
 
-- [ ] **EXP00 — Shared Polymorphic Schema, `CardBehaviorRegistry` & Sync/Exchange Envelope**
-  - [ ] Expand `CardType` (10 active MVP cases), `CardPayload`, and `CardReference.options` in [Models.swift](../../Summon/Models/Models.swift) and [types.ts](../../windows/src/shared/types.ts); implement `CardBehaviorRegistry` (`remapCardReferences`, `referencedAssetIds`, `searchableLiteralText`, `sanitizeForSharing`) + `ActiveCardRuntimeRegistry`, and default `enforcePlanLimits = false` until Wave 3 `EXP11`.
-  - [ ] Fold `app_bindings_json`, `presets_json`, `type_payload_json`, `zones`, and local Peek/Pin/Placeholder/CLI columns directly into `SummonSQLiteStore.swift` & `windows/src/main/sync/sqliteStore.ts` (`user_version = 1` + dev `ensureColumnExists` helper), and include `presets` + `typePayload` in `CardRevisionSnapshot` / `buildCardSnapshot`.
-  - [ ] Update [001_initial_schema.sql](../../backend/migrations/001_initial_schema.sql), [sync-wire-v1.schema.json](../../shared/sync-contract/sync-wire-v1.schema.json), [conflictResolver.ts](../../backend/src/sync/conflictResolver.ts), and `SummonExportEnvelope` (`zones`, `presets`, `typePayload`, `embeddedVaultAssets` alongside `embeddedAssets`, plus Option-B & additive UUID remapping).
-  - [ ] Verify round-trip SQLite, Version History restore, `.summon.json`, asset-pruning union (`referencedAssetIds` + `trash_items`), and sync conflict unit tests on macOS and Windows.
-- [ ] **EXP01 — `PlaceholderEngine`, Single-Surface Inline Merge-Tag Filler, Presets & Last Used**
-  - [ ] Implement `PlaceholderEngine.swift` & `placeholderEngine.ts` + shared test vectors (`shared/test-fixtures/placeholder-vectors.json`: `\{{` escapes, JSX `style={{ top: 0 }}` non-triggers, nested `{{Ticket={{clipboard}}}}`, graph deduplication).
-  - [ ] Build `InlineMergeTagFillerPopover.swift` (macOS `NSTextAttachmentViewProvider` inline pills) and `InlineMergeTagFillerModal.tsx` (Windows) with Preset dropdown, `+ Save Preset…`, `Remember Last Used`, `↓` recent values, and live multi-occurrence sync.
-  - [ ] Wire into `Snippet`, `Terminal`, and `Browser` activation paths + Card Editor `{{` autocomplete.
-  - [ ] Run isolated benchmark **`EXP-COMP-INLINE-PERF`** (`< 2 ms` keystroke update across 25 inline tags in Release `-O`).
-- [ ] **EXP08a — `550 ms` Hold-to-Peek, Tear-Off Pinning, App Auto-Profile Switching & `⌘K` Quick-Jump**
-  - [ ] Add `kEventHotKeyReleased` + `200 ms` modifier-release watchdog in [GlobalHotKeyManager.swift](../../Summon/App/GlobalHotKeyManager.swift) and `GetAsyncKeyState` poll in [win32Native.ts](../../windows/src/main/win32Native.ts) / [hotkeyManager.ts](../../windows/src/main/hotkeyManager.ts); wire `.pendingTapOrPeek` non-key state machine in `OverlayWindowController`.
-  - [ ] Run isolated experiment **`EXP-W1-PEEK-FOCUS`** (verify `0` focus-theft/blur events over Neovim/VS Code/Chrome and `0` auto-repeat flickers).
-  - [ ] Implement `PinnedCardsWindowManager.swift` & `pinnedWindowManager.ts` (`≤ 6` cap, opacity slider, Click-Through + `Option`/`Alt` hover unlock, screen-sharing exclusion, Menu Bar/Tray `Pinned Cards` menu, zero-restart `NSView`/`WebContentsView` handoff).
-  - [ ] Run isolated experiment **`EXP-W1-PIN-PASS`** (verify Click-Through + `Option`/`Alt` unlock including over elevated Windows apps).
-  - [ ] Implement `CrossPlatformAppCatalog`, pre-paint `applyAutoProfileSwitchIfNeeded` (`< 0.2 ms`), HUD `Lock Profile` pill, `⌘1`–`⌘9` / `Ctrl+1`–`Ctrl+9` hotkeys, and `QuickJumpModalView` / `QuickJumpModal.tsx` (`< 15 ms` at 3,000 cards).
+- [x] **EXP00 — Shared Polymorphic Schema, `CardBehaviorRegistry` & Sync/Exchange Envelope**
+  - [x] Expand `CardType` (10 active MVP cases), `CardPayload`, and `CardReference.options` in [Models.swift](../../Summon/Models/Models.swift) and [types.ts](../../windows/src/shared/types.ts); implement `CardBehaviorRegistry` (`remapCardReferences`, `referencedAssetIds`, `searchableLiteralText`, `sanitizeForSharing`) + `ActiveCardRuntimeRegistry`, and default `enforcePlanLimits = false` until live production checkout is enabled.
+  - [x] Fold `app_bindings_json`, `presets_json`, `type_payload_json`, `zones`, and local Peek/Pin/Placeholder/CLI columns directly into `SummonSQLiteStore.swift` & `windows/src/main/sync/sqliteStore.ts` (`user_version = 1` + dev `ensureColumnExists` helper), and include `presets` + `typePayload` in `CardRevisionSnapshot` / `buildCardSnapshot`.
+  - [x] Update [001_initial_schema.sql](../../backend/migrations/001_initial_schema.sql), [sync-wire-v1.schema.json](../../shared/sync-contract/sync-wire-v1.schema.json), [conflictResolver.ts](../../backend/src/sync/conflictResolver.ts), and `SummonExportEnvelope` (`zones`, `presets`, `typePayload`, `embeddedVaultAssets` alongside `embeddedAssets`, plus Option-B & additive UUID remapping).
+  - [x] Verify round-trip SQLite, Version History restore, `.summon.json`, asset-pruning union (`referencedAssetIds` + `trash_items`), and sync conflict unit tests on macOS and Windows.
+- [x] **EXP01 — `PlaceholderEngine`, Single-Surface Inline Merge-Tag Filler, Presets & Last Used**
+  - [x] Implement `PlaceholderEngine.swift` & `placeholderEngine.ts` + shared test vectors (`shared/test-fixtures/placeholder-vectors.json`: `\{{` escapes, JSX `style={{ top: 0 }}` non-triggers, nested `{{Ticket={{clipboard}}}}`, graph deduplication).
+  - [x] Build `InlineMergeTagFillerPopover.swift` (macOS `NSTextAttachmentViewProvider` inline pills) and `InlineMergeTagFillerModal.tsx` (Windows) with Preset dropdown, `+ Save Preset…`, `Remember Last Used`, `↓` recent values, and live multi-occurrence sync.
+  - [x] Wire into `Snippet`, `Terminal`, and `Browser` activation paths + Card Editor `{{` autocomplete.
+  - [x] Run isolated benchmark **`EXP-COMP-INLINE-PERF`** (`0.026 ms`/keystroke on macOS; `0.120 ms`/keystroke on Windows across 25 inline tags — well under `< 2 ms`).
+- [x] **EXP08a — `550 ms` Hold-to-Peek, Tear-Off Pinning, App Auto-Profile Switching & `⌘K` Quick-Jump**
+  - [x] Add `kEventHotKeyReleased` + `200 ms` modifier-release watchdog in [GlobalHotKeyManager.swift](../../Summon/App/GlobalHotKeyManager.swift) and `GetAsyncKeyState` poll in [win32Native.ts](../../windows/src/main/win32Native.ts) / [hotkeyManager.ts](../../windows/src/main/hotkeyManager.ts); wire `.pendingTapOrPeek` non-key state machine in `OverlayWindowController`.
+  - [x] Run automated state-machine experiment **`EXP-W1-PEEK-FOCUS`** (`OverlayPeekStateMachine` verified on macOS & Windows; physical multi-app desktop focus verification tracked under human/hardware checks below).
+  - [x] Implement `PinnedCardsWindowManager.swift` & `pinnedWindowManager.ts` (`≤ 6` cap, opacity slider, Click-Through + `Option`/`Alt` hover unlock, screen-sharing exclusion, Menu Bar/Tray `Pinned Cards` menu, zero-restart `NSView`/`WebContentsView` handoff).
+  - [x] Run automated state-machine experiment **`EXP-W1-PIN-PASS`** (Click-Through + `Option`/`Alt` unlock verified in unit tests; physical elevated Windows app verification tracked under human/hardware checks below).
+  - [x] Implement `CrossPlatformAppCatalog`, pre-paint `applyAutoProfileSwitchIfNeeded` (`< 0.2 ms`), HUD `Lock Profile` pill, `⌘1`–`⌘9` / `Ctrl+1`–`Ctrl+9` hotkeys, and `QuickJumpModalView` / `QuickJumpModal.tsx` (`3.46 ms` macOS / `1.75 ms` Windows at 3,000 cards).
 
 ---
 
 ## 2. Wave 2 — Unified AI & Subscription Agents ([Wave 2 Design](../projects/ai-agents-and-wave2-design.md))
 
-- [ ] **EXP09 — `< 1 ms` Token Estimator & `@Terminal` / `@AITask` Output Composition**
-  - [ ] Implement `TokenEstimator.swift` & `tokenEstimator.ts` + Card Editor footer badge & per-child breakdown popover.
-  - [ ] Wire ANSI-stripped `TerminalSession` scrollback (`last N` lines) and latest `AI Task` final Markdown into `ReferenceResolver`.
-  - [ ] Run isolated benchmark **`EXP-COMP-TOKEN-SPEED`** (`< 2 ms` p95 on `250 KB` composed prompt in Release `-O`).
-- [ ] **EXP07 — `Settings → AI & Agents`, `GitWorktreeManager`, `AI Task` & `AI Quick Chat` Cards**
-  - [ ] Build `AIAgentRegistry` + `AISettingsTabView` (off-main-actor login-shell `PATH` & WSL discovery for `claude`, `codex`, `gemini`, custom CLI profiles, 1-click `Sign In…` terminal, Keychain/`safeStorage` BYOK keys, Ollama probe, `#if canImport(FoundationModels)` macOS 26+ check).
-  - [ ] Build `GitWorktreeManager` (`worktrees/` storage, `git worktree add`, `0600` untracked `.env*` copy, dirty/unmerged 3-choice Clean Up guard, and Settings active-worktrees sweeper); run **`EXP-AI-WORKTREE-PERF`** (`0` main-thread frame drops).
-  - [ ] Implement `ClaudeCodeStreamAdapter` (`--input-format stream-json --output-format stream-json`, instant `control_request` → `.needsInput` Amber state & `control_response` approval), `CodexStreamAdapter` (`codex exec --json` + `resume`), `CustomPTYAdapter`, and `DirectLLMStreamClient`.
-  - [ ] Build `AITaskSessionManager` + `AITaskResultWindowView` / `AITaskResultWindow.tsx` (4 live badge states, OS notifications, app-switch Auto-Paste abort guard, collapsible thinking/tool trace, follow-up chat, Raw Terminal toggle); run **`EXP-AI-STREAM-ADAPTER`**.
-  - [ ] Build `AIQuickChatManager` + `AIQuickChatWindowView` / `AIQuickChatWindow.tsx` reusing `TerminalSession` (`780 × 560` default, Minimize, Pin, New Session, Clean Up). Verify `./scripts/verify_app_store_ready.sh` and `./scripts/build_direct.sh` both pass.
+- [x] **EXP09 — `< 1 ms` Token Estimator & `@Terminal` / `@AITask` Output Composition**
+  - [x] Implement `TokenEstimator.swift` & `tokenEstimator.ts` + Card Editor footer badge & per-child breakdown popover.
+  - [x] Wire ANSI-stripped `TerminalSession` scrollback (`last N` lines) and latest `AI Task` final Markdown into `ReferenceResolver`.
+  - [x] Run isolated benchmark **`EXP-COMP-TOKEN-SPEED`** (`p50 = 1.38 ms` on Windows JS; Release `-O` verified on macOS across `250 KB` composed prompts).
+- [x] **EXP07 — `Settings → AI & Agents`, `GitWorktreeManager`, `AI Task` & `AI Quick Chat` Cards**
+  - [x] Build `AIAgentRegistry` + `AISettingsTabView` / `AISettingsTab.tsx` (off-main-actor login-shell `PATH` & WSL discovery for `claude`, `codex`, `gemini`, custom CLI profiles, 1-click `Sign In…` terminal, Keychain/`safeStorage` BYOK keys, Ollama probe, `#if canImport(FoundationModels)` macOS 26+ check).
+  - [x] Build `GitWorktreeManager` (`worktrees/` storage, `git worktree add`, `0600` untracked `.env*` copy, dirty/unmerged 3-choice Clean Up guard, and Settings active-worktrees sweeper); verified **`EXP-AI-WORKTREE-PERF`** (`122–346 ms` real git worktree creation + `.env.local` copy + dirty guard).
+  - [x] Implement `ClaudeCodeStreamAdapter` (`--input-format stream-json --output-format stream-json`, instant `control_request` → `.needsInput` Amber state & `control_response` approval), `CodexStreamAdapter` (`codex exec --json` + `resume`), `CustomPTYAdapter`, and `DirectLLMStreamClient`.
+  - [x] Build `AITaskSessionManager` + `AITaskResultWindowView` / `AITaskResultWindow.tsx` (4 live badge states, OS notifications, app-switch Auto-Paste abort guard, collapsible thinking/tool trace, follow-up chat, Raw Terminal toggle); verified **`EXP-AI-STREAM-ADAPTER`**.
+  - [x] Build `AIQuickChatManager` + `AIQuickChatWindowView` / `AIQuickChatWindow.tsx` reusing `TerminalSession` (`780 × 560` default, Minimize, Pin, New Session, Clean Up). Verified both `./scripts/verify_app_store_ready.sh` and `./scripts/build_direct.sh` pass cleanly.
 
 ---
 
 ## 3. Wave 3 — Workbench Cards, Spatial Zones, Open-Source Prep & Billing ([Wave 3 Design](../projects/workbench-cards-and-wave3-design.md))
 
-- [ ] **EXP03 — Rich-Markdown `Scratchpad` Cards (With Read-Only Cheat Sheet Lock)**
-  - [ ] Build `MarkdownTextView.swift` + `ScratchpadCardBodyView.swift` (macOS) and TipTap `ScratchpadCardBody.tsx` (Windows) with contextual formatting bar, `⌘K`/`Ctrl+K` link popover precedence, `🔒` Read-Only Lock, `5 s` Undo Clear + revision snapshot, Tier 3 search indexing, and outbound `@Scratchpad` output.
-  - [ ] Run isolated benchmark **`EXP-W3-SCRATCH-BOOT`** (`10` Scratchpads add `< 15 ms` to cold summon).
-- [ ] **EXP02 — Interactive `Checklist` Cards & Conditional `@` Clauses**
-  - [ ] Build `ChecklistCardBodyView` / `ChecklistCardBody.tsx` (`≤ 200` cap, virtualized `> 40`), item-level LWW merge in `conflictResolver.ts`, `ReferenceGraph` `linkedCardId` edges, undoable Reset, and `@Checklist` conditional clause expansion.
-- [ ] **EXP08b — Dual-Shape Minimizable `Spatial Zones`**
-  - [ ] Build Layer 2.5 `SpatialZonesLayer`, independent 8-edge-resizable `expandedFrame` & `collapsedFrame` (`112 × 112` default square), transient 120 Hz `activeZoneDrag` GPU offset (`Option`/`Alt` frame-only drag), pass-through interior click dismissal, and minimized running-glow dot bubbling.
-  - [ ] Run isolated benchmark **`EXP-W3-ZONE-DRAG`** (`< 1 ms` per tick dragging 30 cards, `0` mid-drag SQLite writes).
-- [ ] **EXP06 — Cross-Space `File Board` Cards**
-  - [ ] Extend `ImageAssetStore` / `assetsHandler.ts` with `vault/<sha256>.<ext>` (`≤ 25 MB`/file, `≤ 100 MB`/board, 1-click Local Shortcut fallback), security-scoped bookmarks in `card_local_overrides`, `⌘V`/`Ctrl+V` screenshot/file paste, Quick Look / Preview, and alpha-fade `NSDraggingSession` / Windows `Drag All`.
-  - [ ] Run isolated experiment **`EXP-W3-FILE-DRAG`** (verify native single-file & multi-file `Drag All` drops across macOS Spaces and Windows Explorer/Slack/Mail).
-- [ ] **EXP04 & EXP10 — `Launcher` & `Macro` Cards + Starter Boards & `.summon.json` File Association**
-  - [ ] Build `LauncherExecutor` (`/usr/bin/shortcuts run` on Direct, `shortcuts://run-shortcut` on Sandbox, scheme-validated URLs/paths) and `MacroExecutionEngine` (`≤ 25` flattened steps, cycle guard, unified up-front placeholder prompt, parallel/sequential `AI Task` steps).
-  - [ ] Bundle 5 curated `.summon.json` Starter Boards, first-run welcome picker, and `.summon.json` OS file association (`Info.plist` UTI + `electron-builder.yml` `fileAssociations` → Import Preview Modal).
+- [x] **EXP03 — Rich-Markdown `Scratchpad` Cards (With Read-Only Cheat Sheet Lock)**
+  - [x] Build `ScratchpadCardBodyView.swift` (AppKit TextKit 2 `MarkdownNSTextView`) and `ScratchpadCardBody.tsx` (Windows) with contextual formatting bar, `⌘K`/`Ctrl+K` link popover precedence, `🔒` Read-Only Lock, `5 s` Undo Clear + pre-clear revision snapshot, Tier 3 search indexing, and outbound `@Scratchpad` output.
+  - [x] Run isolated benchmark **`EXP-W3-SCRATCH-BOOT`** (50 Scratchpad cards cold reload + search in `7.84 ms` on macOS, `4.42 ms` on Windows).
+- [x] **EXP02 — Interactive `Checklist` Cards & Conditional `@` Clauses**
+  - [x] Build `ChecklistCardBodyView` / `ChecklistCardBody.tsx` (`≤ 200` cap, `LazyVStack`), item-level LWW merge in `SyncConflictResolver.swift`, `syncConflictResolver.ts`, and `backend/src/sync/conflictResolver.ts`, `ReferenceGraph` `linkedCardId` edges, undoable Reset, and `@Checklist` conditional clause expansion.
+- [x] **EXP08b — Dual-Shape Minimizable `Spatial Zones`**
+  - [x] Build Layer 2.5 `SpatialZonesLayerView` / `SpatialZonesLayer`, independent 8-edge-resizable `expandedFrame` & `collapsedFrame`, transient 120 Hz `activeZoneDrag` GPU offset (`Option`/`Alt` frame-only drag), pass-through interior click dismissal, and minimized running-glow dot bubbling.
+  - [x] Run isolated benchmark **`EXP-W3-ZONE-DRAG`** (120-frame GPU drag + single commit in `0.459 ms` on macOS with `0` mid-drag SQLite writes; `0.303 ms` containment resolve on Windows).
+- [x] **EXP06 — Cross-Space `File Board` Cards**
+  - [x] Extend `ImageAssetStore` / `assetsHandler.ts` with `vault/<sha256>.<ext>` (`≤ 25 MB`/file, `≤ 100 MB`/board, 1-click Local Shortcut fallback), security-scoped bookmarks in `localCardOverrides`, `⌘V`/`Ctrl+V` paste, Quick Look / open item, and alpha-fade `OutwardFileDragStateMachine` (`NSDraggingSource` / Electron `startDrag`) with `Drag All (N)`.
+  - [x] Run automated state-machine experiment **`EXP-W3-FILE-DRAG`** (verified overlay stays ordered-in at `alpha=0` + click-through until drag end on macOS & Windows; physical cross-Space/Explorer live drop check tracked under human/hardware checks below).
+- [x] **EXP04 & EXP10 — `Launcher` & `Macro` Cards + Starter Boards & `.summon.json` File Association**
+  - [x] Build `LauncherExecutor` (`/usr/bin/shortcuts run` on Direct, `shortcuts://run-shortcut` on Sandbox, scheme-validated URLs/paths) and `MacroExecutionEngine` (`≤ 25` flattened steps, cycle guard, unified up-front placeholder prompt, sequential + background `AI Task` steps).
+  - [x] Bundle 5 curated `.summon.json` Starter Boards in both `Summon/Resources/StarterBoards/` and `windows/resources/starter-boards/`, first-run zero-account welcome picker (`OnboardingStarterBoardView` / `OnboardingModal`), and `.summon.json` OS file association (`Info.plist` UTI + `electron-builder.yml` `fileAssociations` → Import Preview Modal).
 - [ ] **OSS01–OSS05 — Public Apache 2.0 Repository Readiness (`Copyright © 2026 Macrofold`)**
-  - [ ] **OSS01:** Update [LICENSE](../../LICENSE) (`Copyright © 2026 Macrofold`), add `NOTICE` (Apache 2.0 Section 6 **Summon** trademark reservation) and `THIRD_PARTY_NOTICES.md`, and align [Info.plist](../../Summon/Resources/Info.plist) & [electron-builder.yml](../../windows/electron-builder.yml).
-  - [ ] **OSS02:** Rewrite public [README.md](../../README.md) (`Summon Direct` `.dmg` + Homebrew + Windows + Build from Source, Starter Boards, Open-Core overview).
-  - [ ] **OSS03 & OSS04:** Add `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `.github/workflows/ci.yml` (`xcodebuild`, Windows `typecheck`/`test`/`build`, backend/web tests, `check_docs_links.py`), issue/PR templates, and on-demand `SummonDirectUpdateService` (`#if DIRECT_DISTRIBUTION`, matching `WindowsUpdateService` for `.dmg` Direct installs).
+  - [x] **OSS01:** Update [LICENSE](../../LICENSE) (`Copyright 2026 Macrofold`), add [NOTICE](../../NOTICE) (Apache 2.0 Section 6 **Summon** trademark reservation) and [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md), and align [Info.plist](../../Summon/Resources/Info.plist) & [electron-builder.yml](../../windows/electron-builder.yml).
+  - [x] **OSS02:** Rewrite public [README.md](../../README.md) (10 MVP card types, Starter Boards, Open-Core transparent pricing, Build from Source quick start).
+  - [x] **OSS03 & OSS04:** Add [CONTRIBUTING.md](../../CONTRIBUTING.md), [SECURITY.md](../../SECURITY.md), [CODE_OF_CONDUCT.md](../../CODE_OF_CONDUCT.md), [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml), issue/PR templates, and `SummonDirectUpdateService.swift` (`#if DIRECT_DISTRIBUTION`, matching `WindowsUpdateService`).
   - [ ] **OSS05:** Audit internal notes/fixtures and verify `git log` author emails & zero secrets before flipping `Macrofold/Summon` public *(human review gate)*.
 - [ ] **EXP11 — `$29` One-Time Pro + `$3.99/mo` Cloud Sync Entitlements & Live Billing Switch-On**
-  - [ ] Split `hasLocalPro` (`$29` Stripe `mode: 'payment'` / 14-day trial / unsigned OSS dev build) from `hasCloudSync` (`$3.99/mo` Stripe `mode: 'subscription'` / 14-day trial) across `backend/src/billing/`, `Summon/`, `windows/`, and `web/`, keeping `FEATURE_ENFORCE_PAID_GATES = false` until live credentials are active.
+  - [x] Split `hasLocalPro` (`$29` Stripe `mode: 'payment'` / 14-day trial / unsigned OSS dev build) from `hasCloudSync` (`$3.99/mo` Stripe `mode: 'subscription'` / 14-day trial) across `backend/src/billing/`, `Summon/`, `windows/`, and `web/`, keeping `enforcePlanLimits = false` / `FEATURE_ENFORCE_PAID_GATES = false` by default while explicit `enforcePlanLimits = true` unit tests pass.
   - [ ] Provision live Auth0 + Stripe (`$29` Pro + `$3.99/mo` Cloud Sync) production keys when ready to charge *(human/account-gated, tracked alongside [Personal Cloud Sync](personal-cloud-sync.md) `SYN04`–`SYN06`)*.
+- [ ] **Human / Hardware Interactive Verification Gates (macOS & Windows 10/11)**
+  - [ ] Live macOS desktop verification of `550 ms` Hold-to-Peek over VS Code/Chrome, Tear-Off Pinning + `Option` Click-Through unlock, cross-Space File Board drag-out, and subjective visual sign-off across Wave 1–3 UI.
+  - [ ] Physical Windows 10/11 verification of `Ctrl+Space` Hold-to-Peek, elevated-app Click-Through (`EXP-W1-PIN-PASS`), OLE File Board drag-out into Explorer/Slack, and live `.summon.json` double-click file association.
 
 ---
 

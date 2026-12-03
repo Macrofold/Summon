@@ -1,5 +1,6 @@
 export type EntityType =
   | 'workspace'
+  | 'zone'
   | 'card'
   | 'custom_theme'
   | 'preferences'
@@ -15,7 +16,9 @@ export type CardFieldGroup =
   | 'appearance'
   | 'frame'
   | 'terminalConfig'
-  | 'browserConfig';
+  | 'browserConfig'
+  | 'presets'
+  | 'typePayload';
 
 export type RevisionKind =
   | 'auto'
@@ -81,6 +84,7 @@ export interface PushResponse {
 
 export interface PullChanges {
   workspaces: Record<string, unknown>[];
+  zones: Record<string, unknown>[];
   cards: Record<string, unknown>[];
   customThemes: Record<string, unknown>[];
   preferences: Record<string, unknown> | null;
@@ -122,8 +126,10 @@ export interface EntitlementRow {
   plan: PlanTier;
   source: EntitlementSource;
   status: EntitlementStatus;
+  pro_unlocked_permanently?: boolean;
   stripe_customer_id: string | null;
   stripe_subscription_id: string | null;
+  stripe_pro_payment_intent_id?: string | null;
   apple_original_transaction_id: string | null;
   current_period_end: Date | string | null;
   cloud_archive_until: Date | string | null;
@@ -150,7 +156,27 @@ export interface WorkspaceRow {
   creation_order: number;
   master_list_frame: StoredRect;
   master_list_scroll_offset: number;
+  app_bindings: Record<string, unknown>[];
   extra_fields: Record<string, unknown>;
+  server_rev: number | string;
+  field_timestamps: Record<string, unknown>;
+  deleted_at: Date | string | null;
+  deleted_by_device_id: string | null;
+  created_at: Date | string;
+  updated_at: Date | string;
+}
+
+export interface ZoneRow {
+  id: string;
+  workspace_id: string;
+  owner_user_id: string;
+  title: string;
+  tint: string;
+  expanded_frame: StoredRect;
+  collapsed_frame: StoredRect;
+  is_minimized: boolean;
+  minimized_card_ids: string[];
+  z_index: number;
   server_rev: number | string;
   field_timestamps: Record<string, unknown>;
   deleted_at: Date | string | null;
@@ -184,6 +210,8 @@ export interface CardRow {
   has_been_displayed: boolean;
   frame: StoredRect;
   z_index: number;
+  presets: Record<string, unknown>[];
+  type_payload: Record<string, unknown>;
   extra_fields: Record<string, unknown>;
   server_rev: number | string;
   field_timestamps: Record<string, unknown>;
@@ -257,6 +285,8 @@ export interface AssetRow {
   owner_user_id: string;
   sha256: string;
   byte_size: number;
+  mime_type?: string;
+  file_ext?: string;
   s3_key: string;
   uploaded_at: Date | string;
 }
@@ -279,7 +309,7 @@ export const SYNC_QUOTAS = {
   MAX_STORAGE_BYTES: 2 * 1024 * 1024 * 1024, // 2 GB
   MAX_CARDS: 25_000,
   MAX_PINNED_REVISIONS_PER_CARD: 200,
-  MAX_ASSET_BYTES: 5 * 1024 * 1024, // 5 MB
+  MAX_ASSET_BYTES: 25 * 1024 * 1024, // 25 MB (covers both <=5 MB label PNGs & <=25 MB File Board vault files)
   FRESH_AUTH_MAX_AGE_SECONDS: 300, // 5 minutes
   TRIAL_DAYS: 14,
   LAPSE_ARCHIVE_DAYS: 90,

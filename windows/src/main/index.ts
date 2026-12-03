@@ -24,6 +24,7 @@ import { ElevatedToastWindow } from './elevatedToastWindow';
 import { HotkeyManager } from './hotkeyManager';
 import { registerIpcHandlers } from './ipcHandlers';
 import { OverlayWindowController, resolveRendererPaths } from './overlayWindow';
+import { PinnedWindowManager } from './pinnedWindowManager';
 import { ImageAssetStore } from './persistence/imageAssetStore';
 import { StorePersistence } from './persistence/storePersistence';
 import { SettingsWindowController } from './settingsWindow';
@@ -44,6 +45,7 @@ if (!gotSingleInstanceLock) {
 let tray: Tray | null = null;
 let workspace: WorkspaceController | null = null;
 let overlay: OverlayWindowController | null = null;
+let pinnedManager: PinnedWindowManager | null = null;
 let settingsWindow: SettingsWindowController | null = null;
 let elevatedToast: ElevatedToastWindow | null = null;
 let hotkey: HotkeyManager | null = null;
@@ -92,6 +94,9 @@ function getOwnHwnds(): Set<bigint> {
   const st = settingsWindow?.getNativeHwnd() ?? 0n;
   if (ov !== 0n) set.add(ov);
   if (st !== 0n) set.add(st);
+  for (const h of pinnedManager?.getPinnedHwnds() ?? []) {
+    set.add(h);
+  }
   return set;
 }
 
@@ -127,6 +132,44 @@ function rebuildTrayMenu(): void {
     },
   }));
 
+  const pinnedIds = pinnedManager?.getPinnedCardIds() ?? [];
+  const pinnedMenuSection: MenuItemConstructorOptions[] =
+    pinnedIds.length > 0
+      ? [
+          {
+            label: `Pinned Cards (${pinnedIds.length})`,
+            submenu: [
+              ...pinnedIds.map((cardId) => {
+                const cardTitle = workspace?.getCard(cardId)?.title ?? 'Card';
+                const isClickThrough = Boolean(pinnedManager?.getState(cardId)?.clickThrough);
+                return {
+                  label: cardTitle,
+                  submenu: [
+                    {
+                      label: isClickThrough ? 'Unlock Click-Through' : 'Enable Click-Through',
+                      click: () => pinnedManager?.setClickThrough(cardId, !isClickThrough),
+                    },
+                    {
+                      label: 'Bring to Center',
+                      click: () => pinnedManager?.bringToCenter(cardId),
+                    },
+                    {
+                      label: 'Unpin',
+                      click: () => pinnedManager?.unpinCard(cardId),
+                    },
+                  ],
+                } satisfies MenuItemConstructorOptions;
+              }),
+              { type: 'separator' },
+              {
+                label: 'Unpin All',
+                click: () => pinnedManager?.unpinAll(),
+              },
+            ],
+          },
+        ]
+      : [];
+
   const menu = Menu.buildFromTemplate([
     {
       label: `Show / Hide Canvas (${accel})`,
@@ -137,6 +180,7 @@ function rebuildTrayMenu(): void {
       label: 'Profiles',
       submenu: profileItems,
     },
+    ...pinnedMenuSection,
     {
       label: 'Settings…',
       click: () => settingsWindow?.open(),
@@ -200,7 +244,7 @@ app.whenReady().then(() => {
 
   workspace = new WorkspaceController(persistence, imageStore, {
     sqliteStore,
-    enforcePlanLimits: true,
+    enforcePlanLimits: process.env.FEATURE_ENFORCE_PAID_GATES === 'true',
     isProEntitled: () => syncCoordinator?.isProEntitled() ?? false,
     isSyncOutboxEnabled: () => syncCoordinator?.isSignedInAndPro() ?? false,
     onTerminateTerminal: (cardId) => terminalManager?.terminate(cardId),
@@ -249,11 +293,30 @@ app.whenReady().then(() => {
       };
     },
     getOwnHwnds,
+    onBeforeShowExternalApp: (exeName) =>
+      workspace?.applyAutoProfileSwitchIfNeeded(exeName, false) ?? { autoSwitchedAppName: null },
     onShown: () => {
       browserManager?.onOverlayShown();
       syncCoordinator?.triggerOverlayShownSync();
     },
     onHidden: () => browserManager?.onOverlayHidden(),
+  });
+
+  pinnedManager = new PinnedWindowManager({
+    win32,
+    preloadPath: paths.preloadPath,
+    rendererUrl: paths.devServerUrl,
+    rendererHtmlPath: paths.overlayHtmlPath,
+    isReduceTransparency: () => Boolean(querySystemAppearance().reduceTransparency),
+    onPersistState: (cardId, state) => {
+      const existing = workspace?.getLocalSettings().cardLocalOverrides[cardId] ?? {};
+      workspace?.applyMutation({
+        type: 'setCardLocalOverride',
+        cardId,
+        override: { ...existing, pinnedState: state },
+      });
+    },
+    onPinnedListChanged: () => rebuildTrayMenu(),
   });
 
   settingsWindow = new SettingsWindowController({
@@ -309,7 +372,12 @@ app.whenReady().then(() => {
   });
 
   hotkey = new HotkeyManager(() => {
-    overlay?.toggle(getOwnHwnds());
+    const local = workspace!.getLocalSettings();
+    overlay?.handleHotkeyTrigger(getOwnHwnds(), {
+      holdToPeekEnabled: local.holdToPeekEnabled ?? true,
+      holdToPeekMs: local.holdToPeekThresholdMs ?? 550,
+      accelerator: hotkey!.getStatus().accelerator,
+    });
   });
 
   const savedAccel =
@@ -361,6 +429,7 @@ app.whenReady().then(() => {
     autoPaste: autoPasteService,
     terminal: terminalManager,
     browser: browserManager,
+    pinned: pinnedManager,
     sync: syncCoordinator,
     updates: updateService,
     broadcastToAllWindows,

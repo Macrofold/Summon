@@ -6,6 +6,7 @@ import {
   ALL_CARD_FIELD_GROUPS,
   evaluateRevisionCoalescing,
   extractFieldMetadata,
+  mergeChecklistTypePayloads,
   mergeEntityFields,
   packFieldMetadata,
   resolveCustomThemeMerge
@@ -27,16 +28,18 @@ import {
   type SyncMutation,
   type UserPreferencesRow,
   type UserRow,
-  type WorkspaceRow
+  type WorkspaceRow,
+  type ZoneRow
 } from '../types';
 
 const UPSERT_ORDER: Record<EntityType, number> = {
   workspace: 0,
-  card: 1,
-  custom_theme: 2,
-  preferences: 3,
-  revision: 4,
-  trash: 5
+  zone: 1,
+  card: 2,
+  custom_theme: 3,
+  preferences: 4,
+  revision: 5,
+  trash: 6
 };
 
 const DELETE_ORDER: Record<EntityType, number> = {
@@ -45,7 +48,8 @@ const DELETE_ORDER: Record<EntityType, number> = {
   preferences: 2,
   custom_theme: 3,
   card: 4,
-  workspace: 5
+  zone: 5,
+  workspace: 6
 };
 
 /**
@@ -129,6 +133,8 @@ function buildCardSnapshot(card: {
   background_color_hex: string;
   foreground_color_hex: string;
   color_preset_id: string | null;
+  presets?: Record<string, unknown>[];
+  type_payload?: Record<string, unknown>;
 }): Record<string, unknown> {
   return {
     cardType: card.card_type,
@@ -146,7 +152,9 @@ function buildCardSnapshot(card: {
     browserURL: card.browser_url,
     backgroundColorHex: card.background_color_hex,
     foregroundColorHex: card.foreground_color_hex,
-    colorPresetId: card.color_preset_id
+    colorPresetId: card.color_preset_id,
+    presets: card.presets ?? [],
+    typePayload: card.type_payload ?? {}
   };
 }
 
@@ -296,6 +304,9 @@ async function applyWorkspaceMutation(
     typeof p.masterListScrollOffset === 'number'
       ? p.masterListScrollOffset
       : existing?.master_list_scroll_offset ?? 0;
+  const incomingAppBindings = Array.isArray(p.appBindings)
+    ? (p.appBindings as Record<string, unknown>[])
+    : existing?.app_bindings ?? [];
   const incomingExtra =
     p.extraFields && typeof p.extraFields === 'object'
       ? (p.extraFields as Record<string, unknown>)
@@ -305,9 +316,10 @@ async function applyWorkspaceMutation(
     const timestamps: Record<string, number> = {
       name: clientTsMs,
       creationOrder: clientTsMs,
-      masterListFrame: clientTsMs
+      masterListFrame: clientTsMs,
+      appBindings: clientTsMs
     };
-    const revs: Record<string, number> = { name: 1, creationOrder: 1, masterListFrame: 1 };
+    const revs: Record<string, number> = { name: 1, creationOrder: 1, masterListFrame: 1, appBindings: 1 };
     const packedMeta = packFieldMetadata(timestamps, revs);
     const createdAtIso =
       typeof p.createdAt === 'string' ? p.createdAt : now.toISOString();
@@ -316,9 +328,9 @@ async function applyWorkspaceMutation(
       `/* query:workspaces.insert */
        INSERT INTO workspaces (
          id, owner_user_id, name, creation_order, master_list_frame, master_list_scroll_offset,
-         extra_fields, server_rev, field_timestamps, deleted_at, deleted_by_device_id, created_at, updated_at
+         app_bindings, extra_fields, server_rev, field_timestamps, deleted_at, deleted_by_device_id, created_at, updated_at
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, 1, $8, NULL, NULL, $9, $10)`,
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1, $9, NULL, NULL, $10, $11)`,
       [
         workspaceId,
         ctx.userId,
@@ -326,6 +338,7 @@ async function applyWorkspaceMutation(
         incomingOrder,
         incomingFrame,
         incomingScroll,
+        JSON.stringify(incomingAppBindings),
         incomingExtra,
         packedMeta,
         createdAtIso,
@@ -341,14 +354,15 @@ async function applyWorkspaceMutation(
   }
 
   const { timestamps: serverTs, revs: serverRevs } = extractFieldMetadata(existing.field_timestamps);
-  const changed = mutation.changedFields.length > 0 ? mutation.changedFields : ['name', 'masterListFrame'];
+  const changed = mutation.changedFields.length > 0 ? mutation.changedFields : ['name', 'masterListFrame', 'appBindings'];
 
   const outcome = mergeEntityFields({
     serverRecord: {
       name: existing.name,
       creation_order: existing.creation_order,
       master_list_frame: existing.master_list_frame,
-      master_list_scroll_offset: existing.master_list_scroll_offset
+      master_list_scroll_offset: existing.master_list_scroll_offset,
+      app_bindings: existing.app_bindings ?? []
     },
     serverRev: Number(existing.server_rev),
     serverDeletedAtMs: existing.deleted_at ? new Date(existing.deleted_at).getTime() : null,
@@ -361,7 +375,8 @@ async function applyWorkspaceMutation(
       name: incomingName,
       creation_order: incomingOrder,
       master_list_frame: incomingFrame,
-      master_list_scroll_offset: incomingScroll
+      master_list_scroll_offset: incomingScroll,
+      app_bindings: incomingAppBindings
     },
     fieldExtractors: {
       name: (w) => w.name,
@@ -369,7 +384,8 @@ async function applyWorkspaceMutation(
       masterListFrame: (w) => ({
         frame: w.master_list_frame,
         scroll: w.master_list_scroll_offset
-      })
+      }),
+      appBindings: (w) => w.app_bindings
     },
     fieldAppliers: {
       name: (target, src) => {
@@ -383,6 +399,9 @@ async function applyWorkspaceMutation(
         if (src.master_list_scroll_offset !== undefined) {
           target.master_list_scroll_offset = src.master_list_scroll_offset;
         }
+      },
+      appBindings: (target, src) => {
+        if (src.app_bindings !== undefined) target.app_bindings = src.app_bindings;
       }
     }
   });
@@ -395,12 +414,13 @@ async function applyWorkspaceMutation(
          creation_order = $4,
          master_list_frame = $5,
          master_list_scroll_offset = $6,
-         extra_fields = $7,
-         server_rev = $8,
-         field_timestamps = $9,
+         app_bindings = $7,
+         extra_fields = $8,
+         server_rev = $9,
+         field_timestamps = $10,
          deleted_at = NULL,
          deleted_by_device_id = NULL,
-         updated_at = $10
+         updated_at = $11
      WHERE id = $1 AND owner_user_id = $2`,
     [
       workspaceId,
@@ -409,6 +429,7 @@ async function applyWorkspaceMutation(
       outcome.mergedRecord.creation_order,
       outcome.mergedRecord.master_list_frame,
       outcome.mergedRecord.master_list_scroll_offset,
+      JSON.stringify(outcome.mergedRecord.app_bindings),
       incomingExtra,
       outcome.nextServerRev,
       packedMeta,
@@ -465,6 +486,8 @@ interface CardMergeShape {
   show_mini_terminal: boolean;
   browser_url: string;
   browser_expanded_frame: StoredRect | null;
+  presets: Record<string, unknown>[];
+  type_payload: Record<string, unknown>;
 }
 
 const CARD_FIELD_EXTRACTORS: Record<string, (c: CardMergeShape) => unknown> = {
@@ -495,7 +518,9 @@ const CARD_FIELD_EXTRACTORS: Record<string, (c: CardMergeShape) => unknown> = {
   browserConfig: (c) => ({
     browser_url: c.browser_url,
     browser_expanded_frame: c.browser_expanded_frame
-  })
+  }),
+  presets: (c) => c.presets,
+  typePayload: (c) => c.type_payload
 };
 
 const CARD_FIELD_APPLIERS: Record<
@@ -535,6 +560,12 @@ const CARD_FIELD_APPLIERS: Record<
   browserConfig: (t, s) => {
     if (s.browser_url !== undefined) t.browser_url = s.browser_url;
     if (s.browser_expanded_frame !== undefined) t.browser_expanded_frame = s.browser_expanded_frame;
+  },
+  presets: (t, s) => {
+    if (s.presets !== undefined) t.presets = s.presets;
+  },
+  typePayload: (t, s) => {
+    if (s.type_payload !== undefined) t.type_payload = s.type_payload;
   }
 };
 
@@ -632,6 +663,13 @@ function parseIncomingCardPatch(
         : fallback?.has_been_displayed ?? true,
     frame: readRect(p.frame, fallback?.frame ?? defaultRect(240, 144)),
     z_index: typeof p.zIndex === 'number' ? p.zIndex : fallback?.z_index ?? 0,
+    presets: Array.isArray(p.presets)
+      ? (p.presets as Record<string, unknown>[])
+      : fallback?.presets ?? [],
+    type_payload:
+      p.typePayload && typeof p.typePayload === 'object' && !Array.isArray(p.typePayload)
+        ? (p.typePayload as Record<string, unknown>)
+        : fallback?.type_payload ?? {},
     extra_fields: extraFields
   };
 }
@@ -771,7 +809,7 @@ async function applyCardMutation(
          browser_url, browser_expanded_frame,
          background_color_hex, foreground_color_hex, color_preset_id,
          is_dedicated_visible, has_been_displayed, frame, z_index,
-         extra_fields, server_rev, field_timestamps, deleted_at, deleted_by_device_id, created_at, updated_at
+         presets, type_payload, extra_fields, server_rev, field_timestamps, deleted_at, deleted_by_device_id, created_at, updated_at
        )
        VALUES (
          $1, $2, $3, $4, $5, $6, $7,
@@ -780,7 +818,7 @@ async function applyCardMutation(
          $16, $17,
          $18, $19, $20,
          $21, $22, $23, $24,
-         $25, 1, $26, NULL, NULL, $27, $28
+         $25, $26, $27, 1, $28, NULL, NULL, $29, $30
        )`,
       [
         cardId,
@@ -807,6 +845,8 @@ async function applyCardMutation(
         incoming.has_been_displayed,
         incoming.frame,
         incoming.z_index,
+        JSON.stringify(incoming.presets),
+        incoming.type_payload,
         incoming.extra_fields,
         packedMeta,
         createdAtIso,
@@ -858,7 +898,9 @@ async function applyCardMutation(
       terminal_shell: existing.terminal_shell,
       show_mini_terminal: existing.show_mini_terminal,
       browser_url: existing.browser_url,
-      browser_expanded_frame: existing.browser_expanded_frame
+      browser_expanded_frame: existing.browser_expanded_frame,
+      presets: existing.presets ?? [],
+      type_payload: existing.type_payload ?? {}
     },
     serverRev: Number(existing.server_rev),
     serverDeletedAtMs: existing.deleted_at ? new Date(existing.deleted_at).getTime() : null,
@@ -873,6 +915,25 @@ async function applyCardMutation(
   });
 
   const m = outcome.mergedRecord;
+  // Checklist item-level LWW merge when two devices concurrently toggle checkboxes (`EXP02`).
+  if (
+    existing.card_type === 'checklist' &&
+    outcome.overlappingFields.includes('typePayload')
+  ) {
+    m.type_payload = mergeChecklistTypePayloads(
+      existing.type_payload ?? {},
+      incoming.type_payload ?? {},
+      serverTs.typePayload ?? 0,
+      clientTsMs
+    );
+    outcome.nextFieldTimestamps.typePayload = Math.max(serverTs.typePayload ?? 0, clientTsMs);
+    outcome.nextFieldRevs.typePayload = outcome.nextServerRev;
+    if (outcome.overlappingFields.length === 1) {
+      outcome.status = 'merged';
+      outcome.conflictBackupRecord = null;
+      outcome.overlappingFields = [];
+    }
+  }
   const packedMeta = packFieldMetadata(outcome.nextFieldTimestamps, outcome.nextFieldRevs);
 
   // If reviving a card whose parent workspace was deleted, also revive and log the workspace (edit-wins-over-delete).
@@ -904,12 +965,14 @@ async function applyCardMutation(
          has_been_displayed = $20,
          frame = $21,
          z_index = $22,
-         extra_fields = $23,
-         server_rev = $24,
-         field_timestamps = $25,
+         presets = $23,
+         type_payload = $24,
+         extra_fields = $25,
+         server_rev = $26,
+         field_timestamps = $27,
          deleted_at = NULL,
          deleted_by_device_id = NULL,
-         updated_at = $26
+         updated_at = $28
      WHERE id = $1 AND owner_user_id = $2`,
     [
       cardId,
@@ -934,6 +997,8 @@ async function applyCardMutation(
       m.has_been_displayed,
       m.frame,
       m.z_index,
+      JSON.stringify(m.presets),
+      m.type_payload,
       incoming.extra_fields,
       outcome.nextServerRev,
       packedMeta,
@@ -1031,6 +1096,212 @@ async function applyCardMutation(
     },
     seq: latestSeq,
     storageDelta
+  };
+}
+
+async function applyZoneMutation(
+  tx: QueryExecutor,
+  ctx: AuthenticatedContext,
+  mutation: SyncMutation,
+  now: Date
+): Promise<{ result: PushResultItem; seq: number; storageDelta: number }> {
+  const zoneId = normalizeUuid(mutation.entityId);
+  const clientTsMs = parseClientTimestampMs(mutation.clientTimestamp, now);
+  const existingRes = await tx.query<ZoneRow>(
+    `/* query:zones.findByIdAndOwner */
+     SELECT * FROM zones WHERE id = $1 AND owner_user_id = $2`,
+    [zoneId, ctx.userId]
+  );
+  const existing = existingRes.rows[0];
+
+  if (mutation.operation === 'delete') {
+    if (!existing) {
+      return {
+        result: { mutationId: mutation.mutationId, status: 'applied', serverRev: 1, conflictRevisionId: null },
+        seq: 0,
+        storageDelta: 0
+      };
+    }
+    const nextRev = Number(existing.server_rev) + 1;
+    await tx.query(
+      `/* query:zones.softDelete */
+       UPDATE zones
+       SET deleted_at = $3, deleted_by_device_id = $4, server_rev = $5, updated_at = $3
+       WHERE id = $1 AND owner_user_id = $2`,
+      [zoneId, ctx.userId, now.toISOString(), ctx.deviceId, nextRev]
+    );
+    const seq = await logSyncChange(tx, ctx.userId, 'zone', zoneId, nextRev, now);
+    return {
+      result: { mutationId: mutation.mutationId, status: 'applied', serverRev: nextRev, conflictRevisionId: null },
+      seq,
+      storageDelta: 0
+    };
+  }
+
+  const p = mutation.payload;
+  const workspaceIdRaw =
+    typeof p.profileId === 'string'
+      ? p.profileId
+      : typeof p.workspaceId === 'string'
+        ? p.workspaceId
+        : existing?.workspace_id ?? '';
+  const workspaceId = workspaceIdRaw ? normalizeUuid(workspaceIdRaw) : '';
+  if (!workspaceId) {
+    throw Errors.badRequest('MISSING_WORKSPACE_ID', `Zone ${zoneId} requires profileId / workspaceId.`);
+  }
+
+  const incomingTitle = typeof p.title === 'string' && p.title.trim() ? p.title.trim() : existing?.title ?? 'Zone';
+  const incomingTint = typeof p.tint === 'string' ? p.tint : existing?.tint ?? 'neutral';
+  const incomingExpanded = readRect(p.expandedFrame, existing?.expanded_frame ?? defaultRect(420, 320));
+  const incomingCollapsed = readRect(p.collapsedFrame, existing?.collapsed_frame ?? defaultRect(112, 112));
+  const incomingMinimized = typeof p.isMinimized === 'boolean' ? p.isMinimized : existing?.is_minimized ?? false;
+  const incomingMinCards = Array.isArray(p.minimizedCardIds)
+    ? (p.minimizedCardIds as string[]).map((id) => normalizeUuid(String(id)))
+    : existing?.minimized_card_ids ?? [];
+  const incomingZIndex = typeof p.zIndex === 'number' ? p.zIndex : existing?.z_index ?? 0;
+
+  if (!existing) {
+    const parentWsRes = await tx.query<WorkspaceRow>(
+      `/* query:workspaces.findByIdAndOwner */
+       SELECT * FROM workspaces WHERE id = $1 AND owner_user_id = $2`,
+      [workspaceId, ctx.userId]
+    );
+    if (!parentWsRes.rows[0]) {
+      throw Errors.notFound('WORKSPACE_NOT_FOUND', `Workspace ${workspaceId} was not found for this account.`);
+    }
+    const timestamps = { title: clientTsMs, tint: clientTsMs, frame: clientTsMs, minimized: clientTsMs };
+    const revs = { title: 1, tint: 1, frame: 1, minimized: 1 };
+    const packedMeta = packFieldMetadata(timestamps, revs);
+    const createdAtIso = typeof p.createdAt === 'string' ? p.createdAt : now.toISOString();
+
+    await tx.query(
+      `/* query:zones.insert */
+       INSERT INTO zones (
+         id, workspace_id, owner_user_id, title, tint, expanded_frame, collapsed_frame,
+         is_minimized, minimized_card_ids, z_index, server_rev, field_timestamps, deleted_at, deleted_by_device_id, created_at, updated_at
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 1, $11, NULL, NULL, $12, $13)`,
+      [
+        zoneId,
+        workspaceId,
+        ctx.userId,
+        incomingTitle,
+        incomingTint,
+        incomingExpanded,
+        incomingCollapsed,
+        incomingMinimized,
+        JSON.stringify(incomingMinCards),
+        incomingZIndex,
+        packedMeta,
+        createdAtIso,
+        now.toISOString()
+      ]
+    );
+    const seq = await logSyncChange(tx, ctx.userId, 'zone', zoneId, 1, now);
+    return {
+      result: { mutationId: mutation.mutationId, status: 'applied', serverRev: 1, conflictRevisionId: null },
+      seq,
+      storageDelta: Buffer.byteLength(JSON.stringify(p), 'utf8')
+    };
+  }
+
+  const { timestamps: serverTs, revs: serverRevs } = extractFieldMetadata(existing.field_timestamps);
+  const changed = mutation.changedFields.length > 0 ? mutation.changedFields : ['title', 'tint', 'frame', 'minimized'];
+
+  const outcome = mergeEntityFields({
+    serverRecord: {
+      title: existing.title,
+      tint: existing.tint,
+      expanded_frame: existing.expanded_frame,
+      collapsed_frame: existing.collapsed_frame,
+      is_minimized: existing.is_minimized,
+      minimized_card_ids: existing.minimized_card_ids ?? [],
+      z_index: existing.z_index
+    },
+    serverRev: Number(existing.server_rev),
+    serverDeletedAtMs: existing.deleted_at ? new Date(existing.deleted_at).getTime() : null,
+    serverFieldTimestamps: serverTs,
+    serverFieldRevs: serverRevs,
+    incomingBaseRev: mutation.baseRev,
+    incomingTimestampMs: clientTsMs,
+    incomingChangedFields: changed,
+    incomingPatch: {
+      title: incomingTitle,
+      tint: incomingTint,
+      expanded_frame: incomingExpanded,
+      collapsed_frame: incomingCollapsed,
+      is_minimized: incomingMinimized,
+      minimized_card_ids: incomingMinCards,
+      z_index: incomingZIndex
+    },
+    fieldExtractors: {
+      title: (z) => z.title,
+      tint: (z) => z.tint,
+      frame: (z) => ({ expanded: z.expanded_frame, collapsed: z.collapsed_frame, zIndex: z.z_index }),
+      minimized: (z) => ({ isMinimized: z.is_minimized, minimizedCardIds: z.minimized_card_ids })
+    },
+    fieldAppliers: {
+      title: (t, s) => {
+        if (s.title !== undefined) t.title = s.title;
+      },
+      tint: (t, s) => {
+        if (s.tint !== undefined) t.tint = s.tint;
+      },
+      frame: (t, s) => {
+        if (s.expanded_frame !== undefined) t.expanded_frame = s.expanded_frame;
+        if (s.collapsed_frame !== undefined) t.collapsed_frame = s.collapsed_frame;
+        if (s.z_index !== undefined) t.z_index = s.z_index;
+      },
+      minimized: (t, s) => {
+        if (s.is_minimized !== undefined) t.is_minimized = s.is_minimized;
+        if (s.minimized_card_ids !== undefined) t.minimized_card_ids = s.minimized_card_ids;
+      }
+    }
+  });
+
+  const packedMeta = packFieldMetadata(outcome.nextFieldTimestamps, outcome.nextFieldRevs);
+  await tx.query(
+    `/* query:zones.update */
+     UPDATE zones
+     SET title = $3,
+         tint = $4,
+         expanded_frame = $5,
+         collapsed_frame = $6,
+         is_minimized = $7,
+         minimized_card_ids = $8,
+         z_index = $9,
+         server_rev = $10,
+         field_timestamps = $11,
+         deleted_at = NULL,
+         deleted_by_device_id = NULL,
+         updated_at = $12
+     WHERE id = $1 AND owner_user_id = $2`,
+    [
+      zoneId,
+      ctx.userId,
+      outcome.mergedRecord.title,
+      outcome.mergedRecord.tint,
+      outcome.mergedRecord.expanded_frame,
+      outcome.mergedRecord.collapsed_frame,
+      outcome.mergedRecord.is_minimized,
+      JSON.stringify(outcome.mergedRecord.minimized_card_ids),
+      outcome.mergedRecord.z_index,
+      outcome.nextServerRev,
+      packedMeta,
+      now.toISOString()
+    ]
+  );
+
+  const seq = await logSyncChange(tx, ctx.userId, 'zone', zoneId, outcome.nextServerRev, now);
+  return {
+    result: {
+      mutationId: mutation.mutationId,
+      status: outcome.status === 'conflict_backup_saved' ? 'merged' : outcome.status,
+      serverRev: outcome.nextServerRev,
+      conflictRevisionId: null
+    },
+    seq,
+    storageDelta: 0
   };
 }
 
@@ -1484,6 +1755,9 @@ export async function handleSyncPush(params: {
       switch (mutation.entityType) {
         case 'workspace':
           outcome = await applyWorkspaceMutation(tx, params.ctx, mutation, now);
+          break;
+        case 'zone':
+          outcome = await applyZoneMutation(tx, params.ctx, mutation, now);
           break;
         case 'card':
           outcome = await applyCardMutation(tx, params.ctx, mutation, now);

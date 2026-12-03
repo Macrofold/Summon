@@ -126,6 +126,8 @@ struct ExportWorkspaceSheet: View {
                             .font(.system(size: 12))
                         Toggle("Also clear localhost & private network Browser URLs", isOn: $options.clearPrivateBrowserURLs)
                             .font(.system(size: 12))
+                        Toggle("Also strip saved placeholder presets", isOn: $options.stripPresets)
+                            .font(.system(size: 12))
                     }
                     .padding(.leading, 20)
                     .padding(.top, 2)
@@ -200,6 +202,7 @@ struct ExportWorkspaceSheet: View {
                 let data = try WorkspaceExchangeService.buildExportData(
                     scope: chosenScope,
                     profiles: snapshot.profiles,
+                    zones: snapshot.zones,
                     cards: snapshot.cards,
                     portableSettings: snapshot.portableSettings,
                     imageStore: imageStore,
@@ -484,6 +487,7 @@ struct ImportPreviewSheet: View {
         isImporting = true
 
         let embeddedAssets = payload.envelope.embeddedAssets
+        let embeddedVaultAssets = payload.envelope.embeddedVaultAssets
         let imageStore = store.imageStore
         let persistence = store.persistence
         let needsPreImportBackup = (mode == .replaceWorkspace)
@@ -507,6 +511,7 @@ struct ImportPreviewSheet: View {
                 }
             }
             let staged = WorkspaceExchangeService.stageEmbeddedImages(embeddedAssets, into: imageStore)
+            _ = WorkspaceExchangeService.stageEmbeddedVaultAssets(embeddedVaultAssets, into: imageStore)
             await MainActor.run {
                 do {
                     let result = try store.commitValidatedImport(

@@ -255,18 +255,32 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
           )}
         </div>
 
-        <button
-          type="button"
-          className="summon-icon-btn"
-          title={`Edit “${card.title}”`}
-          onClick={(e) => {
-            e.stopPropagation();
-            openCardEditor(card.id);
-          }}
-          style={{ width: 22, height: 22, color: card.foregroundColorHex }}
-        >
-          <IconGlyph lucideName="Pencil" size={12} />
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+          <button
+            type="button"
+            className="summon-icon-btn"
+            title={`Pin “${card.title}” as floating window`}
+            onClick={(e) => {
+              e.stopPropagation();
+              void window.summon.pinToggle(card.id);
+            }}
+            style={{ width: 22, height: 22, color: card.foregroundColorHex }}
+          >
+            <IconGlyph lucideName="Pin" size={11} />
+          </button>
+          <button
+            type="button"
+            className="summon-icon-btn"
+            title={`Edit “${card.title}”`}
+            onClick={(e) => {
+              e.stopPropagation();
+              openCardEditor(card.id);
+            }}
+            style={{ width: 22, height: 22, color: card.foregroundColorHex }}
+          >
+            <IconGlyph lucideName="Pencil" size={12} />
+          </button>
+        </div>
       </div>
 
       {/* Main Card Body: Live Mini-Terminal OR Header-Only Visual Label (Text / Icon / Image) */}

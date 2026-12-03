@@ -20,7 +20,15 @@ import {
   buildSearchIndex,
   buildSearchIndexEntry,
 } from '../../shared/searchEngine';
+import { getOutgoingReferencedCardIds } from '../../shared/cardBehaviorRegistry';
 import {
+  PlaceholderShellDialect,
+  parsePlaceholders,
+  renderPlaceholders,
+} from '../../shared/placeholderEngine';
+import { resolveCard } from '../../shared/referenceResolver';
+import {
+  BaseCardOptionsPayload,
   Card,
   CardDraft,
   CardType,
@@ -29,11 +37,13 @@ import {
   PortableSettings,
   Profile,
   Size,
+  SpatialZone,
   ValidatedImportPayload,
   compareCardsByTitleAndId,
   createDefaultLocalDeviceSettings,
   createDefaultPortableSettings,
 } from '../../shared/types';
+import type { ActivePlaceholderFillerSession } from '../overlay/InlineMergeTagFillerModal';
 
 export interface EditorBackStackEntry {
   cardId: string;
@@ -55,6 +65,7 @@ export interface BannerToast {
 export interface CanvasMirrorState {
   initialized: boolean;
   profiles: Profile[];
+  zonesById: Record<string, SpatialZone>;
   cardsById: Record<string, Card>;
   settings: PortableSettings;
   local: LocalDeviceSettings;
@@ -95,6 +106,13 @@ export interface CanvasMirrorState {
   editingCardId: string | null;
   editorBackStack: EditorBackStackEntry[];
   editorRestoreCaretPos: number | null;
+  activeFillerSession: ActivePlaceholderFillerSession | null;
+  quickJumpOpen: boolean;
+  isPeekingOverlay: boolean;
+  isProfileLocked: boolean;
+  autoSwitchedAppName: string | null;
+  lastExternalAppName: string;
+  recentActivatedCardIds: string[];
   cardTypePickerOpen: boolean;
   profileModalOpen: boolean;
   themePopoverOpen: boolean;
@@ -119,6 +137,11 @@ export interface CanvasMirrorState {
   openCardEditor: (cardId: string, pushCurrent?: { caretPos: number }) => void;
   navigateEditorBack: () => void;
   closeCardEditor: () => void;
+  setActiveFillerSession: (session: ActivePlaceholderFillerSession | null) => void;
+  setQuickJumpOpen: (open: boolean) => void;
+  setIsPeekingOverlay: (peeking: boolean) => void;
+  setProfileLocked: (locked: boolean) => void;
+  setAutoSwitchedAppName: (name: string | null) => void;
   setCardTypePickerOpen: (open: boolean) => void;
   setProfileModalOpen: (open: boolean) => void;
   setThemePopoverOpen: (open: boolean) => void;
@@ -135,7 +158,7 @@ export interface CanvasMirrorState {
 
   createCardAndEdit: (cardType: CardType) => Promise<void>;
   activateCard: (cardId: string, opts?: { skipAutoPaste?: boolean }) => Promise<void>;
-  expandBrowserCard: (cardId: string) => Promise<void>;
+  expandBrowserCard: (cardId: string, urlOverride?: string) => Promise<void>;
   handleEscapeKey: () => boolean;
 }
 
@@ -162,9 +185,8 @@ function buildVisibleCardIds(profileId: string, cardsById: Record<string, Card>)
 function extractRefCounts(card: Card | undefined, activeProfileId: string): Map<string, number> {
   const counts = new Map<string, number>();
   if (!card || card.profileId !== activeProfileId) return counts;
-  for (const seg of card.segments) {
-    if (seg.type === 'reference' && seg.reference.targetCardId !== card.id) {
-      const targetId = seg.reference.targetCardId;
+  for (const targetId of getOutgoingReferencedCardIds(card)) {
+    if (targetId !== card.id) {
       counts.set(targetId, (counts.get(targetId) ?? 0) + 1);
     }
   }
@@ -186,9 +208,8 @@ export function buildBacklinksForProfile(
   const map: Record<string, Record<string, number>> = {};
   for (const card of Object.values(cardsById)) {
     if (card.profileId !== profileId) continue;
-    for (const seg of card.segments) {
-      if (seg.type !== 'reference' || seg.reference.targetCardId === card.id) continue;
-      const targetId = seg.reference.targetCardId;
+    for (const targetId of getOutgoingReferencedCardIds(card)) {
+      if (targetId === card.id) continue;
       let parents = map[targetId];
       if (!parents) {
         parents = {};
@@ -269,6 +290,8 @@ function didSearchOrMasterListFieldsChange(prev: Card, next: Card): boolean {
     prev.terminalDirectory !== next.terminalDirectory ||
     prev.terminalCommand !== next.terminalCommand ||
     prev.browserURL !== next.browserURL ||
+    prev.typePayload !== next.typePayload ||
+    prev.presets !== next.presets ||
     prev.isDedicatedVisible !== next.isDedicatedVisible ||
     prev.backgroundColorHex !== next.backgroundColorHex ||
     prev.foregroundColorHex !== next.foregroundColorHex ||
@@ -333,9 +356,12 @@ export function upsertInSearchIndex(
 function hydrateBootstrap(data: WorkspaceBootstrapState): Partial<CanvasMirrorState> {
   const cardsById: Record<string, Card> = {};
   for (const c of data.cards) cardsById[c.id] = c;
+  const zonesById: Record<string, SpatialZone> = {};
+  for (const z of data.zones ?? []) zonesById[z.id] = z;
   return {
     initialized: true,
     profiles: data.profiles,
+    zonesById,
     cardsById,
     settings: data.settings,
     local: data.local,
@@ -356,6 +382,7 @@ function hydrateBootstrap(data: WorkspaceBootstrapState): Partial<CanvasMirrorSt
 export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
   initialized: false,
   profiles: [],
+  zonesById: {},
   cardsById: {},
   settings: createDefaultPortableSettings(),
   local: createDefaultLocalDeviceSettings(),
@@ -400,6 +427,13 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
   editingCardId: null,
   editorBackStack: [],
   editorRestoreCaretPos: null,
+  activeFillerSession: null,
+  quickJumpOpen: false,
+  isPeekingOverlay: false,
+  isProfileLocked: false,
+  autoSwitchedAppName: null,
+  lastExternalAppName: '',
+  recentActivatedCardIds: [],
   cardTypePickerOpen: false,
   profileModalOpen: false,
   themePopoverOpen: false,
@@ -435,15 +469,24 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
           isOverlayVisible: true,
           invocationToken: payload.invocationToken,
           backdropSnapshotDataUrl: payload.backdropSnapshotDataUrl ?? null,
+          isPeekingOverlay: Boolean(payload.peeking),
+          lastExternalAppName: payload.externalAppName ?? '',
+          autoSwitchedAppName: payload.autoSwitchedAppName ?? null,
           usableSize: { width: payload.workArea.width, height: payload.workArea.height },
           shiftHeld: false,
           activeSnapGuide: null,
         });
       });
+      api.onOverlayPeekStateChanged?.((payload) => {
+        set({ isPeekingOverlay: Boolean(payload.peeking) });
+      });
       api.onOverlayHidden(() => {
         set({
           isOverlayVisible: false,
           backdropSnapshotDataUrl: null,
+          activeFillerSession: null,
+          quickJumpOpen: false,
+          isPeekingOverlay: false,
           themePopoverOpen: false,
           trashModalOpen: false,
           shiftHeld: false,
@@ -573,6 +616,15 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
               s.activeProfileId
             ),
           };
+        }
+
+        case 'zoneUpserted':
+          return { zonesById: { ...s.zonesById, [delta.zone.id]: delta.zone } };
+
+        case 'zoneDeleted': {
+          const zonesById = { ...s.zonesById };
+          delete zonesById[delta.zoneId];
+          return { zonesById };
         }
 
         case 'profileUpserted': {
@@ -705,6 +757,20 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
     void get().syncBrowserOcclusion();
   },
 
+  setActiveFillerSession: (session) => {
+    set({ activeFillerSession: session });
+    void get().syncBrowserOcclusion();
+  },
+
+  setQuickJumpOpen: (open) => {
+    set({ quickJumpOpen: open });
+    void get().syncBrowserOcclusion();
+  },
+
+  setIsPeekingOverlay: (peeking) => set({ isPeekingOverlay: peeking }),
+  setProfileLocked: (locked) => set({ isProfileLocked: locked }),
+  setAutoSwitchedAppName: (name) => set({ autoSwitchedAppName: name }),
+
   setCardTypePickerOpen: (open) => {
     set({ cardTypePickerOpen: open });
     void get().syncBrowserOcclusion();
@@ -769,6 +835,8 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
     const s = get();
     const shouldOcclude = Boolean(
       s.editingCardId ||
+        s.activeFillerSession ||
+        s.quickJumpOpen ||
         s.cardTypePickerOpen ||
         s.profileModalOpen ||
         s.themePopoverOpen ||
@@ -799,12 +867,12 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
     }
   },
 
-  expandBrowserCard: async (cardId) => {
+  expandBrowserCard: async (cardId, urlOverride?: string) => {
     const { cardsById, usableSize } = get();
     const card = cardsById[cardId];
     if (!card || card.cardType !== 'browser') return;
     const exp = adaptedBrowserExpandedFrame(card.browserExpandedFrame, usableSize);
-    await window.summon.browserExpand(card.id, card.browserURL, {
+    await window.summon.browserExpand(card.id, urlOverride ?? card.browserURL, {
       x: Math.round(exp.x),
       y: Math.round(exp.y + 44),
       width: Math.round(exp.width),
@@ -813,39 +881,106 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
   },
 
   activateCard: async (cardId, opts) => {
-    const { cardsById, terminalStatesByCardId, browserStatesByCardId, showToast, expandBrowserCard } = get();
+    const {
+      cardsById,
+      local,
+      lastExternalAppName,
+      terminalStatesByCardId,
+      browserStatesByCardId,
+      showToast,
+      setActiveFillerSession,
+      expandBrowserCard,
+      openCardEditor,
+    } = get();
     const card = cardsById[cardId];
     if (!card) return;
 
-    if (card.cardType === 'snippet') {
-      const res = await window.summon.copySnippetAndDismiss({
-        cardId: card.id,
-        profileId: card.profileId,
-        skipAutoPaste: Boolean(opts?.skipAutoPaste),
-      });
-      if (!res.ok && res.errorMessage) {
-        showToast(res.errorMessage, 'error');
+    // Record recency for Quick-Jump
+    set((s) => ({
+      recentActivatedCardIds: [cardId, ...s.recentActivatedCardIds.filter((id) => id !== cardId)].slice(0, 12),
+    }));
+
+    const placeholdersDisabled = Boolean(
+      (card.typePayload as BaseCardOptionsPayload | null | undefined)?.disablePlaceholders
+    );
+
+    const runWithPlaceholders = async (
+      template: string,
+      primaryActionLabel: string,
+      shellDialect: PlaceholderShellDialect,
+      onResolved: (rendered: string, skipAutoPaste: boolean) => Promise<void>
+    ) => {
+      const doc = parsePlaceholders(template, placeholdersDisabled);
+      const clip = await window.summon.readPlainClipboard().catch(() => '');
+      const ctx = {
+        now: new Date(),
+        clipboardText: clip,
+        activeAppName: lastExternalAppName,
+        shellDialect,
+      };
+      if (!doc.hasInteractiveFields) {
+        const rendered = renderPlaceholders(doc, {}, ctx);
+        await onResolved(rendered, Boolean(opts?.skipAutoPaste));
+        return;
       }
+      setActiveFillerSession({
+        cardId: card.id,
+        document: doc,
+        context: ctx,
+        primaryActionLabel,
+        skipAutoPasteDefault: Boolean(opts?.skipAutoPaste),
+        onSubmit: async (rendered, _vals, skip) => {
+          await onResolved(rendered, skip);
+        },
+      });
+    };
+
+    if (card.cardType === 'snippet') {
+      const resolved = resolveCard(card.id, card.profileId, cardsById);
+      if (!resolved.ok) {
+        showToast(resolved.message, 'error');
+        return;
+      }
+      const primaryLabel = local.autoPasteEnabled && !opts?.skipAutoPaste ? 'Paste ↵' : 'Copy ↵';
+      await runWithPlaceholders(resolved.text, primaryLabel, 'posix', async (rendered, skip) => {
+        const res = await window.summon.copySnippetAndDismiss({
+          cardId: card.id,
+          profileId: card.profileId,
+          skipAutoPaste: skip,
+          overridePlainText: rendered,
+        });
+        if (!res.ok && res.errorMessage) {
+          showToast(res.errorMessage, 'error');
+        }
+      });
       return;
     }
 
     if (card.cardType === 'terminal') {
       const cfg = await window.summon.termResolveConfig(card.id);
-      const res = await window.summon.termRunIfIdle({
-        cardId: card.id,
-        effectiveDirectory: cfg.effectiveDirectory,
-        effectiveShell: cfg.effectiveShell,
-        command: card.terminalCommand,
+      const shellLower = (cfg.effectiveShell ?? '').toLowerCase();
+      const dialect: PlaceholderShellDialect = shellLower.includes('cmd')
+        ? 'cmd'
+        : shellLower.includes('pwsh') || shellLower.includes('powershell')
+          ? 'powershell'
+          : 'posix';
+      await runWithPlaceholders(card.terminalCommand, 'Run Command ↵', dialect, async (renderedCmd) => {
+        const res = await window.summon.termRunIfIdle({
+          cardId: card.id,
+          effectiveDirectory: cfg.effectiveDirectory,
+          effectiveShell: cfg.effectiveShell,
+          command: renderedCmd,
+        });
+        if (!res.ok && res.error) {
+          showToast(res.error, 'error');
+        } else if (res.busy) {
+          const procName = terminalStatesByCardId[card.id]?.processName;
+          showToast(
+            procName ? `“${card.title}” is already running (${procName}).` : `“${card.title}” is already running.`,
+            'info'
+          );
+        }
       });
-      if (!res.ok && res.error) {
-        showToast(res.error, 'error');
-      } else if (res.busy) {
-        const procName = terminalStatesByCardId[card.id]?.processName;
-        showToast(
-          procName ? `“${card.title}” is already running (${procName}).` : `“${card.title}” is already running.`,
-          'info'
-        );
-      }
       return;
     }
 
@@ -853,9 +988,14 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
       if (browserStatesByCardId[card.id]?.isExpanded) {
         await window.summon.browserMinimize(card.id);
       } else {
-        await expandBrowserCard(card.id);
+        await runWithPlaceholders(card.browserURL, 'Open ↵', 'posix', async (renderedUrl) => {
+          await expandBrowserCard(card.id, renderedUrl);
+        });
       }
+      return;
     }
+
+    openCardEditor(card.id);
   },
 
   /**
@@ -868,6 +1008,15 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
     }
 
     const s = get();
+    // 0. Inline Merge-Tag Filler & Quick-Jump Palette
+    if (s.activeFillerSession) {
+      s.setActiveFillerSession(null);
+      return true;
+    }
+    if (s.quickJumpOpen) {
+      s.setQuickJumpOpen(false);
+      return true;
+    }
     // 1. Destructive confirmations (delete card / clear browser data)
     if (s.deleteConfirmCardId) {
       s.setDeleteConfirmCardId(null);

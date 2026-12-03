@@ -101,10 +101,79 @@ struct CardEditorView: View {
 
                         case .browser:
                             browserConfigurationSection(scale: scale)
+
+                        case .checklist, .scratchpad, .fileBoard, .launcher, .macro, .aiTask, .aiChat:
+                            if CardBehaviorRegistry.isProseReferenceTarget(card.cardType) {
+                                usedBySection(parents: parents, scale: scale)
+                            }
                         }
 
                         // 5. Appearance controls (§6.2, §6.3, §6.4, §6.5, §7.1)
                         appearanceSection(scale: scale)
+
+                        // 5.5 Dynamic Placeholders & Presets controls (`EXP01`)
+                        if card.cardType == .snippet || card.cardType == .terminal || card.cardType == .browser || card.cardType == .launcher || card.cardType == .aiTask {
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack {
+                                    Text("Placeholders & Presets")
+                                        .font(.system(size: 11.5 * scale.multiplier, weight: .semibold))
+                                        .foregroundStyle(.secondary)
+                                    Spacer()
+                                    if !card.presets.isEmpty {
+                                        Text("\(card.presets.count) saved")
+                                            .font(.system(size: 11 * scale.multiplier))
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Menu("Insert {{…}}") {
+                                        Button("Text Variable  {{Field}}") { insertPlaceholderSyntax("{{Field}}") }
+                                        Button("Default Value  {{Field=value}}") { insertPlaceholderSyntax("{{Field=default}}") }
+                                        Button("Multi-Line Block  {{multiline: Notes}}") { insertPlaceholderSyntax("{{multiline: Notes}}") }
+                                        Button("Dropdown  {{select: Tone | *Warm, Direct}}") { insertPlaceholderSyntax("{{select: Tone | *Warm, Direct}}") }
+                                        Button("Toggle Clause  {{toggle+: Tests | Include tests.}}") { insertPlaceholderSyntax("{{toggle+: Tests | Include tests.}}") }
+                                        Button("Optional  {{optional: Reviewer}}") { insertPlaceholderSyntax("{{optional: Reviewer}}") }
+                                        Divider()
+                                        Button("Clipboard  {{clipboard}}") { insertPlaceholderSyntax("{{clipboard}}") }
+                                        Button("Today's Date  {{date}}") { insertPlaceholderSyntax("{{date}}") }
+                                        Button("Relative Date  {{date:+3 business days | MMM D}}") { insertPlaceholderSyntax("{{date:+3 business days | MMM D}}") }
+                                        Button("Active App  {{active_app}}") { insertPlaceholderSyntax("{{active_app}}") }
+                                        if card.cardType == .terminal {
+                                            Divider()
+                                            Button("Shell-Safe Quote  {{shellquote: Arg}}") { insertPlaceholderSyntax("{{shellquote: Arg}}") }
+                                        }
+                                        if card.cardType == .browser || card.cardType == .launcher {
+                                            Divider()
+                                            Button("URL Encode  {{urlencode: Query}}") { insertPlaceholderSyntax("{{urlencode: Query}}") }
+                                        }
+                                    }
+                                    .menuStyle(.borderlessButton)
+                                    .fixedSize()
+                                }
+
+                                Toggle(isOn: Binding(
+                                    get: { store.isRememberLastUsedEnabled(for: card) },
+                                    set: { store.setRememberLastUsedInputs(cardId: card.id, enabled: $0) }
+                                )) {
+                                    Text("Remember last used placeholder values on this Mac")
+                                        .font(AppTypography.bodyMedium(scale))
+                                }
+                                .toggleStyle(.switch)
+
+                                Toggle(isOn: Binding(
+                                    get: { store.isPlaceholdersDisabled(for: card) },
+                                    set: { store.setDisablePlaceholders(cardId: card.id, disabled: $0) }
+                                )) {
+                                    Text("Disable {{…}} placeholders on this card")
+                                        .font(AppTypography.bodyMedium(scale))
+                                }
+                                .toggleStyle(.switch)
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 9)
+                            .background(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill(Color.primary.opacity(0.035))
+                            )
+                        }
 
                         // 6. Show dedicated card & Sync card toggles (§7.1, UI Blueprint §3.1)
                         VStack(spacing: 8) {
@@ -373,6 +442,30 @@ struct CardEditorView: View {
                 }
                 .buttonStyle(.plain)
                 .help("Expand browser card on canvas")
+
+            case .checklist, .scratchpad:
+                Button {
+                    store.copyWholeCard(cardId: card.id, skipAutoPaste: NSEvent.modifierFlags.contains(.option))
+                } label: {
+                    Label("Copy Text", systemImage: "doc.on.doc")
+                        .font(.system(size: 12, weight: .medium))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .adaptiveGlassControl(cornerRadius: 8)
+                }
+                .buttonStyle(.plain)
+
+            case .fileBoard, .launcher, .macro, .aiTask, .aiChat:
+                Button {
+                    store.activateCard(cardId: card.id)
+                } label: {
+                    Label("Run", systemImage: "play.fill")
+                        .font(.system(size: 12, weight: .medium))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .adaptiveGlassControl(cornerRadius: 8)
+                }
+                .buttonStyle(.plain)
             }
 
             Button {
@@ -1449,6 +1542,29 @@ struct CardEditorView: View {
         terminalDirectoryInput = card.terminalDirectory
         terminalCommandInput = card.terminalCommand
         browserURLInput = card.browserURL
+    }
+
+    private func insertPlaceholderSyntax(_ token: String) {
+        switch card.cardType {
+        case .snippet:
+            var next = card.segments
+            next.append(.text(token))
+            _ = store.updateCardSegments(cardId: card.id, segments: next)
+        case .terminal:
+            store.updateTerminalCommand(cardId: card.id, command: card.terminalCommand + token)
+        case .browser:
+            store.updateBrowserURL(cardId: card.id, url: card.browserURL + token)
+        case .launcher:
+            var p = card.typePayload.launcherPayload ?? LauncherPayload()
+            p.target += token
+            store.updateCardTypePayload(cardId: card.id, typePayload: .launcher(p))
+        case .aiTask:
+            var p = card.typePayload.aiTaskPayload ?? AITaskPayload()
+            p.promptSegments.append(.text(token))
+            store.updateCardTypePayload(cardId: card.id, typePayload: .aiTask(p))
+        default:
+            break
+        }
     }
 
     private func applyEditorResize(edge: ResizeEdge, delta: CGSize, shiftHeld: Bool) {

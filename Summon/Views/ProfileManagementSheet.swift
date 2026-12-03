@@ -338,6 +338,42 @@ struct ManageProfilesModalView: View {
                     .help(store.isProfileSyncEnabled(profile.id) ? "Synced — click to turn off sync" : "Local Only — click to enable sync")
                     .accessibilityLabel("Toggle sync for \(profile.name)")
 
+                    // App Auto-Switch Binding Picker (`EXP08a`)
+                    Menu {
+                        ForEach(CrossPlatformAppCatalog.curatedApps, id: \.displayName) { app in
+                            let bound = profile.appBindings.contains { $0.canonicalAppId == app.canonicalAppId }
+                            Button {
+                                var next = profile.appBindings
+                                if bound {
+                                    next.removeAll { $0.canonicalAppId == app.canonicalAppId }
+                                } else {
+                                    next.append(app)
+                                }
+                                store.updateProfileAppBindings(profileId: profile.id, appBindings: next)
+                            } label: {
+                                HStack {
+                                    Text(app.displayName)
+                                    if bound { Image(systemName: "checkmark") }
+                                }
+                            }
+                        }
+                        if !profile.appBindings.isEmpty {
+                            Divider()
+                            Button("Clear App Bindings", role: .destructive) {
+                                store.updateProfileAppBindings(profileId: profile.id, appBindings: [])
+                            }
+                        }
+                    } label: {
+                        Image(systemName: profile.appBindings.isEmpty ? "app.dashed" : "app.badge.checkmark")
+                            .font(.system(size: 12))
+                            .foregroundStyle(profile.appBindings.isEmpty ? theme.textSecondary : theme.accent)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .help(profile.appBindings.isEmpty
+                          ? "Bind apps for Auto-Profile Switching"
+                          : "Auto-switches for: \(profile.appBindings.map(\.displayName).joined(separator: ", "))")
+
                     Button {
                         onDismiss()
                         store.switchProfile(to: profile.id)

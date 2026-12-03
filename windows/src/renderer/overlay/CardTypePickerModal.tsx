@@ -1,10 +1,17 @@
-// Card Type Picker modal ordered by recentCardTypes with live typeahead & full keyboard navigation.
+// Card Type Picker modal supporting all 10 active MVP card types with 3-section grouping & live typeahead.
 
 import React, { useMemo, useState } from 'react';
+import { getCardTypeDescriptor } from '../../shared/cardBehaviorRegistry';
 import { foldForPrefilter } from '../../shared/searchEngine';
-import { CARD_TYPE_META, CardType } from '../../shared/types';
+import { ALL_CARD_TYPES, CARD_TYPE_META, CardPickerCategory, CardType } from '../../shared/types';
 import { IconGlyph } from '../components/IconGlyph';
 import { useCanvasStore } from '../store/useCanvasStore';
+
+const CATEGORY_ORDER: readonly { id: CardPickerCategory; label: string }[] = [
+  { id: 'composeAndVisuals', label: 'Compose & Notes' },
+  { id: 'runAndStage', label: 'Run & Stage' },
+  { id: 'aiAndAgents', label: 'AI & Agents' },
+];
 
 export const CardTypePickerModal: React.FC = () => {
   const recentCardTypes = useCanvasStore((s) => s.settings.recentCardTypes);
@@ -14,33 +21,63 @@ export const CardTypePickerModal: React.FC = () => {
   const [query, setQuery] = useState('');
   const [selectedIdx, setSelectedIdx] = useState(0);
 
-  const filteredTypes = useMemo<CardType[]>(() => {
-    const q = foldForPrefilter(query.trim());
-    if (!q) return [...recentCardTypes];
-    return recentCardTypes.filter((t) => {
-      const meta = CARD_TYPE_META[t];
-      return (
-        foldForPrefilter(meta.displayName).includes(q) ||
-        foldForPrefilter(meta.subtitle).includes(q) ||
-        foldForPrefilter(meta.searchKeywords).includes(q)
-      );
-    });
-  }, [recentCardTypes, query]);
+  const orderedAllTypes = useMemo<CardType[]>(() => {
+    const seen = new Set<CardType>();
+    const out: CardType[] = [];
+    for (const t of [...recentCardTypes, ...ALL_CARD_TYPES]) {
+      if (CARD_TYPE_META[t] && !seen.has(t)) {
+        seen.add(t);
+        out.push(t);
+      }
+    }
+    return out;
+  }, [recentCardTypes]);
+
+  const trimmedQuery = query.trim();
+
+  const { flatList, sections } = useMemo(() => {
+    const q = foldForPrefilter(trimmedQuery);
+    if (q) {
+      const matched = orderedAllTypes.filter((t) => {
+        const meta = CARD_TYPE_META[t];
+        return (
+          foldForPrefilter(meta.displayName).includes(q) ||
+          foldForPrefilter(meta.subtitle).includes(q) ||
+          foldForPrefilter(meta.searchKeywords).includes(q)
+        );
+      });
+      return {
+        flatList: matched,
+        sections: [{ id: 'search', label: 'Matches', types: matched }],
+      };
+    }
+
+    const grouped = CATEGORY_ORDER.map((cat) => ({
+      id: cat.id,
+      label: cat.label,
+      types: orderedAllTypes.filter((t) => getCardTypeDescriptor(t).pickerCategory === cat.id),
+    })).filter((g) => g.types.length > 0);
+
+    return {
+      flatList: grouped.flatMap((g) => g.types),
+      sections: grouped,
+    };
+  }, [orderedAllTypes, trimmedQuery]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setSelectedIdx((i) => (filteredTypes.length === 0 ? 0 : (i + 1) % filteredTypes.length));
+      setSelectedIdx((i) => (flatList.length === 0 ? 0 : (i + 1) % flatList.length));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      setSelectedIdx((i) =>
-        filteredTypes.length === 0 ? 0 : (i - 1 + filteredTypes.length) % filteredTypes.length
-      );
-    } else if (e.key === 'Enter' && filteredTypes[selectedIdx]) {
+      setSelectedIdx((i) => (flatList.length === 0 ? 0 : (i - 1 + flatList.length) % flatList.length));
+    } else if (e.key === 'Enter' && flatList[selectedIdx]) {
       e.preventDefault();
-      void createCardAndEdit(filteredTypes[selectedIdx]);
+      void createCardAndEdit(flatList[selectedIdx]);
     }
   };
+
+  let runningIndex = 0;
 
   return (
     <div
@@ -60,7 +97,15 @@ export const CardTypePickerModal: React.FC = () => {
     >
       <div
         className="summon-panel"
-        style={{ width: 420, maxWidth: '100%', padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}
+        style={{
+          width: 460,
+          maxWidth: '100%',
+          maxHeight: '80vh',
+          padding: 16,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 10,
+        }}
         onKeyDown={handleKeyDown}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -84,54 +129,73 @@ export const CardTypePickerModal: React.FC = () => {
             setQuery(e.target.value);
             setSelectedIdx(0);
           }}
-          placeholder="Filter card types (Snippet, Terminal, Browser)…"
+          placeholder="Search card types (Snippet, AI Task, Scratchpad, Checklist, Terminal…)"
         />
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          {filteredTypes.map((cardType, idx) => {
-            const meta = CARD_TYPE_META[cardType];
-            const active = idx === selectedIdx;
-            return (
-              <button
-                key={cardType}
-                type="button"
-                onMouseEnter={() => setSelectedIdx(idx)}
-                onClick={() => void createCardAndEdit(cardType)}
-                style={{
-                  textAlign: 'left',
-                  padding: '10px 12px',
-                  borderRadius: 10,
-                  border: active ? '1.5px solid var(--accent)' : '1px solid var(--border)',
-                  background: active ? 'var(--bg-subtle)' : 'var(--bg-input)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 12,
-                }}
-              >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, overflowY: 'auto', paddingRight: 2 }}>
+          {sections.map((section) => (
+            <div key={section.id} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {!trimmedQuery && (
                 <div
                   style={{
-                    width: 34,
-                    height: 34,
-                    borderRadius: 9,
-                    background: 'var(--bg-header)',
-                    color: 'var(--accent)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
+                    fontSize: 11,
+                    fontWeight: 650,
+                    letterSpacing: '0.04em',
+                    textTransform: 'uppercase',
+                    color: 'var(--text-secondary)',
+                    padding: '2px 4px',
                   }}
                 >
-                  <IconGlyph symbolName={meta.badgeIconName} fallbackCardType={cardType} size={18} />
+                  {section.label}
                 </div>
-                <div style={{ flex: 1 }}>
-                  <div style={{ fontWeight: 650, fontSize: 13.5 }}>{meta.displayName}</div>
-                  <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 2 }}>
-                    {meta.subtitle}
-                  </div>
-                </div>
-              </button>
-            );
-          })}
+              )}
+              {section.types.map((cardType) => {
+                const idx = runningIndex++;
+                const meta = CARD_TYPE_META[cardType];
+                const active = idx === selectedIdx;
+                return (
+                  <button
+                    key={cardType}
+                    type="button"
+                    onMouseEnter={() => setSelectedIdx(idx)}
+                    onClick={() => void createCardAndEdit(cardType)}
+                    style={{
+                      textAlign: 'left',
+                      padding: '9px 12px',
+                      borderRadius: 10,
+                      border: active ? '1.5px solid var(--accent)' : '1px solid var(--border)',
+                      background: active ? 'var(--bg-subtle)' : 'var(--bg-input)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 12,
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: 32,
+                        height: 32,
+                        borderRadius: 8,
+                        background: 'var(--bg-header)',
+                        color: 'var(--accent)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0,
+                      }}
+                    >
+                      <IconGlyph symbolName={meta.badgeIconName} fallbackCardType={cardType} size={17} />
+                    </div>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontWeight: 650, fontSize: 13 }}>{meta.displayName}</div>
+                      <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 1 }}>
+                        {meta.subtitle}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          ))}
         </div>
       </div>
     </div>

@@ -516,6 +516,42 @@ private struct OverlayTopChromeLayer: View {
                 .adaptiveGlassControl(cornerRadius: 999)
             }
 
+            if store.isPeekingOverlay {
+                HStack(spacing: 6) {
+                    Image(systemName: "eye")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(theme.accent)
+                    Text("Peeking · release to hide")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(theme.textPrimary)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .adaptiveGlassControl(cornerRadius: 999)
+            }
+
+            if let autoApp = store.autoSwitchedAppName, !autoApp.isEmpty {
+                HStack(spacing: 8) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(theme.accent)
+                    Text("Auto · \(autoApp)")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(theme.textPrimary)
+                    Button {
+                        store.isProfileLocked.toggle()
+                    } label: {
+                        Label(store.isProfileLocked ? "Locked" : "Lock Profile", systemImage: store.isProfileLocked ? "lock.fill" : "lock.open")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(store.isProfileLocked ? .orange : theme.accent)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .adaptiveGlassControl(cornerRadius: 999)
+            }
+
             if let toast = store.copiedToast {
                 let willAutoPaste = AutoPasteService.isSupportedInBuild
                     && store.settings.autoPasteEnabled
@@ -713,6 +749,30 @@ private struct OverlayModalsLayer: View {
                             store.pendingSyncOffTarget = nil
                         }
                     )
+                }
+            }
+
+            if store.isQuickJumpOpen {
+                modalScrim {
+                    store.isQuickJumpOpen = false
+                } content: {
+                    QuickJumpModalView(
+                        store: store,
+                        onPinCard: { cardId in
+                            store.onTogglePinCard?(cardId)
+                        },
+                        onDismiss: {
+                            store.isQuickJumpOpen = false
+                        }
+                    )
+                }
+            }
+
+            if let filler = store.activeFillerSession {
+                modalScrim {
+                    store.activeFillerSession = nil
+                } content: {
+                    InlineMergeTagFillerPopover(session: filler, store: store)
                 }
             }
 

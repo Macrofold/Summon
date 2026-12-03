@@ -3,7 +3,8 @@
 // Mirrors Summon/Engine/SearchEngine.swift 1:1.
 
 import { ReferenceRejectionReason } from './referenceGraph';
-import { Card, compareCardsByTitleAndId, getCardLiteralTextRuns } from './types';
+import { Card, compareCardsByTitleAndId } from './types';
+import { getOutgoingReferencedCardIds, getSearchableLiteralRuns } from './cardBehaviorRegistry';
 
 export type SearchMatchTier = 1 | 2 | 3; // 1 = title, 2 = description, 3 = content
 
@@ -57,7 +58,7 @@ export function foldForPrefilter(text: string): string {
 }
 
 export function buildSearchIndexEntry(card: Card): IndexedCardSearchEntry {
-  const literalRuns = getCardLiteralTextRuns(card);
+  const literalRuns = getSearchableLiteralRuns(card);
   return {
     card,
     foldedTitle: foldForPrefilter(card.title),
@@ -258,12 +259,11 @@ function computeAncestors(
 
   const reverseAdj = new Map<string, string[]>();
   for (const entry of entries) {
-    for (const seg of entry.card.segments) {
-      if (seg.type !== 'reference') continue;
-      let parents = reverseAdj.get(seg.reference.targetCardId);
+    for (const targetId of getOutgoingReferencedCardIds(entry.card)) {
+      let parents = reverseAdj.get(targetId);
       if (!parents) {
         parents = [];
-        reverseAdj.set(seg.reference.targetCardId, parents);
+        reverseAdj.set(targetId, parents);
       }
       parents.push(entry.card.id);
     }

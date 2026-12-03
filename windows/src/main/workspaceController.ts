@@ -5,6 +5,16 @@
 // and atomic 3-mode `.summon.json` import commits.
 
 import os from 'node:os';
+import { ActiveCardRuntimeRegistry } from '../shared/activeCardRuntimeRegistry';
+import { buildWindowsExeProfileIndex } from '../shared/crossPlatformAppCatalog';
+import {
+  defaultPayloadForCardType,
+  getCardTypeDescriptor,
+  getOutgoingReferencedCardIds,
+  getReferencedAssetIds,
+  remapCardReferences,
+  stripReferencesToCard,
+} from '../shared/cardBehaviorRegistry';
 import { defaultMasterListFrame, nextNewCardFrame } from '../shared/geometryAdapter';
 import {
   HotkeyRegistrationStatus,
@@ -27,22 +37,26 @@ import {
 import { normalizeForStorage } from '../shared/terminalPathNormalizer';
 import {
   ALL_CARD_TYPES,
+  AppBindingRule,
   CURRENT_SCHEMA_VERSION,
   Card,
   CardDraft,
   CardType,
   CustomTheme,
+  FileBoardPayload,
   ImportCommitResult,
   ImportOptions,
   LocalDeviceSettings,
   PortableSettings,
   PortableStoreSnapshot,
   Profile,
+  SpatialZone,
   ValidatedImportPayload,
   CARD_TYPE_META,
   clampNumber,
   decodeCard,
   decodeProfile,
+  decodeSpatialZone,
   formatIso8601UtcSeconds,
   isCardLocalOverrideEmpty,
   isValidAssetId,
@@ -52,7 +66,11 @@ import {
 import { CARD_COLOR_PRESETS, PRESET_PORCELAIN, normalizeHex } from '../shared/colorPalette';
 import { ImageAssetStore } from './persistence/imageAssetStore';
 import { StorePersistence } from './persistence/storePersistence';
-import { WorkspaceExchangeError, stageEmbeddedImages } from './persistence/workspaceExchange';
+import {
+  WorkspaceExchangeError,
+  stageEmbeddedImages,
+  stageEmbeddedVaultAssets,
+} from './persistence/workspaceExchange';
 import { SummonSqliteStore } from './sync/sqliteStore';
 
 const BASIC_MAX_WORKSPACES = 3;
@@ -79,8 +97,10 @@ export class WorkspaceController {
   public readonly persistence: StorePersistence;
   public readonly sqlite: SummonSqliteStore | null;
   public readonly imageStore: ImageAssetStore;
+  public readonly runtimeRegistry = new ActiveCardRuntimeRegistry();
 
   private profiles: Profile[] = [];
+  private zonesById: Record<string, SpatialZone> = {};
   private cardsById: Record<string, Card> = {};
   private portableSettings!: PortableSettings;
   private localSettings!: LocalDeviceSettings;
@@ -124,6 +144,10 @@ export class WorkspaceController {
       this.sqlite.importLegacyJsonIfEmpty();
       const loaded = this.sqlite.loadWorkspace();
       this.profiles = loaded.portable.profiles.sort((a, b) => a.creationOrder - b.creationOrder);
+      this.zonesById = {};
+      for (const z of loaded.portable.zones ?? []) {
+        this.zonesById[z.id] = z;
+      }
       this.cardsById = {};
       for (const c of loaded.portable.cards) {
         this.cardsById[c.id] = c;
@@ -149,6 +173,10 @@ export class WorkspaceController {
     } else {
       const loaded = persistence.loadAll();
       this.profiles = loaded.portable.profiles.sort((a, b) => a.creationOrder - b.creationOrder);
+      this.zonesById = {};
+      for (const z of loaded.portable.zones ?? []) {
+        this.zonesById[z.id] = z;
+      }
       this.cardsById = {};
       for (const c of loaded.portable.cards) {
         this.cardsById[c.id] = c;
@@ -219,6 +247,7 @@ export class WorkspaceController {
   public getBootstrapState(): WorkspaceBootstrapState {
     return {
       profiles: [...this.profiles],
+      zones: Object.values(this.zonesById),
       cards: Object.values(this.cardsById),
       settings: this.portableSettings,
       local: this.localSettings,
@@ -234,6 +263,16 @@ export class WorkspaceController {
 
   public getProfiles(): readonly Profile[] {
     return this.profiles;
+  }
+
+  public getZonesById(): Readonly<Record<string, SpatialZone>> {
+    return this.zonesById;
+  }
+
+  public getZonesForProfile(profileId: string): SpatialZone[] {
+    return Object.values(this.zonesById)
+      .filter((z) => z.profileId === profileId)
+      .sort((a, b) => a.zIndex - b.zIndex);
   }
 
   public getCardsById(): Readonly<Record<string, Card>> {
@@ -256,10 +295,29 @@ export class WorkspaceController {
     return this.activeProfileId;
   }
 
+  /** Pre-paint App-Aware Auto-Profile Switching (`EXP08a`) on Windows (`< 0.2 ms`). */
+  public applyAutoProfileSwitchIfNeeded(
+    exeName: string | null,
+    isProfileLocked = false
+  ): { switched: boolean; autoSwitchedAppName: string | null } {
+    if (!this.localSettings.autoSwitchProfiles || isProfileLocked || !exeName) {
+      return { switched: false, autoSwitchedAppName: null };
+    }
+    const index = buildWindowsExeProfileIndex(this.profiles);
+    const match = index.get(exeName.trim().toLowerCase());
+    if (!match) return { switched: false, autoSwitchedAppName: null };
+    if (this.activeProfileId !== match.profileId) {
+      this.switchProfile(match.profileId);
+      return { switched: true, autoSwitchedAppName: match.displayName };
+    }
+    return { switched: false, autoSwitchedAppName: match.displayName };
+  }
+
   public getPortableSnapshot(): PortableStoreSnapshot {
     return {
       schemaVersion: CURRENT_SCHEMA_VERSION,
       profiles: [...this.profiles],
+      zones: Object.values(this.zonesById),
       cards: Object.values(this.cardsById),
       settings: this.portableSettings,
       ...(this.portableUnknownFields ? { _unknownFields: this.portableUnknownFields } : {}),
@@ -279,6 +337,10 @@ export class WorkspaceController {
     if (!this.sqlite) return;
     const loaded = this.sqlite.loadWorkspace();
     this.profiles = loaded.portable.profiles.sort((a, b) => a.creationOrder - b.creationOrder);
+    this.zonesById = {};
+    for (const z of loaded.portable.zones ?? []) {
+      this.zonesById[z.id] = z;
+    }
     this.cardsById = {};
     for (const c of loaded.portable.cards) {
       this.cardsById[c.id] = c;
@@ -312,6 +374,12 @@ export class WorkspaceController {
         return this.updateProfileMasterListFrame(cmd.profileId, cmd.frame);
       case 'updateProfileMasterListScroll':
         return this.updateProfileMasterListScroll(cmd.profileId, cmd.scrollOffset);
+      case 'updateProfileAppBindings':
+        return this.updateProfileAppBindings(cmd.profileId, cmd.appBindings);
+      case 'upsertZone':
+        return this.upsertZone(cmd.zone);
+      case 'deleteZone':
+        return this.deleteZone(cmd.zoneId, Boolean(cmd.deleteContainedCards));
       case 'createCard':
         return this.createCard(cmd.cardType, cmd.usableSize, cmd.initialTitle);
       case 'updateCard':
@@ -457,6 +525,14 @@ export class WorkspaceController {
       }
     }
 
+    const deletedZones: SpatialZone[] = [];
+    for (const z of Object.values(this.zonesById)) {
+      if (z.profileId === profileId) {
+        deletedZones.push(z);
+        delete this.zonesById[z.id];
+      }
+    }
+
     const baseRev = this.sqlite ? this.sqlite.getProfileServerRev(profileId) : 0;
     for (const card of deletedCards) {
       this.indexCardRemove(card);
@@ -484,7 +560,7 @@ export class WorkspaceController {
           profileId: targetProfile.id,
           title: targetProfile.name,
           cardType: null,
-          snapshotJSON: JSON.stringify({ profile: targetProfile, cards: deletedCards }),
+          snapshotJSON: JSON.stringify({ profile: targetProfile, zones: deletedZones, cards: deletedCards }),
           deletedByDevice: os.hostname(),
           deletedAtMs: nowMs,
           expiresAtMs: nowMs + TRASH_RETENTION_MS,
@@ -545,6 +621,104 @@ export class WorkspaceController {
     return { ok: true };
   }
 
+  private updateProfileAppBindings(
+    profileId: string,
+    appBindings: AppBindingRule[]
+  ): WorkspaceMutationResult {
+    const idx = this.profiles.findIndex((p) => p.id === profileId);
+    if (idx < 0) return { ok: false, error: 'Profile not found.' };
+    const updated: Profile = { ...this.profiles[idx], appBindings: [...appBindings] };
+    this.profiles = [...this.profiles.slice(0, idx), updated, ...this.profiles.slice(idx + 1)];
+    if (this.sqlite) {
+      this.sqlite.runInTransaction(() => {
+        this.sqlite!.upsertProfileRow(updated);
+        this.enqueueSyncMutation(
+          'workspace',
+          updated.id,
+          'upsert',
+          ['appBindings'],
+          updated,
+          this.sqlite!.getProfileServerRev(updated.id)
+        );
+      });
+    } else {
+      this.markDirty({ portable: true });
+    }
+    this.emitDelta({ kind: 'profileUpserted', profile: updated });
+    return { ok: true };
+  }
+
+  private upsertZone(zone: SpatialZone): WorkspaceMutationResult {
+    if (!this.profiles.some((p) => p.id === zone.profileId)) {
+      return { ok: false, error: 'Profile not found for Spatial Zone.' };
+    }
+    const clean: SpatialZone = {
+      ...zone,
+      title: zone.title.trim() || 'Zone',
+      updatedAt: formatIso8601UtcSeconds(),
+    };
+    this.zonesById[clean.id] = clean;
+    if (this.sqlite) {
+      this.sqlite.runInTransaction(() => {
+        this.sqlite!.upsertZoneRow(clean);
+        this.enqueueSyncMutation(
+          'zone',
+          clean.id,
+          'upsert',
+          ['title', 'tint', 'geometry', 'state', 'zIndex'],
+          clean,
+          this.sqlite!.getZoneServerRev(clean.id)
+        );
+      });
+    } else {
+      this.markDirty({ portable: true });
+    }
+    this.emitDelta({ kind: 'zoneUpserted', zone: clean });
+    return { ok: true };
+  }
+
+  private deleteZone(zoneId: string, deleteContainedCards: boolean): WorkspaceMutationResult {
+    const existing = this.zonesById[zoneId];
+    if (!existing) return { ok: false, error: 'Zone not found.' };
+
+    // Restore any hidden cards if keeping cards, or delete contained cards if requested
+    const affectedCardIds = new Set<string>(existing.minimizedCardIds ?? []);
+    if (deleteContainedCards) {
+      const f = existing.expandedFrame;
+      for (const c of Object.values(this.cardsById)) {
+        if (c.profileId !== existing.profileId) continue;
+        const cx = c.frame.x + c.frame.width / 2;
+        const cy = c.frame.y + c.frame.height / 2;
+        if (cx >= f.x && cx <= f.x + f.width && cy >= f.y && cy <= f.y + f.height) {
+          affectedCardIds.add(c.id);
+        }
+      }
+      for (const cid of affectedCardIds) {
+        this.deleteCard(cid, true);
+      }
+    } else if (existing.isMinimized && affectedCardIds.size > 0) {
+      for (const cid of affectedCardIds) {
+        const card = this.cardsById[cid];
+        if (card && !card.isDedicatedVisible) {
+          this.updateCard(cid, { isDedicatedVisible: true });
+        }
+      }
+    }
+
+    const baseRev = this.sqlite ? this.sqlite.getZoneServerRev(zoneId) : 0;
+    delete this.zonesById[zoneId];
+    if (this.sqlite) {
+      this.sqlite.runInTransaction(() => {
+        this.sqlite!.deleteZoneRow(zoneId);
+        this.enqueueSyncMutation('zone', zoneId, 'delete', [], {}, baseRev);
+      });
+    } else {
+      this.markDirty({ portable: true });
+    }
+    this.emitDelta({ kind: 'zoneDeleted', zoneId });
+    return { ok: true };
+  }
+
   private createCard(
     cardType: CardType,
     usableSize: { width: number; height: number },
@@ -560,13 +734,10 @@ export class WorkspaceController {
     const maxZ = this.maxZByProfile.get(activeProfile.id) ?? 0;
     const frame = nextNewCardFrame(profileCardCount, usableSize, activeProfile.masterListFrame);
 
-    // Choose crisp visual defaults matching macOS card type conventions
+    // Choose crisp visual defaults matching macOS CardBehaviorRegistry conventions
+    const descriptor = getCardTypeDescriptor(cardType);
     const preset =
-      cardType === 'terminal'
-        ? CARD_COLOR_PRESETS.find((p) => p.id === 'midnight') ?? PRESET_PORCELAIN
-        : cardType === 'browser'
-          ? CARD_COLOR_PRESETS.find((p) => p.id === 'slate') ?? PRESET_PORCELAIN
-          : PRESET_PORCELAIN;
+      CARD_COLOR_PRESETS.find((p) => p.id === descriptor.defaultColorPresetId) ?? PRESET_PORCELAIN;
 
     const now = formatIso8601UtcSeconds();
     const card: Card = {
@@ -586,6 +757,8 @@ export class WorkspaceController {
       showMiniTerminalOnCard: cardType === 'terminal',
       browserURL: 'https://google.com',
       browserExpandedFrame: null,
+      presets: [],
+      typePayload: defaultPayloadForCardType(cardType),
       backgroundColorHex: preset.backgroundHex,
       foregroundColorHex: preset.foregroundHex,
       colorPresetId: preset.id,
@@ -667,7 +840,7 @@ export class WorkspaceController {
       updatedAt: formatIso8601UtcSeconds(),
     };
 
-    if (patch.segments !== undefined) {
+    if (patch.segments !== undefined || patch.typePayload !== undefined) {
       this.removeCardBacklinks(existing);
       this.addCardBacklinks(updated);
     }
@@ -700,7 +873,9 @@ export class WorkspaceController {
               g === 'cardDescription' ||
               g === 'segments' ||
               g === 'terminalConfig' ||
-              g === 'browserConfig'
+              g === 'browserConfig' ||
+              g === 'presets' ||
+              g === 'typePayload'
           )
         ) {
           this.recordRevisionIfApplicable(updated, 'auto', null);
@@ -719,7 +894,10 @@ export class WorkspaceController {
     } else {
       this.markDirty({ portable: true, local: clearedDraft });
     }
-    if (patch.imageAssetId !== undefined && patch.imageAssetId !== existing.imageAssetId) {
+    if (
+      (patch.imageAssetId !== undefined && patch.imageAssetId !== existing.imageAssetId) ||
+      (existing.cardType === 'file_board' && patch.typePayload !== undefined)
+    ) {
       this.pruneUnusedImages();
     }
     this.emitDelta({ kind: 'cardUpserted', card: updated });
@@ -828,12 +1006,12 @@ export class WorkspaceController {
     if (backlinks.length > 0) {
       const now = formatIso8601UtcSeconds();
       for (const parent of backlinks) {
-        const stripped = normalizeSegments(
-          parent.segments.filter(
-            (seg) => !(seg.type === 'reference' && seg.reference.targetCardId === cardId)
-          )
-        );
-        const updatedParent: Card = { ...parent, segments: stripped, updatedAt: now };
+        const cleaned = stripReferencesToCard(parent, cardId);
+        const updatedParent: Card = {
+          ...cleaned,
+          segments: normalizeSegments(cleaned.segments),
+          updatedAt: now,
+        };
         this.removeCardBacklinks(parent);
         this.addCardBacklinks(updatedParent);
         this.cardsById[parent.id] = updatedParent;
@@ -858,7 +1036,7 @@ export class WorkspaceController {
             'card',
             p.id,
             'upsert',
-            ['segments'],
+            ['segments', 'typePayload'],
             p,
             this.sqlite!.getCardServerRev(p.id)
           );
@@ -1082,6 +1260,10 @@ export class WorkspaceController {
       cleanOverride = {
         terminalDirectoryOverride: override.terminalDirectoryOverride?.trim() || null,
         terminalShellOverride: override.terminalShellOverride?.trim() || null,
+        bookmarksByKey: override.bookmarksByKey ?? undefined,
+        lastPlaceholderValues: override.lastPlaceholderValues ?? undefined,
+        recentPlaceholderValues: override.recentPlaceholderValues ?? undefined,
+        pinnedState: override.pinnedState ?? null,
       };
       nextOverrides[cardId] = cleanOverride;
     }
@@ -1207,6 +1389,8 @@ export class WorkspaceController {
       terminalShell: rev.snapshot.terminalShell,
       showMiniTerminalOnCard: rev.snapshot.showMiniTerminalOnCard,
       browserURL: rev.snapshot.browserURL,
+      presets: rev.snapshot.presets !== undefined ? rev.snapshot.presets : existing.presets,
+      typePayload: rev.snapshot.typePayload !== undefined ? rev.snapshot.typePayload : existing.typePayload,
       backgroundColorHex: normalizeHex(rev.snapshot.backgroundColorHex),
       foregroundColorHex: normalizeHex(rev.snapshot.foregroundColorHex),
       colorPresetId: rev.snapshot.colorPresetId,
@@ -1225,7 +1409,7 @@ export class WorkspaceController {
         'card',
         restored.id,
         'upsert',
-        ['title', 'cardDescription', 'segments', 'terminalConfig', 'browserConfig', 'appearance'],
+        ['title', 'cardDescription', 'segments', 'terminalConfig', 'browserConfig', 'presets', 'typePayload', 'appearance'],
         restored,
         this.sqlite!.getCardServerRev(restored.id)
       );
@@ -1279,15 +1463,18 @@ export class WorkspaceController {
       return { ok: true, createdCardId: restored.id };
     }
 
-    // Restore deleted workspace + its cards (remapping any colliding card IDs & internal @ references)
-    let parsed: { profile?: unknown; cards?: unknown[] };
+    // Restore deleted workspace + its zones & cards (remapping any colliding card/zone IDs & internal references)
+    let parsed: { profile?: unknown; zones?: unknown[]; cards?: unknown[] };
     try {
-      parsed = JSON.parse(item.snapshotJSON) as { profile?: unknown; cards?: unknown[] };
+      parsed = JSON.parse(item.snapshotJSON) as { profile?: unknown; zones?: unknown[]; cards?: unknown[] };
     } catch {
       return { ok: false, error: 'Deleted workspace snapshot is unreadable.' };
     }
     const decodedProfile = decodeProfile(parsed.profile);
     if (!decodedProfile) return { ok: false, error: 'Deleted workspace snapshot is invalid.' };
+    const decodedZones = (Array.isArray(parsed.zones) ? parsed.zones : [])
+      .map(decodeSpatialZone)
+      .filter((z): z is SpatialZone => z !== null);
     const decodedCards = (Array.isArray(parsed.cards) ? parsed.cards : [])
       .map(decodeCard)
       .filter((c): c is Card => c !== null);
@@ -1312,22 +1499,34 @@ export class WorkspaceController {
     for (const c of decodedCards) {
       cardIdMap.set(c.id, this.cardsById[c.id] ? newUpperUUID() : c.id);
     }
+    const profileIdMap = new Map<string, string>([[decodedProfile.id, newProfileId]]);
     const now = formatIso8601UtcSeconds();
     const restoredCards: Card[] = decodedCards.map((c) => {
       const cid = cardIdMap.get(c.id)!;
       const img = c.imageAssetId && this.imageStore.hasAsset(c.imageAssetId) ? c.imageAssetId : null;
+      const remapped = remapCardReferences(c, cardIdMap, profileIdMap);
       return {
-        ...c,
+        ...remapped,
         id: cid,
         profileId: newProfileId,
         imageAssetId: img,
         labelMode: c.labelMode === 'image' && !img ? 'text' : c.labelMode,
-        segments: remapSegmentsCardIds(c.segments, cardIdMap),
+        segments: normalizeSegments(remapped.segments),
         updatedAt: now,
       };
     });
+    const restoredZones: SpatialZone[] = decodedZones.map((z) => ({
+      ...z,
+      id: this.zonesById[z.id] ? newUpperUUID() : z.id,
+      profileId: newProfileId,
+      minimizedCardIds: (z.minimizedCardIds ?? []).map((id) => cardIdMap.get(id) ?? id),
+      updatedAt: now,
+    }));
 
     this.profiles = [...this.profiles, restoredProfile];
+    for (const z of restoredZones) {
+      this.zonesById[z.id] = z;
+    }
     for (const restoredCard of restoredCards) {
       this.cardsById[restoredCard.id] = restoredCard;
     }
@@ -1341,10 +1540,14 @@ export class WorkspaceController {
         'workspace',
         restoredProfile.id,
         'upsert',
-        ['name', 'creationOrder', 'masterListFrame'],
+        ['name', 'creationOrder', 'masterListFrame', 'appBindings'],
         restoredProfile,
         0
       );
+      for (const z of restoredZones) {
+        this.sqlite!.upsertZoneRow(z);
+        this.enqueueSyncMutation('zone', z.id, 'upsert', ['title', 'tint', 'geometry', 'state', 'zIndex'], z, 0);
+      }
       for (const restoredCard of restoredCards) {
         this.sqlite!.upsertCardRow(restoredCard);
         this.enqueueSyncMutation('card', restoredCard.id, 'upsert', ALL_CARD_FIELD_GROUPS, restoredCard, 0);
@@ -1415,12 +1618,29 @@ export class WorkspaceController {
       throw new WorkspaceExchangeError('invalidFormat', preflightPlanErr);
     }
 
-    // Stage 3A: Sanitize & stage all embedded PNGs through pixel-bomb + EXIF-stripping pipeline
+    // Stage 3A: Sanitize & stage all embedded PNGs + File Board Managed Vault files
     const staged = stageEmbeddedImages(envelope.embeddedAssets, this.imageStore);
+    const stagedVault = stageEmbeddedVaultAssets(envelope.embeddedVaultAssets, this.imageStore);
 
     const remapAsset = (assetId: string | null): string | null => {
       if (!assetId) return null;
       return staged.assetIdRemap[assetId] ?? (this.imageStore.hasAsset(assetId) ? assetId : null);
+    };
+
+    const remapVaultPayload = (card: Card): Card => {
+      if (card.cardType !== 'file_board' || !card.typePayload) return card;
+      const payload = card.typePayload as FileBoardPayload;
+      return {
+        ...card,
+        typePayload: {
+          ...payload,
+          items: (payload.items ?? []).map((item) => {
+            if (item.mode !== 'managed' || !item.assetSha256) return item;
+            const mapped = stagedVault.assetIdRemap[item.assetSha256] ?? item.assetSha256;
+            return { ...item, assetSha256: mapped };
+          }),
+        },
+      };
     };
 
     const now = formatIso8601UtcSeconds();
@@ -1446,6 +1666,10 @@ export class WorkspaceController {
         id: p.id,
         rev: this.sqlite ? this.sqlite.getProfileServerRev(p.id) : 0,
       }));
+      const prevZoneIds = Object.keys(this.zonesById).map((id) => ({
+        id,
+        rev: this.sqlite ? this.sqlite.getZoneServerRev(id) : 0,
+      }));
       const prevCardIds = Object.keys(this.cardsById).map((id) => ({
         id,
         rev: this.sqlite ? this.sqlite.getCardServerRev(id) : 0,
@@ -1456,14 +1680,18 @@ export class WorkspaceController {
       }));
 
       const nextProfiles = [...envelope.profiles].sort((a, b) => a.creationOrder - b.creationOrder);
+      const nextZonesById: Record<string, SpatialZone> = {};
+      for (const z of envelope.zones ?? []) {
+        nextZonesById[z.id] = { ...z };
+      }
       const nextCardsById: Record<string, Card> = {};
       for (const card of envelope.cards) {
         const mappedImg = remapAsset(card.imageAssetId);
-        nextCardsById[card.id] = {
+        nextCardsById[card.id] = remapVaultPayload({
           ...card,
           imageAssetId: mappedImg,
           labelMode: card.labelMode === 'image' && !mappedImg ? 'text' : card.labelMode,
-        };
+        });
       }
 
       let nextSettings = envelope.appearance
@@ -1494,6 +1722,7 @@ export class WorkspaceController {
       }
 
       this.profiles = nextProfiles;
+      this.zonesById = nextZonesById;
       this.cardsById = nextCardsById;
       this.rebuildIndexes();
       this.portableSettings = nextSettings;
@@ -1505,6 +1734,7 @@ export class WorkspaceController {
 
       if (this.sqlite) {
         const survivingProfileIds = new Set(nextProfiles.map((p) => p.id));
+        const survivingZoneIds = new Set(Object.keys(nextZonesById));
         const survivingCardIds = new Set(Object.keys(nextCardsById));
         const survivingThemeIds = new Set(nextSettings.customThemes.map((t) => t.id));
         this.sqlite.runInTransaction(() => {
@@ -1516,6 +1746,11 @@ export class WorkspaceController {
           for (const old of prevCardIds) {
             if (!survivingCardIds.has(old.id)) {
               this.enqueueSyncMutation('card', old.id, 'delete', [], {}, old.rev);
+            }
+          }
+          for (const old of prevZoneIds) {
+            if (!survivingZoneIds.has(old.id)) {
+              this.enqueueSyncMutation('zone', old.id, 'delete', [], {}, old.rev);
             }
           }
           for (const old of prevProfileIds) {
@@ -1533,9 +1768,19 @@ export class WorkspaceController {
               'workspace',
               p.id,
               'upsert',
-              ['name', 'creationOrder', 'masterListFrame'],
+              ['name', 'creationOrder', 'masterListFrame', 'appBindings'],
               p,
               this.sqlite!.getProfileServerRev(p.id)
+            );
+          }
+          for (const z of Object.values(nextZonesById)) {
+            this.enqueueSyncMutation(
+              'zone',
+              z.id,
+              'upsert',
+              ['title', 'tint', 'geometry', 'state', 'zIndex'],
+              z,
+              this.sqlite!.getZoneServerRev(z.id)
             );
           }
           for (const c of Object.values(nextCardsById)) {
@@ -1571,8 +1816,8 @@ export class WorkspaceController {
       return {
         importedProfileCount: nextProfiles.length,
         importedCardCount: Object.keys(nextCardsById).length,
-        importedImageCount: staged.importedCount,
-        skippedImageCount: staged.skippedCount,
+        importedImageCount: staged.importedCount + stagedVault.importedCount,
+        skippedImageCount: staged.skippedCount + stagedVault.skippedCount,
         importedThemeCount: options.importCustomThemes ? envelope.customThemes.length : 0,
         firstImportedProfileId: nextProfiles[0]?.id ?? null,
       };
@@ -1650,16 +1895,30 @@ export class WorkspaceController {
       const targetProfileId = this.activeProfileId;
       let maxZ = this.maxZByProfile.get(targetProfileId) ?? 0;
       const insertedCards: Card[] = [];
+      const insertedZones: SpatialZone[] = [];
+
+      for (const z of envelope.zones ?? []) {
+        const newZone: SpatialZone = {
+          ...z,
+          id: newUpperUUID(),
+          profileId: targetProfileId,
+          minimizedCardIds: (z.minimizedCardIds ?? []).map((id) => cardIdMap.get(id) ?? id),
+          updatedAt: now,
+        };
+        this.zonesById[newZone.id] = newZone;
+        insertedZones.push(newZone);
+      }
 
       for (const card of envelope.cards) {
         const newId = cardIdMap.get(card.id)!;
         const mappedImg = remapAsset(card.imageAssetId);
         maxZ += 1;
+        const remapped = remapVaultPayload(remapCardReferences(card, cardIdMap));
         const cloned: Card = {
-          ...card,
+          ...remapped,
           id: newId,
           profileId: targetProfileId,
-          segments: remapSegmentsCardIds(card.segments, cardIdMap),
+          segments: normalizeSegments(remapped.segments),
           imageAssetId: mappedImg,
           labelMode: card.labelMode === 'image' && !mappedImg ? 'text' : card.labelMode,
           zIndex: maxZ,
@@ -1673,6 +1932,10 @@ export class WorkspaceController {
       this.portableSettings = nextSettings;
       if (this.sqlite) {
         this.sqlite.runInTransaction(() => {
+          for (const z of insertedZones) {
+            this.sqlite!.upsertZoneRow(z);
+            this.enqueueSyncMutation('zone', z.id, 'upsert', ['title', 'tint', 'geometry', 'state', 'zIndex'], z, 0);
+          }
           for (const card of insertedCards) {
             this.sqlite!.upsertCardRow(card);
             this.enqueueSyncMutation('card', card.id, 'upsert', ALL_CARD_FIELD_GROUPS, card, 0);
@@ -1696,8 +1959,8 @@ export class WorkspaceController {
       return {
         importedProfileCount: 0,
         importedCardCount: insertedCards.length,
-        importedImageCount: staged.importedCount,
-        skippedImageCount: staged.skippedCount,
+        importedImageCount: staged.importedCount + stagedVault.importedCount,
+        skippedImageCount: staged.skippedCount + stagedVault.skippedCount,
         importedThemeCount,
         firstImportedProfileId: targetProfileId,
       };
@@ -1722,17 +1985,33 @@ export class WorkspaceController {
       });
     }
 
+    const insertedZones: SpatialZone[] = [];
+    for (const z of envelope.zones ?? []) {
+      const newProfileId = profileIdMap.get(z.profileId);
+      if (!newProfileId) continue;
+      const newZone: SpatialZone = {
+        ...z,
+        id: newUpperUUID(),
+        profileId: newProfileId,
+        minimizedCardIds: (z.minimizedCardIds ?? []).map((id) => cardIdMap.get(id) ?? id),
+        updatedAt: now,
+      };
+      this.zonesById[newZone.id] = newZone;
+      insertedZones.push(newZone);
+    }
+
     const insertedCards: Card[] = [];
     for (const card of envelope.cards) {
       const newProfileId = profileIdMap.get(card.profileId);
       if (!newProfileId) continue;
       const newId = cardIdMap.get(card.id)!;
       const mappedImg = remapAsset(card.imageAssetId);
+      const remapped = remapVaultPayload(remapCardReferences(card, cardIdMap, profileIdMap));
       const cloned: Card = {
-        ...card,
+        ...remapped,
         id: newId,
         profileId: newProfileId,
-        segments: remapSegmentsCardIds(card.segments, cardIdMap),
+        segments: normalizeSegments(remapped.segments),
         imageAssetId: mappedImg,
         labelMode: card.labelMode === 'image' && !mappedImg ? 'text' : card.labelMode,
         updatedAt: now,
@@ -1756,10 +2035,14 @@ export class WorkspaceController {
             'workspace',
             p.id,
             'upsert',
-            ['name', 'creationOrder', 'masterListFrame'],
+            ['name', 'creationOrder', 'masterListFrame', 'appBindings'],
             p,
             0
           );
+        }
+        for (const z of insertedZones) {
+          this.sqlite!.upsertZoneRow(z);
+          this.enqueueSyncMutation('zone', z.id, 'upsert', ['title', 'tint', 'geometry', 'state', 'zIndex'], z, 0);
         }
         for (const card of insertedCards) {
           this.sqlite!.upsertCardRow(card);
@@ -1785,8 +2068,8 @@ export class WorkspaceController {
     return {
       importedProfileCount: createdProfiles.length,
       importedCardCount: insertedCards.length,
-      importedImageCount: staged.importedCount,
-      skippedImageCount: staged.skippedCount,
+      importedImageCount: staged.importedCount + stagedVault.importedCount,
+      skippedImageCount: staged.skippedCount + stagedVault.skippedCount,
       importedThemeCount,
       firstImportedProfileId,
     };
@@ -1841,25 +2124,24 @@ export class WorkspaceController {
   }
 
   private addCardBacklinks(card: Card): void {
-    for (const seg of card.segments) {
-      if (seg.type !== 'reference') continue;
-      let parents = this.backlinksByTarget.get(seg.reference.targetCardId);
+    for (const targetId of getOutgoingReferencedCardIds(card)) {
+      if (targetId === card.id) continue;
+      let parents = this.backlinksByTarget.get(targetId);
       if (!parents) {
         parents = new Map<string, number>();
-        this.backlinksByTarget.set(seg.reference.targetCardId, parents);
+        this.backlinksByTarget.set(targetId, parents);
       }
       parents.set(card.id, (parents.get(card.id) ?? 0) + 1);
     }
   }
 
   private removeCardBacklinks(card: Card): void {
-    for (const seg of card.segments) {
-      if (seg.type !== 'reference') continue;
-      const parents = this.backlinksByTarget.get(seg.reference.targetCardId);
+    for (const targetId of getOutgoingReferencedCardIds(card)) {
+      const parents = this.backlinksByTarget.get(targetId);
       if (!parents) continue;
       parents.delete(card.id);
       if (parents.size === 0) {
-        this.backlinksByTarget.delete(seg.reference.targetCardId);
+        this.backlinksByTarget.delete(targetId);
       }
     }
   }
@@ -1912,11 +2194,13 @@ export class WorkspaceController {
   private pruneUnusedImages(): void {
     const referenced = new Set<string>();
     for (const card of Object.values(this.cardsById)) {
-      if (card.imageAssetId && isValidAssetId(card.imageAssetId)) {
-        referenced.add(card.imageAssetId);
+      for (const assetId of getReferencedAssetIds(card)) {
+        if (isValidAssetId(assetId)) {
+          referenced.add(assetId);
+        }
       }
     }
-    // Never prune images still referenced by Version History revisions, 30-day Trash, or Sync Outbox
+    // Never prune images or Managed Vault files still referenced by Version History revisions, 30-day Trash, or Sync Outbox
     if (this.sqlite) {
       for (const id of this.sqlite.allReferencedImageAssetIds()) {
         referenced.add(id);
@@ -2017,6 +2301,14 @@ export class WorkspaceController {
     baseRev: number
   ): void;
   private enqueueSyncMutation(
+    entityType: 'zone',
+    entityId: string,
+    operation: 'upsert' | 'delete',
+    changedFields: readonly string[],
+    payload: unknown,
+    baseRev: number
+  ): void;
+  private enqueueSyncMutation(
     entityType: 'preferences' | 'revision' | 'trash',
     entityId: string,
     operation: SyncMutationOperation,
@@ -2082,6 +2374,12 @@ function detectChangedCardFieldGroups(
   if (patch.browserURL !== undefined || patch.browserExpandedFrame !== undefined) {
     groups.add('browserConfig');
   }
+  if (patch.presets !== undefined) {
+    groups.add('presets');
+  }
+  if (patch.typePayload !== undefined) {
+    groups.add('typePayload');
+  }
   if (
     patch.labelMode !== undefined ||
     patch.showTitleOnCard !== undefined ||
@@ -2102,25 +2400,6 @@ function detectChangedCardFieldGroups(
     groups.add('frame');
   }
   return [...groups];
-}
-
-function remapSegmentsCardIds(
-  segments: Card['segments'],
-  cardIdMap: ReadonlyMap<string, string>
-): Card['segments'] {
-  return normalizeSegments(
-    segments.map((seg) =>
-      seg.type === 'reference'
-        ? {
-            type: 'reference',
-            reference: {
-              occurrenceId: newUpperUUID(),
-              targetCardId: cardIdMap.get(seg.reference.targetCardId) ?? seg.reference.targetCardId,
-            },
-          }
-        : seg
-    )
-  );
 }
 
 function disambiguateImportedName(baseName: string, existingLowercase: ReadonlySet<string>): string {

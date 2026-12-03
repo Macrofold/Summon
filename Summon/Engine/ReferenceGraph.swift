@@ -67,10 +67,8 @@ public enum ReferenceGraph {
         var entries: [BacklinkEntry] = []
         for card in cards where card.profileId == profileId {
             var count = 0
-            for segment in card.segments {
-                if case .reference(let ref) = segment, ref.targetCardId == targetCardId {
-                    count += 1
-                }
+            for outgoingId in card.allOutgoingReferencedCardIds where outgoingId == targetCardId {
+                count += 1
             }
             if count > 0 {
                 entries.append(BacklinkEntry(parentCard: card, occurrenceCount: count))
@@ -147,13 +145,12 @@ public enum ReferenceGraph {
             head += 1
             if !visited.insert(current).inserted { continue }
             guard let card = cardsById[current], card.profileId == profileId else { continue }
-            for segment in card.segments {
-                guard case .reference(let ref) = segment else { continue }
-                if ref.targetCardId == destination {
+            for targetId in card.allOutgoingReferencedCardIds {
+                if targetId == destination {
                     return true
                 }
-                if !visited.contains(ref.targetCardId) {
-                    queue.append(ref.targetCardId)
+                if !visited.contains(targetId) {
+                    queue.append(targetId)
                 }
             }
         }

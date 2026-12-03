@@ -512,10 +512,14 @@ public final class TerminalSessionManager {
         sessionsByCardId[cardId]?.isProcessRunning ?? false
     }
 
-    public func runConfiguredCommandIfIdle(for card: Card, workingDirectoryOverride: String? = nil) {
+    public func runConfiguredCommandIfIdle(
+        for card: Card,
+        workingDirectoryOverride: String? = nil,
+        commandOverride: String? = nil
+    ) {
         let effectiveDir = workingDirectoryOverride ?? card.terminalDirectory
         let session = getOrCreateSession(for: card, workingDirectoryOverride: effectiveDir)
-        session.runConfiguredCommandIfIdle(directory: effectiveDir, command: card.terminalCommand)
+        session.runConfiguredCommandIfIdle(directory: effectiveDir, command: commandOverride ?? card.terminalCommand)
     }
 
     public func terminateSession(for cardId: UUID) {

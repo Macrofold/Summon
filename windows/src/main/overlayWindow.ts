@@ -4,11 +4,16 @@
 import path from 'node:path';
 import { BrowserWindow, screen } from 'electron';
 import { IPC_CHANNELS } from '../shared/ipcContract';
+import { parseAcceleratorToWin32Vks } from '../shared/crossPlatformAppCatalog';
 import { BackdropBlurStyle, StoredRect } from '../shared/types';
 import { BackdropBlurService } from './backdropBlurService';
 import { WindowsNativeBridge, readNativeWindowHandle } from './win32Native';
 
 const BLUR_GRACE_MS = 300;
+const PEEK_POLL_INTERVAL_MS = 16;
+const PEEK_MAX_HOLD_MS = 30_000;
+
+export type OverlayInteractionState = 'hidden' | 'pendingTapOrPeek' | 'peeking' | 'interactive';
 
 export interface OverlayWindowOptions {
   win32: WindowsNativeBridge;
@@ -23,6 +28,7 @@ export interface OverlayWindowOptions {
     reduceTransparency: boolean;
   };
   getOwnHwnds?: () => ReadonlySet<bigint>;
+  onBeforeShowExternalApp?: (exeName: string | null) => { autoSwitchedAppName: string | null };
   onShown?: () => void;
   onHidden?: () => void;
 }
@@ -31,6 +37,9 @@ export class OverlayWindowController {
   private readonly opts: OverlayWindowOptions;
   private win: BrowserWindow | null = null;
   private visible = false;
+  private interactionState: OverlayInteractionState = 'hidden';
+  private isMainHotkeyHeld = false;
+  private peekPollTimer: ReturnType<typeof setInterval> | null = null;
   private previousHwnd = 0n;
   private invocationToken = 0;
   private lastShownAt = 0;
@@ -122,7 +131,7 @@ export class OverlayWindowController {
     this.syncBackdropBlurMaterial();
 
     this.win.on('blur', () => {
-      if (!this.visible) return;
+      if (!this.visible || this.interactionState !== 'interactive') return;
       if (this.auxiliaryModalCount > 0) return;
       if (performance.now() - this.lastShownAt < BLUR_GRACE_MS) return;
       // Deliberate app-switch dismissal: do NOT steal focus back!
@@ -177,22 +186,117 @@ export class OverlayWindowController {
     this.auxiliaryModalCount = Math.max(0, this.auxiliaryModalCount + (open ? 1 : -1));
   }
 
+  public getInteractionState(): OverlayInteractionState {
+    return this.interactionState;
+  }
+
   public toggle(ownHwnds: ReadonlySet<bigint>): void {
     if (this.isVisible()) {
-      this.hide({ restoreFocus: true, fastFade: false });
+      this.hide({ restoreFocus: this.interactionState === 'interactive', fastFade: false });
     } else {
       this.show(ownHwnds);
     }
   }
 
+  /**
+   * Handles global shortcut key-down with `550 ms` Hold-to-Peek without focus theft (`EXP08a`, `EXP-W1-PEEK-FOCUS`).
+   * Suppresses Win32 OS key-repeat while held and polls `GetAsyncKeyState` every 16 ms until key-up.
+   */
+  public handleHotkeyTrigger(
+    ownHwnds: ReadonlySet<bigint>,
+    opts: { holdToPeekEnabled: boolean; holdToPeekMs: number; accelerator: string }
+  ): void {
+    // Suppress OS key-repeat while shortcut is physically held
+    if (this.isMainHotkeyHeld) return;
+
+    if (this.isVisible()) {
+      this.hide({ restoreFocus: this.interactionState === 'interactive', fastFade: false });
+      return;
+    }
+
+    if (!opts.holdToPeekEnabled || !this.opts.win32.isNativeWindows) {
+      this.show(ownHwnds);
+      return;
+    }
+
+    this.isMainHotkeyHeld = true;
+    this.interactionState = 'pendingTapOrPeek';
+    this.showInternal(ownHwnds, { nonKeyInactive: true });
+
+    const { vkModifiers, vkKey } = parseAcceleratorToWin32Vks(opts.accelerator);
+    const thresholdMs = Math.max(350, Math.min(1000, opts.holdToPeekMs || 550));
+    const pressedAt = performance.now();
+
+    this.stopPeekPoller();
+    this.peekPollTimer = setInterval(() => {
+      const elapsed = performance.now() - pressedAt;
+      const stillDown =
+        elapsed < PEEK_MAX_HOLD_MS &&
+        Boolean(this.opts.win32.isAcceleratorPhysicallyDown?.(vkModifiers, vkKey));
+
+      if (stillDown) {
+        if (this.interactionState === 'pendingTapOrPeek' && elapsed >= thresholdMs) {
+          this.interactionState = 'peeking';
+          this.getWindow()?.webContents.send(IPC_CHANNELS.OVERLAY_PEEK_STATE_CHANGED, { peeking: true });
+        }
+        return;
+      }
+
+      // Key released!
+      this.stopPeekPoller();
+      this.isMainHotkeyHeld = false;
+      if (this.interactionState === 'pendingTapOrPeek') {
+        this.interactionState = 'interactive';
+        const w = this.getWindow();
+        if (w) {
+          this.lastShownAt = performance.now();
+          w.focus();
+        }
+      } else if (this.interactionState === 'peeking') {
+        this.hide({ restoreFocus: false, fastFade: true });
+      }
+    }, PEEK_POLL_INTERVAL_MS);
+    this.peekPollTimer.unref?.();
+  }
+
+  public promotePeekToInteractive(): void {
+    if (this.interactionState !== 'peeking' && this.interactionState !== 'pendingTapOrPeek') return;
+    this.stopPeekPoller();
+    this.isMainHotkeyHeld = false;
+    this.interactionState = 'interactive';
+    const w = this.getWindow();
+    if (w) {
+      w.webContents.send(IPC_CHANNELS.OVERLAY_PEEK_STATE_CHANGED, { peeking: false });
+      this.lastShownAt = performance.now();
+      w.focus();
+    }
+  }
+
+  private stopPeekPoller(): void {
+    if (this.peekPollTimer) {
+      clearInterval(this.peekPollTimer);
+      this.peekPollTimer = null;
+    }
+  }
+
   public show(ownHwnds: ReadonlySet<bigint>): void {
+    this.interactionState = 'interactive';
+    this.showInternal(ownHwnds, { nonKeyInactive: false });
+  }
+
+  private showInternal(ownHwnds: ReadonlySet<bigint>, opts: { nonKeyInactive: boolean }): void {
     const win = this.prewarm();
 
-    // Step 1: Capture previous foreground HWND BEFORE showing overlay
+    // Step 1: Capture previous foreground HWND & process exe name BEFORE showing overlay
     const fg = this.opts.win32.getForegroundWindow();
+    let externalExe: string | null = null;
     if (fg !== 0n && !ownHwnds.has(fg)) {
       this.previousHwnd = fg;
+      externalExe = this.opts.win32.getForegroundProcessExeName?.(fg) ?? null;
     }
+
+    // Step 1.5: Pre-paint App-Aware Auto-Profile Switching synchronously before OVERLAY_SHOWN
+    const autoSwitchRes = this.opts.onBeforeShowExternalApp?.(externalExe) ?? { autoSwitchedAppName: null };
 
     // Step 2: Lock to monitor containing pointer (DPI-independent DIP workArea excluding Taskbar)
     const cursor = screen.getCursorScreenPoint();
@@ -225,13 +329,20 @@ export class OverlayWindowController {
         invocationToken: expectedToken,
         scaleFactor: display.scaleFactor,
         backdropSnapshotDataUrl,
+        peeking: this.interactionState === 'peeking',
+        externalAppName: externalExe ? externalExe.replace(/\.exe$/i, '') : null,
+        autoSwitchedAppName: autoSwitchRes.autoSwitchedAppName,
       });
 
-      // Step 5: Refresh blur grace window right before show and present topmost without stealing virtual desktops
+      // Step 5: Present non-key (`showInactive`) for Hold-to-Peek or interactive (`show` + `focus`)
       this.lastShownAt = performance.now();
       win.setAlwaysOnTop(true, 'screen-saver');
-      win.show();
-      win.focus();
+      if (opts.nonKeyInactive) {
+        win.showInactive();
+      } else {
+        win.show();
+        win.focus();
+      }
       this.opts.onShown?.();
     };
 
@@ -247,6 +358,10 @@ export class OverlayWindowController {
   }
 
   public hide(opts: { restoreFocus?: boolean; fastFade?: boolean } = {}): void {
+    this.stopPeekPoller();
+    this.isMainHotkeyHeld = false;
+    const wasInteractive = this.interactionState === 'interactive';
+    this.interactionState = 'hidden';
     const win = this.getWindow();
     if (!win || !this.visible) return;
     this.visible = false;
@@ -254,7 +369,7 @@ export class OverlayWindowController {
     win.webContents.send(IPC_CHANNELS.OVERLAY_HIDDEN);
     win.hide();
 
-    if (opts.restoreFocus && this.previousHwnd !== 0n) {
+    if (opts.restoreFocus && wasInteractive && this.previousHwnd !== 0n) {
       const own = this.opts.getOwnHwnds ? this.opts.getOwnHwnds() : new Set<bigint>([this.getNativeHwnd()]);
       this.opts.win32.restoreForegroundWindow(this.previousHwnd, own);
     }

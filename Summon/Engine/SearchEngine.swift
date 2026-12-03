@@ -371,10 +371,8 @@ public enum SearchEngine {
     ) -> Set<UUID> {
         var reverseAdj: [UUID: [UUID]] = [:]
         for entry in entries {
-            for segment in entry.card.segments {
-                if case .reference(let ref) = segment {
-                    reverseAdj[ref.targetCardId, default: []].append(entry.card.id)
-                }
+            for targetId in entry.card.allOutgoingReferencedCardIds {
+                reverseAdj[targetId, default: []].append(entry.card.id)
             }
         }
 

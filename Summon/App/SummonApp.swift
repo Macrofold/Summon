@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var store: CanvasStore?
     private var hotKeyManager: GlobalHotKeyManager?
     private var overlayController: OverlayWindowController?
+    private var pinnedManager: PinnedCardsWindowManager?
     private var statusBarController: StatusBarController?
     private var settingsWindow: NSWindow?
 
@@ -55,12 +56,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let store = CanvasStore(persistence: persistence)
         let hotKeyManager = GlobalHotKeyManager()
         let overlayController = OverlayWindowController(store: store)
+        let pinnedManager = PinnedCardsWindowManager(store: store)
         let statusBarController = StatusBarController(store: store, hotKeyManager: hotKeyManager)
+        statusBarController.pinnedManager = pinnedManager
 
         self.store = store
         self.hotKeyManager = hotKeyManager
         self.overlayController = overlayController
+        self.pinnedManager = pinnedManager
         self.statusBarController = statusBarController
+
+        store.onTogglePinCard = { [weak pinnedManager] cardId in
+            pinnedManager?.togglePin(cardId: cardId)
+        }
 
         overlayController.onOpenSettings = { [weak self] in
             self?.openSettingsWindow()
@@ -97,6 +105,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         applyAppAppearance(store.settings.appearancePreference)
         registerShortcut(store.settings.shortcut)
         syncLoginItemStatusFromSystem()
+        pinnedManager.restoreSavedPinsIfEnabled()
 
         // Present the floating canvas immediately on manual launch (Finder / Spotlight / Applications)
         // so users and App Review see immediate feedback instead of a silent menu-bar-only launch.
@@ -175,8 +184,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     // MARK: - Shortcut & Appearance
 
     private func registerShortcut(_ shortcut: GlobalShortcut) {
-        hotKeyManager?.register(shortcut: shortcut) { [weak self] in
-            self?.overlayController?.toggleOverlay()
+        hotKeyManager?.register(
+            shortcut: shortcut,
+            onPressed: { [weak self] in
+                self?.overlayController?.handleMainHotKeyPressed()
+            },
+            onReleased: { [weak self] in
+                self?.overlayController?.handleMainHotKeyReleased()
+            }
+        )
+        if let peekShortcut = store?.settings.peekShortcut {
+            hotKeyManager?.registerDedicatedPeek(
+                shortcut: peekShortcut,
+                onPressed: { [weak self] in
+                    self?.overlayController?.handleDedicatedPeekPressed()
+                },
+                onReleased: { [weak self] in
+                    self?.overlayController?.handleDedicatedPeekReleased()
+                }
+            )
         }
         if case .failed(_, _, let explanation) = hotKeyManager?.status {
             store?.errorBanner = explanation

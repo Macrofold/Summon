@@ -8,7 +8,16 @@ import {
   TrashItemRecord,
   WorkspaceActivityRecord,
 } from '../../shared/syncConflictResolver';
-import { Card, decodeCard, decodeCustomTheme, decodeProfile, isValidAssetId, newUpperUUID } from '../../shared/types';
+import {
+  Card,
+  decodeCard,
+  decodeCustomTheme,
+  decodeProfile,
+  decodeSpatialZone,
+  isValidAssetId,
+  newUpperUUID,
+} from '../../shared/types';
+import { getReferencedAssetIds } from '../../shared/cardBehaviorRegistry';
 import type { ImageAssetStore } from '../persistence/imageAssetStore';
 import { WindowsAuthSessionManager } from './authSession';
 import { LocalSyncDeviceMetadata, SummonSqliteStore } from './sqliteStore';
@@ -426,6 +435,7 @@ export class WindowsSyncCoordinator {
         const pulled = (await pullRes.json()) as {
           changes: {
             workspaces?: Array<Record<string, unknown>>;
+            zones?: Array<Record<string, unknown>>;
             cards?: Array<Record<string, unknown>>;
             customThemes?: Array<Record<string, unknown>>;
             revisions?: Array<Record<string, unknown>>;
@@ -478,6 +488,21 @@ export class WindowsSyncCoordinator {
             appliedRemoteEntities += 1;
           }
 
+          for (const zoneRaw of pulled.changes.zones ?? []) {
+            const zone = decodeSpatialZone(zoneRaw);
+            if (!zone) continue;
+            const deletedAtMs = typeof zoneRaw.deletedAt === 'string' ? Date.parse(zoneRaw.deletedAt) : null;
+            this.sqlite.applyPulledZone(zone, {
+              serverRev: Number(zoneRaw.serverRev ?? 1),
+              fieldTimestamps:
+                zoneRaw.fieldTimestamps && typeof zoneRaw.fieldTimestamps === 'object'
+                  ? (zoneRaw.fieldTimestamps as Record<string, number>)
+                  : {},
+              deletedAtMs,
+            });
+            appliedRemoteEntities += 1;
+          }
+
           for (const cardRaw of pulled.changes.cards ?? []) {
             const card = decodeCard(cardRaw);
             if (!card) continue;
@@ -491,14 +516,12 @@ export class WindowsSyncCoordinator {
               deletedAtMs,
             });
             appliedRemoteEntities += 1;
-            if (
-              deletedAtMs === null &&
-              this.imageStore &&
-              card.imageAssetId &&
-              isValidAssetId(card.imageAssetId) &&
-              !this.imageStore.hasAsset(card.imageAssetId)
-            ) {
-              missingAssetIds.add(card.imageAssetId);
+            if (deletedAtMs === null && this.imageStore) {
+              for (const assetId of getReferencedAssetIds(card)) {
+                if (isValidAssetId(assetId) && !this.imageStore.hasAsset(assetId)) {
+                  missingAssetIds.add(assetId);
+                }
+              }
             }
           }
 

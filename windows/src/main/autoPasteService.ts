@@ -34,19 +34,25 @@ export class AutoPasteService {
   public async copySnippetAndDismiss(
     req: CopySnippetAndDismissRequest
   ): Promise<CopySnippetAndDismissResponse> {
-    const snapshot = this.deps.getCardsSnapshot();
-    const resolved = resolveCard(req.cardId, req.profileId, snapshot);
-    if (!resolved.ok) {
-      return {
-        ok: false,
-        errorMessage: resolved.message,
-        didAutoPaste: false,
-        elevatedTargetFallback: false,
-      };
+    let textToCopy: string;
+    if (req.overridePlainText !== undefined) {
+      textToCopy = req.overridePlainText;
+    } else {
+      const snapshot = this.deps.getCardsSnapshot();
+      const resolved = resolveCard(req.cardId, req.profileId, snapshot);
+      if (!resolved.ok) {
+        return {
+          ok: false,
+          errorMessage: resolved.message,
+          didAutoPaste: false,
+          elevatedTargetFallback: false,
+        };
+      }
+      textToCopy = resolved.text;
     }
 
     // Always write resolved plain text cleanly to OS clipboard first
-    this.deps.clipboard.writePlainText(resolved.text);
+    this.deps.clipboard.writePlainText(textToCopy);
 
     const shouldAutoPaste = !req.skipAutoPaste && this.deps.isAutoPasteEnabled();
     if (!shouldAutoPaste) {

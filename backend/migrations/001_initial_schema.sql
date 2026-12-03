@@ -34,8 +34,10 @@ CREATE TABLE entitlements (
     plan                          TEXT NOT NULL DEFAULT 'basic',    -- 'basic' | 'pro'
     source                        TEXT NOT NULL DEFAULT 'none',     -- 'none' | 'trial' | 'apple_iap' | 'stripe'
     status                        TEXT NOT NULL DEFAULT 'inactive', -- 'active' | 'grace_period' | 'lapsed' | 'inactive'
+    pro_unlocked_permanently      BOOLEAN NOT NULL DEFAULT FALSE,
     stripe_customer_id            TEXT UNIQUE,
     stripe_subscription_id        TEXT UNIQUE,
+    stripe_pro_payment_intent_id  TEXT UNIQUE,
     apple_original_transaction_id TEXT UNIQUE,
     current_period_end            TIMESTAMPTZ,
     cloud_archive_until           TIMESTAMPTZ,                      -- >= current_period_end + 90 days on lapse
@@ -64,6 +66,7 @@ CREATE TABLE workspaces (
     creation_order            INT NOT NULL,
     master_list_frame         JSONB NOT NULL,
     master_list_scroll_offset DOUBLE PRECISION NOT NULL DEFAULT 0,
+    app_bindings              JSONB NOT NULL DEFAULT '[]',
     extra_fields              JSONB NOT NULL DEFAULT '{}',
     server_rev                BIGINT NOT NULL DEFAULT 1,
     field_timestamps          JSONB NOT NULL DEFAULT '{}',
@@ -74,6 +77,27 @@ CREATE TABLE workspaces (
 );
 CREATE INDEX idx_workspaces_owner ON workspaces(owner_user_id);
 CREATE INDEX idx_workspaces_owner_deleted ON workspaces(owner_user_id, deleted_at) WHERE deleted_at IS NOT NULL;
+
+CREATE TABLE zones (
+    id                        UUID PRIMARY KEY,
+    workspace_id              UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    owner_user_id             UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title                     TEXT NOT NULL,
+    tint                      TEXT NOT NULL DEFAULT 'neutral',
+    expanded_frame            JSONB NOT NULL,
+    collapsed_frame           JSONB NOT NULL,
+    is_minimized              BOOLEAN NOT NULL DEFAULT FALSE,
+    minimized_card_ids        JSONB NOT NULL DEFAULT '[]',
+    z_index                   INT NOT NULL DEFAULT 0,
+    server_rev                BIGINT NOT NULL DEFAULT 1,
+    field_timestamps          JSONB NOT NULL DEFAULT '{}',
+    deleted_at                TIMESTAMPTZ,
+    deleted_by_device_id      UUID,
+    created_at                TIMESTAMPTZ NOT NULL,
+    updated_at                TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_zones_owner ON zones(owner_user_id);
+CREATE INDEX idx_zones_workspace ON zones(workspace_id);
 
 CREATE TABLE cards (
     id                        UUID PRIMARY KEY,
@@ -100,6 +124,8 @@ CREATE TABLE cards (
     has_been_displayed        BOOLEAN NOT NULL DEFAULT TRUE,
     frame                     JSONB NOT NULL,
     z_index                   INT NOT NULL DEFAULT 0,
+    presets                   JSONB NOT NULL DEFAULT '[]',
+    type_payload              JSONB NOT NULL DEFAULT '{}',
     extra_fields              JSONB NOT NULL DEFAULT '{}',
     server_rev                BIGINT NOT NULL DEFAULT 1,
     field_timestamps          JSONB NOT NULL DEFAULT '{}',
@@ -193,7 +219,9 @@ CREATE TABLE assets (
     owner_user_id        UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     sha256               CHAR(64) NOT NULL,
     byte_size            INT NOT NULL,
-    s3_key               TEXT NOT NULL,                             -- users/<user_id>/assets/<sha256>.png
+    mime_type            TEXT NOT NULL DEFAULT 'image/png',
+    file_ext             TEXT NOT NULL DEFAULT 'png',
+    s3_key               TEXT NOT NULL,                             -- users/<user_id>/assets/<sha256>.<ext>
     uploaded_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (owner_user_id, sha256)
 );

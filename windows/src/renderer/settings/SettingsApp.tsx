@@ -308,6 +308,91 @@ export const SettingsApp: React.FC = () => {
             </label>
 
             <div style={{ borderTop: '1px solid var(--border)', paddingTop: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <h3 style={{ margin: 0, fontSize: 14.5 }}>Flow Multipliers (Peek, Pinning &amp; Auto-Switch)</h3>
+
+              <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={local.holdToPeekEnabled}
+                  onChange={(e) =>
+                    void mutate({
+                      type: 'updateLocalSettings',
+                      patch: { holdToPeekEnabled: e.target.checked },
+                    })
+                  }
+                  style={{ marginTop: 3 }}
+                />
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontWeight: 600 }}>Hold Global Shortcut to Peek (Zero Focus Theft)</div>
+                  <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                    Quick tap opens Summon interactively; holding past {local.holdToPeekThresholdMs ?? 550} ms peeks at your board
+                    without stealing focus from your active app and dismisses on key release.
+                  </div>
+                  {local.holdToPeekEnabled && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6 }}>
+                      <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>Hold threshold:</span>
+                      <input
+                        type="range"
+                        min={350}
+                        max={1000}
+                        step={50}
+                        value={local.holdToPeekThresholdMs ?? 550}
+                        onChange={(e) =>
+                          void mutate({
+                            type: 'updateLocalSettings',
+                            patch: { holdToPeekThresholdMs: Number(e.target.value) },
+                          })
+                        }
+                      />
+                      <span style={{ fontSize: 11.5, fontFamily: 'monospace' }}>{local.holdToPeekThresholdMs ?? 550} ms</span>
+                    </div>
+                  )}
+                </div>
+              </label>
+
+              <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={local.autoSwitchProfiles}
+                  onChange={(e) =>
+                    void mutate({
+                      type: 'updateLocalSettings',
+                      patch: { autoSwitchProfiles: e.target.checked },
+                    })
+                  }
+                  style={{ marginTop: 3 }}
+                />
+                <div>
+                  <div style={{ fontWeight: 600 }}>Auto-Switch Profile by Frontmost App</div>
+                  <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                    Automatically switches to the profile bound to your active app before the overlay appears.
+                    Press <strong>Ctrl+L</strong> in Quick-Jump to lock the current profile temporarily.
+                  </div>
+                </div>
+              </label>
+
+              <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={local.restorePinsOnLaunch}
+                  onChange={(e) =>
+                    void mutate({
+                      type: 'updateLocalSettings',
+                      patch: { restorePinsOnLaunch: e.target.checked },
+                    })
+                  }
+                  style={{ marginTop: 3 }}
+                />
+                <div>
+                  <div style={{ fontWeight: 600 }}>Restore Pinned Floating Cards on Launch</div>
+                  <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                    Reopens pinned Tear-Off cards (up to 6) in their saved screen positions when Summon starts.
+                  </div>
+                </div>
+              </label>
+            </div>
+
+            <div style={{ borderTop: '1px solid var(--border)', paddingTop: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
               <h3 style={{ margin: 0, fontSize: 14.5 }}>Terminal Defaults (This PC)</h3>
 
               <label style={{ display: 'flex', flexDirection: 'column', gap: 5, maxWidth: 340 }}>

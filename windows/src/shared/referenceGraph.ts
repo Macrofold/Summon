@@ -1,6 +1,7 @@
 // Reference DAG backlinks, validation & O(V+E) linear cycle counter mirroring Summon/Engine/ReferenceGraph.swift 1:1.
 
-import { Card, ContentSegment, compareCardsByTitleAndId, getCardReferencedIds } from './types';
+import { Card, ContentSegment, compareCardsByTitleAndId } from './types';
+import { getOutgoingReferencedCardIds } from './cardBehaviorRegistry';
 
 export interface BacklinkEntry {
   parentCard: Card;
@@ -61,8 +62,8 @@ export function directParentsOf(
   for (const card of cards) {
     if (card.profileId !== profileId) continue;
     let count = 0;
-    for (const seg of card.segments) {
-      if (seg.type === 'reference' && seg.reference.targetCardId === targetCardId) {
+    for (const refId of getOutgoingReferencedCardIds(card)) {
+      if (refId === targetCardId) {
         count += 1;
       }
     }
@@ -94,9 +95,7 @@ export function canReach(
     const card = cardsById[current];
     if (!card || card.profileId !== profileId) continue;
 
-    for (const seg of card.segments) {
-      if (seg.type !== 'reference') continue;
-      const nextId = seg.reference.targetCardId;
+    for (const nextId of getOutgoingReferencedCardIds(card)) {
       if (nextId === destination) return true;
       if (!visited.has(nextId)) {
         queue.push(nextId);
@@ -173,7 +172,7 @@ export function countCyclicReferencesLinear(
       if (color.has(startId)) continue;
       const startCard = cardsById[startId];
       const stack: Array<{ id: string; refs: string[]; nextIndex: number }> = [
-        { id: startId, refs: startCard ? getCardReferencedIds(startCard) : [], nextIndex: 0 },
+        { id: startId, refs: startCard ? getOutgoingReferencedCardIds(startCard) : [], nextIndex: 0 },
       ];
       color.set(startId, 1);
 
@@ -193,7 +192,7 @@ export function countCyclicReferencesLinear(
           cycleEdgeCount += 1;
         } else if (state === 0) {
           color.set(targetId, 1);
-          stack.push({ id: targetId, refs: getCardReferencedIds(target), nextIndex: 0 });
+          stack.push({ id: targetId, refs: getOutgoingReferencedCardIds(target), nextIndex: 0 });
         }
       }
     }

@@ -40,19 +40,238 @@ export interface Size {
 
 // MARK: - Content & References
 
+export type ChecklistOutputSeparator = 'double_newline' | 'single_newline' | 'markdown_bullets';
+
+export interface CardReferenceOptions {
+  checklistSeparator?: ChecklistOutputSeparator;
+  terminalLineCount?: number;
+  wrapInCodeFence?: boolean;
+  allowEmpty?: boolean;
+  autoRunIfNoResult?: boolean;
+}
+
 export interface CardReference {
   occurrenceId: string;
   targetCardId: string;
+  options?: CardReferenceOptions | null;
 }
 
 export type ContentSegment =
   | { type: 'text'; text: string }
   | { type: 'reference'; reference: CardReference };
 
-// MARK: - Card Type, Label Mode & Card
+// MARK: - Composable Payloads, Presets, Spatial Zones & App Bindings (EXP00)
+// Matches Summon/Models/ComposableModels.swift 1:1 on the wire (flat `typePayload`, discriminated by `card.cardType`).
 
-export type CardType = 'snippet' | 'terminal' | 'browser';
-export const ALL_CARD_TYPES: readonly CardType[] = ['snippet', 'terminal', 'browser'] as const;
+export interface CardPlaceholderPreset {
+  id: string;
+  name: string;
+  values: Record<string, string>;
+  isDefaultPreset?: boolean;
+}
+
+export interface ChecklistItem {
+  id: string;
+  text: string;
+  isChecked: boolean;
+  defaultChecked?: boolean;
+  linkedCardId?: string | null;
+  updatedAtMs: number;
+}
+
+export interface ChecklistPayload {
+  items: ChecklistItem[];
+  outputSeparator: ChecklistOutputSeparator;
+}
+
+export interface ScratchpadPayload {
+  markdown: string;
+  isLocked: boolean;
+}
+
+export type FileBoardViewMode = 'grid' | 'list';
+export type FileBoardStorageMode = 'managed' | 'shortcut';
+export type FileBoardItemMode = 'managed' | 'shortcut' | 'url';
+
+export interface FileBoardItem {
+  id: string;
+  name: string;
+  mode: FileBoardItemMode;
+  assetSha256?: string | null;
+  fileExt: string;
+  mimeType: string;
+  byteSize: number;
+  shortcutPath?: string | null;
+  webUrl?: string | null;
+  addedAtMs: number;
+}
+
+export interface FileBoardPayload {
+  viewMode: FileBoardViewMode;
+  defaultStorageMode: FileBoardStorageMode;
+  items: FileBoardItem[];
+}
+
+export type LauncherKind = 'url' | 'apple_shortcut' | 'open_target' | 'system_preset';
+
+export interface LauncherPayload {
+  kind: LauncherKind;
+  target: string;
+  shortcutInputSegments: ContentSegment[];
+  confirmBeforeLaunch: boolean;
+  dismissOverlayOnLaunch: boolean;
+}
+
+export type MacroStepKind = 'card' | 'delay' | 'pin_toggle' | 'switch_profile';
+export type MacroAIRunMode = 'wait' | 'background';
+export type MacroBrowserAction = 'open' | 'minimize' | 'close';
+export type MacroPinAction = 'pin' | 'unpin';
+export type MacroErrorPolicy = 'stop_on_error' | 'continue';
+
+export interface MacroStep {
+  id: string;
+  kind: MacroStepKind;
+  targetCardId?: string | null;
+  aiRunMode: MacroAIRunMode;
+  browserAction: MacroBrowserAction;
+  pinAction: MacroPinAction;
+  delaySeconds: number;
+  targetProfileId?: string | null;
+}
+
+export interface MacroPayload {
+  steps: MacroStep[];
+  errorPolicy: MacroErrorPolicy;
+  dismissOverlayOnComplete: boolean;
+}
+
+export type AITaskNotifyMode = 'off' | 'finished_or_input' | 'input_only';
+export type AITaskDeliveryMode = 'save_in_card' | 'open_window_live' | 'auto_copy_paste';
+export type AITaskWorktreeMode = 'direct' | 'isolated_worktree';
+export type AITaskPermissionMode = 'interactive' | 'auto_edit' | 'autonomous_in_worktree';
+
+export interface AITaskPayload {
+  providerId: string;
+  modelId: string;
+  promptSegments: ContentSegment[];
+  systemInstructions: string;
+  rememberLastUsedInputs: boolean;
+  notifyMode: AITaskNotifyMode;
+  deliveryMode: AITaskDeliveryMode;
+  workingDirectory: string;
+  worktreeMode: AITaskWorktreeMode;
+  baseBranch: string;
+  branchPattern: string;
+  copyUntrackedEnv: boolean;
+  setupCommand: string;
+  permissionMode: AITaskPermissionMode;
+  expandedFrame?: StoredRect | null;
+}
+
+export type AIChatWorktreeMode = 'off' | 'isolated_worktree';
+
+export interface AIChatPayload {
+  providerId: string;
+  modelId: string;
+  workingDirectory: string;
+  worktreeMode: AIChatWorktreeMode;
+  baseBranch: string;
+  copyUntrackedEnv: boolean;
+  initialPrompt: string;
+  notifyOnIdlePrompt: boolean;
+  expandedFrame?: StoredRect | null;
+}
+
+export interface BaseCardOptionsPayload {
+  disablePlaceholders?: boolean;
+  rememberLastUsedInputs?: boolean;
+  tokenBudgetWarning?: number | null;
+}
+
+export type CardPayload =
+  | BaseCardOptionsPayload
+  | ChecklistPayload
+  | ScratchpadPayload
+  | FileBoardPayload
+  | LauncherPayload
+  | MacroPayload
+  | AITaskPayload
+  | AIChatPayload;
+
+export type SpatialZoneTint = 'neutral' | 'slate' | 'blue' | 'teal' | 'green' | 'amber' | 'rose' | 'violet';
+
+export interface SpatialZone {
+  id: string;
+  profileId: string;
+  title: string;
+  tint: SpatialZoneTint;
+  expandedFrame: StoredRect;
+  collapsedFrame: StoredRect;
+  isMinimized: boolean;
+  minimizedCardIds: string[];
+  zIndex: number;
+  createdAt: string;
+  updatedAt: string;
+  _unknownFields?: Record<string, unknown>;
+}
+
+export interface AppBindingRule {
+  canonicalAppId?: string | null;
+  macBundleIds: string[];
+  windowsExeNames: string[];
+  displayName: string;
+}
+
+export interface PinnedCardLocalState {
+  isPinned: boolean;
+  frame: StoredRect;
+  opacity: number;
+  clickThrough: boolean;
+  hideFromCapture: boolean;
+}
+
+export interface CustomCLIAgentProfile {
+  id: string;
+  name: string;
+  executable: string;
+  interactiveArgs: string[];
+  headlessTemplateArgs: string[];
+}
+
+export interface EmbeddedVaultAsset {
+  base64: string;
+  mimeType: string;
+  fileExt: string;
+}
+
+export type CardPickerCategory = 'composeAndVisuals' | 'runAndStage' | 'aiAndAgents';
+
+// MARK: - Card Type, Label Mode & Card (10 Active MVP Types)
+
+export type CardType =
+  | 'snippet'
+  | 'terminal'
+  | 'browser'
+  | 'checklist'
+  | 'scratchpad'
+  | 'file_board'
+  | 'launcher'
+  | 'macro'
+  | 'ai_task'
+  | 'ai_chat';
+
+export const ALL_CARD_TYPES: readonly CardType[] = [
+  'snippet',
+  'terminal',
+  'browser',
+  'checklist',
+  'scratchpad',
+  'file_board',
+  'launcher',
+  'macro',
+  'ai_task',
+  'ai_chat',
+] as const;
 
 export interface CardTypeMeta {
   id: CardType;
@@ -67,15 +286,15 @@ export const CARD_TYPE_META: Record<CardType, CardTypeMeta> = {
   snippet: {
     id: 'snippet',
     displayName: 'Snippet',
-    subtitle: 'Composable text snippet with live @ references and 1-click copy/paste',
+    subtitle: 'Composable text snippet with live @ references, {{variables}}, and 1-click paste',
     badgeIconName: 'doc.on.doc',
     defaultTitle: 'Untitled Snippet',
-    searchKeywords: 'snippet copy paste text prompt template note',
+    searchKeywords: 'snippet copy paste text prompt template note variable merge tag',
   },
   terminal: {
     id: 'terminal',
     displayName: 'Terminal',
-    subtitle: 'Embedded interactive shell & 1-click command runner (servers, Claude, CLIs)',
+    subtitle: 'Embedded interactive shell & 1-click command runner (servers, CLIs, scripts)',
     badgeIconName: 'terminal',
     defaultTitle: 'Terminal Action',
     searchKeywords: 'terminal shell command cli bash zsh powershell wsl cmd server npm python claude script run',
@@ -87,6 +306,62 @@ export const CARD_TYPE_META: Record<CardType, CardTypeMeta> = {
     badgeIconName: 'globe',
     defaultTitle: 'Web Page',
     searchKeywords: 'browser web url chrome edge site page localhost docs',
+  },
+  checklist: {
+    id: 'checklist',
+    displayName: 'Checklist',
+    subtitle: 'Interactive checklist & conditional prompt clause builder',
+    badgeIconName: 'checklist',
+    defaultTitle: 'Checklist',
+    searchKeywords: 'checklist todo task check list review clause conditional',
+  },
+  scratchpad: {
+    id: 'scratchpad',
+    displayName: 'Scratchpad',
+    subtitle: 'Always-ready rich Markdown note with 1-click read-only cheat sheet lock',
+    badgeIconName: 'note.text',
+    defaultTitle: 'Scratchpad',
+    searchKeywords: 'scratchpad note markdown cheat sheet memo doc text',
+  },
+  file_board: {
+    id: 'file_board',
+    displayName: 'File Board',
+    subtitle: 'Stage screenshots, PDFs, links, and local files for cross-app drag-and-drop',
+    badgeIconName: 'folder.badge.plus',
+    defaultTitle: 'File Board',
+    searchKeywords: 'file board dropzone shelf drop drag vault pdf attachment',
+  },
+  launcher: {
+    id: 'launcher',
+    displayName: 'Launcher',
+    subtitle: '1-click launcher for apps, URL templates, folders, and OS Shortcuts',
+    badgeIconName: 'arrow.up.forward.app',
+    defaultTitle: 'Launcher',
+    searchKeywords: 'launcher open app url folder shortcut deeplink',
+  },
+  macro: {
+    id: 'macro',
+    displayName: 'Macro',
+    subtitle: 'Chain multiple cards, URLs, AI tasks, and pin toggles into one action',
+    badgeIconName: 'bolt.circle',
+    defaultTitle: 'Macro',
+    searchKeywords: 'macro workflow chain sequence batch automate multi step',
+  },
+  ai_task: {
+    id: 'ai_task',
+    displayName: 'AI Task',
+    subtitle: 'Composable AI prompt or coding agent run with streaming Markdown & git worktrees',
+    badgeIconName: 'sparkles',
+    defaultTitle: 'AI Task',
+    searchKeywords: 'ai task agent claude codex gemini openai ollama prompt llm worktree',
+  },
+  ai_chat: {
+    id: 'ai_chat',
+    displayName: 'AI Quick Chat',
+    subtitle: 'Instant interactive CLI coding agent terminal (Claude Code, Codex, custom CLIs)',
+    badgeIconName: 'bubble.left.and.text.bubble.right',
+    defaultTitle: 'AI Quick Chat',
+    searchKeywords: 'ai chat claude code codex interactive agent cli repl',
   },
 };
 
@@ -113,6 +388,9 @@ export interface Card {
   browserURL: string;
   browserExpandedFrame: StoredRect | null;
 
+  presets?: CardPlaceholderPreset[];
+  typePayload?: CardPayload | null;
+
   backgroundColorHex: string;
   foregroundColorHex: string;
   colorPresetId: string | null;
@@ -138,6 +416,7 @@ export interface Profile {
   creationOrder: number;
   masterListFrame: StoredRect;
   masterListScrollOffset: number;
+  appBindings?: AppBindingRule[];
   _unknownFields?: Record<string, unknown>;
 }
 
@@ -230,6 +509,7 @@ export interface PortableSettings {
 export interface PortableStoreSnapshot {
   schemaVersion: number;
   profiles: Profile[];
+  zones?: SpatialZone[];
   cards: Card[];
   settings: PortableSettings;
   _unknownFields?: Record<string, unknown>;
@@ -254,6 +534,10 @@ export interface ShortcutsByOS {
 export interface CardLocalOverride {
   terminalDirectoryOverride?: string | null;
   terminalShellOverride?: string | null;
+  bookmarksByKey?: Record<string, string>;
+  lastPlaceholderValues?: Record<string, string>;
+  recentPlaceholderValues?: Record<string, string[]>;
+  pinnedState?: PinnedCardLocalState | null;
 }
 
 export interface LocalDeviceSettings {
@@ -265,6 +549,13 @@ export interface LocalDeviceSettings {
   defaultTerminalShell: string | null;
   terminalCtrlCCopiesWhenSelected: boolean;
   lastSelectedProfileId: string | null;
+  holdToPeekEnabled?: boolean;
+  holdToPeekThresholdMs?: number;
+  peekShortcutsByOS?: ShortcutsByOS;
+  autoSwitchProfiles?: boolean;
+  restorePinsOnLaunch?: boolean;
+  customCLIAgents?: CustomCLIAgentProfile[];
+  hasCompletedOnboarding?: boolean;
   cardLocalOverrides: Record<string, CardLocalOverride>;
   drafts: CardDraft[];
   _unknownFields?: Record<string, unknown>;
@@ -280,6 +571,7 @@ export interface ExportOptions {
   sanitizeForSharing: boolean;
   clearTerminalCommands: boolean;
   clearPrivateBrowserURLs: boolean;
+  stripPresets?: boolean;
   omitImages: boolean;
 }
 
@@ -303,10 +595,12 @@ export interface SummonExportEnvelope {
   sourcePlatform: string;
   sanitized: boolean;
   profiles: Profile[];
+  zones?: SpatialZone[];
   cards: Card[];
   appearance: PortableSettings | null;
   customThemes: CustomTheme[];
   embeddedAssets: Record<string, string>;
+  embeddedVaultAssets?: Record<string, EmbeddedVaultAsset>;
 }
 
 export interface ImportPreviewSummary {
@@ -317,11 +611,14 @@ export interface ImportPreviewSummary {
   isRawStoreRecovery: boolean;
   profileCount: number;
   singleProfileName: string | null;
+  zoneCount?: number;
   snippetCount: number;
   terminalCount: number;
   browserCount: number;
+  cardCountsByType?: Partial<Record<CardType, number>>;
   totalCardCount: number;
   embeddedImageCount: number;
+  embeddedVaultFileCount?: number;
   skippedInvalidAssetCount: number;
   customThemeCount: number;
   orphanCardsDropped: number;
@@ -504,7 +801,11 @@ export function isCardLocalOverrideEmpty(override: CardLocalOverride | undefined
   if (!override) return true;
   const dirEmpty = !override.terminalDirectoryOverride || override.terminalDirectoryOverride.trim().length === 0;
   const shellEmpty = !override.terminalShellOverride || override.terminalShellOverride.trim().length === 0;
-  return dirEmpty && shellEmpty;
+  const bmEmpty = !override.bookmarksByKey || Object.keys(override.bookmarksByKey).length === 0;
+  const lastEmpty = !override.lastPlaceholderValues || Object.keys(override.lastPlaceholderValues).length === 0;
+  const recentEmpty = !override.recentPlaceholderValues || Object.keys(override.recentPlaceholderValues).length === 0;
+  const pinnedEmpty = !override.pinnedState;
+  return dirEmpty && shellEmpty && bmEmpty && lastEmpty && recentEmpty && pinnedEmpty;
 }
 
 // MARK: - Factory Defaults & Unknown-Field-Preserving Decoding/Encoding
@@ -549,7 +850,7 @@ function decodeOptionalStoredRect(raw: unknown): StoredRect | null {
   return { x: raw.x, y: raw.y, width: raw.width, height: raw.height };
 }
 
-const VALID_CARD_TYPES = new Set<string>(['snippet', 'terminal', 'browser']);
+const VALID_CARD_TYPES = new Set<string>(ALL_CARD_TYPES);
 const VALID_LABEL_MODES = new Set<string>(['text', 'icon', 'image']);
 const VALID_APPEARANCE_PREFS = new Set<string>(['system', 'light', 'dark']);
 const VALID_FONT_STYLES = new Set<string>(['system', 'serif', 'rounded', 'monospaced']);
@@ -564,19 +865,25 @@ const VALID_SURFACE_EFFECTS = new Set<string>([
   'crtPhosphor',
 ]);
 const VALID_TEXT_SCALES = new Set<string>(['standard', 'large', 'extraLarge']);
+const VALID_ZONE_TINTS = new Set<string>(['neutral', 'slate', 'blue', 'teal', 'green', 'amber', 'rose', 'violet']);
 
 const CARD_KNOWN_KEYS = new Set([
   'id', 'profileId', 'cardType', 'title', 'cardDescription', 'segments',
   'labelMode', 'showTitleOnCard', 'symbolName', 'imageAssetId',
   'terminalDirectory', 'terminalCommand', 'terminalShell', 'showMiniTerminalOnCard',
-  'browserURL', 'browserExpandedFrame',
+  'browserURL', 'browserExpandedFrame', 'presets', 'typePayload',
   'backgroundColorHex', 'foregroundColorHex', 'colorPresetId',
   'isDedicatedVisible', 'hasBeenDisplayedOnCanvas', 'frame', 'zIndex',
   'createdAt', 'updatedAt',
 ]);
 
 const PROFILE_KNOWN_KEYS = new Set([
-  'id', 'name', 'createdAt', 'creationOrder', 'masterListFrame', 'masterListScrollOffset',
+  'id', 'name', 'createdAt', 'creationOrder', 'masterListFrame', 'masterListScrollOffset', 'appBindings',
+]);
+
+const ZONE_KNOWN_KEYS = new Set([
+  'id', 'profileId', 'title', 'tint', 'expandedFrame', 'collapsedFrame',
+  'isMinimized', 'minimizedCardIds', 'zIndex', 'createdAt', 'updatedAt',
 ]);
 
 const OVERRIDES_KNOWN_KEYS = new Set([
@@ -631,6 +938,13 @@ export function createDefaultLocalDeviceSettings(lastSelectedProfileId: string |
     defaultTerminalShell: null,
     terminalCtrlCCopiesWhenSelected: true,
     lastSelectedProfileId,
+    holdToPeekEnabled: true,
+    holdToPeekThresholdMs: 550,
+    peekShortcutsByOS: { macos: null, windows: null },
+    autoSwitchProfiles: true,
+    restorePinsOnLaunch: true,
+    customCLIAgents: [],
+    hasCompletedOnboarding: false,
     cardLocalOverrides: {},
     drafts: [],
   };
@@ -649,11 +963,13 @@ export function createFirstLaunchSnapshot(now: Date = new Date()): {
     creationOrder: 0,
     masterListFrame: { x: 920, y: 48, width: 320, height: 520 },
     masterListScrollOffset: 0,
+    appBindings: [],
   };
   return {
     portable: {
       schemaVersion: CURRENT_SCHEMA_VERSION,
       profiles: [personal],
+      zones: [],
       cards: [],
       settings: createDefaultPortableSettings(),
     },
@@ -790,10 +1106,49 @@ export function decodeProfile(raw: unknown): Profile | null {
       typeof raw.masterListScrollOffset === 'number' && Number.isFinite(raw.masterListScrollOffset)
         ? raw.masterListScrollOffset
         : 0,
+    appBindings: Array.isArray(raw.appBindings) ? (raw.appBindings as AppBindingRule[]) : [],
   };
   const extras = extractUnknownFields(raw, PROFILE_KNOWN_KEYS);
   if (extras) profile._unknownFields = extras;
   return profile;
+}
+
+export function decodeSpatialZone(raw: unknown): SpatialZone | null {
+  if (!isPlainRecord(raw)) return null;
+  if (!isValidUUID(raw.id) || !isValidUUID(raw.profileId) || typeof raw.title !== 'string') return null;
+  const now = new Date();
+  const expanded = decodeStoredRect(raw.expandedFrame, { x: 48, y: 48, width: 420, height: 280 });
+  const collapsed = decodeStoredRect(raw.collapsedFrame, { x: expanded.x, y: expanded.y, width: 112, height: 112 });
+  const zone: SpatialZone = {
+    id: normalizeUUID(raw.id),
+    profileId: normalizeUUID(raw.profileId),
+    title: raw.title,
+    tint: typeof raw.tint === 'string' && VALID_ZONE_TINTS.has(raw.tint) ? (raw.tint as SpatialZoneTint) : 'neutral',
+    expandedFrame: expanded,
+    collapsedFrame: collapsed,
+    isMinimized: typeof raw.isMinimized === 'boolean' ? raw.isMinimized : false,
+    minimizedCardIds: Array.isArray(raw.minimizedCardIds)
+      ? raw.minimizedCardIds.filter((v): v is string => isValidUUID(v)).map(normalizeUUID)
+      : [],
+    zIndex: typeof raw.zIndex === 'number' && Number.isFinite(raw.zIndex) ? Math.trunc(raw.zIndex) : 0,
+    createdAt: normalizeIso8601Timestamp(raw.createdAt, now),
+    updatedAt: normalizeIso8601Timestamp(raw.updatedAt, now),
+  };
+  const extras = extractUnknownFields(raw, ZONE_KNOWN_KEYS);
+  if (extras) zone._unknownFields = extras;
+  return zone;
+}
+
+export function serializeSpatialZone(zone: SpatialZone): Record<string, unknown> {
+  const { _unknownFields, ...known } = zone;
+  return {
+    ...(_unknownFields ?? {}),
+    ...known,
+    id: normalizeUUID(zone.id),
+    profileId: normalizeUUID(zone.profileId),
+    createdAt: normalizeIso8601Timestamp(zone.createdAt),
+    updatedAt: normalizeIso8601Timestamp(zone.updatedAt),
+  };
 }
 
 function decodeSegments(raw: unknown): ContentSegment[] {
@@ -806,13 +1161,14 @@ function decodeSegments(raw: unknown): ContentSegment[] {
     } else if (item.type === 'reference' && isPlainRecord(item.reference)) {
       const ref = item.reference;
       if (isValidUUID(ref.targetCardId)) {
-        parsed.push({
-          type: 'reference',
-          reference: {
-            occurrenceId: isValidUUID(ref.occurrenceId) ? normalizeUUID(ref.occurrenceId) : newUpperUUID(),
-            targetCardId: normalizeUUID(ref.targetCardId),
-          },
-        });
+        const nextRef: CardReference = {
+          occurrenceId: isValidUUID(ref.occurrenceId) ? normalizeUUID(ref.occurrenceId) : newUpperUUID(),
+          targetCardId: normalizeUUID(ref.targetCardId),
+        };
+        if (isPlainRecord(ref.options)) {
+          nextRef.options = ref.options as CardReferenceOptions;
+        }
+        parsed.push({ type: 'reference', reference: nextRef });
       }
     }
   }
@@ -848,6 +1204,10 @@ export function decodeCard(raw: unknown): Card | null {
     showMiniTerminalOnCard: typeof raw.showMiniTerminalOnCard === 'boolean' ? raw.showMiniTerminalOnCard : false,
     browserURL: typeof raw.browserURL === 'string' ? raw.browserURL : DEFAULT_BROWSER_URL,
     browserExpandedFrame: decodeOptionalStoredRect(raw.browserExpandedFrame),
+    presets: Array.isArray(raw.presets) ? (raw.presets as CardPlaceholderPreset[]) : [],
+    typePayload: isPlainRecord(raw.typePayload) && Object.keys(raw.typePayload).length > 0
+      ? (raw.typePayload as unknown as CardPayload)
+      : null,
     backgroundColorHex: typeof raw.backgroundColorHex === 'string' ? raw.backgroundColorHex : '#F5F2EC',
     foregroundColorHex: typeof raw.foregroundColorHex === 'string' ? raw.foregroundColorHex : '#332F2A',
     colorPresetId: typeof raw.colorPresetId === 'string' ? raw.colorPresetId : null,
@@ -900,6 +1260,14 @@ export function decodeLocalDeviceSettings(raw: unknown): LocalDeviceSettings {
           typeof val.terminalDirectoryOverride === 'string' ? val.terminalDirectoryOverride : null,
         terminalShellOverride:
           typeof val.terminalShellOverride === 'string' ? val.terminalShellOverride : null,
+        bookmarksByKey: isPlainRecord(val.bookmarksByKey) ? (val.bookmarksByKey as Record<string, string>) : undefined,
+        lastPlaceholderValues: isPlainRecord(val.lastPlaceholderValues)
+          ? (val.lastPlaceholderValues as Record<string, string>)
+          : undefined,
+        recentPlaceholderValues: isPlainRecord(val.recentPlaceholderValues)
+          ? (val.recentPlaceholderValues as Record<string, string[]>)
+          : undefined,
+        pinnedState: isPlainRecord(val.pinnedState) ? (val.pinnedState as unknown as PinnedCardLocalState) : null,
       };
       if (!isCardLocalOverrideEmpty(entry)) {
         overrides[normalizeUUID(key)] = entry;
@@ -914,7 +1282,9 @@ export function decodeLocalDeviceSettings(raw: unknown): LocalDeviceSettings {
   const knownLocalKeys = new Set([
     'schemaVersion', 'shortcutsByOS', 'launchAtLogin', 'showInDockOrTaskbar',
     'autoPasteEnabled', 'defaultTerminalShell', 'terminalCtrlCCopiesWhenSelected',
-    'lastSelectedProfileId', 'cardLocalOverrides', 'drafts',
+    'lastSelectedProfileId', 'holdToPeekEnabled', 'holdToPeekThresholdMs',
+    'peekShortcutsByOS', 'autoSwitchProfiles', 'restorePinsOnLaunch',
+    'customCLIAgents', 'hasCompletedOnboarding', 'cardLocalOverrides', 'drafts',
   ]);
 
   const result: LocalDeviceSettings = {
@@ -936,6 +1306,16 @@ export function decodeLocalDeviceSettings(raw: unknown): LocalDeviceSettings {
         ? raw.terminalCtrlCCopiesWhenSelected
         : defaults.terminalCtrlCCopiesWhenSelected,
     lastSelectedProfileId: isValidUUID(raw.lastSelectedProfileId) ? normalizeUUID(raw.lastSelectedProfileId) : null,
+    holdToPeekEnabled: typeof raw.holdToPeekEnabled === 'boolean' ? raw.holdToPeekEnabled : true,
+    holdToPeekThresholdMs:
+      typeof raw.holdToPeekThresholdMs === 'number' && Number.isFinite(raw.holdToPeekThresholdMs)
+        ? clampNumber(Math.round(raw.holdToPeekThresholdMs), 350, 1000)
+        : 550,
+    peekShortcutsByOS: isPlainRecord(raw.peekShortcutsByOS) ? (raw.peekShortcutsByOS as ShortcutsByOS) : { macos: null, windows: null },
+    autoSwitchProfiles: typeof raw.autoSwitchProfiles === 'boolean' ? raw.autoSwitchProfiles : true,
+    restorePinsOnLaunch: typeof raw.restorePinsOnLaunch === 'boolean' ? raw.restorePinsOnLaunch : true,
+    customCLIAgents: Array.isArray(raw.customCLIAgents) ? (raw.customCLIAgents as CustomCLIAgentProfile[]) : [],
+    hasCompletedOnboarding: typeof raw.hasCompletedOnboarding === 'boolean' ? raw.hasCompletedOnboarding : false,
     cardLocalOverrides: overrides,
     drafts,
   };
@@ -1047,6 +1427,7 @@ export function serializePortableStoreSnapshot(snapshot: PortableStoreSnapshot):
     ...(_unknownFields ?? {}),
     schemaVersion: known.schemaVersion,
     profiles: known.profiles.map(serializeProfile),
+    zones: (known.zones ?? []).map(serializeSpatialZone),
     cards: known.cards.map(serializeCard),
     settings: serializePortableSettings(known.settings),
   };

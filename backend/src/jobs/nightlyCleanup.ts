@@ -160,17 +160,25 @@ export async function runNightlyCleanup(params: {
     [mutationCutoff.toISOString()]
   );
 
-  // 5. Garbage-collect orphan PNG assets unreferenced by any surviving card OR revision snapshot.
+  // 5. Garbage-collect orphan assets unreferenced by any surviving card (label image OR File Board vault) OR revision snapshot.
   const orphanAssets = await params.db.query<AssetRow>(
     `/* query:cleanup.findOrphanAssets */
      SELECT a.* FROM assets a
      WHERE NOT EXISTS (
        SELECT 1 FROM cards c
-       WHERE c.owner_user_id = a.owner_user_id AND c.image_asset_id = a.sha256
+       WHERE c.owner_user_id = a.owner_user_id
+         AND (
+           c.image_asset_id = a.sha256
+           OR c.type_payload::text LIKE '%' || TRIM(a.sha256) || '%'
+         )
      )
      AND NOT EXISTS (
        SELECT 1 FROM card_revisions r
-       WHERE r.owner_user_id = a.owner_user_id AND r.snapshot->>'imageAssetId' = TRIM(a.sha256)
+       WHERE r.owner_user_id = a.owner_user_id
+         AND (
+           r.snapshot->>'imageAssetId' = TRIM(a.sha256)
+           OR r.snapshot::text LIKE '%' || TRIM(a.sha256) || '%'
+         )
      )`,
     []
   );

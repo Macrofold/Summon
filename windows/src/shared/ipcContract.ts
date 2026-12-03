@@ -7,6 +7,7 @@ import {
 } from './syncConflictResolver';
 import { AvailableShellInfo } from './terminalPathNormalizer';
 import {
+  AppBindingRule,
   Card,
   CardDraft,
   CardLocalOverride,
@@ -20,6 +21,7 @@ import {
   LocalDeviceSettings,
   PortableSettings,
   Profile,
+  SpatialZone,
   StoredRect,
   ValidatedImportPayload,
 } from './types';
@@ -34,6 +36,7 @@ export interface StoreHealthState {
 
 export interface WorkspaceBootstrapState {
   profiles: Profile[];
+  zones: SpatialZone[];
   cards: Card[];
   settings: PortableSettings;
   local: LocalDeviceSettings;
@@ -53,6 +56,9 @@ export type WorkspaceMutation =
   | { type: 'deleteProfile'; profileId: string }
   | { type: 'updateProfileMasterListFrame'; profileId: string; frame: StoredRect }
   | { type: 'updateProfileMasterListScroll'; profileId: string; scrollOffset: number }
+  | { type: 'updateProfileAppBindings'; profileId: string; appBindings: AppBindingRule[] }
+  | { type: 'upsertZone'; zone: SpatialZone }
+  | { type: 'deleteZone'; zoneId: string; deleteContainedCards?: boolean }
   | {
       type: 'createCard';
       cardType: CardType;
@@ -78,6 +84,8 @@ export type WorkspaceMutation =
           | 'showMiniTerminalOnCard'
           | 'browserURL'
           | 'browserExpandedFrame'
+          | 'presets'
+          | 'typePayload'
           | 'backgroundColorHex'
           | 'foregroundColorHex'
           | 'colorPresetId'
@@ -112,6 +120,8 @@ export type WorkspaceDeltaEvent =
   | { kind: 'fullReset'; state: WorkspaceBootstrapState }
   | { kind: 'cardUpserted'; card: Card }
   | { kind: 'cardDeleted'; cardId: string }
+  | { kind: 'zoneUpserted'; zone: SpatialZone }
+  | { kind: 'zoneDeleted'; zoneId: string }
   | { kind: 'profileUpserted'; profile: Profile }
   | { kind: 'profileDeleted'; profileId: string; nextActiveProfileId: string }
   | { kind: 'activeProfileChanged'; profileId: string }
@@ -126,6 +136,9 @@ export interface OverlayShownPayload {
   invocationToken: number;
   scaleFactor: number;
   backdropSnapshotDataUrl?: string | null;
+  peeking?: boolean;
+  externalAppName?: string | null;
+  autoSwitchedAppName?: string | null;
 }
 
 export interface SystemAppearancePayload {
@@ -148,6 +161,7 @@ export interface CopySnippetAndDismissRequest {
   cardId: string;
   profileId: string;
   skipAutoPaste: boolean; // true when Alt+Click is held
+  overridePlainText?: string; // supplied when EXP01 placeholders were resolved in renderer
 }
 
 export interface CopySnippetAndDismissResponse {
@@ -291,6 +305,11 @@ export const IPC_CHANNELS = {
   HOTKEY_REGISTER: 'hotkey:register',
   OVERLAY_SHOWN: 'overlay:shown',
   OVERLAY_HIDDEN: 'overlay:hidden',
+  OVERLAY_PEEK_STATE_CHANGED: 'overlay:peekStateChanged',
+  PIN_TOGGLE: 'pin:toggle',
+  PIN_SET_OPACITY: 'pin:setOpacity',
+  PIN_SET_CLICK_THROUGH: 'pin:setClickThrough',
+  PIN_SET_HIDE_CAPTURE: 'pin:setHideCapture',
   SYSTEM_APPEARANCE_CHANGED: 'system:appearanceChanged',
 
   // Clipboard & Auto-Paste
@@ -422,6 +441,11 @@ export interface SummonPreloadAPI {
   registerHotkey(accelerator: string): Promise<HotkeyRegistrationStatus>;
   onOverlayShown(listener: (payload: OverlayShownPayload) => void): () => void;
   onOverlayHidden(listener: () => void): () => void;
+  onOverlayPeekStateChanged(listener: (payload: { peeking: boolean }) => void): () => void;
+  pinToggle(cardId: string): Promise<{ ok: boolean; pinned?: boolean; error?: string }>;
+  pinSetOpacity(cardId: string, opacity: number): Promise<void>;
+  pinSetClickThrough(cardId: string, enabled: boolean): Promise<void>;
+  pinSetHideCapture(cardId: string, hidden: boolean): Promise<void>;
   onSystemAppearanceChanged(listener: (payload: SystemAppearancePayload) => void): () => void;
 
   // Clipboard & Auto-Paste

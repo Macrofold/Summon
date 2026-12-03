@@ -6,7 +6,7 @@
   "$defs": {
     "entityType": {
       "type": "string",
-      "enum": ["workspace", "card", "custom_theme", "preferences", "revision", "trash"]
+      "enum": ["workspace", "zone", "card", "custom_theme", "preferences", "revision", "trash"]
     },
     "mutationOperation": {
       "type": "string",
@@ -21,7 +21,9 @@
         "appearance",
         "frame",
         "terminalConfig",
-        "browserConfig"
+        "browserConfig",
+        "presets",
+        "typePayload"
       ]
     },
     "revisionKind": {
@@ -95,9 +97,10 @@
       "properties": {
         "changes": {
           "type": "object",
-          "required": ["workspaces", "cards", "customThemes", "preferences", "revisions", "trash"],
+          "required": ["workspaces", "zones", "cards", "customThemes", "preferences", "revisions", "trash"],
           "properties": {
             "workspaces": { "type": "array", "items": { "type": "object" } },
+            "zones": { "type": "array", "items": { "type": "object" } },
             "cards": { "type": "array", "items": { "type": "object" } },
             "customThemes": { "type": "array", "items": { "type": "object" } },
             "preferences": { "type": ["object", "null"] },

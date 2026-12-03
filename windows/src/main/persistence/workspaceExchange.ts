@@ -13,12 +13,16 @@ import {
   CURRENT_EXPORT_VERSION,
   CURRENT_SCHEMA_VERSION,
   Card,
+  CardType,
   CustomTheme,
+  EmbeddedVaultAsset,
   ExportOptions,
   ExportScope,
+  FileBoardPayload,
   ImportPreviewSummary,
   PortableSettings,
   Profile,
+  SpatialZone,
   SummonExportEnvelope,
   ValidatedImportPayload,
   compareCardsByTitleAndId,
@@ -26,17 +30,19 @@ import {
   decodeCustomTheme,
   decodePortableSettings,
   decodeProfile,
+  decodeSpatialZone,
   formatIso8601UtcSeconds,
-  getCardReferencedIds,
   isValidAssetId,
   normalizeIso8601Timestamp,
   serializeCard,
   serializeCustomTheme,
   serializePortableSettings,
   serializeProfile,
+  serializeSpatialZone,
   stringifySortedJson,
 } from '../../shared/types';
-import { ImageAssetStore, MAX_IMAGE_INPUT_BYTES } from './imageAssetStore';
+import { getOutgoingReferencedCardIds, sanitizeCardForSharing } from '../../shared/cardBehaviorRegistry';
+import { ImageAssetStore, MAX_IMAGE_INPUT_BYTES, MAX_VAULT_FILE_BYTES, sanitizeVaultExtension } from './imageAssetStore';
 
 export const MAX_IMPORT_FILE_BYTES = 100 * 1024 * 1024; // 100 MB safety cap
 
@@ -108,6 +114,7 @@ export function isPrivateOrLocalURL(rawURL: string): boolean {
 export function buildExportJson(params: {
   scope: ExportScope;
   profiles: readonly Profile[];
+  zones?: readonly SpatialZone[];
   cards: readonly Card[];
   portableSettings: PortableSettings;
   imageStore: ImageAssetStore;
@@ -119,12 +126,15 @@ export function buildExportJson(params: {
     sanitizeForSharing: params.options?.sanitizeForSharing ?? false,
     clearTerminalCommands: params.options?.clearTerminalCommands ?? false,
     clearPrivateBrowserURLs: params.options?.clearPrivateBrowserURLs ?? false,
+    stripPresets: params.options?.stripPresets ?? false,
     omitImages: params.options?.omitImages ?? false,
   };
   const homeDir = params.homeDirectory ?? os.homedir();
   const exportedAt = params.exportedAt ?? new Date();
+  const allZones = params.zones ?? [];
 
   let scopedProfiles: Profile[];
+  let scopedZones: SpatialZone[];
   let scopedCardsRaw: Card[];
   let scopedAppearance: PortableSettings | null;
   let scopedCustomThemes: CustomTheme[];
@@ -132,6 +142,9 @@ export function buildExportJson(params: {
   if (params.scope.kind === 'workspace') {
     scopedProfiles = [...params.profiles].sort((a, b) => a.creationOrder - b.creationOrder);
     const validProfileIds = new Set(scopedProfiles.map((p) => p.id));
+    scopedZones = allZones
+      .filter((z) => validProfileIds.has(z.profileId))
+      .sort((a, b) => a.zIndex - b.zIndex || a.id.localeCompare(b.id));
     scopedCardsRaw = params.cards
       .filter((c) => validProfileIds.has(c.profileId))
       .sort(compareCardsByTitleAndId);
@@ -145,6 +158,9 @@ export function buildExportJson(params: {
       throw new WorkspaceExchangeError('profileNotFound', 'The selected profile could not be found.');
     }
     scopedProfiles = [target];
+    scopedZones = allZones
+      .filter((z) => z.profileId === targetId)
+      .sort((a, b) => a.zIndex - b.zIndex || a.id.localeCompare(b.id));
     scopedCardsRaw = params.cards
       .filter((c) => c.profileId === targetId)
       .sort(compareCardsByTitleAndId);
@@ -155,40 +171,55 @@ export function buildExportJson(params: {
     scopedCustomThemes = activeCustom ? [activeCustom] : [];
   }
 
-  const sanitizedCards: Card[] = scopedCardsRaw.map((card) => {
-    const copy: Card = { ...card };
-    if (copy.cardType === 'terminal') {
-      if (options.sanitizeForSharing) {
-        copy.terminalDirectory = '';
-        if (options.clearTerminalCommands) {
-          copy.terminalCommand = '';
-        }
-      } else {
-        copy.terminalDirectory = normalizeForStorage(copy.terminalDirectory, homeDir);
-      }
-    } else if (
-      copy.cardType === 'browser' &&
-      options.sanitizeForSharing &&
-      options.clearPrivateBrowserURLs &&
-      isPrivateOrLocalURL(copy.browserURL)
-    ) {
-      copy.browserURL = '';
-    }
-    return copy;
-  });
+  const sanitizedCards: Card[] = scopedCardsRaw.map((card) =>
+    sanitizeCardForSharing(card, options, {
+      normalizeTerminalPath: (p) => normalizeForStorage(p, homeDir),
+      isPrivateOrLocalURL,
+    })
+  );
 
   const embeddedAssets: Record<string, string> = {};
+  const embeddedVaultAssets: Record<string, EmbeddedVaultAsset> = {};
   if (!options.omitImages) {
     const uniqueAssetIds = new Set<string>();
+    const vaultMetaBySha = new Map<string, { ext: string; mime: string }>();
     for (const card of sanitizedCards) {
       if (card.imageAssetId && isValidAssetId(card.imageAssetId)) {
         uniqueAssetIds.add(card.imageAssetId);
+      }
+      if (card.cardType === 'file_board' && card.typePayload) {
+        const fb = card.typePayload as FileBoardPayload;
+        for (const item of fb.items ?? []) {
+          if (item.mode === 'managed' && item.assetSha256 && isValidAssetId(item.assetSha256)) {
+            vaultMetaBySha.set(item.assetSha256, {
+              ext: sanitizeVaultExtension(item.fileExt),
+              mime: item.mimeType || 'application/octet-stream',
+            });
+          }
+        }
       }
     }
     for (const assetId of [...uniqueAssetIds].sort()) {
       const pngBytes = params.imageStore.readAssetBytes(assetId);
       if (pngBytes && pngBytes.byteLength > 0) {
         embeddedAssets[assetId] = pngBytes.toString('base64');
+      }
+    }
+    for (const [sha, meta] of [...vaultMetaBySha.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+      const vaultPath = params.imageStore.findVaultAssetPath(sha, meta.ext);
+      if (vaultPath) {
+        try {
+          const bytes = fs.readFileSync(vaultPath);
+          if (bytes.byteLength > 0 && bytes.byteLength <= MAX_VAULT_FILE_BYTES) {
+            embeddedVaultAssets[sha] = {
+              base64: bytes.toString('base64'),
+              mimeType: meta.mime,
+              fileExt: meta.ext,
+            };
+          }
+        } catch {
+          // Skip unreadable vault file
+        }
       }
     }
   }
@@ -202,10 +233,12 @@ export function buildExportJson(params: {
     sourcePlatform: 'windows',
     sanitized: options.sanitizeForSharing,
     profiles: scopedProfiles.map(serializeProfile),
+    zones: scopedZones.map(serializeSpatialZone),
     cards: sanitizedCards.map(serializeCard),
     appearance: scopedAppearance ? serializePortableSettings(scopedAppearance) : null,
     customThemes: scopedCustomThemes.map(serializeCustomTheme),
     embeddedAssets,
+    embeddedVaultAssets,
   };
 
   return stringifySortedJson(wireEnvelope, true);
@@ -282,6 +315,7 @@ export function inspectImportBytes(
   const obj = parsed as Record<string, unknown>;
 
   let rawProfiles: unknown[];
+  let rawZones: unknown[] = [];
   let rawCards: unknown[];
   let exportScope: string;
   let exportedAt: string;
@@ -290,6 +324,7 @@ export function inspectImportBytes(
   let appearance: PortableSettings | null;
   let customThemes: CustomTheme[];
   let rawEmbeddedAssets: Record<string, unknown>;
+  let rawEmbeddedVaultAssets: Record<string, unknown> = {};
   let isRawRecovery = false;
 
   if (typeof obj.format === 'string') {
@@ -315,6 +350,7 @@ export function inspectImportBytes(
       throw new WorkspaceExchangeError('invalidFormat', 'Selected file is not a valid Summon export.');
     }
     rawProfiles = obj.profiles;
+    rawZones = Array.isArray(obj.zones) ? obj.zones : [];
     rawCards = obj.cards;
     exportScope = typeof obj.exportScope === 'string' ? obj.exportScope : 'workspace';
     exportedAt = normalizeIso8601Timestamp(obj.exportedAt);
@@ -334,6 +370,10 @@ export function inspectImportBytes(
       obj.embeddedAssets && typeof obj.embeddedAssets === 'object' && !Array.isArray(obj.embeddedAssets)
         ? (obj.embeddedAssets as Record<string, unknown>)
         : {};
+    rawEmbeddedVaultAssets =
+      obj.embeddedVaultAssets && typeof obj.embeddedVaultAssets === 'object' && !Array.isArray(obj.embeddedVaultAssets)
+        ? (obj.embeddedVaultAssets as Record<string, unknown>)
+        : {};
   } else {
     // Raw `store.json` backup recovery import
     if (typeof obj.schemaVersion === 'number' && obj.schemaVersion > CURRENT_SCHEMA_VERSION) {
@@ -346,6 +386,7 @@ export function inspectImportBytes(
       throw new WorkspaceExchangeError('invalidFormat', 'Selected file is not a valid Summon export.');
     }
     rawProfiles = obj.profiles;
+    rawZones = Array.isArray(obj.zones) ? obj.zones : [];
     rawCards = obj.cards;
     exportScope = 'workspace';
     exportedAt = formatIso8601UtcSeconds(new Date());
@@ -372,6 +413,17 @@ export function inspectImportBytes(
     throw new WorkspaceExchangeError('emptyProfiles', 'The selected export file contains no profiles.');
   }
 
+  // Deduplicate zones belonging to valid profiles
+  const seenZoneIds = new Set<string>();
+  const survivingZones: SpatialZone[] = [];
+  for (const rawZ of rawZones) {
+    const z = decodeSpatialZone(rawZ);
+    if (z && seenProfileIds.has(z.profileId) && !seenZoneIds.has(z.id)) {
+      seenZoneIds.add(z.id);
+      survivingZones.push(z);
+    }
+  }
+
   // Filter orphan cards & deduplicate card IDs
   const seenCardIds = new Set<string>();
   const survivingCards: Card[] = [];
@@ -391,10 +443,23 @@ export function inspectImportBytes(
 
   // Validate embedded asset keys (strict 64-char lowercase hex)
   const validEmbeddedAssets: Record<string, string> = {};
+  const validEmbeddedVaultAssets: Record<string, EmbeddedVaultAsset> = {};
   let skippedInvalidAssetCount = 0;
   for (const [assetId, value] of Object.entries(rawEmbeddedAssets)) {
     if (isValidAssetId(assetId) && typeof value === 'string' && value.length > 0) {
       validEmbeddedAssets[assetId] = value;
+    } else {
+      skippedInvalidAssetCount += 1;
+    }
+  }
+  for (const [sha, value] of Object.entries(rawEmbeddedVaultAssets)) {
+    const v = value as Record<string, unknown> | null;
+    if (isValidAssetId(sha) && v && typeof v.base64 === 'string' && v.base64.length > 0) {
+      validEmbeddedVaultAssets[sha] = {
+        base64: v.base64,
+        mimeType: typeof v.mimeType === 'string' ? v.mimeType : 'application/octet-stream',
+        fileExt: sanitizeVaultExtension(typeof v.fileExt === 'string' ? v.fileExt : 'bin'),
+      };
     } else {
       skippedInvalidAssetCount += 1;
     }
@@ -414,31 +479,30 @@ export function inspectImportBytes(
   const cardsById: Record<string, Card> = {};
   for (const c of survivingCards) cardsById[c.id] = c;
 
-  let snippetCount = 0;
-  let terminalCount = 0;
-  let browserCount = 0;
+  const cardCountsByType: Partial<Record<CardType, number>> = {};
   let missingTerminalPaths = 0;
   let crossOSShells = 0;
   let danglingRefs = 0;
-  const snippetIdsByProfile = new Map<string, string[]>();
+  const refCardIdsByProfile = new Map<string, string[]>();
 
   for (const card of survivingCards) {
-    if (card.cardType === 'snippet') {
-      snippetCount += 1;
-      let list = snippetIdsByProfile.get(card.profileId);
+    cardCountsByType[card.cardType] = (cardCountsByType[card.cardType] ?? 0) + 1;
+    const outgoing = getOutgoingReferencedCardIds(card);
+    if (outgoing.length > 0) {
+      let list = refCardIdsByProfile.get(card.profileId);
       if (!list) {
         list = [];
-        snippetIdsByProfile.set(card.profileId, list);
+        refCardIdsByProfile.set(card.profileId, list);
       }
       list.push(card.id);
-      for (const targetId of getCardReferencedIds(card)) {
+      for (const targetId of outgoing) {
         const target = cardsById[targetId];
         if (!target || target.profileId !== card.profileId) {
           danglingRefs += 1;
         }
       }
-    } else if (card.cardType === 'terminal') {
-      terminalCount += 1;
+    }
+    if (card.cardType === 'terminal') {
       const resolved = resolveEffectiveTerminalConfig(card, undefined, {
         homeDirectory: homeDir,
         directoryExists: dirExists,
@@ -447,12 +511,10 @@ export function inspectImportBytes(
       });
       if (resolved.isFallbackToHome) missingTerminalPaths += 1;
       if (resolved.isUnsupportedOnCurrentOS) crossOSShells += 1;
-    } else {
-      browserCount += 1;
     }
   }
 
-  const cyclicRefs = countCyclicReferencesLinear(snippetIdsByProfile, cardsById);
+  const cyclicRefs = countCyclicReferencesLinear(refCardIdsByProfile, cardsById);
 
   const advisories: string[] = [];
   if (isRawRecovery) {
@@ -496,10 +558,12 @@ export function inspectImportBytes(
     sourcePlatform,
     sanitized,
     profiles: uniqueProfiles,
+    zones: survivingZones,
     cards: survivingCards,
     appearance,
     customThemes,
     embeddedAssets: validEmbeddedAssets,
+    embeddedVaultAssets: validEmbeddedVaultAssets,
   };
 
   const isWorkspaceScope = exportScope !== 'profile' || isRawRecovery;
@@ -511,11 +575,14 @@ export function inspectImportBytes(
     isRawStoreRecovery: isRawRecovery,
     profileCount: uniqueProfiles.length,
     singleProfileName: uniqueProfiles.length === 1 ? uniqueProfiles[0].name : null,
-    snippetCount,
-    terminalCount,
-    browserCount,
-    totalCardCount: snippetCount + terminalCount + browserCount,
+    zoneCount: survivingZones.length,
+    snippetCount: cardCountsByType.snippet ?? 0,
+    terminalCount: cardCountsByType.terminal ?? 0,
+    browserCount: cardCountsByType.browser ?? 0,
+    cardCountsByType,
+    totalCardCount: survivingCards.length,
     embeddedImageCount: Object.keys(validEmbeddedAssets).length,
+    embeddedVaultFileCount: Object.keys(validEmbeddedVaultAssets).length,
     skippedInvalidAssetCount,
     customThemeCount: customThemes.length,
     orphanCardsDropped: orphanCount,
@@ -528,6 +595,36 @@ export function inspectImportBytes(
   };
 
   return { envelope, summary, advisories };
+}
+
+export function stageEmbeddedVaultAssets(
+  embeddedVaultAssets: Readonly<Record<string, EmbeddedVaultAsset>> | undefined,
+  imageStore: ImageAssetStore
+): StagedImportAssets {
+  const assetIdRemap: Record<string, string> = {};
+  let importedCount = 0;
+  let skippedCount = 0;
+  if (!embeddedVaultAssets) return { assetIdRemap, importedCount, skippedCount };
+
+  for (const [oldSha, asset] of Object.entries(embeddedVaultAssets)) {
+    if (!isValidAssetId(oldSha) || !asset?.base64) {
+      skippedCount += 1;
+      continue;
+    }
+    try {
+      const bytes = Buffer.from(asset.base64.replace(/\s+/g, ''), 'base64');
+      if (bytes.byteLength === 0 || bytes.byteLength > MAX_VAULT_FILE_BYTES) {
+        skippedCount += 1;
+        continue;
+      }
+      const storedSha = imageStore.importVaultBuffer(bytes, asset.fileExt || 'bin');
+      assetIdRemap[oldSha] = storedSha;
+      importedCount += 1;
+    } catch {
+      skippedCount += 1;
+    }
+  }
+  return { assetIdRemap, importedCount, skippedCount };
 }
 
 /**

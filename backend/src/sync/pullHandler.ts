@@ -5,7 +5,8 @@ import {
   serializeCustomThemeWire,
   serializePreferencesWire,
   serializeRevisionWire,
-  serializeWorkspaceWire
+  serializeWorkspaceWire,
+  serializeZoneWire
 } from './serializers';
 import {
   SYNC_QUOTAS,
@@ -18,7 +19,8 @@ import {
   type PullResponse,
   type SyncChangeRow,
   type UserPreferencesRow,
-  type WorkspaceRow
+  type WorkspaceRow,
+  type ZoneRow
 } from '../types';
 
 /**
@@ -56,6 +58,7 @@ export async function handleSyncPull(params: {
   const nextCursor = page.length > 0 ? Number(page[page.length - 1].seq) : safeCursor;
 
   const workspaceIds = new Set<string>();
+  const zoneIds = new Set<string>();
   const cardIds = new Set<string>();
   const themeIds = new Set<string>();
   const revisionIds = new Set<string>();
@@ -66,6 +69,9 @@ export async function handleSyncPull(params: {
     switch (row.entity_type) {
       case 'workspace':
         workspaceIds.add(row.entity_id);
+        break;
+      case 'zone':
+        zoneIds.add(row.entity_id);
         break;
       case 'card':
         cardIds.add(row.entity_id);
@@ -94,6 +100,18 @@ export async function handleSyncPull(params: {
     );
     for (const row of res.rows) {
       workspaces.push(serializeWorkspaceWire(row));
+    }
+  }
+
+  const zones: Record<string, unknown>[] = [];
+  if (zoneIds.size > 0) {
+    const res = await params.db.query<ZoneRow>(
+      `/* query:zones.findByOwnerAndIds */
+       SELECT * FROM zones WHERE owner_user_id = $1 AND id = ANY($2::uuid[])`,
+      [params.ctx.userId, Array.from(zoneIds)]
+    );
+    for (const row of res.rows) {
+      zones.push(serializeZoneWire(row));
     }
   }
 
@@ -255,6 +273,7 @@ export async function handleSyncPull(params: {
   return {
     changes: {
       workspaces,
+      zones,
       cards,
       customThemes,
       preferences,

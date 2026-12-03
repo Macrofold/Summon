@@ -6,7 +6,8 @@ import {
   type CustomThemeRow,
   type UserPreferencesRow,
   type WorkspaceActivityRow,
-  type WorkspaceRow
+  type WorkspaceRow,
+  type ZoneRow
 } from '../types';
 
 export function serializeWorkspaceWire(row: WorkspaceRow): Record<string, unknown> {
@@ -18,6 +19,28 @@ export function serializeWorkspaceWire(row: WorkspaceRow): Record<string, unknow
     creationOrder: row.creation_order,
     masterListFrame: row.master_list_frame,
     masterListScrollOffset: row.master_list_scroll_offset,
+    appBindings: row.app_bindings ?? [],
+    serverRev: Number(row.server_rev),
+    fieldTimestamps: timestamps,
+    deletedAt: row.deleted_at ? toIsoWholeSecond(row.deleted_at) : null,
+    deletedByDeviceId: row.deleted_by_device_id ? row.deleted_by_device_id.toUpperCase() : null,
+    createdAt: toIsoWholeSecond(row.created_at),
+    updatedAt: toIsoWholeSecond(row.updated_at)
+  };
+}
+
+export function serializeZoneWire(row: ZoneRow): Record<string, unknown> {
+  const { timestamps } = extractFieldMetadata(row.field_timestamps);
+  return {
+    id: row.id.toUpperCase(),
+    profileId: row.workspace_id.toUpperCase(),
+    title: row.title,
+    tint: row.tint,
+    expandedFrame: row.expanded_frame,
+    collapsedFrame: row.collapsed_frame,
+    isMinimized: row.is_minimized,
+    minimizedCardIds: row.minimized_card_ids ?? [],
+    zIndex: row.z_index,
     serverRev: Number(row.server_rev),
     fieldTimestamps: timestamps,
     deletedAt: row.deleted_at ? toIsoWholeSecond(row.deleted_at) : null,
@@ -54,6 +77,8 @@ export function serializeCardWire(row: CardRow): Record<string, unknown> {
     hasBeenDisplayedOnCanvas: row.has_been_displayed,
     frame: row.frame,
     zIndex: row.z_index,
+    presets: row.presets ?? [],
+    typePayload: row.type_payload ?? {},
     serverRev: Number(row.server_rev),
     fieldTimestamps: timestamps,
     deletedAt: row.deleted_at ? toIsoWholeSecond(row.deleted_at) : null,

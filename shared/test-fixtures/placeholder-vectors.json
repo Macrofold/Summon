@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "fixedContext": {
+    "dateIso": "2026-12-04T18:15:09",
+    "clipboard": "ENG-482",
+    "activeApp": "Cursor"
+  },
+  "vectors": [
+    {
+      "id": "escaped-braces-and-windows-paths",
+      "template": "Literal \\{{Name}} and C:\\Users\\alex\\repo with {{Name}}",
+      "values": { "name": "Maya" },
+      "expectedInteractiveKeys": ["name"],
+      "expectedRendered": "Literal {{Name}} and C:\\Users\\alex\\repo with Maya"
+    },
+    {
+      "id": "react-jsx-non-trigger",
+      "template": "<div style={{ color: 'red', top: 0 }}>{{Title}}</div>",
+      "values": { "title": "Hello" },
+      "expectedInteractiveKeys": ["title"],
+      "expectedRendered": "<div style={{ color: 'red', top: 0 }}>Hello</div>"
+    },
+    {
+      "id": "handlebars-and-go-non-triggers",
+      "template": "{{#if active}}{{ .User }} -> {{Role=Engineer}}{{/if}}",
+      "values": {},
+      "expectedInteractiveKeys": ["role"],
+      "expectedRendered": "{{#if active}}{{ .User }} -> Engineer{{/if}}"
+    },
+    {
+      "id": "unclosed-and-multiline-non-triggers",
+      "template": "Open {{Unclosed and {{\nMulti\n}} and {{Valid}}",
+      "values": { "valid": "OK" },
+      "expectedInteractiveKeys": ["valid"],
+      "expectedRendered": "Open {{Unclosed and {{\nMulti\n}} and OK"
+    },
+    {
+      "id": "nested-system-token-in-default",
+      "template": "Ticket: {{Ticket={{clipboard}}}}, Due: {{Due={{date:+2 business days | MMM D, YYYY}}}}",
+      "values": {},
+      "expectedInteractiveKeys": ["ticket", "due"],
+      "expectedRendered": "Ticket: ENG-482, Due: Dec 8, 2026"
+    },
+    {
+      "id": "injection-safety-no-reparse",
+      "template": "Payload: {{Input}} | Clip: {{clipboard}}",
+      "values": { "input": "{{date}} and {{clipboard}}" },
+      "expectedInteractiveKeys": ["input"],
+      "expectedRendered": "Payload: {{date}} and {{clipboard}} | Clip: ENG-482"
+    },
+    {
+      "id": "system-tokens-only-no-interactive",
+      "template": "App={{active_app}} Date={{date}} Fmt={{date:ddd, MMM D}} Time={{time:h:mm a}} DT={{datetime}} +1w={{date:+1 weeks}}",
+      "values": {},
+      "expectedInteractiveKeys": [],
+      "expectedRendered": "App=Cursor Date=2026-12-04 Fmt=Fri, Dec 4 Time=6:15 pm DT=2026-12-04 18:15 +1w=2026-12-11"
+    },
+    {
+      "id": "select-toggle-optional-multiline",
+      "template": "Tone={{select: Tone | Direct, *Warm, Executive}}; {{toggle+: Tests | Include unit tests.}}{{toggle: Bench | Add benchmarks.}} CC={{optional: Reviewer}}\n{{multiline: Body=Line 1}}",
+      "values": {},
+      "expectedInteractiveKeys": ["tone", "tests", "bench", "reviewer", "body"],
+      "expectedRendered": "Tone=Warm; Include unit tests. CC=\nLine 1"
+    },
+    {
+      "id": "toggle-override-and-select-override",
+      "template": "{{select: Tone | Direct, *Warm}} | {{toggle+: Tests | Include tests.}} | {{toggle: Bench | Add bench.}}",
+      "values": { "tone": "Direct", "tests": "false", "bench": "true" },
+      "expectedInteractiveKeys": ["tone", "tests", "bench"],
+      "expectedRendered": "Direct |  | Add bench."
+    },
+    {
+      "id": "shellquote-and-urlencode",
+      "template": "git commit -m {{shellquote: Message}} && open https://example.com/?q={{urlencode: Query}}",
+      "values": { "message": "fix user's bug", "query": "a b&c=1" },
+      "expectedInteractiveKeys": ["message", "query"],
+      "expectedRendered": "git commit -m 'fix user'\\''s bug' && open https://example.com/?q=a%20b%26c%3D1"
+    },
+    {
+      "id": "dedup-case-insensitive-richer-control-wins",
+      "template": "Hi {{client}}, using {{select: Client | *Acme, Globex}} for {{ CLIENT }}",
+      "values": {},
+      "expectedInteractiveKeys": ["client"],
+      "expectedControlKindByKey": { "client": "select" },
+      "expectedRendered": "Hi Acme, using Acme for Acme"
+    }
+  ]
+}

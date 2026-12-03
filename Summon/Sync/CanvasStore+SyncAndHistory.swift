@@ -83,12 +83,15 @@ extension CanvasStore {
         if needsFullPortableReplace {
             batch.fullReplacePortable = makeCurrentPortableSnapshot()
             batch.fullReplaceProfileSyncMeta = profileSyncMeta
+            batch.fullReplaceZoneSyncMeta = zoneSyncMeta
             batch.fullReplaceCardSyncMeta = cardSyncMeta
             batch.fullReplaceCustomThemeSyncMeta = customThemeSyncMeta
             batch.fullReplacePortableSettingsSyncMeta = portableSettingsSyncMeta
             needsFullPortableReplace = false
             dirtyProfileIds.removeAll()
             deletedProfileIds.removeAll()
+            dirtyZoneIds.removeAll()
+            deletedZoneIds.removeAll()
             dirtyCardIds.removeAll()
             deletedCardIds.removeAll()
             dirtyCustomThemeIds.removeAll()
@@ -96,6 +99,7 @@ extension CanvasStore {
             dirtyPortableSettingsFlag = false
         } else if needPortable {
             let hadGranularPortable = !dirtyProfileIds.isEmpty || !deletedProfileIds.isEmpty
+                || !dirtyZoneIds.isEmpty || !deletedZoneIds.isEmpty
                 || !dirtyCardIds.isEmpty || !deletedCardIds.isEmpty
                 || !dirtyCustomThemeIds.isEmpty || !deletedCustomThemeIds.isEmpty
                 || dirtyPortableSettingsFlag
@@ -107,6 +111,13 @@ extension CanvasStore {
                     }
                 }
                 batch.deleteProfileIds = Array(deletedProfileIds)
+
+                for zid in dirtyZoneIds {
+                    if let zone = zonesById[zid] {
+                        batch.upsertZones.append((zone, zoneSyncMeta[zid] ?? SyncEntityMeta()))
+                    }
+                }
+                batch.deleteZoneIds = Array(deletedZoneIds)
 
                 for cid in dirtyCardIds {
                     if let card = cardsById[cid] {
@@ -139,6 +150,8 @@ extension CanvasStore {
             }
             dirtyProfileIds.removeAll()
             deletedProfileIds.removeAll()
+            dirtyZoneIds.removeAll()
+            deletedZoneIds.removeAll()
             dirtyCardIds.removeAll()
             deletedCardIds.removeAll()
             dirtyCustomThemeIds.removeAll()
@@ -273,6 +286,12 @@ extension CanvasStore {
         if prev.browserURL != next.browserURL
             || prev.browserExpandedFrame != next.browserExpandedFrame {
             changed.append(.browserConfig)
+        }
+        if prev.presets != next.presets {
+            changed.append(.presets)
+        }
+        if prev.typePayload != next.typePayload {
+            changed.append(.typePayload)
         }
         return changed
     }
@@ -514,7 +533,7 @@ extension CanvasStore {
         // Smart Trash Healing: single batched SQLite query for referenced cards currently sitting in 30-day Trash.
         var missingRefIds: [UUID] = []
         var seenRefIds = Set<UUID>()
-        for targetId in restoredCard.referencedCardIds where cardsById[targetId] == nil && seenRefIds.insert(targetId).inserted {
+        for targetId in restoredCard.allOutgoingReferencedCardIds where cardsById[targetId] == nil && seenRefIds.insert(targetId).inserted {
             missingRefIds.append(targetId)
         }
         let trashedRefs = persistence.fetchTrashItems(ids: missingRefIds).filter { $0.itemType == .card }
@@ -579,8 +598,8 @@ extension CanvasStore {
         recordActivity(profileId: card.profileId, eventType: .cardDeleted, targetCardId: card.id, targetTitle: card.title)
     }
 
-    internal func stageProfileTrashSnapshot(profile: Profile, cards: [Card]) {
-        let bundle = TrashProfileBundle(profile: profile, cards: cards)
+    internal func stageProfileTrashSnapshot(profile: Profile, zones: [SpatialZone] = [], cards: [Card]) {
+        let bundle = TrashProfileBundle(profile: profile, zones: zones, cards: cards)
         if let json = encodeJSONString(bundle) {
             pendingTrashItems.append(TrashItemRecord(
                 id: profile.id,
@@ -663,10 +682,20 @@ extension CanvasStore {
             restoredProfile.creationOrder = (profiles.map(\.creationOrder).max() ?? -1) + 1
             profiles.append(restoredProfile)
             cardIdsByProfile[restoredProfile.id] = []
+            zoneIdsByProfile[restoredProfile.id] = []
             profileSyncMeta[restoredProfile.id] = SyncEntityMeta(syncEnabled: true, serverRev: 0)
             dirtyProfileIds.insert(restoredProfile.id)
             deletedProfileIds.remove(restoredProfile.id)
-            enqueueWorkspaceUpsertIfSynced(restoredProfile, changedFields: ["name", "creationOrder", "masterListFrame"])
+            enqueueWorkspaceUpsertIfSynced(restoredProfile, changedFields: ["name", "creationOrder", "masterListFrame", "appBindings"])
+
+            for zone in bundle.zones {
+                zonesById[zone.id] = zone
+                zoneIdsByProfile[restoredProfile.id, default: []].insert(zone.id)
+                zoneSyncMeta[zone.id] = SyncEntityMeta(syncEnabled: true, serverRev: 0)
+                dirtyZoneIds.insert(zone.id)
+                deletedZoneIds.remove(zone.id)
+                enqueueZoneUpsertIfSynced(zone)
+            }
 
             for card in bundle.cards {
                 cardsById[card.id] = card
@@ -696,7 +725,7 @@ extension CanvasStore {
             ))
         }
         markDirtyAndCommitAsync(portable: true, local: false)
-        if item.snapshotJSON.contains("imageAssetId") {
+        if item.snapshotJSON.contains("imageAssetId") || item.snapshotJSON.contains("assetSha256") {
             pruneUnreferencedImageAssets()
         }
     }
@@ -707,13 +736,13 @@ extension CanvasStore {
     }
 
     /// Permanently removes the displayed Trash items locally, enqueues cloud Trash purges when signed in,
-    /// and prunes any newly orphaned label-image PNGs off `@MainActor`.
+    /// and prunes any newly orphaned label-image PNGs and Managed Vault assets off `@MainActor`.
     public func emptyWorkspaceTrash(items: [TrashItemRecord]) {
         guard !items.isEmpty else { return }
         var hadImageRef = false
         for item in items {
             pendingDeletedTrashIds.append(item.id)
-            if item.snapshotJSON.contains("imageAssetId") {
+            if item.snapshotJSON.contains("imageAssetId") || item.snapshotJSON.contains("assetSha256") {
                 hadImageRef = true
             }
             if canRunCloudSync {
@@ -831,18 +860,27 @@ extension CanvasStore {
             switch choice {
             case .keepCloudAndDuplicateLocal:
                 let existingNames = Set(profiles.map { $0.name.lowercased() })
+                let ownedZones = (zoneIdsByProfile[profileId] ?? []).compactMap { zonesById[$0] }
                 let ownedCards = (cardIdsByProfile[profileId] ?? []).compactMap { cardsById[$0] }
                 let nextOrder = (profiles.map(\.creationOrder).max() ?? -1) + 1
                 let dup = SyncConflictResolver.duplicateProfileAsLocalOnly(
                     profile: profile,
+                    zones: ownedZones,
                     cards: ownedCards,
                     nextCreationOrder: nextOrder,
                     existingProfileNamesLower: existingNames
                 )
                 profiles.append(dup.duplicatedProfile)
                 cardIdsByProfile[dup.duplicatedProfile.id] = []
+                zoneIdsByProfile[dup.duplicatedProfile.id] = []
                 profileSyncMeta[dup.duplicatedProfile.id] = SyncEntityMeta(syncEnabled: false, serverRev: 0)
                 dirtyProfileIds.insert(dup.duplicatedProfile.id)
+                for zone in dup.duplicatedZones {
+                    zonesById[zone.id] = zone
+                    zoneIdsByProfile[dup.duplicatedProfile.id, default: []].insert(zone.id)
+                    zoneSyncMeta[zone.id] = SyncEntityMeta(syncEnabled: false, serverRev: 0)
+                    dirtyZoneIds.insert(zone.id)
+                }
                 for card in dup.duplicatedCards {
                     cardsById[card.id] = card
                     cardIdsByProfile[dup.duplicatedProfile.id, default: []].insert(card.id)
@@ -891,6 +929,31 @@ extension CanvasStore {
             changedFields: ["deleted"],
             payloadJSON: "{}",
             baseRev: profileSyncMeta[profileId]?.serverRev ?? 0
+        ))
+    }
+
+    internal func enqueueZoneUpsertIfSynced(_ zone: SpatialZone, changedFields: [String] = ["title", "tintId", "expandedFrame", "collapsedFrame", "isCollapsed", "zIndex"]) {
+        guard canRunCloudSync && isProfileSyncEnabled(zone.profileId) else { return }
+        guard let payload = encodeJSONString(zone) else { return }
+        pendingOutboxRecords.append(SyncOutboxRecord(
+            entityType: .zone,
+            entityId: zone.id.uuidString,
+            operation: .upsert,
+            changedFields: changedFields,
+            payloadJSON: payload,
+            baseRev: zoneSyncMeta[zone.id]?.serverRev ?? 0
+        ))
+    }
+
+    internal func enqueueZoneDeleteIfSynced(zone: SpatialZone) {
+        guard canRunCloudSync && isProfileSyncEnabled(zone.profileId) else { return }
+        pendingOutboxRecords.append(SyncOutboxRecord(
+            entityType: .zone,
+            entityId: zone.id.uuidString,
+            operation: .delete,
+            changedFields: ["deleted"],
+            payloadJSON: "{}",
+            baseRev: zoneSyncMeta[zone.id]?.serverRev ?? 0
         ))
     }
 
@@ -1055,6 +1118,9 @@ extension CanvasStore {
         for pid in profileSyncMeta.keys {
             profileSyncMeta[pid] = SyncEntityMeta(syncEnabled: profileSyncMeta[pid]?.syncEnabled ?? true, serverRev: 0)
         }
+        for zid in zoneSyncMeta.keys {
+            zoneSyncMeta[zid] = SyncEntityMeta(syncEnabled: zoneSyncMeta[zid]?.syncEnabled ?? true, serverRev: 0)
+        }
         for cid in cardSyncMeta.keys {
             cardSyncMeta[cid] = SyncEntityMeta(syncEnabled: cardSyncMeta[cid]?.syncEnabled ?? true, serverRev: 0)
         }
@@ -1147,6 +1213,7 @@ extension CanvasStore {
 
         let fresh = Profile(name: "Personal", creationOrder: 0)
         profiles = [fresh]
+        zonesById = [:]
         cardsById = [:]
         draftsByCardId = [:]
         localCardOverrides = [:]
@@ -1155,6 +1222,7 @@ extension CanvasStore {
             settings.themeId = ThemeCatalog.defaultThemeId
         }
         profileSyncMeta = [fresh.id: SyncEntityMeta(syncEnabled: true, serverRev: 0)]
+        zoneSyncMeta = [:]
         cardSyncMeta = [:]
         customThemeSyncMeta = [:]
         portableSettingsSyncMeta = SyncEntityMeta(syncEnabled: true, serverRev: 0)
@@ -1168,7 +1236,10 @@ extension CanvasStore {
 
     public func enqueueFullLocalWorkspaceForInitialUpload() {
         for profile in profiles where isProfileSyncEnabled(profile.id) {
-            enqueueWorkspaceUpsertIfSynced(profile, changedFields: ["name", "creationOrder", "masterListFrame"])
+            enqueueWorkspaceUpsertIfSynced(profile, changedFields: ["name", "creationOrder", "masterListFrame", "appBindings"])
+        }
+        for zone in zonesById.values where isProfileSyncEnabled(zone.profileId) {
+            enqueueZoneUpsertIfSynced(zone)
         }
         for card in cardsById.values where isCardEffectivelySynced(card) {
             enqueueCardUpsertIfSynced(card, changedFields: CardFieldGroup.allCases)
@@ -1260,6 +1331,14 @@ extension CanvasStore {
                     meta.serverRev = item.serverRev
                     profileSyncMeta[uuid] = meta
                     dirtyProfileIds.insert(uuid)
+                    didMutate = true
+                }
+            case .zone:
+                if let uuid = UUID(uuidString: orig.entityId) {
+                    var meta = zoneSyncMeta[uuid] ?? SyncEntityMeta()
+                    meta.serverRev = item.serverRev
+                    zoneSyncMeta[uuid] = meta
+                    dirtyZoneIds.insert(uuid)
                     didMutate = true
                 }
             case .card:
@@ -1392,12 +1471,35 @@ extension CanvasStore {
             dirtyLocalDeviceStateFlag = true
         }
 
+        // 1B. Spatial Zones
+        for zoneDelta in changes.zones {
+            let zone = zoneDelta.zone
+            if zoneDelta.deletedAtMs != nil {
+                if let existing = zonesById.removeValue(forKey: zone.id) {
+                    zoneIdsByProfile[existing.profileId]?.remove(zone.id)
+                    zoneSyncMeta.removeValue(forKey: zone.id)
+                    dirtyZoneIds.remove(zone.id)
+                    deletedZoneIds.insert(zone.id)
+                    didMutatePortable = true
+                }
+                continue
+            }
+            guard cardIdsByProfile[zone.profileId] != nil else { continue }
+            if let prev = zonesById[zone.id], prev.profileId != zone.profileId {
+                zoneIdsByProfile[prev.profileId]?.remove(zone.id)
+            }
+            zonesById[zone.id] = zone
+            zoneIdsByProfile[zone.profileId, default: []].insert(zone.id)
+            zoneSyncMeta[zone.id] = SyncEntityMeta(syncEnabled: true, serverRev: zoneDelta.serverRev, fieldTimestampsMs: zoneDelta.fieldTimestamps)
+            dirtyZoneIds.insert(zone.id)
+            deletedZoneIds.remove(zone.id)
+            didMutatePortable = true
+        }
+
         // 2. Cards (with open-editor live cursor protection!)
         for cardDelta in changes.cards {
             let card = cardDelta.card
-            if let assetId = card.imageAssetId, ImageAssetStore.isValidAssetId(assetId) {
-                missingAssetIds.insert(assetId)
-            }
+            missingAssetIds.formUnion(CardBehaviorRegistry.referencedAssetIds(in: card))
 
             if cardDelta.deletedAtMs != nil {
                 crossBoundaryHintsByCardId.removeValue(forKey: card.id)

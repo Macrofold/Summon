@@ -62,6 +62,7 @@ public struct CardMergeOutcome: Equatable, Sendable {
 
 public struct OptionBDuplicateProfileResult: Equatable, Sendable {
     public let duplicatedProfile: Profile
+    public let duplicatedZones: [SpatialZone]
     public let duplicatedCards: [Card]
     public let cardIdMap: [UUID: UUID]
 }
@@ -131,7 +132,17 @@ public enum SyncConflictResolver {
             // (or when all fields share a single timestamp > 0 while baseRev < serverRev).
             let serverTouchedField = (serverFieldTs > baselineTs) || (timestamps.values.allSatisfy { $0 == serverFieldTs } && serverFieldTs > 0)
             if serverTouchedField && fieldDiffers(field, lhs: server.card, rhs: incoming.incomingCard) {
-                overlappingFields.append(field)
+                // Item-level LWW merge for Checklist cards merges disjoint checkbox toggles cleanly without conflict backups!
+                if field == .typePayload,
+                   server.card.cardType == .checklist,
+                   let serverChecklist = server.card.typePayload.checklistPayload,
+                   let incomingChecklist = incoming.incomingCard.typePayload.checklistPayload {
+                    let mergedChecklist = mergeChecklistPayloads(server: serverChecklist, incoming: incomingChecklist)
+                    mergedCard.typePayload = .checklist(mergedChecklist)
+                    timestamps[field.rawValue] = max(serverFieldTs, incoming.clientTimestampMs)
+                } else {
+                    overlappingFields.append(field)
+                }
             } else {
                 disjointFields.append(field)
             }
@@ -239,10 +250,11 @@ public enum SyncConflictResolver {
         return copy
     }
 
-    /// Option B Sync-OFF (Default): clones a synced workspace and all its cards into an independent local-only workspace
-    /// with freshly generated UUIDs and atomically remapped internal `@` references.
+    /// Option B Sync-OFF (Default): clones a synced workspace, its spatial zones, and all its cards into an
+    /// independent local-only workspace with freshly generated UUIDs and atomically remapped internal references.
     public static func duplicateProfileAsLocalOnly(
         profile: Profile,
+        zones: [SpatialZone] = [],
         cards: [Card],
         nextCreationOrder: Int,
         existingProfileNamesLower: Set<String>
@@ -255,8 +267,18 @@ public enum SyncConflictResolver {
             createdAt: Date(),
             creationOrder: nextCreationOrder,
             masterListFrame: profile.masterListFrame,
-            masterListScrollOffset: profile.masterListScrollOffset
+            masterListScrollOffset: profile.masterListScrollOffset,
+            appBindings: profile.appBindings
         )
+
+        let duplicatedZones: [SpatialZone] = zones.map { zone in
+            var copy = zone
+            copy.id = UUID()
+            copy.profileId = newProfileId
+            copy.createdAt = Date()
+            copy.updatedAt = Date()
+            return copy
+        }
 
         let cardIdMap = Dictionary(cards.map { ($0.id, UUID()) }, uniquingKeysWith: { first, _ in first })
         let duplicatedCards: [Card] = cards.compactMap { card in
@@ -264,17 +286,7 @@ public enum SyncConflictResolver {
             var copy = card
             copy.id = mappedId
             copy.profileId = newProfileId
-            copy.segments = card.segments.map { segment in
-                switch segment {
-                case .text(let s):
-                    return .text(s)
-                case .reference(let ref):
-                    return .reference(CardReference(
-                        occurrenceId: UUID(),
-                        targetCardId: cardIdMap[ref.targetCardId] ?? ref.targetCardId
-                    ))
-                }
-            }
+            CardBehaviorRegistry.remapCardReferences(in: &copy, using: cardIdMap)
             copy.createdAt = Date()
             copy.updatedAt = Date()
             return copy
@@ -282,21 +294,32 @@ public enum SyncConflictResolver {
 
         return OptionBDuplicateProfileResult(
             duplicatedProfile: newProfile,
+            duplicatedZones: duplicatedZones,
             duplicatedCards: duplicatedCards,
             cardIdMap: cardIdMap
         )
     }
 
-    /// Collects non-sensitive display hints for any `@`-reference on a synced Snippet card whose target card is `local_only`.
+    /// Collects non-sensitive display hints for any `@`-reference on a synced card whose target card is `local_only`.
     public static func crossBoundaryReferenceHints(
         for card: Card,
         cardsById: [UUID: Card],
         cardSyncMeta: [UUID: SyncEntityMeta],
         originDeviceName: String
     ) -> [CrossBoundaryReferenceHint] {
-        guard card.cardType == .snippet else { return [] }
+        let segments: [ContentSegment]
+        switch card.cardType {
+        case .snippet:
+            segments = card.segments
+        case .aiTask:
+            segments = card.typePayload.aiTaskPayload?.promptSegments ?? card.segments
+        case .launcher:
+            segments = card.typePayload.launcherPayload?.shortcutInputSegments ?? []
+        default:
+            return []
+        }
         var hints: [CrossBoundaryReferenceHint] = []
-        for segment in card.segments {
+        for segment in segments {
             if case .reference(let ref) = segment,
                let target = cardsById[ref.targetCardId],
                cardSyncMeta[ref.targetCardId]?.syncEnabled == false {
@@ -309,6 +332,34 @@ public enum SyncConflictResolver {
             }
         }
         return hints
+    }
+
+    /// Item-level Last-Write-Wins merge for `Checklist` payloads keyed by `item.id` + `updatedAtMs`.
+    public static func mergeChecklistPayloads(
+        server: ChecklistPayload,
+        incoming: ChecklistPayload
+    ) -> ChecklistPayload {
+        var byId: [UUID: ChecklistItem] = [:]
+        var orderedIds: [UUID] = []
+        for item in server.items {
+            byId[item.id] = item
+            orderedIds.append(item.id)
+        }
+        for item in incoming.items {
+            if let existing = byId[item.id] {
+                if item.updatedAtMs >= existing.updatedAtMs {
+                    byId[item.id] = item
+                }
+            } else {
+                byId[item.id] = item
+                orderedIds.append(item.id)
+            }
+        }
+        let mergedItems = orderedIds.compactMap { byId[$0] }
+        return ChecklistPayload(
+            items: mergedItems,
+            outputSeparator: incoming.outputSeparator
+        )
     }
 
     // MARK: - Field Helpers
@@ -342,6 +393,10 @@ public enum SyncConflictResolver {
         case .browserConfig:
             destination.browserURL = source.browserURL
             destination.browserExpandedFrame = source.browserExpandedFrame
+        case .presets:
+            destination.presets = source.presets
+        case .typePayload:
+            destination.typePayload = source.typePayload
         }
     }
 
@@ -371,6 +426,10 @@ public enum SyncConflictResolver {
         case .browserConfig:
             return lhs.browserURL != rhs.browserURL
                 || lhs.browserExpandedFrame != rhs.browserExpandedFrame
+        case .presets:
+            return lhs.presets != rhs.presets
+        case .typePayload:
+            return lhs.typePayload != rhs.typePayload
         }
     }
 

@@ -197,6 +197,44 @@ private struct SettingsThemedContent: View {
                     .foregroundStyle(resolvedTheme.textSecondary)
             }
 
+            Section("Hold-to-Peek, Pinning & Context Switching") {
+                Toggle("Hold global shortcut to Peek without stealing focus", isOn: Binding(
+                    get: { store.settings.holdToPeekEnabled },
+                    set: { store.updateHoldToPeek(enabled: $0, thresholdMs: store.settings.holdToPeekMs) }
+                ))
+                if store.settings.holdToPeekEnabled {
+                    HStack {
+                        Text("Hold threshold")
+                        Spacer()
+                        Slider(
+                            value: Binding(
+                                get: { Double(store.settings.holdToPeekMs) },
+                                set: { store.updateHoldToPeek(enabled: true, thresholdMs: Int($0)) }
+                            ),
+                            in: 350...1000,
+                            step: 50
+                        )
+                        .frame(width: 150)
+                        Text("\(store.settings.holdToPeekMs) ms")
+                            .font(.system(size: 12, design: .monospaced))
+                            .frame(width: 54, alignment: .trailing)
+                    }
+                }
+                Text("Quick tap opens Summon interactively; holding past the threshold shows the overlay non-key and dismisses when released without interrupting your active app.")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(resolvedTheme.textSecondary)
+
+                Toggle("Auto-switch profile for linked frontmost apps", isOn: Binding(
+                    get: { store.settings.autoSwitchProfiles },
+                    set: { store.updateAutoSwitchProfiles($0) }
+                ))
+
+                Toggle("Restore pinned cards on relaunch", isOn: Binding(
+                    get: { store.settings.restorePinsOnLaunch },
+                    set: { store.updateRestorePinsOnLaunch($0) }
+                ))
+            }
+
             if AutoPasteService.isSupportedInBuild {
                 Section("Auto-Paste (Direct Build)") {
                     Toggle("Paste automatically into active app", isOn: Binding(

@@ -7,6 +7,8 @@ import path from 'node:path';
 import { isValidAssetId } from '../../shared/types';
 
 export const MAX_IMAGE_INPUT_BYTES = 25 * 1024 * 1024; // 25 MB
+export const MAX_VAULT_FILE_BYTES = 25 * 1024 * 1024; // 25 MB per Managed Vault file
+export const MAX_VAULT_BOARD_BYTES = 100 * 1024 * 1024; // 100 MB per File Board
 export const MAX_IMAGE_DIMENSION = 16_384; // 16,384 px per side
 export const MAX_IMAGE_TOTAL_PIXELS = 64_000_000; // 64 MP pixel-bomb defense
 export const MAX_STORED_DIMENSION = 1024; // Normalized <= 1024 px sRGB PNG
@@ -238,14 +240,23 @@ interface CacheEntry {
   byteSize: number;
 }
 
+export function sanitizeVaultExtension(raw?: string | null): string {
+  if (!raw) return 'bin';
+  const cleaned = raw.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!cleaned || cleaned.length > 16) return 'bin';
+  return cleaned;
+}
+
 export class ImageAssetStore {
   public readonly assetsDirectory: string;
+  public readonly vaultDirectory: string;
   private readonly sanitizer: ImagePngSanitizer;
   private readonly cache = new Map<string, CacheEntry>();
   private cacheBytes = 0;
 
   constructor(baseDirectory: string, sanitizer?: ImagePngSanitizer) {
     this.assetsDirectory = path.join(baseDirectory, 'assets');
+    this.vaultDirectory = path.join(baseDirectory, 'vault');
     fs.mkdirSync(this.assetsDirectory, { recursive: true, mode: 0o700 });
     this.sanitizer = sanitizer ?? this.resolveDefaultSanitizer();
   }
@@ -378,25 +389,86 @@ export class ImageAssetStore {
     return this.putInCache(assetId, bytes);
   }
 
-  /** Removes any `assets/<sha256>.png` files no longer referenced by any card. */
+  public vaultAssetPath(sha256: string, fileExt: string): string | null {
+    const normalized = sha256.trim().toLowerCase();
+    if (!isValidAssetId(normalized)) return null;
+    const ext = sanitizeVaultExtension(fileExt);
+    return path.join(this.vaultDirectory, `${normalized}.${ext}`);
+  }
+
+  public findVaultAssetPath(sha256: string, preferredExt?: string): string | null {
+    const normalized = sha256.trim().toLowerCase();
+    if (!isValidAssetId(normalized)) return null;
+    if (preferredExt) {
+      const direct = this.vaultAssetPath(normalized, preferredExt);
+      if (direct && fs.existsSync(direct)) return direct;
+    }
+    if (!fs.existsSync(this.vaultDirectory)) return null;
+    for (const entry of fs.readdirSync(this.vaultDirectory)) {
+      const dot = entry.lastIndexOf('.');
+      const stem = dot > 0 ? entry.slice(0, dot) : entry;
+      if (stem === normalized) return path.join(this.vaultDirectory, entry);
+    }
+    return null;
+  }
+
+  public importVaultBuffer(data: Buffer, fileExt: string): string {
+    if (data.byteLength === 0) {
+      throw new ImageAssetError('unsupportedFormat', 'File is empty.');
+    }
+    if (data.byteLength > MAX_VAULT_FILE_BYTES) {
+      throw new ImageAssetError('fileTooLarge', 'File exceeds the 25 MB Managed Vault limit.');
+    }
+    const sha256 = crypto.createHash('sha256').update(data).digest('hex');
+    const ext = sanitizeVaultExtension(fileExt);
+    fs.mkdirSync(this.vaultDirectory, { recursive: true, mode: 0o700 });
+    const finalPath = path.join(this.vaultDirectory, `${sha256}.${ext}`);
+    if (!fs.existsSync(finalPath)) {
+      const tmpPath = path.join(
+        this.vaultDirectory,
+        `${sha256}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`
+      );
+      fs.writeFileSync(tmpPath, data, { mode: 0o600 });
+      fs.renameSync(tmpPath, finalPath);
+    }
+    return sha256;
+  }
+
+  /** Removes any `assets/<sha256>.png` and `vault/<sha256>.<ext>` files no longer referenced by any card, revision, trash, or outbox. */
   public pruneUnusedAssets(referencedAssetIds: ReadonlySet<string>): number {
-    if (!fs.existsSync(this.assetsDirectory)) return 0;
     let removed = 0;
-    for (const entry of fs.readdirSync(this.assetsDirectory)) {
-      if (!entry.endsWith('.png')) continue;
-      const assetId = entry.slice(0, -4);
-      if (!isValidAssetId(assetId)) continue;
-      if (!referencedAssetIds.has(assetId)) {
-        try {
-          fs.unlinkSync(path.join(this.assetsDirectory, entry));
-          const cached = this.cache.get(assetId);
-          if (cached) {
-            this.cacheBytes -= cached.byteSize;
-            this.cache.delete(assetId);
+    if (fs.existsSync(this.assetsDirectory)) {
+      for (const entry of fs.readdirSync(this.assetsDirectory)) {
+        if (!entry.endsWith('.png')) continue;
+        const assetId = entry.slice(0, -4);
+        if (!isValidAssetId(assetId)) continue;
+        if (!referencedAssetIds.has(assetId)) {
+          try {
+            fs.unlinkSync(path.join(this.assetsDirectory, entry));
+            const cached = this.cache.get(assetId);
+            if (cached) {
+              this.cacheBytes -= cached.byteSize;
+              this.cache.delete(assetId);
+            }
+            removed += 1;
+          } catch {
+            // Ignore locked/already removed file
           }
-          removed += 1;
-        } catch {
-          // Ignore locked/already removed file
+        }
+      }
+    }
+    if (fs.existsSync(this.vaultDirectory)) {
+      for (const entry of fs.readdirSync(this.vaultDirectory)) {
+        const dot = entry.lastIndexOf('.');
+        const assetId = dot > 0 ? entry.slice(0, dot) : entry;
+        if (!isValidAssetId(assetId)) continue;
+        if (!referencedAssetIds.has(assetId)) {
+          try {
+            fs.unlinkSync(path.join(this.vaultDirectory, entry));
+            removed += 1;
+          } catch {
+            // Ignore locked/already removed file
+          }
         }
       }
     }

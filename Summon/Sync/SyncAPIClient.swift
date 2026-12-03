@@ -523,8 +523,57 @@ public struct PulledTrashWire: Codable, Equatable, Sendable {
     }
 }
 
+/// Decodes canonical flat Spatial Zone objects returned by `GET /v1/sync/pull`.
+public struct PulledZoneDelta: Codable, Equatable, Sendable {
+    public var zone: SpatialZone
+    public var serverRev: Int64
+    public var deletedAtMs: Int64?
+    public var fieldTimestamps: [String: Int64]
+
+    public init(
+        zone: SpatialZone,
+        serverRev: Int64,
+        deletedAtMs: Int64? = nil,
+        fieldTimestamps: [String: Int64] = [:]
+    ) {
+        self.zone = zone
+        self.serverRev = serverRev
+        self.deletedAtMs = deletedAtMs
+        self.fieldTimestamps = fieldTimestamps
+    }
+
+    private enum MetaKeys: String, CodingKey {
+        case serverRev, deletedAt, deletedAtMs, fieldTimestamps
+    }
+
+    public init(from decoder: Decoder) throws {
+        self.zone = try SpatialZone(from: decoder)
+        let meta = try decoder.container(keyedBy: MetaKeys.self)
+        self.serverRev = (try? meta.decode(Int64.self, forKey: .serverRev)) ?? 1
+        if let ms = try? meta.decodeIfPresent(Int64.self, forKey: .deletedAtMs) {
+            self.deletedAtMs = ms
+        } else if let isoDate = try? meta.decodeIfPresent(Date.self, forKey: .deletedAt) {
+            self.deletedAtMs = SummonSQLiteStore.ms(from: isoDate)
+        } else {
+            self.deletedAtMs = nil
+        }
+        self.fieldTimestamps = (try? meta.decode([String: Int64].self, forKey: .fieldTimestamps)) ?? [:]
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        try zone.encode(to: encoder)
+        var meta = encoder.container(keyedBy: MetaKeys.self)
+        try meta.encode(serverRev, forKey: .serverRev)
+        if let deletedAtMs {
+            try meta.encode(SummonSQLiteStore.date(fromMs: deletedAtMs), forKey: .deletedAt)
+        }
+        try meta.encode(fieldTimestamps, forKey: .fieldTimestamps)
+    }
+}
+
 public struct SyncPullChanges: Codable, Equatable, Sendable {
     public var workspaces: [PulledWorkspaceDelta]
+    public var zones: [PulledZoneDelta]
     public var cards: [PulledCardDelta]
     public var customThemes: [PulledCustomThemeDelta]
     public var preferences: PulledPreferencesDelta?
@@ -534,6 +583,7 @@ public struct SyncPullChanges: Codable, Equatable, Sendable {
 
     public init(
         workspaces: [PulledWorkspaceDelta] = [],
+        zones: [PulledZoneDelta] = [],
         cards: [PulledCardDelta] = [],
         customThemes: [PulledCustomThemeDelta] = [],
         preferences: PulledPreferencesDelta? = nil,
@@ -542,6 +592,7 @@ public struct SyncPullChanges: Codable, Equatable, Sendable {
         purgedTrashIds: [UUID] = []
     ) {
         self.workspaces = workspaces
+        self.zones = zones
         self.cards = cards
         self.customThemes = customThemes
         self.preferences = preferences
@@ -551,12 +602,13 @@ public struct SyncPullChanges: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case workspaces, cards, customThemes, preferences, revisions, trash
+        case workspaces, zones, cards, customThemes, preferences, revisions, trash
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.workspaces = (try? c.decode([PulledWorkspaceDelta].self, forKey: .workspaces)) ?? []
+        self.zones = (try? c.decode([PulledZoneDelta].self, forKey: .zones)) ?? []
         self.cards = (try? c.decode([PulledCardDelta].self, forKey: .cards)) ?? []
         self.customThemes = (try? c.decode([PulledCustomThemeDelta].self, forKey: .customThemes)) ?? []
         self.preferences = try? c.decodeIfPresent(PulledPreferencesDelta.self, forKey: .preferences)

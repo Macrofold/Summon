@@ -112,8 +112,16 @@ export function isValidSha256Hex(value: unknown): value is string {
   return typeof value === 'string' && SHA256_HEX_RE.test(value);
 }
 
-export function assetS3Key(userId: string, sha256: string): string {
-  return `users/${userId.toUpperCase()}/assets/${sha256}.png`;
+const SAFE_EXT_RE = /^[a-z0-9]{1,12}$/;
+
+export function sanitizeAssetExtension(raw: unknown): string {
+  if (typeof raw !== 'string') return 'png';
+  const cleaned = raw.trim().toLowerCase().replace(/^\./, '');
+  return SAFE_EXT_RE.test(cleaned) ? cleaned : 'bin';
+}
+
+export function assetS3Key(userId: string, sha256: string, fileExt = 'png'): string {
+  return `users/${userId.toUpperCase()}/assets/${sha256}.${sanitizeAssetExtension(fileExt)}`;
 }
 
 /**
@@ -141,11 +149,16 @@ export async function handlePresignUpload(params: {
     );
   }
 
-  const dedupedByHash = new Map<string, number>();
+  const dedupedByHash = new Map<string, { byteSize: number; mimeType: string; fileExt: string }>();
   for (const item of rawAssets) {
     const rec = item as Record<string, unknown>;
     const sha256 = typeof rec?.sha256 === 'string' ? rec.sha256.trim().toLowerCase() : '';
     const byteSize = typeof rec?.byteSize === 'number' ? rec.byteSize : NaN;
+    const mimeType =
+      typeof rec?.mimeType === 'string' && rec.mimeType.trim().length > 0 && rec.mimeType.length <= 128
+        ? rec.mimeType.trim()
+        : 'image/png';
+    const fileExt = sanitizeAssetExtension(rec?.fileExt);
     if (!isValidSha256Hex(sha256)) {
       throw Errors.badRequest(
         'INVALID_SHA256',
@@ -155,10 +168,10 @@ export async function handlePresignUpload(params: {
     if (!Number.isInteger(byteSize) || byteSize <= 0 || byteSize > SYNC_QUOTAS.MAX_ASSET_BYTES) {
       throw Errors.badRequest(
         'ASSET_TOO_LARGE',
-        `Asset ${sha256} must be between 1 byte and 5 MB.`
+        `Asset ${sha256} must be between 1 byte and ${Math.round(SYNC_QUOTAS.MAX_ASSET_BYTES / (1024 * 1024))} MB.`
       );
     }
-    dedupedByHash.set(sha256, byteSize);
+    dedupedByHash.set(sha256, { byteSize, mimeType, fileExt });
   }
 
   const hashes = Array.from(dedupedByHash.keys());
@@ -170,15 +183,21 @@ export async function handlePresignUpload(params: {
 
   const existingSet = new Set(existingRes.rows.map((r) => r.sha256.trim().toLowerCase()));
   const alreadyExists: string[] = [];
-  const toUpload: Array<{ sha256: string; byteSize: number; s3Key: string }> = [];
+  const toUpload: Array<{ sha256: string; byteSize: number; mimeType: string; fileExt: string; s3Key: string }> = [];
   let additionalBytes = 0;
 
-  for (const [sha256, byteSize] of dedupedByHash.entries()) {
+  for (const [sha256, meta] of dedupedByHash.entries()) {
     if (existingSet.has(sha256)) {
       alreadyExists.push(sha256);
     } else {
-      additionalBytes += byteSize;
-      toUpload.push({ sha256, byteSize, s3Key: assetS3Key(params.ctx.userId, sha256) });
+      additionalBytes += meta.byteSize;
+      toUpload.push({
+        sha256,
+        byteSize: meta.byteSize,
+        mimeType: meta.mimeType,
+        fileExt: meta.fileExt,
+        s3Key: assetS3Key(params.ctx.userId, sha256, meta.fileExt)
+      });
     }
   }
 
@@ -200,11 +219,11 @@ export async function handlePresignUpload(params: {
       for (const item of toUpload) {
         const ins = await tx.query<{ byte_size: number }>(
           `/* query:assets.insert */
-           INSERT INTO assets (owner_user_id, sha256, byte_size, s3_key, uploaded_at)
-           VALUES ($1, $2, $3, $4, $5)
+           INSERT INTO assets (owner_user_id, sha256, byte_size, mime_type, file_ext, s3_key, uploaded_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)
            ON CONFLICT (owner_user_id, sha256) DO NOTHING
            RETURNING byte_size`,
-          [params.ctx.userId, item.sha256, item.byteSize, item.s3Key, now.toISOString()]
+          [params.ctx.userId, item.sha256, item.byteSize, item.mimeType, item.fileExt, item.s3Key, now.toISOString()]
         );
         if (ins.rows[0]) {
           insertedBytes += Number(ins.rows[0].byte_size);
@@ -226,7 +245,7 @@ export async function handlePresignUpload(params: {
       sha256: item.sha256,
       putUrl: await params.storage.presignPut(
         item.s3Key,
-        'image/png',
+        item.mimeType,
         item.byteSize,
         SYNC_QUOTAS.PRESIGN_TTL_SECONDS
       ),

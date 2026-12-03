@@ -453,6 +453,46 @@ struct VersionHistoryModalView: View {
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: 9).fill(theme.subtleFill.opacity(0.55)))
+            case .scratchpad:
+                let md = snapshot.typePayload.scratchpadPayload?.markdown ?? ""
+                Text(md.isEmpty ? "(Empty scratchpad)" : md)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(theme.textPrimary)
+                    .textSelection(.enabled)
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 9).fill(theme.subtleFill.opacity(0.55)))
+            case .checklist:
+                let items = snapshot.typePayload.checklistPayload?.items ?? []
+                VStack(alignment: .leading, spacing: 4) {
+                    if items.isEmpty {
+                        Text("(Empty checklist)")
+                    } else {
+                        ForEach(items) { item in
+                            Text("\(item.isChecked ? "☑" : "☐") \(item.text)")
+                        }
+                    }
+                }
+                .font(.system(size: 12))
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 9).fill(theme.subtleFill.opacity(0.55)))
+            case .aiTask:
+                let prompt = plainTextRepresentation(of: snapshot.typePayload.aiTaskPayload?.promptSegments ?? snapshot.segments)
+                Text(prompt.isEmpty ? "(Empty AI Task prompt)" : prompt)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(theme.textPrimary)
+                    .textSelection(.enabled)
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 9).fill(theme.subtleFill.opacity(0.55)))
+            case .fileBoard, .launcher, .macro, .aiChat:
+                Text("\(snapshot.cardType.displayName) configuration snapshot")
+                    .font(.system(size: 12))
+                    .foregroundStyle(theme.textSecondary)
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 9).fill(theme.subtleFill.opacity(0.55)))
             }
         }
     }
@@ -494,6 +534,18 @@ struct VersionHistoryModalView: View {
                         text = rev.snapshot.terminalCommand
                     case .browser:
                         text = rev.snapshot.browserURL
+                    case .scratchpad:
+                        text = rev.snapshot.typePayload.scratchpadPayload?.markdown ?? ""
+                    case .checklist:
+                        text = (rev.snapshot.typePayload.checklistPayload?.items ?? [])
+                            .map { "\($0.isChecked ? "[x]" : "[ ]") \($0.text)" }
+                            .joined(separator: "\n")
+                    case .aiTask:
+                        text = plainTextRepresentation(of: rev.snapshot.typePayload.aiTaskPayload?.promptSegments ?? rev.snapshot.segments)
+                    case .launcher:
+                        text = rev.snapshot.typePayload.launcherPayload?.target ?? rev.snapshot.title
+                    case .fileBoard, .macro, .aiChat:
+                        text = rev.snapshot.title
                     }
                     _ = store.clipboard.publishPlainText(text)
                     copyFeedback = "Copied version text"

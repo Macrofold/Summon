@@ -380,6 +380,56 @@ export const CardEditorModal: React.FC = () => {
               }
             />
 
+            {/* EXP01 Placeholder Quick-Insert & Options */}
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                gap: 6,
+                padding: '6px 8px',
+                borderRadius: 8,
+                background: 'var(--bg-subtle)',
+                fontSize: 11.5,
+              }}
+            >
+              <span style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>Insert:</span>
+              {['{{Field}}', '{{multiline: Notes}}', '{{select: Tone | *Warm, Direct}}', '{{toggle+: Clause | Text}}', '{{clipboard}}', '{{date}}'].map(
+                (tok) => (
+                  <button
+                    key={tok}
+                    type="button"
+                    className="summon-btn"
+                    style={{ fontSize: 11, padding: '2px 6px' }}
+                    onClick={() =>
+                      void mutate({
+                        type: 'updateCard',
+                        cardId: card.id,
+                        patch: { segments: [...card.segments, { type: 'text', text: tok }] },
+                      })
+                    }
+                  >
+                    {tok}
+                  </button>
+                )
+              )}
+              <label style={{ display: 'flex', alignItems: 'center', gap: 4, marginLeft: 'auto', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={Boolean((card.typePayload as { disablePlaceholders?: boolean } | null)?.disablePlaceholders)}
+                  onChange={(e) => {
+                    const prev = (card.typePayload ?? {}) as Record<string, unknown>;
+                    void mutate({
+                      type: 'updateCard',
+                      cardId: card.id,
+                      patch: { typePayload: { ...prev, disablePlaceholders: e.target.checked } as typeof card.typePayload },
+                    });
+                  }}
+                />
+                Disable {'{{…}}'}
+              </label>
+            </div>
+
             {backlinks.length > 0 && (
               <div
                 style={{

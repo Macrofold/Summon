@@ -21,8 +21,10 @@ import { CardEditorModal } from './CardEditorModal';
 import { CardTypePickerModal } from './CardTypePickerModal';
 import { DedicatedCard } from './DedicatedCard';
 import { ExpandedBrowserChrome } from './ExpandedBrowserChrome';
+import { InlineMergeTagFillerModal } from './InlineMergeTagFillerModal';
 import { MasterListPanel } from './MasterListPanel';
 import { ProfileModals } from './ProfileModals';
+import { QuickJumpModal } from './QuickJumpModal';
 
 /** Isolated HTML5 <canvas> layer for 16-pt Shift grid dots & crosshair (zero React card re-renders!). */
 const ShiftGridCanvasLayer: React.FC = () => {
@@ -153,6 +155,8 @@ const ExpandedBrowsersLayer: React.FC = () => {
   const isOccluded = useCanvasStore((s) =>
     Boolean(
       s.editingCardId ||
+        s.activeFillerSession ||
+        s.quickJumpOpen ||
         s.cardTypePickerOpen ||
         s.profileModalOpen ||
         s.themePopoverOpen ||
@@ -406,6 +410,11 @@ export const OverlayRoot: React.FC = () => {
   const themePopoverOpen = useCanvasStore((s) => s.themePopoverOpen);
   const trashModalOpen = useCanvasStore((s) => s.trashModalOpen);
 
+  const isPeekingOverlay = useCanvasStore((s) => s.isPeekingOverlay);
+  const autoSwitchedAppName = useCanvasStore((s) => s.autoSwitchedAppName);
+  const isProfileLocked = useCanvasStore((s) => s.isProfileLocked);
+  const setProfileLocked = useCanvasStore((s) => s.setProfileLocked);
+  const setQuickJumpOpen = useCanvasStore((s) => s.setQuickJumpOpen);
   const setShiftHeld = useCanvasStore((s) => s.setShiftHeld);
   const setThemePopoverOpen = useCanvasStore((s) => s.setThemePopoverOpen);
   const setTrashModalOpen = useCanvasStore((s) => s.setTrashModalOpen);
@@ -414,15 +423,51 @@ export const OverlayRoot: React.FC = () => {
 
   const resolvedTheme = useResolvedTheme();
 
-  // Global Shift & innermost-first Escape keyboard listeners (bubble phase lets inner @ picker / name prompts / find bar consume Escape first)
+  // Global Shift, innermost-first Escape, Ctrl+K Quick-Jump, and Ctrl+1..9 / Ctrl+[ / Ctrl+] Profile Hotkeys (`EXP08a`)
   useEffect(() => {
+    const isInputFocused = (): boolean => {
+      const el = document.activeElement;
+      if (!(el instanceof HTMLElement)) return false;
+      const tag = el.tagName.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || el.isContentEditable) return true;
+      return Boolean(el.closest('.xterm, .ProseMirror'));
+    };
+
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Shift') {
         setShiftHeld(true);
-      } else if (e.key === 'Escape' && !e.defaultPrevented) {
+        return;
+      }
+      if (e.key === 'Escape' && !e.defaultPrevented) {
         if (handleEscapeKey()) {
           e.preventDefault();
           e.stopPropagation();
+        }
+        return;
+      }
+      if (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && !isInputFocused()) {
+        const lower = e.key.toLowerCase();
+        if (lower === 'k') {
+          e.preventDefault();
+          setQuickJumpOpen(!useCanvasStore.getState().quickJumpOpen);
+          return;
+        }
+        const st = useCanvasStore.getState();
+        if (e.key === '[' || e.key === ']') {
+          if (st.profiles.length > 1) {
+            e.preventDefault();
+            const idx = st.profiles.findIndex((p) => p.id === st.activeProfileId);
+            const next = (idx + (e.key === ']' ? 1 : -1) + st.profiles.length) % st.profiles.length;
+            void st.mutate({ type: 'switchProfile', profileId: st.profiles[next].id });
+          }
+          return;
+        }
+        if (/^[1-9]$/.test(e.key)) {
+          const target = st.profiles[Number(e.key) - 1];
+          if (target) {
+            e.preventDefault();
+            void st.mutate({ type: 'switchProfile', profileId: target.id });
+          }
         }
       }
     };
@@ -508,7 +553,55 @@ export const OverlayRoot: React.FC = () => {
       {/* Layer 7: Shared Card Editor Modal */}
       {editingCardId && <CardEditorModal />}
 
-      {/* Layer 8: Card Type Picker, Profile Modals, Floating Theme Studio & 30-Day Trash */}
+      {/* Layer 8: Quick-Jump, Inline Merge-Tag Filler, Card Type Picker, Profile Modals, Floating Theme Studio & 30-Day Trash */}
+      {(isPeekingOverlay || autoSwitchedAppName) && (
+        <div
+          style={{
+            position: 'fixed',
+            top: 14,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 780,
+            display: 'flex',
+            gap: 8,
+            pointerEvents: 'auto',
+          }}
+        >
+          {isPeekingOverlay && (
+            <div
+              className="summon-panel"
+              style={{ padding: '6px 14px', borderRadius: 999, fontSize: 12.5, fontWeight: 600 }}
+            >
+              Peeking · release to hide
+            </div>
+          )}
+          {autoSwitchedAppName && (
+            <div
+              className="summon-panel"
+              style={{
+                padding: '5px 12px',
+                borderRadius: 999,
+                fontSize: 11.5,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+              }}
+            >
+              <span>Auto · {autoSwitchedAppName}</span>
+              <button
+                type="button"
+                className="summon-btn"
+                style={{ fontSize: 11, padding: '2px 7px' }}
+                onClick={() => setProfileLocked(!isProfileLocked)}
+              >
+                {isProfileLocked ? 'Locked' : 'Lock Profile'}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+      <QuickJumpModal />
+      <InlineMergeTagFillerModal />
       {cardTypePickerOpen && <CardTypePickerModal />}
       {profileModalOpen && <ProfileModals />}
 

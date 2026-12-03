@@ -487,9 +487,9 @@ public final class BrowserSessionManager {
         sessionsByCardId[cardId]?.isExpanded ?? false
     }
 
-    public func expand(card: Card) {
+    public func expand(card: Card, urlOverride: String? = nil) {
         let session = getOrCreateSession(for: card)
-        session.expand(homeURL: card.browserURL)
+        session.expand(homeURL: urlOverride ?? card.browserURL)
     }
 
     public func minimize(cardId: UUID) {

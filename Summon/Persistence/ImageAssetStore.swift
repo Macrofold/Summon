@@ -38,6 +38,8 @@ public enum ImageImportError: Equatable, Sendable, LocalizedError {
 /// - Never touched during text copying.
 public final class ImageAssetStore: @unchecked Sendable {
     public static let maxInputBytes = 25 * 1024 * 1024 // 25 MB
+    public static let maxVaultFileBytes = 25 * 1024 * 1024 // 25 MB per Managed Vault file
+    public static let maxVaultBoardBytes = 100 * 1024 * 1024 // 100 MB per File Board
     public static let maxSourceDimension = 16_384
     public static let maxSourcePixels = 64_000_000
     public static let maxStoredPixelDimension = 1024
@@ -49,12 +51,14 @@ public final class ImageAssetStore: @unchecked Sendable {
     }()
 
     public let assetsDirectory: URL
+    public let vaultDirectory: URL
     private let fileManager = FileManager.default
     private let thumbnailCache: NSCache<NSString, NSImage>
     private let lock = NSLock()
 
     public init(baseDirectory: URL) {
         self.assetsDirectory = baseDirectory.appendingPathComponent("assets", isDirectory: true)
+        self.vaultDirectory = baseDirectory.appendingPathComponent("vault", isDirectory: true)
         self.thumbnailCache = NSCache<NSString, NSImage>()
         self.thumbnailCache.countLimit = 256
         self.thumbnailCache.totalCostLimit = 48 * 1024 * 1024 // 48 MB cap
@@ -312,20 +316,140 @@ public final class ImageAssetStore: @unchecked Sendable {
         return image
     }
 
-    /// Removes owned image asset files no longer referenced by ANY surviving card across ALL profiles (§13.2, A40).
-    public func pruneUnusedAssets(keeping referencedAssetIds: Set<String>) {
+    // MARK: - Managed Vault Storage (`vault/<sha256>.<ext>` for File Board Cards)
+
+    public static func sanitizeVaultExtension(_ raw: String?) -> String {
+        guard let raw else { return "bin" }
+        let cleaned = raw
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .unicodeScalars
+            .filter { ($0.value >= 97 && $0.value <= 122) || ($0.value >= 48 && $0.value <= 57) }
+        let str = String(String.UnicodeScalarView(cleaned))
+        guard !str.isEmpty, str.count <= 16 else { return "bin" }
+        return str
+    }
+
+    public func vaultAssetURL(for sha256: String, fileExtension: String) -> URL? {
+        let normalized = sha256.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard Self.isValidAssetId(normalized) else { return nil }
+        let ext = Self.sanitizeVaultExtension(fileExtension)
+        return vaultDirectory.appendingPathComponent("\(normalized).\(ext)", isDirectory: false)
+    }
+
+    public func findVaultAssetURL(for sha256: String, preferredExtension: String? = nil) -> URL? {
+        let normalized = sha256.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard Self.isValidAssetId(normalized) else { return nil }
+        if let preferredExtension,
+           let direct = vaultAssetURL(for: normalized, fileExtension: preferredExtension),
+           fileManager.fileExists(atPath: direct.path) {
+            return direct
+        }
         guard let entries = try? fileManager.contentsOfDirectory(
+            at: vaultDirectory,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        ) else {
+            return nil
+        }
+        return entries.first { $0.deletingPathExtension().lastPathComponent == normalized }
+    }
+
+    public func importVaultFile(from url: URL) throws -> (sha256: String, byteSize: Int64, fileExtension: String, uti: String?) {
+        let didAccess = url.startAccessingSecurityScopedResource()
+        defer {
+            if didAccess { url.stopAccessingSecurityScopedResource() }
+        }
+        let resolved = url.resolvingSymlinksInPath()
+        let values = try? resolved.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentTypeKey])
+        guard values?.isRegularFile == true else {
+            throw ImageImportError.unreadableFile
+        }
+        if let fileSize = values?.fileSize, fileSize > Self.maxVaultFileBytes {
+            throw ImageImportError.fileTooLarge(maxMegabytes: Self.maxVaultFileBytes / (1024 * 1024))
+        }
+        guard let data = try? Data(contentsOf: resolved, options: [.mappedIfSafe]) else {
+            throw ImageImportError.unreadableFile
+        }
+        let ext = Self.sanitizeVaultExtension(resolved.pathExtension)
+        let sha256 = try importVaultFile(data: data, fileExtension: ext)
+        return (sha256, Int64(data.count), ext, values?.contentType?.identifier)
+    }
+
+    public func importVaultFile(data: Data, fileExtension: String) throws -> String {
+        guard !data.isEmpty else {
+            throw ImageImportError.unreadableFile
+        }
+        guard data.count <= Self.maxVaultFileBytes else {
+            throw ImageImportError.fileTooLarge(maxMegabytes: Self.maxVaultFileBytes / (1024 * 1024))
+        }
+        let sha256 = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let ext = Self.sanitizeVaultExtension(fileExtension)
+        guard let destURL = vaultAssetURL(for: sha256, fileExtension: ext) else {
+            throw ImageImportError.persistenceFailed("Invalid vault asset identifier.")
+        }
+        do {
+            try ensureVaultDirectory()
+            if !fileManager.fileExists(atPath: destURL.path) {
+                try atomicWritePrivate(data: data, to: destURL, in: vaultDirectory)
+            }
+            return sha256
+        } catch {
+            throw ImageImportError.persistenceFailed(error.localizedDescription)
+        }
+    }
+
+    public func storeDownloadedVaultAsset(data: Data, expectedSha256: String, fileExtension: String) throws {
+        let normalized = expectedSha256.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard Self.isValidAssetId(normalized) else {
+            throw ImageImportError.persistenceFailed("Invalid vault asset identifier.")
+        }
+        guard !data.isEmpty, data.count <= Self.maxVaultFileBytes else {
+            throw ImageImportError.fileTooLarge(maxMegabytes: Self.maxVaultFileBytes / (1024 * 1024))
+        }
+        let actual = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        guard actual == normalized else {
+            throw ImageImportError.decodingFailed
+        }
+        let ext = Self.sanitizeVaultExtension(fileExtension)
+        guard let destURL = vaultAssetURL(for: normalized, fileExtension: ext) else {
+            throw ImageImportError.persistenceFailed("Invalid vault asset identifier.")
+        }
+        try ensureVaultDirectory()
+        if !fileManager.fileExists(atPath: destURL.path) {
+            try atomicWritePrivate(data: data, to: destURL, in: vaultDirectory)
+        }
+    }
+
+    /// Removes owned image and vault asset files no longer referenced by ANY surviving card, revision,
+    /// trash snapshot, or pending outbox mutation across ALL profiles (§13.2, A40, EXP00).
+    public func pruneUnusedAssets(keeping referencedAssetIds: Set<String>) {
+        if let entries = try? fileManager.contentsOfDirectory(
             at: assetsDirectory,
             includingPropertiesForKeys: nil,
             options: [.skipsHiddenFiles]
-        ) else { return }
+        ) {
+            for url in entries where url.pathExtension.lowercased() == "png" {
+                let assetId = url.deletingPathExtension().lastPathComponent
+                guard Self.isValidAssetId(assetId) else { continue }
+                if !referencedAssetIds.contains(assetId) {
+                    try? fileManager.removeItem(at: url)
+                    evictFromCache(assetId: assetId)
+                }
+            }
+        }
 
-        for url in entries where url.pathExtension.lowercased() == "png" {
-            let assetId = url.deletingPathExtension().lastPathComponent
-            guard Self.isValidAssetId(assetId) else { continue }
-            if !referencedAssetIds.contains(assetId) {
-                try? fileManager.removeItem(at: url)
-                evictFromCache(assetId: assetId)
+        if let vaultEntries = try? fileManager.contentsOfDirectory(
+            at: vaultDirectory,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        ) {
+            for url in vaultEntries {
+                let assetId = url.deletingPathExtension().lastPathComponent
+                guard Self.isValidAssetId(assetId) else { continue }
+                if !referencedAssetIds.contains(assetId) {
+                    try? fileManager.removeItem(at: url)
+                }
             }
         }
     }
@@ -348,8 +472,19 @@ public final class ImageAssetStore: @unchecked Sendable {
         }
     }
 
-    private func atomicWritePrivate(data: Data, to destinationURL: URL) throws {
-        let tempURL = assetsDirectory.appendingPathComponent(".asset.\(UUID().uuidString).tmp")
+    private func ensureVaultDirectory() throws {
+        if !fileManager.fileExists(atPath: vaultDirectory.path) {
+            try fileManager.createDirectory(
+                at: vaultDirectory,
+                withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700]
+            )
+        }
+    }
+
+    private func atomicWritePrivate(data: Data, to destinationURL: URL, in stagingDirectory: URL? = nil) throws {
+        let dir = stagingDirectory ?? assetsDirectory
+        let tempURL = dir.appendingPathComponent(".asset.\(UUID().uuidString).tmp")
         defer {
             if fileManager.fileExists(atPath: tempURL.path) {
                 try? fileManager.removeItem(at: tempURL)

@@ -45,6 +45,13 @@ export const CARD_TYPE_FALLBACK_LUCIDE: Record<CardType, string> = {
   snippet: 'Copy',
   terminal: 'Terminal',
   browser: 'Globe',
+  checklist: 'ListChecks',
+  scratchpad: 'FileText',
+  file_board: 'Folder',
+  launcher: 'ExternalLink',
+  macro: 'Layers',
+  ai_task: 'Sparkles',
+  ai_chat: 'MessageSquare',
 };
 
 export const ALL_CURATED_SYMBOLS: readonly SymbolCatalogItem[] = [

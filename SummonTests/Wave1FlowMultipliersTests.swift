@@ -1,0 +1,133 @@
+import XCTest
+@testable import Summon
+
+final class Wave1FlowMultipliersTests: XCTestCase {
+
+    // MARK: - EXP-W1-PEEK-FOCUS: Zero-Focus-Theft Hold-to-Peek State Machine
+
+    func testExpW1PeekFocusStateMachineZeroFocusTheftAndTapPromotion() {
+        var sm = OverlayPeekStateMachine()
+
+        // 1. 650 ms hold: pressing hotkey shows NON-KEY (0 makeKey calls!), holding >= 550 ms enters .peeking,
+        //    releasing hides without calling restorePreviousApp (underlying app NEVER lost focus!)
+        XCTAssertEqual(sm.handleMainHotKeyPressed(holdToPeekEnabled: true), .showNonKey(peekingImmediately: false))
+        XCTAssertEqual(sm.state, .pendingTapOrPeek)
+        XCTAssertEqual(sm.handleHoldThresholdElapsed(), .enterPeekingHUD)
+        XCTAssertEqual(sm.state, .peeking)
+        XCTAssertEqual(sm.handleMainHotKeyReleased(), .hideOverlay(restorePreviousApp: false, fastPeekFade: true))
+        XCTAssertEqual(sm.state, .hidden)
+
+        // 2. 180 ms quick tap: pressing shows NON-KEY, releasing BEFORE 550 ms promotes immediately to .interactive (makeKey!)
+        XCTAssertEqual(sm.handleMainHotKeyPressed(holdToPeekEnabled: true), .showNonKey(peekingImmediately: false))
+        XCTAssertEqual(sm.handleMainHotKeyReleased(), .promoteToInteractiveKey)
+        XCTAssertEqual(sm.state, .interactive)
+        // Late hold timer firing after tap promotion is cleanly ignored
+        XCTAssertEqual(sm.handleHoldThresholdElapsed(), .ignore)
+        XCTAssertEqual(sm.state, .interactive)
+
+        // Pressing hotkey while .interactive hides & restores previous app
+        XCTAssertEqual(sm.handleMainHotKeyPressed(holdToPeekEnabled: true), .hideOverlay(restorePreviousApp: true, fastPeekFade: false))
+        XCTAssertEqual(sm.state, .hidden)
+
+        // 3. Dedicated Peek shortcut: 0 ms immediate .peeking, click promotes to .interactive
+        XCTAssertEqual(sm.handleDedicatedPeekPressed(), .showNonKey(peekingImmediately: true))
+        XCTAssertEqual(sm.state, .peeking)
+        XCTAssertEqual(sm.handleUserInteractionPromotion(), .promoteToInteractiveKey)
+        XCTAssertEqual(sm.state, .interactive)
+    }
+
+    // MARK: - EXP-W1-PIN-PASS: Option-Hover Click-Through Temporary Unlock & Reduce-Transparency Floor
+
+    func testExpW1PinPassOptionHoverUnlockAndOpacityFloor() {
+        let panelFrame = CGRect(x: 100, y: 100, width: 320, height: 220)
+
+        // Click-through OFF -> never needs temporary unlock
+        XCTAssertFalse(ClickThroughUnlockEvaluator.shouldTemporarilyUnlock(
+            isClickThroughEnabled: false,
+            isOptionModifierDown: true,
+            mouseLocation: CGPoint(x: 200, y: 200),
+            panelFrame: panelFrame
+        ))
+
+        // Click-through ON, cursor inside, Option NOT held -> remains locked (clicks pass through)
+        XCTAssertFalse(ClickThroughUnlockEvaluator.shouldTemporarilyUnlock(
+            isClickThroughEnabled: true,
+            isOptionModifierDown: false,
+            mouseLocation: CGPoint(x: 200, y: 200),
+            panelFrame: panelFrame
+        ))
+
+        // Click-through ON, Option held, cursor OUTSIDE frame -> remains locked
+        XCTAssertFalse(ClickThroughUnlockEvaluator.shouldTemporarilyUnlock(
+            isClickThroughEnabled: true,
+            isOptionModifierDown: true,
+            mouseLocation: CGPoint(x: 50, y: 50),
+            panelFrame: panelFrame
+        ))
+
+        // Click-through ON, Option held, cursor INSIDE frame -> temporarily unlocks!
+        XCTAssertTrue(ClickThroughUnlockEvaluator.shouldTemporarilyUnlock(
+            isClickThroughEnabled: true,
+            isOptionModifierDown: true,
+            mouseLocation: CGPoint(x: 250, y: 210),
+            panelFrame: panelFrame
+        ))
+
+        // Opacity clamping & Reduce Transparency >= 85% legibility floor
+        XCTAssertEqual(ClickThroughUnlockEvaluator.effectiveOpacity(requested: 0.10, reduceTransparency: false), 0.30, accuracy: 0.001)
+        XCTAssertEqual(ClickThroughUnlockEvaluator.effectiveOpacity(requested: 0.50, reduceTransparency: false), 0.50, accuracy: 0.001)
+        XCTAssertEqual(ClickThroughUnlockEvaluator.effectiveOpacity(requested: 0.50, reduceTransparency: true), 0.85, accuracy: 0.001)
+        XCTAssertEqual(ClickThroughUnlockEvaluator.effectiveOpacity(requested: 0.95, reduceTransparency: true), 0.95, accuracy: 0.001)
+    }
+
+    // MARK: - Pre-Paint Auto-Profile Switching & 3,000-Card Quick-Jump (< 15 ms)
+
+    @MainActor
+    func testAutoProfileSwitchAndThreeThousandCardQuickJumpSpeed() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("summon-w1-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let store = CanvasStore(persistence: CanvasStorePersistence(baseDirectory: tempDir), startSyncObservers: false)
+        let devProfile = try store.createProfile(named: "Coding").get()
+        let cursorRule = try XCTUnwrap(CrossPlatformAppCatalog.curatedApps.first { $0.canonicalAppId == "cursor" })
+        store.updateProfileAppBindings(profileId: devProfile.id, appBindings: [cursorRule])
+
+        // Switch away to Default profile, then simulate Cursor being frontmost
+        let firstProfile = store.profiles[0]
+        store.switchProfile(to: firstProfile.id)
+        XCTAssertEqual(store.activeProfileId, firstProfile.id)
+
+        let switched = store.applyAutoProfileSwitchIfNeeded(bundleId: "com.todesktop.230313mzl4w4u92", appName: "Cursor")
+        XCTAssertTrue(switched)
+        XCTAssertEqual(store.activeProfileId, devProfile.id)
+        XCTAssertEqual(store.autoSwitchedAppName, "Cursor")
+
+        // Profile Lock prevents auto-switching
+        store.switchProfile(to: firstProfile.id)
+        store.isProfileLocked = true
+        XCTAssertFalse(store.applyAutoProfileSwitchIfNeeded(bundleId: "com.todesktop.230313mzl4w4u92", appName: "Cursor"))
+        XCTAssertEqual(store.activeProfileId, firstProfile.id)
+
+        // 3,000-card Quick-Jump SearchEngine latency check (< 15 ms)
+        var cards: [Card] = []
+        cards.reserveCapacity(3000)
+        for i in 0..<3000 {
+            cards.append(Card(
+                profileId: devProfile.id,
+                cardType: .snippet,
+                title: i == 2500 ? "Production Kubernetes Rollout" : "Template Card \(i)",
+                cardDescription: "Desc \(i)",
+                segments: [.text("Body text for item \(i)")]
+            ))
+        }
+        let index = SearchEngine.buildIndex(for: devProfile.id, cards: cards)
+        let t0 = CFAbsoluteTimeGetCurrent()
+        let matches = SearchEngine.search(query: "kubernetes", in: devProfile.id, indexedEntries: index, sourceCardId: nil)
+        let elapsedMs = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0
+        print("[EXP-W1-QUICKJUMP macOS] 3000-card query=\(String(format: "%.3f", elapsedMs))ms matches=\(matches.count)")
+        XCTAssertEqual(matches.count, 1)
+        XCTAssertLessThan(elapsedMs, 15.0)
+    }
+}

@@ -84,15 +84,17 @@ public final class CanvasStore {
     public let clipboard: ClipboardPublishing
     public let terminalManager: TerminalSessionManager
     public let browserManager: BrowserSessionManager
+    public let runtimeRegistry: ActiveCardRuntimeRegistry
     public let syncCoordinator: SyncCoordinator
 
-    /// Enforces Basic creation/import limits (`3` workspaces / `50` cards total). Defaults to `true` in production
-    /// and `false` under XCTest unless explicitly overridden so existing unit/benchmark tests run without mocks.
-    @ObservationIgnored public var enforcePlanLimits: Bool = true
+    /// Enforces Basic creation/import limits (`3` workspaces / `50` cards total). Kept `false` by default
+    /// until live production billing keys are provisioned, while explicit `enforcePlanLimits: true` unit tests verify gating.
+    @ObservationIgnored public var enforcePlanLimits: Bool = false
 
     // MARK: - Persistent Data (Single O(1) Source of Truth)
 
     public internal(set) var profiles: [Profile] = []
+    public internal(set) var zonesById: [UUID: SpatialZone] = [:]
     public internal(set) var cardsById: [UUID: Card] = [:]
     public internal(set) var draftsByCardId: [UUID: CardDraft] = [:]
     public var settings: AppSettings = AppSettings()
@@ -101,6 +103,7 @@ public final class CanvasStore {
 
     public internal(set) var syncMetadata: LocalSyncDeviceMetadata = LocalSyncDeviceMetadata()
     public internal(set) var profileSyncMeta: [UUID: SyncEntityMeta] = [:]
+    public internal(set) var zoneSyncMeta: [UUID: SyncEntityMeta] = [:]
     public internal(set) var cardSyncMeta: [UUID: SyncEntityMeta] = [:]
     public internal(set) var customThemeSyncMeta: [String: SyncEntityMeta] = [:]
     public internal(set) var portableSettingsSyncMeta: SyncEntityMeta = SyncEntityMeta()
@@ -133,6 +136,8 @@ public final class CanvasStore {
     // Granular SQLite Dirty Tracking (O(changed rows) commits; zero full-store rewrites on single edits!)
     @ObservationIgnored internal var dirtyProfileIds: Set<UUID> = []
     @ObservationIgnored internal var deletedProfileIds: Set<UUID> = []
+    @ObservationIgnored internal var dirtyZoneIds: Set<UUID> = []
+    @ObservationIgnored internal var deletedZoneIds: Set<UUID> = []
     @ObservationIgnored internal var dirtyCardIds: Set<UUID> = []
     @ObservationIgnored internal var deletedCardIds: Set<UUID> = []
     @ObservationIgnored internal var dirtyCustomThemeIds: Set<String> = []
@@ -163,9 +168,11 @@ public final class CanvasStore {
     public internal(set) var activeProfileId: UUID
     public internal(set) var activeProfileCardsSorted: [Card] = []
     public internal(set) var activeDedicatedCardsOrdered: [Card] = []
+    public internal(set) var activeZonesOrdered: [SpatialZone] = []
 
-    /// O(1) membership index: profileId -> set of owned card IDs.
+    /// O(1) membership indexes: profileId -> set of owned card / zone IDs.
     @ObservationIgnored internal var cardIdsByProfile: [UUID: Set<UUID>] = [:]
+    @ObservationIgnored internal var zoneIdsByProfile: [UUID: Set<UUID>] = [:]
     /// O(1) derived reverse-reference index: targetCardId -> [parentCardId: occurrenceCount] (same-profile only, §13.1).
     @ObservationIgnored internal var backlinksByTarget: [UUID: [UUID: Int]] = [:]
     /// Monotonic token bumped whenever backlinks change so SwiftUI editors observe live backlink updates cheaply.
@@ -183,7 +190,9 @@ public final class CanvasStore {
 
     // Local per-device overrides & persistence tracking (`STO03` independent dirty flags)
     public internal(set) var localCardOverrides: [UUID: CardLocalOverride] = [:]
+    public internal(set) var customCLIAgents: [CustomCLIAgentProfile] = []
     @ObservationIgnored internal var preservedWindowsShortcut: WindowsShortcut?
+    @ObservationIgnored internal var preservedPeekWindowsShortcut: WindowsShortcut?
     @ObservationIgnored internal var preservedDefaultTerminalShell: String?
     @ObservationIgnored internal var preservedTerminalCtrlCCopiesWhenSelected: Bool = true
     /// Short-TTL directory existence cache preventing repeated synchronous `stat()` syscalls inside SwiftUI `body`.
@@ -219,6 +228,13 @@ public final class CanvasStore {
     public var isNewProfilePromptOpen: Bool = false
     public var deleteBlockedParents: [BacklinkEntry]?
     public var deleteConfirmationCardId: UUID?
+    public var activeFillerSession: InlineFillerSession?
+    public var isQuickJumpOpen: Bool = false
+    public var isProfileLocked: Bool = false
+    public var autoSwitchedAppName: String?
+    public var lastExternalAppName: String = ""
+    public var isPeekingOverlay: Bool = false
+    public var recentActivatedCardIds: [UUID] = []
 
     // Hover & Highlight State (§6.2, §10, §11)
     public var highlightedCardId: UUID?
@@ -245,6 +261,8 @@ public final class CanvasStore {
     @ObservationIgnored public var onShortcutChanged: ((GlobalShortcut) -> Void)?
     @ObservationIgnored public var onAppearanceChanged: ((AppearancePreference) -> Void)?
     @ObservationIgnored public var onShowInDockChanged: ((Bool) -> Void)?
+    @ObservationIgnored public var onTogglePinCard: ((UUID) -> Void)?
+    @ObservationIgnored private var cachedBundleIdToProfile: [String: (profileId: UUID, displayName: String)]?
 
     // MARK: - Initialization
 
@@ -254,6 +272,7 @@ public final class CanvasStore {
         clipboard: ClipboardPublishing? = nil,
         terminalManager: TerminalSessionManager? = nil,
         browserManager: BrowserSessionManager? = nil,
+        runtimeRegistry: ActiveCardRuntimeRegistry? = nil,
         syncCoordinator: SyncCoordinator? = nil,
         enforcePlanLimits: Bool? = nil,
         startSyncObservers: Bool? = nil
@@ -264,8 +283,9 @@ public final class CanvasStore {
         self.clipboard = clipboard ?? SystemClipboardService()
         self.terminalManager = terminalManager ?? TerminalSessionManager()
         self.browserManager = browserManager ?? BrowserSessionManager()
+        self.runtimeRegistry = runtimeRegistry ?? ActiveCardRuntimeRegistry()
         self.syncCoordinator = syncCoordinator ?? SyncCoordinator()
-        self.enforcePlanLimits = enforcePlanLimits ?? !isXCTest
+        self.enforcePlanLimits = enforcePlanLimits ?? false
 
         let loaded = persistence.loadWorkspace()
         let snapshot = loaded.snapshot
@@ -274,15 +294,19 @@ public final class CanvasStore {
             ?? sortedProfiles.first?.id
             ?? UUID()
         self.profiles = sortedProfiles
+        self.zonesById = Dictionary(uniqueKeysWithValues: snapshot.zones.map { ($0.id, $0) })
         self.cardsById = Dictionary(uniqueKeysWithValues: snapshot.cards.map { ($0.id, $0) })
         self.draftsByCardId = Dictionary(uniqueKeysWithValues: snapshot.drafts.map { ($0.cardId, $0) })
         self.settings = snapshot.settings
         self.localCardOverrides = loaded.localSettings.parsedCardOverrides()
+        self.customCLIAgents = loaded.localSettings.customCLIAgents
         self.preservedWindowsShortcut = loaded.localSettings.shortcutsByOS.windows
+        self.preservedPeekWindowsShortcut = loaded.localSettings.peekShortcutsByOS.windows
         self.preservedDefaultTerminalShell = loaded.localSettings.defaultTerminalShell
         self.preservedTerminalCtrlCCopiesWhenSelected = loaded.localSettings.terminalCtrlCCopiesWhenSelected
         self.syncMetadata = loaded.syncMetadata
         self.profileSyncMeta = loaded.profileSyncMeta
+        self.zoneSyncMeta = loaded.zoneSyncMeta
         self.cardSyncMeta = loaded.cardSyncMeta
         self.customThemeSyncMeta = loaded.customThemeSyncMeta
         self.portableSettingsSyncMeta = loaded.portableSettingsSyncMeta
@@ -452,6 +476,8 @@ public final class CanvasStore {
         isNewProfilePromptOpen = false
         deleteBlockedParents = nil
         deleteConfirmationCardId = nil
+        activeFillerSession = nil
+        isQuickJumpOpen = false
         historyModalCardId = nil
         isWorkspaceTrashOpen = false
         pendingSyncOffTarget = nil
@@ -472,6 +498,8 @@ public final class CanvasStore {
     /// Returns `true` if Escape was consumed internally (overlay stays open); `false` if overlay should hide.
     public func handleEscapeKey() -> Bool {
         if isAtPickerOpen { isAtPickerOpen = false; return true }
+        if activeFillerSession != nil { activeFillerSession = nil; return true }
+        if isQuickJumpOpen { isQuickJumpOpen = false; return true }
         if isIconPickerOpen { isIconPickerOpen = false; return true }
         if isThemePickerOpen { isThemePickerOpen = false; return true }
         if isNewCardTypePickerOpen { isNewCardTypePickerOpen = false; return true }
@@ -534,6 +562,7 @@ public final class CanvasStore {
             )
             profiles.append(newProfile)
             cardIdsByProfile[newProfile.id] = []
+            zoneIdsByProfile[newProfile.id] = []
             profileSyncMeta[newProfile.id] = SyncEntityMeta(syncEnabled: true, serverRev: 0)
             dirtyProfileIds.insert(newProfile.id)
             enqueueWorkspaceUpsertIfSynced(newProfile, changedFields: ["name", "creationOrder", "masterListFrame"])
@@ -579,8 +608,20 @@ public final class CanvasStore {
 
         profiles.remove(at: idx)
         let removedCardIds = cardIdsByProfile.removeValue(forKey: id) ?? []
+        let removedZoneIds = zoneIdsByProfile.removeValue(forKey: id) ?? []
         searchIndexByProfile.removeValue(forKey: id)
         creationCounterByProfile.removeValue(forKey: id)
+
+        var removedZones: [SpatialZone] = []
+        removedZones.reserveCapacity(removedZoneIds.count)
+        for zoneId in removedZoneIds {
+            if let removedZone = zonesById.removeValue(forKey: zoneId) {
+                removedZones.append(removedZone)
+            }
+            zoneSyncMeta.removeValue(forKey: zoneId)
+            dirtyZoneIds.remove(zoneId)
+            deletedZoneIds.insert(zoneId)
+        }
 
         var removedCards: [Card] = []
         removedCards.reserveCapacity(removedCardIds.count)
@@ -606,7 +647,7 @@ public final class CanvasStore {
         }
         backlinkVersion += 1
 
-        stageProfileTrashSnapshot(profile: removedProfile, cards: removedCards)
+        stageProfileTrashSnapshot(profile: removedProfile, zones: removedZones, cards: removedCards)
         enqueueWorkspaceDeleteIfSynced(profileId: id)
         profileSyncMeta.removeValue(forKey: id)
         dirtyProfileIds.remove(id)
@@ -624,7 +665,7 @@ public final class CanvasStore {
         } else {
             markDirtyAndCommitAsync()
         }
-        if removedCards.contains(where: { $0.imageAssetId != nil }) {
+        if removedCards.contains(where: { !CardBehaviorRegistry.referencedAssetIds(in: $0).isEmpty }) {
             pruneUnreferencedImageAssets()
         }
         return .success(())
@@ -681,13 +722,8 @@ public final class CanvasStore {
         )
         activeMaxZIndex += 1
 
-        let defaultPreset: CardColorPreset = {
-            switch cardType {
-            case .snippet: return ColorPalette.porcelain
-            case .terminal: return ColorPalette.midnight
-            case .browser: return ColorPalette.slate
-            }
-        }()
+        let defaultPreset = CardBehaviorRegistry.defaultColorPreset(for: cardType)
+        let defaultPayload = CardPayload.defaultPayload(for: cardType)
 
         let card = Card(
             id: UUID(),
@@ -711,7 +747,9 @@ public final class CanvasStore {
             isDedicatedVisible: true,
             hasBeenDisplayedOnCanvas: true,
             frame: StoredRect(initialFrame),
-            zIndex: activeMaxZIndex
+            zIndex: activeMaxZIndex,
+            presets: [],
+            typePayload: defaultPayload
         )
 
         cardsById[card.id] = card
@@ -742,30 +780,178 @@ public final class CanvasStore {
         return .success(createCard(ofType: cardType, openInEditor: openInEditor))
     }
 
+    public func recordActivatedCard(_ cardId: UUID) {
+        recentActivatedCardIds.removeAll { $0 == cardId }
+        recentActivatedCardIds.insert(cardId, at: 0)
+        if recentActivatedCardIds.count > 12 {
+            recentActivatedCardIds.removeLast(recentActivatedCardIds.count - 12)
+        }
+    }
+
+    public func isPlaceholdersDisabled(for card: Card) -> Bool {
+        card.typePayload.baseOptionsPayload.disablePlaceholders
+    }
+
+    public func isRememberLastUsedEnabled(for card: Card) -> Bool {
+        if let ai = card.typePayload.aiTaskPayload {
+            return ai.rememberLastUsedInputs
+        }
+        return card.typePayload.baseOptionsPayload.rememberLastUsedInputs
+    }
+
+    public func setRememberLastUsedInputs(cardId: UUID, enabled: Bool) {
+        guard let card = cardsById[cardId] else { return }
+        if var ai = card.typePayload.aiTaskPayload {
+            ai.rememberLastUsedInputs = enabled
+            updateCardTypePayload(cardId: cardId, typePayload: .aiTask(ai))
+        } else {
+            var opts = card.typePayload.baseOptionsPayload
+            opts.rememberLastUsedInputs = enabled
+            updateCardTypePayload(cardId: cardId, typePayload: opts.isDefault ? .none : .baseOptions(opts))
+        }
+    }
+
+    public func setDisablePlaceholders(cardId: UUID, disabled: Bool) {
+        guard let card = cardsById[cardId] else { return }
+        var opts = card.typePayload.baseOptionsPayload
+        opts.disablePlaceholders = disabled
+        updateCardTypePayload(cardId: cardId, typePayload: opts.isDefault ? .none : .baseOptions(opts))
+    }
+
+    public func recordPlaceholderSubmission(cardId: UUID, values: [String: String]) {
+        var current = localCardOverrides[cardId] ?? CardLocalOverride()
+        current.lastPlaceholderValues = values
+        for (key, val) in values {
+            let trimmed = val.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            var recents = current.recentPlaceholderValues[key] ?? []
+            recents.removeAll { $0 == trimmed }
+            recents.insert(trimmed, at: 0)
+            if recents.count > 5 { recents = Array(recents.prefix(5)) }
+            current.recentPlaceholderValues[key] = recents
+        }
+        localCardOverrides[cardId] = current
+        deletedOverrideCardIds.remove(cardId)
+        dirtyOverrideCardIds.insert(cardId)
+        markDirtyAndCommitAsync(portable: false, local: true)
+    }
+
+    public func makePlaceholderContext(shellDialect: PlaceholderShellDialect = .posix) -> PlaceholderContext {
+        let clip = NSPasteboard.general.string(forType: .string) ?? ""
+        return PlaceholderContext(
+            now: Date(),
+            calendar: .current,
+            clipboardText: clip,
+            activeAppName: lastExternalAppName,
+            shellDialect: shellDialect
+        )
+    }
+
+    /// Evaluates placeholders in `template` for `card`. If interactive tags exist, opens `InlineMergeTagFillerPopover`;
+    /// otherwise evaluates any live system tokens (`{{clipboard}}`, `{{date}}`, `{{active_app}}`) immediately in 0 clicks.
+    public func runTemplateWithPlaceholders(
+        for card: Card,
+        template: String,
+        primaryActionLabel: String,
+        skipAutoPaste: Bool = false,
+        shellDialect: PlaceholderShellDialect = .posix,
+        onResolved: @escaping (_ rendered: String, _ skipAutoPaste: Bool) -> Void
+    ) {
+        let disabled = isPlaceholdersDisabled(for: card)
+        let doc = PlaceholderEngine.parse(template, disabled: disabled)
+        let ctx = makePlaceholderContext(shellDialect: shellDialect)
+
+        if !doc.hasInteractiveFields {
+            let rendered = PlaceholderEngine.render(document: doc, values: [:], context: ctx)
+            onResolved(rendered, skipAutoPaste)
+            return
+        }
+
+        let defaultPreset = card.presets.first(where: \.isDefaultPreset)
+        let remember = isRememberLastUsedEnabled(for: card)
+        let lastUsed = localCardOverrides[card.id]?.lastPlaceholderValues
+        let initial = PlaceholderEngine.initialValues(
+            for: doc,
+            context: ctx,
+            activePresetValues: defaultPreset?.values,
+            lastUsedValues: lastUsed,
+            useLastUsed: remember
+        )
+
+        activeFillerSession = InlineFillerSession(
+            card: card,
+            document: doc,
+            context: ctx,
+            primaryActionLabel: primaryActionLabel,
+            skipAutoPasteDefault: skipAutoPaste,
+            initialValues: initial,
+            initialPresetId: defaultPreset?.id,
+            rememberLastUsed: remember,
+            onSubmit: { [weak self] rendered, submittedValues, finalSkipAutoPaste in
+                guard let self else { return }
+                self.activeFillerSession = nil
+                self.recordPlaceholderSubmission(cardId: card.id, values: submittedValues)
+                onResolved(rendered, finalSkipAutoPaste)
+            },
+            onCancel: { [weak self] in
+                self?.activeFillerSession = nil
+            }
+        )
+    }
+
     /// Primary click action on any card (canvas or master list), dispatched by immutable `CardType`.
     /// Passing `skipAutoPaste: true` (e.g., `⌥+Click`) copies a Snippet without sending synthetic `⌘V`.
     public func activateCard(cardId: UUID, skipAutoPaste: Bool = false) {
         guard let card = cardsById[cardId], card.profileId == activeProfileId else { return }
+        recordActivatedCard(cardId)
         switch card.cardType {
         case .snippet:
             copyWholeCard(cardId: cardId, skipAutoPaste: skipAutoPaste)
         case .terminal:
             let effectiveDir = effectiveTerminalConfig(for: card).effectiveDirectory
-            terminalManager.runConfiguredCommandIfIdle(for: card, workingDirectoryOverride: effectiveDir)
+            runTemplateWithPlaceholders(
+                for: card,
+                template: card.terminalCommand,
+                primaryActionLabel: "Run Command ↵",
+                shellDialect: .posix
+            ) { [weak self] renderedCommand, _ in
+                self?.terminalManager.runConfiguredCommandIfIdle(
+                    for: card,
+                    workingDirectoryOverride: effectiveDir,
+                    commandOverride: renderedCommand
+                )
+            }
         case .browser:
-            browserManager.expand(card: card)
+            runTemplateWithPlaceholders(
+                for: card,
+                template: card.browserURL,
+                primaryActionLabel: "Open ↵"
+            ) { [weak self] renderedURL, _ in
+                self?.browserManager.expand(card: card, urlOverride: renderedURL)
+            }
+        case .scratchpad:
+            if let md = card.typePayload.scratchpadPayload?.markdown, !md.isEmpty {
+                copyWholeCard(cardId: cardId, skipAutoPaste: skipAutoPaste)
+            } else {
+                openEditor(for: cardId, pushCurrentToBackStack: false)
+            }
+        case .checklist:
+            if card.typePayload.checklistPayload?.items.contains(where: \.isChecked) == true {
+                copyWholeCard(cardId: cardId, skipAutoPaste: skipAutoPaste)
+            } else {
+                openEditor(for: cardId, pushCurrentToBackStack: false)
+            }
+        case .fileBoard, .launcher, .macro, .aiTask, .aiChat:
+            openEditor(for: cardId, pushCurrentToBackStack: false)
         }
     }
 
+    public func runtimeBadgeState(for card: Card) -> CardRuntimeBadgeState {
+        runtimeRegistry.badgeState(for: card, terminalManager: terminalManager, browserManager: browserManager)
+    }
+
     public func isCardRunning(_ card: Card) -> Bool {
-        switch card.cardType {
-        case .snippet:
-            return false
-        case .terminal:
-            return terminalManager.isProcessRunning(for: card.id)
-        case .browser:
-            return browserManager.isSessionRunning(for: card.id)
-        }
+        runtimeBadgeState(for: card).isActiveOrAttention
     }
 
     /// Resolves a Terminal card's effective directory and shell on this Mac.
@@ -1209,6 +1395,158 @@ public final class CanvasStore {
         return nil
     }
 
+    /// Updates saved placeholder presets on a card and persists + syncs them (`EXP01`).
+    public func updateCardPresets(cardId: UUID, presets: [CardPlaceholderPreset]) {
+        guard let existing = cardsById[cardId], existing.presets != presets else { return }
+        mutateCard(cardId) { card in
+            card.presets = presets
+        }
+    }
+
+    /// Updates the typed card payload (Checklist, Scratchpad, File Board, Launcher, Macro, AI Task, AI Chat) (`EXP00`).
+    public func updateCardTypePayload(cardId: UUID, typePayload: CardPayload) {
+        guard let existing = cardsById[cardId], existing.typePayload != typePayload else { return }
+        let hadFileBoard = existing.cardType == .fileBoard
+        mutateCard(cardId) { card in
+            card.typePayload = typePayload
+        }
+        if hadFileBoard {
+            pruneUnreferencedImageAssets()
+        }
+    }
+
+    /// Updates App Auto-Profile Switching bindings on a profile (`EXP08a`).
+    public func updateProfileAppBindings(profileId: UUID, appBindings: [AppBindingRule]) {
+        guard let idx = profiles.firstIndex(where: { $0.id == profileId }) else { return }
+        guard profiles[idx].appBindings != appBindings else { return }
+        profiles[idx].appBindings = appBindings
+        cachedBundleIdToProfile = nil
+        dirtyProfileIds.insert(profileId)
+        enqueueWorkspaceUpsertIfSynced(profiles[idx], changedFields: ["appBindings"])
+        markDirtyAndCommitAsync(portable: true, local: false)
+    }
+
+    /// Evaluates pre-paint App-Aware Auto-Profile Switching synchronously before overlay paint (`< 0.2 ms`, `EXP08a`).
+    @discardableResult
+    public func applyAutoProfileSwitchIfNeeded(bundleId: String?, appName: String?) -> Bool {
+        lastExternalAppName = appName ?? ""
+        guard settings.autoSwitchProfiles, !isProfileLocked else {
+            autoSwitchedAppName = nil
+            return false
+        }
+        guard let bundleId = bundleId?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+              !bundleId.isEmpty else {
+            autoSwitchedAppName = nil
+            return false
+        }
+        if cachedBundleIdToProfile == nil {
+            cachedBundleIdToProfile = CrossPlatformAppCatalog.buildBundleIdIndex(profiles: profiles)
+        }
+        guard let match = cachedBundleIdToProfile?[bundleId],
+              profiles.contains(where: { $0.id == match.profileId }) else {
+            autoSwitchedAppName = nil
+            return false
+        }
+        if activeProfileId != match.profileId {
+            switchProfile(to: match.profileId)
+        }
+        autoSwitchedAppName = appName?.isEmpty == false ? appName : match.displayName
+        return true
+    }
+
+    public func switchProfileByIndex(_ zeroBasedIndex: Int) {
+        guard zeroBasedIndex >= 0, zeroBasedIndex < profiles.count else { return }
+        switchProfile(to: profiles[zeroBasedIndex].id)
+        autoSwitchedAppName = nil
+    }
+
+    public func cycleProfile(delta: Int) {
+        guard profiles.count > 1,
+              let idx = profiles.firstIndex(where: { $0.id == activeProfileId }) else { return }
+        let nextIdx = (idx + delta + profiles.count) % profiles.count
+        switchProfile(to: profiles[nextIdx].id)
+        autoSwitchedAppName = nil
+    }
+
+    public func searchProfile(profileId: UUID, query: String) -> [CardSearchResult] {
+        let index: [IndexedCardSearchEntry]
+        if let cached = searchIndexByProfile[profileId] {
+            index = cached
+        } else {
+            let cards = cardsById.values.filter { $0.profileId == profileId }
+            let built = SearchEngine.buildIndex(for: profileId, cards: Array(cards))
+            searchIndexByProfile[profileId] = built
+            index = built
+        }
+        return SearchEngine.search(query: query, in: profileId, indexedEntries: index, sourceCardId: nil)
+    }
+
+    public func updateHoldToPeek(enabled: Bool, thresholdMs: Int) {
+        settings.holdToPeekEnabled = enabled
+        settings.holdToPeekMs = max(350, min(1000, thresholdMs))
+        markDirtyAndCommitAsync(portable: false, local: true)
+    }
+
+    public func updateAutoSwitchProfiles(_ enabled: Bool) {
+        settings.autoSwitchProfiles = enabled
+        if !enabled { autoSwitchedAppName = nil }
+        markDirtyAndCommitAsync(portable: false, local: true)
+    }
+
+    public func updateRestorePinsOnLaunch(_ enabled: Bool) {
+        settings.restorePinsOnLaunch = enabled
+        markDirtyAndCommitAsync(portable: false, local: true)
+    }
+
+    /// Creates or updates a Spatial Zone on the canvas (`EXP08b`).
+    public func upsertZone(_ zone: SpatialZone) {
+        guard profiles.contains(where: { $0.id == zone.profileId }) else { return }
+        var clean = zone
+        clean.title = clean.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if clean.title.isEmpty { clean.title = "Zone" }
+        clean.updatedAt = Date()
+        zonesById[clean.id] = clean
+        if zoneSyncMeta[clean.id] == nil {
+            zoneSyncMeta[clean.id] = SyncEntityMeta(syncEnabled: isProfileSyncEnabled(clean.profileId), serverRev: 0)
+        }
+        dirtyZoneIds.insert(clean.id)
+        deletedZoneIds.remove(clean.id)
+        enqueueZoneUpsertIfSynced(clean, changedFields: ["title", "tint", "geometry", "state", "zIndex"])
+        markDirtyAndCommitAsync(portable: true, local: false)
+    }
+
+    /// Removes a Spatial Zone, optionally deleting contained cards or restoring minimized cards (`EXP08b`).
+    public func deleteZone(zoneId: UUID, deleteContainedCards: Bool = false) {
+        guard let existing = zonesById[zoneId] else { return }
+        var affectedIds = Set(existing.minimizedCardIds)
+        if deleteContainedCards {
+            let f = existing.expandedFrame
+            for card in cardsById.values where card.profileId == existing.profileId {
+                let cx = card.frame.x + card.frame.width / 2
+                let cy = card.frame.y + card.frame.height / 2
+                if cx >= f.x && cx <= f.x + f.width && cy >= f.y && cy <= f.y + f.height {
+                    affectedIds.insert(card.id)
+                }
+            }
+            for cid in affectedIds {
+                _ = deleteCard(cardId: cid)
+            }
+        } else if existing.isMinimized {
+            for cid in affectedIds {
+                if let card = cardsById[cid], !card.isDedicatedVisible {
+                    setDedicatedVisibility(cardId: cid, isVisible: true)
+                }
+            }
+        }
+
+        enqueueZoneDeleteIfSynced(zone: existing)
+        zonesById.removeValue(forKey: zoneId)
+        zoneSyncMeta.removeValue(forKey: zoneId)
+        dirtyZoneIds.remove(zoneId)
+        deletedZoneIds.insert(zoneId)
+        markDirtyAndCommitAsync(portable: true, local: false)
+    }
+
     public func setCardLabelMode(cardId: UUID, mode: LabelMode) {
         mutateCard(cardId) { card in
             card.labelMode = mode
@@ -1426,7 +1764,7 @@ public final class CanvasStore {
             rebuildActiveProfileCaches()
         }
         markDirtyAndCommitAsync(portable: true, local: removedDraft || removedOverride)
-        if target.imageAssetId != nil {
+        if !CardBehaviorRegistry.referencedAssetIds(in: target).isEmpty {
             pruneUnreferencedImageAssets()
         }
         return .success(())
@@ -1540,32 +1878,70 @@ public final class CanvasStore {
             errorBanner = error.errorDescription
 
         case .success(let resolvedText):
-            let published = clipboard.publishPlainText(resolvedText)
-            guard published else {
-                errorBanner = "Could not copy to the macOS clipboard. Please try again."
+            if let card = cardsById[cardId], card.cardType == .snippet {
+                let primaryLabel = (settings.autoPasteEnabled && !skipAutoPaste) ? "Paste ↵" : "Copy ↵"
+                runTemplateWithPlaceholders(
+                    for: card,
+                    template: resolvedText,
+                    primaryActionLabel: primaryLabel,
+                    skipAutoPaste: skipAutoPaste
+                ) { [weak self] finalRendered, finalSkip in
+                    self?.publishResolvedTextAndDismiss(
+                        originatingInvocation: originatingInvocation,
+                        originatingProfileId: originatingProfileId,
+                        cardId: cardId,
+                        cardTitle: cardTitle,
+                        resolvedText: finalRendered,
+                        skipAutoPaste: finalSkip
+                    )
+                }
                 return
             }
 
-            // Confirmed success! Note: NEVER clear persistenceError / hasUnsavedChanges here (§7.2)!
-            copiedToast = CopyToastState(
+            publishResolvedTextAndDismiss(
+                originatingInvocation: originatingInvocation,
+                originatingProfileId: originatingProfileId,
                 cardId: cardId,
                 cardTitle: cardTitle,
-                invocationToken: originatingInvocation,
-                profileId: originatingProfileId
+                resolvedText: resolvedText,
+                skipAutoPaste: skipAutoPaste
             )
+        }
+    }
 
-            let dismissCallback = onCopyConfirmedShouldDismiss
-            toastDismissTask?.cancel()
-            toastDismissTask = Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: 140_000_000)
-                guard let self else { return }
-                guard self.currentInvocationToken == originatingInvocation,
-                      self.activeProfileId == originatingProfileId,
-                      self.isOverlayVisible else {
-                    return
-                }
-                dismissCallback?(originatingInvocation, originatingProfileId, skipAutoPaste)
+    private func publishResolvedTextAndDismiss(
+        originatingInvocation: UUID,
+        originatingProfileId: UUID,
+        cardId: UUID,
+        cardTitle: String,
+        resolvedText: String,
+        skipAutoPaste: Bool
+    ) {
+        let published = clipboard.publishPlainText(resolvedText)
+        guard published else {
+            errorBanner = "Could not copy to the macOS clipboard. Please try again."
+            return
+        }
+
+        // Confirmed success! Note: NEVER clear persistenceError / hasUnsavedChanges here (§7.2)!
+        copiedToast = CopyToastState(
+            cardId: cardId,
+            cardTitle: cardTitle,
+            invocationToken: originatingInvocation,
+            profileId: originatingProfileId
+        )
+
+        let dismissCallback = onCopyConfirmedShouldDismiss
+        toastDismissTask?.cancel()
+        toastDismissTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 140_000_000)
+            guard let self else { return }
+            guard self.currentInvocationToken == originatingInvocation,
+                  self.activeProfileId == originatingProfileId,
+                  self.isOverlayVisible else {
+                return
             }
+            dismissCallback?(originatingInvocation, originatingProfileId, skipAutoPaste)
         }
     }
 
@@ -1645,6 +2021,7 @@ public final class CanvasStore {
 
     public struct ExportSnapshot: Sendable {
         public let profiles: [Profile]
+        public let zones: [SpatialZone]
         public let cards: [Card]
         public let portableSettings: PortableSettings
     }
@@ -1654,6 +2031,7 @@ public final class CanvasStore {
     public func makeExportSnapshot() -> ExportSnapshot {
         ExportSnapshot(
             profiles: profiles,
+            zones: Array(zonesById.values),
             cards: Array(cardsById.values),
             portableSettings: PortableSettings(from: settings)
         )
@@ -1771,16 +2149,35 @@ public final class CanvasStore {
             if copy.labelMode == .image && copy.imageAssetId == nil {
                 copy.labelMode = .text
             }
-            copy.segments = remapCardReferences(copy.segments, cardIdMap: cardIdMap)
+            CardBehaviorRegistry.remapCardReferences(in: &copy, using: cardIdMap)
             importedCards.append(copy)
+        }
+
+        var importedZones: [SpatialZone] = []
+        importedZones.reserveCapacity(envelope.zones.count)
+        for importedZone in envelope.zones {
+            guard let mappedProfileId = profileIdMap[importedZone.profileId] else { continue }
+            var copy = importedZone
+            copy.id = UUID()
+            copy.profileId = mappedProfileId
+            copy.minimizedCardIds = importedZone.minimizedCardIds.map { cardIdMap[$0] ?? $0 }
+            importedZones.append(copy)
         }
 
         profiles.append(contentsOf: newProfiles)
         for profile in newProfiles {
             cardIdsByProfile[profile.id] = []
+            zoneIdsByProfile[profile.id] = []
             profileSyncMeta[profile.id] = SyncEntityMeta(syncEnabled: true, serverRev: 0)
             dirtyProfileIds.insert(profile.id)
-            enqueueWorkspaceUpsertIfSynced(profile, changedFields: ["name", "creationOrder", "masterListFrame"])
+            enqueueWorkspaceUpsertIfSynced(profile, changedFields: ["name", "creationOrder", "masterListFrame", "appBindings"])
+        }
+        for zone in importedZones {
+            zonesById[zone.id] = zone
+            zoneIdsByProfile[zone.profileId, default: []].insert(zone.id)
+            zoneSyncMeta[zone.id] = SyncEntityMeta(syncEnabled: true, serverRev: 0)
+            dirtyZoneIds.insert(zone.id)
+            enqueueZoneUpsertIfSynced(zone)
         }
         for card in importedCards {
             cardsById[card.id] = card
@@ -1837,8 +2234,21 @@ public final class CanvasStore {
             if copy.labelMode == .image && copy.imageAssetId == nil {
                 copy.labelMode = .text
             }
-            copy.segments = remapCardReferences(copy.segments, cardIdMap: cardIdMap)
+            CardBehaviorRegistry.remapCardReferences(in: &copy, using: cardIdMap)
             importedCards.append(copy)
+        }
+
+        for importedZone in envelope.zones {
+            var zCopy = importedZone
+            zCopy.id = UUID()
+            zCopy.profileId = activeProfileId
+            zCopy.minimizedCardIds = importedZone.minimizedCardIds.map { cardIdMap[$0] ?? $0 }
+            zonesById[zCopy.id] = zCopy
+            zoneIdsByProfile[activeProfileId, default: []].insert(zCopy.id)
+            let profileSynced = profileSyncMeta[activeProfileId]?.syncEnabled ?? true
+            zoneSyncMeta[zCopy.id] = SyncEntityMeta(syncEnabled: profileSynced, serverRev: 0)
+            dirtyZoneIds.insert(zCopy.id)
+            enqueueZoneUpsertIfSynced(zCopy)
         }
 
         for card in importedCards {
@@ -1890,14 +2300,19 @@ public final class CanvasStore {
         browserManager.closeAllSessions()
 
         let previousProfiles = profiles
+        let previousZones = Array(zonesById.values)
         let previousCards = Array(cardsById.values)
         let previousCustomThemeIds = settings.customThemes.map(\.id)
 
         let sortedProfiles = envelope.profiles.sorted { $0.creationOrder < $1.creationOrder }
+        var replacedZonesById: [UUID: SpatialZone] = [:]
         var replacedCardsById: [UUID: Card] = [:]
         replacedCardsById.reserveCapacity(envelope.cards.count)
         let validProfileIds = Set(sortedProfiles.map(\.id))
 
+        for importedZone in envelope.zones where validProfileIds.contains(importedZone.profileId) {
+            replacedZonesById[importedZone.id] = importedZone
+        }
         for imported in envelope.cards where validProfileIds.contains(imported.profileId) {
             var copy = imported
             copy.imageAssetId = resolvedImportedAssetId(copy.imageAssetId, remap: stagedAssets.assetIdRemap)
@@ -1909,14 +2324,19 @@ public final class CanvasStore {
 
         // Enqueue cloud deletes for removed synced entities while old sync metadata still holds serverRev.
         let survivingCardIds = Set(replacedCardsById.keys)
+        let survivingZoneIds = Set(replacedZonesById.keys)
         for oldCard in previousCards where !survivingCardIds.contains(oldCard.id) {
             enqueueCardDeleteIfSynced(card: oldCard)
+        }
+        for oldZone in previousZones where !survivingZoneIds.contains(oldZone.id) {
+            enqueueZoneDeleteIfSynced(zone: oldZone)
         }
         for oldProfile in previousProfiles where !validProfileIds.contains(oldProfile.id) {
             enqueueWorkspaceDeleteIfSynced(profileId: oldProfile.id)
         }
 
         profiles = sortedProfiles
+        zonesById = replacedZonesById
         cardsById = replacedCardsById
 
         // Rebuild entity sync metadata (preserving serverRev for matching UUIDs) and enqueue replaced workspace upserts.
@@ -1925,6 +2345,12 @@ public final class CanvasStore {
             nextProfileSyncMeta[profile.id] = profileSyncMeta[profile.id] ?? SyncEntityMeta(syncEnabled: true, serverRev: 0)
         }
         profileSyncMeta = nextProfileSyncMeta
+
+        var nextZoneSyncMeta: [UUID: SyncEntityMeta] = [:]
+        for zoneId in replacedZonesById.keys {
+            nextZoneSyncMeta[zoneId] = zoneSyncMeta[zoneId] ?? SyncEntityMeta(syncEnabled: true, serverRev: 0)
+        }
+        zoneSyncMeta = nextZoneSyncMeta
 
         var nextCardSyncMeta: [UUID: SyncEntityMeta] = [:]
         for cardId in replacedCardsById.keys {
@@ -1974,7 +2400,10 @@ public final class CanvasStore {
         customThemeSyncMeta = nextCustomThemeSyncMeta
 
         for profile in sortedProfiles {
-            enqueueWorkspaceUpsertIfSynced(profile, changedFields: ["name", "creationOrder", "masterListFrame"])
+            enqueueWorkspaceUpsertIfSynced(profile, changedFields: ["name", "creationOrder", "masterListFrame", "appBindings"])
+        }
+        for zone in replacedZonesById.values {
+            enqueueZoneUpsertIfSynced(zone)
         }
         for card in replacedCardsById.values {
             enqueueCardUpsertIfSynced(card, changedFields: CardFieldGroup.allCases)
@@ -2194,6 +2623,7 @@ public final class CanvasStore {
         PortableStoreSnapshot(
             schemaVersion: CanvasStoreSnapshot.currentSchemaVersion,
             profiles: profiles,
+            zones: Array(zonesById.values),
             cards: Array(cardsById.values),
             settings: PortableSettings(from: settings)
         )
@@ -2212,6 +2642,16 @@ public final class CanvasStore {
             defaultTerminalShell: preservedDefaultTerminalShell,
             terminalCtrlCCopiesWhenSelected: preservedTerminalCtrlCCopiesWhenSelected,
             lastSelectedProfileId: settings.lastSelectedProfileId ?? activeProfileId,
+            holdToPeekEnabled: settings.holdToPeekEnabled,
+            holdToPeekMs: settings.holdToPeekMs,
+            peekShortcutsByOS: ShortcutsByOS(
+                macos: settings.peekShortcut,
+                windows: preservedPeekWindowsShortcut
+            ),
+            autoSwitchProfiles: settings.autoSwitchProfiles,
+            restorePinsOnLaunch: settings.restorePinsOnLaunch,
+            customCLIAgents: customCLIAgents,
+            hasCompletedOnboarding: settings.hasCompletedOnboarding,
             cardLocalOverrides: LocalDeviceSettings.encodedCardOverrides(localCardOverrides),
             drafts: Array(draftsByCardId.values)
         )
@@ -2332,8 +2772,8 @@ public final class CanvasStore {
             recordCardFieldTimestampsAndSync(updated, changedFields: changedFields)
         }
 
-        // Incrementally maintain derived backlink index if segments changed
-        if previous.segments != updated.segments {
+        // Incrementally maintain derived backlink index if any outgoing references changed
+        if previous.allOutgoingReferencedCardIds != updated.allOutgoingReferencedCardIds {
             removeBacklinks(from: previous)
             addBacklinks(from: updated)
             backlinkVersion += 1
@@ -2345,6 +2785,10 @@ public final class CanvasStore {
         let searchFieldsChanged = titleChanged
             || previous.cardDescription != updated.cardDescription
             || previous.segments != updated.segments
+            || previous.typePayload != updated.typePayload
+            || previous.terminalCommand != updated.terminalCommand
+            || previous.terminalDirectory != updated.terminalDirectory
+            || previous.browserURL != updated.browserURL
 
         if updated.profileId == activeProfileId {
             if titleChanged || visibilityChanged || zChanged {
@@ -2377,8 +2821,13 @@ public final class CanvasStore {
 
     internal func rebuildAllDerivedIndexes() {
         cardIdsByProfile.removeAll(keepingCapacity: true)
+        zoneIdsByProfile.removeAll(keepingCapacity: true)
         for profile in profiles {
             cardIdsByProfile[profile.id] = []
+            zoneIdsByProfile[profile.id] = []
+        }
+        for zone in zonesById.values {
+            zoneIdsByProfile[zone.profileId, default: []].insert(zone.id)
         }
         backlinksByTarget.removeAll(keepingCapacity: true)
         for card in cardsById.values {
@@ -2390,10 +2839,8 @@ public final class CanvasStore {
 
     internal func addBacklinks(from parent: Card) {
         var counts: [UUID: Int] = [:]
-        for segment in parent.segments {
-            if case .reference(let ref) = segment {
-                counts[ref.targetCardId, default: 0] += 1
-            }
+        for targetId in parent.allOutgoingReferencedCardIds {
+            counts[targetId, default: 0] += 1
         }
         for (targetId, count) in counts {
             backlinksByTarget[targetId, default: [:]][parent.id] = count
@@ -2402,12 +2849,10 @@ public final class CanvasStore {
 
     internal func removeBacklinks(from parent: Card) {
         var seen = Set<UUID>()
-        for segment in parent.segments {
-            if case .reference(let ref) = segment, seen.insert(ref.targetCardId).inserted {
-                backlinksByTarget[ref.targetCardId]?.removeValue(forKey: parent.id)
-                if backlinksByTarget[ref.targetCardId]?.isEmpty == true {
-                    backlinksByTarget.removeValue(forKey: ref.targetCardId)
-                }
+        for targetId in parent.allOutgoingReferencedCardIds where seen.insert(targetId).inserted {
+            backlinksByTarget[targetId]?.removeValue(forKey: parent.id)
+            if backlinksByTarget[targetId]?.isEmpty == true {
+                backlinksByTarget.removeValue(forKey: targetId)
             }
         }
     }
@@ -2433,24 +2878,35 @@ public final class CanvasStore {
                 }
                 return lhs.id.uuidString < rhs.id.uuidString
             }
+
+        let zIds = zoneIdsByProfile[activeProfileId] ?? []
+        activeZonesOrdered = zIds.compactMap { zonesById[$0] }.sorted { lhs, rhs in
+            if lhs.zIndex != rhs.zIndex { return lhs.zIndex < rhs.zIndex }
+            return lhs.id.uuidString < rhs.id.uuidString
+        }
     }
 
-    /// Prunes unused PNG files off `@MainActor` keeping the union of committed SQLite refs
+    /// Prunes unused PNG and Managed Vault files off `@MainActor` keeping the union of committed SQLite refs
     /// (`cards` ∪ `card_revisions` ∪ `trash_items` ∪ `sync_outbox`) AND in-memory / unflushed refs
-    /// so debounced saves can never race with pruning to delete a newly attached or trashed image.
+    /// so debounced saves can never race with pruning to delete a newly attached, vaulted, or trashed asset.
     internal func pruneUnreferencedImageAssets() {
         var protectedIds = Set<String>()
         for card in cardsById.values {
-            if let assetId = card.imageAssetId {
-                protectedIds.insert(assetId)
-            }
+            protectedIds.formUnion(CardBehaviorRegistry.referencedAssetIds(in: card))
         }
         for rev in pendingRevisions {
             if let assetId = rev.snapshot.imageAssetId {
                 protectedIds.insert(assetId)
             }
+            if let vaultPayload = rev.snapshot.typePayload.fileBoardPayload {
+                for item in vaultPayload.items where item.mode == .managed {
+                    if let sha = item.assetSha256, ImageAssetStore.isValidAssetId(sha) {
+                        protectedIds.insert(sha)
+                    }
+                }
+            }
         }
-        for trash in pendingTrashItems where trash.snapshotJSON.contains("imageAssetId") {
+        for trash in pendingTrashItems where trash.snapshotJSON.contains("imageAssetId") || trash.snapshotJSON.contains("assetSha256") {
             SummonSQLiteStore.extractValidAssetIds(fromJSONString: trash.snapshotJSON, into: &protectedIds)
         }
         persistence.pruneUnreferencedAssetsAsync(in: imageStore, extraProtectedIds: protectedIds)

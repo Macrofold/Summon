@@ -122,22 +122,56 @@ struct CardTypePickerModalView: View {
                         .fill(theme.subtleFill.opacity(0.45))
                 )
             } else {
-                HStack(spacing: 10) {
-                    ForEach(Array(items.enumerated()), id: \.element.id) { index, type in
-                        cardTypeOptionTile(
-                            type: type,
-                            isSelected: index == selectedIndex,
-                            isHovered: index == hoveredIndex,
-                            isRecent: type == mostRecent
-                        )
-                        .onHover { hovering in
-                            hoveredIndex = hovering ? index : (hoveredIndex == index ? nil : hoveredIndex)
-                            if hovering {
-                                selectedIndex = index
+                // Grouped 3-category responsive grid covering all 10 active MVP card types
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 156), spacing: 10)], spacing: 10) {
+                                ForEach(Array(items.enumerated()), id: \.element.id) { index, type in
+                                    cardTypeOptionTile(
+                                        type: type,
+                                        isSelected: index == selectedIndex,
+                                        isHovered: index == hoveredIndex,
+                                        isRecent: type == mostRecent
+                                    )
+                                    .onHover { hovering in
+                                        hoveredIndex = hovering ? index : (hoveredIndex == index ? nil : hoveredIndex)
+                                        if hovering { selectedIndex = index }
+                                    }
+                                }
+                            }
+                        } else {
+                            ForEach(CardPickerCategory.allCases) { category in
+                                let categoryTypes = items.filter { CardBehaviorRegistry.descriptor(for: $0).pickerCategory == category }
+                                if !categoryTypes.isEmpty {
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        Text(category.displayName.uppercased())
+                                            .font(.system(size: 10, weight: .semibold))
+                                            .foregroundStyle(theme.textTertiary)
+                                            .padding(.horizontal, 2)
+                                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 156), spacing: 10)], spacing: 10) {
+                                            ForEach(categoryTypes) { type in
+                                                let flatIndex = items.firstIndex(of: type) ?? 0
+                                                cardTypeOptionTile(
+                                                    type: type,
+                                                    isSelected: flatIndex == selectedIndex,
+                                                    isHovered: flatIndex == hoveredIndex,
+                                                    isRecent: type == mostRecent
+                                                )
+                                                .onHover { hovering in
+                                                    hoveredIndex = hovering ? flatIndex : (hoveredIndex == flatIndex ? nil : hoveredIndex)
+                                                    if hovering { selectedIndex = flatIndex }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
+                    .padding(.vertical, 2)
                 }
+                .frame(maxHeight: 420)
             }
 
             // Clean Footer with Keyboard Keycap Hints

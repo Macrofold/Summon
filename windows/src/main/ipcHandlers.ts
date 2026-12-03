@@ -34,6 +34,7 @@ import {
   suggestedExportFilename,
 } from './persistence/workspaceExchange';
 import { SettingsWindowController } from './settingsWindow';
+import { PinnedWindowManager } from './pinnedWindowManager';
 import { WindowsSyncCoordinator } from './sync/syncCoordinator';
 import { TerminalManager } from './terminalManager';
 import { WindowsUpdateService } from './updateService';
@@ -48,6 +49,7 @@ export interface IpcWiringContext {
   autoPaste: AutoPasteService;
   terminal: TerminalManager;
   browser: BrowserManager;
+  pinned?: PinnedWindowManager;
   sync?: WindowsSyncCoordinator;
   updates?: WindowsUpdateService;
   broadcastToAllWindows: (channel: string, payload: unknown) => void;
@@ -153,6 +155,30 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
   });
 
   ipcMain.handle(IPC_CHANNELS.CLIPBOARD_READ_PLAIN, () => ctx.clipboard.readPlainText());
+
+  // MARK: - Tear-Off Pinning (`EXP08a`)
+
+  ipcMain.handle(IPC_CHANNELS.PIN_TOGGLE, (_e, cardId: string) => {
+    if (!ctx.pinned) return { ok: false, error: 'Pinning unavailable.' };
+    if (ctx.pinned.isPinned(cardId)) {
+      ctx.pinned.unpinCard(cardId);
+      return { ok: true, pinned: false };
+    }
+    const res = ctx.pinned.pinCard(cardId);
+    return { ...res, pinned: res.ok };
+  });
+
+  ipcMain.handle(IPC_CHANNELS.PIN_SET_OPACITY, (_e, cardId: string, opacity: number) => {
+    ctx.pinned?.setOpacity(cardId, opacity);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.PIN_SET_CLICK_THROUGH, (_e, cardId: string, enabled: boolean) => {
+    ctx.pinned?.setClickThrough(cardId, enabled);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.PIN_SET_HIDE_CAPTURE, (_e, cardId: string, hidden: boolean) => {
+    ctx.pinned?.setHideFromCapture(cardId, hidden);
+  });
 
   // MARK: - Terminal PTY
 

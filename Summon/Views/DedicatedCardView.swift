@@ -107,13 +107,15 @@ struct DedicatedCardView: View {
             )
             .padding(isCompact ? 5 : 8)
 
-            // 4. Top-right controls: Browser "Open in System Browser" (↗) always accessible + hover Edit pencil
+            // 4. Top-right controls: Browser "Open in System Browser" (↗) + hover Pin & Edit buttons
             HStack(spacing: 5) {
                 Spacer()
                 if card.cardType == .browser && !isDragging && !isResizing {
                     openInSystemBrowserButton(isCompact: isCompact)
                 }
                 if showEditControl {
+                    pinButton(isCompact: isCompact)
+                        .transition(.opacity.combined(with: .scale(scale: 0.92)))
                     editButton(isCompact: isCompact)
                         .transition(.opacity.combined(with: .scale(scale: 0.92)))
                 }
@@ -217,6 +219,29 @@ struct DedicatedCardView: View {
         })
         .help("Open URL in default system browser")
         .accessibilityLabel("Open \(card.title) in default system browser")
+    }
+
+    @ViewBuilder
+    private func pinButton(isCompact: Bool) -> some View {
+        let size: CGFloat = isCompact ? 21 : 25
+        Button {
+            store.onTogglePinCard?(card.id)
+        } label: {
+            Image(systemName: "pin")
+                .font(.system(size: isCompact ? 9.5 : 11, weight: .semibold))
+                .foregroundStyle(fgColor.opacity(0.92))
+                .frame(width: size, height: size)
+                .background(Circle().fill(bgColor.opacity(0.88)))
+                .overlay(Circle().strokeBorder(fgColor.opacity(0.22), lineWidth: 1))
+                .shadow(color: Color.black.opacity(0.14), radius: 4, y: 1.5)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .highPriorityGesture(TapGesture().onEnded {
+            store.onTogglePinCard?(card.id)
+        })
+        .help("Pin “\(card.title)” as a floating window")
+        .accessibilityLabel("Pin \(card.title)")
     }
 
     @ViewBuilder
@@ -522,6 +547,13 @@ struct DedicatedCardView: View {
         case .snippet: return "Click or press Return to copy full resolved text"
         case .terminal: return "Click or press Return to run configured terminal command"
         case .browser: return "Click or press Return to expand web browser"
+        case .checklist: return "Click to interact with checklist items or copy checked clauses"
+        case .scratchpad: return "Click to edit scratchpad notes or copy Markdown"
+        case .fileBoard: return "Click to open file board or drag staged files"
+        case .launcher: return "Click to launch app, URL, folder, or shortcut"
+        case .macro: return "Click to run macro sequence"
+        case .aiTask: return "Click to run AI task or inspect last output"
+        case .aiChat: return "Click to open AI quick chat session"
         }
     }
 }

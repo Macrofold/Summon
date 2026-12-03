@@ -129,7 +129,13 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
         // Prepare window frame, appearance, and SwiftUI layout while hidden at alpha 0 so the behind-window
         // blur and tint commit cleanly before the panel ever appears (eliminates the 1-frame open flash
         // without forcing synchronous CPU backing-store rasterization when frame/appearance are unchanged).
-        panel.alphaValue = reduceMotion ? 1.0 : 0.0
+        // If re-summoned mid-dismiss while still visible, resume smoothly from current opacity instead of dipping to 0.
+        let resumingMidFadeOut = panel.isVisible && isAnimatingOut
+        if reduceMotion {
+            panel.alphaValue = 1.0
+        } else if !resumingMidFadeOut {
+            panel.alphaValue = 0.0
+        }
         applyAppearancePreference(to: panel)
         if panel.frame != visibleFrame {
             panel.setFrame(visibleFrame, display: false)

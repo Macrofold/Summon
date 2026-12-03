@@ -590,11 +590,21 @@ describe('Windows SYN06: Shared Golden Vectors, SQLite WAL, Auth0 Loopback & Syn
       expect(reduced.blurPx, style).toBe(0);
       expect(reduced.hasEtchedGrain, style).toBe(false);
     }
+    const mist = resolveBackdropBlurFilterSpec('softMist', 0.5, false, true);
+    const clear = resolveBackdropBlurFilterSpec('clearFrost', 0.5, false, true);
+    const vibrant = resolveBackdropBlurFilterSpec('appleVibrancy', 0.5, false, true);
+    const etched = resolveBackdropBlurFilterSpec('etchedGlass', 0.5, false, true);
+    const cinema = resolveBackdropBlurFilterSpec('cinemaBokeh', 0.5, false, true);
+
     expect(resolveBackdropBlurFilterSpec('none', 1, false).blurPx).toBe(0);
-    expect(resolveBackdropBlurFilterSpec('cinemaBokeh', 1, false).blurPx).toBeGreaterThan(
-      resolveBackdropBlurFilterSpec('softMist', 1, false).blurPx
-    );
-    expect(resolveBackdropBlurFilterSpec('etchedGlass', 0.5, false).hasEtchedGrain).toBe(true);
+    expect(mist.blurPx).toBeLessThan(clear.blurPx - 6);
+    expect(mist.mistHazeOpacity).toBeGreaterThan(0.03);
+    expect(vibrant.saturate).toBeGreaterThan(1.85);
+    expect(vibrant.vibrancySheenOpacity).toBeGreaterThan(0.03);
+    expect(etched.hasEtchedGrain).toBe(true);
+    expect(etched.etchedMatteLiftOpacity).toBeGreaterThan(0.02);
+    expect(cinema.blurPx).toBeGreaterThan(clear.blurPx * 2.2);
+    expect(cinema.cinemaVignetteOpacity).toBeGreaterThan(0.05);
     expect(resolveBlurExperimentStrategy('snapshot-filter')).toBe('snapshot-filter');
     expect(resolveBlurExperimentStrategy(undefined)).toBe('dwm-acrylic');
 

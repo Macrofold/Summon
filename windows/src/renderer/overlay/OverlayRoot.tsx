@@ -445,13 +445,19 @@ export const OverlayRoot: React.FC = () => {
   }, [setShiftHeld, handleEscapeKey]);
 
   const scrimCss = resolveBackdropScrimCss(resolvedTheme, backdropTintLight, backdropTintDark);
-  const blurSpec = resolveBackdropBlurFilterSpec(backdropBlurStyle, backdropBlurIntensity, reduceTransparency);
+  const blurSpec = resolveBackdropBlurFilterSpec(
+    backdropBlurStyle,
+    backdropBlurIntensity,
+    reduceTransparency,
+    resolvedTheme.isDark
+  );
   const cssFilterStr =
     blurSpec.blurPx > 0 ? `blur(${blurSpec.blurPx}px) saturate(${blurSpec.saturate})` : undefined;
 
   return (
     <div
       className={`overlay-root${isOverlayVisible ? ' is-visible' : ''}${reducedMotion ? ' reduced-motion' : ''}`}
+      data-has-backdrop-blur={blurSpec.blurPx > 0 ? 'true' : 'false'}
     >
       {/* Layer 1A: Optional EXP-W2-BLUR summon-time desktop snapshot (only when snapshot-filter strategy is active) */}
       {backdropSnapshotDataUrl && cssFilterStr && (
@@ -473,7 +479,7 @@ export const OverlayRoot: React.FC = () => {
         />
       )}
 
-      {/* Layer 1B: Backdrop Blur & Scrim (>= 1% alpha floor guarantees click-to-dismiss hit testing) */}
+      {/* Layer 1B: Backdrop Blur, Distinct Optical Finishing Layers & Scrim */}
       <div
         style={{
           position: 'fixed',
@@ -487,7 +493,56 @@ export const OverlayRoot: React.FC = () => {
           void window.summon.hideOverlay({ restoreFocus: true, fastFade: false });
         }}
       >
+        {blurSpec.mistHazeOpacity > 0 && (
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              pointerEvents: 'none',
+              background: resolvedTheme.isDark
+                ? `rgba(199, 204, 214, ${blurSpec.mistHazeOpacity})`
+                : `rgba(255, 255, 255, ${blurSpec.mistHazeOpacity})`,
+            }}
+          />
+        )}
+        {blurSpec.vibrancySheenOpacity > 0 && (
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              pointerEvents: 'none',
+              mixBlendMode: 'screen',
+              background: `linear-gradient(135deg, rgba(255,255,255,${blurSpec.vibrancySheenOpacity}), transparent 55%, ${
+                resolvedTheme.isDark ? 'rgba(56,189,248,' : 'rgba(99,102,241,'
+              }${blurSpec.vibrancySheenOpacity * 0.55}))`,
+            }}
+          />
+        )}
+        {blurSpec.etchedMatteLiftOpacity > 0 && (
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              pointerEvents: 'none',
+              background: resolvedTheme.isDark
+                ? `rgba(217, 220, 226, ${blurSpec.etchedMatteLiftOpacity})`
+                : `rgba(255, 255, 255, ${blurSpec.etchedMatteLiftOpacity})`,
+            }}
+          />
+        )}
         {blurSpec.hasEtchedGrain && <div className="etched-glass-grain" />}
+        {blurSpec.cinemaVignetteOpacity > 0 && (
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              pointerEvents: 'none',
+              background: `radial-gradient(circle at center, transparent 35%, rgba(0,0,0,${
+                blurSpec.cinemaVignetteOpacity * 0.45
+              }) 72%, rgba(0,0,0,${blurSpec.cinemaVignetteOpacity}) 100%)`,
+            }}
+          />
+        )}
       </div>
 
       {/* Layer 2: Isolated Shift-to-Grid Canvas */}

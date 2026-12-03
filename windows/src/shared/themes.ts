@@ -94,16 +94,57 @@ export const FONT_FAMILY_MAP: Record<ThemeFontStyle, string> = {
   monospaced: "'Cascadia Mono', 'Consolas', 'Courier New', monospace",
 };
 
-export const BACKDROP_BLUR_META: Record<
-  BackdropBlurStyle,
-  { displayName: string; shortDescription: string }
-> = {
-  none: { displayName: 'None', shortDescription: 'Crisp unblurred desktop with tint only' },
-  clearFrost: { displayName: 'Clear Frost', shortDescription: 'Pure tint-free optical frosted glass blur' },
-  appleVibrancy: { displayName: 'Vibrant Glass', shortDescription: 'Silky frosted glass with vivid color vibrancy' },
-  softMist: { displayName: 'Soft Mist', shortDescription: 'Delicate low-radius photographic soft focus' },
-  cinemaBokeh: { displayName: 'Cinema Bokeh', shortDescription: 'Wide painterly bokeh melting background text' },
-  etchedGlass: { displayName: 'Etched Glass', shortDescription: 'Frosted glass with subtle sandblasted grain' },
+export interface StyleHoverMeta {
+  displayName: string;
+  shortDescription: string;
+  detailedDescription: string;
+  lucideIcon: string;
+  tags: readonly string[];
+}
+
+export const BACKDROP_BLUR_META: Record<BackdropBlurStyle, StyleHoverMeta> = {
+  none: {
+    displayName: 'None',
+    shortDescription: 'Crisp unblurred desktop with tint only',
+    detailedDescription: 'Leaves desktop windows razor-sharp behind your cards, applying only your Light or Dark tint slider.',
+    lucideIcon: 'Eye',
+    tags: ['0 px Blur', 'Sharp Desktop', 'Zero GPU Blur'],
+  },
+  clearFrost: {
+    displayName: 'Clear Frost',
+    shortDescription: 'Pure tint-free optical frosted glass blur',
+    detailedDescription: 'Balanced, neutral optical glass blur that melts background text cleanly without shifting desktop colors.',
+    lucideIcon: 'Layers',
+    tags: ['Balanced Blur', 'True Color', 'Crisp Glass'],
+  },
+  appleVibrancy: {
+    displayName: 'Vibrant Glass',
+    shortDescription: 'Vivid color-boosted luminous glass blur',
+    detailedDescription: 'Boosts underlying wallpaper and window color saturation with a luminous glass sheen that pops through the tint veil.',
+    lucideIcon: 'WandSparkles',
+    tags: ['2× Color Boost', 'Luminous Sheen', 'Rich Vibrancy'],
+  },
+  softMist: {
+    displayName: 'Soft Mist',
+    shortDescription: 'Light 5 px soft-focus atmospheric veil',
+    detailedDescription: 'Delicate, low-radius soft focus with an airy atmospheric haze—calms visual clutter while keeping window structure recognizable.',
+    lucideIcon: 'Sparkles',
+    tags: ['Light Soft-Focus', 'Airy Haze', 'Fastest Blur'],
+  },
+  cinemaBokeh: {
+    displayName: 'Cinema Bokeh',
+    shortDescription: 'Deep 35 px painterly blur with subtle vignette',
+    detailedDescription: 'Wide, deep painterly blur with a gentle edge vignette that melts entire desktop windows into calm abstract color pools.',
+    lucideIcon: 'Camera',
+    tags: ['Deep Melt', 'Lens Vignette', 'Max Separation'],
+  },
+  etchedGlass: {
+    displayName: 'Etched Glass',
+    shortDescription: 'Matte sandblasted frost with tactile micro-grain',
+    detailedDescription: 'Architectural matte sandblasted glass layered with crisp micro-etch grain and muted color saturation.',
+    lucideIcon: 'Box',
+    tags: ['Sandblasted Grain', 'Matte Frost', 'Architectural'],
+  },
 };
 
 export const MATERIAL_STYLE_LABELS: Record<ThemeMaterialStyle, string> = {
@@ -116,13 +157,65 @@ export const MATERIAL_STYLE_LABELS: Record<ThemeMaterialStyle, string> = {
   crtPhosphor: 'CRT Phosphor',
 };
 
+export const MATERIAL_STYLE_META: Record<ThemeMaterialStyle, StyleHoverMeta> = {
+  clearGlass: {
+    displayName: 'Clear Glass',
+    shortDescription: 'Ultra-translucent live glass + bright crystal rim',
+    detailedDescription: 'Ultra-translucent live frosted blur over your desktop with crystal specular top rims and light color glaze.',
+    lucideIcon: 'Sparkles',
+    tags: ['Live Blur', 'Ultra-Translucent', 'Specular Rim'],
+  },
+  frostedGlass: {
+    displayName: 'Frosted Glass',
+    shortDescription: 'Balanced frosted vibrancy + overhead sheen',
+    detailedDescription: 'Balanced frosted glass vibrancy with overhead sheen, soft dual shadows, and effortless readability.',
+    lucideIcon: 'Layers',
+    tags: ['Live Blur', 'Glass Sheen', 'Crisp Contrast'],
+  },
+  luminousGlass: {
+    displayName: 'Smoked Glass',
+    shortDescription: 'Deep smoked glass + directional accent rim',
+    detailedDescription: 'Deep smoked translucent glass with directional accent rim highlights and subtle atmospheric glow.',
+    lucideIcon: 'MoonStar',
+    tags: ['Smoked Blur', 'Directional Rim', 'Soft Glow'],
+  },
+  tactilePaper: {
+    displayName: 'Tactile Paper',
+    shortDescription: 'Warm matte cotton grain + hairline ink border',
+    detailedDescription: 'Matte archival cotton-paper grain with quiet deckled hairline borders and warm tactile elevation.',
+    lucideIcon: 'FileText',
+    tags: ['Paper Grain', 'Matte', 'Hairline Ink'],
+  },
+  industrialMatte: {
+    displayName: 'Machined Matte',
+    shortDescription: 'Anodized matte chassis + machined bevels',
+    detailedDescription: 'Anodized precision matte chassis inspired by Dieter Rams with machined top/bottom inner bevels.',
+    lucideIcon: 'Box',
+    tags: ['Machined Bevel', 'Matte', 'Architectural'],
+  },
+  prismGlass: {
+    displayName: 'Prism Glass',
+    shortDescription: 'Smoked glass + iridescent neon gradient rim',
+    detailedDescription: 'Smoked translucent glass framed by an iridescent magenta-to-cyan gradient rim and neon ambient bloom.',
+    lucideIcon: 'Palette',
+    tags: ['Iridescent Rim', 'Smoked Blur', 'Neon Bloom'],
+  },
+  crtPhosphor: {
+    displayName: 'CRT Phosphor',
+    shortDescription: 'Micro-scanlines + phosphor edge luminescence',
+    detailedDescription: 'Tactile hardware instrument surface with subtle horizontal micro-scanlines and phosphor edge luminescence.',
+    lucideIcon: 'Terminal',
+    tags: ['Scanlines', 'Phosphor Glow', 'Instrument'],
+  },
+};
+
 export const ALL_MATERIAL_STYLES: readonly ThemeMaterialStyle[] = [
   'clearGlass',
   'frostedGlass',
   'luminousGlass',
+  'prismGlass',
   'tactilePaper',
   'industrialMatte',
-  'prismGlass',
   'crtPhosphor',
 ];
 
@@ -139,32 +232,85 @@ export interface BlurFilterCssSpec {
   blurPx: number;
   saturate: number;
   hasEtchedGrain: boolean;
+  mistHazeOpacity: number;
+  vibrancySheenOpacity: number;
+  etchedMatteLiftOpacity: number;
+  cinemaVignetteOpacity: number;
 }
 
 /**
- * Maps Summon's 6 `BackdropBlurStyle` presets + `intensity` (`0..1`) into concrete GPU filter parameters.
- * Pure shared helper used by both Main (`EXP-W2-BLUR`) and Overlay renderer scrim/blur layer.
+ * Maps Summon's 6 `BackdropBlurStyle` presets + `intensity` (`0..1`) into concrete GPU filter parameters,
+ * matching macOS `BackdropBlurOpticalSpec` 1:1 so every preset is visually distinct across Light & Dark modes.
  */
 export function resolveBackdropBlurFilterSpec(
   style: BackdropBlurStyle,
   intensity: number,
-  reduceTransparency: boolean
+  reduceTransparency: boolean,
+  isDark = true
 ): BlurFilterCssSpec {
   const clamped = Math.max(0, Math.min(1, Number.isFinite(intensity) ? intensity : 0.5));
-  if (reduceTransparency || style === 'none' || clamped <= 0.001) {
-    return { blurPx: 0, saturate: 1, hasEtchedGrain: false };
+  if (reduceTransparency || style === 'none' || clamped < 0.01) {
+    return {
+      blurPx: 0,
+      saturate: 1,
+      hasEtchedGrain: false,
+      mistHazeOpacity: 0,
+      vibrancySheenOpacity: 0,
+      etchedMatteLiftOpacity: 0,
+      cinemaVignetteOpacity: 0,
+    };
   }
   switch (style) {
-    case 'clearFrost':
-      return { blurPx: Math.round(clamped * 22 * 10) / 10, saturate: 1.05, hasEtchedGrain: false };
-    case 'appleVibrancy':
-      return { blurPx: Math.round(clamped * 26 * 10) / 10, saturate: 1 + clamped * 0.65, hasEtchedGrain: false };
     case 'softMist':
-      return { blurPx: Math.round(clamped * 10 * 10) / 10, saturate: 1.02, hasEtchedGrain: false };
-    case 'cinemaBokeh':
-      return { blurPx: Math.round(clamped * 42 * 10) / 10, saturate: 1 + clamped * 0.25, hasEtchedGrain: false };
+      return {
+        blurPx: Math.round((1.5 + 7.5 * clamped) * 10) / 10,
+        saturate: Math.round((0.88 - 0.14 * clamped) * 100) / 100,
+        hasEtchedGrain: false,
+        mistHazeOpacity: (isDark ? 0.08 : 0.14) * clamped,
+        vibrancySheenOpacity: 0,
+        etchedMatteLiftOpacity: 0,
+        cinemaVignetteOpacity: 0,
+      };
+    case 'clearFrost':
+      return {
+        blurPx: Math.round((4 + 20 * clamped) * 10) / 10,
+        saturate: 1.04,
+        hasEtchedGrain: false,
+        mistHazeOpacity: 0,
+        vibrancySheenOpacity: 0,
+        etchedMatteLiftOpacity: 0,
+        cinemaVignetteOpacity: 0,
+      };
+    case 'appleVibrancy':
+      return {
+        blurPx: Math.round((6 + 24 * clamped) * 10) / 10,
+        saturate: Math.round((1.45 + 0.95 * clamped) * 100) / 100,
+        hasEtchedGrain: false,
+        mistHazeOpacity: 0,
+        vibrancySheenOpacity: (isDark ? 0.075 : 0.105) * clamped,
+        etchedMatteLiftOpacity: 0,
+        cinemaVignetteOpacity: 0,
+      };
     case 'etchedGlass':
-      return { blurPx: Math.round(clamped * 24 * 10) / 10, saturate: 1.12, hasEtchedGrain: true };
+      return {
+        blurPx: Math.round((5 + 21 * clamped) * 10) / 10,
+        saturate: 0.88,
+        hasEtchedGrain: true,
+        mistHazeOpacity: 0,
+        vibrancySheenOpacity: 0,
+        etchedMatteLiftOpacity: (isDark ? 0.055 : 0.105) * clamped,
+        cinemaVignetteOpacity: 0,
+      };
+    case 'cinemaBokeh':
+      return {
+        blurPx: Math.round((14 + 42 * clamped) * 10) / 10,
+        saturate: Math.round((1.22 + 0.28 * clamped) * 100) / 100,
+        hasEtchedGrain: false,
+        mistHazeOpacity: 0,
+        vibrancySheenOpacity: 0,
+        etchedMatteLiftOpacity: 0,
+        cinemaVignetteOpacity: (isDark ? 0.24 : 0.14) * clamped,
+      };
   }
 }
 

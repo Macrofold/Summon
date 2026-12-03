@@ -95,7 +95,6 @@ private struct OverlayThemedCanvasView: View {
             OverlayModalsLayer(store: store, onOpenSettings: onOpenSettings)
         }
         .environment(\.hasActiveWindowBackdropBlur, hasActiveBackdropBlur)
-        .environment(\.isSurfaceAnimationActive, store.isOverlayVisible)
         .frame(width: usableSize.width, height: usableSize.height, alignment: .topLeading)
         .coordinateSpace(name: "canvasSpace")
     }
@@ -277,7 +276,7 @@ private struct ExpandedBrowsersLayer: View {
     let store: CanvasStore
 
     var body: some View {
-        ForEach(store.activeProfileCardsSorted.filter { $0.cardType == .browser }) { card in
+        ForEach(store.activeBrowserCards) { card in
             if let session = store.browserManager.session(for: card.id), session.isExpanded {
                 ExpandedBrowserCardView(card: card, session: session, store: store)
             }

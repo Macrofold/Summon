@@ -163,6 +163,8 @@ public final class CanvasStore {
     public internal(set) var activeProfileId: UUID
     public internal(set) var activeProfileCardsSorted: [Card] = []
     public internal(set) var activeDedicatedCardsOrdered: [Card] = []
+    /// Cached Browser cards in the active profile so `ExpandedBrowsersLayer` and `Escape` never scan 3,000+ non-browser cards.
+    public internal(set) var activeBrowserCards: [Card] = []
 
     /// O(1) membership index: profileId -> set of owned card IDs.
     @ObservationIgnored internal var cardIdsByProfile: [UUID: Set<UUID>] = [:]
@@ -493,7 +495,7 @@ public final class CanvasStore {
         if isProfileSwitcherOpen { isProfileSwitcherOpen = false; return true }
         if editingCardId != nil { closeEditor(); return true }
         // Minimize any expanded browser card before dismissing the whole overlay
-        for card in activeProfileCardsSorted where card.cardType == .browser && browserManager.isExpanded(for: card.id) {
+        for card in activeBrowserCards where browserManager.isExpanded(for: card.id) {
             browserManager.minimize(cardId: card.id)
             return true
         }
@@ -2359,8 +2361,8 @@ public final class CanvasStore {
                     searchIndexByProfile.removeValue(forKey: activeProfileId)
                 }
             } else {
-                // O(1)/in-place cache update keeps typing & appearance edits instant at 3,000+ cards
-                if let sortedIdx = activeProfileCardsSorted.firstIndex(where: { $0.id == cardId }) {
+                // O(log N) binary-search in-place cache update keeps typing & drag commits instant at 3,000+ cards
+                if let sortedIdx = Self.sortedIndex(of: previous, in: activeProfileCardsSorted, orderedBefore: Card.compareByTitleAndID) {
                     activeProfileCardsSorted[sortedIdx] = updated
                     if searchFieldsChanged, var cached = searchIndexByProfile[activeProfileId],
                        sortedIdx < cached.count, cached[sortedIdx].card.id == cardId {
@@ -2370,8 +2372,13 @@ public final class CanvasStore {
                         searchIndexByProfile.removeValue(forKey: activeProfileId)
                     }
                 }
-                if let dedIdx = activeDedicatedCardsOrdered.firstIndex(where: { $0.id == cardId }) {
+                if previous.isDedicatedVisible,
+                   let dedIdx = Self.sortedIndex(of: previous, in: activeDedicatedCardsOrdered, orderedBefore: Self.compareByZIndexAndID) {
                     activeDedicatedCardsOrdered[dedIdx] = updated
+                }
+                if updated.cardType == .browser,
+                   let browserIdx = Self.sortedIndex(of: previous, in: activeBrowserCards, orderedBefore: Card.compareByTitleAndID) {
+                    activeBrowserCards[browserIdx] = updated
                 }
             }
         } else if searchFieldsChanged {
@@ -2418,6 +2425,36 @@ public final class CanvasStore {
         }
     }
 
+    private static func compareByZIndexAndID(_ lhs: Card, _ rhs: Card) -> Bool {
+        if lhs.zIndex != rhs.zIndex {
+            return lhs.zIndex < rhs.zIndex
+        }
+        return lhs.id.uuidString < rhs.id.uuidString
+    }
+
+    /// O(log N) lookup in a strictly totally ordered `[Card]` cache, falling back safely to linear scan if ever unsorted.
+    private static func sortedIndex(
+        of target: Card,
+        in array: [Card],
+        orderedBefore: (Card, Card) -> Bool
+    ) -> Int? {
+        var low = 0
+        var high = array.count
+        while low < high {
+            let mid = low + (high - low) / 2
+            let candidate = array[mid]
+            if candidate.id == target.id {
+                return mid
+            }
+            if orderedBefore(candidate, target) {
+                low = mid + 1
+            } else {
+                high = mid
+            }
+        }
+        return array.firstIndex(where: { $0.id == target.id })
+    }
+
     internal func rebuildActiveProfileCaches() {
         let ids = cardIdsByProfile[activeProfileId] ?? []
         var profileCards: [Card] = []
@@ -2430,15 +2467,12 @@ public final class CanvasStore {
             }
         }
         activeMaxZIndex = maxZ
-        activeProfileCardsSorted = profileCards.sorted(by: Card.compareByTitleAndID)
+        let sortedByTitle = profileCards.sorted(by: Card.compareByTitleAndID)
+        activeProfileCardsSorted = sortedByTitle
+        activeBrowserCards = sortedByTitle.filter { $0.cardType == .browser }
         activeDedicatedCardsOrdered = profileCards
             .filter(\.isDedicatedVisible)
-            .sorted { lhs, rhs in
-                if lhs.zIndex != rhs.zIndex {
-                    return lhs.zIndex < rhs.zIndex
-                }
-                return lhs.id.uuidString < rhs.id.uuidString
-            }
+            .sorted(by: Self.compareByZIndexAndID)
     }
 
     /// Prunes unused PNG files off `@MainActor` keeping the union of committed SQLite refs

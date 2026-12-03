@@ -256,23 +256,24 @@ private struct ResizeCursorRectView: NSViewRepresentable {
 /// Top-left card type corner badge (Copy/Paste, Terminal, Browser) with an optional soft, pulsating glow
 /// when a Terminal process or minimized/open Browser session is actively running.
 /// Uses a zero-filter GPU radial halo (rather than animated `.blur(radius:)`) and pauses automatically when
-/// `isSurfaceAnimationActive` is false (e.g. while the overlay is hidden) so idle background CPU stays at 0%.
+/// `isAnimationActive` is false (e.g. while the overlay is hidden) so idle background CPU stays at 0%
+/// without propagating root `@Environment` changes across idle cards on summon.
 struct CardTypeCornerBadgeView: View {
     let cardType: CardType
     let foregroundColor: Color
     let isRunning: Bool
     let runningGlowHex: String
     var compact: Bool = false
+    var isAnimationActive: Bool = true
 
     @State private var pulsePhase: Bool = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.isSurfaceAnimationActive) private var isSurfaceAnimationActive
 
     var body: some View {
         let glowColor = ColorPalette.color(fromHex: runningGlowHex)
         let iconSize: CGFloat = compact ? 10 : 11.5
         let boxSize: CGFloat = compact ? 20 : 24
-        let shouldPulse = isRunning && isSurfaceAnimationActive
+        let shouldPulse = isRunning && isAnimationActive
 
         ZStack {
             if isRunning {

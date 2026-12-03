@@ -142,10 +142,6 @@ private struct HasActiveWindowBackdropBlurKey: EnvironmentKey {
     static let defaultValue: Bool = false
 }
 
-private struct IsSurfaceAnimationActiveKey: EnvironmentKey {
-    static let defaultValue: Bool = true
-}
-
 extension EnvironmentValues {
     /// True inside `OverlayRootView` when the full-screen `BackdropBlurLayer` is already blurring behind the window.
     /// Child cards, panels, and HUD controls skip mounting redundant `NSVisualEffectView` (`CABackdropLayer`) views
@@ -153,12 +149,6 @@ extension EnvironmentValues {
     var hasActiveWindowBackdropBlur: Bool {
         get { self[HasActiveWindowBackdropBlurKey.self] }
         set { self[HasActiveWindowBackdropBlurKey.self] = newValue }
-    }
-
-    /// False while the floating overlay is ordered out so repeating SwiftUI halo animations pause cleanly at 0% CPU.
-    var isSurfaceAnimationActive: Bool {
-        get { self[IsSurfaceAnimationActiveKey.self] }
-        set { self[IsSurfaceAnimationActiveKey.self] = newValue }
     }
 }
 
@@ -1134,5 +1124,348 @@ enum AppTypography {
 
     static func nsBodyFont(_ scale: ReadingTextScale = .standard) -> NSFont {
         NSFont.systemFont(ofSize: 13 * scale.multiplier, weight: .regular)
+    }
+}
+
+// MARK: - Universal Zero-Delay UI Hover Popover Design-System Primitive
+
+/// Reusable UI-designed hover card payload usable across Theme Studio, preset pickers, starter boards, and swatches.
+struct HoverPopoverContent: Equatable {
+    let title: String
+    let subtitleBadge: String?
+    let symbolName: String
+    let description: String
+    let tags: [String]
+    let accentColor: Color
+    let isCurrentlyActive: Bool
+}
+
+/// Generic live hover anchor pairing any `Equatable` target ID with its measured frame in a named coordinate space.
+struct AnchoredHoverPopover<TargetID: Equatable>: Equatable {
+    var target: TargetID
+    var anchorFrame: CGRect
+}
+
+/// Filled pointer triangle overlapping 1.5 pt into the card body so no hairline gap appears between arrow and card.
+private struct HoverPopoverCaretFill: Shape {
+    let pointingUp: Bool
+
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        if pointingUp {
+            p.move(to: CGPoint(x: rect.midX, y: rect.minY))
+            p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY + 1.5))
+            p.addLine(to: CGPoint(x: rect.minX, y: rect.maxY + 1.5))
+        } else {
+            p.move(to: CGPoint(x: rect.minX, y: rect.minY - 1.5))
+            p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY - 1.5))
+            p.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+        }
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// Open two-sided chevron stroke along only the outer angled edges of the pointer arrow (never stroking the base).
+private struct HoverPopoverCaretBorder: Shape {
+    let pointingUp: Bool
+
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        if pointingUp {
+            p.move(to: CGPoint(x: rect.minX, y: rect.maxY))
+            p.addLine(to: CGPoint(x: rect.midX, y: rect.minY))
+            p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        } else {
+            p.move(to: CGPoint(x: rect.minX, y: rect.minY))
+            p.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+            p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        }
+        return p
+    }
+}
+
+/// Instant (`0 ms` delay), non-blocking (`allowsHitTesting(false)`) UI-designed floating hover popover card.
+/// Automatically flips above or below the hovered control, clamps horizontally with exact pointer-arrow alignment,
+/// and avoids AppKit `NSPopover` focus-stealing or 1-second OS `.help()` tooltip delays.
+struct InstantHoverPopoverOverlay: View {
+    let content: HoverPopoverContent
+    let anchorFrame: CGRect
+    let containerSize: CGSize
+    var compact: Bool = false
+
+    @State private var measuredCardHeight: CGFloat = 106
+    @Environment(\.resolvedTheme) private var theme
+
+    var body: some View {
+        let horizontalMargin: CGFloat = 8
+        let maxWidth: CGFloat = compact ? 290 : 322
+        let cardWidth = min(maxWidth, max(210, containerSize.width - horizontalMargin * 2))
+        let caretWidth: CGFloat = 13
+        let caretHeight: CGFloat = 6.5
+        let gap: CGFloat = 6
+
+        let spaceAbove = anchorFrame.minY
+        let spaceBelow = containerSize.height - anchorFrame.maxY
+        let placeAbove = spaceAbove >= (measuredCardHeight + caretHeight + gap + 8) || spaceAbove > spaceBelow
+
+        let halfW = cardWidth * 0.5
+        let minCenterX = halfW + horizontalMargin
+        let maxCenterX = max(minCenterX, containerSize.width - halfW - horizontalMargin)
+        let clampedCenterX = min(max(minCenterX, anchorFrame.midX), maxCenterX)
+        let caretOffsetX = max(-halfW + 20, min(halfW - 20, anchorFrame.midX - clampedCenterX))
+
+        let totalHeight = measuredCardHeight + caretHeight
+        let rawCenterY = placeAbove
+            ? (anchorFrame.minY - gap - totalHeight * 0.5)
+            : (anchorFrame.maxY + gap + totalHeight * 0.5)
+        let clampedCenterY = min(
+            max(totalHeight * 0.5 + 4, rawCenterY),
+            max(totalHeight * 0.5 + 4, containerSize.height - totalHeight * 0.5 - 4)
+        )
+        let caretFillColor = theme.panelSurface.opacity(theme.isDark ? 0.98 : 0.99)
+        let caretStrokeColor = content.accentColor.opacity(theme.isDark ? 0.52 : 0.40)
+
+        VStack(spacing: 0) {
+            if !placeAbove {
+                HoverPopoverCaretFill(pointingUp: true)
+                    .fill(caretFillColor)
+                    .frame(width: caretWidth, height: caretHeight)
+                    .overlay(
+                        HoverPopoverCaretBorder(pointingUp: true)
+                            .stroke(caretStrokeColor, style: StrokeStyle(lineWidth: 1.05, lineCap: .round, lineJoin: .round))
+                    )
+                    .offset(x: caretOffsetX)
+                    .zIndex(2)
+            }
+
+            popoverBody(width: cardWidth)
+                .background(
+                    GeometryReader { geo in
+                        Color.clear
+                            .onAppear {
+                                if abs(measuredCardHeight - geo.size.height) > 0.5 {
+                                    measuredCardHeight = geo.size.height
+                                }
+                            }
+                            .onChange(of: geo.size.height) { _, newHeight in
+                                if abs(measuredCardHeight - newHeight) > 0.5 {
+                                    measuredCardHeight = newHeight
+                                }
+                            }
+                    }
+                )
+                .zIndex(1)
+
+            if placeAbove {
+                HoverPopoverCaretFill(pointingUp: false)
+                    .fill(caretFillColor)
+                    .frame(width: caretWidth, height: caretHeight)
+                    .overlay(
+                        HoverPopoverCaretBorder(pointingUp: false)
+                            .stroke(caretStrokeColor, style: StrokeStyle(lineWidth: 1.05, lineCap: .round, lineJoin: .round))
+                    )
+                    .offset(x: caretOffsetX)
+                    .zIndex(2)
+            }
+        }
+        .shadow(color: Color.black.opacity(theme.isDark ? 0.42 : 0.14), radius: 2.5, x: 0, y: 1)
+        .shadow(color: Color.black.opacity(theme.isDark ? 0.52 : 0.20), radius: 18, x: 0, y: 8)
+        .position(x: clampedCenterX, y: clampedCenterY)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func popoverBody(width: CGFloat) -> some View {
+        let radius = max(11, min(15, theme.traits.controlCornerRadius + 3))
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(content.accentColor.opacity(theme.isDark ? 0.20 : 0.13))
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .strokeBorder(content.accentColor.opacity(0.32), lineWidth: 0.75)
+                    Image(systemName: content.symbolName)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(content.accentColor)
+                }
+                .frame(width: 26, height: 26)
+
+                VStack(alignment: .leading, spacing: 1.5) {
+                    HStack(spacing: 5) {
+                        Text(content.title)
+                            .font(.system(size: 12.5, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
+                            .foregroundStyle(theme.textPrimary)
+                            .lineLimit(1)
+
+                        Spacer(minLength: 2)
+
+                        if content.isCurrentlyActive {
+                            HStack(spacing: 3) {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .font(.system(size: 9, weight: .bold))
+                                Text("Active")
+                                    .font(.system(size: 9.5, weight: .semibold))
+                            }
+                            .foregroundStyle(content.accentColor)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(content.accentColor.opacity(theme.isDark ? 0.18 : 0.12)))
+                        }
+                    }
+
+                    if let badge = content.subtitleBadge {
+                        Text(badge)
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(content.accentColor.opacity(0.92))
+                            .lineLimit(1)
+                    }
+                }
+            }
+
+            Text(content.description)
+                .font(.system(size: 11.2, weight: .regular))
+                .foregroundStyle(theme.textSecondary)
+                .lineSpacing(1.6)
+                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if !content.tags.isEmpty {
+                HStack(spacing: 5) {
+                    ForEach(content.tags, id: \.self) { tag in
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(content.accentColor.opacity(0.80))
+                                .frame(width: 4, height: 4)
+                            Text(tag)
+                                .font(.system(size: 9.5, weight: .medium))
+                                .foregroundStyle(theme.textPrimary.opacity(0.90))
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 6.5)
+                        .padding(.vertical, 2.5)
+                        .background(Capsule().fill(theme.subtleFill))
+                        .overlay(
+                            Capsule().strokeBorder(theme.border.opacity(0.85), lineWidth: 0.65)
+                        )
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 10)
+        .frame(width: width, alignment: .topLeading)
+        .background(
+            ZStack {
+                theme.panelSurface.opacity(theme.isDark ? 0.98 : 0.99)
+                LinearGradient(
+                    colors: [
+                        content.accentColor.opacity(theme.isDark ? 0.13 : 0.08),
+                        Color.clear
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            }
+            .clipShape(shape)
+        )
+        .overlay(
+            shape.strokeBorder(
+                LinearGradient(
+                    colors: [
+                        content.accentColor.opacity(theme.isDark ? 0.56 : 0.42),
+                        theme.border.opacity(0.95)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                lineWidth: 1.05
+            )
+        )
+    }
+}
+
+/// Non-observable mutable frame holder so 120 Hz scrolling through grids/lists updates item coordinates
+/// with zero `@State` view-body re-evaluations on non-hovered items.
+@MainActor
+private final class HoverAnchorTracker {
+    var frame: CGRect = .zero
+    var isHovered: Bool = false
+}
+
+private struct InstantHoverPopoverAnchorModifier<TargetID: Equatable>: ViewModifier {
+    let target: TargetID
+    let coordinateSpaceName: String
+    @Binding var activeHover: AnchoredHoverPopover<TargetID>?
+    let viewportTopInset: CGFloat
+    let containerHeight: CGFloat
+
+    @State private var tracker = HoverAnchorTracker()
+
+    private func isFrameVisible(_ rect: CGRect) -> Bool {
+        guard rect.width > 0 else { return false }
+        if rect.maxY < viewportTopInset + 4 { return false }
+        if containerHeight > 0 && rect.minY > containerHeight - 8 { return false }
+        return true
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .background(
+                GeometryReader { geo in
+                    let frame = geo.frame(in: .named(coordinateSpaceName))
+                    Color.clear
+                        .onAppear {
+                            tracker.frame = frame
+                            // Handles stationary cursor already inside the control on initial mount
+                            if tracker.isHovered && isFrameVisible(frame) {
+                                activeHover = AnchoredHoverPopover(target: target, anchorFrame: frame)
+                            }
+                        }
+                        .onChange(of: frame) { _, updated in
+                            tracker.frame = updated
+                            guard tracker.isHovered else { return }
+                            if isFrameVisible(updated) {
+                                activeHover = AnchoredHoverPopover(target: target, anchorFrame: updated)
+                            } else if activeHover?.target == target {
+                                activeHover = nil
+                            }
+                        }
+                }
+            )
+            .onHover { hovering in
+                tracker.isHovered = hovering
+                if hovering {
+                    if isFrameVisible(tracker.frame) {
+                        activeHover = AnchoredHoverPopover(target: target, anchorFrame: tracker.frame)
+                    }
+                } else if activeHover?.target == target {
+                    activeHover = nil
+                }
+            }
+    }
+}
+
+extension View {
+    /// Attaches zero-delay UI hover popover tracking to any button, chip, swatch, or preview card.
+    func instantHoverPopoverTarget<TargetID: Equatable>(
+        _ target: TargetID,
+        in coordinateSpaceName: String,
+        activeHover: Binding<AnchoredHoverPopover<TargetID>?>,
+        viewportTopInset: CGFloat = 0,
+        containerHeight: CGFloat = 0
+    ) -> some View {
+        modifier(
+            InstantHoverPopoverAnchorModifier(
+                target: target,
+                coordinateSpaceName: coordinateSpaceName,
+                activeHover: activeHover,
+                viewportTopInset: viewportTopInset,
+                containerHeight: containerHeight
+            )
+        )
     }
 }

@@ -83,13 +83,13 @@ struct ThemeStudioView: View {
             }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: route)
 
-            // Instant UI-designed floating hover popover for Backdrop Blur, Surface Effects, and Themes
+            // Instant UI-designed floating hover popover for Backdrop Blur, Surface Effects, Overview pills, and Themes
             if nameSheetMode == nil,
                let hover = activeHover,
                studioContainerSize.width > 0,
                let detail = resolveHoverDetail(for: hover.target) {
-                StyleHoverPopoverOverlay(
-                    detail: detail,
+                InstantHoverPopoverOverlay(
+                    content: detail,
                     anchorFrame: hover.anchorFrame,
                     containerSize: studioContainerSize,
                     compact: compact
@@ -238,11 +238,26 @@ struct ThemeStudioView: View {
                                         icon: resolvedTheme.effectiveMaterialStyle.symbolName,
                                         text: resolvedTheme.effectiveMaterialStyle.displayName
                                     )
+                                    .instantHoverPopoverTarget(
+                                        .surfaceMaterial(resolvedTheme.effectiveMaterialStyle),
+                                        in: themeStudioCoordinateSpaceName,
+                                        activeHover: $activeHover,
+                                        viewportTopInset: 4,
+                                        containerHeight: studioContainerSize.height
+                                    )
+
                                     specPill(
-                                        icon: "aqi.medium",
+                                        icon: store.settings.backdropBlurStyle.symbolName,
                                         text: store.settings.backdropBlurStyle == .none
                                             ? "No Blur"
                                             : "\(store.settings.backdropBlurStyle.displayName) \(Int(round(store.settings.backdropBlurIntensity * 100)))%"
+                                    )
+                                    .instantHoverPopoverTarget(
+                                        .backdropBlur(store.settings.backdropBlurStyle),
+                                        in: themeStudioCoordinateSpaceName,
+                                        activeHover: $activeHover,
+                                        viewportTopInset: 4,
+                                        containerHeight: studioContainerSize.height
                                     )
                                 }
                             }
@@ -563,9 +578,11 @@ struct ThemeStudioView: View {
                                         .buttonStyle(.plain)
                                         .accessibilityLabel("\(style.displayName). \(style.detailedDescription)")
                                         .accessibilityAddTraits(selected ? .isSelected : [])
-                                        .styleHoverPopoverTarget(
+                                        .instantHoverPopoverTarget(
                                             .backdropBlur(style),
+                                            in: themeStudioCoordinateSpaceName,
                                             activeHover: $activeHover,
+                                            viewportTopInset: 44,
                                             containerHeight: studioContainerSize.height
                                         )
                                     }
@@ -920,9 +937,11 @@ struct ThemeStudioView: View {
                                     store.updateTheme(id: appTheme.id)
                                 }
                             )
-                            .styleHoverPopoverTarget(
+                            .instantHoverPopoverTarget(
                                 .builtInTheme(appTheme.id),
+                                in: themeStudioCoordinateSpaceName,
                                 activeHover: $activeHover,
+                                viewportTopInset: 44,
                                 containerHeight: studioContainerSize.height
                             )
                         }
@@ -973,9 +992,11 @@ struct ThemeStudioView: View {
                                             store.updateTheme(id: custom.id)
                                         }
                                     )
-                                    .styleHoverPopoverTarget(
+                                    .instantHoverPopoverTarget(
                                         .customTheme(custom.id),
+                                        in: themeStudioCoordinateSpaceName,
                                         activeHover: $activeHover,
+                                        viewportTopInset: 44,
                                         containerHeight: studioContainerSize.height
                                     )
 

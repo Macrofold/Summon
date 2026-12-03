@@ -275,4 +275,39 @@ final class ThemeCatalogTests: XCTestCase {
         XCTAssertTrue(defaultMaterialDetail.isCurrentlyActive)
         XCTAssertEqual(defaultMaterialDetail.subtitleBadge, "Studio Default")
     }
+
+    @MainActor
+    func testActiveBrowserCacheAndLogNInPlaceCardMutationIntegrity() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Summon_CacheScaleTests_\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let persistence = CanvasStorePersistence(baseDirectory: tempDir)
+        let store = CanvasStore(persistence: persistence, clipboard: MockClipboard())
+        store.autosaveDebounceNanoseconds = 0
+
+        let snippetA = store.createCard(ofType: .snippet, openInEditor: false)
+        store.updateCardTitle(cardId: snippetA.id, rawInput: "Alpha Snippet")
+        let browserCard = store.createCard(ofType: .browser, openInEditor: false)
+        store.updateCardTitle(cardId: browserCard.id, rawInput: "Docs Browser")
+        let snippetZ = store.createCard(ofType: .snippet, openInEditor: false)
+        store.updateCardTitle(cardId: snippetZ.id, rawInput: "Zulu Snippet")
+
+        XCTAssertEqual(store.activeBrowserCards.map(\.id), [browserCard.id])
+
+        // In-place non-title mutation (frame & description) updates sorted, dedicated, and browser caches via binary search
+        store.updateCardDescription(cardId: browserCard.id, description: "Live API docs")
+        store.commitCardFrame(cardId: snippetZ.id, frame: CGRect(x: 320, y: 240, width: 220, height: 110))
+
+        XCTAssertEqual(store.activeBrowserCards.first?.cardDescription, "Live API docs")
+        XCTAssertEqual(
+            store.activeDedicatedCardsOrdered.first(where: { $0.id == snippetZ.id })?.frame.x,
+            320
+        )
+        XCTAssertEqual(
+            store.activeProfileCardsSorted.first(where: { $0.id == snippetZ.id })?.frame.x,
+            320
+        )
+    }
 }

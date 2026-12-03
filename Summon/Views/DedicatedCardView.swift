@@ -97,13 +97,16 @@ struct DedicatedCardView: View {
                 }
             )
 
-            // 3. Top-left Card Type corner badge (with configurable soft pulsating glow when Terminal/Browser is running)
+            // 3. Top-left Card Type corner badge (with configurable soft pulsating glow when Terminal/Browser is running).
+            // Short-circuit `isRunning && store.isOverlayVisible` ensures non-running cards (all Snippet cards and idle
+            // Terminal/Browser cards) never observe `store.isOverlayVisible` on summon or dismiss.
             CardTypeCornerBadgeView(
                 cardType: card.cardType,
                 foregroundColor: fgColor,
                 isRunning: isRunning,
                 runningGlowHex: store.settings.runningGlowColorHex,
-                compact: isCompact
+                compact: isCompact,
+                isAnimationActive: isRunning && store.isOverlayVisible
             )
             .padding(isCompact ? 5 : 8)
 

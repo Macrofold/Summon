@@ -28,8 +28,44 @@ Wave 2 delivers Summon's flagship AI Developer experience without middleman API 
 
 ---
 
-## 2. Module Layout (`Summon/` & `windows/`)
+## 2. Canonical Card Payloads & Module Layout (`Summon/` & `windows/`)
 
+### 2.1 Exact `type_payload_json` Schemas (`AITaskPayload` & `AIChatPayload`)
+Shared 1:1 across `Summon/Models/Models.swift`, `windows/src/shared/types.ts`, `.summon.json`, and Cloud Sync:
+
+```typescript
+export interface AITaskPayload {
+  providerId: string;               // e.g. "agent:claude-code" | "agent:codex" | "ollama:local" | "byok:anthropic" | "apple:foundation"
+  modelId: string;                  // e.g. "default" | "opus" | "claude-sonnet-4-5" | "qwen2.5-coder"
+  promptSegments: ContentSegment[]; // Supports @ references + {{...}} placeholders
+  systemInstructions: string;       // Optional collapsible role instructions (default "")
+  rememberLastUsedInputs: boolean;  // Default false
+  notifyMode: 'off' | 'finished_or_input' | 'input_only';
+  deliveryMode: 'save_in_card' | 'open_window_live' | 'auto_copy_paste';
+  workingDirectory: string;         // ~/ normalized (default "~")
+  worktreeMode: 'direct' | 'isolated_worktree';
+  baseBranch: string;               // e.g. "main" | "current" | "origin/main" | "{{Branch}}"
+  branchPattern: string;            // Default "summon/{slug}-{ts}"
+  copyUntrackedEnv: boolean;        // Default true
+  setupCommand: string;             // Optional post-worktree bootstrap command (default "")
+  permissionMode: 'interactive' | 'auto_edit' | 'autonomous_in_worktree';
+  expandedFrame: StoredRect | null; // Default 680 x 540
+}
+
+export interface AIChatPayload {
+  providerId: string;               // e.g. "agent:claude-code" | "agent:codex" | "agent:gemini"
+  modelId: string;                  // Default "default"
+  workingDirectory: string;         // ~/ normalized (default "~")
+  worktreeMode: 'off' | 'isolated_worktree';
+  baseBranch: string;               // Default "main"
+  copyUntrackedEnv: boolean;        // Default true
+  initialPrompt: string;            // Optional kickoff prompt/slash command (default "")
+  notifyOnIdlePrompt: boolean;      // Default true
+  expandedFrame: StoredRect | null; // Default 780 x 560
+}
+```
+
+### 2.2 Source File Layout
 ```text
 Summon/
 ├── Engine/AI/
@@ -179,9 +215,11 @@ Every CLI run records raw lines into a bounded ring buffer (`max 4,000 lines` / 
 2. **Strict App-Switch Auto-Paste Abort (`OQ-AI-05` Resolved):**
    - When an `AI Task` starts with `deliveryMode == .autoPaste`, record `originatingExternalPid` (macOS `NSWorkspace.shared.frontmostApplication?.processIdentifier`) or `originatingHwnd` (Windows `getForegroundWindow()`).
    - When the task finishes, compare against the *current* frontmost external app/HWND. If the user switched windows while the task ran, **abort `CGEvent` / `SendInput` paste**, write the result to the clipboard, and display a non-activating toast (`"‘<Title>’ copied to clipboard (active window changed)"`).
-3. **`AI Quick Chat` (`ai_chat` — `OQ-AI-06` Resolved):**
-   - Reuses `TerminalSession` (`LocalProcessTerminalView` on macOS Direct; `node-pty` + `xterm.js` on Windows) inside a dedicated floating `ExpandedQuickChatCardView` (`default 780 × 560` pt, `min 460 × 340` pt, persisted in `type_payload_json.expandedFrame`).
-   - Spawns the interactive CLI binary directly (`claude --model <m>` or `codex -m <m>`) in `workingDirectory` (or fresh isolated worktree if enabled), passing all TUI keys (`Esc`, `Shift+Tab`, `@file`, `/slash` commands) 100% natively!
+3. **`AI Quick Chat` (`ai_chat` — `OQ-AI-06` Resolved) & Anti-Regression Guards:**
+   - Reuses `TerminalSession` (`LocalProcessTerminalView` on macOS Direct; `node-pty` + `xterm.js` on Windows) inside a dedicated floating `ExpandedQuickChatCardView` (`default 780 × 560` pt, `min 460 × 340` pt, persisted in `AIChatPayload.expandedFrame`).
+   - Spawns the interactive CLI binary directly (`claude --model <m>` or `codex -m <m>`) in `workingDirectory` (or fresh isolated worktree if enabled), passing all TUI keys (`Esc`, `Shift+Tab`, `@file`, `/slash` commands) 100% natively.
+   - **Process-Group Cleanup:** Spawn CLI subprocesses in their own process group (`setpgid` + `kill(-pgid, SIGTERM)` on macOS; `taskkill /T /F /PID` on Windows) so `Clean Up` and app quit leave **zero** orphaned subshells or MCP child servers.
+   - **SwiftTerm & `WebContentsView` Guards:** Never reassign `terminalView.font` when resizing/pinning an active `AI Quick Chat` (avoiding `resetFont()` PTY soft-resets), and register `AITaskResultWindow` / `AIQuickChatWindow` with `browserManager`'s `WebContentsView` occlusion handler on Windows.
 
 ---
 

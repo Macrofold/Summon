@@ -12,11 +12,11 @@ This tracker owns **actionable implementation & verification TODOs** across Wave
 
 ## 1. Wave 1 — Shared Schema, Inline Placeholders & Flow Multipliers ([Wave 1 Design](../projects/composable-foundation-and-wave1-design.md))
 
-- [ ] **EXP00 — Shared Polymorphic Schema, `zones` Table & Sync Wire Update**
-  - [ ] Expand `CardType` (+ unknown-case fallback) and `CardReference.options` in [Models.swift](../../Summon/Models/Models.swift) and [types.ts](../../windows/src/shared/types.ts); add `Card.allOutgoingReferencedCardIds` into `ReferenceGraph`.
-  - [ ] Bump `SummonSQLiteStore.swift` & `windows/src/main/sync/sqliteStore.ts` to `user_version = 2` (`app_bindings_json`, `presets_json`, `type_payload_json`, `zones`, local Peek/Pin/Placeholder columns).
-  - [ ] Update [001_initial_schema.sql](../../backend/migrations/001_initial_schema.sql), [sync-wire-v1.schema.json](../../shared/sync-contract/sync-wire-v1.schema.json), and [conflictResolver.ts](../../backend/src/sync/conflictResolver.ts) (`zone` entity, `presets` & `typePayload` field groups, `pro_unlocked_permanently`, generalized `assets` mime/ext).
-  - [ ] Verify round-trip SQLite, `.summon.json`, and sync conflict unit tests on macOS and Windows.
+- [ ] **EXP00 — Shared Polymorphic Schema, `CardBehaviorRegistry` & Sync/Exchange Envelope**
+  - [ ] Expand `CardType` (10 active MVP cases), `CardPayload`, and `CardReference.options` in [Models.swift](../../Summon/Models/Models.swift) and [types.ts](../../windows/src/shared/types.ts); implement `CardBehaviorRegistry` + `ActiveCardRuntimeRegistry` (`runtimeBadgeState(for:)`).
+  - [ ] Fold `app_bindings_json`, `presets_json`, `type_payload_json`, `zones`, and local Peek/Pin/Placeholder/CLI columns directly into `SummonSQLiteStore.swift` & `windows/src/main/sync/sqliteStore.ts` (`user_version = 1` + dev `ensureColumnExists` helper).
+  - [ ] Update [001_initial_schema.sql](../../backend/migrations/001_initial_schema.sql), [sync-wire-v1.schema.json](../../shared/sync-contract/sync-wire-v1.schema.json), [conflictResolver.ts](../../backend/src/sync/conflictResolver.ts), and `.summon.json` `WorkspaceExchangeService` (`zones`, `presets`, `typePayload`, `vaultAssets` + additive UUID remapping).
+  - [ ] Verify round-trip SQLite, `.summon.json`, asset-pruning union (`referencedAssetIds` + `trash_items`), and sync conflict unit tests on macOS and Windows.
 - [ ] **EXP01 — `PlaceholderEngine`, Single-Surface Inline Merge-Tag Filler, Presets & Last Used**
   - [ ] Implement `PlaceholderEngine.swift` & `placeholderEngine.ts` + shared test vectors (`shared/test-fixtures/placeholder-vectors.json`: `\{{` escapes, JSX `style={{ top: 0 }}` non-triggers, nested `{{Ticket={{clipboard}}}}`, graph deduplication).
   - [ ] Build `InlineMergeTagFillerPopover.swift` (macOS `NSTextAttachmentViewProvider` inline pills) and `InlineMergeTagFillerModal.tsx` (Windows) with Preset dropdown, `+ Save Preset…`, `Remember Last Used`, `↓` recent values, and live multi-occurrence sync.
@@ -65,7 +65,7 @@ This tracker owns **actionable implementation & verification TODOs** across Wave
 - [ ] **OSS01–OSS05 — Public Apache 2.0 Repository Readiness (`Copyright © 2026 Macrofold`)**
   - [ ] **OSS01:** Update [LICENSE](../../LICENSE) (`Copyright © 2026 Macrofold`), add `NOTICE` (Apache 2.0 Section 6 **Summon** trademark reservation) and `THIRD_PARTY_NOTICES.md`, and align [Info.plist](../../Summon/Resources/Info.plist) & [electron-builder.yml](../../windows/electron-builder.yml).
   - [ ] **OSS02:** Rewrite public [README.md](../../README.md) (`Summon Direct` `.dmg` + Homebrew + Windows + Build from Source, Starter Boards, Open-Core overview).
-  - [ ] **OSS03 & OSS04:** Add `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `.github/workflows/ci.yml` (`xcodebuild`, Windows `typecheck`/`test`/`build`, backend/web tests, `check_docs_links.py`), and issue/PR templates.
+  - [ ] **OSS03 & OSS04:** Add `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `.github/workflows/ci.yml` (`xcodebuild`, Windows `typecheck`/`test`/`build`, backend/web tests, `check_docs_links.py`), issue/PR templates, and on-demand `SummonDirectUpdateService` (`#if DIRECT_DISTRIBUTION`, matching `WindowsUpdateService` for `.dmg` Direct installs).
   - [ ] **OSS05:** Audit internal notes/fixtures and verify `git log` author emails & zero secrets before flipping `Macrofold/Summon` public *(human review gate)*.
 - [ ] **EXP11 — `$29` One-Time Pro + `$3.99/mo` Cloud Sync Entitlements & Live Billing Switch-On**
   - [ ] Split `hasLocalPro` (`$29` Stripe `mode: 'payment'` / 14-day trial / unsigned OSS dev build) from `hasCloudSync` (`$3.99/mo` Stripe `mode: 'subscription'` / 14-day trial) across `backend/src/billing/`, `Summon/`, `windows/`, and `web/`, keeping `FEATURE_ENFORCE_PAID_GATES = false` until live credentials are active.

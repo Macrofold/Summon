@@ -27,32 +27,36 @@
 
 ---
 
-## 2. Shared Cross-Wave Schema & Sync Contract (`EXP00` — Implemented First in Wave 1)
+## 2. Shared Cross-Wave Schema, World vs. Engine & Sync Contract (`EXP00` — Implemented First in Wave 1)
 
-### 2.1 Canonical `CardType` Enum (`Summon/Models/Models.swift` & `windows/src/shared/types.ts`)
-Expand `CardType` cleanly with an `unknown(String)` fallback wrapper on decode so future card types never fail JSON/SQLite decoding:
-- **MVP Active Types (10):** `snippet`, `terminal`, `browser`, `checklist`, `scratchpad`, `file_board`, `launcher`, `macro`, `ai_task`, `ai_chat`.
-- **Reserved Post-MVP Cases (Hidden from `CardTypePicker` in MVP):** `reference`, `timer`.
+### 2.1 World vs. Engine Separation & DRY `CardBehaviorRegistry`
+To prevent adding 7 new card types from turning `CanvasStore`, `DedicatedCardView`, `SearchEngine`, and `WorkspaceExchangeService` into 12-file `if/else` chains, separate **pure World state** from **Engine runtime services** via one compiler-checked descriptor table:
 
-Extend `CardReference` with optional per-occurrence formatting options:
-```swift
-public struct CardReference: Codable, Equatable, Hashable, Sendable {
-    public var occurrenceId: UUID
-    public var targetCardId: UUID
-    public var options: CardReferenceOptions? // nil for snippet/scratchpad/ai_task; separator for checklist; lineCount + codeFence for terminal
-}
-```
+1. **World State (Pure `Sendable` / JSON Value Structs — Zero OS/UI/PTY References):**
+   - **`CardType` Enum (10 Active MVP Types Only):** `snippet`, `terminal`, `browser`, `checklist`, `scratchpad`, `file_board`, `launcher`, `macro`, `ai_task`, `ai_chat` *(post-MVP `reference`/`timer` stay out of the enum until built so no `switch` carries dead cases; unknown string types encountered at JSON/sync boundaries skip/preserve raw JSON cleanly).*
+   - **`CardPayload` Typed Sum Type:** Existing `terminal_*` and `browser_*` columns stay intact (preserving all 68 macOS & 37 Windows passing tests without churn), while all 7 new types decode `type_payload_json` into a strongly typed `CardPayload` enum (`.checklist`, `.scratchpad`, `.fileBoard`, `.launcher`, `.macro`, `.aiTask`, `.aiChat`).
+   - **`CardReference` Options:** `public struct CardReference { var occurrenceId: UUID; var targetCardId: UUID; var options: CardReferenceOptions? }` (`separator` for `checklist`; `lineCount` + `wrapInCodeFence` + `allowEmpty` for `terminal`).
+2. **Single Exhaustive `CardBehaviorRegistry` (`Summon/Engine/CardBehaviorRegistry.swift` & `windows/src/shared/cardBehaviorRegistry.ts`):**
+   Every `CardType` registers **one** exhaustive descriptor struct queried everywhere:
+   - `tier: .basic | .pro` and `requiresDirectRuntime: Bool`
+   - `isProseReferenceTarget: Bool` (`true` iff `snippet`, `checklist`, `scratchpad`, `terminal`, `ai_task`)
+   - `outgoingReferencedCardIds(Card) -> [UUID]` (drives `ReferenceGraph`, live **"Used by"** backlinks, and the Reference-Safe Deletion Guard automatically across Snippets, `AI Tasks`, Checklists, and Macros!)
+   - `searchableLiteralText(Card) -> String` (drives `SearchEngine` Tier 3 and `⌘K` Quick-Jump automatically!)
+   - `referencedAssetIds(Card) -> Set<String>` (unions `card.imageAssetId` + `fileBoardPayload.items[].assetSha256` so `ImageAssetStore` / `SummonSQLiteStore` orphan GC **never** accidentally deletes `File Board` Managed Vault files!)
+   - `sanitizeForSharing(Card, options) -> Card` (strips local directories, localhost URLs, and optional Presets/Vault blobs in one place).
+3. **Engine Runtime Aggregator (`ActiveCardRuntimeRegistry` on `CanvasStore` / `WorkspaceController`):**
+   - Exposes **one** reactive method `runtimeBadgeState(for cardId: UUID) -> CardRuntimeBadgeState` (`.idle` | `.running` | `.needsInput` | `.finishedUnread`) aggregating `TerminalSessionManager`, `BrowserSessionManager`, `AITaskSessionManager`, `AIQuickChatManager`, and `MacroExecutionEngine`—consumed uniformly by Canvas cards, Master List rows, Pinned panels, and Minimized `SpatialZone` tiles.
 
-### 2.2 SQLite Schema Additions (`SummonSQLiteStore.swift` & `windows/src/main/sync/sqliteStore.ts`)
-Bump `currentSchemaVersion = 2` (running idempotent `ALTER TABLE` statements when upgrading an existing dev `user_version = 1` file, and including columns directly in fresh `CREATE TABLE` DDL):
+### 2.2 Direct Canonical SQLite Schema (`SummonSQLiteStore.swift` & `windows/src/main/sync/sqliteStore.ts`)
+Because there are **zero production users**, fold these columns and `zones` directly into the canonical `CREATE TABLE` DDL (`currentSchemaVersion = 1`), using a 6-line idempotent `ensureColumnExists` helper on startup solely so local developer `summon.sqlite` stores upgrade seamlessly with zero multi-version migration code:
 
 ```sql
--- 1. Profiles: add cross-OS app-binding rules (`AppBindingRule[]`)
-ALTER TABLE profiles ADD COLUMN app_bindings_json TEXT NOT NULL DEFAULT '[]';
+-- 1. Profiles (`CREATE TABLE profiles` additions): cross-OS app-binding rules (`AppBindingRule[]`)
+app_bindings_json TEXT NOT NULL DEFAULT '[]'
 
--- 2. Cards: add portable Named Presets + polymorphic card-type payload
-ALTER TABLE cards ADD COLUMN presets_json      TEXT NOT NULL DEFAULT '[]';
-ALTER TABLE cards ADD COLUMN type_payload_json TEXT NOT NULL DEFAULT '{}';
+-- 2. Cards (`CREATE TABLE cards` additions): portable Named Presets + polymorphic card-type payload
+presets_json      TEXT NOT NULL DEFAULT '[]',
+type_payload_json TEXT NOT NULL DEFAULT '{}'
 
 -- 3. Spatial Zones (synced entity `zone` — table created in EXP00 so schema settles once; UI built in Wave 3)
 CREATE TABLE IF NOT EXISTS zones (
@@ -72,30 +76,37 @@ CREATE TABLE IF NOT EXISTS zones (
 );
 CREATE INDEX IF NOT EXISTS idx_zones_profile ON zones(profile_id);
 
--- 4. Strictly Machine-Local Tables & Columns (NEVER synced or exported)
-ALTER TABLE local_device_state ADD COLUMN hold_to_peek_enabled     INTEGER NOT NULL DEFAULT 1;
-ALTER TABLE local_device_state ADD COLUMN hold_to_peek_ms          INTEGER NOT NULL DEFAULT 550;
-ALTER TABLE local_device_state ADD COLUMN peek_shortcuts_by_os_json TEXT NOT NULL DEFAULT '{}';
-ALTER TABLE local_device_state ADD COLUMN auto_switch_profiles     INTEGER NOT NULL DEFAULT 1;
-ALTER TABLE local_device_state ADD COLUMN restore_pins_on_launch   INTEGER NOT NULL DEFAULT 1;
-ALTER TABLE local_device_state ADD COLUMN cached_pro_unlocked      INTEGER NOT NULL DEFAULT 0;
+-- 4. Strictly Machine-Local Columns (`local_device_state` & `card_local_overrides` — NEVER synced or exported)
+-- On local_device_state:
+hold_to_peek_enabled       INTEGER NOT NULL DEFAULT 1,
+hold_to_peek_ms            INTEGER NOT NULL DEFAULT 550,
+peek_shortcuts_by_os_json  TEXT NOT NULL DEFAULT '{}',
+auto_switch_profiles       INTEGER NOT NULL DEFAULT 1,
+restore_pins_on_launch     INTEGER NOT NULL DEFAULT 1,
+cached_pro_unlocked        INTEGER NOT NULL DEFAULT 0,
+custom_cli_agents_json     TEXT NOT NULL DEFAULT '[]'
 
-ALTER TABLE card_local_overrides ADD COLUMN working_dir_bookmark_blob BLOB;       -- macOS security-scoped bookmark
-ALTER TABLE card_local_overrides ADD COLUMN last_placeholder_values_json TEXT;    -- {"Client Name": "Acme", ...}
-ALTER TABLE card_local_overrides ADD COLUMN recent_placeholder_values_json TEXT;  -- {"Client Name": ["Acme", "Globex"]}
-ALTER TABLE card_local_overrides ADD COLUMN pinned_state_json TEXT;               -- {isPinned, frame, opacity, clickThrough, hideFromCapture}
+-- On card_local_overrides:
+bookmarks_by_key_json             TEXT, -- {"workingDir": "<base64>", "<itemId>": "<base64>"} macOS security-scoped bookmarks
+last_placeholder_values_json      TEXT, -- {"client name": "Acme", ...}
+recent_placeholder_values_json    TEXT, -- {"client name": ["Acme", "Globex"]}
+pinned_state_json                 TEXT  -- {isPinned, frame, opacity, clickThrough, hideFromCapture}
 ```
 
-### 2.3 Postgres & Sync Wire Updates (`backend/` & `shared/sync-contract/`)
+### 2.3 Postgres, Sync Wire & `.summon.json` Envelope Contract (`backend/`, `shared/`, `WorkspaceExchangeService`)
 1. **`backend/migrations/001_initial_schema.sql`:**
-   - Add `app_bindings JSONB NOT NULL DEFAULT '[]'` to `workspaces`.
-   - Add `presets JSONB NOT NULL DEFAULT '[]'` and `type_payload JSONB NOT NULL DEFAULT '{}'` to `cards`.
-   - Add `zones` table (`id UUID PRIMARY KEY`, `workspace_id UUID REFERENCES workspaces(id) ON DELETE CASCADE`, `owner_user_id UUID REFERENCES users(id) ON DELETE CASCADE`, `title`, `tint`, `expanded_frame JSONB`, `collapsed_frame JSONB`, `is_minimized BOOLEAN`, `minimized_card_ids JSONB`, `z_index INT`, `server_rev BIGINT`, `field_timestamps JSONB`, `deleted_at TIMESTAMPTZ`, `deleted_by_device_id UUID`, `created_at`, `updated_at`).
-   - Add `pro_unlocked_permanently BOOLEAN NOT NULL DEFAULT FALSE` and `stripe_pro_payment_intent_id TEXT UNIQUE` to `entitlements` (cleanly decoupling the `$29` one-time Pro unlock from the `$3.99/mo` Cloud Sync subscription!).
-   - Add `mime_type TEXT NOT NULL DEFAULT 'image/png'` and `file_ext TEXT NOT NULL DEFAULT 'png'` to `assets` (reusing S3 content-addressed sync for Wave 3 `File Board` vault files).
+   - `workspaces`: add `app_bindings JSONB NOT NULL DEFAULT '[]'`.
+   - `cards`: add `presets JSONB NOT NULL DEFAULT '[]'` and `type_payload JSONB NOT NULL DEFAULT '{}'`.
+   - `zones`: create table (`id UUID PRIMARY KEY`, `workspace_id UUID REFERENCES workspaces(id) ON DELETE CASCADE`, `owner_user_id UUID REFERENCES users(id) ON DELETE CASCADE`, `title TEXT`, `tint TEXT`, `expanded_frame JSONB`, `collapsed_frame JSONB`, `is_minimized BOOLEAN`, `minimized_card_ids JSONB`, `z_index INT`, `server_rev BIGINT`, `field_timestamps JSONB`, `deleted_at TIMESTAMPTZ`, `deleted_by_device_id UUID`, `created_at TIMESTAMPTZ`, `updated_at TIMESTAMPTZ`).
+   - `entitlements`: add `pro_unlocked_permanently BOOLEAN NOT NULL DEFAULT FALSE` and `stripe_pro_payment_intent_id TEXT UNIQUE`.
+   - `assets`: add `mime_type TEXT NOT NULL DEFAULT 'image/png'` and `file_ext TEXT NOT NULL DEFAULT 'png'`.
 2. **`shared/sync-contract/sync-wire-v1.schema.json` & `conflictResolver.ts`:**
-   - Add `"zone"` to `entityType` (`UPSERT_ORDER`: `workspace: 0, zone: 1, card: 2, custom_theme: 3, preferences: 4, revision: 5, trash: 6`; `DELETE_ORDER` reversed).
-   - Add `"presets"` and `"typePayload"` to `cardFieldGroup` (`ALL_CARD_FIELD_GROUPS`), and `"appBindings"` to workspace field groups so editing a card's Saved Presets on Mac merges cleanly with editing its frame or title on Windows.
+   - Add `"zone"` to `entityType` (`UPSERT_ORDER`: `workspace: 0, zone: 1, card: 2, custom_theme: 3, preferences: 4, revision: 5, trash: 6`; `DELETE_ORDER` reversed) and `zones: object[]` to `pullResponse.changes`.
+   - Add `"presets"` and `"typePayload"` to `cardFieldGroup` (`ALL_CARD_FIELD_GROUPS`), and `"appBindings"` to workspace field groups.
+3. **`.summon.json` Export / Import Envelope (`WorkspaceExchangeService.swift` & `workspaceExchange.ts`):**
+   - Each exported `Profile` adds optional `appBindings: AppBindingRule[]` (`default []`) and `zones: SpatialZone[]` (`default []`, with `id` and `minimizedCardIds` UUID-remapped alongside card UUIDs during additive `"Import as New Profile"`!).
+   - Each exported `Card` adds optional `presets: CardPlaceholderPreset[]` (`default []`, stripped when `"Sanitize for Sharing → Strip Presets"` is checked) and `typePayload: Record<string, unknown>` (`default {}`, with any internal `linkedCardId` / `targetCardId` / `promptSegments` UUIDs remapped on additive import!).
+   - Top-level export root adds optional `vaultAssets: Record<Sha256Hex, { base64: string, mimeType: string, fileExt: string }>` alongside existing PNG `assets` (omitted when `"Omit managed File Board files"` is checked).
 
 ---
 
@@ -119,15 +130,15 @@ Write a single-pass deterministic scanner (`O(N)` over resolved UTF-8 characters
      - Single-line inside `{{ ... }}` (no raw `\n`), AND
      - Trimmed head matches either:
        - Known system token: `clipboard`, `date` / `date:...`, `time` / `time:...`, `datetime`, `active_app`, OR
-       - Known typed control prefix: `multiline:`, `select:`, `toggle:`, `toggle+:`, OR
+       - Known typed/modifier prefix: `multiline:`, `select:`, `toggle:`, `toggle+:`, `optional:`, `shellquote:`, `urlencode:`, OR
        - Clean identifier/label (`^[A-Za-z0-9_][A-Za-z0-9_ \-/?#]{0,63}`) optionally followed by `=<default>` (where `<default>` itself may contain one nested system token like `{{clipboard}}` or `{{date:+7 days}}`).
-     - Anything containing JS object punctuation like `{{ color: 'red', top: 0 }}` (colon not preceded by `date`/`time`/`multiline`/`select`/`toggle`/`toggle+`) is left **100% untouched as literal text** without needing `\{{`!
+     - Anything containing JS object punctuation like `{{ color: 'red', top: 0 }}` (colon not preceded by a known prefix above) is left **100% untouched as literal text** without needing `\{{`!
 3. **Graph-Wide Deduplication (`collectInteractivePlaceholders`):**
-   - Expand `@` references first into an annotated token stream `[ResolvedPiece]` (`literal(String)` | `placeholder(PlaceholderSpec)`).
-   - Group interactive placeholders by **case-sensitive canonical `name`**. First occurrence with explicit type/options defines the control schema; subsequent `{{Name}}` occurrences bind live to the same value slot (`max 50` distinct interactive placeholders).
+   - Expand `@` references first (skipping unchecked `Checklist` items!) into an annotated token stream `[ResolvedPiece]` (`literal(String)` | `placeholder(PlaceholderSpec)`).
+   - Group interactive placeholders by **case-insensitive trimmed key** (`name.trim().lowercased()`, preserving the first occurrence's display casing for UI labels). When duplicate keys appear across `@` children or Macro steps, merge by control richness (`select` / `toggle` > `multiline` > `text`, non-empty default > empty default; `max 50` distinct interactive keys).
 4. **Value Precedence When Opening the Inline Merge-Tag Filler:**
    1. Active selected **Named Preset** (`CardPlaceholderPreset`: `{ id, name, values: [String: String], isDefaultPreset: Bool }`), if the card defines a default preset;
-   2. Else if `rememberLastUsed == true` on the card: `card_local_overrides.last_placeholder_values_json[name]`;
+   2. Else if `rememberLastUsed == true` on the card: `card_local_overrides.last_placeholder_values_json[canonicalKey]`;
    3. Else the tag's inline default (evaluating nested system tokens like `{{clipboard}}` at open time);
    4. Else `""` (or first `*`-marked option for `select`, `false`/`true` for `toggle`/`toggle+`).
 
@@ -190,8 +201,9 @@ Replace the simple `isVisibleInternal: Bool` in `OverlayWindowController.swift` 
     - Toggling Click-Through ON sets `panel.ignoresMouseEvents = true`.
     - Whenever **at least 1** pinned panel has `clickThrough == true`, `PinnedCardsWindowManager` installs `NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged, .mouseMoved])` + local monitor (both allowed in App Sandbox without Accessibility permissions!). When `NSEvent.modifierFlags.contains(.option)` AND `NSEvent.mouseLocation` lies inside the pinned panel's screen `frame`, temporarily set `panel.ignoresMouseEvents = false` and show an `"Option held — Click-Through paused"` border ring so the user can click Unlock, adjust opacity, drag, or Unpin! Releasing `Option` or moving the cursor out re-engages `panel.ignoresMouseEvents = true`.
     - Guaranteed fallback: `StatusBarController.swift` adds a **`Pinned Cards (N)`** submenu with per-card `Unlock Click-Through`, `Bring to Center`, and `Unpin`, plus `Unpin All`.
-  - **Zero-Restart Terminal & Browser Pinning:**
-    - Because `TerminalSession.terminalView` (`LocalProcessTerminalView`) and `BrowserSessionManager` (`WKWebView`) live in `CanvasStore` managers independent of SwiftUI view destruction, pinning a Terminal or Browser card detaches its `NSView` cleanly from the canvas slot (which renders a calm `Pinned` placeholder badge) and attaches the **exact same live `NSView`** inside the `PinnedCardPanel`—zero PTY restart, zero web reload!
+  - **Zero-Restart Terminal & Browser Pinning + Anti-Flash / Anti-Reset Guards:**
+    - Prepare every `PinnedCardPanel` at `alphaValue = 0` → `layoutSubtreeIfNeeded()` → `CATransaction.flush()` before fading in (preserving Summon's zero-flash optical blur invariant).
+    - Because `TerminalSession.terminalView` (`LocalProcessTerminalView`) and `BrowserSessionManager` (`WKWebView`) live in `CanvasStore` managers independent of SwiftUI view destruction, pinning detaches the live `NSView` from the canvas slot and attaches the **exact same `NSView`** inside `PinnedCardPanel` (**never** re-assigning `terminalView.font` after `isStarted == true` so SwiftTerm's `resetFont()` never soft-resets an active PTY!).
 - **Windows (`windows/src/main/pinnedWindowManager.ts` & `win32Native.ts`):**
   - Each pinned card opens a frameless transparent `BrowserWindow` (`alwaysOnTop: true` `'screen-saver'`, `skipTaskbar: true`, loading `overlay.html?pinnedCardId=<id>`).
   - **Screen-Sharing Privacy (`OQ-FLOW-02`):** Calls `win.setContentProtection(hideFromCapture)` (Electron's native wrapper around Win32 `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`).
@@ -227,6 +239,7 @@ Replace the simple `isVisibleInternal: Bool` in `OverlayWindowController.swift` 
   - `⌘1`..`⌘9` / `Ctrl+1`..`Ctrl+9` and `⌘[`/`⌘]` switch profiles directly.
 - **Quick-Jump Palette (`QuickJumpModalView.swift` / `QuickJumpModal.tsx`):**
   - Reuses `SearchEngine.search(...)` across `Current Profile` (`O(M)` pre-folded cached entries) or `All Profiles` (iterating `searchIndexByProfile` across profiles, `< 12 ms` at 3,000 cards), boosting the last 6 activated card IDs (`recentActivatedCardIds` in RAM) when query is empty.
+  - **Windows `WebContentsView` Occlusion Guard:** Both `InlineMergeTagFillerModal` and `QuickJumpModal` register with `browserManager`'s modal-occlusion state on Windows so native Chromium `WebContentsView`s never paint on top of open modals!
   - `handleEscapeKey()` layer priority: closes `isAtPickerOpen` / `InlineMergeTagFiller` → `isQuickJumpOpen` → expanded Browser / Quick Chat / Editor → Overlay.
 
 ---

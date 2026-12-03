@@ -93,12 +93,31 @@
 
 ## 5. Cross-Space `File Board` Cards (`EXP06` — Resolves `OQ-CARD-08` & `OQ-CARD-09`)
 
-### 5.1 Storage & Security-Scoped Bookmarks (`OQ-CARD-09` Resolved)
+### 5.1 Payload, Vault Asset GC Guard & Security-Scoped Bookmarks (`OQ-CARD-09` Resolved)
+```typescript
+export interface FileBoardPayload {
+  viewMode: 'grid' | 'list';
+  defaultStorageMode: 'managed' | 'shortcut';
+  items: Array<{
+    id: string;
+    name: string;
+    mode: 'managed' | 'shortcut' | 'url';
+    assetSha256: string | null;   // 64-char hex when mode === 'managed'
+    fileExt: string;              // Sanitized lowercase ext e.g. "png", "pdf", "svg", "zip"
+    mimeType: string;
+    byteSize: number;
+    shortcutPath: string | null;  // ~/ normalized path when mode === 'shortcut'
+    webUrl: string | null;        // When mode === 'url'
+    addedAtMs: number;
+  }>;
+}
+```
 - **Managed Vault Mode (`managed` — Default, `≤ 25 MB`/file, `≤ 100 MB`/board):**
-  - Hashing & storage off-main-thread in `<appSupport>/vault/<sha256>.<safeExt>` (`0600` permissions), reusing `backend/src/sync/assetsHandler.ts` (`users/<userId>/assets/<sha256>.<ext>`) for Cloud Sync within the `2 GB` account cap.
+  - Hashing & storage off-main-thread in `<appSupport>/assets/<sha256>.<safeExt>` (`0600` permissions), reusing `backend/src/sync/assetsHandler.ts` (`users/<userId>/assets/<sha256>.<ext>`) for Cloud Sync within the `2 GB` account cap.
+  - **Mandatory Orphan-GC Union Rule (Anti-Data-Loss Invariant):** `SummonSQLiteStore` and `ImageAssetStore` asset pruning MUST union `card.imageAssetId` + `custom_themes` + **`CardBehaviorRegistry.referencedAssetIds(card)`** + **`trash_items` snapshots** + unflushed in-memory refs so `File Board` vault files are never pruned while on an active or 30-day-trashed board!
   - Dropping a file `> 25 MB` displays an inline prompt with a 1-click **`Add as Local Shortcut Instead`** action.
 - **Live Local Shortcut Mode (`shortcut`):**
-  - Stores portable `~/`-normalized `path` in `type_payload_json.items` AND stores macOS `URL.bookmarkData(options: .withSecurityScope)` in `card_local_overrides.working_dir_bookmark_blob` (keyed per item UUID) so sandboxed builds retain persistent read/open access across restarts!
+  - Stores portable `~/`-normalized `shortcutPath` in `FileBoardPayload.items` AND stores macOS `URL.bookmarkData(options: .withSecurityScope)` in `card_local_overrides.bookmarks_by_key_json[item.id]` so sandboxed builds retain persistent read/open access across restarts.
 
 ### 5.2 Outward OS Drag-Session Continuity While Fading Overlay (`OQ-CARD-08` Resolved + `EXP-W3-FILE-DRAG`)
 - **Critical AppKit / Win32 Rule:** Calling `panel.orderOut(nil)` or `win.hide()` **mid-drag** destroys/cancels the active OS drag session in both AppKit and Chromium!
@@ -114,21 +133,46 @@
 
 ## 6. `Launcher` & Composable `Macro` Cards (`EXP04` — Resolves `OQ-CARD-05` & `OQ-CARD-06`)
 
-### 6.1 `Launcher` Execution (`OQ-CARD-06` Resolved)
-- **URL / Deep Link:** Validate non-dangerous scheme (block `javascript:`, `vbscript:`, `data:`, `file:` unless `open_path` mode), resolve `{{...}}` placeholders, and open via `NSWorkspace.shared.open(url)` / `shell.openExternal(url)`.
+### 6.1 `LauncherPayload` & Execution (`OQ-CARD-06` Resolved)
+```typescript
+export interface LauncherPayload {
+  kind: 'url' | 'apple_shortcut' | 'open_target' | 'system_preset';
+  target: string;                        // URL/deep link, Shortcut name, ~/ path, or preset ID ("switch_profile:<uuid>", "unpin_all", "clear_clipboard")
+  shortcutInputSegments: ContentSegment[]; // Optional @ + {{...}} input piped to Apple Shortcut
+  confirmBeforeLaunch: boolean;          // Default false
+  dismissOverlayOnLaunch: boolean;       // Default true for url/shortcut/open_target; false for system_preset
+}
+```
+- **URL / Deep Link:** Validate non-dangerous scheme (block `javascript:`, `vbscript:`, `data:`, `file:` unless `open_target` mode), resolve `{{...}}` placeholders, and open via `NSWorkspace.shared.open(url)` / `shell.openExternal(url)`.
 - **macOS Apple Shortcuts (`OQ-CARD-06` Resolved):**
   - **`SummonDirect` (`#if DIRECT_DISTRIBUTION`):** Execute `/usr/bin/shortcuts run <shortcutName>` asynchronously off `@MainActor`, piping resolved `inputText` to `stdin` (runs cleanly in the background without flashing the Shortcuts app window!).
   - **Sandboxed `Summon` Target:** Open `shortcuts://run-shortcut?name=<urlEncodedName>&input=text&text=<urlEncodedText>` via `NSWorkspace.shared.open(url)` (100% App-Sandbox compliant with zero Automation entitlements!).
   - On Windows, cards with `kind == "apple_shortcut"` display a calm `"macOS Apple Shortcut — skipped on Windows"` badge.
 
-### 6.2 `Macro` Runner (`MacroExecutionEngine` — `OQ-CARD-05` Resolved)
+### 6.2 `MacroPayload` & `MacroExecutionEngine` (`OQ-CARD-05` Resolved)
+```typescript
+export interface MacroPayload {
+  steps: Array<{
+    id: string;
+    kind: 'card' | 'delay' | 'pin_toggle' | 'switch_profile';
+    targetCardId: string | null;
+    aiRunMode: 'wait' | 'background';          // Default 'wait' if referenced downstream, else configurable
+    browserAction: 'open' | 'minimize' | 'close';
+    pinAction: 'pin' | 'unpin';
+    delaySeconds: number;                      // 0.5 .. 30
+    targetProfileId: string | null;
+  }>;
+  errorPolicy: 'stop_on_error' | 'continue';   // Default 'stop_on_error'
+  dismissOverlayOnComplete: boolean;           // Default false
+}
+```
 1. **Static Preflight (Cycle & `25`-Step Ceiling):**
    - Expand nested `@Macro` steps iteratively before running: reject cycles (`A → B → A`) via `ReferenceGraph` and cap total flattened steps at `MAX_MACRO_STEPS = 25` (`OQ-CARD-05` Resolved).
 2. **Unified Up-Front Placeholder Collection:**
    - Traverse all steps in the flattened Macro, deduplicate every interactive `{{placeholder}}` across all target Snippets / `AI Tasks` / Terminal commands / Browser URLs / Launchers, and present **one** `InlineMergeTagFiller` before Step 1 executes!
 3. **Sequential & Background-Parallel Execution:**
    - Executes steps sequentially on `@MainActor` / `WorkspaceController` (`Task.checkCancellation()` before every step so `Esc` or clicking the Macro's `Stop` button halts remaining steps immediately).
-   - For `AI Task` steps: supports `runMode = .startInBackgroundAndContinue` (allowing a `"Morning Kickoff"` Macro to spin up 3 parallel isolated-worktree `AI Task` runs in `< 1 s`!) or `.waitForCompletion` (automatically forced when a later step in the same Macro embeds `@ThatAITask`!).
+   - For `AI Task` steps: supports `aiRunMode = 'background'` (allowing a `"Morning Kickoff"` Macro to spin up 3 parallel isolated-worktree `AI Task` runs in `< 1 s`!) or `'wait'` (automatically forced when a later step in the same Macro embeds `@ThatAITask`!).
 
 ---
 
@@ -151,8 +195,8 @@
    - `POST /v1/billing/stripe/checkout` accepts `sku: "pro_lifetime" | "cloud_sync_monthly"`:
      - `"pro_lifetime"` → Stripe Checkout `mode: "payment"` (`$29.00` USD); `checkout.session.completed` webhook sets `entitlements.pro_unlocked_permanently = TRUE` and `stripe_pro_payment_intent_id`.
      - `"cloud_sync_monthly"` → Stripe Checkout `mode: "subscription"` (`$3.99/mo` USD); standard `customer.subscription.*` webhooks maintain `status` and `current_period_end` without ever clearing `pro_unlocked_permanently` on cancellation!
-3. **Direct-First MVP Distribution & Copyright (`OQ-DIST-03` & `OQ-DIST-04` Resolved):**
-   - **Distribution (`OQ-DIST-04` Resolved):** Launch **`Summon Direct`** (notarized macOS `.dmg` + Homebrew Cask + signed Windows NSIS installer) as the MVP release channel so 100% of features and single-stack Stripe checkout work immediately, while keeping `./scripts/verify_app_store_ready.sh` green in CI.
+3. **Direct-First MVP Distribution, Auto-Updates & Copyright (`OQ-DIST-03` & `OQ-DIST-04` Resolved):**
+   - **Distribution & Update Parity (`OQ-DIST-04` Resolved):** Launch **`Summon Direct`** (notarized macOS `.dmg` + Homebrew Cask + signed Windows NSIS installer) as the MVP release channel while keeping `./scripts/verify_app_store_ready.sh` green in CI. Add a privacy-preserving on-demand **`SummonDirectUpdateService`** in `SummonDirect` (`#if DIRECT_DISTRIBUTION`) mirroring Windows's existing `WindowsUpdateService` (zero background network calls unless user clicks `Check for Updates…` or enables release checks against GitHub Releases / `getsummon.app`).
    - **Copyright & Apache 2.0 Prep (`OQ-DIST-03` Resolved — `OSS01`–`OSS05`):** Set canonical copyright string to **`Copyright © 2026 Macrofold`** across `LICENSE`, `NOTICE`, `Info.plist`, and `electron-builder.yml`, reserving **Summon** trademarks under Apache 2.0 Section 6.
 
 ---

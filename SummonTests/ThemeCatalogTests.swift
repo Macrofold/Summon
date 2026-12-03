@@ -204,8 +204,9 @@ final class ThemeCatalogTests: XCTestCase {
 
     @MainActor
     func testBackdropBlurOpticalDistinctnessHoverDetailsAndSummonTiming() {
-        // 1. Summon show micro-fade stays locked at crisp 40 ms
+        // 1. Symmetrical summon show & hide micro-fade stays locked at crisp 40 ms
         XCTAssertEqual(OverlayWindowController.summonFadeInDuration, 0.04, accuracy: 0.0001)
+        XCTAssertEqual(OverlayWindowController.summonFadeOutDuration, 0.04, accuracy: 0.0001)
 
         // 2. Every BackdropBlurStyle exposes rich UI hover popover metadata
         for style in BackdropBlurStyle.allCases {

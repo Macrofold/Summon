@@ -91,6 +91,10 @@ private struct OverlayThemedCanvasView: View {
             // 9. Top HUD Pill, Copy Confirmation & Status Banners
             OverlayTopChromeLayer(store: store, onOpenSettings: onOpenSettings)
 
+            // 9.5. In-canvas floating Theme Studio panel (never uses AppKit `.semitransient` NSPopover so dragging
+            // Blur Strength to 0%, switching surface/blur styles, or opening ColorPicker never closes it!)
+            OverlayThemeStudioPopoverLayer(store: store, onOpenSettings: onOpenSettings)
+
             // 10. Floating Modals (Card Type Picker, New Profile, Manage Profiles, Delete, History, Trash, Sync)
             OverlayModalsLayer(store: store, onOpenSettings: onOpenSettings)
         }
@@ -400,17 +404,10 @@ private struct OverlayTopChromeLayer: View {
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
                         .background(
-                            Capsule().fill(theme.accent.opacity(0.13))
+                            Capsule().fill(theme.accent.opacity(store.isThemePickerOpen ? 0.22 : 0.13))
                         )
                     }
                     .buttonStyle(.plain)
-                    .popover(isPresented: Binding(
-                        get: { store.isThemePickerOpen },
-                        set: { store.isThemePickerOpen = $0 }
-                    ), arrowEdge: .bottom) {
-                        OverlayThemeQuickPopoverView(store: store, onOpenSettings: onOpenSettings)
-                            .applyAppTheme(store: store)
-                    }
                     .help("Change theme or Light/Dark mode")
                     .accessibilityLabel("Theme and appearance switcher, current theme \(theme.theme.name)")
 
@@ -594,7 +591,37 @@ private struct OverlayTopChromeLayer: View {
     }
 }
 
-// MARK: - Modals Layer
+// MARK: - Floating In-Canvas Theme Studio Layer & Modals Layer
+
+private struct OverlayThemeStudioPopoverLayer: View {
+    let store: CanvasStore
+    let onOpenSettings: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Group {
+            if store.isThemePickerOpen {
+                ZStack(alignment: .topLeading) {
+                    // Tap-outside catcher (never fires on slider drag-release that started inside the panel!)
+                    Color.black.opacity(0.001)
+                        .ignoresSafeArea()
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            store.isThemePickerOpen = false
+                        }
+
+                    OverlayThemeQuickPopoverView(store: store, onOpenSettings: onOpenSettings)
+                        .contentPanelSurface(cornerRadius: 16, elevation: 24)
+                        .padding(.leading, 16)
+                        .padding(.top, 50)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.04), value: store.isThemePickerOpen)
+    }
+}
 
 private struct OverlayModalsLayer: View {
     let store: CanvasStore

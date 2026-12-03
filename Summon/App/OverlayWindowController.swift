@@ -23,12 +23,13 @@ final class OverlayPanel: NSPanel {
     }
 }
 
-/// Manages overlay presentation, display selection, crisp Reduce-Motion-aware micro-fading (40 ms show / 125 ms hide),
+/// Manages overlay presentation, display selection, symmetrical Reduce-Motion-aware micro-fading (40 ms show / 40 ms hide),
 /// Shift-modifier tracking, deliberate app-switch dismissal, and focus restoration (§4).
 @MainActor
 final class OverlayWindowController: NSObject, NSWindowDelegate {
-    /// Ultra-short 40 ms summon fade-in softens initial appearance without adding perceptible input or visual lag.
+    /// Symmetrical ultra-short 40 ms fade-in and fade-out keep summon and dismissal crisp and instantaneous.
     static let summonFadeInDuration: TimeInterval = 0.04
+    static let summonFadeOutDuration: TimeInterval = 0.04
 
     private let store: CanvasStore
     private var panel: OverlayPanel?
@@ -224,8 +225,7 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
             finalizeRestoreAndPaste()
         } else {
             NSAnimationContext.runAnimationGroup({ context in
-                // Use a snappy 75 ms fade when auto-pasting so text lands briskly in the target input
-                context.duration = autoPasteAfterRestore ? 0.075 : 0.125
+                context.duration = Self.summonFadeOutDuration
                 context.timingFunction = CAMediaTimingFunction(controlPoints: 0.4, 0.0, 1.0, 1.0)
                 panel.animator().alphaValue = 0.0
             }, completionHandler: { [weak self] in
@@ -341,19 +341,34 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
         guard isOverlayShown else { return }
         guard !isWithinShowGracePeriod() else { return }
         guard !store.isPresentingAuxiliaryModal else { return }
-        // Keep overlay open if focus moved to one of our own auxiliary panels (e.g. ColorPanel, Popover, Sheet)
-        if let keyWindow = NSApp.keyWindow, keyWindow.isVisible {
-            if keyWindow === panel || keyWindow is NSColorPanel || keyWindow is NSOpenPanel || keyWindow is NSSavePanel {
+
+        // Defer one turn on MainActor because AppKit fires `windowDidResignKey` before the incoming auxiliary
+        // window (`NSColorPanel`, `NSOpenPanel`, `NSSavePanel`, or child popover) finishes becoming `NSApp.keyWindow`.
+        Task { @MainActor [weak self] in
+            guard let self, self.isOverlayShown, !self.isWithinShowGracePeriod(), !self.store.isPresentingAuxiliaryModal else {
                 return
             }
-            // SwiftUI popovers / sheets run in child/popover windows belonging to our process
-            if keyWindow.className.contains("Popover") || keyWindow.parent === panel || keyWindow.sheetParent === panel {
+            if let panel = self.panel, panel.isKeyWindow {
                 return
             }
-        }
-        // If another app's window took focus, respect user's click and hide without stealing focus back
-        if NSWorkspace.shared.frontmostApplication?.bundleIdentifier != Bundle.main.bundleIdentifier {
-            hideOverlay(restorePreviousApp: false)
+            let hasActiveOwnAuxiliaryWindow = NSApp.windows.contains { win in
+                guard win.isVisible else { return false }
+                if win === self.panel { return false }
+                if win is NSColorPanel || win is NSOpenPanel || win is NSSavePanel {
+                    return true
+                }
+                if win.isKeyWindow && (win.className.contains("Popover") || win.parent === self.panel || win.sheetParent === self.panel) {
+                    return true
+                }
+                return false
+            }
+            if hasActiveOwnAuxiliaryWindow {
+                return
+            }
+            // If another app's window took focus, respect user's click and hide without stealing focus back
+            if NSWorkspace.shared.frontmostApplication?.bundleIdentifier != Bundle.main.bundleIdentifier {
+                self.hideOverlay(restorePreviousApp: false)
+            }
         }
     }
 

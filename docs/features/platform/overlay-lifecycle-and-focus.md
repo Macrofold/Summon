@@ -42,9 +42,7 @@ The user can summon or dismiss Summon via any of three entry points:
 
 ### 2.4 Transition Timing & Initial Focus
 - **Show Animation:** Crisp **40 ms** micro-fade-in (instant `0 ms` when OS Reduce Motion is enabled). The floating overlay panel and root view hierarchy are pre-warmed while hidden at app launch so even the first global-shortcut press after login avoids cold window/view-tree creation.
-- **Dismiss Animation:**
-  - Standard dismissal: **125 ms** fade-out (`0 ms` under Reduce Motion).
-  - Auto-Paste dismissal (after clicking a Snippet card): brisk **75 ms** fade-out (`0 ms` under Reduce Motion) so pasted text lands swiftly in the destination app.
+- **Dismiss Animation:** Symmetrical **40 ms** micro-fade-out (`0 ms` under Reduce Motion) for both standard dismissal and Auto-Paste dismissal so focus returns and pasted text lands instantaneously.
 - **No Stray Initial Focus:** When the overlay first opens, no arbitrary canvas card is pre-focused (preventing unwanted focus rings or unexpected hover descriptions). Pressing `Tab` immediately begins clean keyboard navigation across controls and cards.
 
 ---

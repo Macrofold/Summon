@@ -443,11 +443,9 @@ struct AppearanceModePickerView: View {
 struct OverlayThemeQuickPopoverView: View {
     let store: CanvasStore
     var onOpenSettings: (() -> Void)? = nil
-    @Environment(\.resolvedTheme) private var resolvedTheme
 
     var body: some View {
         ThemeStudioView(store: store, compact: true)
             .padding(14)
-            .background(resolvedTheme.panelSurface)
     }
 }

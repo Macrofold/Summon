@@ -770,61 +770,66 @@ struct AdaptiveGlassControlModifier: ViewModifier {
         let radius = customCornerRadius ?? theme.traits.controlCornerRadius
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         let material = theme.effectiveMaterialStyle
+        let useTranslucentGlass = !reduceTransparency && material.usesFrostedBackdrop
+        let shadowRadius: CGFloat = useTranslucentGlass ? 12 : 10
+        let shadowOpacity: Double = useTranslucentGlass
+            ? (theme.isDark ? 0.32 : 0.10)
+            : (theme.isDark ? 0.30 : 0.08)
 
-        if reduceTransparency || !material.usesFrostedBackdrop {
-            content
-                .background(
-                    ZStack {
-                        theme.panelHeader
-                        ThemeMaterialTextureLayer(materialStyle: material, isDark: theme.isDark)
-                    }
-                    .clipShape(shape)
-                )
-                .overlay(ThemeMaterialRimOverlay(cornerRadius: radius, theme: theme, increasedContrast: contrast == .increased))
-                .shadow(color: Color.black.opacity(theme.isDark ? 0.30 : 0.08), radius: 10, x: 0, y: 4)
+        // Render `content` as a single invariant node (placing all mode/blur conditionals strictly inside `.background`)
+        // so toggling `hasActiveWindowBackdropBlur`, `reduceTransparency`, or `material.usesFrostedBackdrop` NEVER
+        // resets SwiftUI structural identity or dismisses anchored popovers/menus!
+        content
+            .background {
+                controlBackground(shape: shape, material: material, useTranslucentGlass: useTranslucentGlass)
+            }
+            .overlay(ThemeMaterialRimOverlay(cornerRadius: radius, theme: theme, increasedContrast: contrast == .increased))
+            .shadow(color: Color.black.opacity(shadowOpacity), radius: shadowRadius, x: 0, y: 4)
+    }
+
+    @ViewBuilder
+    private func controlBackground(
+        shape: RoundedRectangle,
+        material: ThemeMaterialStyle,
+        useTranslucentGlass: Bool
+    ) -> some View {
+        if !useTranslucentGlass {
+            ZStack {
+                theme.panelHeader
+                ThemeMaterialTextureLayer(materialStyle: material, isDark: theme.isDark)
+            }
+            .clipShape(shape)
         } else if hasActiveWindowBackdropBlur {
             // Single-pass compositing: the full-screen `BackdropBlurLayer` already blurs behind the window,
             // so HUD controls render pure GPU translucent glass without spawning extra `CABackdropLayer`s.
             let surfaceAlpha: Double = material == .clearGlass
                 ? (theme.isDark ? 0.56 : 0.66)
                 : (theme.isDark ? 0.76 : 0.84)
-            content
-                .background(
-                    ZStack {
-                        theme.panelHeader.opacity(surfaceAlpha)
-                        ThemeMaterialTextureLayer(materialStyle: material, isDark: theme.isDark)
-                    }
-                    .clipShape(shape)
-                )
-                .overlay(ThemeMaterialRimOverlay(cornerRadius: radius, theme: theme, increasedContrast: contrast == .increased))
-                .shadow(color: Color.black.opacity(theme.isDark ? 0.32 : 0.10), radius: 12, x: 0, y: 4)
+            ZStack {
+                theme.panelHeader.opacity(surfaceAlpha)
+                ThemeMaterialTextureLayer(materialStyle: material, isDark: theme.isDark)
+            }
+            .clipShape(shape)
         } else if #available(macOS 26.0, *) {
             let tintAlpha: Double = material == .clearGlass
                 ? (theme.isDark ? 0.16 : 0.22)
                 : (theme.isDark ? 0.32 : 0.40)
-            content
-                .background(theme.glassTint.opacity(tintAlpha), in: shape)
+            shape
+                .fill(theme.glassTint.opacity(tintAlpha))
                 .glassEffect(.regular, in: shape)
-                .overlay(ThemeMaterialRimOverlay(cornerRadius: radius, theme: theme, increasedContrast: contrast == .increased))
-                .shadow(color: Color.black.opacity(theme.isDark ? 0.32 : 0.10), radius: 12, x: 0, y: 4)
         } else {
             let tintAlpha: Double = material == .clearGlass
                 ? (theme.isDark ? 0.22 : 0.28)
                 : (theme.isDark ? 0.40 : 0.50)
-            content
-                .background(
-                    ZStack {
-                        VisualEffectView(
-                            material: material == .clearGlass ? .fullScreenUI : (theme.isDark ? .hudWindow : .popover),
-                            blendingMode: .behindWindow
-                        )
-                        theme.glassTint.opacity(tintAlpha)
-                        ThemeMaterialTextureLayer(materialStyle: material, isDark: theme.isDark)
-                    }
-                    .clipShape(shape)
+            ZStack {
+                VisualEffectView(
+                    material: material == .clearGlass ? .fullScreenUI : (theme.isDark ? .hudWindow : .popover),
+                    blendingMode: .behindWindow
                 )
-                .overlay(ThemeMaterialRimOverlay(cornerRadius: radius, theme: theme, increasedContrast: contrast == .increased))
-                .shadow(color: Color.black.opacity(theme.isDark ? 0.34 : 0.10), radius: 12, x: 0, y: 4)
+                theme.glassTint.opacity(tintAlpha)
+                ThemeMaterialTextureLayer(materialStyle: material, isDark: theme.isDark)
+            }
+            .clipShape(shape)
         }
     }
 }

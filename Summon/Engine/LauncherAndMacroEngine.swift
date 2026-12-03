@@ -1,0 +1,550 @@
+import Foundation
+import AppKit
+import Observation
+
+// MARK: - Launcher Execution Engine (`EXP04`, `OQ-CARD-06`)
+
+public enum LauncherExecutionError: LocalizedError, Equatable, Sendable {
+    case blockedScheme(String)
+    case invalidTarget(String)
+    case launchFailed(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .blockedScheme(let scheme):
+            return "Blocked unsafe URL scheme ‘\(scheme):’."
+        case .invalidTarget(let msg):
+            return msg
+        case .launchFailed(let msg):
+            return msg
+        }
+    }
+}
+
+public enum LauncherExecutor {
+    public static let blockedURLSchemes: Set<String> = ["javascript", "vbscript", "data"]
+
+    /// Validates that a URL/deep link target is safe (blocks `javascript:`, `vbscript:`, `data:`, and `file:` in URL mode).
+    public static func validateURLTarget(_ raw: String) -> Result<URL, LauncherExecutionError> {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            return .failure(.invalidTarget("Launcher URL target is empty."))
+        }
+        guard let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(), !scheme.isEmpty else {
+            return .failure(.invalidTarget("Invalid URL or deep link: \(trimmed)"))
+        }
+        if blockedURLSchemes.contains(scheme) || scheme == "file" {
+            return .failure(.blockedScheme(scheme))
+        }
+        return .success(url)
+    }
+
+    @MainActor
+    public static func execute(
+        card: Card,
+        payload: LauncherPayload,
+        renderedTarget: String,
+        renderedShortcutInput: String,
+        store: CanvasStore,
+        onUnpinAll: (() -> Void)? = nil
+    ) async -> Result<String, LauncherExecutionError> {
+        switch payload.kind {
+        case .url:
+            switch validateURLTarget(renderedTarget) {
+            case .failure(let err):
+                return .failure(err)
+            case .success(let url):
+                let opened = NSWorkspace.shared.open(url)
+                return opened
+                    ? .success("Launched \(card.title)")
+                    : .failure(.launchFailed("macOS could not open \(url.absoluteString)."))
+            }
+
+        case .openTarget:
+            let trimmed = renderedTarget.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else {
+                return .failure(.invalidTarget("Open target path is empty."))
+            }
+            let expanded = (trimmed as NSString).expandingTildeInPath
+            let url = URL(fileURLWithPath: expanded)
+            guard FileManager.default.fileExists(atPath: expanded) else {
+                return .failure(.launchFailed("Path not found on this Mac: \(trimmed)"))
+            }
+            let opened = NSWorkspace.shared.open(url)
+            return opened
+                ? .success("Opened \(url.lastPathComponent)")
+                : .failure(.launchFailed("macOS could not open \(trimmed)."))
+
+        case .appleShortcut:
+            let name = renderedTarget.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty else {
+                return .failure(.invalidTarget("Apple Shortcut name is empty."))
+            }
+            #if DIRECT_DISTRIBUTION
+            // Run `/usr/bin/shortcuts run <name>` silently off `@MainActor` piping text via stdin (`OQ-CARD-06`)
+            return await Task.detached(priority: .userInitiated) {
+                let proc = Process()
+                proc.executableURL = URL(fileURLWithPath: "/usr/bin/shortcuts")
+                proc.arguments = ["run", name]
+                let stdinPipe = Pipe()
+                let stderrPipe = Pipe()
+                proc.standardInput = stdinPipe
+                proc.standardOutput = FileHandle.nullDevice
+                proc.standardError = stderrPipe
+                do {
+                    try proc.run()
+                    if let data = renderedShortcutInput.data(using: .utf8), !data.isEmpty {
+                        try? stdinPipe.fileHandleForWriting.write(contentsOf: data)
+                    }
+                    try? stdinPipe.fileHandleForWriting.close()
+                    proc.waitUntilExit()
+                    if proc.terminationStatus == 0 {
+                        return .success("Ran shortcut ‘\(name)’")
+                    }
+                    let errStr = String(data: stderrPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
+                        .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    return .failure(.launchFailed(errStr.isEmpty ? "Shortcut ‘\(name)’ exited with code \(proc.terminationStatus)." : errStr))
+                } catch {
+                    return .failure(.launchFailed(error.localizedDescription))
+                }
+            }.value
+            #else
+            // 100% App-Sandbox compliant URL scheme handoff (`OQ-CARD-06`)
+            var comps = URLComponents(string: "shortcuts://run-shortcut")!
+            var items = [URLQueryItem(name: "name", value: name)]
+            if !renderedShortcutInput.isEmpty {
+                items.append(URLQueryItem(name: "input", value: "text"))
+                items.append(URLQueryItem(name: "text", value: renderedShortcutInput))
+            }
+            comps.queryItems = items
+            guard let url = comps.url, NSWorkspace.shared.open(url) else {
+                return .failure(.launchFailed("Could not open Shortcuts for ‘\(name)’."))
+            }
+            return .success("Triggered shortcut ‘\(name)’")
+            #endif
+
+        case .systemPreset:
+            let preset = renderedTarget.trimmingCharacters(in: .whitespacesAndNewlines)
+            if preset.hasPrefix("switch_profile:") {
+                let rawId = String(preset.dropFirst("switch_profile:".count))
+                if let uuid = UUID(uuidString: rawId), store.profiles.contains(where: { $0.id == uuid }) {
+                    store.switchProfile(to: uuid)
+                    return .success("Switched profile")
+                }
+                return .failure(.invalidTarget("Target profile not found."))
+            }
+            if preset == "unpin_all" {
+                onUnpinAll?()
+                return .success("Unpinned all floating cards")
+            }
+            if preset == "clear_clipboard" {
+                NSPasteboard.general.clearContents()
+                return .success("Clipboard cleared")
+            }
+            if preset == "copy_datetime" {
+                let stamp = ISO8601DateFormatter().string(from: Date())
+                _ = store.clipboard.publishPlainText(stamp)
+                return .success("Copied \(stamp)")
+            }
+            return .failure(.invalidTarget("Unknown workspace preset: \(preset)"))
+        }
+    }
+}
+
+// MARK: - Composable Macro Execution Engine (`EXP04`, `OQ-CARD-05`)
+
+public enum MacroPreflightError: LocalizedError, Equatable, Sendable {
+    case cycleDetected([String])
+    case stepLimitExceeded(maxSteps: Int)
+    case emptyMacro
+
+    public var errorDescription: String? {
+        switch self {
+        case .cycleDetected(let chain):
+            return "Circular Macro detected: \(chain.joined(separator: " → "))."
+        case .stepLimitExceeded(let maxSteps):
+            return "Macro exceeds the \(maxSteps)-step safety limit."
+        case .emptyMacro:
+            return "This Macro has no steps configured."
+        }
+    }
+}
+
+public struct MacroRunProgress: Equatable, Sendable {
+    public let macroCardId: UUID
+    public var currentStepIndex: Int
+    public var totalSteps: Int
+    public var currentStepLabel: String
+    public var completedSteps: Int
+    public var errors: [String]
+}
+
+@MainActor
+@Observable
+public final class MacroExecutionEngine {
+    public static let maxFlattenedSteps = 25
+
+    public private(set) var activeRunsByCardId: [UUID: MacroRunProgress] = [:]
+    @ObservationIgnored private var activeTasksByCardId: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private weak var runtimeRegistry: ActiveCardRuntimeRegistry?
+
+    public init(runtimeRegistry: ActiveCardRuntimeRegistry? = nil) {
+        self.runtimeRegistry = runtimeRegistry
+    }
+
+    public func bindRuntimeRegistry(_ registry: ActiveCardRuntimeRegistry) {
+        self.runtimeRegistry = registry
+    }
+
+    /// Static preflight (`OQ-CARD-05`): iteratively expands nested Macros, blocks cycles, and enforces `≤ 25` steps.
+    public static func flattenSteps(
+        rootCardId: UUID,
+        snapshot: [UUID: Card]
+    ) -> Result<[MacroStep], MacroPreflightError> {
+        guard let root = snapshot[rootCardId],
+              let rootPayload = root.typePayload.macroPayload,
+              !rootPayload.steps.isEmpty else {
+            return .failure(.emptyMacro)
+        }
+
+        var flattened: [MacroStep] = []
+        var stack: [(cardId: UUID, title: String, steps: [MacroStep], idx: Int)] = [
+            (root.id, root.title, rootPayload.steps, 0)
+        ]
+        var activeIds: Set<UUID> = [root.id]
+
+        while !stack.isEmpty {
+            let lastIdx = stack.count - 1
+            if stack[lastIdx].idx >= stack[lastIdx].steps.count {
+                let finished = stack.removeLast()
+                activeIds.remove(finished.cardId)
+                continue
+            }
+
+            let step = stack[lastIdx].steps[stack[lastIdx].idx]
+            stack[lastIdx].idx += 1
+
+            if step.kind == .card, let targetId = step.targetCardId,
+               let target = snapshot[targetId], target.cardType == .macro {
+                if activeIds.contains(target.id) {
+                    let chain = stack.map(\.title) + [target.title]
+                    return .failure(.cycleDetected(chain))
+                }
+                if let nestedSteps = target.typePayload.macroPayload?.steps {
+                    activeIds.insert(target.id)
+                    stack.append((target.id, target.title, nestedSteps, 0))
+                }
+                continue
+            }
+
+            flattened.append(step)
+            if flattened.count > maxFlattenedSteps {
+                return .failure(.stepLimitExceeded(maxSteps: maxFlattenedSteps))
+            }
+        }
+
+        guard !flattened.isEmpty else { return .failure(.emptyMacro) }
+        return .success(flattened)
+    }
+
+    /// Collects a synthetic combined template containing all interactive `{{placeholders}}` across every flattened step
+    /// so the user fills ONE unified `InlineMergeTagFiller` up front before Step 1 runs!
+    public static func combinedPlaceholderTemplate(
+        steps: [MacroStep],
+        snapshot: [UUID: Card],
+        ownerProfileId: UUID,
+        runtimeOutputs: RuntimeOutputSnapshot
+    ) -> String {
+        var parts: [String] = []
+        for step in steps where step.kind == .card {
+            guard let tid = step.targetCardId, let card = snapshot[tid] else { continue }
+            switch card.cardType {
+            case .snippet, .aiTask:
+                if case .success(let text) = ReferenceResolver.resolveCard(
+                    cardId: tid,
+                    ownerProfileId: ownerProfileId,
+                    snapshot: snapshot,
+                    runtimeOutputs: runtimeOutputs
+                ) {
+                    parts.append(text)
+                }
+            case .terminal:
+                parts.append(card.terminalCommand)
+            case .browser:
+                parts.append(card.browserURL)
+            case .launcher:
+                if let lp = card.typePayload.launcherPayload {
+                    parts.append(lp.target)
+                    if !lp.shortcutInputSegments.isEmpty,
+                       case .success(let txt) = ReferenceResolver.resolveSelection(
+                           segments: lp.shortcutInputSegments,
+                           sourceCardId: tid,
+                           sourceCardTitle: card.title,
+                           ownerProfileId: ownerProfileId,
+                           snapshot: snapshot,
+                           runtimeOutputs: runtimeOutputs
+                       ) {
+                        parts.append(txt)
+                    }
+                }
+            default:
+                break
+            }
+        }
+        return parts.joined(separator: "\n")
+    }
+
+    public func stop(macroCardId: UUID) {
+        activeTasksByCardId.removeValue(forKey: macroCardId)?.cancel()
+        activeRunsByCardId.removeValue(forKey: macroCardId)
+        runtimeRegistry?.clearState(for: macroCardId)
+    }
+
+    public func stopAll() {
+        for task in activeTasksByCardId.values { task.cancel() }
+        activeTasksByCardId.removeAll()
+        for id in activeRunsByCardId.keys { runtimeRegistry?.clearState(for: id) }
+        activeRunsByCardId.removeAll()
+    }
+
+    public func execute(
+        macroCard: Card,
+        flattenedSteps: [MacroStep],
+        placeholderValues: [String: String],
+        placeholderContext: PlaceholderContext,
+        store: CanvasStore
+    ) {
+        guard activeTasksByCardId[macroCard.id] == nil else { return }
+        let payload = macroCard.typePayload.macroPayload ?? MacroPayload()
+
+        // Detect downstream `@AITask` dependencies to auto-force `.wait` mode where needed
+        var waitedAITaskIds = Set<UUID>()
+        for (idx, step) in flattenedSteps.enumerated() where step.kind == .card {
+            guard let tid = step.targetCardId, store.cardsById[tid]?.cardType == .aiTask else { continue }
+            for downstream in flattenedSteps[(idx + 1)...] where downstream.kind == .card {
+                guard let dtid = downstream.targetCardId, let dCard = store.cardsById[dtid] else { continue }
+                if CardBehaviorRegistry.outgoingReferencedCardIds(in: dCard).contains(tid) {
+                    waitedAITaskIds.insert(tid)
+                }
+            }
+        }
+
+        activeRunsByCardId[macroCard.id] = MacroRunProgress(
+            macroCardId: macroCard.id,
+            currentStepIndex: 0,
+            totalSteps: flattenedSteps.count,
+            currentStepLabel: "Starting…",
+            completedSteps: 0,
+            errors: []
+        )
+        runtimeRegistry?.setState(.running, for: macroCard.id)
+
+        let task = Task { @MainActor [weak self, weak store] in
+            guard let self, let store else { return }
+            defer {
+                self.activeTasksByCardId.removeValue(forKey: macroCard.id)
+                self.activeRunsByCardId.removeValue(forKey: macroCard.id)
+                self.runtimeRegistry?.clearState(for: macroCard.id)
+            }
+
+            var errors: [String] = []
+            for (index, step) in flattenedSteps.enumerated() {
+                if Task.isCancelled { break }
+                let label = self.stepLabel(step, store: store)
+                self.activeRunsByCardId[macroCard.id] = MacroRunProgress(
+                    macroCardId: macroCard.id,
+                    currentStepIndex: index,
+                    totalSteps: flattenedSteps.count,
+                    currentStepLabel: label,
+                    completedSteps: index,
+                    errors: errors
+                )
+
+                let stepError = await self.runStep(
+                    step,
+                    isLastStep: index == flattenedSteps.count - 1,
+                    forceWaitAI: step.targetCardId.map { waitedAITaskIds.contains($0) } ?? false,
+                    placeholderValues: placeholderValues,
+                    placeholderContext: placeholderContext,
+                    store: store
+                )
+                if let stepError {
+                    errors.append("\(label): \(stepError)")
+                    if payload.errorPolicy == .stopOnError {
+                        store.errorBanner = "Macro stopped on step \(index + 1): \(stepError)"
+                        return
+                    }
+                }
+            }
+
+            if !Task.isCancelled {
+                if errors.isEmpty {
+                    store.showToast("Macro “\(macroCard.title)” completed (\(flattenedSteps.count) steps)")
+                } else {
+                    store.showToast("Macro finished with \(errors.count) warning(s)")
+                }
+            }
+        }
+        activeTasksByCardId[macroCard.id] = task
+    }
+
+    private func runStep(
+        _ step: MacroStep,
+        isLastStep: Bool,
+        forceWaitAI: Bool,
+        placeholderValues: [String: String],
+        placeholderContext: PlaceholderContext,
+        store: CanvasStore
+    ) async -> String? {
+        func render(_ template: String, dialect: PlaceholderShellDialect = .posix) -> String {
+            var ctx = placeholderContext
+            ctx.shellDialect = dialect
+            let doc = PlaceholderEngine.parse(template)
+            return PlaceholderEngine.render(document: doc, values: placeholderValues, context: ctx)
+        }
+
+        switch step.kind {
+        case .delay:
+            let secs = max(0.5, min(30.0, step.delaySeconds))
+            try? await Task.sleep(nanoseconds: UInt64(secs * 1_000_000_000))
+            return nil
+
+        case .switchProfile:
+            if let pid = step.targetProfileId, store.profiles.contains(where: { $0.id == pid }) {
+                store.switchProfile(to: pid)
+                return nil
+            }
+            return "Target profile not found."
+
+        case .pinToggle:
+            guard let tid = step.targetCardId else { return "Missing target card." }
+            store.onTogglePinCard?(tid)
+            return nil
+
+        case .card:
+            guard let tid = step.targetCardId, let card = store.cardsById[tid] else {
+                return "Referenced card not found."
+            }
+            switch card.cardType {
+            case .snippet:
+                let snap = store.buildRuntimeOutputSnapshot()
+                switch ReferenceResolver.resolveCard(cardId: tid, ownerProfileId: card.profileId, snapshot: store.cardsById, runtimeOutputs: snap) {
+                case .success(let raw):
+                    let final = render(raw)
+                    _ = store.clipboard.publishPlainText(final)
+                    if isLastStep && store.settings.autoPasteEnabled {
+                        AutoPasteService.pasteIntoPreviousApp(NSWorkspace.shared.frontmostApplication)
+                    }
+                    return nil
+                case .failure(let err):
+                    return err.localizedDescription
+                }
+
+            case .terminal:
+                let cfg = store.effectiveTerminalConfig(for: card)
+                let cmd = render(card.terminalCommand, dialect: .posix)
+                store.terminalManager.runConfiguredCommandIfIdle(
+                    for: card,
+                    workingDirectoryOverride: cfg.effectiveDirectory,
+                    commandOverride: cmd
+                )
+                return nil
+
+            case .browser:
+                switch step.browserAction {
+                case .open:
+                    store.browserManager.expand(card: card, urlOverride: render(card.browserURL))
+                case .minimize:
+                    store.browserManager.minimize(cardId: card.id)
+                case .close:
+                    store.browserManager.close(cardId: card.id)
+                }
+                return nil
+
+            case .checklist:
+                if var cp = card.typePayload.checklistPayload {
+                    for i in cp.items.indices {
+                        cp.items[i].isChecked = cp.items[i].defaultChecked
+                        cp.items[i].updatedAtMs = Int64(Date().timeIntervalSince1970 * 1000)
+                    }
+                    store.updateCardTypePayload(cardId: card.id, typePayload: .checklist(cp))
+                }
+                return nil
+
+            case .launcher:
+                let lp = card.typePayload.launcherPayload ?? LauncherPayload()
+                let renderedTarget = render(lp.target)
+                let renderedInput: String
+                if !lp.shortcutInputSegments.isEmpty,
+                   case .success(let rawInput) = ReferenceResolver.resolveSelection(
+                       segments: lp.shortcutInputSegments,
+                       sourceCardId: card.id,
+                       sourceCardTitle: card.title,
+                       ownerProfileId: card.profileId,
+                       snapshot: store.cardsById,
+                       runtimeOutputs: store.buildRuntimeOutputSnapshot()
+                   ) {
+                    renderedInput = render(rawInput)
+                } else {
+                    renderedInput = ""
+                }
+                let res = await LauncherExecutor.execute(
+                    card: card,
+                    payload: lp,
+                    renderedTarget: renderedTarget,
+                    renderedShortcutInput: renderedInput,
+                    store: store
+                )
+                if case .failure(let err) = res { return err.localizedDescription }
+                return nil
+
+            case .aiTask:
+                let snap = store.buildRuntimeOutputSnapshot()
+                guard case .success(let rawPrompt) = ReferenceResolver.resolveCard(
+                    cardId: card.id,
+                    ownerProfileId: card.profileId,
+                    snapshot: store.cardsById,
+                    runtimeOutputs: snap
+                ) else {
+                    return "Failed to resolve AI Task prompt."
+                }
+                let prompt = render(rawPrompt)
+                let dirOverride = store.localCardOverrides[card.id]?.terminalDirectoryOverride
+                store.aiTaskManager.startRun(card: card, resolvedPrompt: prompt, workingDirectoryOverride: dirOverride)
+                if forceWaitAI || step.aiRunMode == .wait {
+                    // Wait until task transitions out of running/needsInput or Macro is cancelled
+                    while !Task.isCancelled {
+                        let st = store.aiTaskManager.state(for: card.id).status
+                        if st == .completed { return nil }
+                        if st == .failed { return store.aiTaskManager.state(for: card.id).errorMessage ?? "AI Task failed." }
+                        if st == .idle { return nil }
+                        try? await Task.sleep(nanoseconds: 150_000_000)
+                    }
+                }
+                return nil
+
+            case .aiChat:
+                let dirOverride = store.localCardOverrides[card.id]?.terminalDirectoryOverride
+                store.aiQuickChatManager.expandOrLaunch(card: card, workingDirectoryOverride: dirOverride)
+                return nil
+
+            default:
+                return nil
+            }
+        }
+    }
+
+    private func stepLabel(_ step: MacroStep, store: CanvasStore) -> String {
+        switch step.kind {
+        case .delay: return "Wait \(String(format: "%.1fs", step.delaySeconds))"
+        case .switchProfile:
+            let name = store.profiles.first(where: { $0.id == step.targetProfileId })?.name ?? "Profile"
+            return "Switch to \(name)"
+        case .pinToggle:
+            let name = step.targetCardId.flatMap { store.cardsById[$0]?.title } ?? "Card"
+            return "\(step.pinAction == .pin ? "Pin" : "Unpin") \(name)"
+        case .card:
+            return step.targetCardId.flatMap { store.cardsById[$0]?.title } ?? "Card step"
+        }
+    }
+}

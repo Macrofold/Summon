@@ -59,6 +59,9 @@ private struct OverlayThemedCanvasView: View {
             ShiftGridOverlayLayer(store: store)
                 .allowsHitTesting(false)
 
+            // 2.5 Dual-Shape Minimizable Spatial Zones (strictly behind Dedicated Cards; pass-through interior!)
+            SpatialZonesLayerView(store: store)
+
             // 3. Dedicated Canvas Cards — positioned via .offset so hit-testing & focus never bleed outside card bounds
             DedicatedCardsLayer(
                 store: store,
@@ -803,6 +806,24 @@ private struct OverlayModalsLayer: View {
                 }
             }
 
+            if let launcherCardId = store.pendingLauncherConfirmCardId,
+               let launcherCard = store.card(by: launcherCardId) {
+                modalScrim {
+                    store.pendingLauncherConfirmCardId = nil
+                } content: {
+                    LauncherConfirmModalView(
+                        card: launcherCard,
+                        onLaunch: {
+                            store.pendingLauncherConfirmCardId = nil
+                            store.executeLauncherCard(cardId: launcherCard.id)
+                        },
+                        onCancel: {
+                            store.pendingLauncherConfirmCardId = nil
+                        }
+                    )
+                }
+            }
+
             if let limitKind = store.activeBasicLimitPrompt {
                 modalScrim {
                     store.activeBasicLimitPrompt = nil
@@ -816,6 +837,41 @@ private struct OverlayModalsLayer: View {
                         },
                         onDismiss: {
                             store.activeBasicLimitPrompt = nil
+                        }
+                    )
+                }
+            }
+
+            if store.isStarterBoardsGalleryOpen || store.shouldShowFirstRunOnboarding {
+                modalScrim {
+                    store.markOnboardingCompleted()
+                    store.isStarterBoardsGalleryOpen = false
+                } content: {
+                    OnboardingStarterBoardView(
+                        store: store,
+                        isFirstRun: !store.isStarterBoardsGalleryOpen && store.shouldShowFirstRunOnboarding,
+                        onOpenSettings: onOpenSettings,
+                        onDismiss: {
+                            store.markOnboardingCompleted()
+                            store.isStarterBoardsGalleryOpen = false
+                        }
+                    )
+                }
+            }
+
+            if let externalImport = store.pendingExternalImportPayload {
+                modalScrim {
+                    store.pendingExternalImportPayload = nil
+                } content: {
+                    ImportPreviewSheet(
+                        store: store,
+                        payload: externalImport,
+                        onCompleted: { res in
+                            store.pendingExternalImportPayload = nil
+                            store.showToast("Imported \(res.importedCardCount) cards")
+                        },
+                        onDismiss: {
+                            store.pendingExternalImportPayload = nil
                         }
                     )
                 }
@@ -945,6 +1001,33 @@ private struct DeleteBlockedModalView: View {
         }
         .padding(18)
         .frame(width: 420)
+        .contentPanelSurface(cornerRadius: 16, elevation: 22)
+    }
+}
+
+private struct LauncherConfirmModalView: View {
+    let card: Card
+    let onLaunch: () -> Void
+    let onCancel: () -> Void
+
+    var body: some View {
+        let target = card.typePayload.launcherPayload?.target ?? ""
+        VStack(alignment: .leading, spacing: 14) {
+            Label("Launch “\(card.title)”?", systemImage: "arrow.up.forward.app")
+                .font(.system(size: 15, weight: .semibold))
+            Text("This launcher will open:\n\(target)")
+                .font(.system(size: 12.5))
+                .foregroundStyle(.secondary)
+                .lineLimit(4)
+            HStack {
+                Spacer()
+                Button("Cancel", action: onCancel)
+                Button("Launch", action: onLaunch)
+                    .buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(18)
+        .frame(width: 380)
         .contentPanelSurface(cornerRadius: 16, elevation: 22)
     }
 }

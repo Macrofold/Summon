@@ -1,0 +1,423 @@
+{
+  "format": "summon-export",
+  "exportVersion": 1,
+  "schemaVersion": 1,
+  "exportScope": "profile",
+  "exportedAt": "2026-12-01T12:00:00Z",
+  "sourcePlatform": "macos",
+  "sanitized": true,
+  "profiles": [
+    {
+      "id": "C3EED348-76CC-51D8-AA18-9BF3B3768AF5",
+      "name": "Visual Focus & Daily Desk",
+      "createdAt": "2026-12-01T12:00:00Z",
+      "creationOrder": 0,
+      "masterListFrame": {
+        "x": 1060,
+        "y": 56,
+        "width": 320,
+        "height": 520
+      },
+      "masterListScrollOffset": 0,
+      "appBindings": []
+    }
+  ],
+  "zones": [
+    {
+      "id": "D6A04F49-1E2F-5E2D-B7FB-09C15401D402",
+      "profileId": "C3EED348-76CC-51D8-AA18-9BF3B3768AF5",
+      "title": "Today's Focus",
+      "tint": "amber",
+      "expandedFrame": {
+        "x": 32,
+        "y": 48,
+        "width": 520,
+        "height": 380
+      },
+      "collapsedFrame": {
+        "x": 32,
+        "y": 48,
+        "width": 200,
+        "height": 52
+      },
+      "isMinimized": false,
+      "minimizedCardIds": [],
+      "zIndex": 1,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "B59A9B71-ADEF-5082-AD0E-E2750DFDA785",
+      "profileId": "C3EED348-76CC-51D8-AA18-9BF3B3768AF5",
+      "title": "Notes & Follow-Ups",
+      "tint": "green",
+      "expandedFrame": {
+        "x": 572,
+        "y": 48,
+        "width": 460,
+        "height": 380
+      },
+      "collapsedFrame": {
+        "x": 572,
+        "y": 48,
+        "width": 200,
+        "height": 52
+      },
+      "isMinimized": false,
+      "minimizedCardIds": [],
+      "zIndex": 2,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    }
+  ],
+  "cards": [
+    {
+      "id": "449E7395-06C6-54D9-9610-EBF3DE33F793",
+      "profileId": "C3EED348-76CC-51D8-AA18-9BF3B3768AF5",
+      "cardType": "checklist",
+      "title": "Today's Top 3",
+      "cardDescription": "Pin this checklist to stay locked on your top 3 priorities",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "outputSeparator": "markdown_bullets",
+        "items": [
+          {
+            "id": "1C96FF91-5852-5EB4-A57D-ADD9459C9DF4",
+            "text": "Deep work block (90m)",
+            "isChecked": false,
+            "defaultChecked": false,
+            "linkedCardId": null,
+            "updatedAtMs": 1764590400000
+          },
+          {
+            "id": "89246F07-FA00-554F-96B9-AB587BDCF62D",
+            "text": "Finish key deliverable",
+            "isChecked": false,
+            "defaultChecked": false,
+            "linkedCardId": null,
+            "updatedAtMs": 1764590400000
+          },
+          {
+            "id": "A352E4E4-EAE3-5FE7-ABCE-628F04314A99",
+            "text": "Clear inbox & async replies",
+            "isChecked": false,
+            "defaultChecked": false,
+            "linkedCardId": null,
+            "updatedAtMs": 1764590400000
+          }
+        ]
+      },
+      "backgroundColorHex": "#FEF3C7",
+      "foregroundColorHex": "#1C1917",
+      "colorPresetId": null,
+      "frame": {
+        "x": 48,
+        "y": 92,
+        "width": 240,
+        "height": 200
+      },
+      "zIndex": 1,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "049AA83D-7BD6-5C2F-9D43-6EBD99338E6B",
+      "profileId": "C3EED348-76CC-51D8-AA18-9BF3B3768AF5",
+      "cardType": "scratchpad",
+      "title": "Quick Brain Dump",
+      "cardDescription": "Capture fleeting thoughts without leaving your app",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "markdown": "# Today's Notes\n\n- Idea: \n- Waiting on: \n",
+        "isLocked": false
+      },
+      "backgroundColorHex": "#F5F2EB",
+      "foregroundColorHex": "#1F1D1A",
+      "colorPresetId": null,
+      "frame": {
+        "x": 304,
+        "y": 92,
+        "width": 232,
+        "height": 200
+      },
+      "zIndex": 2,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "41B1D503-C858-51CF-92F6-17B074ECBA1C",
+      "profileId": "C3EED348-76CC-51D8-AA18-9BF3B3768AF5",
+      "cardType": "snippet",
+      "title": "End-of-Day Summary",
+      "cardDescription": "Composes your completed Top 3 + Brain Dump into one daily wrap-up",
+      "segments": [
+        {
+          "type": "text",
+          "text": "Daily Wrap-Up ({{date}})\n\nCompleted:\n"
+        },
+        {
+          "type": "reference",
+          "reference": {
+            "occurrenceId": "ED3819F6-8C75-5998-8E7C-988397E4F48B",
+            "targetCardId": "449E7395-06C6-54D9-9610-EBF3DE33F793"
+          }
+        },
+        {
+          "type": "text",
+          "text": "\n\nNotes:\n"
+        },
+        {
+          "type": "reference",
+          "reference": {
+            "occurrenceId": "8044C9B6-2304-5A7F-83B3-5B532DDFCCFD",
+            "targetCardId": "049AA83D-7BD6-5C2F-9D43-6EBD99338E6B"
+          }
+        }
+      ],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": null,
+      "backgroundColorHex": "#14532D",
+      "foregroundColorHex": "#F8FAFC",
+      "colorPresetId": null,
+      "frame": {
+        "x": 588,
+        "y": 92,
+        "width": 212,
+        "height": 116
+      },
+      "zIndex": 3,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "12BD00A2-28D2-5165-8508-1B5DB52B4A87",
+      "profileId": "C3EED348-76CC-51D8-AA18-9BF3B3768AF5",
+      "cardType": "snippet",
+      "title": "Meeting Follow-Up",
+      "cardDescription": "Fast follow-up email with smart business-day date math",
+      "segments": [
+        {
+          "type": "text",
+          "text": "Hi {{Client}},\n\nGreat speaking today! Here are our next steps by {{date:+3 business days}}:\n- {{multiline: Action Items}}\n\nBest,\n{{Sender | Me}}"
+        }
+      ],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": null,
+      "backgroundColorHex": "#065F46",
+      "foregroundColorHex": "#F8FAFC",
+      "colorPresetId": null,
+      "frame": {
+        "x": 812,
+        "y": 92,
+        "width": 204,
+        "height": 116
+      },
+      "zIndex": 4,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "FCB7E664-EE15-5315-B6D8-1B03B0D5050D",
+      "profileId": "C3EED348-76CC-51D8-AA18-9BF3B3768AF5",
+      "cardType": "launcher",
+      "title": "Clear Pinned Clutter",
+      "cardDescription": "1-click workspace action to unpin all floating cards",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "kind": "system_preset",
+        "target": "unpin_all",
+        "shortcutInputSegments": [],
+        "confirmBeforeLaunch": false,
+        "dismissOverlayOnLaunch": false
+      },
+      "backgroundColorHex": "#78350F",
+      "foregroundColorHex": "#FEF3C7",
+      "colorPresetId": null,
+      "frame": {
+        "x": 48,
+        "y": 308,
+        "width": 240,
+        "height": 100
+      },
+      "zIndex": 5,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "8006A60D-1D29-501A-B279-9530BEF4041E",
+      "profileId": "C3EED348-76CC-51D8-AA18-9BF3B3768AF5",
+      "cardType": "scratchpad",
+      "title": "Keyboard Shortcuts",
+      "cardDescription": "Locked Summon navigation cheat sheet",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "markdown": "- **Hold Shortcut**: Peek without losing focus\n- **Cmd/Ctrl+K**: Quick-Jump any card\n- **Cmd/Ctrl+1..9**: Switch profiles",
+        "isLocked": true
+      },
+      "backgroundColorHex": "#F5F2EB",
+      "foregroundColorHex": "#1F1D1A",
+      "colorPresetId": null,
+      "frame": {
+        "x": 304,
+        "y": 308,
+        "width": 232,
+        "height": 100
+      },
+      "zIndex": 6,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "BC525674-BF54-5D13-A2B8-B4B15F866C22",
+      "profileId": "C3EED348-76CC-51D8-AA18-9BF3B3768AF5",
+      "cardType": "browser",
+      "title": "Daily Calendar",
+      "cardDescription": "Quick-peek schedule browser card",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "https://calendar.google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": null,
+      "backgroundColorHex": "#1E3A8A",
+      "foregroundColorHex": "#F8FAFC",
+      "colorPresetId": null,
+      "frame": {
+        "x": 588,
+        "y": 224,
+        "width": 212,
+        "height": 120
+      },
+      "zIndex": 7,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "92401507-535C-5A89-BD92-C443A0EDACD1",
+      "profileId": "C3EED348-76CC-51D8-AA18-9BF3B3768AF5",
+      "cardType": "file_board",
+      "title": "Daily Drop Shelf",
+      "cardDescription": "Stage screenshots & PDFs to drag into Slack or email",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "viewMode": "list",
+        "defaultStorageMode": "managed",
+        "items": []
+      },
+      "backgroundColorHex": "#1E293B",
+      "foregroundColorHex": "#F8FAFC",
+      "colorPresetId": null,
+      "frame": {
+        "x": 812,
+        "y": 224,
+        "width": 204,
+        "height": 180
+      },
+      "zIndex": 8,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    }
+  ],
+  "appearance": null,
+  "customThemes": [],
+  "embeddedAssets": {},
+  "embeddedVaultAssets": {}
+}

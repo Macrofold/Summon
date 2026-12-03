@@ -15,6 +15,9 @@ import { IconGlyph } from '../components/IconGlyph';
 import { useCanvasStore } from '../store/useCanvasStore';
 import { EdgeResizeOverlay } from './EdgeResizeOverlay';
 import { EmbeddedTerminal } from './EmbeddedTerminal';
+import { ChecklistCardBody } from './cards/ChecklistCardBody';
+import { FileBoardCardBody } from './cards/FileBoardCardBody';
+import { ScratchpadCardBody } from './cards/ScratchpadCardBody';
 
 export interface DedicatedCardProps {
   cardId: string;
@@ -28,6 +31,9 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
   const termState = useCanvasStore((s) => s.terminalStatesByCardId[cardId]);
   const browserState = useCanvasStore((s) => s.browserStatesByCardId[cardId]);
   const aiBadge = useCanvasStore((s) => s.aiBadgeByCardId[cardId]);
+  const zoneDragDelta = useCanvasStore((s) =>
+    s.activeZoneDrag && s.activeZoneDrag.memberCardIds.includes(cardId) ? s.activeZoneDrag.delta : null
+  );
 
   const mutate = useCanvasStore((s) => s.mutate);
   const activateCard = useCanvasStore((s) => s.activateCard);
@@ -80,7 +86,10 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
   if (!card || !card.isDedicatedVisible) return null;
 
   const adapted = adaptedCardFrame(card.frame, usableSize);
-  const activeFrame = liveFrame ?? adapted;
+  const rawFrame = liveFrame ?? adapted;
+  const activeFrame = zoneDragDelta
+    ? { ...rawFrame, x: rawFrame.x + zoneDragDelta.x, y: rawFrame.y + zoneDragDelta.y }
+    : rawFrame;
 
   const isLiveRunning =
     (card.cardType === 'terminal' && Boolean(termState?.running)) ||
@@ -188,6 +197,10 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
   };
 
   const showMiniTerminal = card.cardType === 'terminal' && card.showMiniTerminalOnCard && activeFrame.height >= 120;
+  const showInlineScratchpad = card.cardType === 'scratchpad' && activeFrame.width >= 160 && activeFrame.height >= 100;
+  const showInlineChecklist = card.cardType === 'checklist' && activeFrame.width >= 160 && activeFrame.height >= 100;
+  const showInlineFileBoard = card.cardType === 'file_board' && activeFrame.width >= 170 && activeFrame.height >= 110;
+  const showCompactHeaderTitle = showMiniTerminal || showInlineScratchpad || showInlineChecklist || showInlineFileBoard;
   const displayTitle = truncateGraphemes(card.title, 32);
   const borderCss = subtleBorderCss(card.backgroundColorHex, highContrast);
 
@@ -242,7 +255,7 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
               style={{ opacity: 0.72, flexShrink: 0 }}
             />
           )}
-          {showMiniTerminal && (
+          {showCompactHeaderTitle && (
             <span
               style={{
                 fontWeight: 600,
@@ -286,11 +299,17 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
         </div>
       </div>
 
-      {/* Main Card Body: Live Mini-Terminal OR Header-Only Visual Label (Text / Icon / Image) */}
+      {/* Main Card Body: Live Mini-Terminal, Inline Workbench Body, OR Header-Only Visual Label */}
       {showMiniTerminal ? (
         <div style={{ flex: 1, padding: '0 6px 6px', minHeight: 0 }}>
           <EmbeddedTerminal cardId={card.id} compact />
         </div>
+      ) : showInlineScratchpad ? (
+        <ScratchpadCardBody card={card} />
+      ) : showInlineChecklist ? (
+        <ChecklistCardBody card={card} />
+      ) : showInlineFileBoard ? (
+        <FileBoardCardBody card={card} />
       ) : (
         <div
           style={{

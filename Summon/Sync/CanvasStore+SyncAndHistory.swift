@@ -36,7 +36,7 @@ extension CanvasStore {
     public var canRunCloudSync: Bool {
         guard let user = signedInUser, user.emailVerified else { return false }
         guard accountUIState == .activePro else { return false }
-        return syncMetadata.entitlement.isProOrTrial
+        return syncMetadata.entitlement.hasCloudSync
     }
 
     public var isUntouchedDefaultWorkspace: Bool {
@@ -634,7 +634,7 @@ extension CanvasStore {
         let decoder = Self.compactDecoder
         switch item.itemType {
         case .card:
-            if enforcePlanLimits && !syncMetadata.entitlement.isProOrTrial && totalCardCount >= BasicLimitKind.maxBasicCards {
+            if enforcePlanLimits && !hasLocalProEntitlement && totalCardCount >= BasicLimitKind.maxBasicCards {
                 activeBasicLimitPrompt = .cards(limit: BasicLimitKind.maxBasicCards)
                 return false
             }
@@ -667,7 +667,7 @@ extension CanvasStore {
             guard let bundle = try? decoder.decode(TrashProfileBundle.self, from: Data(item.snapshotJSON.utf8)) else {
                 return false
             }
-            if enforcePlanLimits && !syncMetadata.entitlement.isProOrTrial {
+            if enforcePlanLimits && !hasLocalProEntitlement {
                 if profiles.count + 1 > BasicLimitKind.maxBasicWorkspaces {
                     activeBasicLimitPrompt = .workspaces(limit: BasicLimitKind.maxBasicWorkspaces)
                     return false

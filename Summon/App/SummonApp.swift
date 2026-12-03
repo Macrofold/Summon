@@ -69,6 +69,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         store.onTogglePinCard = { [weak pinnedManager] cardId in
             pinnedManager?.togglePin(cardId: cardId)
         }
+        store.onUnpinAllCards = { [weak pinnedManager] in
+            pinnedManager?.unpinAll()
+        }
 
         overlayController.onOpenSettings = { [weak self] in
             self?.openSettingsWindow()
@@ -167,6 +170,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         store?.browserManager.closeAllSessions()
         store?.aiTaskManager.terminateAll()
         store?.aiQuickChatManager.terminateAll()
+        store?.macroEngine.stopAll()
         _ = store?.flushPendingSave(checkpointForQuit: true)
         store?.persistence.closeForQuit()
         instanceLock?.release()
@@ -174,10 +178,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func application(_ application: NSApplication, open urls: [URL]) {
         guard let store else { return }
-        for url in urls where url.scheme == "summon" {
-            if url.host == "auth" && url.path.contains("verified") {
-                Task { @MainActor in
-                    await store.syncCoordinator.bootstrapAccountAndSync(triggerFirstSignInChecks: true)
+        for url in urls {
+            if url.scheme == "summon" {
+                if url.host == "auth" && url.path.contains("verified") {
+                    Task { @MainActor in
+                        await store.syncCoordinator.bootstrapAccountAndSync(triggerFirstSignInChecks: true)
+                    }
+                }
+                continue
+            }
+
+            // Double-click / Open With `.summon.json` or `.summon` file association (`OQ-FLOW-06`)
+            let lowerName = url.lastPathComponent.lowercased()
+            if url.isFileURL && (lowerName.hasSuffix(".summon.json") || lowerName.hasSuffix(".summon")) {
+                let accessed = url.startAccessingSecurityScopedResource()
+                defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+                do {
+                    let data = try Data(contentsOf: url)
+                    let payload = try WorkspaceExchangeService.inspectImportData(data)
+                    store.pendingExternalImportPayload = payload
+                    if let overlayController, !overlayController.isOverlayShown {
+                        overlayController.showOverlay()
+                    }
+                } catch {
+                    store.errorBanner = "Could not open “\(url.lastPathComponent)”: \(error.localizedDescription)"
+                    if let overlayController, !overlayController.isOverlayShown {
+                        overlayController.showOverlay()
+                    }
                 }
             }
         }

@@ -12,6 +12,7 @@ export const ProfileModals: React.FC = () => {
   const usableSize = useCanvasStore((s) => s.usableSize);
   const mutate = useCanvasStore((s) => s.mutate);
   const setProfileModalOpen = useCanvasStore((s) => s.setProfileModalOpen);
+  const setStarterBoardsModalOpen = useCanvasStore((s) => s.setStarterBoardsModalOpen);
   const setExportModalScope = useCanvasStore((s) => s.setExportModalScope);
   const setImportModalPayload = useCanvasStore((s) => s.setImportModalPayload);
   const showToast = useCanvasStore((s) => s.showToast);
@@ -66,13 +67,26 @@ export const ProfileModals: React.FC = () => {
         className="summon-panel"
         style={{ width: 480, maxWidth: '100%', maxHeight: '84vh', padding: 18, display: 'flex', flexDirection: 'column', gap: 14 }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
           <div style={{ fontWeight: 700, fontSize: 15, fontFamily: 'var(--font-title)' }}>
             Manage Profiles &amp; Workspace Transfer
           </div>
-          <button type="button" className="summon-icon-btn" onClick={() => setProfileModalOpen(false)}>
-            <IconGlyph lucideName="X" size={16} />
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <button
+              type="button"
+              className="summon-btn"
+              style={{ fontSize: 11.5, padding: '3px 8px' }}
+              onClick={() => {
+                setProfileModalOpen(false);
+                setStarterBoardsModalOpen(true);
+              }}
+            >
+              Browse Starter Boards…
+            </button>
+            <button type="button" className="summon-icon-btn" onClick={() => setProfileModalOpen(false)}>
+              <IconGlyph lucideName="X" size={16} />
+            </button>
+          </div>
         </div>
 
         {/* Create Profile */}

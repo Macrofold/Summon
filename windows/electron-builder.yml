@@ -1,10 +1,22 @@
 appId: com.summon.direct
 productName: Summon
-copyright: Copyright © Summon Contributors
+copyright: Copyright © 2026 Macrofold
 protocols:
   - name: Summon Auth Callback
     schemes:
       - summon
+fileAssociations:
+  - ext: summon.json
+    name: Summon Workspace
+    description: Summon Workspace Export
+    role: Viewer
+  - ext: summon
+    name: Summon Workspace
+    description: Summon Workspace Export
+    role: Viewer
+extraResources:
+  - from: resources/starter-boards
+    to: starter-boards
 directories:
   output: release
 files:

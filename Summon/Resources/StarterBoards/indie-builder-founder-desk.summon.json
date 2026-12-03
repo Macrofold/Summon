@@ -1,0 +1,475 @@
+{
+  "format": "summon-export",
+  "exportVersion": 1,
+  "schemaVersion": 1,
+  "exportScope": "profile",
+  "exportedAt": "2026-12-01T12:00:00Z",
+  "sourcePlatform": "macos",
+  "sanitized": true,
+  "profiles": [
+    {
+      "id": "48775DE5-1986-56EA-840F-B6E19D868321",
+      "name": "Indie Builder & Founder Desk",
+      "createdAt": "2026-12-01T12:00:00Z",
+      "creationOrder": 0,
+      "masterListFrame": {
+        "x": 1060,
+        "y": 56,
+        "width": 320,
+        "height": 520
+      },
+      "masterListScrollOffset": 0,
+      "appBindings": []
+    }
+  ],
+  "zones": [
+    {
+      "id": "4C2EC8A5-9912-550C-9FED-09FD24BFE4EE",
+      "profileId": "48775DE5-1986-56EA-840F-B6E19D868321",
+      "title": "Ship & Support",
+      "tint": "teal",
+      "expandedFrame": {
+        "x": 32,
+        "y": 48,
+        "width": 520,
+        "height": 410
+      },
+      "collapsedFrame": {
+        "x": 32,
+        "y": 48,
+        "width": 200,
+        "height": 52
+      },
+      "isMinimized": false,
+      "minimizedCardIds": [],
+      "zIndex": 1,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "CC370A87-9377-5E5C-8434-84B1C3C3366D",
+      "profileId": "48775DE5-1986-56EA-840F-B6E19D868321",
+      "title": "Metrics & Comms",
+      "tint": "blue",
+      "expandedFrame": {
+        "x": 570,
+        "y": 48,
+        "width": 460,
+        "height": 410
+      },
+      "collapsedFrame": {
+        "x": 570,
+        "y": 48,
+        "width": 200,
+        "height": 52
+      },
+      "isMinimized": false,
+      "minimizedCardIds": [],
+      "zIndex": 2,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    }
+  ],
+  "cards": [
+    {
+      "id": "82B256A9-191A-5573-A78B-107BF1A0F233",
+      "profileId": "48775DE5-1986-56EA-840F-B6E19D868321",
+      "cardType": "checklist",
+      "title": "Launch Checklist",
+      "cardDescription": "Resettable ship checklist for every release",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "outputSeparator": "markdown_bullets",
+        "items": [
+          {
+            "id": "708DD6D9-D5C6-559E-AEB4-F0B9C0D4FB0A",
+            "text": "Tests green & release tagged",
+            "isChecked": false,
+            "defaultChecked": false,
+            "linkedCardId": null,
+            "updatedAtMs": 1764590400000
+          },
+          {
+            "id": "9CBD7E06-1FE5-5486-8B6E-82F983514A31",
+            "text": "Changelog & screenshots ready",
+            "isChecked": false,
+            "defaultChecked": false,
+            "linkedCardId": null,
+            "updatedAtMs": 1764590400000
+          },
+          {
+            "id": "9E23B53D-5E4D-5B5B-B198-EEDBEB71840F",
+            "text": "Announce to community",
+            "isChecked": false,
+            "defaultChecked": false,
+            "linkedCardId": null,
+            "updatedAtMs": 1764590400000
+          }
+        ]
+      },
+      "backgroundColorHex": "#134E4A",
+      "foregroundColorHex": "#F0FDFA",
+      "colorPresetId": null,
+      "frame": {
+        "x": 48,
+        "y": 92,
+        "width": 240,
+        "height": 200
+      },
+      "zIndex": 1,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "136856AD-E343-5F47-8536-95A7A44D511C",
+      "profileId": "48775DE5-1986-56EA-840F-B6E19D868321",
+      "cardType": "snippet",
+      "title": "Support Policy",
+      "cardDescription": "Shared refund & response guarantees",
+      "segments": [
+        {
+          "type": "text",
+          "text": "We offer a 30-day no-questions refund and respond within 1 business day."
+        }
+      ],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": null,
+      "backgroundColorHex": "#0F766E",
+      "foregroundColorHex": "#F0FDFA",
+      "colorPresetId": null,
+      "frame": {
+        "x": 304,
+        "y": 92,
+        "width": 232,
+        "height": 92
+      },
+      "zIndex": 2,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "8E1396F5-EBCE-547D-9AC5-E20DB936E543",
+      "profileId": "48775DE5-1986-56EA-840F-B6E19D868321",
+      "cardType": "snippet",
+      "title": "Customer Support Reply",
+      "cardDescription": "Composed support template referencing @Support Policy",
+      "segments": [
+        {
+          "type": "text",
+          "text": "Hi {{Customer}},\n\nThanks for reaching out about {{select: Topic | *Billing, Bug Report, Feature Idea}}!\n\n{{multiline: Answer}}\n\nNote: "
+        },
+        {
+          "type": "reference",
+          "reference": {
+            "occurrenceId": "331A547C-8EFB-51CC-B71C-969CEA6B8395",
+            "targetCardId": "136856AD-E343-5F47-8536-95A7A44D511C"
+          }
+        }
+      ],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": null,
+      "backgroundColorHex": "#115E59",
+      "foregroundColorHex": "#F0FDFA",
+      "colorPresetId": null,
+      "frame": {
+        "x": 304,
+        "y": 200,
+        "width": 232,
+        "height": 92
+      },
+      "zIndex": 3,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "A568FE6A-E2D8-5E17-9F07-CBC4BFB96EC8",
+      "profileId": "48775DE5-1986-56EA-840F-B6E19D868321",
+      "cardType": "launcher",
+      "title": "Search GitHub Issue",
+      "cardDescription": "Opens GitHub search using current clipboard text",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "kind": "url",
+        "target": "https://github.com/search?q={{clipboard|urlencode}}",
+        "shortcutInputSegments": [],
+        "confirmBeforeLaunch": false,
+        "dismissOverlayOnLaunch": true
+      },
+      "backgroundColorHex": "#1E293B",
+      "foregroundColorHex": "#F8FAFC",
+      "colorPresetId": null,
+      "frame": {
+        "x": 48,
+        "y": 308,
+        "width": 240,
+        "height": 120
+      },
+      "zIndex": 4,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "E4639B4F-3FDC-5499-9B18-BD2007B3C5CB",
+      "profileId": "48775DE5-1986-56EA-840F-B6E19D868321",
+      "cardType": "file_board",
+      "title": "Press Kit & Screenshots",
+      "cardDescription": "Drag launch assets straight into Product Hunt, X, or email",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "viewMode": "list",
+        "defaultStorageMode": "managed",
+        "items": []
+      },
+      "backgroundColorHex": "#1E293B",
+      "foregroundColorHex": "#F8FAFC",
+      "colorPresetId": null,
+      "frame": {
+        "x": 304,
+        "y": 308,
+        "width": 232,
+        "height": 120
+      },
+      "zIndex": 5,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "213D0847-9278-5B23-A02E-A002AA8FBB96",
+      "profileId": "48775DE5-1986-56EA-840F-B6E19D868321",
+      "cardType": "scratchpad",
+      "title": "Weekly Wins",
+      "cardDescription": "Log milestones all week, then compose into @Weekly Update",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "markdown": "# Weekly Wins\n\n- Shipped: \n- Metrics: \n- Next week: \n",
+        "isLocked": false
+      },
+      "backgroundColorHex": "#1E3A8A",
+      "foregroundColorHex": "#EFF6FF",
+      "colorPresetId": null,
+      "frame": {
+        "x": 586,
+        "y": 92,
+        "width": 220,
+        "height": 180
+      },
+      "zIndex": 6,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "16B0A9C0-6A7B-5D84-83A3-24AE3E0B3BA4",
+      "profileId": "48775DE5-1986-56EA-840F-B6E19D868321",
+      "cardType": "snippet",
+      "title": "Weekly Update",
+      "cardDescription": "Pulls @Weekly Wins live into a clean investor/community update",
+      "segments": [
+        {
+          "type": "text",
+          "text": "Weekly Update \u2014 {{date}}\n\n"
+        },
+        {
+          "type": "reference",
+          "reference": {
+            "occurrenceId": "D161B8FE-C99C-5D96-882F-F8ED741C05E0",
+            "targetCardId": "213D0847-9278-5B23-A02E-A002AA8FBB96"
+          }
+        }
+      ],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": null,
+      "backgroundColorHex": "#1D4ED8",
+      "foregroundColorHex": "#EFF6FF",
+      "colorPresetId": null,
+      "frame": {
+        "x": 822,
+        "y": 92,
+        "width": 192,
+        "height": 84
+      },
+      "zIndex": 7,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "E05AC3B4-CF56-5953-B222-F2F58F68D46E",
+      "profileId": "48775DE5-1986-56EA-840F-B6E19D868321",
+      "cardType": "ai_task",
+      "title": "Polish Paragraph",
+      "cardDescription": "AI Task that tightens your clipboard draft into crisp prose",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "providerId": "claude",
+        "modelId": "sonnet",
+        "promptSegments": [
+          {
+            "type": "text",
+            "text": "Rewrite the following paragraph to be clear, warm, and 30% shorter without losing meaning:\n\n{{clipboard}}"
+          }
+        ],
+        "systemInstructions": "",
+        "rememberLastUsedInputs": false,
+        "notifyMode": "finished_or_input",
+        "deliveryMode": "open_window_live",
+        "workingDirectory": "~",
+        "worktreeMode": "direct",
+        "baseBranch": "main",
+        "branchPattern": "",
+        "copyUntrackedEnv": false,
+        "setupCommand": "",
+        "permissionMode": "interactive"
+      },
+      "backgroundColorHex": "#3B0764",
+      "foregroundColorHex": "#F8FAFC",
+      "colorPresetId": null,
+      "frame": {
+        "x": 822,
+        "y": 192,
+        "width": 192,
+        "height": 80
+      },
+      "zIndex": 8,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "1D0D1A8F-DB02-5BA7-A047-AE09EA4CCA2B",
+      "profileId": "48775DE5-1986-56EA-840F-B6E19D868321",
+      "cardType": "browser",
+      "title": "Metrics Dashboard",
+      "cardDescription": "Expandable live analytics dashboard",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "https://github.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": null,
+      "backgroundColorHex": "#0C4A6E",
+      "foregroundColorHex": "#F0F9FF",
+      "colorPresetId": null,
+      "frame": {
+        "x": 586,
+        "y": 288,
+        "width": 428,
+        "height": 140
+      },
+      "zIndex": 9,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    }
+  ],
+  "appearance": null,
+  "customThemes": [],
+  "embeddedAssets": {},
+  "embeddedVaultAssets": {}
+}

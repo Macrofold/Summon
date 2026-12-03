@@ -1,0 +1,437 @@
+{
+  "format": "summon-export",
+  "exportVersion": 1,
+  "schemaVersion": 1,
+  "exportScope": "profile",
+  "exportedAt": "2026-12-01T12:00:00Z",
+  "sourcePlatform": "macos",
+  "sanitized": true,
+  "profiles": [
+    {
+      "id": "011F198C-0525-5A2E-AD9F-5FA35AE01C06",
+      "name": "Designer & Creator Brand Kit",
+      "createdAt": "2026-12-01T12:00:00Z",
+      "creationOrder": 0,
+      "masterListFrame": {
+        "x": 1060,
+        "y": 56,
+        "width": 320,
+        "height": 520
+      },
+      "masterListScrollOffset": 0,
+      "appBindings": []
+    }
+  ],
+  "zones": [
+    {
+      "id": "AF8E6AC6-F567-5772-AE6E-EC29CDEA8EED",
+      "profileId": "011F198C-0525-5A2E-AD9F-5FA35AE01C06",
+      "title": "Brand System",
+      "tint": "violet",
+      "expandedFrame": {
+        "x": 32,
+        "y": 48,
+        "width": 540,
+        "height": 390
+      },
+      "collapsedFrame": {
+        "x": 32,
+        "y": 48,
+        "width": 200,
+        "height": 52
+      },
+      "isMinimized": false,
+      "minimizedCardIds": [],
+      "zIndex": 1,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "981A7626-F8AD-55BC-A131-13A689915289",
+      "profileId": "011F198C-0525-5A2E-AD9F-5FA35AE01C06",
+      "title": "Client Comms & Review",
+      "tint": "rose",
+      "expandedFrame": {
+        "x": 590,
+        "y": 48,
+        "width": 440,
+        "height": 390
+      },
+      "collapsedFrame": {
+        "x": 590,
+        "y": 48,
+        "width": 200,
+        "height": 52
+      },
+      "isMinimized": false,
+      "minimizedCardIds": [],
+      "zIndex": 2,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    }
+  ],
+  "cards": [
+    {
+      "id": "4C19E2FE-A638-516A-B30F-81FC7A331F37",
+      "profileId": "011F198C-0525-5A2E-AD9F-5FA35AE01C06",
+      "cardType": "scratchpad",
+      "title": "Brand Color Tokens",
+      "cardDescription": "Locked palette reference table",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "markdown": "| Token | Hex |\n| --- | --- |\n| Primary Accent | `#3B82F6` |\n| Warm Paper | `#F5F2EB` |\n| Deep Ink | `#1F1D1A` |\n| Mint Signal | `#10B981` |",
+        "isLocked": true
+      },
+      "backgroundColorHex": "#18181B",
+      "foregroundColorHex": "#F4F4F5",
+      "colorPresetId": null,
+      "frame": {
+        "x": 48,
+        "y": 92,
+        "width": 256,
+        "height": 176
+      },
+      "zIndex": 1,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "F11A1321-AD09-5BAF-A028-65109A8A6154",
+      "profileId": "011F198C-0525-5A2E-AD9F-5FA35AE01C06",
+      "cardType": "snippet",
+      "title": "Primary Accent Hex",
+      "cardDescription": "1-click copy primary accent hex",
+      "segments": [
+        {
+          "type": "text",
+          "text": "#3B82F6"
+        }
+      ],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": null,
+      "backgroundColorHex": "#3B82F6",
+      "foregroundColorHex": "#FFFFFF",
+      "colorPresetId": null,
+      "frame": {
+        "x": 320,
+        "y": 92,
+        "width": 232,
+        "height": 80
+      },
+      "zIndex": 2,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "08804CD7-AED2-5ADF-A6BE-99519FF00FA5",
+      "profileId": "011F198C-0525-5A2E-AD9F-5FA35AE01C06",
+      "cardType": "snippet",
+      "title": "Warm Paper Hex",
+      "cardDescription": "1-click copy paper background hex",
+      "segments": [
+        {
+          "type": "text",
+          "text": "#F5F2EB"
+        }
+      ],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": null,
+      "backgroundColorHex": "#F5F2EB",
+      "foregroundColorHex": "#1F1D1A",
+      "colorPresetId": null,
+      "frame": {
+        "x": 320,
+        "y": 188,
+        "width": 232,
+        "height": 80
+      },
+      "zIndex": 3,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "F501F328-52E2-5461-A67C-E93C258D9CBF",
+      "profileId": "011F198C-0525-5A2E-AD9F-5FA35AE01C06",
+      "cardType": "file_board",
+      "title": "Brand Assets & Wireframes",
+      "cardDescription": "Stage SVGs, logos, headshots, and pitch decks for cross-app drag-out",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "viewMode": "grid",
+        "defaultStorageMode": "managed",
+        "items": []
+      },
+      "backgroundColorHex": "#27272A",
+      "foregroundColorHex": "#F4F4F5",
+      "colorPresetId": null,
+      "frame": {
+        "x": 48,
+        "y": 284,
+        "width": 504,
+        "height": 138
+      },
+      "zIndex": 4,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "B095AAF4-42C2-5F37-853D-9BD39482BC31",
+      "profileId": "011F198C-0525-5A2E-AD9F-5FA35AE01C06",
+      "cardType": "snippet",
+      "title": "Client Feedback Reply",
+      "cardDescription": "Tone-selectable reply template for design critiques",
+      "segments": [
+        {
+          "type": "text",
+          "text": "Hi {{Client}},\n\nThanks for the thoughtful notes on {{Deliverable}}! Tone: {{select: Tone | *Warm, Direct, Concise}}.\n\nUpdates made:\n- {{multiline: Changes}}\n\nBrand tokens used:\n"
+        },
+        {
+          "type": "reference",
+          "reference": {
+            "occurrenceId": "2A410217-FF44-5C15-B73F-E5CFDC91CF3D",
+            "targetCardId": "4C19E2FE-A638-516A-B30F-81FC7A331F37"
+          }
+        }
+      ],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": null,
+      "backgroundColorHex": "#881337",
+      "foregroundColorHex": "#FFF1F2",
+      "colorPresetId": null,
+      "frame": {
+        "x": 606,
+        "y": 92,
+        "width": 408,
+        "height": 110
+      },
+      "zIndex": 5,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "F714054A-7F0C-5B5E-8592-C9FD511EFC31",
+      "profileId": "011F198C-0525-5A2E-AD9F-5FA35AE01C06",
+      "cardType": "checklist",
+      "title": "Design QA Handoff",
+      "cardDescription": "Pre-handoff polish checklist",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "outputSeparator": "markdown_bullets",
+        "items": [
+          {
+            "id": "B7ABDAA4-70CC-5646-AEA1-30DA7148750A",
+            "text": "WCAG AA contrast verified",
+            "isChecked": false,
+            "defaultChecked": false,
+            "linkedCardId": null,
+            "updatedAtMs": 1764590400000
+          },
+          {
+            "id": "31E96DA3-D21A-5864-9E22-34135F1EC792",
+            "text": "Light & Dark states matched",
+            "isChecked": false,
+            "defaultChecked": false,
+            "linkedCardId": null,
+            "updatedAtMs": 1764590400000
+          },
+          {
+            "id": "10FDCEE5-D3AB-53F4-8753-DF99A8E32034",
+            "text": "Hover, focus & empty states",
+            "isChecked": false,
+            "defaultChecked": false,
+            "linkedCardId": null,
+            "updatedAtMs": 1764590400000
+          }
+        ]
+      },
+      "backgroundColorHex": "#1E1B4B",
+      "foregroundColorHex": "#EEF2FF",
+      "colorPresetId": null,
+      "frame": {
+        "x": 606,
+        "y": 218,
+        "width": 200,
+        "height": 196
+      },
+      "zIndex": 6,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "6D2956A7-0630-58FE-A51A-566850D35D3E",
+      "profileId": "011F198C-0525-5A2E-AD9F-5FA35AE01C06",
+      "cardType": "launcher",
+      "title": "Open Figma",
+      "cardDescription": "Launch Figma workspace",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "kind": "url",
+        "target": "https://www.figma.com",
+        "shortcutInputSegments": [],
+        "confirmBeforeLaunch": false,
+        "dismissOverlayOnLaunch": true
+      },
+      "backgroundColorHex": "#4C1D95",
+      "foregroundColorHex": "#F8FAFC",
+      "colorPresetId": null,
+      "frame": {
+        "x": 822,
+        "y": 218,
+        "width": 192,
+        "height": 90
+      },
+      "zIndex": 7,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "54C79F33-D14E-5FFA-9B31-E53EF37320D9",
+      "profileId": "011F198C-0525-5A2E-AD9F-5FA35AE01C06",
+      "cardType": "macro",
+      "title": "Start Design Review",
+      "cardDescription": "Resets QA checklist & launches Figma in 1 click",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "steps": [
+          {
+            "id": "D37BF05B-F766-5FBF-AB29-BEF2B88FC982",
+            "kind": "card",
+            "targetCardId": "F714054A-7F0C-5B5E-8592-C9FD511EFC31",
+            "aiRunMode": "wait",
+            "browserAction": "open",
+            "pinAction": "pin",
+            "delaySeconds": 1
+          },
+          {
+            "id": "3C2D55FD-7ADD-5C5A-B5E9-8514ACAA10BB",
+            "kind": "card",
+            "targetCardId": "6D2956A7-0630-58FE-A51A-566850D35D3E",
+            "aiRunMode": "wait",
+            "browserAction": "open",
+            "pinAction": "pin",
+            "delaySeconds": 1
+          }
+        ],
+        "errorPolicy": "continue",
+        "dismissOverlayOnComplete": true
+      },
+      "backgroundColorHex": "#9D174D",
+      "foregroundColorHex": "#FFF1F2",
+      "colorPresetId": null,
+      "frame": {
+        "x": 822,
+        "y": 324,
+        "width": 192,
+        "height": 90
+      },
+      "zIndex": 8,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    }
+  ],
+  "appearance": null,
+  "customThemes": [],
+  "embeddedAssets": {},
+  "embeddedVaultAssets": {}
+}

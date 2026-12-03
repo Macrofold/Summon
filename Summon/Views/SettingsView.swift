@@ -295,6 +295,52 @@ private struct SettingsThemedContent: View {
                     .font(.system(size: 11.5))
                     .foregroundStyle(resolvedTheme.textSecondary)
             }
+
+            #if DIRECT_DISTRIBUTION
+            Section("Updates (Summon Direct)") {
+                let updater = SummonDirectUpdateService.shared
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Current Version: \(updater.currentVersion)")
+                            .font(.system(size: 12.5, weight: .medium))
+                        switch updater.status {
+                        case .idle:
+                            Text("On-demand check against official GitHub Releases (no background telemetry).")
+                                .font(.system(size: 11))
+                                .foregroundStyle(resolvedTheme.textSecondary)
+                        case .checking:
+                            Text("Checking for updates…")
+                                .font(.system(size: 11))
+                                .foregroundStyle(resolvedTheme.textSecondary)
+                        case .upToDate(let current):
+                            Text("You’re up to date (v\(current)).")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.green)
+                        case .updateAvailable(let version, let url):
+                            HStack(spacing: 6) {
+                                Text("Summon Direct v\(version) is available.")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(resolvedTheme.accent)
+                                Button("Download Release ↗") {
+                                    NSWorkspace.shared.open(url)
+                                }
+                                .controlSize(.small)
+                            }
+                        case .failed(let msg):
+                            Text(msg)
+                                .font(.system(size: 11))
+                                .foregroundStyle(.orange)
+                        }
+                    }
+                    Spacer()
+                    Button("Check for Updates…") {
+                        Task { await updater.checkForUpdates() }
+                    }
+                    .controlSize(.small)
+                    .disabled(updater.status == .checking)
+                }
+            }
+            #endif
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)

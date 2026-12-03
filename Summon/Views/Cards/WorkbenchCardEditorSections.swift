@@ -1,0 +1,566 @@
+import SwiftUI
+import AppKit
+
+/// Shared Card Editor configuration views for `Scratchpad`, `Checklist`, `File Board`, `Launcher`, and `Macro` (`EXP02`–`EXP06`).
+struct WorkbenchCardEditorSectionView: View {
+    let card: Card
+    let store: CanvasStore
+
+    var body: some View {
+        switch card.cardType {
+        case .scratchpad:
+            ScratchpadEditorSection(card: card, store: store)
+        case .checklist:
+            ChecklistEditorSection(card: card, store: store)
+        case .fileBoard:
+            FileBoardEditorSection(card: card, store: store)
+        case .launcher:
+            LauncherEditorSection(card: card, store: store)
+        case .macro:
+            MacroEditorSection(card: card, store: store)
+        default:
+            EmptyView()
+        }
+    }
+}
+
+// MARK: - Scratchpad Editor (`EXP03`)
+
+private struct ScratchpadEditorSection: View {
+    let card: Card
+    let store: CanvasStore
+    @State private var rawMode: Bool = false
+
+    private var payload: ScratchpadPayload {
+        card.typePayload.scratchpadPayload ?? ScratchpadPayload()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Rich-Markdown Scratchpad")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Toggle("Raw Markdown", isOn: $rawMode)
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+            }
+
+            if rawMode {
+                TextEditor(text: Binding(
+                    get: { payload.markdown },
+                    set: { val in
+                        var next = payload
+                        next.markdown = val
+                        store.updateCardTypePayload(cardId: card.id, typePayload: .scratchpad(next))
+                    }
+                ))
+                .font(.system(size: 12.5, design: .monospaced))
+                .frame(minHeight: 160, maxHeight: 280)
+                .padding(6)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
+            } else {
+                ScratchpadCardBodyView(
+                    card: card,
+                    store: store,
+                    foregroundColor: .primary,
+                    showPermanentToolbar: true
+                )
+                .frame(minHeight: 180, maxHeight: 300)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.035)))
+            }
+        }
+    }
+}
+
+// MARK: - Checklist Editor (`EXP02`)
+
+private struct ChecklistEditorRow: View {
+    let card: Card
+    let item: ChecklistItem
+    let linkableCards: [Card]
+    let store: CanvasStore
+    let onToggleChecked: () -> Void
+    let onChangeText: (String) -> Void
+    let onSetLinkedCard: (UUID?) -> Void
+    let onToggleDefaultChecked: () -> Void
+    let onDelete: () -> Void
+
+    var body: some View {
+        let linkedTitle = item.linkedCardId.flatMap { store.cardsById[$0]?.title }
+        HStack(spacing: 6) {
+            Button(action: onToggleChecked) {
+                Image(systemName: item.isChecked ? "checkmark.square.fill" : "square")
+                    .foregroundStyle(item.isChecked ? Color.accentColor : .secondary)
+            }
+            .buttonStyle(.plain)
+
+            TextField("Item text", text: Binding(get: { item.text }, set: { onChangeText($0) }))
+                .textFieldStyle(.roundedBorder)
+
+            Menu {
+                Button("Plain Text (No @ Link)") {
+                    onSetLinkedCard(nil)
+                }
+                Divider()
+                ForEach(linkableCards) { candidate in
+                    Button("@\(candidate.title)") {
+                        if let rejection = ReferenceGraph.validateReference(
+                            from: card.id,
+                            to: candidate.id,
+                            in: card.profileId,
+                            cardsById: store.cardsById
+                        ) {
+                            store.errorBanner = rejection.localizedDescription
+                        } else {
+                            onSetLinkedCard(candidate.id)
+                        }
+                    }
+                }
+            } label: {
+                Text(linkedTitle.map { "@\($0)" } ?? "@ Link")
+                    .font(.system(size: 11))
+                    .lineLimit(1)
+                    .frame(maxWidth: 110)
+            }
+            .menuStyle(.borderlessButton)
+
+            Button(action: onToggleDefaultChecked) {
+                Image(systemName: item.defaultChecked ? "star.fill" : "star")
+                    .font(.system(size: 11))
+                    .foregroundStyle(item.defaultChecked ? .orange : .secondary)
+            }
+            .buttonStyle(.plain)
+            .help("Default checked on Reset")
+
+            Button(role: .destructive, action: onDelete) {
+                Image(systemName: "trash")
+                    .font(.system(size: 11))
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}
+
+private struct ChecklistEditorSection: View {
+    let card: Card
+    let store: CanvasStore
+    @State private var newItemText: String = ""
+
+    private var payload: ChecklistPayload {
+        card.typePayload.checklistPayload ?? ChecklistPayload()
+    }
+
+    var body: some View {
+        let linkableCards = store.activeProfileCardsSorted.filter { candidate in
+            candidate.id != card.id && CardBehaviorRegistry.isProseReferenceTarget(candidate.cardType)
+        }
+
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Checklist Items (\(payload.items.count)/\(ChecklistPayload.maxItems))")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Check All") { setAllChecked(true) }.controlSize(.small)
+                Button("Uncheck All") { setAllChecked(false) }.controlSize(.small)
+                Button("Reset") { resetToDefaults() }.controlSize(.small)
+            }
+
+            Picker("Output Separator", selection: Binding(
+                get: { payload.outputSeparator },
+                set: { sep in mutate { $0.outputSeparator = sep } }
+            )) {
+                ForEach(ChecklistOutputSeparator.allCases, id: \.self) { sep in
+                    Text(sep.displayName).tag(sep)
+                }
+            }
+
+            HStack(spacing: 6) {
+                TextField("Add checklist item…", text: $newItemText)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { appendItem() }
+                Button("Add") { appendItem() }
+                    .disabled(newItemText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || payload.items.count >= ChecklistPayload.maxItems)
+            }
+
+            VStack(spacing: 6) {
+                ForEach(Array(payload.items.enumerated()), id: \.element.id) { idx, item in
+                    ChecklistEditorRow(
+                        card: card,
+                        item: item,
+                        linkableCards: linkableCards,
+                        store: store,
+                        onToggleChecked: {
+                            mutate {
+                                $0.items[idx].isChecked.toggle()
+                                $0.items[idx].updatedAtMs = Int64(Date().timeIntervalSince1970 * 1000)
+                            }
+                        },
+                        onChangeText: { val in
+                            mutate {
+                                $0.items[idx].text = val
+                                $0.items[idx].updatedAtMs = Int64(Date().timeIntervalSince1970 * 1000)
+                            }
+                        },
+                        onSetLinkedCard: { targetId in
+                            mutate { $0.items[idx].linkedCardId = targetId }
+                        },
+                        onToggleDefaultChecked: {
+                            mutate { $0.items[idx].defaultChecked.toggle() }
+                        },
+                        onDelete: {
+                            mutate { $0.items.remove(at: idx) }
+                        }
+                    )
+                }
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.035)))
+    }
+
+    private func appendItem() {
+        let trimmed = newItemText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, payload.items.count < ChecklistPayload.maxItems else { return }
+        newItemText = ""
+        mutate { $0.items.append(ChecklistItem(text: trimmed)) }
+    }
+
+    private func setAllChecked(_ checked: Bool) {
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        mutate {
+            for i in $0.items.indices {
+                $0.items[i].isChecked = checked
+                $0.items[i].updatedAtMs = now
+            }
+        }
+    }
+
+    private func resetToDefaults() {
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        mutate {
+            for i in $0.items.indices {
+                $0.items[i].isChecked = $0.items[i].defaultChecked
+                $0.items[i].updatedAtMs = now
+            }
+        }
+    }
+
+    private func mutate(_ fn: (inout ChecklistPayload) -> Void) {
+        var next = payload
+        fn(&next)
+        store.updateCardTypePayload(cardId: card.id, typePayload: .checklist(next))
+    }
+}
+
+// MARK: - File Board Editor (`EXP06`)
+
+private struct FileBoardEditorSection: View {
+    let card: Card
+    let store: CanvasStore
+
+    private var payload: FileBoardPayload {
+        card.typePayload.fileBoardPayload ?? FileBoardPayload()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("File Board Staging (\(payload.items.count) items)")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Text("Vault: \(ByteCountFormatter.string(fromByteCount: payload.totalManagedBytes, countStyle: .file)) / 100 MB")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+
+            HStack(spacing: 12) {
+                Picker("Default Storage", selection: Binding(
+                    get: { payload.defaultStorageMode },
+                    set: { m in
+                        var next = payload
+                        next.defaultStorageMode = m
+                        store.updateCardTypePayload(cardId: card.id, typePayload: .fileBoard(next))
+                    }
+                )) {
+                    Text("Managed Vault Copy (≤ 25 MB)").tag(FileBoardStorageMode.managed)
+                    Text("Live Local Shortcut").tag(FileBoardStorageMode.shortcut)
+                }
+
+                Picker("View", selection: Binding(
+                    get: { payload.viewMode },
+                    set: { m in
+                        var next = payload
+                        next.viewMode = m
+                        store.updateCardTypePayload(cardId: card.id, typePayload: .fileBoard(next))
+                    }
+                )) {
+                    Text("Grid").tag(FileBoardViewMode.grid)
+                    Text("List").tag(FileBoardViewMode.list)
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 120)
+            }
+
+            FileBoardCardBodyView(card: card, store: store, foregroundColor: .primary)
+                .frame(minHeight: 160, maxHeight: 260)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.03)))
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.035)))
+    }
+}
+
+// MARK: - Launcher Editor (`EXP04`)
+
+private struct LauncherEditorSection: View {
+    let card: Card
+    let store: CanvasStore
+
+    private var payload: LauncherPayload {
+        card.typePayload.launcherPayload ?? LauncherPayload()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Launcher Action")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Test Launch") {
+                    store.activateCard(cardId: card.id)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+            }
+
+            Picker("Kind", selection: Binding(
+                get: { payload.kind },
+                set: { k in mutate { $0.kind = k } }
+            )) {
+                ForEach(LauncherKind.allCases, id: \.self) { k in
+                    Text(k.displayName).tag(k)
+                }
+            }
+
+            if payload.kind == .systemPreset {
+                Picker("Workspace Action", selection: Binding(
+                    get: { payload.target },
+                    set: { val in mutate { $0.target = val } }
+                )) {
+                    Text("Unpin All Floating Cards").tag("unpin_all")
+                    Text("Clear Clipboard").tag("clear_clipboard")
+                    Text("Copy ISO Date/Time").tag("copy_datetime")
+                    ForEach(store.profiles) { p in
+                        Text("Switch Profile → \(p.name)").tag("switch_profile:\(p.id.uuidString)")
+                    }
+                }
+            } else {
+                HStack(spacing: 6) {
+                    TextField(targetPlaceholder, text: Binding(
+                        get: { payload.target },
+                        set: { val in mutate { $0.target = val } }
+                    ))
+                    .textFieldStyle(.roundedBorder)
+
+                    if payload.kind == .openTarget {
+                        Button("Choose…") {
+                            let panel = NSOpenPanel()
+                            panel.canChooseFiles = true
+                            panel.canChooseDirectories = true
+                            panel.level = .floating
+                            if panel.runModal() == .OK, let url = panel.url {
+                                mutate { $0.target = TerminalPathNormalizer.normalizeForStorage(url.path) }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if payload.kind == .appleShortcut {
+                TextField("Optional Shortcut text input (supports {{clipboard}} / {{vars}})", text: Binding(
+                    get: {
+                        payload.shortcutInputSegments.compactMap { if case .text(let s) = $0 { return s } else { return nil } }.joined()
+                    },
+                    set: { val in
+                        mutate { $0.shortcutInputSegments = val.isEmpty ? [] : [.text(val)] }
+                    }
+                ))
+                .textFieldStyle(.roundedBorder)
+            }
+
+            Toggle("Confirm before launching", isOn: Binding(
+                get: { payload.confirmBeforeLaunch },
+                set: { val in mutate { $0.confirmBeforeLaunch = val } }
+            ))
+            .toggleStyle(.switch)
+
+            Toggle("Dismiss Summon overlay after launching", isOn: Binding(
+                get: { payload.dismissOverlayOnLaunch },
+                set: { val in mutate { $0.dismissOverlayOnLaunch = val } }
+            ))
+            .toggleStyle(.switch)
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.035)))
+    }
+
+    private var targetPlaceholder: String {
+        switch payload.kind {
+        case .url: return "https://linear.app/issue/{{Ticket}} or vscode://..."
+        case .appleShortcut: return "Exact Apple Shortcut name"
+        case .openTarget: return "~/Projects/app or /Applications/Xcode.app"
+        case .systemPreset: return ""
+        }
+    }
+
+    private func mutate(_ fn: (inout LauncherPayload) -> Void) {
+        var next = payload
+        fn(&next)
+        store.updateCardTypePayload(cardId: card.id, typePayload: .launcher(next))
+    }
+}
+
+// MARK: - Macro Editor (`EXP04`)
+
+private struct MacroEditorSection: View {
+    let card: Card
+    let store: CanvasStore
+
+    private var payload: MacroPayload {
+        card.typePayload.macroPayload ?? MacroPayload()
+    }
+
+    var body: some View {
+        let sameProfileCards = store.activeProfileCardsSorted.filter { $0.id != card.id }
+
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Macro Sequence (\(payload.steps.count)/\(MacroExecutionEngine.maxFlattenedSteps) steps)")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Run Macro") {
+                    store.activateCard(cardId: card.id)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .disabled(payload.steps.isEmpty)
+            }
+
+            HStack(spacing: 6) {
+                Menu("+ Add Card Step") {
+                    ForEach(sameProfileCards) { c in
+                        Button("\(c.title) (\(c.cardType.displayName))") {
+                            mutate { $0.steps.append(MacroStep(kind: .card, targetCardId: c.id)) }
+                        }
+                    }
+                }
+                .menuStyle(.borderlessButton)
+
+                Button("+ Wait 2s") {
+                    mutate { $0.steps.append(MacroStep(kind: .delay, delaySeconds: 2.0)) }
+                }
+                .controlSize(.small)
+
+                Menu("+ Pin/Unpin") {
+                    ForEach(sameProfileCards) { c in
+                        Button("Pin \(c.title)") {
+                            mutate { $0.steps.append(MacroStep(kind: .pinToggle, targetCardId: c.id, pinAction: .pin)) }
+                        }
+                    }
+                }
+                .menuStyle(.borderlessButton)
+
+                Menu("+ Switch Profile") {
+                    ForEach(store.profiles) { p in
+                        Button(p.name) {
+                            mutate { $0.steps.append(MacroStep(kind: .switchProfile, targetProfileId: p.id)) }
+                        }
+                    }
+                }
+                .menuStyle(.borderlessButton)
+            }
+
+            VStack(spacing: 6) {
+                ForEach(Array(payload.steps.enumerated()), id: \.element.id) { idx, step in
+                    HStack(spacing: 6) {
+                        Text("\(idx + 1).")
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                        Text(stepSummary(step))
+                            .font(.system(size: 12, weight: .medium))
+                            .lineLimit(1)
+                        Spacer()
+
+                        if step.kind == .card, let tid = step.targetCardId, store.cardsById[tid]?.cardType == .aiTask {
+                            Picker("", selection: Binding(
+                                get: { step.aiRunMode },
+                                set: { m in mutate { $0.steps[idx].aiRunMode = m } }
+                            )) {
+                                Text("Wait").tag(MacroAIRunMode.wait)
+                                Text("Background").tag(MacroAIRunMode.background)
+                            }
+                            .labelsHidden()
+                            .frame(width: 108)
+                        }
+
+                        if step.kind == .delay {
+                            Stepper("\(String(format: "%.1fs", step.delaySeconds))", value: Binding(
+                                get: { step.delaySeconds },
+                                set: { v in mutate { $0.steps[idx].delaySeconds = max(0.5, min(30, v)) } }
+                            ), in: 0.5...30, step: 0.5)
+                            .controlSize(.small)
+                        }
+
+                        Button(role: .destructive) {
+                            mutate { $0.steps.remove(at: idx) }
+                        } label: {
+                            Image(systemName: "trash").font(.system(size: 11))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.04)))
+                }
+            }
+
+            Picker("On Step Error", selection: Binding(
+                get: { payload.errorPolicy },
+                set: { pol in mutate { $0.errorPolicy = pol } }
+            )) {
+                Text("Stop on first error").tag(MacroErrorPolicy.stopOnError)
+                Text("Continue remaining steps").tag(MacroErrorPolicy.continue)
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.035)))
+    }
+
+    private func stepSummary(_ step: MacroStep) -> String {
+        switch step.kind {
+        case .card:
+            let c = step.targetCardId.flatMap { store.cardsById[$0] }
+            return c.map { "\($0.title) (\($0.cardType.displayName))" } ?? "Missing card"
+        case .delay:
+            return "Wait"
+        case .pinToggle:
+            let title = step.targetCardId.flatMap { store.cardsById[$0]?.title } ?? "Card"
+            return "\(step.pinAction == .pin ? "Pin" : "Unpin") \(title)"
+        case .switchProfile:
+            let name = store.profiles.first(where: { $0.id == step.targetProfileId })?.name ?? "Profile"
+            return "Switch Profile → \(name)"
+        }
+    }
+
+    private func mutate(_ fn: (inout MacroPayload) -> Void) {
+        var next = payload
+        fn(&next)
+        store.updateCardTypePayload(cardId: card.id, typePayload: .macro(next))
+    }
+}

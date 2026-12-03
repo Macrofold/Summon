@@ -24,9 +24,11 @@ import { ExpandedBrowserChrome } from './ExpandedBrowserChrome';
 import { InlineMergeTagFillerModal } from './InlineMergeTagFillerModal';
 import { MasterListPanel } from './MasterListPanel';
 import { ProfileModals } from './ProfileModals';
+import { OnboardingModal } from './OnboardingModal';
 import { QuickJumpModal } from './QuickJumpModal';
 import { AITaskResultWindow } from './ai/AITaskResultWindow';
 import { AIQuickChatWindow } from './ai/AIQuickChatWindow';
+import { SpatialZonesLayer } from './cards/SpatialZonesLayer';
 
 /** Isolated HTML5 <canvas> layer for 16-pt Shift grid dots & crosshair (zero React card re-renders!). */
 const ShiftGridCanvasLayer: React.FC = () => {
@@ -168,6 +170,7 @@ const ExpandedBrowsersLayer: React.FC = () => {
         s.exportModalScope ||
         s.importModalPayload ||
         s.deleteConfirmCardId ||
+        s.pendingLauncherConfirmCardId ||
         s.browserClearConfirmCardId
     )
   );
@@ -232,6 +235,7 @@ const ExchangeAndConfirmModalsLayer: React.FC = () => {
   const exportModalScope = useCanvasStore((s) => s.exportModalScope);
   const importModalPayload = useCanvasStore((s) => s.importModalPayload);
   const deleteConfirmCardId = useCanvasStore((s) => s.deleteConfirmCardId);
+  const pendingLauncherConfirmCardId = useCanvasStore((s) => s.pendingLauncherConfirmCardId);
   const browserClearConfirmCardId = useCanvasStore((s) => s.browserClearConfirmCardId);
   const cardsById = useCanvasStore((s) => s.cardsById);
   const backlinksByTarget = useCanvasStore((s) => s.backlinksByTarget);
@@ -239,6 +243,8 @@ const ExchangeAndConfirmModalsLayer: React.FC = () => {
   const setExportModalScope = useCanvasStore((s) => s.setExportModalScope);
   const setImportModalPayload = useCanvasStore((s) => s.setImportModalPayload);
   const setDeleteConfirmCardId = useCanvasStore((s) => s.setDeleteConfirmCardId);
+  const setPendingLauncherConfirmCardId = useCanvasStore((s) => s.setPendingLauncherConfirmCardId);
+  const executeLauncherCard = useCanvasStore((s) => s.executeLauncherCard);
   const setBrowserClearConfirmCardId = useCanvasStore((s) => s.setBrowserClearConfirmCardId);
   const closeCardEditor = useCanvasStore((s) => s.closeCardEditor);
   const mutate = useCanvasStore((s) => s.mutate);
@@ -325,6 +331,48 @@ const ExchangeAndConfirmModalsLayer: React.FC = () => {
                 }}
               >
                 Delete &amp; Remove References
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {pendingLauncherConfirmCardId && cardsById[pendingLauncherConfirmCardId] && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 972,
+            background: 'rgba(0,0,0,0.48)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setPendingLauncherConfirmCardId(null);
+          }}
+        >
+          <div className="summon-panel" style={{ width: 380, padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div style={{ fontWeight: 700, fontSize: 14.5 }}>
+              Launch “{cardsById[pendingLauncherConfirmCardId].title}”?
+            </div>
+            <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', wordBreak: 'break-all' }}>
+              {(cardsById[pendingLauncherConfirmCardId].typePayload as { target?: string } | null)?.target ?? ''}
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button type="button" className="summon-btn" onClick={() => setPendingLauncherConfirmCardId(null)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="summon-btn primary"
+                onClick={() => {
+                  const cid = pendingLauncherConfirmCardId;
+                  setPendingLauncherConfirmCardId(null);
+                  void executeLauncherCard(cid);
+                }}
+              >
+                Launch
               </button>
             </div>
           </div>
@@ -438,6 +486,11 @@ export const OverlayRoot: React.FC = () => {
   const editingCardId = useCanvasStore((s) => s.editingCardId);
   const cardTypePickerOpen = useCanvasStore((s) => s.cardTypePickerOpen);
   const profileModalOpen = useCanvasStore((s) => s.profileModalOpen);
+  const starterBoardsModalOpen = useCanvasStore((s) => s.starterBoardsModalOpen);
+  const onboardingDismissed = useCanvasStore((s) => s.onboardingDismissed);
+  const initialized = useCanvasStore((s) => s.initialized);
+  const totalCardCount = useCanvasStore((s) => Object.keys(s.cardsById).length);
+  const setStarterBoardsModalOpen = useCanvasStore((s) => s.setStarterBoardsModalOpen);
   const themePopoverOpen = useCanvasStore((s) => s.themePopoverOpen);
   const trashModalOpen = useCanvasStore((s) => s.trashModalOpen);
 
@@ -569,6 +622,9 @@ export const OverlayRoot: React.FC = () => {
       {/* Layer 2: Isolated Shift-to-Grid Canvas */}
       <ShiftGridCanvasLayer />
 
+      {/* Layer 2.5: Dual-Shape Minimizable Spatial Zones (pass-through interior!) */}
+      <SpatialZonesLayer />
+
       {/* Layer 3: Visible Dedicated Cards (isolated stacking context, unbounded card zIndex) */}
       <DedicatedCardsLayer />
 
@@ -636,6 +692,12 @@ export const OverlayRoot: React.FC = () => {
       <AIWindowsLayer />
       {cardTypePickerOpen && <CardTypePickerModal />}
       {profileModalOpen && <ProfileModals />}
+      {(starterBoardsModalOpen || (initialized && !onboardingDismissed && totalCardCount === 0 && !editingCardId)) && (
+        <OnboardingModal
+          isFirstRun={!starterBoardsModalOpen}
+          onDismiss={() => setStarterBoardsModalOpen(false)}
+        />
+      )}
 
       {themePopoverOpen && (
         <div

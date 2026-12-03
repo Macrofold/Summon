@@ -208,10 +208,13 @@ struct AccountSettingsTabView: View {
     private var activeProSection: some View {
         let ent = store.syncMetadata.entitlement
         let planLabel: String = {
-            if let days = ent.remainingTrialDays {
-                return "Pro Trial · \(days) \(days == 1 ? "day" : "days") left"
+            if ent.proUnlockedPermanently && ent.hasCloudSync {
+                return "Pro Lifetime + Cloud Sync"
             }
-            return "Pro"
+            if let days = ent.remainingTrialDays {
+                return "Cloud Sync Trial · \(days) \(days == 1 ? "day" : "days") left"
+            }
+            return "Cloud Sync + Pro"
         }()
 
         return VStack(alignment: .leading, spacing: 14) {
@@ -341,14 +344,20 @@ struct AccountSettingsTabView: View {
 
         return VStack(alignment: .leading, spacing: 14) {
             identityHeaderCard(
-                pillText: store.syncMetadata.entitlement.status == .lapsed ? "Plan Expired" : "Basic",
-                pillColor: theme.textSecondary,
+                pillText: store.syncMetadata.entitlement.proUnlockedPermanently
+                    ? "Pro Lifetime · Local"
+                    : (store.syncMetadata.entitlement.status == .lapsed ? "Cloud Sync Paused" : "Basic (Free)"),
+                pillColor: store.syncMetadata.entitlement.proUnlockedPermanently ? .green : theme.textSecondary,
                 showManagePortal: !StoreKitBillingManager.isMacAppStoreEdition
             )
 
             VStack(alignment: .leading, spacing: 12) {
                 let archivePart = archiveDateStr.map { " Your cloud data stays archived and exportable until \($0)." } ?? ""
-                Text("Cloud Sync is paused. All local workspaces and cards remain fully usable on this computer.\(archivePart)")
+                Text(
+                    store.syncMetadata.entitlement.proUnlockedPermanently
+                        ? "Summon Pro ($29 one-time) is unlocked permanently on this device. Optional Cloud Sync ($3.99/mo) is currently paused.\(archivePart)"
+                        : "Cloud Sync is paused. All local workspaces and cards remain fully usable on this computer.\(archivePart)"
+                )
                     .font(.system(size: 13))
                     .foregroundStyle(theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -395,9 +404,13 @@ struct AccountSettingsTabView: View {
                             .foregroundStyle(.orange)
                     }
                 } else {
-                    // Direct edition: opens hosted account billing portal
+                    // Direct edition: opens hosted account billing portal ($29 one-time Pro + $3.99/mo Cloud Sync)
                     HStack(spacing: 10) {
-                        Button("Upgrade to Pro ↗") {
+                        Button(
+                            store.syncMetadata.entitlement.proUnlockedPermanently
+                                ? "Subscribe to Cloud Sync ($3.99/mo) ↗"
+                                : "Buy Pro ($29) or Cloud Sync ($3.99/mo) ↗"
+                        ) {
                             if let url = URL(string: "https://account.getsummon.app/billing") {
                                 NSWorkspace.shared.open(url)
                             }

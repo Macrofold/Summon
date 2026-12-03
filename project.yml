@@ -51,6 +51,10 @@ targets:
           - "Resources/SummonDirect.entitlements"
           - "Resources/Summon.unsigned.entitlements"
           - "Resources/SummonDirect.unsigned.entitlements"
+          - "Resources/StarterBoards"
+      - path: Summon/Resources/StarterBoards
+        type: folder
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.summon.app
@@ -90,6 +94,10 @@ targets:
           - "Resources/SummonDirect.entitlements"
           - "Resources/Summon.unsigned.entitlements"
           - "Resources/SummonDirect.unsigned.entitlements"
+          - "Resources/StarterBoards"
+      - path: Summon/Resources/StarterBoards
+        type: folder
+        buildPhase: resources
     settings:
       base:
         PRODUCT_NAME: "Summon Direct"

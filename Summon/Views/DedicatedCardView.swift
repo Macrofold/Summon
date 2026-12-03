@@ -29,8 +29,22 @@ struct DedicatedCardView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var currentFrame: CGRect {
-        if let liveFrame { return liveFrame }
-        return CGRect(origin: liveOrigin ?? displayFrame.origin, size: displayFrame.size)
+        let base: CGRect
+        if let liveFrame {
+            base = liveFrame
+        } else {
+            base = CGRect(origin: liveOrigin ?? displayFrame.origin, size: displayFrame.size)
+        }
+        // Apply 120 Hz GPU-only Spatial Zone group-drag delta (0 SQLite writes during drag!)
+        if let zDrag = store.activeZoneDrag, zDrag.memberCardIds.contains(card.id) {
+            return CGRect(
+                x: base.origin.x + zDrag.delta.width,
+                y: base.origin.y + zDrag.delta.height,
+                width: base.width,
+                height: base.height
+            )
+        }
+        return base
     }
 
     private var fgColor: Color { ColorPalette.color(fromHex: card.foregroundColorHex) }
@@ -44,9 +58,12 @@ struct DedicatedCardView: View {
         let isJustCopied = store.copiedToast?.cardId == card.id
         let isRunning = store.isCardRunning(card)
         let showMiniTerm = card.cardType == .terminal && card.showMiniTerminalOnCard && frame.height >= 100 && frame.width >= 150
+        let showInlineScratchpad = card.cardType == .scratchpad && frame.width >= 160 && frame.height >= 100
+        let showInlineChecklist = card.cardType == .checklist && frame.width >= 170 && frame.height >= 110
+        let showInlineFileBoard = card.cardType == .fileBoard && frame.width >= 170 && frame.height >= 110
 
         ZStack(alignment: .topLeading) {
-            // 1. Tactile card surface + header (or interactive live mini terminal when enabled on Terminal cards)
+            // 1. Tactile card surface + interactive body (Mini-Terminal / Scratchpad / Checklist / File Board / Header-Only)
             Group {
                 if showMiniTerm {
                     miniTerminalCardBody(
@@ -55,6 +72,31 @@ struct DedicatedCardView: View {
                         isCompact: isCompact,
                         isRunning: isRunning
                     )
+                } else if showInlineScratchpad || showInlineChecklist || showInlineFileBoard {
+                    VStack(spacing: 0) {
+                        // Draggable top header strip
+                        HStack(spacing: 6) {
+                            Spacer().frame(width: 24)
+                            Text(card.title)
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(fgColor)
+                                .lineLimit(1)
+                            Spacer()
+                        }
+                        .frame(height: 28)
+                        .contentShape(Rectangle())
+                        .gesture(cardDragAndClickGesture(currentDisplayFrame: frame))
+
+                        Divider().opacity(0.25)
+
+                        if showInlineScratchpad {
+                            ScratchpadCardBodyView(card: card, store: store, foregroundColor: fgColor, showPermanentToolbar: false)
+                        } else if showInlineChecklist {
+                            ChecklistCardBodyView(card: card, store: store, foregroundColor: fgColor)
+                        } else {
+                            FileBoardCardBodyView(card: card, store: store, foregroundColor: fgColor)
+                        }
+                    }
                 } else {
                     cardHeaderSurface(size: frame.size, isCompact: isCompact)
                         .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))

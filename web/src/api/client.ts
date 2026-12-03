@@ -19,6 +19,9 @@ export interface AccountProfile {
     plan: 'basic' | 'pro';
     source: 'none' | 'trial' | 'apple_iap' | 'stripe';
     status: 'active' | 'grace_period' | 'lapsed' | 'inactive';
+    proUnlockedPermanently?: boolean;
+    hasLocalPro?: boolean;
+    hasCloudSync?: boolean;
     isProOrTrial: boolean;
     isSyncAllowed: boolean;
     isCloudExportAllowed: boolean;
@@ -89,6 +92,9 @@ const DEMO_PROFILE: AccountProfile = {
     plan: 'pro',
     source: 'trial',
     status: 'active',
+    proUnlockedPermanently: false,
+    hasLocalPro: true,
+    hasCloudSync: true,
     isProOrTrial: true,
     isSyncAllowed: true,
     isCloudExportAllowed: true,
@@ -256,13 +262,15 @@ export const portalApi = {
     );
   },
 
-  async createStripeCheckout(interval: 'monthly' | 'annual'): Promise<{ url: string }> {
+  async createStripeCheckout(
+    sku: 'pro_lifetime' | 'cloud_sync_monthly' | 'cloud_sync_annual'
+  ): Promise<{ url: string }> {
     if (!isLiveApiMode()) {
       throw new Error('Connect live API and Auth0 credentials to launch Stripe Checkout.');
     }
     return apiRequest<{ url: string }>('/billing/stripe/checkout', {
       method: 'POST',
-      body: JSON.stringify({ interval })
+      body: JSON.stringify({ sku })
     });
   },
 

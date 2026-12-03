@@ -110,6 +110,7 @@ struct CardEditorView: View {
                             AIChatEditorSectionView(card: card, store: store)
 
                         case .checklist, .scratchpad, .fileBoard, .launcher, .macro:
+                            WorkbenchCardEditorSectionView(card: card, store: store)
                             if CardBehaviorRegistry.isProseReferenceTarget(card.cardType) {
                                 usedBySection(parents: parents, scale: scale)
                             }

@@ -1,0 +1,405 @@
+import XCTest
+import AppKit
+@testable import Summon
+
+final class Wave3WorkbenchTests: XCTestCase {
+
+    // MARK: - EXP-W3-SCRATCH-BOOT (50 Scratchpad cards cold hydration & search benchmark)
+
+    @MainActor
+    func testExpW3ScratchBoot50CardsPerformanceAndRoundTrip() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("summon-exp-w3-scratch-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let persistence = CanvasStorePersistence(baseDirectory: dir)
+        let store = CanvasStore(persistence: persistence)
+
+        for i in 0..<50 {
+            let md = "# Scratchpad \(i)\n\n- **Bold** item with `code_\(i)` and [link](https://example.com/\(i))\n- Checklist follow-up \(i)\n"
+            let c = store.createCard(ofType: .scratchpad, openInEditor: false)
+            store.updateCardTitle(cardId: c.id, rawInput: "Notes \(i)")
+            store.updateCardTypePayload(
+                cardId: c.id,
+                typePayload: .scratchpad(ScratchpadPayload(markdown: md, isLocked: i % 5 == 0))
+            )
+            store.commitCardFrame(cardId: c.id, frame: CGRect(x: Double((i % 5) * 260), y: Double((i / 5) * 180), width: 240, height: 160))
+        }
+        XCTAssertTrue(store.flushPendingSave())
+
+        let start = ContinuousClock.now
+        let reloaded = CanvasStore(persistence: CanvasStorePersistence(baseDirectory: dir))
+        let searchHits = SearchEngine.search(
+            query: "code_42",
+            in: reloaded.activeProfileId,
+            cards: reloaded.activeProfileCardsSorted
+        )
+        let elapsed = start.duration(to: ContinuousClock.now)
+        let elapsedMs = Double(elapsed.components.seconds) * 1000.0 + Double(elapsed.components.attoseconds) / 1e15
+
+        print(String(format: "[EXP-W3-SCRATCH-BOOT macOS] 50 Scratchpad cards reload + search = %.2f ms", elapsedMs))
+        XCTAssertEqual(reloaded.cardsById.values.filter { $0.cardType == .scratchpad }.count, 50)
+        XCTAssertEqual(searchHits.first?.card.title, "Notes 42")
+        XCTAssertTrue(reloaded.cardsById.values.first(where: { $0.title == "Notes 0" })?.typePayload.scratchpadPayload?.isLocked == true)
+        XCTAssertLessThan(elapsedMs, 200.0, "50 Scratchpad cards must hydrate & index well under 200 ms")
+    }
+
+    // MARK: - EXP-W3-ZONE-DRAG (Highest-zIndex ownership, 0 mid-drag writes, dual-shape minimize & group drag)
+
+    @MainActor
+    func testExpW3ZoneDragContainmentAndZeroMidDragWrites() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("summon-exp-w3-zone-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let store = CanvasStore(persistence: CanvasStorePersistence(baseDirectory: dir))
+        let profileId = store.activeProfileId
+
+        let cardA = store.createCard(ofType: .snippet, openInEditor: false)
+        store.updateCardTitle(cardId: cardA.id, rawInput: "Inside Lower")
+        store.setDedicatedVisibility(cardId: cardA.id, isVisible: true)
+        store.commitCardFrame(cardId: cardA.id, frame: CGRect(x: 60, y: 60, width: 100, height: 60))
+
+        let cardOverlap = store.createCard(ofType: .snippet, openInEditor: false)
+        store.updateCardTitle(cardId: cardOverlap.id, rawInput: "Inside Both")
+        store.setDedicatedVisibility(cardId: cardOverlap.id, isVisible: true)
+        store.commitCardFrame(cardId: cardOverlap.id, frame: CGRect(x: 200, y: 80, width: 100, height: 60))
+
+        let cardOutside = store.createCard(ofType: .snippet, openInEditor: false)
+        store.updateCardTitle(cardId: cardOutside.id, rawInput: "Outside")
+        store.setDedicatedVisibility(cardId: cardOutside.id, isVisible: true)
+        store.commitCardFrame(cardId: cardOutside.id, frame: CGRect(x: 900, y: 600, width: 100, height: 60))
+
+        let zoneLower = SpatialZone(
+            profileId: profileId,
+            title: "Lower Zone",
+            expandedFrame: StoredRect(x: 20, y: 20, width: 340, height: 240),
+            collapsedFrame: StoredRect(x: 20, y: 20, width: 210, height: 52),
+            zIndex: 1
+        )
+        let zoneUpper = SpatialZone(
+            profileId: profileId,
+            title: "Upper Zone",
+            expandedFrame: StoredRect(x: 160, y: 40, width: 280, height: 220),
+            collapsedFrame: StoredRect(x: 160, y: 40, width: 210, height: 52),
+            zIndex: 5
+        )
+        store.upsertZone(zoneLower)
+        store.upsertZone(zoneUpper)
+
+        // Highest zIndex owns overlapping card (`OQ-FLOW-04`)
+        let lowerMembers = SpatialZoneContainment.memberCardIds(
+            for: zoneLower,
+            allZones: store.activeZonesOrdered,
+            cards: store.activeProfileCardsSorted
+        )
+        let upperMembers = SpatialZoneContainment.memberCardIds(
+            for: zoneUpper,
+            allZones: store.activeZonesOrdered,
+            cards: store.activeProfileCardsSorted
+        )
+        XCTAssertEqual(lowerMembers, [cardA.id])
+        XCTAssertEqual(upperMembers, [cardOverlap.id])
+
+        // Simulate 120 Hz GPU drag frames — must NOT trigger persistence dirtiness until commitZoneDrag!
+        XCTAssertTrue(store.flushPendingSave())
+        let dragStart = ContinuousClock.now
+        for step in 1...120 {
+            store.activeZoneDrag = ActiveZoneDragState(
+                zoneId: zoneLower.id,
+                memberCardIds: Set(lowerMembers),
+                delta: CGSize(width: Double(step), height: Double(step) * 0.5)
+            )
+            XCTAssertFalse(store.hasUnsavedChanges, "GPU drag frames must not write or dirty persistence mid-drag")
+        }
+        store.commitZoneDrag(zoneId: zoneLower.id, delta: CGSize(width: 120, height: 60), memberCardIds: lowerMembers)
+        let dragElapsed = dragStart.duration(to: ContinuousClock.now)
+        let dragMs = Double(dragElapsed.components.seconds) * 1000.0 + Double(dragElapsed.components.attoseconds) / 1e15
+
+        print(String(format: "[EXP-W3-ZONE-DRAG macOS] 120-frame GPU drag + 1 commit = %.3f ms", dragMs))
+        XCTAssertNil(store.activeZoneDrag)
+        XCTAssertTrue(store.hasUnsavedChanges)
+        XCTAssertEqual(store.card(by: cardA.id)?.frame.x, 180)
+        XCTAssertEqual(store.card(by: cardA.id)?.frame.y, 120)
+        // Overlapping card belongs to upper zone, so it must NOT have moved with lower zone!
+        XCTAssertEqual(store.card(by: cardOverlap.id)?.frame.x, 200)
+
+        // Dual-shape minimize hides member cards from activeDedicatedCardsOrdered and preserves them on restore
+        // Note: cardA was dragged from (60,60) -> (180,120), landing inside upper zone too — proving live re-parenting!
+        store.toggleZoneMinimized(zoneId: zoneUpper.id)
+        let collapsedUpper = store.zonesById[zoneUpper.id]!
+        XCTAssertTrue(collapsedUpper.isMinimized)
+        XCTAssertEqual(Set(collapsedUpper.minimizedCardIds), Set([cardOverlap.id, cardA.id]))
+        XCTAssertFalse(store.activeDedicatedCardsOrdered.contains(where: { $0.id == cardOverlap.id }))
+
+        // Dragging a minimized tile translates its collapsedFrame AND its hidden member cards!
+        store.commitZoneDrag(zoneId: zoneUpper.id, delta: CGSize(width: 50, height: 30), memberCardIds: [])
+        XCTAssertEqual(store.card(by: cardOverlap.id)?.frame.x, 250)
+        XCTAssertEqual(store.card(by: cardOverlap.id)?.frame.y, 110)
+
+        // Restore reveals member card at translated position
+        store.toggleZoneMinimized(zoneId: zoneUpper.id)
+        XCTAssertTrue(store.activeDedicatedCardsOrdered.contains(where: { $0.id == cardOverlap.id }))
+    }
+
+    // MARK: - EXP-W3-FILE-DRAG (Safe Outward File Board Drag State Machine)
+
+    func testExpW3FileDragDefersOrderOutUntilSessionEnds() {
+        var sm = OutwardFileDragStateMachine()
+        let cardBounds = CGRect(x: 100, y: 100, width: 260, height: 200)
+        sm.beginDrag(cardScreenBounds: cardBounds)
+        XCTAssertEqual(sm.phase, .draggingInsideCard)
+
+        // Moving inside card or within 24 pt hysteresis margin keeps overlay visible
+        XCTAssertEqual(sm.pointerMoved(screenPoint: CGPoint(x: 200, y: 200)), .none)
+        XCTAssertEqual(sm.pointerMoved(screenPoint: CGPoint(x: 380, y: 200)), .none) // +20 pt past right edge
+        XCTAssertEqual(sm.phase, .draggingInsideCard)
+
+        // Crossing > 24 pt past card bounds fades overlay to alpha=0 + click-through WITHOUT orderOut!
+        XCTAssertEqual(sm.pointerMoved(screenPoint: CGPoint(x: 420, y: 200)), .fadeOverlayClickThroughKeepOrderedIn)
+        XCTAssertEqual(sm.phase, .draggingFadedOverlay)
+
+        // Further moves don't re-trigger
+        XCTAssertEqual(sm.pointerMoved(screenPoint: CGPoint(x: 600, y: 400)), .none)
+
+        // Ending the OS drag session finally triggers hideOverlay!
+        XCTAssertEqual(sm.dragSessionEnded(), .completeDragAndHideOverlay)
+        XCTAssertEqual(sm.phase, .idle)
+
+        // Cancelling drag while still inside card does NOT hide overlay
+        sm.beginDrag(cardScreenBounds: cardBounds)
+        XCTAssertEqual(sm.dragSessionEnded(), .none)
+        print("[EXP-W3-FILE-DRAG macOS] Verified outward drag keeps panel ordered-in until drop finishes")
+    }
+
+    // MARK: - Launcher Scheme Safety & Macro Preflight (Cycles, 25-Step Cap, Unified Placeholders)
+
+    func testLauncherBlocksUnsafeSchemesAndAllowsSafeDeepLinks() {
+        XCTAssertTrue(isBlocked(LauncherExecutor.validateURLTarget("javascript:alert(1)")))
+        XCTAssertTrue(isBlocked(LauncherExecutor.validateURLTarget("VBSCRIPT:msgbox(1)")))
+        XCTAssertTrue(isBlocked(LauncherExecutor.validateURLTarget("data:text/html,<h1>x</h1>")))
+        XCTAssertTrue(isBlocked(LauncherExecutor.validateURLTarget("file:///etc/passwd")))
+
+        if case .success(let url) = LauncherExecutor.validateURLTarget("https://github.com/macrofold/summon") {
+            XCTAssertEqual(url.scheme, "https")
+        } else {
+            XCTFail("https URL should be allowed")
+        }
+        if case .success(let url) = LauncherExecutor.validateURLTarget("vscode://file/Users/dev/repo") {
+            XCTAssertEqual(url.scheme, "vscode")
+        } else {
+            XCTFail("vscode deep link should be allowed")
+        }
+    }
+
+    private func isBlocked(_ result: Result<URL, LauncherExecutionError>) -> Bool {
+        if case .failure(.blockedScheme) = result { return true }
+        return false
+    }
+
+    @MainActor
+    func testMacroPreflightDetectsCyclesAndEnforces25StepCap() {
+        let profileId = UUID()
+        let macroAId = UUID()
+        let macroBId = UUID()
+        let snippetId = UUID()
+
+        let snippet = Card(
+            id: snippetId,
+            profileId: profileId,
+            cardType: .snippet,
+            title: "Greeting",
+            segments: [.text("Hello {{name}} on {{day}}")]
+        )
+        let macroA = Card(
+            id: macroAId,
+            profileId: profileId,
+            cardType: .macro,
+            title: "Macro A",
+            typePayload: .macro(MacroPayload(steps: [
+                MacroStep(kind: .card, targetCardId: snippetId),
+                MacroStep(kind: .card, targetCardId: macroBId)
+            ]))
+        )
+        let macroB = Card(
+            id: macroBId,
+            profileId: profileId,
+            cardType: .macro,
+            title: "Macro B",
+            typePayload: .macro(MacroPayload(steps: [
+                MacroStep(kind: .card, targetCardId: macroAId)
+            ]))
+        )
+
+        let cyclicSnap = [snippetId: snippet, macroAId: macroA, macroBId: macroB]
+        let cycleResult = MacroExecutionEngine.flattenSteps(rootCardId: macroAId, snapshot: cyclicSnap)
+        if case .failure(.cycleDetected(let chain)) = cycleResult {
+            XCTAssertEqual(chain, ["Macro A", "Macro B", "Macro A"])
+        } else {
+            XCTFail("Expected cycleDetected, got \(cycleResult)")
+        }
+
+        // 26-step macro hits safety cap
+        let tooManySteps = (0..<26).map { _ in MacroStep(kind: .delay, delaySeconds: 0.5) }
+        let bigMacro = Card(
+            profileId: profileId,
+            cardType: .macro,
+            title: "Huge",
+            typePayload: .macro(MacroPayload(steps: tooManySteps))
+        )
+        let capResult = MacroExecutionEngine.flattenSteps(rootCardId: bigMacro.id, snapshot: [bigMacro.id: bigMacro])
+        if case .failure(.stepLimitExceeded(let maxSteps)) = capResult {
+            XCTAssertEqual(maxSteps, 25)
+        } else {
+            XCTFail("Expected stepLimitExceeded(25), got \(capResult)")
+        }
+
+        // Valid nested macro flattens & aggregates placeholders up front
+        let subMacro = Card(
+            profileId: profileId,
+            cardType: .macro,
+            title: "Sub",
+            typePayload: .macro(MacroPayload(steps: [
+                MacroStep(kind: .card, targetCardId: snippetId),
+                MacroStep(kind: .delay, delaySeconds: 0.5)
+            ]))
+        )
+        let rootMacro = Card(
+            profileId: profileId,
+            cardType: .macro,
+            title: "Root",
+            typePayload: .macro(MacroPayload(steps: [
+                MacroStep(kind: .card, targetCardId: subMacro.id)
+            ]))
+        )
+        let validSnap = [snippetId: snippet, subMacro.id: subMacro, rootMacro.id: rootMacro]
+        guard case .success(let flat) = MacroExecutionEngine.flattenSteps(rootCardId: rootMacro.id, snapshot: validSnap) else {
+            return XCTFail("Expected valid flattened steps")
+        }
+        XCTAssertEqual(flat.count, 2)
+        let combined = MacroExecutionEngine.combinedPlaceholderTemplate(
+            steps: flat,
+            snapshot: validSnap,
+            ownerProfileId: profileId,
+            runtimeOutputs: RuntimeOutputSnapshot()
+        )
+        let doc = PlaceholderEngine.parse(combined)
+        XCTAssertEqual(doc.fields.map(\.canonicalKey), ["name", "day"])
+    }
+
+    // MARK: - Checklist Item-Level LWW Sync Merge & Managed Vault GC Safety
+
+    func testChecklistConcurrentItemToggleMergesCleanlyWithoutConflictBackup() {
+        let profileId = UUID()
+        let item1 = ChecklistItem(id: UUID(), text: "Run tests", isChecked: false, updatedAtMs: 1000)
+        let item2 = ChecklistItem(id: UUID(), text: "Cut release", isChecked: false, updatedAtMs: 1000)
+
+        var serverCard = Card(
+            profileId: profileId,
+            cardType: .checklist,
+            title: "Release Checklist",
+            typePayload: .checklist(ChecklistPayload(items: [
+                ChecklistItem(id: item1.id, text: "Run tests", isChecked: true, updatedAtMs: 2000),
+                item2
+            ]))
+        )
+        serverCard.updatedAt = SummonSQLiteStore.date(fromMs: 2000)
+
+        var incomingCard = serverCard
+        incomingCard.typePayload = CardPayload.checklist(ChecklistPayload(items: [
+            item1,
+            ChecklistItem(id: item2.id, text: "Cut release", isChecked: true, updatedAtMs: 2500)
+        ]))
+
+        let outcome = SyncConflictResolver.mergeCard(
+            server: CardMergeInput(card: serverCard, serverRev: 3, fieldTimestampsMs: [CardFieldGroup.typePayload.rawValue: 2000]),
+            incoming: IncomingCardMutation(
+                baseRev: 2,
+                clientTimestampMs: 2500,
+                actorDeviceId: "dev-win",
+                actorDeviceName: "Windows PC",
+                changedFields: [.typePayload],
+                incomingCard: incomingCard
+            )
+        )
+
+        XCTAssertEqual(outcome.status, SyncMergeStatus.merged)
+        XCTAssertNil(outcome.conflictBackup)
+        let mergedItems = outcome.winningCard.typePayload.checklistPayload?.items ?? []
+        XCTAssertEqual(mergedItems.count, 2)
+        XCTAssertTrue(mergedItems.first(where: { $0.id == item1.id })?.isChecked == true)
+        XCTAssertTrue(mergedItems.first(where: { $0.id == item2.id })?.isChecked == true)
+    }
+
+    func testFileBoardVaultAssetsIncludedInReferencedAssetIdsForGCSafety() {
+        let hash = String(repeating: "a", count: 64)
+        let card = Card(
+            profileId: UUID(),
+            cardType: .fileBoard,
+            title: "Brand Kit",
+            typePayload: .fileBoard(FileBoardPayload(items: [
+                FileBoardItem(name: "logo.svg", mode: .managed, assetSha256: hash, fileExt: "svg", byteSize: 4096)
+            ]))
+        )
+        let refs = CardBehaviorRegistry.referencedAssetIds(in: card)
+        XCTAssertTrue(refs.contains(hash), "Managed Vault asset hashes MUST be reported to orphan GC so vault files are never pruned!")
+    }
+
+    // MARK: - EXP10 Bundled Starter Boards Validation & Safe Import
+
+    @MainActor
+    func testAll5BundledStarterBoardsValidateAndInstallSafely() throws {
+        XCTAssertEqual(StarterBoardCatalog.allBoards.count, 5)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("summon-starter-test-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = CanvasStore(persistence: CanvasStorePersistence(baseDirectory: dir))
+
+        for board in StarterBoardCatalog.allBoards {
+            let payload = try StarterBoardCatalog.loadValidatedPayload(for: board)
+            XCTAssertEqual(payload.envelope.profiles.count, 1, "\(board.id) must contain 1 profile")
+            XCTAssertGreaterThanOrEqual(payload.envelope.cards.count, 8, "\(board.id) must contain 8-11 cards")
+            XCTAssertLessThanOrEqual(payload.envelope.cards.count, 11, "\(board.id) must contain 8-11 cards")
+            XCTAssertEqual(payload.envelope.zones.count, 2, "\(board.id) should showcase Spatial Zones")
+            XCTAssertTrue(payload.envelope.sanitized)
+        }
+
+        let installResult = StarterBoardCatalog.installStarterBoard(StarterBoardCatalog.allBoards[0], into: store)
+        switch installResult {
+        case .success(let res):
+            XCTAssertEqual(res.importedCardCount, 10)
+            XCTAssertTrue(store.hasCompletedOnboarding)
+        case .failure(let err):
+            XCTFail("Installing Starter Board failed: \(err)")
+        }
+    }
+
+    // MARK: - EXP11 Orthogonal $29 Pro Lifetime vs $3.99/mo Cloud Sync Entitlement Split
+
+    @MainActor
+    func testExp11PermanentProUnlockAllowsUnlimitedLocalWorkspacesWithoutCloudSync() {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("summon-exp11-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let store = CanvasStore(persistence: CanvasStorePersistence(baseDirectory: dir), enforcePlanLimits: true)
+        // Basic user is capped at 3 workspaces when enforcePlanLimits == true
+        XCTAssertFalse(store.hasLocalProEntitlement)
+        XCTAssertTrue(trySuccess(store.createProfile(named: "Work")))
+        XCTAssertTrue(trySuccess(store.createProfile(named: "Side")))
+        XCTAssertFalse(trySuccess(store.createProfile(named: "Blocked 4th")))
+
+        // $29 one-time Pro unlock (NO Cloud Sync subscription!) unlocks unlimited local workspaces while keeping Cloud Sync off
+        store.syncMetadata.entitlement = EntitlementState(
+            plan: .basic,
+            source: .stripe,
+            status: .lapsed,
+            proUnlockedPermanently: true
+        )
+        XCTAssertTrue(store.hasLocalProEntitlement)
+        XCTAssertFalse(store.syncMetadata.entitlement.hasCloudSync)
+        XCTAssertFalse(store.canRunCloudSync)
+        XCTAssertTrue(trySuccess(store.createProfile(named: "Unlocked 4th")))
+    }
+
+    private func trySuccess<T, E>(_ result: Result<T, E>) -> Bool {
+        if case .success = result { return true }
+        return false
+    }
+}

@@ -133,6 +133,15 @@ struct ManageProfilesModalView: View {
                 Spacer()
                 Button {
                     onDismiss()
+                    store.isStarterBoardsGalleryOpen = true
+                } label: {
+                    Label("Browse Starter Boards…", systemImage: "sparkles.rectangle.stack")
+                        .font(.system(size: 11.5, weight: .medium))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                Button {
+                    onDismiss()
                 } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 11, weight: .semibold))

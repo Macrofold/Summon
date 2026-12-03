@@ -154,6 +154,21 @@ struct MasterListView: View {
                 .contentShape(Rectangle())
                 .gesture(masterListDragGesture(baseFrame: currentFrame))
 
+            // + Zone quick button (`EXP08b`)
+            Button {
+                _ = store.createSpatialZone()
+            } label: {
+                Image(systemName: "rectangle.dashed.badge.record")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(theme.textSecondary)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 5)
+                    .adaptiveGlassControl(cornerRadius: 8)
+            }
+            .buttonStyle(.plain)
+            .help("Create a new Spatial Zone on the canvas")
+            .accessibilityLabel("New Spatial Zone")
+
             // Single New Card action — opens Card Type selector (§6.5, §11)
             Button {
                 store.isNewCardTypePickerOpen = true

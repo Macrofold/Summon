@@ -14,6 +14,9 @@ export interface ResolvedEntitlement {
   plan: PlanTier;
   source: EntitlementSource;
   status: EntitlementStatus;
+  proUnlockedPermanently: boolean;
+  hasLocalPro: boolean;
+  hasCloudSync: boolean;
   isProOrTrial: boolean;
   isSyncAllowed: boolean;
   isCloudExportAllowed: boolean;
@@ -113,12 +116,17 @@ export function computeResolvedEntitlement(
   const periodEnd = toDateOrNull(row?.current_period_end);
   const archiveUntil = toDateOrNull(row?.cloud_archive_until);
 
-  if (!row || row.source === 'none') {
+  const proUnlockedPermanently = Boolean(row?.pro_unlocked_permanently);
+
+  if (!row || (row.source === 'none' && !proUnlockedPermanently)) {
     return {
-      plan: 'basic',
+      plan: proUnlockedPermanently ? 'pro' : 'basic',
       source: 'none',
       status: 'inactive',
-      isProOrTrial: false,
+      proUnlockedPermanently,
+      hasLocalPro: proUnlockedPermanently,
+      hasCloudSync: false,
+      isProOrTrial: proUnlockedPermanently,
       isSyncAllowed: false,
       isCloudExportAllowed: archiveUntil !== null && archiveUntil.getTime() > now.getTime(),
       trialStartedAt: trialStart ? toIsoWholeSecond(trialStart) : null,
@@ -146,20 +154,27 @@ export function computeResolvedEntitlement(
     }
   }
 
-  const isProOrTrial =
+  // Orthogonal entitlements (`EXP11`):
+  // - `hasCloudSync`: active/grace-period $3.99/mo subscription or active 14-day trial
+  // - `hasLocalPro`: permanent $29 one-time Pro unlock OR active Cloud Sync / trial
+  const hasCloudSync =
     effectivePlan === 'pro' &&
     (effectiveStatus === 'active' || effectiveStatus === 'grace_period');
+  const hasLocalPro = proUnlockedPermanently || hasCloudSync;
 
   const isInArchiveWindow =
     effectiveArchiveUntil !== null && effectiveArchiveUntil.getTime() > now.getTime();
 
   return {
-    plan: isProOrTrial ? 'pro' : 'basic',
+    plan: hasLocalPro ? 'pro' : 'basic',
     source: row.source,
     status: effectiveStatus,
-    isProOrTrial,
-    isSyncAllowed: isProOrTrial && user.email_verified,
-    isCloudExportAllowed: isProOrTrial || isInArchiveWindow,
+    proUnlockedPermanently,
+    hasLocalPro,
+    hasCloudSync,
+    isProOrTrial: hasLocalPro,
+    isSyncAllowed: hasCloudSync && user.email_verified,
+    isCloudExportAllowed: hasCloudSync || isInArchiveWindow,
     trialStartedAt: trialStart ? toIsoWholeSecond(trialStart) : null,
     trialEndsAt: trialEnd ? toIsoWholeSecond(trialEnd) : null,
     currentPeriodEnd: periodEnd ? toIsoWholeSecond(periodEnd) : null,
@@ -216,8 +231,10 @@ export async function upsertBillingEntitlement(
     plan: PlanTier;
     source: EntitlementSource;
     status: EntitlementStatus;
+    proUnlockedPermanently?: boolean;
     stripeCustomerId?: string | null;
     stripeSubscriptionId?: string | null;
+    stripeProPaymentIntentId?: string | null;
     appleOriginalTransactionId?: string | null;
     currentPeriodEnd?: Date | null;
     cloudArchiveUntil?: Date | null;
@@ -240,15 +257,18 @@ export async function upsertBillingEntitlement(
      INSERT INTO entitlements (
        user_id, plan, source, status,
        stripe_customer_id, stripe_subscription_id, apple_original_transaction_id,
-       current_period_end, cloud_archive_until, updated_at
+       current_period_end, cloud_archive_until, updated_at,
+       pro_unlocked_permanently, stripe_pro_payment_intent_id
      )
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
      ON CONFLICT (user_id) DO UPDATE SET
        plan = EXCLUDED.plan,
        source = EXCLUDED.source,
        status = EXCLUDED.status,
+       pro_unlocked_permanently = (entitlements.pro_unlocked_permanently OR EXCLUDED.pro_unlocked_permanently),
        stripe_customer_id = COALESCE(EXCLUDED.stripe_customer_id, entitlements.stripe_customer_id),
        stripe_subscription_id = COALESCE(EXCLUDED.stripe_subscription_id, entitlements.stripe_subscription_id),
+       stripe_pro_payment_intent_id = COALESCE(EXCLUDED.stripe_pro_payment_intent_id, entitlements.stripe_pro_payment_intent_id),
        apple_original_transaction_id = COALESCE(EXCLUDED.apple_original_transaction_id, entitlements.apple_original_transaction_id),
        current_period_end = EXCLUDED.current_period_end,
        cloud_archive_until = COALESCE(EXCLUDED.cloud_archive_until, entitlements.cloud_archive_until),
@@ -264,7 +284,9 @@ export async function upsertBillingEntitlement(
       params.appleOriginalTransactionId ?? null,
       params.currentPeriodEnd ? params.currentPeriodEnd.toISOString() : null,
       cloudArchiveUntil ? cloudArchiveUntil.toISOString() : null,
-      now.toISOString()
+      now.toISOString(),
+      Boolean(params.proUnlockedPermanently),
+      params.stripeProPaymentIntentId ?? null
     ]
   );
 

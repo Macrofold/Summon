@@ -1,5 +1,6 @@
 // Electron Main Process entrypoint: single-instance lock, Tray, login item, lifecycle & orderly quit.
 
+import fs from 'node:fs';
 import path from 'node:path';
 import {
   Menu,
@@ -30,6 +31,7 @@ import { WindowsAITaskManager } from './ai/aiTaskManager';
 import { WindowsGitWorktreeManager } from './ai/gitWorktreeManager';
 import { ImageAssetStore } from './persistence/imageAssetStore';
 import { StorePersistence } from './persistence/storePersistence';
+import { inspectImportBytes } from './persistence/workspaceExchange';
 import { SettingsWindowController } from './settingsWindow';
 import { WindowsAuthSessionManager } from './sync/authSession';
 import { SummonSqliteStore } from './sync/sqliteStore';
@@ -209,8 +211,24 @@ function rebuildTrayMenu(): void {
   tray.setContextMenu(menu);
 }
 
-app.on('second-instance', () => {
+function handlePotentialWorkspaceFileArgs(argv: string[]): void {
+  const fileArg = argv.find((a) => {
+    const lower = a.toLowerCase();
+    return (lower.endsWith('.summon.json') || lower.endsWith('.summon')) && fs.existsSync(a);
+  });
+  if (!fileArg) return;
+  try {
+    const payload = inspectImportBytes(fs.readFileSync(fileArg));
+    overlay?.show(getOwnHwnds());
+    sendToOverlayWindow(IPC_CHANNELS.EXCHANGE_EXTERNAL_IMPORT_PAYLOAD, payload);
+  } catch {
+    // Malformed external file is safely ignored here
+  }
+}
+
+app.on('second-instance', (_event, argv) => {
   overlay?.show(getOwnHwnds());
+  handlePotentialWorkspaceFileArgs(argv);
 });
 
 app.whenReady().then(() => {
@@ -515,7 +533,10 @@ app.whenReady().then(() => {
   if (!suppressInitialShow) {
     prewarmed.once('ready-to-show', () => {
       overlay?.show(getOwnHwnds());
+      handlePotentialWorkspaceFileArgs(process.argv.slice(1));
     });
+  } else {
+    handlePotentialWorkspaceFileArgs(process.argv.slice(1));
   }
 });
 

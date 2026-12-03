@@ -1,0 +1,360 @@
+// Layer 2.5 Dual-Shape Minimizable Spatial Zones (`EXP08b`, `EXP-W3-ZONE-DRAG`, `OQ-FLOW-03`, `OQ-FLOW-04`):
+// Rendered strictly ABOVE ShiftGridCanvasLayer (z=50) and BELOW DedicatedCardsLayer (z=100).
+// - Interior fill uses `pointerEvents: 'none'` so clicking empty interior dismisses Summon cleanly!
+// - 120 Hz GPU-only drag via `activeZoneDrag` (0 SQLite/IPC writes during drag; single commit on pointerup).
+// - Holding Alt while dragging moves ONLY the Zone frame without moving member cards.
+
+import React, { useMemo, useRef, useState } from 'react';
+import { getSpatialZoneMemberCardIds } from '../../../shared/launcherAndMacro';
+import { SpatialZone, SpatialZoneTint, StoredRect } from '../../../shared/types';
+import { IconGlyph } from '../../components/IconGlyph';
+import { useCanvasStore } from '../../store/useCanvasStore';
+import { EdgeResizeOverlay } from '../EdgeResizeOverlay';
+
+const ZONE_TINT_RGB: Record<SpatialZoneTint, string> = {
+  neutral: '148, 163, 184',
+  slate: '100, 116, 139',
+  blue: '59, 130, 246',
+  teal: '20, 184, 166',
+  green: '34, 197, 94',
+  amber: '245, 158, 11',
+  rose: '244, 63, 94',
+  violet: '139, 92, 246',
+};
+
+const ALL_TINTS: SpatialZoneTint[] = ['neutral', 'slate', 'blue', 'teal', 'green', 'amber', 'rose', 'violet'];
+const MIN_EXPANDED_ZONE = { width: 180, height: 120 };
+const MIN_COLLAPSED_ZONE = { width: 150, height: 44 };
+
+const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) => {
+  const usableSize = useCanvasStore((s) => s.usableSize);
+  const zonesById = useCanvasStore((s) => s.zonesById);
+  const cardsById = useCanvasStore((s) => s.cardsById);
+  const activeZoneDrag = useCanvasStore((s) => s.activeZoneDrag);
+  const setActiveZoneDrag = useCanvasStore((s) => s.setActiveZoneDrag);
+  const commitZoneDrag = useCanvasStore((s) => s.commitZoneDrag);
+  const toggleZoneMinimized = useCanvasStore((s) => s.toggleZoneMinimized);
+  const mutate = useCanvasStore((s) => s.mutate);
+  const termStates = useCanvasStore((s) => s.terminalStatesByCardId);
+  const browserStates = useCanvasStore((s) => s.browserStatesByCardId);
+  const aiBadges = useCanvasStore((s) => s.aiBadgeByCardId);
+  const glowHex = useCanvasStore((s) => s.settings.runningGlowColorHex);
+
+  const [liveResizeFrame, setLiveResizeFrame] = useState<StoredRect | null>(null);
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [draftTitle, setDraftTitle] = useState(zone.title);
+  const [tintMenuOpen, setTintMenuOpen] = useState(false);
+
+  const dragRef = useRef<{
+    startX: number;
+    startY: number;
+    memberIds: string[];
+    dx: number;
+    dy: number;
+  } | null>(null);
+
+  const allProfileCards = useMemo(
+    () => Object.values(cardsById).filter((c) => c.profileId === zone.profileId),
+    [cardsById, zone.profileId]
+  );
+
+  const allZones = useMemo(() => Object.values(zonesById), [zonesById]);
+
+  const memberIds = useMemo(
+    () => getSpatialZoneMemberCardIds(zone, allZones, allProfileCards),
+    [zone, allZones, allProfileCards]
+  );
+
+  const aggregateStatus = useMemo<'idle' | 'running' | 'needsInput'>(() => {
+    let hasRunning = false;
+    for (const cid of memberIds) {
+      if (aiBadges[cid] === 'needsInput') return 'needsInput';
+      if (aiBadges[cid] === 'running' || termStates[cid]?.running || browserStates[cid]?.isAlive) {
+        hasRunning = true;
+      }
+    }
+    return hasRunning ? 'running' : 'idle';
+  }, [memberIds, aiBadges, termStates, browserStates]);
+
+  const stored = zone.isMinimized ? zone.collapsedFrame : zone.expandedFrame;
+  const minSize = zone.isMinimized ? MIN_COLLAPSED_ZONE : MIN_EXPANDED_ZONE;
+  const baseFrame: StoredRect = {
+    x: Math.min(Math.max(8, stored.x), Math.max(8, usableSize.width - Math.max(minSize.width, stored.width) - 8)),
+    y: Math.min(Math.max(8, stored.y), Math.max(8, usableSize.height - Math.max(minSize.height, stored.height) - 8)),
+    width: Math.min(Math.max(minSize.width, stored.width), Math.max(minSize.width, usableSize.width - 16)),
+    height: Math.min(Math.max(minSize.height, stored.height), Math.max(minSize.height, usableSize.height - 16)),
+  };
+
+  const frame = liveResizeFrame ?? baseFrame;
+  const dragDelta = activeZoneDrag && activeZoneDrag.zoneId === zone.id ? activeZoneDrag.delta : { x: 0, y: 0 };
+  const rgb = ZONE_TINT_RGB[zone.tint] ?? ZONE_TINT_RGB.neutral;
+
+  const onHeaderPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    if ((e.target as HTMLElement).closest('button, input')) return;
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const frameOnly = e.altKey;
+    const members = frameOnly || zone.isMinimized ? [] : memberIds;
+    dragRef.current = { startX: e.clientX, startY: e.clientY, memberIds: members, dx: 0, dy: 0 };
+  };
+
+  const onHeaderPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    const shift = e.shiftKey || useCanvasStore.getState().shiftHeld;
+    const rawDx = e.clientX - drag.startX;
+    const rawDy = e.clientY - drag.startY;
+    const dx = shift ? Math.round(rawDx / 16) * 16 : rawDx;
+    const dy = shift ? Math.round(rawDy / 16) * 16 : rawDy;
+    drag.dx = dx;
+    drag.dy = dy;
+    setActiveZoneDrag({ zoneId: zone.id, memberCardIds: drag.memberIds, delta: { x: dx, y: dy } });
+  };
+
+  const onHeaderPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    dragRef.current = null;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+    if (Math.abs(drag.dx) > 1 || Math.abs(drag.dy) > 1) {
+      void commitZoneDrag(zone.id, { x: drag.dx, y: drag.dy }, drag.memberIds);
+    } else {
+      setActiveZoneDrag(null);
+    }
+  };
+
+  return (
+    <div
+      style={{
+        position: 'fixed',
+        left: 0,
+        top: 0,
+        transform: `translate3d(${frame.x + dragDelta.x}px, ${frame.y + dragDelta.y}px, 0)`,
+        width: frame.width,
+        height: frame.height,
+        zIndex: Math.max(0, zone.zIndex),
+        pointerEvents: 'none', // Interior MUST pass clicks through to backdrop dismiss!
+      }}
+    >
+      {/* Visual tinted frame */}
+      <div
+        style={{
+          position: 'absolute',
+          inset: 0,
+          borderRadius: zone.isMinimized ? 14 : 16,
+          background: zone.isMinimized ? `rgba(${rgb}, 0.18)` : `rgba(${rgb}, 0.08)`,
+          border: `1.5px ${zone.isMinimized ? 'solid' : 'dashed'} rgba(${rgb}, 0.42)`,
+          boxShadow:
+            aggregateStatus !== 'idle'
+              ? `0 0 0 1.5px ${aggregateStatus === 'needsInput' ? '#f59e0b' : glowHex}`
+              : undefined,
+          pointerEvents: 'none',
+        }}
+      />
+
+      {/* Interactive Header Bar (or whole tile when minimized) */}
+      <div
+        onPointerDown={onHeaderPointerDown}
+        onPointerMove={onHeaderPointerMove}
+        onPointerUp={onHeaderPointerUp}
+        style={{
+          position: 'relative',
+          height: zone.isMinimized ? '100%' : 28,
+          display: 'flex',
+          alignItems: 'center',
+          gap: 6,
+          padding: '0 10px',
+          borderRadius: zone.isMinimized ? 14 : '15px 15px 0 0',
+          background: zone.isMinimized ? 'transparent' : `rgba(${rgb}, 0.14)`,
+          pointerEvents: 'auto',
+          cursor: 'grab',
+          userSelect: 'none',
+          color: 'var(--text-primary)',
+        }}
+      >
+        {aggregateStatus !== 'idle' && (
+          <span
+            style={{
+              width: 7,
+              height: 7,
+              borderRadius: '50%',
+              background: aggregateStatus === 'needsInput' ? '#f59e0b' : glowHex,
+              flexShrink: 0,
+            }}
+          />
+        )}
+
+        {editingTitle ? (
+          <input
+            type="text"
+            value={draftTitle}
+            autoFocus
+            onChange={(e) => setDraftTitle(e.target.value)}
+            onBlur={() => {
+              setEditingTitle(false);
+              void mutate({ type: 'upsertZone', zone: { ...zone, title: draftTitle.trim() || 'Zone' } });
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                setEditingTitle(false);
+                void mutate({ type: 'upsertZone', zone: { ...zone, title: draftTitle.trim() || 'Zone' } });
+              }
+            }}
+            style={{
+              fontSize: 11.5,
+              fontWeight: 600,
+              width: 140,
+              background: 'var(--surface-input)',
+              color: 'var(--text-primary)',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: 4,
+              padding: '1px 4px',
+            }}
+          />
+        ) : (
+          <span
+            onDoubleClick={() => {
+              setDraftTitle(zone.title);
+              setEditingTitle(true);
+            }}
+            style={{
+              fontSize: 11.5,
+              fontWeight: 600,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {zone.title}
+          </span>
+        )}
+
+        <span style={{ fontSize: 10.5, opacity: 0.7 }}>· {memberIds.length}</span>
+        <div style={{ flex: 1 }} />
+
+        {!zone.isMinimized && (
+          <div style={{ position: 'relative' }}>
+            <button
+              type="button"
+              className="summon-icon-btn"
+              title="Zone tint & options"
+              onClick={() => setTintMenuOpen((v) => !v)}
+              style={{ padding: '1px 4px' }}
+            >
+              <IconGlyph lucideName="MoreHorizontal" size={12} />
+            </button>
+            {tintMenuOpen && (
+              <div
+                className="summon-panel"
+                style={{
+                  position: 'absolute',
+                  right: 0,
+                  top: 24,
+                  zIndex: 500,
+                  padding: 8,
+                  width: 168,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6,
+                }}
+              >
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                  {ALL_TINTS.map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      title={t}
+                      onClick={() => {
+                        setTintMenuOpen(false);
+                        void mutate({ type: 'upsertZone', zone: { ...zone, tint: t } });
+                      }}
+                      style={{
+                        width: 18,
+                        height: 18,
+                        borderRadius: '50%',
+                        background: `rgb(${ZONE_TINT_RGB[t]})`,
+                        border: zone.tint === t ? '2px solid white' : '1px solid rgba(0,0,0,0.2)',
+                        cursor: 'pointer',
+                      }}
+                    />
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  className="summon-btn danger"
+                  style={{ fontSize: 11, padding: '3px 6px' }}
+                  onClick={() => {
+                    setTintMenuOpen(false);
+                    void mutate({ type: 'deleteZone', zoneId: zone.id, deleteContainedCards: false });
+                  }}
+                >
+                  Delete Zone (Keep Cards)
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        <button
+          type="button"
+          className="summon-icon-btn"
+          title={zone.isMinimized ? 'Expand Spatial Zone' : 'Minimize Spatial Zone'}
+          onClick={() => void toggleZoneMinimized(zone.id)}
+          style={{ padding: '1px 4px' }}
+        >
+          <IconGlyph lucideName={zone.isMinimized ? 'Plus' : 'Minus'} size={12} />
+        </button>
+      </div>
+
+      {/* 8-Edge Independent Resize Perimeter */}
+      <EdgeResizeOverlay
+        frame={frame}
+        minSize={minSize}
+        usableSize={usableSize}
+        onResizePreview={(next) => setLiveResizeFrame(next)}
+        onResizeCommit={(finalRect) => {
+          setLiveResizeFrame(null);
+          const updated: SpatialZone = zone.isMinimized
+            ? { ...zone, collapsedFrame: finalRect }
+            : { ...zone, expandedFrame: finalRect };
+          void mutate({ type: 'upsertZone', zone: updated });
+        }}
+      />
+    </div>
+  );
+});
+
+export const SpatialZonesLayer: React.FC = () => {
+  const activeProfileId = useCanvasStore((s) => s.activeProfileId);
+  const zonesById = useCanvasStore((s) => s.zonesById);
+
+  const profileZones = useMemo(
+    () =>
+      Object.values(zonesById)
+        .filter((z) => z.profileId === activeProfileId)
+        .sort((a, b) => a.zIndex - b.zIndex),
+    [zonesById, activeProfileId]
+  );
+
+  if (profileZones.length === 0) return null;
+  return (
+    <div
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 75,
+        isolation: 'isolate',
+        pointerEvents: 'none',
+      }}
+    >
+      {profileZones.map((zone) => (
+        <SpatialZoneItem key={zone.id} zone={zone} />
+      ))}
+    </div>
+  );
+};

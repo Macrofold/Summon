@@ -59,21 +59,31 @@ export class WindowsSyncCoordinator {
 
     const meta = this.sqlite.getSyncMetadata();
     const hasSession = Boolean(this.auth.loadSession());
-    const initiallyPro =
+    const initiallyCloudSync =
       (meta.cachedPlan === 'pro' &&
         (meta.cachedEntitlementStatus === 'active' || meta.cachedEntitlementStatus === 'grace_period')) ||
       (meta.cachedEntitlementSource === 'trial' &&
         meta.cachedTrialEndsAtMs !== null &&
         meta.cachedTrialEndsAtMs > Date.now());
+    const initiallyLocalPro = meta.cachedProUnlocked || initiallyCloudSync;
     this.status = {
-      accountState: hasSession ? (initiallyPro ? 'activePro' : 'syncPausedBasic') : 'signedOut',
+      accountState: hasSession ? (initiallyCloudSync ? 'activePro' : 'syncPausedBasic') : 'signedOut',
       email: null,
       displayName: null,
-      plan: meta.cachedPlan,
+      plan: initiallyLocalPro ? 'pro' : meta.cachedPlan,
+      proUnlockedPermanently: meta.cachedProUnlocked,
+      hasLocalPro: initiallyLocalPro,
+      hasCloudSync: initiallyCloudSync,
       trialDaysLeft: meta.cachedTrialEndsAtMs
         ? Math.max(0, Math.ceil((meta.cachedTrialEndsAtMs - Date.now()) / 86_400_000))
         : null,
-      syncLine: hasSession ? (initiallyPro ? 'Ready to sync' : 'Sync paused on Basic plan') : 'Signed out',
+      syncLine: hasSession
+        ? initiallyCloudSync
+          ? 'Ready to sync'
+          : meta.cachedProUnlocked
+            ? 'Pro unlocked permanently · Cloud Sync paused'
+            : 'Sync paused on Basic plan'
+        : 'Signed out',
       syncActiveAppearance: meta.syncActiveAppearance,
       storageBytesUsed: 0,
       storageBytesLimit: 2 * 1024 * 1024 * 1024,
@@ -82,7 +92,7 @@ export class WindowsSyncCoordinator {
     };
   }
 
-  public isProEntitled(): boolean {
+  public hasCloudSync(): boolean {
     const meta = this.sqlite.getSyncMetadata();
     if (
       meta.cachedPlan === 'pro' &&
@@ -93,8 +103,16 @@ export class WindowsSyncCoordinator {
     return meta.cachedEntitlementSource === 'trial' && meta.cachedTrialEndsAtMs !== null && meta.cachedTrialEndsAtMs > Date.now();
   }
 
+  public isProEntitled(): boolean {
+    if (process.env.SUMMON_SIMULATE_TIER?.toLowerCase() === 'basic') {
+      return false;
+    }
+    const meta = this.sqlite.getSyncMetadata();
+    return Boolean(meta.cachedProUnlocked) || this.hasCloudSync();
+  }
+
   public isSignedInAndPro(): boolean {
-    return Boolean(this.auth.loadSession()) && this.isProEntitled();
+    return Boolean(this.auth.loadSession()) && this.hasCloudSync();
   }
 
   public async resendVerificationEmail(): Promise<{ ok: boolean; error?: string }> {
@@ -271,6 +289,9 @@ export class WindowsSyncCoordinator {
           plan: 'basic' | 'pro';
           source: LocalSyncDeviceMetadata['cachedEntitlementSource'];
           status: LocalSyncDeviceMetadata['cachedEntitlementStatus'];
+          proUnlockedPermanently?: boolean;
+          hasLocalPro?: boolean;
+          hasCloudSync?: boolean;
           trialEndsAt?: string | null;
           cloudArchiveUntil?: string | null;
         };
@@ -278,13 +299,18 @@ export class WindowsSyncCoordinator {
       };
 
       const trialMs = me.entitlement.trialEndsAt ? Date.parse(me.entitlement.trialEndsAt) : null;
-      const isPro =
-        (me.entitlement.plan === 'pro' &&
+      const proPermanent = Boolean(me.entitlement.proUnlockedPermanently);
+      const hasSync =
+        me.entitlement.hasCloudSync ??
+        ((me.entitlement.plan === 'pro' &&
           (me.entitlement.status === 'active' || me.entitlement.status === 'grace_period')) ||
-        (me.entitlement.source === 'trial' && trialMs !== null && trialMs > Date.now());
+          (me.entitlement.source === 'trial' && trialMs !== null && trialMs > Date.now()));
+      const hasPro = me.entitlement.hasLocalPro ?? (proPermanent || hasSync);
+      const isPro = hasSync;
 
       meta.ownerUserId = me.user.id;
-      meta.cachedPlan = me.entitlement.plan;
+      meta.cachedPlan = hasPro ? 'pro' : me.entitlement.plan;
+      meta.cachedProUnlocked = proPermanent;
       meta.cachedEntitlementSource = me.entitlement.source;
       meta.cachedEntitlementStatus = me.entitlement.status;
       meta.cachedTrialEndsAtMs = trialMs;
@@ -293,7 +319,10 @@ export class WindowsSyncCoordinator {
 
       this.status.email = me.user.email;
       this.status.displayName = me.user.displayName;
-      this.status.plan = me.entitlement.plan;
+      this.status.plan = hasPro ? 'pro' : 'basic';
+      this.status.proUnlockedPermanently = proPermanent;
+      this.status.hasLocalPro = hasPro;
+      this.status.hasCloudSync = hasSync;
       this.status.trialDaysLeft = trialMs && trialMs > Date.now() ? Math.max(1, Math.ceil((trialMs - Date.now()) / 86_400_000)) : null;
       if (me.quota) {
         this.status.storageBytesUsed = me.quota.storageBytesUsed;

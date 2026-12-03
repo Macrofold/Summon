@@ -1,0 +1,431 @@
+{
+  "format": "summon-export",
+  "exportVersion": 1,
+  "schemaVersion": 1,
+  "exportScope": "profile",
+  "exportedAt": "2026-12-01T12:00:00Z",
+  "sourcePlatform": "macos",
+  "sanitized": true,
+  "profiles": [
+    {
+      "id": "5C33AE7A-DDCB-52BA-9C25-C1187751B802",
+      "name": "Tabletop GM Screen",
+      "createdAt": "2026-12-01T12:00:00Z",
+      "creationOrder": 0,
+      "masterListFrame": {
+        "x": 1060,
+        "y": 56,
+        "width": 320,
+        "height": 520
+      },
+      "masterListScrollOffset": 0,
+      "appBindings": []
+    }
+  ],
+  "zones": [
+    {
+      "id": "E91800A6-FA00-59B3-8C02-186CD85F053F",
+      "profileId": "5C33AE7A-DDCB-52BA-9C25-C1187751B802",
+      "title": "Live Table",
+      "tint": "amber",
+      "expandedFrame": {
+        "x": 32,
+        "y": 48,
+        "width": 540,
+        "height": 410
+      },
+      "collapsedFrame": {
+        "x": 32,
+        "y": 48,
+        "width": 200,
+        "height": 52
+      },
+      "isMinimized": false,
+      "minimizedCardIds": [],
+      "zIndex": 1,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "84E92691-B7FC-5B5A-AB4B-D4EAA821300B",
+      "profileId": "5C33AE7A-DDCB-52BA-9C25-C1187751B802",
+      "title": "Prep & Lore",
+      "tint": "slate",
+      "expandedFrame": {
+        "x": 590,
+        "y": 48,
+        "width": 440,
+        "height": 410
+      },
+      "collapsedFrame": {
+        "x": 590,
+        "y": 48,
+        "width": 200,
+        "height": 52
+      },
+      "isMinimized": false,
+      "minimizedCardIds": [],
+      "zIndex": 2,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    }
+  ],
+  "cards": [
+    {
+      "id": "B16BE93E-4859-5BB4-A4D7-7AAC75BA938E",
+      "profileId": "5C33AE7A-DDCB-52BA-9C25-C1187751B802",
+      "cardType": "scratchpad",
+      "title": "Rules Quick-Ref",
+      "cardDescription": "Locked DC, cover, and condition quick-reference table",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "markdown": "| Difficulty | DC |\n| --- | --- |\n| Easy | 10 |\n| Medium | 15 |\n| Hard | 20 |\n| Very Hard | 25 |\n\n**Cover:** Half `+2 AC` \u00b7 Three-Quarters `+5 AC`",
+        "isLocked": true
+      },
+      "backgroundColorHex": "#292524",
+      "foregroundColorHex": "#FAFAF9",
+      "colorPresetId": null,
+      "frame": {
+        "x": 48,
+        "y": 92,
+        "width": 256,
+        "height": 200
+      },
+      "zIndex": 1,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "0EC312BA-B45A-59AD-9EE9-E1A1DADCE54A",
+      "profileId": "5C33AE7A-DDCB-52BA-9C25-C1187751B802",
+      "cardType": "scratchpad",
+      "title": "Session Notes",
+      "cardDescription": "Live scratchpad for initiative, clues, and loot",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "markdown": "# Session Notes\n\n- **Scene:** \n- **NPCs met:** \n- **Cliffhanger:** \n",
+        "isLocked": false
+      },
+      "backgroundColorHex": "#F5F2EB",
+      "foregroundColorHex": "#1F1D1A",
+      "colorPresetId": null,
+      "frame": {
+        "x": 320,
+        "y": 92,
+        "width": 236,
+        "height": 200
+      },
+      "zIndex": 2,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "45DAF878-29A8-51A7-A93C-5038D1F0EB1D",
+      "profileId": "5C33AE7A-DDCB-52BA-9C25-C1187751B802",
+      "cardType": "snippet",
+      "title": "NPC Generator",
+      "cardDescription": "Instant NPC prompt with archetype presets",
+      "segments": [
+        {
+          "type": "text",
+          "text": "Create a memorable {{select: Archetype | *Tavern Keeper, Shady Fence, Noble Envoy, Veteran Scout}} in {{Location | Crossroads Inn}} with 1 secret motivation and 1 distinct mannerism."
+        }
+      ],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [
+        {
+          "id": "EA35D236-D8BA-59BD-9D96-EA40C3F7EE44",
+          "name": "Dockside Fence",
+          "values": {
+            "archetype": "Shady Fence",
+            "location": "Saltmarsh Docks"
+          },
+          "isDefaultPreset": false
+        },
+        {
+          "id": "A872CB4B-A61C-53ED-AB27-C757A6B1FC91",
+          "name": "Royal Court",
+          "values": {
+            "archetype": "Noble Envoy",
+            "location": "High Keep"
+          },
+          "isDefaultPreset": false
+        }
+      ],
+      "typePayload": null,
+      "backgroundColorHex": "#7C2D12",
+      "foregroundColorHex": "#FFF7ED",
+      "colorPresetId": null,
+      "frame": {
+        "x": 48,
+        "y": 308,
+        "width": 256,
+        "height": 120
+      },
+      "zIndex": 3,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "FD1AB2F2-5EC1-5352-A142-46AFBD420B5B",
+      "profileId": "5C33AE7A-DDCB-52BA-9C25-C1187751B802",
+      "cardType": "launcher",
+      "title": "Ambient Tavern Audio",
+      "cardDescription": "Launch ambient soundscape",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "kind": "url",
+        "target": "https://tabletopaudio.com",
+        "shortcutInputSegments": [],
+        "confirmBeforeLaunch": false,
+        "dismissOverlayOnLaunch": true
+      },
+      "backgroundColorHex": "#451A03",
+      "foregroundColorHex": "#FEF3C7",
+      "colorPresetId": null,
+      "frame": {
+        "x": 320,
+        "y": 308,
+        "width": 236,
+        "height": 120
+      },
+      "zIndex": 4,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "E37BB60E-5DFA-5E77-BADB-8225CE67935D",
+      "profileId": "5C33AE7A-DDCB-52BA-9C25-C1187751B802",
+      "cardType": "checklist",
+      "title": "Session Prep",
+      "cardDescription": "Pre-game setup checklist",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "outputSeparator": "markdown_bullets",
+        "items": [
+          {
+            "id": "53A25570-004D-50A2-9E15-A262CE985DD2",
+            "text": "Review last session recap",
+            "isChecked": false,
+            "defaultChecked": false,
+            "linkedCardId": null,
+            "updatedAtMs": 1764590400000
+          },
+          {
+            "id": "36E68620-89F7-5D33-9F3A-39CBA2E5C310",
+            "text": "Queue encounter stat blocks",
+            "isChecked": false,
+            "defaultChecked": false,
+            "linkedCardId": null,
+            "updatedAtMs": 1764590400000
+          },
+          {
+            "id": "61CAF065-3DE4-5ABD-AB07-97F878017B37",
+            "text": "Prep 2 map handouts",
+            "isChecked": false,
+            "defaultChecked": false,
+            "linkedCardId": null,
+            "updatedAtMs": 1764590400000
+          }
+        ]
+      },
+      "backgroundColorHex": "#334155",
+      "foregroundColorHex": "#F8FAFC",
+      "colorPresetId": null,
+      "frame": {
+        "x": 606,
+        "y": 92,
+        "width": 204,
+        "height": 180
+      },
+      "zIndex": 5,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "D7BBB8D4-7B12-59C2-9473-7ACA583003B5",
+      "profileId": "5C33AE7A-DDCB-52BA-9C25-C1187751B802",
+      "cardType": "snippet",
+      "title": "Session Recap Prompt",
+      "cardDescription": "Turns live @Session Notes into a player-ready recap",
+      "segments": [
+        {
+          "type": "text",
+          "text": "Summarize these tabletop RPG session notes into an atmospheric 3-paragraph recap for players:\n\n"
+        },
+        {
+          "type": "reference",
+          "reference": {
+            "occurrenceId": "B0BACCA4-C001-5B0C-B72E-2EB2AD4A789C",
+            "targetCardId": "0EC312BA-B45A-59AD-9EE9-E1A1DADCE54A"
+          }
+        }
+      ],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": null,
+      "backgroundColorHex": "#1E293B",
+      "foregroundColorHex": "#F8FAFC",
+      "colorPresetId": null,
+      "frame": {
+        "x": 826,
+        "y": 92,
+        "width": 188,
+        "height": 180
+      },
+      "zIndex": 6,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "183E0956-246E-5FA8-B921-F0A21C1E832E",
+      "profileId": "5C33AE7A-DDCB-52BA-9C25-C1187751B802",
+      "cardType": "file_board",
+      "title": "World Map & Handouts",
+      "cardDescription": "Drag battle maps & handouts directly into Discord or VTT",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "viewMode": "grid",
+        "defaultStorageMode": "managed",
+        "items": []
+      },
+      "backgroundColorHex": "#1E293B",
+      "foregroundColorHex": "#F8FAFC",
+      "colorPresetId": null,
+      "frame": {
+        "x": 606,
+        "y": 288,
+        "width": 204,
+        "height": 140
+      },
+      "zIndex": 7,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "F8880C28-D190-563E-A677-42D42361064A",
+      "profileId": "5C33AE7A-DDCB-52BA-9C25-C1187751B802",
+      "cardType": "browser",
+      "title": "Campaign Wiki",
+      "cardDescription": "Expandable rules & lore reference",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "https://www.dndbeyond.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": null,
+      "backgroundColorHex": "#0F172A",
+      "foregroundColorHex": "#F8FAFC",
+      "colorPresetId": null,
+      "frame": {
+        "x": 826,
+        "y": 288,
+        "width": 188,
+        "height": 140
+      },
+      "zIndex": 8,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    }
+  ],
+  "appearance": null,
+  "customThemes": [],
+  "embeddedAssets": {},
+  "embeddedVaultAssets": {}
+}

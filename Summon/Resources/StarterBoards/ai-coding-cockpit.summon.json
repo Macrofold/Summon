@@ -1,0 +1,561 @@
+{
+  "format": "summon-export",
+  "exportVersion": 1,
+  "schemaVersion": 1,
+  "exportScope": "profile",
+  "exportedAt": "2026-12-01T12:00:00Z",
+  "sourcePlatform": "macos",
+  "sanitized": true,
+  "profiles": [
+    {
+      "id": "7EA0BBFD-449F-5441-9DD9-8E1DE4956C8A",
+      "name": "AI Coding Cockpit",
+      "createdAt": "2026-12-01T12:00:00Z",
+      "creationOrder": 0,
+      "masterListFrame": {
+        "x": 1060,
+        "y": 56,
+        "width": 320,
+        "height": 520
+      },
+      "masterListScrollOffset": 0,
+      "appBindings": []
+    }
+  ],
+  "zones": [
+    {
+      "id": "D53FB750-6B53-5CB4-A73B-BD8967D255DD",
+      "profileId": "7EA0BBFD-449F-5441-9DD9-8E1DE4956C8A",
+      "title": "Prompts & Agents",
+      "tint": "blue",
+      "expandedFrame": {
+        "x": 32,
+        "y": 48,
+        "width": 760,
+        "height": 410
+      },
+      "collapsedFrame": {
+        "x": 32,
+        "y": 48,
+        "width": 200,
+        "height": 52
+      },
+      "isMinimized": false,
+      "minimizedCardIds": [],
+      "zIndex": 1,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "9152DC7E-03B5-5F40-BBB4-1C7C155C9935",
+      "profileId": "7EA0BBFD-449F-5441-9DD9-8E1DE4956C8A",
+      "title": "Live Tools",
+      "tint": "teal",
+      "expandedFrame": {
+        "x": 32,
+        "y": 478,
+        "width": 760,
+        "height": 260
+      },
+      "collapsedFrame": {
+        "x": 32,
+        "y": 478,
+        "width": 200,
+        "height": 52
+      },
+      "isMinimized": false,
+      "minimizedCardIds": [],
+      "zIndex": 2,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    }
+  ],
+  "cards": [
+    {
+      "id": "B69C9191-40F2-54A9-92A0-C8773191DA24",
+      "profileId": "7EA0BBFD-449F-5441-9DD9-8E1DE4956C8A",
+      "cardType": "snippet",
+      "title": "Senior Engineer Persona",
+      "cardDescription": "Core engineering tone and clarity persona",
+      "segments": [
+        {
+          "type": "text",
+          "text": "You are a pragmatic staff software engineer. Prioritize correctness, simplicity, and measurable performance."
+        }
+      ],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": null,
+      "backgroundColorHex": "#1E3A5F",
+      "foregroundColorHex": "#F8FAFC",
+      "colorPresetId": null,
+      "frame": {
+        "x": 48,
+        "y": 92,
+        "width": 224,
+        "height": 110
+      },
+      "zIndex": 1,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "64C43F4C-6FBE-5083-8BEF-4FF3AE20C246",
+      "profileId": "7EA0BBFD-449F-5441-9DD9-8E1DE4956C8A",
+      "cardType": "snippet",
+      "title": "Coding Rules",
+      "cardDescription": "Shared repo conventions composed into prompts & agents",
+      "segments": [
+        {
+          "type": "text",
+          "text": "- Keep changes minimal and strictly typed.\n- Add deterministic unit tests for every bug fix.\n- Avoid hidden side effects."
+        }
+      ],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": null,
+      "backgroundColorHex": "#1E3A5F",
+      "foregroundColorHex": "#F8FAFC",
+      "colorPresetId": null,
+      "frame": {
+        "x": 288,
+        "y": 92,
+        "width": 224,
+        "height": 110
+      },
+      "zIndex": 2,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "1645A037-D2B2-5B61-B97C-6CE3961F31A9",
+      "profileId": "7EA0BBFD-449F-5441-9DD9-8E1DE4956C8A",
+      "cardType": "checklist",
+      "title": "Review Focus",
+      "cardDescription": "Toggle active review criteria injected into @PR Review",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "outputSeparator": "markdown_bullets",
+        "items": [
+          {
+            "id": "E6FF47D2-AC5A-5C36-9973-1BC941E371D3",
+            "text": "Check race conditions & concurrency",
+            "isChecked": true,
+            "defaultChecked": true,
+            "linkedCardId": null,
+            "updatedAtMs": 1764590400000
+          },
+          {
+            "id": "7B5C27D3-529A-583D-9F9B-1352D1E4454B",
+            "text": "Verify input sanitization & security",
+            "isChecked": true,
+            "defaultChecked": true,
+            "linkedCardId": null,
+            "updatedAtMs": 1764590400000
+          },
+          {
+            "id": "166059CB-D7FE-530F-B15F-BBD28C107435",
+            "text": "Audit hot-path allocations & O(N) loops",
+            "isChecked": false,
+            "defaultChecked": false,
+            "linkedCardId": null,
+            "updatedAtMs": 1764590400000
+          },
+          {
+            "id": "F79C7EBF-B2D6-5ED0-AF81-341B364B26E3",
+            "text": "Confirm error paths have test coverage",
+            "isChecked": true,
+            "defaultChecked": true,
+            "linkedCardId": null,
+            "updatedAtMs": 1764590400000
+          }
+        ]
+      },
+      "backgroundColorHex": "#1E293B",
+      "foregroundColorHex": "#F8FAFC",
+      "colorPresetId": null,
+      "frame": {
+        "x": 528,
+        "y": 92,
+        "width": 248,
+        "height": 180
+      },
+      "zIndex": 3,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "43E3B9E9-0D4B-51E7-B984-07E5607D2E6F",
+      "profileId": "7EA0BBFD-449F-5441-9DD9-8E1DE4956C8A",
+      "cardType": "snippet",
+      "title": "PR Review Prompt",
+      "cardDescription": "Composable review prompt combining @Persona, @Coding Rules & @Review Focus",
+      "segments": [
+        {
+          "type": "reference",
+          "reference": {
+            "occurrenceId": "F9BF5298-E145-5DB9-A48D-7394A31D3FE1",
+            "targetCardId": "B69C9191-40F2-54A9-92A0-C8773191DA24"
+          }
+        },
+        {
+          "type": "text",
+          "text": "\n\nReview this {{select: Language | *TypeScript, Swift, Python, Rust}} diff:\n\nRules:\n"
+        },
+        {
+          "type": "reference",
+          "reference": {
+            "occurrenceId": "0236D340-F9D6-5188-8540-68EB04C8CFFE",
+            "targetCardId": "64C43F4C-6FBE-5083-8BEF-4FF3AE20C246"
+          }
+        },
+        {
+          "type": "text",
+          "text": "\n\nFocus Areas:\n"
+        },
+        {
+          "type": "reference",
+          "reference": {
+            "occurrenceId": "43FEB195-0014-5A20-9226-240B81C7DCF8",
+            "targetCardId": "1645A037-D2B2-5B61-B97C-6CE3961F31A9"
+          }
+        },
+        {
+          "type": "text",
+          "text": "\n\nDiff:\n```\n{{clipboard}}\n```"
+        }
+      ],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [
+        {
+          "id": "9ED0DD6F-D422-5BF0-A18C-D620F06C0A34",
+          "name": "Swift 6 Strict",
+          "values": {
+            "language": "Swift"
+          },
+          "isDefaultPreset": true
+        },
+        {
+          "id": "B103AEF9-DBE4-5792-93A6-CAAFA4173003",
+          "name": "TypeScript Electron",
+          "values": {
+            "language": "TypeScript"
+          },
+          "isDefaultPreset": false
+        }
+      ],
+      "typePayload": null,
+      "backgroundColorHex": "#312E81",
+      "foregroundColorHex": "#F8FAFC",
+      "colorPresetId": null,
+      "frame": {
+        "x": 48,
+        "y": 220,
+        "width": 224,
+        "height": 116
+      },
+      "zIndex": 4,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "C1B3CB63-C7CD-5557-8AF0-88525A3A479F",
+      "profileId": "7EA0BBFD-449F-5441-9DD9-8E1DE4956C8A",
+      "cardType": "ai_task",
+      "title": "Fix Bug in Worktree",
+      "cardDescription": "Autonomous AI Task running in an isolated Git worktree",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "providerId": "claude",
+        "modelId": "sonnet",
+        "promptSegments": [
+          {
+            "type": "reference",
+            "reference": {
+              "occurrenceId": "CBCC6D8B-7725-5772-BE39-7B648C944BDD",
+              "targetCardId": "64C43F4C-6FBE-5083-8BEF-4FF3AE20C246"
+            }
+          },
+          {
+            "type": "text",
+            "text": "\n\nInvestigate and fix: {{Bug Description}}\nWrite a failing regression test first, then fix it."
+          }
+        ],
+        "systemInstructions": "",
+        "rememberLastUsedInputs": true,
+        "notifyMode": "finished_or_input",
+        "deliveryMode": "open_window_live",
+        "workingDirectory": "~",
+        "worktreeMode": "isolated_worktree",
+        "baseBranch": "main",
+        "branchPattern": "summon/fix-{{slug}}",
+        "copyUntrackedEnv": true,
+        "setupCommand": "",
+        "permissionMode": "interactive"
+      },
+      "backgroundColorHex": "#3B0764",
+      "foregroundColorHex": "#F8FAFC",
+      "colorPresetId": null,
+      "frame": {
+        "x": 288,
+        "y": 220,
+        "width": 224,
+        "height": 116
+      },
+      "zIndex": 5,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "B41860E7-BF29-538F-88C9-44C72BF35E4D",
+      "profileId": "7EA0BBFD-449F-5441-9DD9-8E1DE4956C8A",
+      "cardType": "ai_chat",
+      "title": "Quick Repo Chat",
+      "cardDescription": "Persistent floating CLI Agent chat session",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "providerId": "claude",
+        "modelId": "default",
+        "workingDirectory": "~",
+        "worktreeMode": "off",
+        "baseBranch": "main",
+        "copyUntrackedEnv": true,
+        "initialPrompt": "",
+        "notifyOnIdlePrompt": true
+      },
+      "backgroundColorHex": "#4C1D95",
+      "foregroundColorHex": "#F8FAFC",
+      "colorPresetId": null,
+      "frame": {
+        "x": 48,
+        "y": 350,
+        "width": 224,
+        "height": 92
+      },
+      "zIndex": 6,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "AC6A281F-A0F3-5BA1-8556-F184F1657BC1",
+      "profileId": "7EA0BBFD-449F-5441-9DD9-8E1DE4956C8A",
+      "cardType": "scratchpad",
+      "title": "Git & Tmux Keys",
+      "cardDescription": "Read-only cheat sheet of daily terminal commands",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "markdown": "**Git:** `git status -sb` \u00b7 `git switch -c feat/name` \u00b7 `git rebase -i HEAD~3`\n**Tmux:** `Ctrl+B %` split vertical \u00b7 `Ctrl+B \"` split horizontal \u00b7 `Ctrl+B z` zoom pane",
+        "isLocked": true
+      },
+      "backgroundColorHex": "#0F172A",
+      "foregroundColorHex": "#E2E8F0",
+      "colorPresetId": null,
+      "frame": {
+        "x": 288,
+        "y": 350,
+        "width": 488,
+        "height": 92
+      },
+      "zIndex": 7,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "C1008799-C923-5E37-99E6-F8A1A2513A51",
+      "profileId": "7EA0BBFD-449F-5441-9DD9-8E1DE4956C8A",
+      "cardType": "terminal",
+      "title": "Dev Server",
+      "cardDescription": "1-click local development server",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "npm run dev",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": null,
+      "backgroundColorHex": "#111827",
+      "foregroundColorHex": "#F8FAFC",
+      "colorPresetId": null,
+      "frame": {
+        "x": 48,
+        "y": 520,
+        "width": 280,
+        "height": 196
+      },
+      "zIndex": 8,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "DB687F92-AD34-5592-B231-F5FAE611F30E",
+      "profileId": "7EA0BBFD-449F-5441-9DD9-8E1DE4956C8A",
+      "cardType": "browser",
+      "title": "Localhost :3000",
+      "cardDescription": "Expandable persistent-cookie local preview",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "http://localhost:3000",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": null,
+      "backgroundColorHex": "#0F766E",
+      "foregroundColorHex": "#F8FAFC",
+      "colorPresetId": null,
+      "frame": {
+        "x": 344,
+        "y": 520,
+        "width": 200,
+        "height": 110
+      },
+      "zIndex": 9,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "D8C2FE7F-79F5-51E4-BB31-4748AD51BE9C",
+      "profileId": "7EA0BBFD-449F-5441-9DD9-8E1DE4956C8A",
+      "cardType": "launcher",
+      "title": "GitHub Pull Requests",
+      "cardDescription": "Jump directly to open PRs",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": true,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "kind": "url",
+        "target": "https://github.com/pulls",
+        "shortcutInputSegments": [],
+        "confirmBeforeLaunch": false,
+        "dismissOverlayOnLaunch": true
+      },
+      "backgroundColorHex": "#1D4ED8",
+      "foregroundColorHex": "#F8FAFC",
+      "colorPresetId": null,
+      "frame": {
+        "x": 560,
+        "y": 520,
+        "width": 212,
+        "height": 110
+      },
+      "zIndex": 10,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-01T12:00:00Z",
+      "updatedAt": "2026-12-01T12:00:00Z"
+    }
+  ],
+  "appearance": null,
+  "customThemes": [],
+  "embeddedAssets": {},
+  "embeddedVaultAssets": {}
+}

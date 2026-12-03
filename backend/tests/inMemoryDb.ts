@@ -301,6 +301,8 @@ export class InMemoryDbPool implements DbPool {
 
       case 'entitlements.upsertBilling': {
         const userId = String(p[0]);
+        const unlockPro = Boolean(p[10]);
+        const paymentIntentId = (p[11] as string | null | undefined) ?? null;
         let row = this.state.entitlements.find((e) => eqId(e.user_id, userId));
         if (!row) {
           row = {
@@ -308,8 +310,10 @@ export class InMemoryDbPool implements DbPool {
             plan: p[1] as EntitlementRow['plan'],
             source: p[2] as EntitlementRow['source'],
             status: p[3] as EntitlementRow['status'],
+            pro_unlocked_permanently: unlockPro,
             stripe_customer_id: (p[4] as string | null) ?? null,
             stripe_subscription_id: (p[5] as string | null) ?? null,
+            stripe_pro_payment_intent_id: paymentIntentId,
             apple_original_transaction_id: (p[6] as string | null) ?? null,
             current_period_end: (p[7] as string | null) ?? null,
             cloud_archive_until: (p[8] as string | null) ?? null,
@@ -320,8 +324,10 @@ export class InMemoryDbPool implements DbPool {
           row.plan = p[1] as EntitlementRow['plan'];
           row.source = p[2] as EntitlementRow['source'];
           row.status = p[3] as EntitlementRow['status'];
+          row.pro_unlocked_permanently = Boolean(row.pro_unlocked_permanently) || unlockPro;
           if (p[4] !== null && p[4] !== undefined) row.stripe_customer_id = String(p[4]);
           if (p[5] !== null && p[5] !== undefined) row.stripe_subscription_id = String(p[5]);
+          if (paymentIntentId !== null) row.stripe_pro_payment_intent_id = paymentIntentId;
           if (p[6] !== null && p[6] !== undefined) row.apple_original_transaction_id = String(p[6]);
           row.current_period_end = (p[7] as string | null) ?? null;
           if (p[8] !== null && p[8] !== undefined) row.cloud_archive_until = String(p[8]);

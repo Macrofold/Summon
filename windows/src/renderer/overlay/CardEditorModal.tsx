@@ -13,6 +13,7 @@ import { getSortedBacklinksForCard, useCanvasStore } from '../store/useCanvasSto
 import { EdgeResizeOverlay } from './EdgeResizeOverlay';
 import { EmbeddedTerminal } from './EmbeddedTerminal';
 import { SnippetEditor } from './SnippetEditor';
+import { WorkbenchCardEditorPanel } from './cards/WorkbenchCardEditorPanel';
 import { AICardEditorPanel, TokenMetricsFooter } from './ai/AICardEditorPanel';
 
 export const CardEditorModal: React.FC = () => {
@@ -723,6 +724,12 @@ export const CardEditorModal: React.FC = () => {
             </div>
           </div>
         )}
+
+        {(card.cardType === 'scratchpad' ||
+          card.cardType === 'checklist' ||
+          card.cardType === 'file_board' ||
+          card.cardType === 'launcher' ||
+          card.cardType === 'macro') && <WorkbenchCardEditorPanel card={card} />}
 
         {/* Visual Label & Colors Section */}
         <div

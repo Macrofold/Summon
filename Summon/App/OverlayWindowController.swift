@@ -133,6 +133,7 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
     nonisolated(unsafe) private var flagsMonitor: Any?
     nonisolated(unsafe) private var keyMonitor: Any?
     private var isAnimatingOut = false
+    private var isOutwardFileDragActive = false
     private var stateMachine = OverlayPeekStateMachine()
     private var holdTimerTask: Task<Void, Never>?
     private var lastShownAt: ContinuousClock.Instant?
@@ -155,6 +156,38 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
                 restorePreviousApp: true,
                 autoPasteAfterRestore: shouldAutoPaste
             )
+        }
+
+        // Safe outward File Board drag (`EXP04`, `EXP-W3-FILE-DRAG`): fade to alpha 0 + click-through while
+        // keeping panel ordered-in until OS drag finishes so the underlying drop target accepts the file!
+        store.onFadeOverlayForFileDrag = { [weak self] in
+            guard let self, let panel = self.panel else { return }
+            self.isOutwardFileDragActive = true
+            panel.ignoresMouseEvents = true
+            let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            if reduceMotion {
+                panel.alphaValue = 0.0
+            } else {
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = 0.10
+                    panel.animator().alphaValue = 0.0
+                }
+            }
+        }
+
+        store.onFinishOverlayFileDrag = { [weak self] shouldHideOverlay in
+            guard let self else { return }
+            self.isOutwardFileDragActive = false
+            self.panel?.ignoresMouseEvents = false
+            if shouldHideOverlay {
+                self.hideOverlay(restorePreviousApp: false)
+            } else if let panel = self.panel, self.stateMachine.state.isVisible {
+                panel.alphaValue = 1.0
+            }
+        }
+
+        store.onDismissOverlayForLaunch = { [weak self] in
+            self?.hideOverlay(restorePreviousApp: false)
         }
 
         // Listen for deliberate user switching to another application (§4.2, A03)
@@ -498,7 +531,7 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
     }
 
     private func handleExternalAppActivated(bundleIdentifier: String?) {
-        guard stateMachine.state == .interactive, !isAnimatingOut else { return }
+        guard stateMachine.state == .interactive, !isAnimatingOut, !isOutwardFileDragActive else { return }
         guard !isWithinShowGracePeriod() else { return }
         guard !store.isPresentingAuxiliaryModal else { return }
         if bundleIdentifier == Bundle.main.bundleIdentifier {
@@ -508,7 +541,7 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
     }
 
     func windowDidResignKey(_ notification: Notification) {
-        guard stateMachine.state == .interactive, !isAnimatingOut else { return }
+        guard stateMachine.state == .interactive, !isAnimatingOut, !isOutwardFileDragActive else { return }
         guard !isWithinShowGracePeriod() else { return }
         guard !store.isPresentingAuxiliaryModal else { return }
         if let keyWindow = NSApp.keyWindow, keyWindow.isVisible {

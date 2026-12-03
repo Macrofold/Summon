@@ -151,6 +151,18 @@ const api: SummonPreloadAPI = {
   aiTaskSetOpenWindow: (cardId) => ipcRenderer.invoke(IPC_CHANNELS.AI_TASK_SET_OPEN_WINDOW, cardId),
   onAITaskStateChanged: (listener) => subscribe(IPC_CHANNELS.AI_TASK_STATE_CHANGED, listener),
   aiGetRuntimeOutputs: () => ipcRenderer.invoke(IPC_CHANNELS.AI_GET_RUNTIME_OUTPUTS),
+
+  // Wave 3 Workbench Cards (`EXP04`, `EXP06`)
+  fileBoardPickFiles: () => ipcRenderer.invoke(IPC_CHANNELS.FILE_BOARD_PICK_FILES),
+  fileBoardStageFile: (req) => ipcRenderer.invoke(IPC_CHANNELS.FILE_BOARD_STAGE_FILE, req),
+  fileBoardStartOutwardDrag: (items) => ipcRenderer.invoke(IPC_CHANNELS.FILE_BOARD_START_OUTWARD_DRAG, items),
+  fileBoardOpenItem: (item) => ipcRenderer.invoke(IPC_CHANNELS.FILE_BOARD_OPEN_ITEM, item),
+  launcherExecute: (req) => ipcRenderer.invoke(IPC_CHANNELS.LAUNCHER_EXECUTE, req),
+  pinUnpinAll: () => ipcRenderer.invoke(IPC_CHANNELS.PIN_UNPIN_ALL),
+
+  // Wave 3 Starter Boards & `.summon.json` double-click (`EXP10`)
+  starterInstallBoard: (filename) => ipcRenderer.invoke(IPC_CHANNELS.STARTER_INSTALL_BOARD, filename),
+  onExternalImportPayload: (listener) => subscribe(IPC_CHANNELS.EXCHANGE_EXTERNAL_IMPORT_PAYLOAD, listener),
 };
 
 contextBridge.exposeInMainWorld('summon', api);

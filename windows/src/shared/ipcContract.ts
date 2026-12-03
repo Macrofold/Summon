@@ -403,6 +403,18 @@ export const IPC_CHANNELS = {
   AI_TASK_SET_OPEN_WINDOW: 'ai:taskSetOpenWindow',
   AI_TASK_STATE_CHANGED: 'ai:taskStateChanged',
   AI_GET_RUNTIME_OUTPUTS: 'ai:getRuntimeOutputs',
+
+  // Wave 3 Workbench Cards (File Board & Launcher) (`EXP04`, `EXP06`)
+  FILE_BOARD_PICK_FILES: 'fileBoard:pickFiles',
+  FILE_BOARD_STAGE_FILE: 'fileBoard:stageFile',
+  FILE_BOARD_START_OUTWARD_DRAG: 'fileBoard:startOutwardDrag',
+  FILE_BOARD_OPEN_ITEM: 'fileBoard:openItem',
+  LAUNCHER_EXECUTE: 'launcher:execute',
+  PIN_UNPIN_ALL: 'pin:unpinAll',
+
+  // Wave 3 Starter Boards & External `.summon.json` Open (`EXP10`, `OQ-FLOW-06`)
+  STARTER_INSTALL_BOARD: 'starter:installBoard',
+  EXCHANGE_EXTERNAL_IMPORT_PAYLOAD: 'exchange:externalImportPayload',
 } as const;
 
 // MARK: - Preload API Exposed on window.summon
@@ -422,6 +434,9 @@ export interface WindowsSyncStatusSnapshot {
   email: string | null;
   displayName: string | null;
   plan: 'basic' | 'pro';
+  proUnlockedPermanently?: boolean;
+  hasLocalPro?: boolean;
+  hasCloudSync?: boolean;
   trialDaysLeft: number | null;
   syncLine: string;
   syncActiveAppearance: boolean;
@@ -657,6 +672,39 @@ export interface SummonPreloadAPI {
     terminalLinesByCardId: Record<string, string[]>;
     aiTaskOutputByCardId: Record<string, string>;
   }>;
+
+  // Wave 3 Workbench Cards (`EXP04`, `EXP06`)
+  fileBoardPickFiles(): Promise<string[]>;
+  fileBoardStageFile(req: {
+    filePath: string;
+    mode: 'managed' | 'shortcut';
+    remainingBoardVaultBytes: number;
+  }): Promise<{ ok: boolean; item?: import('./types').FileBoardItem; error?: string }>;
+  fileBoardStartOutwardDrag(
+    items: Array<{
+      mode: 'managed' | 'shortcut';
+      assetSha256: string | null;
+      fileExt: string;
+      shortcutPath: string | null;
+      name: string;
+    }>
+  ): Promise<void>;
+  fileBoardOpenItem(item: {
+    mode: 'managed' | 'shortcut' | 'url';
+    assetSha256: string | null;
+    fileExt: string;
+    shortcutPath: string | null;
+    webUrl: string | null;
+  }): Promise<{ ok: boolean; error?: string }>;
+  launcherExecute(req: {
+    kind: 'url' | 'open_target';
+    target: string;
+  }): Promise<{ ok: boolean; error?: string }>;
+  pinUnpinAll(): Promise<void>;
+
+  // Wave 3 Starter Boards & `.summon.json` double-click (`EXP10`)
+  starterInstallBoard(filename: string): Promise<CommitImportResponse>;
+  onExternalImportPayload(listener: (payload: ValidatedImportPayload) => void): () => void;
 }
 
 declare global {

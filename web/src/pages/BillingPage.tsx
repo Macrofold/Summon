@@ -26,13 +26,15 @@ export function BillingPage({ profile }: BillingPageProps) {
 
   const searchStatus = new URLSearchParams(window.location.search).get('status');
   const ent = profile.entitlement;
+  const hasPermanentPro = Boolean(ent.proUnlockedPermanently);
+  const hasCloudSync = Boolean(ent.hasCloudSync ?? ent.isSyncAllowed);
   const trialDays = ent.source === 'trial' ? daysRemaining(ent.trialEndsAt) : null;
 
-  async function launchCheckout(interval: 'monthly' | 'annual') {
-    setBusyAction(interval);
+  async function launchCheckout(sku: 'pro_lifetime' | 'cloud_sync_monthly' | 'cloud_sync_annual') {
+    setBusyAction(sku);
     setError(null);
     try {
-      const { url } = await portalApi.createStripeCheckout(interval);
+      const { url } = await portalApi.createStripeCheckout(sku);
       window.location.assign(url);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to start checkout.');
@@ -57,14 +59,15 @@ export function BillingPage({ profile }: BillingPageProps) {
       <header className="page-header">
         <h1 className="page-title">Billing &amp; Plan</h1>
         <p className="muted">
-          One Summon Pro entitlement unlocks unlimited workspaces, cards, Personal Cloud Sync, and
-          90-day Version History across Mac App Store, Summon Direct, and Windows.
+          Own Summon Pro permanently with a single $29 payment, and optionally add $3.99/month
+          Personal Cloud Sync across macOS and Windows. Cancelling Cloud Sync never revokes a
+          one-time Pro unlock.
         </p>
       </header>
 
       {searchStatus === 'success' && (
         <div className="banner" role="status">
-          <span>Subscription active. Return to Summon on your computer to sync right away.</span>
+          <span>Purchase confirmed. Return to Summon on your computer to apply your updated entitlement immediately.</span>
         </div>
       )}
 
@@ -74,44 +77,90 @@ export function BillingPage({ profile }: BillingPageProps) {
         </div>
       )}
 
-      <section className="card" aria-labelledby="plan-heading">
+      {/* Card 1: $29 One-Time Summon Pro Unlock */}
+      <section className="card" aria-labelledby="pro-lifetime-heading">
         <div className="row-between">
           <div className="stack-sm" style={{ gap: 2 }}>
             <div className="row-gap">
-              <h2 id="plan-heading" className="section-title">
-                {ent.isProOrTrial ? 'Summon Pro' : 'Summon Basic'}
+              <h2 id="pro-lifetime-heading" className="section-title">
+                Summon Pro — $29 One-Time
               </h2>
-              {ent.source === 'trial' && trialDays !== null && (
-                <span className="pill pill-success">14-Day Trial · {trialDays} days left</span>
-              )}
-              {ent.source === 'apple_iap' && (
-                <span className="pill">Mac App Store</span>
-              )}
-              {ent.source === 'stripe' && (
-                <span className="pill">Direct / Web (Stripe)</span>
-              )}
-              {ent.status === 'lapsed' && (
-                <span className="pill pill-amber">Plan Expired</span>
+              {hasPermanentPro ? (
+                <span className="pill pill-success">Unlocked Permanently</span>
+              ) : hasCloudSync ? (
+                <span className="pill">Included with Active Sync / Trial</span>
+              ) : (
+                <span className="pill">Not Purchased</span>
               )}
             </div>
             <p className="muted">
-              {ent.source === 'trial' && ent.trialEndsAt
-                ? `Your free Pro trial runs through ${formatDate(ent.trialEndsAt)}.`
-                : ent.isProOrTrial && ent.currentPeriodEnd
-                  ? `Current billing period ends ${formatDate(ent.currentPeriodEnd)}.`
-                  : ent.cloudArchiveUntil
-                    ? `Cloud Sync is paused. Your cloud data stays archived and exportable until ${formatDate(ent.cloudArchiveUntil)}.`
-                    : 'Basic includes up to 3 workspaces and 50 cards locally.'}
+              Permanent local Pro unlock across macOS &amp; Windows: unlimited workspaces &amp; cards,
+              AI Task &amp; Quick Chat cards, Git Worktree orchestration, Terminal, Browser, File Board,
+              Macros, Tear-Off Pinning, Spatial Zones, and App Auto-Switching.
             </p>
           </div>
         </div>
 
         <hr className="divider" />
 
-        {ent.source === 'apple_iap' && ent.isProOrTrial ? (
+        {hasPermanentPro ? (
+          <p className="muted">
+            Your $29 one-time Summon Pro license is permanently linked to your account. No recurring fee required.
+          </p>
+        ) : (
+          <div className="row-between">
+            <span className="muted">Pay once, keep forever — works 100% offline.</span>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={busyAction !== null}
+              onClick={() => void launchCheckout('pro_lifetime')}
+            >
+              {busyAction === 'pro_lifetime' ? 'Redirecting…' : 'Buy Summon Pro ($29 One-Time)'}
+            </button>
+          </div>
+        )}
+      </section>
+
+      {/* Card 2: Optional $3.99/mo Personal Cloud Sync */}
+      <section className="card" aria-labelledby="cloud-sync-heading">
+        <div className="row-between">
+          <div className="stack-sm" style={{ gap: 2 }}>
+            <div className="row-gap">
+              <h2 id="cloud-sync-heading" className="section-title">
+                Personal Cloud Sync — $3.99 / month (Optional)
+              </h2>
+              {ent.source === 'trial' && trialDays !== null && (
+                <span className="pill pill-success">14-Day Trial · {trialDays} days left</span>
+              )}
+              {ent.source === 'apple_iap' && hasCloudSync && (
+                <span className="pill">Mac App Store</span>
+              )}
+              {ent.source === 'stripe' && hasCloudSync && (
+                <span className="pill pill-success">Active (Stripe)</span>
+              )}
+              {ent.status === 'lapsed' && (
+                <span className="pill pill-amber">Cloud Sync Paused</span>
+              )}
+            </div>
+            <p className="muted">
+              {ent.source === 'trial' && ent.trialEndsAt
+                ? `Your free 14-day Cloud Sync + Pro trial runs through ${formatDate(ent.trialEndsAt)}.`
+                : hasCloudSync && ent.currentPeriodEnd
+                  ? `Continuous cross-device sync & 90-day Version History active through ${formatDate(ent.currentPeriodEnd)}.`
+                  : ent.cloudArchiveUntil
+                    ? `Cloud Sync is paused. Your cloud data stays archived and exportable until ${formatDate(ent.cloudArchiveUntil)}.`
+                    : 'Optional encrypted cross-device sync across macOS & Windows, 200 MB cloud asset storage, 90-day Version History & 30-day Trash.'}
+            </p>
+          </div>
+        </div>
+
+        <hr className="divider" />
+
+        {ent.source === 'apple_iap' && hasCloudSync ? (
           <div className="row-between">
             <p className="muted">
-              Your subscription is billed and managed through Apple App Store Subscriptions.
+              Your Cloud Sync subscription is managed through Apple App Store Subscriptions.
             </p>
             <a
               href="https://apps.apple.com/account/subscriptions"
@@ -122,9 +171,9 @@ export function BillingPage({ profile }: BillingPageProps) {
               Manage in Apple Account ↗
             </a>
           </div>
-        ) : ent.source === 'stripe' && ent.isProOrTrial ? (
+        ) : ent.source === 'stripe' && hasCloudSync ? (
           <div className="row-between">
-            <p className="muted">Update your card, download receipts, or change billing interval.</p>
+            <p className="muted">Update your card, download invoices, or cancel anytime.</p>
             <button
               type="button"
               className="btn btn-primary"
@@ -135,29 +184,16 @@ export function BillingPage({ profile }: BillingPageProps) {
             </button>
           </div>
         ) : (
-          <div className="stack-sm" style={{ gap: 12 }}>
-            <p className="muted">
-              Upgrade to Pro for unlimited workspaces &amp; cards, continuous Personal Cloud Sync
-              (2 GB storage), 90-day Version History, and 200 pinned Named Versions per card.
-            </p>
-            <div className="row-gap">
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={busyAction !== null}
-                onClick={() => void launchCheckout('annual')}
-              >
-                {busyAction === 'annual' ? 'Redirecting…' : 'Upgrade to Pro (Annual)'}
-              </button>
-              <button
-                type="button"
-                className="btn"
-                disabled={busyAction !== null}
-                onClick={() => void launchCheckout('monthly')}
-              >
-                {busyAction === 'monthly' ? 'Redirecting…' : 'Upgrade Monthly'}
-              </button>
-            </div>
+          <div className="row-between">
+            <span className="muted">Cancel anytime — local workspaces &amp; Pro unlock stay intact.</span>
+            <button
+              type="button"
+              className="btn"
+              disabled={busyAction !== null}
+              onClick={() => void launchCheckout('cloud_sync_monthly')}
+            >
+              {busyAction === 'cloud_sync_monthly' ? 'Redirecting…' : 'Subscribe to Cloud Sync ($3.99/mo)'}
+            </button>
           </div>
         )}
       </section>

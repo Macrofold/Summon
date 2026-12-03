@@ -166,11 +166,15 @@ export const AccountSettingsTab: React.FC<{
                       border: '1px solid var(--border)',
                     }}
                   >
-                    {status.trialDaysLeft
-                      ? `Pro Trial · ${status.trialDaysLeft}d left`
-                      : status.plan === 'pro'
-                        ? 'Pro'
-                        : 'Basic'}
+                    {status.proUnlockedPermanently && status.hasCloudSync
+                      ? 'Pro Lifetime + Cloud Sync'
+                      : status.trialDaysLeft
+                        ? `Cloud Sync Trial · ${status.trialDaysLeft}d left`
+                        : status.proUnlockedPermanently
+                          ? 'Pro Lifetime · Local'
+                          : status.hasCloudSync || status.plan === 'pro'
+                            ? 'Cloud Sync + Pro'
+                            : 'Basic (Free)'}
                   </span>
                 </div>
                 {status.email && (
@@ -181,9 +185,9 @@ export const AccountSettingsTab: React.FC<{
                 <button
                   type="button"
                   className="summon-btn"
-                  onClick={() => void window.summon.browserOpenExternal('https://account.getsummon.app')}
+                  onClick={() => void window.summon.browserOpenExternal('https://account.getsummon.app/billing')}
                 >
-                  Manage Account ↗
+                  {status.proUnlockedPermanently ? 'Manage Billing ↗' : 'Pro ($29) / Sync ($3.99/mo) ↗'}
                 </button>
                 <button type="button" className="summon-btn" onClick={() => void handleSignOut()}>
                   Sign Out

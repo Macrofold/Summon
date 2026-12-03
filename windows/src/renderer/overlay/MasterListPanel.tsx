@@ -29,6 +29,7 @@ export const MasterListPanel: React.FC = () => {
   const activateCard = useCanvasStore((s) => s.activateCard);
   const openCardEditor = useCanvasStore((s) => s.openCardEditor);
   const setCardTypePickerOpen = useCanvasStore((s) => s.setCardTypePickerOpen);
+  const createZone = useCanvasStore((s) => s.createZone);
   const setProfileModalOpen = useCanvasStore((s) => s.setProfileModalOpen);
   const setThemePopoverOpen = useCanvasStore((s) => s.setThemePopoverOpen);
   const setTrashModalOpen = useCanvasStore((s) => s.setTrashModalOpen);
@@ -224,6 +225,16 @@ export const MasterListPanel: React.FC = () => {
             onClick={() => setTrashModalOpen(true)}
           >
             <IconGlyph lucideName="Trash2" size={14} />
+          </button>
+
+          <button
+            type="button"
+            className="summon-btn"
+            title="Create new Spatial Zone"
+            onClick={() => void createZone()}
+            style={{ padding: '4px 8px', fontSize: 12 }}
+          >
+            + Zone
           </button>
 
           <button

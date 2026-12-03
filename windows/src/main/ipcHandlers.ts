@@ -2,7 +2,16 @@
 
 import fs from 'node:fs';
 import os from 'node:os';
-import { BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import path from 'node:path';
+import { BrowserWindow, dialog, ipcMain, nativeImage, shell } from 'electron';
+import {
+  MANAGED_VAULT_MAX_FILE_BYTES,
+  validateLauncherUrlTarget,
+} from '../shared/launcherAndMacro';
+import {
+  FileBoardItem,
+  newUpperUUID,
+} from '../shared/types';
 import {
   CopySnippetAndDismissRequest,
   IPC_CHANNELS,
@@ -589,4 +598,203 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
     terminalLinesByCardId: ctx.terminal.snapshotTerminalLines(),
     aiTaskOutputByCardId: ctx.aiTaskManager?.snapshotCompletedOutputs() ?? {},
   }));
+
+  // MARK: - Wave 3 Workbench Cards (File Board & Launcher) (`EXP04`, `EXP06`)
+
+  ipcMain.handle(IPC_CHANNELS.FILE_BOARD_PICK_FILES, async () =>
+    withAuxiliaryModal(async () => {
+      const res = await showOpenDialogWithParent({
+        properties: ['openFile', 'multiSelections'],
+      });
+      return res.canceled ? [] : res.filePaths;
+    })
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.FILE_BOARD_STAGE_FILE,
+    async (
+      _e,
+      req: { filePath: string; mode: 'managed' | 'shortcut'; remainingBoardVaultBytes: number }
+    ): Promise<{ ok: boolean; item?: FileBoardItem; error?: string }> => {
+      try {
+        const stat = fs.statSync(req.filePath);
+        const name = path.basename(req.filePath);
+        const ext = path.extname(name).replace(/^\./, '').toLowerCase() || 'bin';
+        if (req.mode === 'shortcut') {
+          return {
+            ok: true,
+            item: {
+              id: newUpperUUID(),
+              name,
+              mode: 'shortcut',
+              fileExt: ext,
+              mimeType: 'application/octet-stream',
+              byteSize: stat.size,
+              shortcutPath: req.filePath,
+              addedAtMs: Date.now(),
+            },
+          };
+        }
+        if (stat.size > MANAGED_VAULT_MAX_FILE_BYTES) {
+          return {
+            ok: false,
+            error: `“${name}” exceeds the 25 MB Managed Vault limit. Switch default storage to Local Shortcut to link it without copying.`,
+          };
+        }
+        if (stat.size > req.remainingBoardVaultBytes) {
+          return {
+            ok: false,
+            error: `“${name}” would exceed the 100 MB Managed Vault budget for this File Board.`,
+          };
+        }
+        const bytes = fs.readFileSync(req.filePath);
+        const sha = ctx.workspace.imageStore.importVaultBuffer(bytes, ext);
+        return {
+          ok: true,
+          item: {
+            id: newUpperUUID(),
+            name,
+            mode: 'managed',
+            assetSha256: sha,
+            fileExt: ext,
+            mimeType: 'application/octet-stream',
+            byteSize: bytes.byteLength,
+            addedAtMs: Date.now(),
+          },
+        };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : 'Failed to stage file.' };
+      }
+    }
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.FILE_BOARD_START_OUTWARD_DRAG,
+    (
+      event,
+      items: Array<{
+        mode: 'managed' | 'shortcut';
+        assetSha256: string | null;
+        fileExt: string;
+        shortcutPath: string | null;
+        name: string;
+      }>
+    ) => {
+      const files: string[] = [];
+      for (const item of items) {
+        if (item.mode === 'managed' && item.assetSha256) {
+          const p = ctx.workspace.imageStore.findVaultAssetPath(item.assetSha256, item.fileExt);
+          if (p && fs.existsSync(p)) files.push(p);
+        } else if (item.mode === 'shortcut' && item.shortcutPath && fs.existsSync(item.shortcutPath)) {
+          files.push(item.shortcutPath);
+        }
+      }
+      if (files.length === 0) return;
+
+      // Keep overlay window shown (NEVER win.hide() mid-drag!) while fading opacity to 0 + click-through
+      const overlayWin = ctx.overlay.getWindow();
+      if (overlayWin && !overlayWin.isDestroyed()) {
+        overlayWin.setOpacity(0);
+        overlayWin.setIgnoreMouseEvents(true);
+      }
+      try {
+        const icon = nativeImage.createEmpty();
+        if (files.length === 1) {
+          event.sender.startDrag({ file: files[0], icon });
+        } else {
+          event.sender.startDrag({ file: files[0], files, icon });
+        }
+      } finally {
+        if (overlayWin && !overlayWin.isDestroyed()) {
+          overlayWin.setIgnoreMouseEvents(false);
+          overlayWin.setOpacity(1);
+          ctx.overlay.hide({ restoreFocus: false, fastFade: true });
+        }
+      }
+    }
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.FILE_BOARD_OPEN_ITEM,
+    async (
+      _e,
+      item: {
+        mode: 'managed' | 'shortcut' | 'url';
+        assetSha256: string | null;
+        fileExt: string;
+        shortcutPath: string | null;
+        webUrl: string | null;
+      }
+    ) => {
+      if (item.mode === 'url' && item.webUrl) {
+        const v = validateLauncherUrlTarget(item.webUrl);
+        if (!v.ok) return { ok: false, error: v.error };
+        await shell.openExternal(v.url);
+        return { ok: true };
+      }
+      const targetPath =
+        item.mode === 'managed' && item.assetSha256
+          ? ctx.workspace.imageStore.findVaultAssetPath(item.assetSha256, item.fileExt)
+          : item.shortcutPath;
+      if (!targetPath || !fs.existsSync(targetPath)) {
+        return { ok: false, error: 'Staged file was not found on this PC.' };
+      }
+      const errMsg = await shell.openPath(targetPath);
+      return errMsg ? { ok: false, error: errMsg } : { ok: true };
+    }
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.LAUNCHER_EXECUTE,
+    async (_e, req: { kind: 'url' | 'open_target'; target: string }) => {
+      if (req.kind === 'url') {
+        const v = validateLauncherUrlTarget(req.target);
+        if (!v.ok) return { ok: false, error: v.error };
+        await shell.openExternal(v.url);
+        return { ok: true };
+      }
+      const expanded = req.target.trim().replace(/^~(?=$|[\\/])/, os.homedir());
+      if (!expanded || !fs.existsSync(expanded)) {
+        return { ok: false, error: `Path not found on this PC: ${req.target}` };
+      }
+      const errMsg = await shell.openPath(expanded);
+      return errMsg ? { ok: false, error: errMsg } : { ok: true };
+    }
+  );
+
+  ipcMain.handle(IPC_CHANNELS.PIN_UNPIN_ALL, () => {
+    ctx.pinned?.unpinAll();
+  });
+
+  // MARK: - Wave 3 Bundled Starter Boards (`EXP10`, `OQ-FLOW-05`)
+
+  ipcMain.handle(IPC_CHANNELS.STARTER_INSTALL_BOARD, async (_e, filename: string) => {
+    try {
+      const safeName = path.basename(filename);
+      if (!safeName.endsWith('.summon.json')) {
+        return { ok: false, error: 'Invalid starter board filename.' };
+      }
+      const candidates = [
+        path.join(process.resourcesPath ?? '', 'starter-boards', safeName),
+        path.resolve(__dirname, '../../resources/starter-boards', safeName),
+        path.resolve(__dirname, '../../../resources/starter-boards', safeName),
+      ];
+      const found = candidates.find((p) => fs.existsSync(p));
+      if (!found) {
+        return { ok: false, error: `Bundled starter board '${safeName}' not found.` };
+      }
+      const bytes = fs.readFileSync(found);
+      const payload = inspectImportBytes(bytes);
+      const result = ctx.workspace.commitValidatedImport(payload, {
+        mode: 'importAsNewProfiles',
+        importCustomThemes: true,
+        applyImportedActiveTheme: false,
+      });
+      ctx.rebuildTrayMenu();
+      ctx.sync?.scheduleDebouncedSync();
+      return { ok: true, result };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'Failed to install starter board.' };
+    }
+  });
 }

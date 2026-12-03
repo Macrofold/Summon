@@ -1,0 +1,186 @@
+// First-Run Welcome & Curated Starter Board Gallery (`EXP10`, `OQ-FLOW-05`):
+// Zero account wall — opens over the live floating canvas and installs any bundled `.summon.json`
+// board in < 150 ms via Summon's safe `Import as New Profile` pipeline.
+
+import React, { useState } from 'react';
+import { STARTER_BOARDS, StarterBoardDescriptor } from '../../shared/starterBoards';
+import { IconGlyph } from '../components/IconGlyph';
+import { useCanvasStore } from '../store/useCanvasStore';
+
+interface OnboardingModalProps {
+  isFirstRun: boolean;
+  onDismiss: () => void;
+}
+
+export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isFirstRun, onDismiss }) => {
+  const shortcutAccel = useCanvasStore((s) => s.hotkeyStatus.accelerator || 'Ctrl+Space');
+  const syncStatus = useCanvasStore((s) => s.syncStatus);
+  const showToast = useCanvasStore((s) => s.showToast);
+  const dismissOnboarding = useCanvasStore((s) => s.dismissOnboarding);
+  const [installingId, setInstallingId] = useState<string | null>(null);
+
+  const handleInstall = async (board: StarterBoardDescriptor) => {
+    if (installingId) return;
+    setInstallingId(board.id);
+    const res = await window.summon.starterInstallBoard(board.filename);
+    setInstallingId(null);
+    if (!res.ok) {
+      showToast(res.error ?? `Could not install ${board.title}.`, 'error');
+      return;
+    }
+    dismissOnboarding();
+    showToast(`Installed “${board.title}” (${res.result?.importedCardCount ?? 0} cards)`, 'info');
+    onDismiss();
+  };
+
+  return (
+    <div
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 860,
+        background: 'rgba(0,0,0,0.42)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: 20,
+      }}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) {
+          dismissOnboarding();
+          onDismiss();
+        }
+      }}
+    >
+      <div
+        className="summon-panel"
+        style={{
+          width: 680,
+          maxWidth: '94vw',
+          maxHeight: '86vh',
+          overflowY: 'auto',
+          padding: 20,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 14,
+        }}
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
+          <div>
+            <div style={{ fontSize: 18, fontWeight: 700, fontFamily: 'var(--font-title)' }}>
+              {isFirstRun ? 'Welcome to Summon' : 'Curated Starter Boards'}
+            </div>
+            <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 3 }}>
+              {isFirstRun
+                ? `Press ${shortcutAccel} anytime to summon or hide. Pick a curated board to start in seconds, or begin blank.`
+                : 'Install any starter template safely as a brand-new profile without modifying your existing boards.'}
+            </div>
+          </div>
+          <button
+            type="button"
+            className="summon-icon-btn"
+            onClick={() => {
+              dismissOnboarding();
+              onDismiss();
+            }}
+          >
+            <IconGlyph lucideName="X" size={16} />
+          </button>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}>
+          {STARTER_BOARDS.map((board) => {
+            const busy = installingId === board.id;
+            return (
+              <button
+                key={board.id}
+                type="button"
+                disabled={Boolean(installingId)}
+                onClick={() => void handleInstall(board)}
+                style={{
+                  textAlign: 'left',
+                  padding: 12,
+                  borderRadius: 12,
+                  border: `1px solid ${board.accentHex}44`,
+                  background: 'var(--bg-subtle)',
+                  color: 'var(--text-primary)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6,
+                  cursor: installingId ? 'wait' : 'pointer',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <div
+                    style={{
+                      width: 26,
+                      height: 26,
+                      borderRadius: 7,
+                      background: `${board.accentHex}26`,
+                      color: board.accentHex,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0,
+                    }}
+                  >
+                    <IconGlyph lucideName={board.iconName} size={14} />
+                  </div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 13, fontWeight: 650, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {board.title}
+                    </div>
+                    <div style={{ fontSize: 10.5, color: 'var(--text-secondary)' }}>{board.audience}</div>
+                  </div>
+                  <span style={{ fontSize: 11, fontWeight: 600, color: board.accentHex }}>
+                    {busy ? 'Installing…' : '+ Install'}
+                  </span>
+                </div>
+                <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.38 }}>
+                  {board.summary}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingTop: 6, borderTop: '1px solid var(--border)' }}>
+          {isFirstRun ? (
+            <button
+              type="button"
+              className="summon-btn"
+              onClick={() => {
+                dismissOnboarding();
+                onDismiss();
+              }}
+            >
+              Start With Blank Canvas
+            </button>
+          ) : (
+            <div />
+          )}
+
+          {isFirstRun && (!syncStatus || syncStatus.accountState === 'signedOut') ? (
+            <button
+              type="button"
+              className="summon-btn"
+              style={{ fontSize: 11.5 }}
+              onClick={() => {
+                dismissOnboarding();
+                onDismiss();
+                void window.summon.openSettings();
+              }}
+            >
+              Already have a Summon account? Sign in
+            </button>
+          ) : (
+            <button type="button" className="summon-btn primary" onClick={onDismiss}>
+              Done
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

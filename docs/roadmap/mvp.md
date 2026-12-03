@@ -1,0 +1,105 @@
+# Summon MVP Rollout & Launch Plan
+
+| Status | Current progress | Last updated |
+| --- | --- | --- |
+| Not started | MVP scope, 3-wave build order, `$29` one-time Pro + `$3.99/mo` Cloud Sync pricing, and `type_payload_json` storage architecture agreed; awaiting Wave 1 implementation go-ahead and distribution channel confirmation (`OQ-DIST-04`). | 2026-12-02 |
+
+- **Behavioral Specifications:** [`docs/features/`](../features/README.md)
+- **Task & Launch Tracker:** [Open-Source & Expansion Tracker (`OSS01`–`OSS05`, `EXP01`–`EXP11`)](../maintainers/open-source-and-v2-expansion.md)
+- **Open Decisions:** [Needs Design & Open Decisions](../maintainers/needs-design.md)
+
+---
+
+## 1. Already Built in Repository Today (Baseline Foundation)
+
+Before Wave 1 begins, the following foundation is already implemented and passing automated test suites across macOS (`Summon/`), Windows (`windows/`), cloud backend (`backend/`), and web portal (`web/`):
+
+- **Instant Spatial Canvas (`< 150 ms`):** Global hotkey overlay above full-screen apps and Spaces/Virtual Desktops, freeform drag, 8-edge resize, `16`-pt Shift-to-grid, Master List, 3-tier search, and non-destructive multi-monitor clamping.
+- **Core 3 Card Types:** `Snippet` (recursive `@` live composition, backlinks, deletion guard, Auto-Paste), `Terminal` (embedded interactive PTY + live OS process glow on macOS Direct & Windows), and `Browser` (persistent cookies, remembered expanded window frame, OAuth popups).
+- **Appearance & Theme Studio:** 18 WCAG AA dual-mode Light/Dark themes, 7 surface materials, 6 optical backdrop blur presets, and 3-route Theme Studio (`My Themes`).
+- **Storage, Portability & Sync Stack:** Local SQLite WAL (`summon.sqlite`), `.summon.json` workspace/profile export & import, 30-day Trash & Version History, and Personal Cloud Sync + Web Account Portal codebase (awaiting live Auth0/Stripe production credentials when monetization switches on).
+
+---
+
+## 2. Agreed MVP Product, Pricing & Architecture Decisions
+
+1. **Open-Source Licensing (`Apache 2.0`):**
+   - Full monorepo (`Summon/`, `windows/`, `backend/`, `web/`, `docs/`) released publicly under **Apache License 2.0**, reserving the **Summon** name, app icon, and official signed builds under Apache 2.0 Section 6 ([Open-Core Tiers & Entitlements](../features/distribution/open-core-tiers-and-entitlements.md)).
+2. **Simple, Developer-Friendly Pricing (`OQ-DIST-01` Resolved):**
+   - **Summon Basic (`$0` — Free Forever, No Account Required):** Core `< 150 ms` spatial canvas, up to `3` Workspaces and `50` cards, `Snippet` (`@` composition), `Terminal` (Direct/Windows), `Browser`, Rich-Markdown `Scratchpad` (+ Read-Only Cheat Sheet Lock), standalone `Checklist`, `⌘K` / `Ctrl+K` Quick-Jump, 4 dual-mode themes (*Studio*, *Tokyo Night*, *Kyoto Washi*, *Catppuccin*), Starter Boards, and full `.summon.json` export/import.
+   - **Summon Pro (`$29` One-Time Unlock, with 14-Day Free Trial):** Unlocks **100% of local Pro features permanently** with zero recurring subscription—unlimited Workspaces & cards, Inline Merge-Tag Placeholders + Saved Presets + Last Used, `AI Task` & `AI Quick Chat` cards, `550 ms` Hold-to-Peek, Tear-Off Pinning, App Auto-Profile Switching, Spatial Zones, Conditional `@` Checklists, `File Board`, `Launcher`, `Macro`, all 18+ Themes + Theme Studio, and Live Token Counter.
+   - **Personal Cloud Sync (`$3.99/month` Optional Add-On):** Optional recurring subscription for automatic multi-computer **Personal Cloud Sync** + **90-day Cloud Version History & Synced Trash** across macOS and Windows.
+   - *Pre-Billing Launch Guardrail:* Live Auth0, Stripe, and App Store Connect credentials can be wired in Wave 3 when turning on paid checkout; never enforce a dead-end card/workspace cap in public builds before live checkout is active.
+3. **Polymorphic `type_payload_json` Database & Sync Architecture:**
+   - Rather than adding 35+ nullable SQL columns across macOS SQLite, Windows SQLite, and AWS Postgres for new card types, store card-type-specific properties in **one versioned `type_payload_json` column** on `cards` (plus a `zones` table for Spatial Zones).
+   - **Why:** Zero AWS Postgres schema migrations when adding or evolving card types, clean solo maintenance, and safe forward compatibility—allowing macOS-first shipping per wave while Windows/Cloud Sync preserves newer card payloads intact without data loss.
+4. **Simple `Scratchpad` Editor Boundary:**
+   - `Scratchpad` cards stay a fast, clean rich-Markdown note editor (with contextual formatting buttons + 1-click Read-Only Cheat Sheet Lock `🔒`). Other cards (`Snippet`, `AI Task`) can pull in `@MyScratchpad`, while `Scratchpad` itself does not embed nested `@Card` chips inside its WYSIWYG body.
+5. **MVP Card Lineup Capped at 10 High-Conviction Types:**
+   - `Snippet`, `Terminal`, `Browser` *(built today)* + `AI Task`, `AI Quick Chat`, `Scratchpad`, `Checklist`, `File Board`, `Launcher`, `Macro`.
+   - `Reference` (`Color Swatch Palettes` & `Lightbox Images`) and `Focus Timer` are **deferred post-MVP** (§4).
+
+---
+
+## 3. Three-Wave MVP Implementation Plan
+
+Build and ship in three self-contained waves rather than one mega-branch. Every wave leaves `main` shippable.
+
+### Wave 1 — Core Daily Multipliers (Fastest Daily Win)
+*Goal: Multiply the daily usefulness of existing boards before adding any new card types.*
+
+1. **Inline Merge-Tag Placeholders, Saved Presets & Last Used (`EXP01`):**
+   - Single-surface **Inline Merge-Tag Filler** embedding interactive text, multi-line, dropdown, and toggle-clause pills directly inside the rendered sentence ([Dynamic Variables & Live System Tokens](../features/composition/dynamic-variables-and-tokens.md)).
+   - Per-card **Saved Named Presets** (pick 1 of 5 setups in a dropdown to fill 20 tags at once) + machine-local **Remember Last Used** recall + live system tokens (`{{clipboard}}`, `{{date}}`, `{{time}}`, `{{datetime}}`, `{{active_app}}`).
+2. **`550 ms` Hold-to-Peek & Individual Card Tear-Off Pinning (`EXP08`):**
+   - Press-and-hold `⌃Space` / `Ctrl+Space` (`≥ 550 ms`, with OS key-repeat suppressed) to glance at the board and release to dismiss with zero focus theft ([Tear-Off Pinning & Hold-to-Peek](../features/workspace/tear-off-pinning-and-hold-to-peek.md)).
+   - Click **Pin (`📌`)** on any card so that single card stays floating on the desktop above all apps even when Summon closes, with per-card opacity slider and Click-Through Ghost Lock (`Option`/`Alt` hover + Menu Bar unlock).
+3. **App-Aware Auto-Profile Switching & `⌘K` / `Ctrl+K` Quick-Jump (`EXP08`):**
+   - Bind profiles to specific apps (`Cursor`/`Xcode` → `Coding`, `Figma` → `Design`, `Zoom` → `Calls`) with instant pre-paint switching and a 1-click **Lock Profile** override ([Context Switching, Zones & Quick-Jump](../features/workspace/context-switching-zones-and-quick-jump.md)).
+   - Instant `⌘K` / `Ctrl+K` Quick-Jump command palette across the current profile or all profiles, plus `⌘1`–`⌘9` / `Ctrl+1`–`Ctrl+9` profile hotkeys.
+
+### Wave 2 — AI Developer & Subscription Agent Flagship
+*Goal: Deliver the #1 differentiator for AI Developers & Builders on macOS Direct and Windows.*
+
+1. **Unified `Settings → AI & Agents` (`EXP07`):**
+   - One central hub connecting existing **CLI Agent Subscriptions** (`Claude Code`, `Codex`, `Gemini CLI`, custom CLI agents—with auto-detection and 1-click terminal `Sign In…`), **Local Models** (`Ollama`, `LM Studio`), **BYOK API Keys** (OS Keychain / Credential Manager only), and **On-Device Apple Intelligence** ([AI Models & Agent Settings](../features/ai/ai-models-and-agent-settings.md)).
+2. **`AI Task` Cards (`ai_task` — `EXP07`):**
+   - Generalized 1-click or inline-input AI/agent workflows ([AI Task Cards](../features/ai/ai-task-cards.md)): configure agent/model, composable prompt (`@` refs + `{{...}}` tags + Presets), **Project Folder**, **Base Branch**, and optional **Isolated Git Worktree** per run (with untracked `.env*` copy and dirty-worktree cleanup safety guard).
+   - Background execution with 4 clear states (`Idle`, `Running` spinner, **`Needs Input / Approval`** amber badge, `Finished`), optional **desktop notifications**, **UI-fied Markdown output** + collapsible *Thinking & Tool Activity*, inline **Continue Chat**, 1-click **Raw Terminal** toggle, and 1-click **Clean Up**.
+3. **`AI Quick Chat` Cards (`ai_chat` — `EXP07`):**
+   - 1-click portal opening a sizable, 8-edge-resizable, self-contained floating terminal window running a live interactive session with `Claude Code`, `Codex`, etc. (reusing Summon's `SwiftTerm` / `xterm.js` engine, supporting Minimize, Tear-Off Pinning, and optional worktrees) ([AI Quick Chat Cards](../features/ai/ai-quick-chat-cards.md)).
+4. **Live Token Counter & `@Terminal` / `@AITask` Output Composition (`EXP09`):**
+   - Off-main-thread estimated token counter with per-child breakdown in the Card Editor, plus referencing `@TerminalCard` (last `N` ANSI-stripped lines) and `@AITaskCard` (latest final answer) inside Snippets and downstream AI Tasks ([Composable Card Outputs & Token Metrics](../features/composition/composable-outputs-and-token-metrics.md)).
+
+### Wave 3 — Workspace Cards, Spatial Zones, Open-Source Prep & Billing Launch
+*Goal: Complete the everyday spatial workbench, curated onboarding, public Apache 2.0 repo readiness, and live `$29` / `$3.99/mo` checkout.*
+
+1. **Rich-Markdown `Scratchpad` Cards (`scratchpad` — `EXP03`):**
+   - Inline rich-Markdown notes (bold, italics, bullet/numbered lists, headings, inline checkboxes, code blocks, links, tables + contextual formatting bar) and 1-click **Read-Only Cheat Sheet Lock (`🔒`)** ([Scratchpad & Reference Cards §2](../features/cards/scratchpad-and-reference-cards.md#2-rich-markdown-scratchpad-cards-cardtype--scratchpad)).
+2. **Interactive `Checklist` Cards (`checklist` — `EXP02`):**
+   - Resettable on-canvas checklists + conditional `@` prompt/template builders where checking items dynamically toggles linked `@Card` clauses ([Checklist Cards](../features/cards/checklist-cards.md)).
+3. **Dual-Shape Minimizable `Spatial Zones` (`EXP08`):**
+   - Subtle tinted grouping frames behind cards—drag header to move cards together, or minimize into a compact square tile (`112 × 112` default) that is freely draggable and independently 8-edge-resizable in both minimized and expanded states ([Context Switching, Zones & Quick-Jump §3](../features/workspace/context-switching-zones-and-quick-jump.md#3-spatial-zones-visual-grouping-frames)).
+4. **Cross-Space `File Board` Cards (`file_board` — `EXP06`):**
+   - Visual Grid/List staging board for files, `⌘V`/`Ctrl+V` pasted screenshots, brand logos, and PDFs (Managed Vault copies + Live Local Shortcuts) with 1-click `Drag All` ([File Board Cards](../features/cards/file-board-cards.md)).
+5. **`Launcher` & Composable `Macro` Cards (`launcher`, `macro` — `EXP04`):**
+   - 1-click URL/deep-link/Apple Shortcut/app/folder launchers and multi-step Macros chaining existing cards (including parallel or sequential `AI Task` runs) with unified up-front placeholder prompting ([Launcher & Macro Cards](../features/cards/launcher-and-macro-cards.md)).
+6. **First-Run Welcome & Curated `.summon.json` Starter Boards (`EXP10`):**
+   - Zero-account welcome card + bundled Starter Boards + `.summon.json` double-click import ([Onboarding & Starter Boards](../features/workspace/onboarding-and-starter-boards.md)).
+7. **Public Open-Source Launch & Live Billing Switch-On (`OSS01`–`OSS05`, `EXP11`, `SYN04`–`SYN06`):**
+   - License copyright/NOTICE (`OSS01`), public `README.md` (`OSS02`), community docs & CI (`OSS03`–`OSS05`), local Basic vs. Pro feature gating (`EXP11`), and live Auth0 + Stripe (`$29` one-time Pro + `$3.99/mo` Cloud Sync) production wiring.
+
+---
+
+## 4. Explicitly Deferred Post-MVP (Out of Scope for Waves 1–3)
+
+To keep solo maintenance light and avoid delaying launch, the following items are **deferred until after Waves 1–3 ship**:
+
+1. **`Reference` Card Type (`reference` — Color Swatch Palettes & Zoomable Lightbox Images):**
+   - *Why deferred:* Text cheat sheets now live in `Scratchpad` (with Read-Only Lock `🔒`), every card already supports full-bleed Hero Image labels, and `File Board` already handles visual assets with spacebar Quick Preview. Full spec remains preserved in [Scratchpad & Reference Cards §3](../features/cards/scratchpad-and-reference-cards.md#3-visual-reference-cards-cardtype--reference--deferred-post-mvp) if designer demand warrants adding it post-MVP.
+2. **`Focus Timer` Card Type (`timer` — Pomodoro / Countdown / Stopwatch):**
+   - *Why deferred:* Nice-to-have utility tile, non-essential for the primary AI developer & composable workbench launch. Full spec remains preserved in [Timer Cards](../features/cards/timer-cards.md) (`EXP05`).
+3. **Mac App Store Listing vs. Direct-First Distribution (`OQ-DIST-04`):**
+   - Recommended to launch **`Summon Direct`** (website `.dmg`, Homebrew Cask, Windows installer) first for MVP so 100% of features (`Auto-Paste`, `Terminal`, `Claude Code` / `Codex`, Git worktrees) and Stripe `$29` checkout work without Apple Sandbox capability gaps or dual StoreKit 2 maintenance; Mac App Store publication can follow later if desired while keeping `./scripts/verify_app_store_ready.sh` passing in CI.
+4. **Long-Term Stage 3 Ideas ([`PRODUCT_IDEAS.md`](../../PRODUCT_IDEAS.md)):**
+   - Calendar/telemetry tiles, stateful counters/dice, companion iPhone/iPad touch surface, and team multiplayer.

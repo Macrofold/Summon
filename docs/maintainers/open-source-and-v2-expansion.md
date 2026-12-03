@@ -1,6 +1,7 @@
 # Maintainer Tracker: Open-Source Prep & Composable Expansion Suite
 
 - **Maintainer Index:** [Maintainer Work Index](README.md) · [Needs Design & Open Decisions](needs-design.md)
+- **MVP Rollout & Sequencing:** [MVP Rollout & Launch Plan (`docs/roadmap/mvp.md`)](../roadmap/mvp.md)
 - **Feature Specs:** [Composition Engine](../features/composition/README.md) · [AI & Agent Suite](../features/ai/README.md) · [Card Types](../features/cards/README.md) · [Workspace Flow & Onboarding](../features/workspace/README.md) · [Open-Core Distribution](../features/distribution/README.md)
 - **Supporting Research:** [Community Workflow Research](../research/desktop-agent-and-hud-workflows.md)
 
@@ -33,40 +34,40 @@ This tracker owns two distinct workstreams:
 
 ---
 
-## 2. Proposed Feature Expansion Roadmap (`EXP01`–`EXP11` — Awaiting Tech Design & Go-Ahead)
+## 2. Proposed Feature Expansion Roadmap (`EXP01`–`EXP11` — Sequenced in [`docs/roadmap/mvp.md`](../roadmap/mvp.md))
 
-> **Status:** Feature specifications complete in `docs/features/`. Technical architecture plans (`docs/projects/`) and runtime implementation have **not** started and require explicit authorization.
+> **Status & Shared Schema Architecture:** Feature specifications are complete in `docs/features/` and sequenced into a 3-wave MVP in [`docs/roadmap/mvp.md`](../roadmap/mvp.md) (with `Reference` and `Focus Timer` deferred post-MVP). **Agreed database/sync rule:** store new card-type properties in a **single versioned `type_payload_json` column** on `cards` (plus `zones` for Spatial Zones) across macOS SQLite, Windows SQLite, and AWS Postgres so card types evolve without multi-database column sprawl or sync schema churn. Runtime implementation awaits Wave 1 go-ahead.
 
-- [ ] **EXP01 — *(Proposed)* Inline Merge-Tag Placeholders (`{{...}}`), Saved Presets, Last Used & Generalized `@` Outputs**
+- [ ] **EXP01 — *(Wave 1)* Inline Merge-Tag Placeholders (`{{...}}`), Saved Presets, Last Used & Generalized `@` Outputs**
   - Specs: [Dynamic Variables & Live System Tokens](../features/composition/dynamic-variables-and-tokens.md), [Composable Card Outputs & Token Metrics](../features/composition/composable-outputs-and-token-metrics.md).
   - Needs: Technical design for placeholder parser, single-surface **Inline Merge-Tag Filler** (embedded text/multi-line/dropdown/toggle tags with live multi-occurrence sync), portable per-card **Named Presets**, local **Last Used** recall, and cross-type `@` output resolvers (macOS + Windows).
-- [ ] **EXP02 — *(Proposed)* Interactive Checklist Cards & Conditional `@` Clause Builders**
+- [ ] **EXP02 — *(Wave 3)* Interactive Checklist Cards & Conditional `@` Clause Builders**
   - Spec: [Checklist Cards](../features/cards/checklist-cards.md).
-  - Needs: Schema extension (`checklist` type + ordered `items` + optional `linkedCardId` & `defaultChecked`), inline canvas card UI, undoable Reset, and item-level sync merge.
-- [ ] **EXP03 — *(Proposed)* Rich-Markdown Scratchpad Cards (With Read-Only Cheat Sheet Lock) & Visual Reference Cards**
+  - Needs: `type_payload_json` schema (`checklist` type + ordered `items` + optional `linkedCardId` & `defaultChecked`), inline canvas card UI, undoable Reset, and item-level sync merge.
+- [ ] **EXP03 — *(Wave 3: Scratchpad · Post-MVP Deferred: Reference)* Rich-Markdown Scratchpad Cards (With Read-Only Cheat Sheet Lock)**
   - Spec: [Scratchpad & Reference Cards](../features/cards/scratchpad-and-reference-cards.md).
-  - Needs: Rich-Markdown WYSIWYG/hybrid editor with contextual formatting bar (bold, italic, bullet/numbered lists, headings, inline checkboxes, code blocks, links, tables) + 1-click Read-Only Lock (`🔒`), plus Reference Color Swatch Palette grid & `≤ 2,048 px` Reference Image Lightbox.
-- [ ] **EXP04 — *(Proposed)* Launcher Cards & Composable Macro Cards** *(Includes `OQ-CARD-06` Apple Shortcuts sandbox verification)*
+  - Needs (Wave 3): Rich-Markdown WYSIWYG/hybrid editor with contextual formatting bar (bold, italic, bullet/numbered lists, headings, inline checkboxes, code blocks, links, tables; one-way `@Scratchpad` outbound composition only) + 1-click Read-Only Lock (`🔒`). *(`Reference` Color Swatch Palettes & Lightbox Images deferred post-MVP.)*
+- [ ] **EXP04 — *(Wave 3)* Launcher Cards & Composable Macro Cards** *(Includes `OQ-CARD-06` Apple Shortcuts sandbox verification)*
   - Spec: [Launcher & Macro Cards](../features/cards/launcher-and-macro-cards.md).
   - Needs: Technical design verifying sandboxed macOS Apple Shortcuts behavior (`OQ-CARD-06`), Windows launcher/URI handling, cross-OS local overrides, and cycle-checked Macro runner (including parallel/sequential `AI Task` steps) with unified up-front input prompting.
-- [ ] **EXP05 — *(Proposed)* Focus Timer, Pomodoro & Stopwatch Cards**
+- [ ] **EXP05 — *(Deferred Post-MVP)* Focus Timer, Pomodoro & Stopwatch Cards**
   - Spec: [Timer Cards](../features/cards/timer-cards.md).
-  - Needs: Monotonic background timer service surviving overlay hide/profile switch/sleep, inline canvas dial/controls, built-in chimes, and non-activating completion banner.
-- [ ] **EXP06 — *(Proposed)* File Board Cards (Cross-Space File, Screenshot & Brand Staging)** *(Includes `OQ-CARD-08` outward drag verification)*
+  - Needs (Post-MVP): Monotonic background timer service surviving overlay hide/profile switch/sleep, inline canvas dial/controls, built-in chimes, and non-activating completion banner.
+- [ ] **EXP06 — *(Wave 3)* File Board Cards (Cross-Space File, Screenshot & Brand Staging)** *(Includes `OQ-CARD-08` outward drag verification)*
   - Spec: [File Board Cards](../features/cards/file-board-cards.md).
   - Needs: Technical design for Managed Vault (`≤ 25 MB`/file, `≤ 100 MB`/board) + macOS security-scoped bookmark live shortcuts, `⌘V`/`Ctrl+V` screenshot/file paste, `Drag All` batch drag, and reliable outward OS drag while fading the overlay (`OQ-CARD-08`).
-- [ ] **EXP07 — *(Proposed)* Unified `Settings → AI & Agents`, `AI Task` Cards & `AI Quick Chat` Cards** *(Includes `OQ-AI-02` & `OQ-AI-03`)*
+- [ ] **EXP07 — *(Wave 2)* Unified `Settings → AI & Agents`, `AI Task` Cards & `AI Quick Chat` Cards** *(Includes `OQ-AI-02` & `OQ-AI-03`)*
   - Specs: [AI Models & Agent Settings](../features/ai/ai-models-and-agent-settings.md), [AI Task Cards](../features/ai/ai-task-cards.md), [AI Quick Chat Cards](../features/ai/ai-quick-chat-cards.md).
   - Needs: Technical design for CLI Agent subscription discovery/sign-in (`Claude Code`, `Codex`, `Gemini CLI`, custom harnesses), structured stream parsing + PTY fallback (`OQ-AI-03`), isolated Git worktree creation + `.env` copy + dirty-worktree cleanup guard, 4-state badges + OS notifications (`Running` / `Needs Input` / `Finished` / `Failed`), UI-fied Result & Follow-Up Chat window, On-Device Apple Foundation Models gating (`OQ-AI-02`), local Ollama/BYOK Keychain clients, and self-contained resizable `AI Quick Chat` terminal windows.
-- [ ] **EXP08 — *(Proposed)* Default `550 ms` Hold-to-Peek, Tear-Off Pinning, Auto-Profile Switching, Dual-Shape Spatial Zones & Quick-Jump (`⌘K` / `Ctrl+K`)** *(Includes `OQ-FLOW-01` click-through modifier unlock)*
+- [ ] **EXP08 — *(Wave 1: Peek, Pinning, Auto-Switch, Quick-Jump · Wave 3: Spatial Zones)* Spatial Flow Multipliers** *(Includes `OQ-FLOW-01` click-through modifier unlock)*
   - Specs: [Tear-Off Pinning & Hold-to-Peek](../features/workspace/tear-off-pinning-and-hold-to-peek.md), [Context Switching, Zones & Quick-Jump](../features/workspace/context-switching-zones-and-quick-jump.md).
-  - Needs: Technical design for `550 ms` press-and-hold Peek mode, independent floating pinned windows + Click-Through modifier unlock (`OQ-FLOW-01`), frontmost app-binding matcher, Spatial Zones with independent resizable `expandedFrame` & `collapsedFrame` shapes, and Quick-Jump palette.
-- [ ] **EXP09 — *(Proposed)* Live Resolved Token/Word/Char Counter & Terminal `@` Output Composition**
+  - Needs: `550 ms` press-and-hold Peek mode (with key-repeat suppression), independent floating pinned windows + Click-Through modifier unlock (`OQ-FLOW-01`), frontmost app-binding matcher, `⌘K`/`Ctrl+K` Quick-Jump palette (Wave 1), and Spatial Zones with independent resizable `expandedFrame` & `collapsedFrame` shapes (Wave 3).
+- [ ] **EXP09 — *(Wave 2)* Live Resolved Token/Word/Char Counter & Terminal / AI Task `@` Output Composition**
   - Spec: [Composable Card Outputs & Token Metrics](../features/composition/composable-outputs-and-token-metrics.md) + [Terminal Cards](../features/cards/terminal-cards.md).
   - Needs: Fast off-main-actor BPE-calibrated local token counter with per-child breakdown popover, and clean ANSI-stripped line-buffer extraction from active Terminal sessions.
-- [ ] **EXP10 — *(Proposed)* First-Run Onboarding Welcome Card, 5 Bundled `.summon.json` Starter Boards & File Association** *(Includes `OQ-FLOW-06`)*
+- [ ] **EXP10 — *(Wave 3)* First-Run Onboarding Welcome Card, Curated `.summon.json` Starter Boards & File Association** *(Includes `OQ-FLOW-06`)*
   - Spec: [Onboarding & Starter Boards](../features/workspace/onboarding-and-starter-boards.md).
-  - Needs: Curated `.summon.json` starter templates (with Mac App Store adaptation for `AI Coding Cockpit`), calm first-run picker, Starter Gallery, and `.summon.json` OS file association (`OQ-FLOW-06`).
-- [ ] **EXP11 — *(Proposed)* Open-Core Basic vs. Pro Feature Gating & Entitlement Enforcement** *(Depends on `OQ-DIST-01` pricing SKU decision)*
+  - Needs: Curated `.summon.json` starter templates, calm first-run picker, Starter Gallery, and `.summon.json` OS file association (`OQ-FLOW-06`).
+- [ ] **EXP11 — *(Wave 3)* Open-Core Basic vs. `$29` Pro / `$3.99/mo` Cloud Sync Entitlement Enforcement** *(Includes `OQ-DIST-04` channel choice)*
   - Spec: [Open-Core Tiers & Entitlements](../features/distribution/open-core-tiers-and-entitlements.md).
-  - Needs: Complete local feature gating (4 Basic themes vs. 18+ Pro Theme Studio, Basic vs. Pro card types & flow multipliers, non-destructive downgrade behavior, StoreKit 2 vs. Stripe guideline-compliant upgrade sheets, and self-build dev defaults).
+  - Needs: Local feature gating (Basic vs. `$29` one-time Pro vs. `$3.99/mo` Cloud Sync, avoiding dead-end card caps before live billing is active), non-destructive downgrade behavior, Stripe checkout wiring (plus StoreKit 2 only if Mac App Store listing is chosen under `OQ-DIST-04`), and self-build dev defaults.

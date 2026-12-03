@@ -133,19 +133,19 @@ Turn Summon into a shared spatial operating surface for teams without sacrificin
    - **Community Sharing:** Safe 1-click `"Sanitize for Sharing"` exports let creators, YouTubers, and developers share boards anywhere—turning every shared `.summon.json` board into organic discovery for Summon.
 
 ### 5.2 Open-Core Monetization Strategy (Transparent, Non-Destructive)
-*(Full entitlement & downgrade specification in [`docs/features/distribution/open-core-tiers-and-entitlements.md`](docs/features/distribution/open-core-tiers-and-entitlements.md).)*
+*(Full entitlement & downgrade specification in [`docs/features/distribution/open-core-tiers-and-entitlements.md`](docs/features/distribution/open-core-tiers-and-entitlements.md); phased MVP execution order in [`docs/roadmap/mvp.md`](docs/roadmap/mvp.md).)*
 
-1. **Basic (Free — Zero Account Required):**
-   - Full `< 150 ms` spatial canvas, up to **3 Workspaces (Profiles)** and **50 cards total**, `Snippet` (`@` composition + backlinks), `Terminal` (Direct/Windows), `Browser`, Rich-Markdown `Scratchpad` (incl. Read-Only Cheat Sheet Lock), standalone `Checklist`, `Reference` Images, **`⌘K` / `Ctrl+K` Quick-Jump**, 4 curated dual-mode themes (*Studio*, *Tokyo Night*, *Kyoto Washi*, *Catppuccin*), Starter Boards, and full `.summon.json` Export & Import.
-2. **Pro (14-Day Free Trial — Unified Cross-Platform Entitlement):**
-   - Unlimited Workspaces & unlimited cards
+1. **Basic (`$0` Free — Zero Account Required):**
+   - Full `< 150 ms` spatial canvas, up to **3 Workspaces (Profiles)** and **50 cards total**, `Snippet` (`@` composition + backlinks), `Terminal` (Direct/Windows), `Browser`, Rich-Markdown `Scratchpad` (incl. Read-Only Cheat Sheet Lock), standalone `Checklist`, **`⌘K` / `Ctrl+K` Quick-Jump**, 4 curated dual-mode themes (*Studio*, *Tokyo Night*, *Kyoto Washi*, *Catppuccin*), Starter Boards, and full `.summon.json` Export & Import.
+2. **Summon Pro (`$29` One-Time Unlock · 14-Day Free Trial):**
+   - **Perpetual Local Unlock (Zero Subscription Required):** Unlimited Workspaces & unlimited cards
    - **Unified AI & Agents:** `AI Task` & `AI Quick Chat` cards powered by **Claude Code / Codex** subscriptions (with isolated Git worktrees & notifications), local Ollama, BYOK API keys, or Apple Intelligence
    - **Inline Merge-Tag Placeholders, Saved Presets & Last Used** + **Conditional `@` Checklists** + **Cross-Type `@` Composition** (`@Terminal` output, `@Scratchpad`, `@AITask` chaining) + **Live Token Counter**
-   - **Power Cards & Visuals:** `Launcher` (URLs, deep links, Apple Shortcuts), `Macro`, `Focus Timer`, `File Board`, and `Reference` **Color Swatch Palettes**
-   - **Spatial Multipliers:** **`550 ms` Hold-to-Peek**, **Individual Card Tear-Off Pinning** (opacity + Click-Through), **Context-Aware Auto-Profile Switching**, and independently resizable/minimizable **Spatial Zones**
-   - **All 18+ Themes** + **Theme Studio (`My Themes`)** + **Personal Cloud Sync & 90-Day Version History**
-   - *Strict Non-Destructive Guarantee:* Lapsing from Pro never deletes, hides, or locks users out of existing cards, boards, or exports.
-3. **Future Teams & Enterprise (Optional B2B Layer):**
+   - **Power Cards & Spatial Multipliers:** `File Board`, `Launcher` (URLs, deep links, Apple Shortcuts), `Macro`, **`550 ms` Hold-to-Peek**, **Individual Card Tear-Off Pinning** (opacity + Click-Through), **Context-Aware Auto-Profile Switching**, **Spatial Zones**, **All 18+ Themes** + **Theme Studio (`My Themes`)** *(plus post-MVP `Focus Timer` & `Reference` Color Swatch Palettes)*
+   - *Strict Non-Destructive Guarantee:* Ending a trial or cancelling Cloud Sync never deletes, hides, or locks users out of existing cards, boards, or exports.
+3. **Personal Cloud Sync Add-On (`$3.99/month` Optional):**
+   - Automatic cross-device **Personal Cloud Sync**, **90-day rolling Cloud Version History**, and synced 30-day Trash across unlimited macOS and Windows devices.
+4. **Future Teams & Enterprise (Optional B2B Layer):**
    - **Multiplayer:** Shared team workspaces & widgets, live vs. local-only sync toggles, real-time co-editing presence, role permissions, and author-attributed version history.
 
 ---
@@ -155,12 +155,10 @@ Turn Summon into a shared spatial operating surface for teams without sacrificin
 ### Stage 1 — Cross-Platform Foundation & Cloud Sync *(Built in Repository Today)*
 - **macOS App Store & Direct Editions + Windows Direct Parity:** `< 150 ms` overlay, freeform canvas, 8-edge resize, Shift-to-grid, `Snippet` (`@` DAG + Auto-Paste), `Terminal` (live PTY + process glow), `Browser` (persistent cookies + OAuth popups), 18 WCAG AA dual-mode themes + Theme Studio + optical blur, unified local storage, `.summon.json` export/import, and **Personal Cloud Sync + Version History + Web Account Portal**.
 
-### Stage 2 — Composable Expansion, Inline Placeholders & Unified AI Agents *(Canonical Specs Complete in `docs/features/`)*
-- **Inline Merge-Tag Placeholders, Saved Presets, Last Used & Cross-Card `@` Outputs** ([`composition/`](docs/features/composition/README.md)).
-- **Unified `Settings → AI & Agents`, `AI Task` (Worktrees, Notifications, UI-fied Chat) & `AI Quick Chat`** ([`ai/`](docs/features/ai/README.md)).
-- **Rich-Markdown `Scratchpad` (+ Cheat Sheet Lock), Visual `Reference` (Color Palettes & Images), `Checklist`, `Launcher`, `Macro`, `Focus Timer` & `File Board`** ([`cards/`](docs/features/cards/README.md)).
-- **`550 ms` Hold-to-Peek, Tear-Off Pinning, App-Aware Auto-Profile Switching, Dual-Shape Spatial Zones, `⌘K`/`Ctrl+K` Quick-Jump & Built-In Starter Boards** ([`workspace/`](docs/features/workspace/README.md)).
-- **Public Open-Source Launch (`Apache 2.0`) & Open-Core Tier Polish** ([`distribution/`](docs/features/distribution/open-core-tiers-and-entitlements.md)).
+### Stage 2 — 3-Wave Composable & AI Agent MVP *(Sequenced in [`docs/roadmap/mvp.md`](docs/roadmap/mvp.md))*
+- **Wave 1 (Core Multipliers):** Inline Merge-Tag Placeholders + Saved Presets + Last Used, `550 ms` Hold-to-Peek, Tear-Off Pinning, App Auto-Profile Switching & `⌘K`/`Ctrl+K` Quick-Jump.
+- **Wave 2 (AI Developer Flagship):** Unified `Settings → AI & Agents`, `AI Task` (Claude Code / Codex worktrees, notifications, UI-fied chat), `AI Quick Chat` & Live Token Counter / `@Terminal` / `@AITask` outputs.
+- **Wave 3 (Workbench, Open-Source & Billing Launch):** Rich-Markdown `Scratchpad` (+ Cheat Sheet Lock), `Checklist`, Dual-Shape `Spatial Zones`, `File Board`, `Launcher` & `Macro`, Starter Boards, Public `Apache 2.0` Repo Prep, and live `$29` Pro + `$3.99/mo` Cloud Sync billing *(with `Reference` & `Focus Timer` deferred post-MVP)*.
 
 ### Stage 3 — Ecosystem, Telemetry, Companion Surface & Multiplayer *(Long-Term Horizon)*
 - **Live Telemetry & Calendar Tiles:** Opt-in Next-Meeting Countdown + 1-Click Join, world clocks/calculators, localhost port & PR/CI status pills, stateful counters/dice.

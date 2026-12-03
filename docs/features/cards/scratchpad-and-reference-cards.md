@@ -1,7 +1,7 @@
 # Feature Spec: Rich-Markdown Scratchpad Cards & Visual Reference Cards
 
 - **Applies To:** macOS (App Store & Direct), Windows (Direct)
-- **Status:** Canonical Target Specification *(Proposed — not yet implemented; see [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
+- **Status:** Canonical Target Specification *(`Scratchpad` is MVP Wave 3 (`EXP03`); `Reference` (`Color Swatch Palette` & `Zoomable Image`) is **Deferred Post-MVP** — see [MVP Rollout Plan](../../roadmap/mvp.md) & [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
 - **Tier:** `Scratchpad` cards (including Read-Only Cheat Sheet Lock) and `Reference` (`Reference Image` mode) are **Basic (Free)**; `Reference` **`Color Swatch Palette`** mode and referencing `@Scratchpad` inside parent prompts are **Pro** *(see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
 - **Related Specs:** [Card Creation & Type System](../workspace/card-creation-and-type-system.md), [Spatial Canvas & Layout](../workspace/spatial-canvas-and-layout.md), [Composable Card Outputs & Token Metrics](../composition/composable-outputs-and-token-metrics.md), [Tear-Off Pinning & Hold-to-Peek](../workspace/tear-off-pinning-and-hold-to-peek.md), [Overlay Lifecycle & Focus](../platform/overlay-lifecycle-and-focus.md)
 - **Related Research:** [Community Workflow Research §3.1 (Single Rich-Markdown Scratchpad vs. Split Note Types)](../../research/desktop-agent-and-hud-workflows.md#31-finding-5--one-fast-rich-markdown-scratchpad-beats-split-note-vs-cheat-sheet-types)
@@ -60,11 +60,11 @@ Underneath, every Scratchpad stores clean, portable **GitHub-Flavored Markdown**
 - **Safe Undoable Clear:** Clicking **Clear (`⌫`)** shows a `5`-second inline **`Scratchpad cleared — Undo`** bar AND saves a pre-clear Version History snapshot if non-empty.
 - **Timestamp Shortcut:** `⌘⇧D` (macOS) / `Ctrl+Shift+D` (Windows) inserts a clean timestamp heading (`### 18:20 — `) for running daily logs.
 - **Escape Layering:** Pressing `Esc` while typing inside an on-canvas Scratchpad flushes edits and releases text focus back to the canvas (`Esc` a second time—or pressing `⌃Space` / `Ctrl+Space` once—hides Summon immediately).
-- **Composable `@` Output:** Referencing `@WorkScratchpad` inside any Snippet or **AI Task** embeds its clean Markdown text verbatim!
+- **Composable `@` Output (One-Way Outbound Only):** Referencing `@WorkScratchpad` inside any Snippet or **AI Task** embeds its clean Markdown text verbatim, while Scratchpad itself intentionally stays a pure rich-Markdown editor without embedding nested `@Card` reference chips inside its body.
 
 ---
 
-## 3. Visual Reference Cards (`cardType = reference`)
+## 3. Visual Reference Cards (`cardType = reference` — Deferred Post-MVP)
 
 Reference cards are dedicated exclusively to **visual, non-note reference media** across two sub-modes (selectable in the Shared Card Editor):
 

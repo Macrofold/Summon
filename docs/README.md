@@ -7,6 +7,7 @@ Choose the owner for your question; these indexes are navigation, not required r
 | Need | Start Here |
 | --- | --- |
 | **What Summon does (Product Specs)** | [Feature Specifications](features/README.md) — Authoritative, implementation-independent behavior across macOS (App Store & Direct) and Windows. |
+| **MVP & Phased Rollout Plan** | [Product Roadmap & MVP Plan](roadmap/mvp.md) ([index](roadmap/README.md)) — Agreed 3-wave MVP build order, `$29` Pro + `$3.99/mo` Cloud Sync pricing, `type_payload_json` schema choice, and post-MVP deferrals. |
 | **Active TODOs & Next Steps** | [Maintainer Work Index](maintainers/README.md) · [Cross-Cutting TODO](maintainers/TODO.md) — Live task tracking, blockers, verification gates and remaining work. |
 | **Open Questions & Design Readiness** | [Needs Design & Open Decisions](maintainers/needs-design.md) — Rolled-up `OQ-*` / `SYNC-OQ-*` decisions and design dispositions. |
 | **Active Technical Plans** | [Active Projects](projects/README.md) — Concrete engineering plans tied to the repository ([Unified App Group Storage](projects/unified-storage-app-group-plan.md), [Portable Storage & `.summon.json`](projects/portable-storage-and-json-io-design.md), [Windows Direct Parity](projects/windows-direct-parity-design.md), [Personal Cloud Sync & SQLite WAL](projects/personal-cloud-sync-design.md)). |

@@ -303,7 +303,7 @@ const ExchangeAndConfirmModalsLayer: React.FC = () => {
             position: 'fixed',
             inset: 0,
             zIndex: 970,
-            background: 'rgba(0,0,0,0.48)',
+            background: 'rgba(0,0,0,0.60)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -312,14 +312,30 @@ const ExchangeAndConfirmModalsLayer: React.FC = () => {
             if (e.target === e.currentTarget) setDeleteConfirmCardId(null);
           }}
         >
-          <div className="summon-panel" style={{ width: 400, padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div
+            className="summon-panel"
+            style={{
+              width: 400,
+              padding: 18,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 12,
+              border: '1.5px solid rgba(239, 68, 68, 0.55)',
+            }}
+          >
             <div style={{ fontWeight: 700, fontSize: 14.5 }}>
               Delete “{deleteConfirmCard.title}”?
             </div>
             <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
-              This card is currently referenced via <code>@</code> inside {deleteBacklinks.length}{' '}
-              {deleteBacklinks.length === 1 ? 'other card' : 'other cards'}:{' '}
-              {deleteBacklinks.map((b) => `“${b.parentCard.title}”`).join(', ')}. Deleting it will remove those reference pills.
+              {deleteBacklinks.length > 0 ? (
+                <>
+                  This card is currently referenced via <code>@</code> inside {deleteBacklinks.length}{' '}
+                  {deleteBacklinks.length === 1 ? 'other card' : 'other cards'}:{' '}
+                  {deleteBacklinks.map((b) => `“${b.parentCard.title}”`).join(', ')}. Deleting it will remove those reference pills.
+                </>
+              ) : (
+                'This removes the card and its canvas layout from this profile. You can restore it from History & Trash.'
+              )}
             </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
               <button type="button" className="summon-btn" onClick={() => setDeleteConfirmCardId(null)}>
@@ -332,13 +348,13 @@ const ExchangeAndConfirmModalsLayer: React.FC = () => {
                   await mutate({
                     type: 'deleteCard',
                     cardId: deleteConfirmCard.id,
-                    forceRemoveReferences: true,
+                    forceRemoveReferences: deleteBacklinks.length > 0,
                   });
                   setDeleteConfirmCardId(null);
                   closeCardEditor();
                 }}
               >
-                Delete &amp; Remove References
+                {deleteBacklinks.length > 0 ? 'Delete & Remove References' : 'Delete Card'}
               </button>
             </div>
           </div>
@@ -551,6 +567,14 @@ export const OverlayRoot: React.FC = () => {
         if (!inDedicatedTerminal) {
           e.preventDefault();
           useCanvasStore.getState().closeFocusedWindow();
+          return;
+        }
+      }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && !e.ctrlKey && !e.altKey && !e.metaKey && !isInputFocused()) {
+        const st = useCanvasStore.getState();
+        if (st.focusedSurface.kind === 'card' && !st.deleteConfirmCardId && !st.editingCardId) {
+          e.preventDefault();
+          st.setDeleteConfirmCardId(st.focusedSurface.cardId);
           return;
         }
       }

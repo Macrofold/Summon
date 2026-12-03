@@ -128,7 +128,7 @@ struct IconPickerPopoverView: View {
                                 }
                                 .buttonStyle(.plain)
                                 .id(item.id)
-                                .help(item.label)
+                                .summonTooltip(item.label)
                                 .accessibilityLabel(item.label)
                                 .onHover { hovering in
                                     hoveredSymbol = hovering ? item : (hoveredSymbol == item ? nil : hoveredSymbol)

@@ -173,4 +173,30 @@ final class GeometryAndLayoutTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(expanded.width, Card.minimumBrowserExpandedSize.width)
         XCTAssertLessThanOrEqual(expanded.maxX, 1280 - 12)
     }
+
+    func testUniversalSnapGridAlignsDifferentCardSizesIdentically() {
+        let usable = CGSize(width: 1440, height: 900)
+        let smallCard = CGSize(width: 185, height: 95)
+        let wideCard = CGSize(width: 342, height: 210)
+
+        // Near left/top edge: both cards snap cleanly onto exact 16-pt multiple (16, 16) rather than off-grid margin 8
+        let pSmallEdge = GeometryAdapter.clampedSnappedOrigin(CGPoint(x: 4, y: 6), size: smallCard, usableSize: usable, snapToGrid: true)
+        let pWideEdge = GeometryAdapter.clampedSnappedOrigin(CGPoint(x: 10, y: 12), size: wideCard, usableSize: usable, snapToGrid: true)
+        XCTAssertEqual(pSmallEdge, CGPoint(x: 16, y: 16))
+        XCTAssertEqual(pWideEdge, CGPoint(x: 16, y: 16))
+
+        // Mid-canvas: identical raw target produces identical 16-pt coordinates regardless of card dimensions
+        let pSmallMid = GeometryAdapter.clampedSnappedOrigin(CGPoint(x: 247, y: 183), size: smallCard, usableSize: usable, snapToGrid: true)
+        let pWideMid = GeometryAdapter.clampedSnappedOrigin(CGPoint(x: 247, y: 183), size: wideCard, usableSize: usable, snapToGrid: true)
+        XCTAssertEqual(pSmallMid, pWideMid)
+        XCTAssertEqual(pSmallMid.x.truncatingRemainder(dividingBy: GeometryAdapter.gridSpacing), 0)
+        XCTAssertEqual(pSmallMid.y.truncatingRemainder(dividingBy: GeometryAdapter.gridSpacing), 0)
+
+        // Near right/bottom edge: clamped coordinates remain exact 16-pt multiples
+        let pRight = GeometryAdapter.clampedSnappedOrigin(CGPoint(x: 1400, y: 880), size: smallCard, usableSize: usable, snapToGrid: true)
+        XCTAssertEqual(pRight.x.truncatingRemainder(dividingBy: GeometryAdapter.gridSpacing), 0)
+        XCTAssertEqual(pRight.y.truncatingRemainder(dividingBy: GeometryAdapter.gridSpacing), 0)
+        XCTAssertLessThanOrEqual(pRight.x + smallCard.width, usable.width - GeometryAdapter.screenMargin)
+        XCTAssertLessThanOrEqual(pRight.y + smallCard.height, usable.height - GeometryAdapter.screenMargin)
+    }
 }

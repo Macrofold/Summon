@@ -311,7 +311,7 @@ struct FileBoardCardBodyView: View {
                         .foregroundStyle(foregroundColor.opacity(0.75))
                 }
                 .buttonStyle(.plain)
-                .help("Toggle Grid / List view")
+                .summonTooltip("Toggle Grid / List view")
 
                 Button {
                     pickAndAddFiles()
@@ -330,7 +330,7 @@ struct FileBoardCardBodyView: View {
                         .foregroundStyle(foregroundColor.opacity(0.75))
                 }
                 .buttonStyle(.plain)
-                .help("Paste screenshot, file, or URL (⌘V)")
+                .summonTooltip("Paste screenshot, file, or URL (⌘V)")
 
                 Spacer()
 
@@ -357,7 +357,7 @@ struct FileBoardCardBodyView: View {
                             .foregroundStyle(foregroundColor.opacity(0.65))
                     }
                     .buttonStyle(.plain)
-                    .help("Clear board (keeps original disk files intact)")
+                    .summonTooltip("Clear board", subtitle: "Keeps original disk files intact")
                 }
             }
             .padding(.horizontal, 8)

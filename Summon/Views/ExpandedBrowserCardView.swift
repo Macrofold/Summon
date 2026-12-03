@@ -47,17 +47,6 @@ struct ExpandedBrowserCardView: View {
     @State private var isMenuPopoverOpen: Bool = false
     @State private var isClearDataConfirmOpen: Bool = false
 
-    @State private var isDragging = false
-    @State private var dragStartOrigin: CGPoint?
-    @State private var rawDragOrigin: CGPoint?
-    @State private var liveOrigin: CGPoint?
-
-    @State private var isResizing = false
-    @State private var resizeStartFrame: CGRect?
-    @State private var activeResizeEdge: ResizeEdge?
-    @State private var lastResizeDelta: CGSize = .zero
-    @State private var liveFrame: CGRect?
-
     @FocusState private var isFindFocused: Bool
     @Environment(\.resolvedTheme) private var theme
 
@@ -68,103 +57,78 @@ struct ExpandedBrowserCardView: View {
         )
     }
 
-    private var currentFrame: CGRect {
-        if let liveFrame { return liveFrame }
-        return CGRect(origin: liveOrigin ?? baseFrame.origin, size: baseFrame.size)
-    }
-
     var body: some View {
-        let frame = currentFrame
-
-        ZStack(alignment: .topLeading) {
-            VStack(spacing: 0) {
-                browserToolbar(frame: frame)
-
-                // Slim loading progress bar
-                if session.isLoading {
-                    GeometryReader { geo in
-                        Rectangle()
-                            .fill(theme.accent)
-                            .frame(width: max(12, geo.size.width * session.estimatedProgress), height: 2)
-                            .animation(.easeOut(duration: 0.12), value: session.estimatedProgress)
-                    }
-                    .frame(height: 2)
-                } else {
-                    Divider().opacity(theme.isDark ? 0.5 : 0.7)
-                }
-
-                // Inline Find in Page bar when activated
-                if session.isFindBarVisible {
-                    findBar
-                    Divider().opacity(0.5)
-                }
-
-                // Live WebKit viewport (optionally constrained to mobile width when Device Mode is toggled)
-                ZStack {
-                    if session.isMobileViewport {
-                        Color.black.opacity(theme.isDark ? 0.45 : 0.08)
-                        EmbeddedWebViewBridge(session: session)
-                            .frame(width: min(390, max(320, frame.width - 24)))
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .shadow(color: Color.black.opacity(0.22), radius: 14, y: 4)
-                            .padding(.vertical, 8)
-                    } else {
-                        EmbeddedWebViewBridge(session: session)
-                    }
-
-                    if let toast = session.statusToast {
-                        VStack {
-                            Spacer()
-                            Text(toast)
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(theme.textPrimary)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                                .adaptiveGlassControl(cornerRadius: 999)
-                                .padding(.bottom, 14)
-                        }
-                        .transition(.opacity)
-                        .allowsHitTesting(false)
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .frame(width: frame.width, height: frame.height)
-            .contentPanelSurface(
-                cornerRadius: max(14, theme.traits.panelCornerRadius),
-                elevation: 26,
-                isFocused: store.focusedSurface == .expandedBrowser(card.id)
-            )
-
-            // Native 8-edge & corner resize perimeter with Shift-to-grid snapping
-            EdgeResizeOverlay(
-                onResizeChanged: { edge, delta in
-                    if !isResizing {
-                        isResizing = true
-                        resizeStartFrame = frame
-                        activeResizeEdge = edge
-                    }
-                    lastResizeDelta = delta
-                    applyResize(edge: edge, delta: delta, shiftHeld: NSEvent.modifierFlags.contains(.shift))
-                },
-                onResizeEnded: { _ in
-                    if let finalFrame = liveFrame {
-                        store.commitBrowserExpandedFrame(cardId: card.id, frame: finalFrame)
-                    }
-                    isResizing = false
-                    resizeStartFrame = nil
-                    activeResizeEdge = nil
-                    liveFrame = nil
-                    store.activeSnapPoint = nil
-                    store.isShiftSnappingActive = false
-                }
-            )
-        }
-        .frame(width: frame.width, height: frame.height)
-        .trackOverlayFocusSurface(
-            .expandedBrowser(card.id),
+        FloatingOverlayWindow(
+            store: store,
+            surface: .expandedBrowser(card.id),
             layerPriority: 30,
-            subOrder: store.browserZOrderIndex(for: card.id)
+            subOrder: store.floatingWindowZOrderIndex(for: .expandedBrowser(card.id)),
+            baseFrame: baseFrame,
+            minSize: Card.minimumBrowserExpandedSize,
+            cornerRadius: max(14, theme.traits.panelCornerRadius),
+            elevation: 26,
+            margin: 12,
+            onCommitFrame: { finalFrame in
+                store.commitBrowserExpandedFrame(cardId: card.id, frame: finalFrame)
+            },
+            header: {
+                browserToolbar()
+            },
+            content: {
+                VStack(spacing: 0) {
+                    // Slim loading progress bar
+                    if session.isLoading {
+                        GeometryReader { geo in
+                            Rectangle()
+                                .fill(theme.accent)
+                                .frame(width: max(12, geo.size.width * session.estimatedProgress), height: 2)
+                                .animation(.easeOut(duration: 0.12), value: session.estimatedProgress)
+                        }
+                        .frame(height: 2)
+                    } else {
+                        Divider().opacity(theme.isDark ? 0.5 : 0.7)
+                    }
+
+                    // Inline Find in Page bar when activated
+                    if session.isFindBarVisible {
+                        findBar
+                        Divider().opacity(0.5)
+                    }
+
+                    // Live WebKit viewport (optionally constrained to mobile width when Device Mode is toggled)
+                    ZStack {
+                        if session.isMobileViewport {
+                            Color.black.opacity(theme.isDark ? 0.45 : 0.08)
+                            GeometryReader { geo in
+                                EmbeddedWebViewBridge(session: session)
+                                    .frame(width: min(390, max(320, geo.size.width - 24)))
+                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .shadow(color: Color.black.opacity(0.22), radius: 14, y: 4)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            }
+                            .padding(.vertical, 8)
+                        } else {
+                            EmbeddedWebViewBridge(session: session)
+                        }
+
+                        if let toast = session.statusToast {
+                            VStack {
+                                Spacer()
+                                Text(toast)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(theme.textPrimary)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 6)
+                                    .adaptiveGlassControl(cornerRadius: 999)
+                                    .padding(.bottom, 14)
+                            }
+                            .transition(.opacity)
+                            .allowsHitTesting(false)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
         )
         .onAppear {
             addressInput = session.currentURLString
@@ -174,17 +138,6 @@ struct ExpandedBrowserCardView: View {
                 addressInput = newURL
             }
         }
-        .onChange(of: store.isShiftSnappingActive) { _, shiftHeld in
-            if isDragging, let raw = rawDragOrigin {
-                let positioned = shiftHeld ? GeometryAdapter.snapToGrid(raw) : raw
-                let clamped = GeometryAdapter.clampedDragOrigin(positioned, size: currentFrame.size, usableSize: store.usableCanvasSize)
-                liveOrigin = clamped
-                store.activeSnapPoint = shiftHeld ? clamped : nil
-            } else if isResizing, let edge = activeResizeEdge {
-                applyResize(edge: edge, delta: lastResizeDelta, shiftHeld: shiftHeld)
-            }
-        }
-        .offset(x: frame.minX, y: frame.minY)
         .confirmationDialog(
             "Clear Browser Cookies & Storage?",
             isPresented: $isClearDataConfirmOpen,
@@ -202,7 +155,7 @@ struct ExpandedBrowserCardView: View {
     // MARK: - Top Browser Chrome Bar
 
     @ViewBuilder
-    private func browserToolbar(frame: CGRect) -> some View {
+    private func browserToolbar() -> some View {
         HStack(spacing: 8) {
             // Top-left Close (×) & Minimize (–) controls
             HStack(spacing: 6) {
@@ -216,7 +169,7 @@ struct ExpandedBrowserCardView: View {
                         .background(Circle().fill(Color(red: 1.0, green: 0.37, blue: 0.34)))
                 }
                 .buttonStyle(.plain)
-                .help("Close browser session (⌘W when focused)")
+                .summonTooltip("Close browser (⌘W)", subtitle: "Ends this browser session and returns to the card")
                 .accessibilityLabel("Close browser")
 
                 Button {
@@ -229,11 +182,11 @@ struct ExpandedBrowserCardView: View {
                         .background(Circle().fill(Color(red: 0.99, green: 0.74, blue: 0.18)))
                 }
                 .buttonStyle(.plain)
-                .help("Minimize to card (keeps page running in background)")
+                .summonTooltip("Minimize to card", subtitle: "Keeps the page loaded and running in the background")
                 .accessibilityLabel("Minimize browser")
             }
 
-            // Back / Forward / Reload pill group (matches screenshot aesthetic)
+            // Back / Forward / Reload pill group
             HStack(spacing: 2) {
                 toolbarIconButton("chevron.left", disabled: !session.canGoBack, help: "Back") {
                     session.goBack()
@@ -273,7 +226,7 @@ struct ExpandedBrowserCardView: View {
                     Image(systemName: "iphone")
                         .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(theme.accent)
-                        .help("Mobile viewport active")
+                        .summonTooltip("Mobile viewport active")
                 }
             }
             .padding(.horizontal, 11)
@@ -294,7 +247,7 @@ struct ExpandedBrowserCardView: View {
                         .background(Circle().fill(theme.subtleFill.opacity(0.85)))
                 }
                 .buttonStyle(.plain)
-                .help("Open current URL in default system browser")
+                .summonTooltip("Open in default browser")
                 .accessibilityLabel("Open in system browser")
 
                 Button {
@@ -311,16 +264,12 @@ struct ExpandedBrowserCardView: View {
                     browserSettingsPopover
                         .applyAppTheme(store: store)
                 }
-                .help("Browser actions & settings")
+                .summonTooltip("Browser actions & settings")
                 .accessibilityLabel("Browser menu")
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(
-            theme.panelHeader.opacity(theme.traits.materialStyle.usesFrostedBackdrop ? 0.55 : 0.96)
-                .gesture(browserDragGesture(baseFrame: frame))
-        )
     }
 
     @ViewBuilder
@@ -334,7 +283,7 @@ struct ExpandedBrowserCardView: View {
         }
         .buttonStyle(.plain)
         .disabled(disabled)
-        .help(help)
+        .summonTooltip(help)
     }
 
     // MARK: - Inline Find Bar
@@ -446,7 +395,7 @@ struct ExpandedBrowserCardView: View {
                             .frame(width: 22, height: 22)
                     }
                     .buttonStyle(.plain)
-                    .help("Reset zoom to 100%")
+                    .summonTooltip("Reset zoom to 100%")
                 }
             }
             .padding(.horizontal, 10)
@@ -528,62 +477,5 @@ struct ExpandedBrowserCardView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-
-    // MARK: - Drag & Shift-Snap Resize Helpers
-
-    private func applyResize(edge: ResizeEdge, delta: CGSize, shiftHeld: Bool) {
-        guard let start = resizeStartFrame else { return }
-        if store.isShiftSnappingActive != shiftHeld {
-            store.isShiftSnappingActive = shiftHeld
-        }
-        let minSize = CGSize(
-            width: min(Card.minimumBrowserExpandedSize.width, max(320, store.usableCanvasSize.width - 24)),
-            height: min(Card.minimumBrowserExpandedSize.height, max(260, store.usableCanvasSize.height - 24))
-        )
-        let resized = GeometryAdapter.resizedRect(
-            from: start,
-            edge: edge,
-            delta: delta,
-            minSize: minSize,
-            usableSize: store.usableCanvasSize,
-            margin: 12,
-            snapToGrid: shiftHeld
-        )
-        liveFrame = resized
-        store.activeSnapPoint = shiftHeld ? GeometryAdapter.activeSnapGuidePoint(for: resized, edge: edge) : nil
-    }
-
-    private func browserDragGesture(baseFrame: CGRect) -> some Gesture {
-        DragGesture(minimumDistance: 3, coordinateSpace: .named("canvasSpace"))
-            .onChanged { value in
-                if !isDragging {
-                    isDragging = true
-                    dragStartOrigin = baseFrame.origin
-                }
-                if let start = dragStartOrigin {
-                    let raw = CGPoint(x: start.x + value.translation.width, y: start.y + value.translation.height)
-                    rawDragOrigin = raw
-                    let shiftHeld = NSEvent.modifierFlags.contains(.shift)
-                    if store.isShiftSnappingActive != shiftHeld {
-                        store.isShiftSnappingActive = shiftHeld
-                    }
-                    let positioned = shiftHeld ? GeometryAdapter.snapToGrid(raw) : raw
-                    let clamped = GeometryAdapter.clampedDragOrigin(positioned, size: baseFrame.size, usableSize: store.usableCanvasSize)
-                    liveOrigin = clamped
-                    store.activeSnapPoint = shiftHeld ? clamped : nil
-                }
-            }
-            .onEnded { _ in
-                if let finalOrigin = liveOrigin {
-                    store.commitBrowserExpandedFrame(cardId: card.id, frame: CGRect(origin: finalOrigin, size: baseFrame.size))
-                }
-                isDragging = false
-                dragStartOrigin = nil
-                rawDragOrigin = nil
-                liveOrigin = nil
-                store.activeSnapPoint = nil
-                store.isShiftSnappingActive = false
-            }
     }
 }

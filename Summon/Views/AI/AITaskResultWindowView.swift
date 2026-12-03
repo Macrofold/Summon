@@ -25,98 +25,144 @@ struct AITaskResultWindowView: View {
         store.aiTaskManager.state(for: card.id)
     }
 
+    private var adaptedFrame: CGRect {
+        let usable = store.usableCanvasSize
+        let defaultSize = AITaskPayload.defaultExpandedSize
+        let minW = min(520.0, max(340, usable.width - 24))
+        let minH = min(380.0, max(260, usable.height - 24))
+        let maxW = max(minW, usable.width - 24)
+        let maxH = max(minH, usable.height - 24)
+        let base = payload.expandedFrame?.cgRect ?? CGRect(
+            x: (usable.width - min(defaultSize.width, maxW)) / 2,
+            y: max(56, (usable.height - min(defaultSize.height, maxH)) / 2),
+            width: min(defaultSize.width, maxW),
+            height: min(defaultSize.height, maxH)
+        )
+        let w = min(max(base.width, minW), maxW)
+        let h = min(max(base.height, minH), maxH)
+        let x = min(max(base.origin.x, 12), max(12, usable.width - w - 12))
+        let y = min(max(base.origin.y, 12), max(12, usable.height - h - 12))
+        return CGRect(x: x, y: y, width: w, height: h)
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            // Header Chrome
-            HStack(spacing: 8) {
-                Button {
-                    onDismiss()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .help("Close window (keeps task state)")
+        let providerLabel = formatAIProviderDisplayName(
+            providerId: payload.providerId,
+            modelId: payload.modelId,
+            registry: store.aiAgentRegistry
+        )
 
-                statusIndicator
+        FloatingOverlayWindow(
+            store: store,
+            surface: .aiTaskWindow(card.id),
+            layerPriority: 30,
+            subOrder: store.floatingWindowZOrderIndex(for: .aiTaskWindow(card.id)),
+            baseFrame: adaptedFrame,
+            minSize: CGSize(width: 520, height: 380),
+            cornerRadius: 15,
+            elevation: 26,
+            margin: 12,
+            onCommitFrame: { finalFrame in
+                store.commitAITaskExpandedFrame(cardId: card.id, frame: finalFrame)
+            },
+            header: {
+                // Header Chrome
+                HStack(spacing: 8) {
+                    Button {
+                        onDismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 8.5, weight: .bold))
+                            .foregroundStyle(Color.black.opacity(0.65))
+                            .frame(width: 15, height: 15)
+                            .background(Circle().fill(Color(red: 1.0, green: 0.37, blue: 0.34)))
+                    }
+                    .buttonStyle(.plain)
+                    .summonTooltip("Close window (⌘W)", subtitle: "Keeps your task output and session history")
 
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(card.title)
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .lineLimit(1)
-                    HStack(spacing: 6) {
-                        Text(formatAIProviderDisplayName(providerId: payload.providerId, modelId: payload.modelId, registry: store.aiAgentRegistry))
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                        if let wt = runState.worktree {
-                            Button {
-                                NSWorkspace.shared.open(URL(fileURLWithPath: wt.worktreePath))
-                            } label: {
-                                Label(wt.branchName, systemImage: "arrow.triangle.branch")
-                                    .font(.system(size: 10.5, weight: .medium))
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 1)
-                                    .background(Capsule().fill(theme.accent.opacity(0.14)))
+                    statusIndicator
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(card.title)
+                            .font(.system(size: 13.5, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
+                            .foregroundStyle(theme.textPrimary)
+                            .lineLimit(1)
+                        HStack(spacing: 6) {
+                            ProviderBrandLabelView(
+                                providerId: payload.providerId,
+                                displayName: providerLabel,
+                                logoSize: 13,
+                                fontSize: 10.5
+                            )
+                            if let wt = runState.worktree {
+                                Button {
+                                    NSWorkspace.shared.open(URL(fileURLWithPath: wt.worktreePath))
+                                } label: {
+                                    Label(wt.branchName, systemImage: "arrow.triangle.branch")
+                                        .font(.system(size: 10.5, weight: .medium))
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 1)
+                                        .background(Capsule().fill(theme.accent.opacity(0.14)))
+                                }
+                                .buttonStyle(.plain)
+                                .summonTooltip("Reveal Git worktree folder")
                             }
-                            .buttonStyle(.plain)
-                            .help("Reveal isolated Git worktree folder")
                         }
                     }
-                }
 
-                Spacer()
+                    Spacer(minLength: 6)
 
-                Picker("", selection: $showRawLog) {
-                    Text("Clean UI").tag(false)
-                    Text("Raw Log").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 148)
-
-                if runState.status == .running || runState.status == .needsInput {
-                    Button {
-                        store.aiTaskManager.stopRun(cardId: card.id)
-                    } label: {
-                        Label("Stop", systemImage: "stop.fill")
-                            .font(.system(size: 11.5, weight: .medium))
+                    Picker("", selection: $showRawLog) {
+                        Text("Clean UI").tag(false)
+                        Text("Raw Log").tag(true)
                     }
-                    .controlSize(.small)
-                } else {
-                    Button {
-                        store.activateCard(cardId: card.id, forceNewAITaskRun: true)
-                    } label: {
-                        Label("Run Again", systemImage: "arrow.clockwise")
-                            .font(.system(size: 11.5, weight: .medium))
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 148)
+
+                    if runState.status == .running || runState.status == .needsInput {
+                        Button {
+                            store.aiTaskManager.stopRun(cardId: card.id)
+                        } label: {
+                            Label("Stop", systemImage: "stop.fill")
+                                .font(.system(size: 11.5, weight: .medium))
+                        }
+                        .controlSize(.small)
+                    } else {
+                        Button {
+                            store.activateCard(cardId: card.id, forceNewAITaskRun: true)
+                        } label: {
+                            Label("Run Again", systemImage: "arrow.clockwise")
+                                .font(.system(size: 11.5, weight: .medium))
+                        }
+                        .controlSize(.small)
                     }
-                    .controlSize(.small)
-                }
 
-                Button {
-                    onPinCard(card.id)
-                } label: {
-                    Image(systemName: "pin")
-                        .font(.system(size: 12))
-                }
-                .buttonStyle(.plain)
-                .help("Pin card to desktop")
+                    Button {
+                        onPinCard(card.id)
+                    } label: {
+                        Image(systemName: "pin")
+                            .font(.system(size: 12))
+                    }
+                    .buttonStyle(.plain)
+                    .summonTooltip("Pin to desktop", subtitle: "Float this task output over other apps")
 
-                Button {
-                    Task { await requestCleanUp() }
-                } label: {
-                    Image(systemName: "trash")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
+                    Button {
+                        Task { await requestCleanUp() }
+                    } label: {
+                        Image(systemName: "trash")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .summonTooltip("Clean up session & worktree")
                 }
-                .buttonStyle(.plain)
-                .help("Clean Up session & worktree")
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(Color.primary.opacity(0.04))
-
-            Divider().opacity(0.4)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+            },
+            content: {
+                VStack(spacing: 0) {
+                    Divider().opacity(0.4)
 
             // Pending Approval Banner (`Needs Input / Approval`)
             if let approval = runState.pendingApproval {
@@ -229,12 +275,9 @@ struct AITaskResultWindowView: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-        }
-        .frame(
-            width: max(520, payload.expandedFrame?.width ?? AITaskPayload.defaultExpandedSize.width),
-            height: max(380, payload.expandedFrame?.height ?? AITaskPayload.defaultExpandedSize.height)
+                }
+            }
         )
-        .contentPanelSurface(cornerRadius: 15, elevation: 26, isFocused: store.focusedSurface == .aiTaskWindow(card.id))
         .alert(
             "Worktree Has Unsaved Changes",
             isPresented: Binding(

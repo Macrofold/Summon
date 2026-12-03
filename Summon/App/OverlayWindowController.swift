@@ -273,6 +273,10 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
             self?.previousFrontmostApp
         }
 
+        store.overlayScreenFrameProvider = { [weak self] in
+            self?.panel?.frame
+        }
+
         store.onDismissAndAutoPaste = { [weak self] in
             guard let self else { return }
             let targetApp = self.previousFrontmostApp
@@ -503,7 +507,7 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
         holdTimerTask?.cancel()
         holdTimerTask = nil
         hideOverlayInternal(
-            restorePreviousApp: restorePreviousApp && wasInteractive,
+            restorePreviousApp: autoPasteAfterRestore || (restorePreviousApp && wasInteractive),
             autoPasteAfterRestore: autoPasteAfterRestore,
             fastFadeOverride: nil
         )
@@ -542,8 +546,11 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
             return
         }
 
+        // For Auto-Paste (⌘V), resign key and order out immediately so WindowServer returns key-window focus
+        // to the target app's input field cleanly without fighting an active fade animation.
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        if reduceMotion {
+        if reduceMotion || autoPasteAfterRestore {
+            panel.resignKey()
             panel.alphaValue = 0.0
             panel.orderOut(nil)
             isAnimatingOut = false
@@ -684,6 +691,7 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
         guard let app, !app.isTerminated else { return }
         guard app.bundleIdentifier != Bundle.main.bundleIdentifier else { return }
         guard !stateMachine.state.isVisible else { return }
+        NSApp.yieldActivation(to: app)
         app.activate()
     }
 
@@ -752,7 +760,25 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
             }
 
             if TerminalSession.isTerminalView(self.panel?.firstResponder) {
+                // Support standard macOS terminal Command shortcuts (⌘K clear, ⌘C copy, ⌘V paste, ⌘A select all)
+                // inside non-activating NSPanel where macOS's menu bar belongs to the background app.
+                if mods == [.command],
+                   let chars = event.charactersIgnoringModifiers?.lowercased(),
+                   TerminalSession.handleCommandShortcut(chars: chars, responder: self.panel?.firstResponder) {
+                    return nil
+                }
                 return event
+            }
+
+            // Delete / Forward-Delete deletes the currently focused canvas card (with prominent confirmation modal)
+            if (event.keyCode == 51 || event.keyCode == 117),
+               mods.intersection([.command, .option, .control]).isEmpty,
+               !self.isTextOrEmbeddedSurfaceFocused(),
+               !self.store.hasActiveModalOrPopover,
+               case .card(let focusedCardId) = self.store.focusedSurface {
+                self.promotePeekToInteractiveIfNeeded()
+                self.store.requestDeleteCard(cardId: focusedCardId)
+                return nil
             }
 
             // KeyCode 53 = Escape

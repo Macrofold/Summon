@@ -344,8 +344,13 @@ struct ManageProfilesModalView: View {
                             .foregroundStyle(store.isProfileSyncEnabled(profile.id) ? theme.textSecondary : .orange)
                     }
                     .controlSize(.small)
-                    .help(store.isProfileSyncEnabled(profile.id) ? "Synced — click to turn off sync" : "Local Only — click to enable sync")
-                    .accessibilityLabel("Toggle sync for \(profile.name)")
+                    .summonTooltip(
+                        store.isProfileSyncEnabled(profile.id) ? "Sync to the cloud (On)" : "Sync to the cloud (Off)",
+                        subtitle: store.isProfileSyncEnabled(profile.id)
+                            ? "This profile syncs to the cloud across your devices. Click to keep it local only."
+                            : "Local only on this Mac. Click to sync this profile to the cloud."
+                    )
+                    .accessibilityLabel("Toggle sync to the cloud for \(profile.name)")
 
                     // App Auto-Switch Binding Picker (`EXP08a`)
                     Menu {
@@ -373,15 +378,29 @@ struct ManageProfilesModalView: View {
                             }
                         }
                     } label: {
-                        Image(systemName: profile.appBindings.isEmpty ? "app.dashed" : "app.badge.checkmark")
-                            .font(.system(size: 12))
-                            .foregroundStyle(profile.appBindings.isEmpty ? theme.textSecondary : theme.accent)
+                        if let firstBundle = profile.appBindings.first?.macBundleIds.first {
+                            HStack(spacing: 3) {
+                                InstalledAppIconView(bundleId: firstBundle, size: 13)
+                                if profile.appBindings.count > 1 {
+                                    Text("+\(profile.appBindings.count - 1)")
+                                        .font(.system(size: 9.5, weight: .semibold))
+                                        .foregroundStyle(theme.accent)
+                                }
+                            }
+                        } else {
+                            Image(systemName: "app.dashed")
+                                .font(.system(size: 12))
+                                .foregroundStyle(theme.textSecondary)
+                        }
                     }
                     .menuStyle(.borderlessButton)
                     .fixedSize()
-                    .help(profile.appBindings.isEmpty
-                          ? "Bind apps for Auto-Profile Switching"
-                          : "Auto-switches for: \(profile.appBindings.map(\.displayName).joined(separator: ", "))")
+                    .summonTooltip(
+                        profile.appBindings.isEmpty ? "Bind apps to auto-switch" : "Auto-switches for apps",
+                        subtitle: profile.appBindings.isEmpty
+                            ? "Automatically open this profile when you summon over selected apps."
+                            : profile.appBindings.map(\.displayName).joined(separator: ", ")
+                    )
 
                     Button {
                         onDismiss()
@@ -392,7 +411,7 @@ struct ManageProfilesModalView: View {
                             .font(.system(size: 12))
                     }
                     .controlSize(.small)
-                    .help("History & Trash for \(profile.name)")
+                    .summonTooltip("History & 30-Day Trash", subtitle: "Recover deleted cards or inspect recent activity in \(profile.name)")
                     .accessibilityLabel("History and Trash for \(profile.name)")
 
                     Button {
@@ -403,7 +422,7 @@ struct ManageProfilesModalView: View {
                             .font(.system(size: 12))
                     }
                     .controlSize(.small)
-                    .help("Export profile as .summon.json")
+                    .summonTooltip("Export profile", subtitle: "Save \(profile.name) as a portable .summon.json file")
                     .accessibilityLabel("Export profile \(profile.name)")
 
                     Button("Rename") {
@@ -421,7 +440,10 @@ struct ManageProfilesModalView: View {
                     }
                     .controlSize(.small)
                     .disabled(store.profiles.count <= 1)
-                    .help(store.profiles.count <= 1 ? "Cannot delete the last remaining profile" : "Delete profile")
+                    .summonTooltip(
+                        store.profiles.count <= 1 ? "Cannot delete last profile" : "Delete profile",
+                        subtitle: store.profiles.count <= 1 ? "At least one profile must remain." : "Permanently remove \(profile.name) and its cards"
+                    )
                     .accessibilityLabel("Delete profile \(profile.name)")
                 }
             }

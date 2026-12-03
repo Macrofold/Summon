@@ -5,13 +5,21 @@ import AppKit
 
 public enum OverlayFocusedSurface: Equatable, Hashable, Sendable {
     case none
+    case zone(UUID)
     case masterList
     case card(UUID)
     case expandedBrowser(UUID)
+    case expandedTerminal(UUID)
     case cardEditor(UUID)
     case aiTaskWindow(UUID)
     case aiChatWindow(UUID)
     case modal
+}
+
+public enum TerminalCardViewState: Equatable, Sendable {
+    case hidden
+    case mini
+    case popout
 }
 
 public enum ProfileSwitcherAnchor: Equatable, Sendable {
@@ -274,13 +282,27 @@ public final class CanvasStore {
     public var isQuickJumpOpen: Bool = false
     public var isProfileLocked: Bool = false
     public var autoSwitchedAppName: String?
+    public var autoSwitchedAppBundleId: String?
     public var lastExternalAppName: String = ""
     public var isPeekingOverlay: Bool = false
     public var recentActivatedCardIds: [UUID] = []
 
-    // Active Surface Focus & Floating Browser Z-Order (click-to-focus + focused-only ⌘W close)
+    // Active Surface Focus, Floating Window Z-Order, Terminal View States, Tooltip Manager & HUD Bar Position
     public internal(set) var focusedSurface: OverlayFocusedSurface = .none
     public internal(set) var browserZOrder: [UUID] = []
+    public internal(set) var floatingWindowZOrder: [OverlayFocusedSurface] = []
+    public internal(set) var terminalViewStateByCardId: [UUID: TerminalCardViewState] = [:]
+    public let tooltipManager = SummonTooltipManager()
+    public var hudBarOrigin: CGPoint? = {
+        let d = UserDefaults.standard
+        if d.object(forKey: "summon.hudBarOriginX") != nil && d.object(forKey: "summon.hudBarOriginY") != nil {
+            return CGPoint(x: d.double(forKey: "summon.hudBarOriginX"), y: d.double(forKey: "summon.hudBarOriginY"))
+        }
+        return nil
+    }()
+    public var hudBarMeasuredSize: CGSize = CGSize(width: 440, height: 34)
+    /// Supplies the live OverlayPanel visible screen frame so Tear-Off Pinning spawns at the exact card position.
+    @ObservationIgnored public var overlayScreenFrameProvider: (() -> NSRect?)?
 
     // Hover & Highlight State (§6.2, §10, §11)
     public var highlightedCardId: UUID?
@@ -591,6 +613,7 @@ public final class CanvasStore {
         isProfileManagementOpen = false
         isNewProfilePromptOpen = false
         focusedSurface = .none
+        tooltipManager.hideAll()
         deleteBlockedParents = nil
         deleteConfirmationCardId = nil
         activeFillerSession = nil
@@ -611,7 +634,7 @@ public final class CanvasStore {
         }
     }
 
-    // MARK: - Surface Focus, Popovers & Focused-Only Window Close (⌘W)
+    // MARK: - Surface Focus, Popovers, Terminal Modes & Focused-Only Window Close (⌘W)
 
     /// Tracks which card or floating window inside the overlay currently holds focus.
     /// Returns `true` when focus moved to a different surface.
@@ -619,9 +642,17 @@ public final class CanvasStore {
     public func focusSurface(_ surface: OverlayFocusedSurface) -> Bool {
         let changed = (focusedSurface != surface)
         focusedSurface = surface
-        if case .expandedBrowser(let cardId) = surface {
+        switch surface {
+        case .expandedBrowser(let cardId):
             browserZOrder.removeAll { $0 == cardId }
             browserZOrder.append(cardId)
+            floatingWindowZOrder.removeAll { $0 == surface }
+            floatingWindowZOrder.append(surface)
+        case .expandedTerminal, .aiTaskWindow, .aiChatWindow, .cardEditor, .masterList:
+            floatingWindowZOrder.removeAll { $0 == surface }
+            floatingWindowZOrder.append(surface)
+        default:
+            break
         }
         return changed
     }
@@ -632,6 +663,10 @@ public final class CanvasStore {
 
     public func browserZOrderIndex(for cardId: UUID) -> Int {
         browserZOrder.firstIndex(of: cardId) ?? 0
+    }
+
+    public func floatingWindowZOrderIndex(for surface: OverlayFocusedSurface) -> Int {
+        floatingWindowZOrder.firstIndex(of: surface) ?? 0
     }
 
     /// Expanded browser cards in the active profile sorted back-to-front by most-recent focus order.
@@ -645,6 +680,100 @@ public final class CanvasStore {
             if lIdx != rIdx { return lIdx < rIdx }
             return lhs.id.uuidString < rhs.id.uuidString
         }
+    }
+
+    /// Pop-out floating Terminal cards in the active profile sorted back-to-front by most-recent focus order.
+    public var activePopoutTerminalCardsOrdered: [Card] {
+        let popouts = activeProfileCardsSorted.filter {
+            $0.cardType == .terminal && !pinnedCardIds.contains($0.id) && terminalViewState(for: $0) == .popout
+        }
+        return popouts.sorted { lhs, rhs in
+            let lIdx = floatingWindowZOrderIndex(for: .expandedTerminal(lhs.id))
+            let rIdx = floatingWindowZOrderIndex(for: .expandedTerminal(rhs.id))
+            if lIdx != rIdx { return lIdx < rIdx }
+            return lhs.id.uuidString < rhs.id.uuidString
+        }
+    }
+
+    /// Mutually exclusive Terminal display state: `.mini` (inside card), `.popout` (floating window), or `.hidden`.
+    public func terminalViewState(for card: Card) -> TerminalCardViewState {
+        guard card.cardType == .terminal else { return .hidden }
+        if pinnedCardIds.contains(card.id) { return .hidden }
+        if let explicit = terminalViewStateByCardId[card.id] {
+            return explicit
+        }
+        return card.showMiniTerminalOnCard ? .mini : .hidden
+    }
+
+    /// Pops a Terminal card out into a movable floating window and remembers Pop-Out as its preferred mode.
+    public func popOutTerminal(cardId: UUID) {
+        guard let card = cardsById[cardId], card.cardType == .terminal else { return }
+        setShowMiniTerminalOnCard(cardId: cardId, show: false)
+        terminalViewStateByCardId[cardId] = .popout
+        _ = focusSurface(.expandedTerminal(cardId))
+    }
+
+    /// Docks a popped-out Terminal back into its card tile and remembers Mini display as its preferred mode.
+    public func dockTerminalToCard(cardId: UUID) {
+        guard let card = cardsById[cardId], card.cardType == .terminal else { return }
+        setShowMiniTerminalOnCard(cardId: cardId, show: true)
+        terminalViewStateByCardId[cardId] = .mini
+        _ = focusSurface(.card(cardId))
+    }
+
+    /// Hides the Terminal display (from either Mini or Pop-Out) WITHOUT stopping its running shell/process
+    /// and WITHOUT overwriting the card's remembered Mini vs. Pop-Out preference.
+    public func hideTerminalView(cardId: UUID) {
+        terminalViewStateByCardId[cardId] = .hidden
+        if focusedSurface == .expandedTerminal(cardId) {
+            focusedSurface = .card(cardId)
+        }
+    }
+
+    /// Stops & terminates the Terminal's underlying process to reclaim memory and closes its display,
+    /// preserving the card's remembered Mini vs. Pop-Out preference for the next click.
+    public func closeAndStopTerminal(cardId: UUID) {
+        terminalManager.terminateSession(for: cardId)
+        terminalViewStateByCardId[cardId] = .hidden
+        if focusedSurface == .expandedTerminal(cardId) {
+            focusedSurface = .none
+        }
+    }
+
+    public func commitHudBarOrigin(_ origin: CGPoint?) {
+        hudBarOrigin = origin
+        let d = UserDefaults.standard
+        if let origin {
+            d.set(Double(origin.x), forKey: "summon.hudBarOriginX")
+            d.set(Double(origin.y), forKey: "summon.hudBarOriginY")
+        } else {
+            d.removeObject(forKey: "summon.hudBarOriginX")
+            d.removeObject(forKey: "summon.hudBarOriginY")
+        }
+    }
+
+    public func commitTerminalExpandedFrame(cardId: UUID, frame: CGRect) {
+        guard let existing = cardsById[cardId], existing.cardType == .terminal else { return }
+        mutateCard(cardId) { card in
+            card.browserExpandedFrame = StoredRect(frame)
+        }
+        commitPendingSaveAsyncIfDirty()
+    }
+
+    public func commitAITaskExpandedFrame(cardId: UUID, frame: CGRect) {
+        guard let existing = cardsById[cardId], existing.cardType == .aiTask else { return }
+        var payload = existing.typePayload.aiTaskPayload ?? AITaskPayload()
+        payload.expandedFrame = StoredRect(frame)
+        updateCardTypePayload(cardId: cardId, typePayload: .aiTask(payload))
+        commitPendingSaveAsyncIfDirty()
+    }
+
+    public func commitAIChatExpandedFrame(cardId: UUID, frame: CGRect) {
+        guard let existing = cardsById[cardId], existing.cardType == .aiChat else { return }
+        var payload = existing.typePayload.aiChatPayload ?? AIChatPayload()
+        payload.expandedFrame = StoredRect(frame)
+        updateCardTypePayload(cardId: cardId, typePayload: .aiChat(payload))
+        commitPendingSaveAsyncIfDirty()
     }
 
     public func expandBrowser(card: Card, urlOverride: String? = nil) {
@@ -772,6 +901,13 @@ public final class CanvasStore {
             }
             closeBrowser(cardId: cardId)
             return true
+        case .expandedTerminal(let cardId):
+            guard let card = cardsById[cardId], terminalViewState(for: card) == .popout else {
+                focusedSurface = .none
+                return false
+            }
+            closeAndStopTerminal(cardId: cardId)
+            return true
         case .cardEditor(let cardId):
             guard editingCardId == cardId else {
                 focusedSurface = .none
@@ -797,7 +933,7 @@ public final class CanvasStore {
             return true
         case .modal:
             return closeTopmostModal()
-        case .none, .masterList, .card:
+        case .none, .zone, .masterList, .card:
             return false
         }
     }
@@ -805,6 +941,7 @@ public final class CanvasStore {
     /// Handles Escape key strictly in innermost-first order (§4.2, UI Blueprint §4.3).
     /// Returns `true` if Escape was consumed internally (overlay stays open); `false` if overlay should hide.
     public func handleEscapeKey() -> Bool {
+        tooltipManager.hideAll()
         if !macroEngine.activeRunsByCardId.isEmpty { macroEngine.stopAll(); return true }
         if closeTopmostModal() { return true }
         if editingCardId != nil { closeEditor(); return true }
@@ -816,6 +953,10 @@ public final class CanvasStore {
         if let openChatId = aiQuickChatManager.expandedCardId {
             aiQuickChatManager.minimize(cardId: openChatId)
             if case .aiChatWindow = focusedSurface { focusedSurface = .card(openChatId) }
+            return true
+        }
+        if let topPopoutTerminal = activePopoutTerminalCardsOrdered.last {
+            hideTerminalView(cardId: topPopoutTerminal.id)
             return true
         }
         // Minimize topmost focused/recent expanded browser card before dismissing the whole overlay
@@ -1271,6 +1412,16 @@ public final class CanvasStore {
             copyWholeCard(cardId: cardId, skipAutoPaste: skipAutoPaste, allowInactiveProfile: allowInactiveProfile)
         case .terminal:
             let effectiveDir = effectiveTerminalConfig(for: card).effectiveDirectory
+            let preferMini = card.showMiniTerminalOnCard
+            if !pinnedCardIds.contains(card.id) {
+                if preferMini {
+                    terminalViewStateByCardId[card.id] = .mini
+                    _ = focusSurface(.card(card.id))
+                } else {
+                    terminalViewStateByCardId[card.id] = .popout
+                    _ = focusSurface(.expandedTerminal(card.id))
+                }
+            }
             runTemplateWithPlaceholders(
                 for: card,
                 template: card.terminalCommand,
@@ -1734,9 +1885,11 @@ public final class CanvasStore {
     }
 
     public func setShowMiniTerminalOnCard(cardId: UUID, show: Bool) {
-        guard let existing = cardsById[cardId], existing.cardType == .terminal, existing.showMiniTerminalOnCard != show else { return }
-        mutateCard(cardId) { card in
-            card.showMiniTerminalOnCard = show
+        guard let existing = cardsById[cardId], existing.cardType == .terminal else { return }
+        if existing.showMiniTerminalOnCard != show {
+            mutateCard(cardId) { card in
+                card.showMiniTerminalOnCard = show
+            }
         }
     }
 
@@ -2138,11 +2291,13 @@ public final class CanvasStore {
         lastExternalAppName = appName ?? ""
         guard settings.autoSwitchProfiles, !isProfileLocked else {
             autoSwitchedAppName = nil
+            autoSwitchedAppBundleId = nil
             return false
         }
         guard let bundleId = bundleId?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
               !bundleId.isEmpty else {
             autoSwitchedAppName = nil
+            autoSwitchedAppBundleId = nil
             return false
         }
         if cachedBundleIdToProfile == nil {
@@ -2151,12 +2306,14 @@ public final class CanvasStore {
         guard let match = cachedBundleIdToProfile?[bundleId],
               profiles.contains(where: { $0.id == match.profileId }) else {
             autoSwitchedAppName = nil
+            autoSwitchedAppBundleId = nil
             return false
         }
         if activeProfileId != match.profileId {
             switchProfile(to: match.profileId)
         }
         autoSwitchedAppName = appName?.isEmpty == false ? appName : match.displayName
+        autoSwitchedAppBundleId = bundleId
         return true
     }
 
@@ -2437,6 +2594,7 @@ public final class CanvasStore {
         guard !removedIds.isEmpty else { return }
         for cardId in removedIds {
             terminalManager.terminateSession(for: cardId)
+            terminalViewStateByCardId.removeValue(forKey: cardId)
             closeBrowser(cardId: cardId)
             aiTaskManager.stopRun(cardId: cardId)
             aiQuickChatManager.stopAndReset(cardId: cardId)
@@ -2444,7 +2602,7 @@ public final class CanvasStore {
             runtimeRegistry.clearState(for: cardId)
             onUnpinCard?(cardId)
             switch focusedSurface {
-            case .card(cardId), .expandedBrowser(cardId), .cardEditor(cardId), .aiTaskWindow(cardId), .aiChatWindow(cardId):
+            case .card(cardId), .expandedBrowser(cardId), .expandedTerminal(cardId), .cardEditor(cardId), .aiTaskWindow(cardId), .aiChatWindow(cardId):
                 focusedSurface = .none
             default:
                 break

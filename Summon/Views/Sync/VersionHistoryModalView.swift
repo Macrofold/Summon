@@ -210,6 +210,7 @@ struct VersionHistoryModalView: View {
             }
         }
         .focusable()
+        .focusEffectDisabled()
         .focused($isTimelineFocused)
         .onKeyPress(.downArrow) {
             moveSelection(delta: 1)

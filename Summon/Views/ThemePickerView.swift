@@ -207,7 +207,7 @@ struct SurfaceEffectPickerView: View {
                 onHoverChanged(nil)
             }
         }
-        .help("\(material.displayName) — \(material.detailedDescription)\nTags: \(material.tags.joined(separator: " • "))")
+        .summonTooltip(material.displayName, subtitle: "\(material.detailedDescription) · \(material.tags.joined(separator: " • "))")
         .accessibilityLabel("\(material.displayName). \(material.detailedDescription)")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
@@ -382,7 +382,7 @@ struct ThemePreviewCardView: View {
             isHovering = hovering
             onHoverChanged?(hovering)
         }
-        .help("\(appTheme.name) (\(displayedMaterial.displayName))\n\(appTheme.detailedDescription)\nTags: \(appTheme.tags.joined(separator: " • "))")
+        .summonTooltip("\(appTheme.name) (\(displayedMaterial.displayName))", subtitle: appTheme.detailedDescription)
         .accessibilityLabel("\(appTheme.name) theme. \(appTheme.detailedDescription)")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }

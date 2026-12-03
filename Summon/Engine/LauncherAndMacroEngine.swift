@@ -102,9 +102,10 @@ public enum LauncherExecutor {
                 if accessed { targetURL.stopAccessingSecurityScopedResource() }
                 return .failure(.launchFailed("Path not found on this Mac: \(trimmed)"))
             }
+            let resolvedURL = targetURL
             let openErr: Error? = await withCheckedContinuation { continuation in
-                NSWorkspace.shared.open(targetURL, configuration: NSWorkspace.OpenConfiguration()) { _, error in
-                    if accessed { targetURL.stopAccessingSecurityScopedResource() }
+                NSWorkspace.shared.open(resolvedURL, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+                    if accessed { resolvedURL.stopAccessingSecurityScopedResource() }
                     continuation.resume(returning: error)
                 }
             }

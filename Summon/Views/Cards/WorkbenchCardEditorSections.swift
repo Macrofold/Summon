@@ -148,7 +148,7 @@ private struct ChecklistEditorRow: View {
             }
             .buttonStyle(.plain)
             .disabled(!canMoveUp)
-            .help("Move item up")
+            .summonTooltip("Move item up")
 
             Button(action: onMoveDown) {
                 Image(systemName: "chevron.down")
@@ -157,7 +157,7 @@ private struct ChecklistEditorRow: View {
             }
             .buttonStyle(.plain)
             .disabled(!canMoveDown)
-            .help("Move item down")
+            .summonTooltip("Move item down")
 
             Button(action: onToggleDefaultChecked) {
                 Image(systemName: item.defaultChecked ? "star.fill" : "star")
@@ -165,7 +165,7 @@ private struct ChecklistEditorRow: View {
                     .foregroundStyle(item.defaultChecked ? .orange : .secondary)
             }
             .buttonStyle(.plain)
-            .help("Default checked on Reset")
+            .summonTooltip("Default checked on Reset")
 
             Button(role: .destructive, action: onDelete) {
                 Image(systemName: "trash")
@@ -672,7 +672,7 @@ private struct MacroEditorSection: View {
                         .buttonStyle(.plain)
                         .disabled(idx == 0)
                         .foregroundStyle(idx > 0 ? .secondary : .quaternary)
-                        .help("Move step up")
+                        .summonTooltip("Move step up")
 
                         Button {
                             mutate { p in
@@ -685,7 +685,7 @@ private struct MacroEditorSection: View {
                         .buttonStyle(.plain)
                         .disabled(idx >= payload.steps.count - 1)
                         .foregroundStyle(idx < payload.steps.count - 1 ? .secondary : .quaternary)
-                        .help("Move step down")
+                        .summonTooltip("Move step down")
 
                         Button(role: .destructive) {
                             mutate { $0.steps.removeAll { $0.id == stepId } }

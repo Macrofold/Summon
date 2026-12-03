@@ -287,7 +287,7 @@ struct InlineMergeTagFillerPopover: View {
                     .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
-            .help("Cancel (Esc)")
+            .summonTooltip("Cancel", subtitle: "Esc")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -443,17 +443,52 @@ private final class InlineTagAttachmentViewProvider: NSTextAttachmentViewProvide
         let maxContainerW = textContainer?.size.width ?? 480
         nonisolated(unsafe) let provider = self
         return MainActor.assumeIsolated {
-            let fitting = provider.view?.fittingSize ?? CGSize(width: 84, height: 24)
-            let maxW = max(120, maxContainerW - 8)
-            let width = min(maxW, max(44, fitting.width))
-            let height = max(22, fitting.height)
+            let measured: CGSize
+            if let pillField = provider.view as? InlinePillTextField {
+                measured = pillField.intrinsicContentSize
+            } else {
+                measured = provider.view?.fittingSize ?? CGSize(width: 84, height: 24)
+            }
+            let maxW = max(140, maxContainerW - 8)
+            let width = min(maxW, max(52, measured.width))
+            let height = max(23, measured.height)
             return CGRect(x: 0, y: -5, width: width, height: height)
         }
     }
 }
 
+/// Vertically centered, horizontally padded cell so inline merge-tag pills stay single-line and legible.
+private final class InlinePillTextFieldCell: NSTextFieldCell {
+    private let horizontalInset: CGFloat = 8
+
+    override func drawingRect(forBounds rect: NSRect) -> NSRect {
+        let base = super.drawingRect(forBounds: rect)
+        let textHeight = cellSize(forBounds: rect).height
+        let yOffset = max(0, floor((rect.height - textHeight) * 0.5))
+        return NSRect(
+            x: base.origin.x + horizontalInset,
+            y: rect.origin.y + yOffset,
+            width: max(8, base.width - horizontalInset * 2),
+            height: min(rect.height, textHeight)
+        )
+    }
+
+    override func edit(withFrame rect: NSRect, in controlView: NSView, editor textObj: NSText, delegate: Any?, event: NSEvent?) {
+        super.edit(withFrame: drawingRect(forBounds: rect), in: controlView, editor: textObj, delegate: delegate, event: event)
+    }
+
+    override func select(withFrame rect: NSRect, in controlView: NSView, editor textObj: NSText, delegate: Any?, start selStart: Int, length selLength: Int) {
+        super.select(withFrame: drawingRect(forBounds: rect), in: controlView, editor: textObj, delegate: delegate, start: selStart, length: selLength)
+    }
+}
+
 /// Custom single-line `NSTextField` supporting `Tab`/`Shift+Tab` jump, `↓` recent values popup, `Enter`/`⌘Enter`/`⌥Enter` submit, and `Esc` cancel.
 private final class InlinePillTextField: NSTextField {
+    override class var cellClass: AnyClass? {
+        get { InlinePillTextFieldCell.self }
+        set {}
+    }
+
     var canonicalKey: String = ""
     var occurrenceId: String = ""
     var onTabNext: (() -> Void)?
@@ -464,11 +499,10 @@ private final class InlinePillTextField: NSTextField {
     var onIntrinsicSizeChanged: (() -> Void)?
 
     override var intrinsicContentSize: NSSize {
-        let base = super.intrinsicContentSize
         let displayStr = stringValue.isEmpty ? (placeholderString ?? "") : stringValue
         let fontToMeasure = font ?? NSFont.systemFont(ofSize: 13, weight: .medium)
         let measured = (displayStr as NSString).size(withAttributes: [.font: fontToMeasure]).width
-        return NSSize(width: min(320, max(76, ceil(measured) + 22)), height: max(23, base.height))
+        return NSSize(width: min(360, max(92, ceil(measured) + 28)), height: 25)
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -723,6 +757,11 @@ private struct InlineMergeTagTextSurface: NSViewRepresentable {
                 tf.placeholderString = isOptional ? "\(spec.displayLabel) (optional)" : spec.displayLabel
                 tf.stringValue = currentVal
                 tf.font = NSFont.systemFont(ofSize: 13, weight: .medium)
+                tf.usesSingleLineMode = true
+                tf.lineBreakMode = .byClipping
+                tf.cell?.wraps = false
+                tf.cell?.isScrollable = true
+                tf.alignment = .left
                 tf.isBezeled = false
                 tf.drawsBackground = true
                 tf.backgroundColor = accentColor.withAlphaComponent(isDark ? 0.22 : 0.12)

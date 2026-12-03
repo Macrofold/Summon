@@ -44,16 +44,19 @@ public enum SpatialZoneContainment {
 }
 
 /// Layer 2.5 Dual-Shape Minimizable Spatial Zones Layer (`EXP08b`, `OQ-FLOW-03`, `OQ-FLOW-04`).
-/// Rendered strictly ABOVE `ShiftGridOverlayLayer` (Layer 2) and BELOW `DedicatedCardsLayer` (Layer 3).
-/// Interior fill uses `.allowsHitTesting(false)` so clicking empty interior space dismisses Summon cleanly!
+/// Isolated inside its own `ZStack` strictly ABOVE `ShiftGridOverlayLayer` (Layer 2) and BELOW `DedicatedCardsLayer` (Layer 3),
+/// so per-zone `.zIndex` ordering NEVER escapes above cards, Master List, Card Editor, or Modals.
 struct SpatialZonesLayerView: View {
     let store: CanvasStore
 
     var body: some View {
         let usableSize = store.usableCanvasSize
-        ForEach(store.activeZonesOrdered) { zone in
-            SpatialZoneItemView(zone: zone, usableSize: usableSize, store: store)
+        ZStack(alignment: .topLeading) {
+            ForEach(store.activeZonesOrdered) { zone in
+                SpatialZoneItemView(zone: zone, usableSize: usableSize, store: store)
+            }
         }
+        .frame(width: usableSize.width, height: usableSize.height, alignment: .topLeading)
     }
 }
 
@@ -67,9 +70,11 @@ private struct SpatialZoneItemView: View {
     @State private var liveResizeFrame: CGRect? = nil
     @State private var resizeStartFrame: CGRect? = nil
     @State private var isDragging: Bool = false
+    @State private var dragStartOrigin: CGPoint? = nil
     @State private var dragStartMembers: Set<UUID> = []
     @FocusState private var isTitleFieldFocused: Bool
     @Environment(\.resolvedTheme) private var theme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     private var activeDragDelta: CGSize {
         if let drag = store.activeZoneDrag, drag.zoneId == zone.id {
@@ -105,18 +110,40 @@ private struct SpatialZoneItemView: View {
             browserManager: store.browserManager
         )
 
-        ZStack(alignment: .topLeading) {
-            // 1. Translucent Zone Fill & Hairline Border (pass-through interior when expanded per OQ-FLOW-03!)
-            RoundedRectangle(cornerRadius: zone.isMinimized ? 14 : 16, style: .continuous)
-                .fill(tintColor.opacity(zone.isMinimized ? (theme.isDark ? 0.22 : 0.14) : (theme.isDark ? 0.10 : 0.065)))
-                .overlay(
-                    RoundedRectangle(cornerRadius: zone.isMinimized ? 14 : 16, style: .continuous)
-                        .strokeBorder(tintColor.opacity(zone.isMinimized ? 0.42 : 0.28), lineWidth: 1.2)
-                )
-                .allowsHitTesting(false)
+        let cornerRadius: CGFloat = zone.isMinimized ? 14 : 16
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let isFocused = (store.focusedSurface == .zone(zone.id))
 
-            // 2. Interactive Header Strip / Minimized Tile placed below 8-edge resize perimeter,
-            // with top-right action controls inset slightly so top/corner resize strips always work cleanly!
+        ZStack(alignment: .topLeading) {
+            // 1. Frosted Blurred Zone Surface & Border (actual interactive card — blocks click-through dismissal
+            //    and prevents background desktop text from clashing with zone headers and cards!)
+            ZStack {
+                if !reduceTransparency {
+                    VisualEffectView(
+                        material: theme.isDark ? .hudWindow : .popover,
+                        blendingMode: .behindWindow,
+                        state: .active,
+                        maskAlpha: 0.92
+                    )
+                }
+                theme.panelSurface.opacity(reduceTransparency ? 0.96 : (theme.isDark ? 0.56 : 0.66))
+                tintColor.opacity(zone.isMinimized ? (theme.isDark ? 0.22 : 0.14) : (theme.isDark ? 0.14 : 0.09))
+            }
+            .clipShape(shape)
+            .overlay(
+                shape.strokeBorder(
+                    isFocused ? theme.accent.opacity(0.75) : tintColor.opacity(zone.isMinimized ? 0.44 : 0.34),
+                    lineWidth: isFocused ? 1.6 : 1.2
+                )
+            )
+            .shadow(color: Color.black.opacity(theme.isDark ? 0.22 : 0.07), radius: 10, y: 4)
+            .contentShape(shape)
+            .onTapGesture {
+                _ = store.focusSurface(.zone(zone.id))
+            }
+            .contextMenu { zoneContextMenu }
+
+            // 2. Interactive Header Strip / Minimized Tile placed cleanly inside the full top bar
             if zone.isMinimized {
                 minimizedContent(memberCount: memberIds.count, badge: aggregateBadge)
                     .frame(width: frame.width, height: frame.height)
@@ -128,7 +155,8 @@ private struct SpatialZoneItemView: View {
                     .contextMenu { zoneContextMenu }
             } else {
                 expandedHeaderStrip(memberCount: memberIds.count, badge: aggregateBadge)
-                    .frame(width: frame.width, height: 28, alignment: .leading)
+                    .frame(width: frame.width, height: 30, alignment: .leading)
+                    .contentShape(Rectangle())
                     .gesture(zoneDragGesture(currentFrame: frame, memberIds: memberIds))
                     .contextMenu { zoneContextMenu }
             }
@@ -142,6 +170,9 @@ private struct SpatialZoneItemView: View {
                     guard let start = resizeStartFrame else { return }
                     let minSize = zone.isMinimized ? SpatialZone.minimumCollapsedSize : SpatialZone.minimumExpandedSize
                     let shiftHeld = NSEvent.modifierFlags.contains(.shift)
+                    if store.isShiftSnappingActive != shiftHeld {
+                        store.isShiftSnappingActive = shiftHeld
+                    }
                     let clamped = GeometryAdapter.resizedRect(
                         from: start,
                         edge: edge,
@@ -152,6 +183,7 @@ private struct SpatialZoneItemView: View {
                         snapToGrid: shiftHeld
                     )
                     liveResizeFrame = clamped
+                    store.activeSnapPoint = shiftHeld ? GeometryAdapter.activeSnapGuidePoint(for: clamped, edge: edge) : nil
                 },
                 onResizeEnded: { _ in
                     if let finalFrame = liveResizeFrame {
@@ -159,11 +191,13 @@ private struct SpatialZoneItemView: View {
                     }
                     liveResizeFrame = nil
                     resizeStartFrame = nil
+                    store.activeSnapPoint = nil
+                    store.isShiftSnappingActive = false
                 }
             )
             .frame(width: frame.width, height: frame.height)
 
-            // 4. Top-right Zone controls rendered above the resize overlay, inset away from outer 6 pt resize handles
+            // 4. Top-right Zone controls rendered above the resize overlay, inset away from outer 4-6 pt resize handles
             HStack(spacing: 6) {
                 Spacer()
                 Menu {
@@ -172,12 +206,13 @@ private struct SpatialZoneItemView: View {
                     Image(systemName: "ellipsis")
                         .font(.system(size: 10.5))
                         .foregroundStyle(theme.textSecondary)
-                        .frame(width: 18, height: 18)
+                        .frame(width: 20, height: 20)
                         .contentShape(Rectangle())
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
+                .summonTooltip("Zone options", subtitle: "Change tint, minimize, or delete zone")
 
                 Button {
                     store.toggleZoneMinimized(zoneId: zone.id)
@@ -185,17 +220,18 @@ private struct SpatialZoneItemView: View {
                     Image(systemName: zone.isMinimized ? "plus" : "minus")
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(theme.textSecondary)
-                        .frame(width: 18, height: 18)
+                        .frame(width: 20, height: 20)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(zone.isMinimized ? "Expand zone" : "Minimize zone into a compact tile")
+                .summonTooltip(zone.isMinimized ? "Expand zone" : "Minimize zone", subtitle: zone.isMinimized ? "Restore cards inside this zone" : "Collapse zone and its cards into a compact tile")
             }
             .padding(.top, 5)
             .padding(.trailing, 8)
             .frame(width: frame.width, alignment: .topTrailing)
         }
         .frame(width: frame.width, height: frame.height)
+        .trackOverlayFocusSurface(.zone(zone.id), layerPriority: 5, subOrder: zone.zIndex)
         .offset(x: frame.minX + activeDragDelta.width, y: frame.minY + activeDragDelta.height)
         .zIndex(Double(zone.zIndex))
     }
@@ -302,19 +338,30 @@ private struct SpatialZoneItemView: View {
             .onChanged { value in
                 if !isDragging {
                     isDragging = true
+                    dragStartOrigin = currentFrame.origin
                     // Option-drag moves ONLY the zone frame without moving member cards!
                     let frameOnly = NSEvent.modifierFlags.contains(.option)
                     dragStartMembers = (frameOnly || zone.isMinimized) ? [] : Set(memberIds)
                 }
+                let origin = dragStartOrigin ?? currentFrame.origin
                 let shiftHeld = NSEvent.modifierFlags.contains(.shift)
-                let rawDx = shiftHeld ? round(value.translation.width / 16) * 16 : value.translation.width
-                let rawDy = shiftHeld ? round(value.translation.height / 16) * 16 : value.translation.height
-                let minDx = 8.0 - currentFrame.minX
-                let maxDx = max(minDx, usableSize.width - currentFrame.width - 8.0 - currentFrame.minX)
-                let minDy = 8.0 - currentFrame.minY
-                let maxDy = max(minDy, usableSize.height - currentFrame.height - 8.0 - currentFrame.minY)
-                let dx = max(minDx, min(maxDx, rawDx))
-                let dy = max(minDy, min(maxDy, rawDy))
+                if store.isShiftSnappingActive != shiftHeld {
+                    store.isShiftSnappingActive = shiftHeld
+                }
+                let rawOrigin = CGPoint(
+                    x: origin.x + value.translation.width,
+                    y: origin.y + value.translation.height
+                )
+                let positioned = GeometryAdapter.clampedSnappedOrigin(
+                    rawOrigin,
+                    size: currentFrame.size,
+                    usableSize: usableSize,
+                    snapToGrid: shiftHeld,
+                    margin: 8
+                )
+                let dx = positioned.x - origin.x
+                let dy = positioned.y - origin.y
+                store.activeSnapPoint = shiftHeld ? positioned : nil
                 store.activeZoneDrag = ActiveZoneDragState(
                     zoneId: zone.id,
                     memberCardIds: dragStartMembers,
@@ -330,7 +377,10 @@ private struct SpatialZoneItemView: View {
                     )
                 }
                 store.activeZoneDrag = nil
+                store.activeSnapPoint = nil
+                store.isShiftSnappingActive = false
                 isDragging = false
+                dragStartOrigin = nil
                 dragStartMembers = []
             }
     }

@@ -221,7 +221,7 @@ struct EmbeddedReferenceInlineView: View {
                         )
                 }
                 .buttonStyle(.plain)
-                .help("Edit referenced card")
+                .summonTooltip("Edit referenced card")
                 .accessibilityLabel("Edit referenced card \(card?.title ?? "")")
             }
         }

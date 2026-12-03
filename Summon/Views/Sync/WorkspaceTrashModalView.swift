@@ -165,7 +165,7 @@ struct WorkspaceTrashModalView: View {
                     .font(.system(size: 11.5))
             }
             .controlSize(.small)
-            .help("Delete Permanently")
+            .summonTooltip("Delete Permanently")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)

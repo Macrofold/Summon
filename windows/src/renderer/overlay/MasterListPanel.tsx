@@ -5,8 +5,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
   adaptedMasterListFrame,
-  clampedDragOrigin,
-  snapToGrid,
+  clampedSnappedOrigin,
 } from '../../shared/geometryAdapter';
 import { SEARCH_TIER_LABEL, searchIndexedCards } from '../../shared/searchEngine';
 import { CARD_TYPE_META, MIN_MASTER_LIST_SIZE, StoredRect } from '../../shared/types';
@@ -30,7 +29,6 @@ export const MasterListPanel: React.FC = () => {
   const isFocusedSurface = useCanvasStore((s) => s.focusedSurface.kind === 'masterList');
   const focusSurface = useCanvasStore((s) => s.focusSurface);
   const mutate = useCanvasStore((s) => s.mutate);
-  const activateCard = useCanvasStore((s) => s.activateCard);
   const openCardEditor = useCanvasStore((s) => s.openCardEditor);
   const setCardTypePickerOpen = useCanvasStore((s) => s.setCardTypePickerOpen);
   const createZone = useCanvasStore((s) => s.createZone);
@@ -110,11 +108,11 @@ export const MasterListPanel: React.FC = () => {
       x: drag.originX + (e.clientX - drag.startX),
       y: drag.originY + (e.clientY - drag.startY),
     };
-    const proposed = isShift ? snapToGrid(raw) : raw;
-    const clamped = clampedDragOrigin(
-      proposed,
+    const clamped = clampedSnappedOrigin(
+      raw,
       { width: activeFrame.width, height: activeFrame.height },
-      usableSize
+      usableSize,
+      isShift
     );
     const next: StoredRect = { ...activeFrame, x: clamped.x, y: clamped.y };
     drag.latest = next;
@@ -391,11 +389,21 @@ export const MasterListPanel: React.FC = () => {
                   <div
                     role="button"
                     tabIndex={0}
-                    onClick={(e) => void activateCard(card.id, { skipAutoPaste: e.altKey })}
+                    onClick={() => {
+                      if (card.isDedicatedVisible) {
+                        void mutate({ type: 'bringCardToFront', cardId: card.id });
+                        setHighlightedCardId(card.id);
+                      }
+                      focusSurface({ kind: 'card', cardId: card.id });
+                    }}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
-                        void activateCard(card.id, { skipAutoPaste: e.altKey });
+                        if (card.isDedicatedVisible) {
+                          void mutate({ type: 'bringCardToFront', cardId: card.id });
+                          setHighlightedCardId(card.id);
+                        }
+                        focusSurface({ kind: 'card', cardId: card.id });
                       }
                     }}
                     onMouseEnter={() => setHighlightedCardId(card.id)}

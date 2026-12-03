@@ -14,6 +14,7 @@ struct OverlayRootView: View {
             onDismissBackdrop: onDismissBackdrop,
             onOpenSettings: onOpenSettings
         )
+        .environment(\.summonTooltipManager, store.tooltipManager)
         .applyAppTheme(store: store)
     }
 }
@@ -59,7 +60,7 @@ private struct OverlayThemedCanvasView: View {
             ShiftGridOverlayLayer(store: store)
                 .allowsHitTesting(false)
 
-            // 2.5 Dual-Shape Minimizable Spatial Zones (strictly behind Dedicated Cards; pass-through interior!)
+            // 2.5 Dual-Shape Minimizable Spatial Zones (isolated ZStack strictly behind Dedicated Cards & all windows!)
             SpatialZonesLayerView(store: store)
 
             // 3. Dedicated Canvas Cards — positioned via .offset so hit-testing & focus never bleed outside card bounds
@@ -82,13 +83,13 @@ private struct OverlayThemedCanvasView: View {
             // 6. Movable, 8-edge-resizable Master List Panel
             MasterListLayer(store: store)
 
-            // 7. Expanded Embedded Browser Cards (float cleanly above canvas & Master List; remember last expanded size)
-            ExpandedBrowsersLayer(store: store)
+            // 7. Floating Movable Card Windows (Expanded Browsers, Pop-Out Terminals, AI Quick Chat, AI Task Results)
+            FloatingCardWindowsLayer(store: store)
 
             // 8. Floating Shared Card Editor
             EditorLayer(store: store)
 
-            // 9. Top HUD Pill, Copy Confirmation & Status Banners
+            // 9. Movable Centered Top Control Bar, Copy Confirmation & Status Banners
             OverlayTopChromeLayer(store: store, onOpenSettings: onOpenSettings)
 
             // 9.5 In-Overlay Anchored Popovers (Profile Switcher & Theme Studio — reliable inside non-activating NSPanel)
@@ -97,6 +98,9 @@ private struct OverlayThemedCanvasView: View {
 
             // 10. Floating Modals (Card Type Picker, New Profile, Manage Profiles, Delete, History, Trash, Sync)
             OverlayModalsLayer(store: store, onOpenSettings: onOpenSettings)
+
+            // 11. Universal Instant (0 ms) Styled Tooltip Host
+            SummonTooltipOverlayHost(manager: store.tooltipManager, containerSize: usableSize)
         }
         .frame(width: usableSize.width, height: usableSize.height, alignment: .topLeading)
         .coordinateSpace(name: "canvasSpace")
@@ -210,7 +214,8 @@ private struct DedicatedCardsLayer: View {
         let usableSize = store.usableCanvasSize
         let activeDrag = store.activeZoneDrag
         let copiedCardId = store.copiedToast?.cardId
-        ForEach(store.activeDedicatedCardsOrdered) { card in
+        let pinnedIds = store.pinnedCardIds
+        ForEach(store.activeDedicatedCardsOrdered.filter { !pinnedIds.contains($0.id) }) { card in
             let displayFrame = GeometryAdapter.adaptedCardFrame(
                 stored: card.frame.cgRect,
                 usableSize: usableSize
@@ -282,13 +287,50 @@ private struct EditorLayer: View {
     }
 }
 
-private struct ExpandedBrowsersLayer: View {
+private struct FloatingCardWindowsLayer: View {
     let store: CanvasStore
 
     var body: some View {
-        ForEach(store.activeExpandedBrowserCardsOrdered) { card in
-            if let session = store.browserManager.session(for: card.id), session.isExpanded {
-                ExpandedBrowserCardView(card: card, session: session, store: store)
+        let pinnedIds = store.pinnedCardIds
+        ZStack(alignment: .topLeading) {
+            ForEach(store.activeExpandedBrowserCardsOrdered.filter { !pinnedIds.contains($0.id) }) { card in
+                if let session = store.browserManager.session(for: card.id), session.isExpanded {
+                    ExpandedBrowserCardView(card: card, session: session, store: store)
+                        .zIndex(Double(store.floatingWindowZOrderIndex(for: .expandedBrowser(card.id))))
+                }
+            }
+
+            ForEach(store.activePopoutTerminalCardsOrdered.filter { !pinnedIds.contains($0.id) }) { card in
+                ExpandedTerminalCardView(card: card, store: store)
+                    .zIndex(Double(store.floatingWindowZOrderIndex(for: .expandedTerminal(card.id))))
+            }
+
+            if let aiTaskId = store.aiTaskManager.openResultWindowCardId,
+               !pinnedIds.contains(aiTaskId),
+               let aiTaskCard = store.card(by: aiTaskId) {
+                AITaskResultWindowView(
+                    card: aiTaskCard,
+                    store: store,
+                    onPinCard: { id in store.onTogglePinCard?(id) },
+                    onDismiss: {
+                        store.aiTaskManager.closeResultWindow()
+                        if case .aiTaskWindow(aiTaskCard.id) = store.focusedSurface {
+                            store.clearFocusedSurface()
+                        }
+                    }
+                )
+                .zIndex(Double(store.floatingWindowZOrderIndex(for: .aiTaskWindow(aiTaskCard.id))))
+            }
+
+            if let aiChatId = store.aiQuickChatManager.expandedCardId,
+               !pinnedIds.contains(aiChatId),
+               let aiChatCard = store.card(by: aiChatId) {
+                AIQuickChatWindowView(
+                    card: aiChatCard,
+                    store: store,
+                    onPinCard: { id in store.onTogglePinCard?(id) }
+                )
+                .zIndex(Double(store.floatingWindowZOrderIndex(for: .aiChatWindow(aiChatCard.id))))
             }
         }
     }
@@ -369,292 +411,407 @@ private struct TargetHighlightOverlayView: View {
     }
 }
 
-// MARK: - Top HUD Pill, Progress, Toast & Error Banners
+// MARK: - Movable Top Control Bar, Progress, Toast & Error Banners
+
+/// Computes the live on-screen frame of the top control bar (centered at top by default,
+/// or clamped to the user's saved dragged origin).
+@MainActor
+private func resolvedHudBarFrame(store: CanvasStore, usableSize: CGSize) -> CGRect {
+    let barSize = CGSize(
+        width: max(220, min(store.hudBarMeasuredSize.width, max(220, usableSize.width - 24))),
+        height: max(30, store.hudBarMeasuredSize.height)
+    )
+    if let saved = store.hudBarOrigin {
+        let clamped = GeometryAdapter.clampedDragOrigin(saved, size: barSize, usableSize: usableSize)
+        return CGRect(origin: clamped, size: barSize)
+    }
+    let centeredX = max(12, round((usableSize.width - barSize.width) / 2))
+    return CGRect(x: centeredX, y: 12, width: barSize.width, height: barSize.height)
+}
 
 private struct OverlayTopChromeLayer: View {
     let store: CanvasStore
     let onOpenSettings: () -> Void
+    @State private var isDraggingBar = false
+    @State private var dragStartOrigin: CGPoint?
+    @State private var liveBarOrigin: CGPoint?
     @Environment(\.resolvedTheme) private var theme
 
     var body: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 8) {
-                HStack(spacing: 10) {
-                    Button {
-                        store.toggleProfileSwitcher(from: .topHudPill)
-                    } label: {
-                        HStack(spacing: 6) {
-                            Circle()
-                                .fill(theme.accent)
-                                .frame(width: 6.5, height: 6.5)
-                            Text(store.activeProfile.name)
-                                .font(.system(size: 12, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
-                                .foregroundStyle(theme.textPrimary)
-                            Image(systemName: "chevron.up.chevron.down")
-                                .font(.system(size: 8.5, weight: .semibold))
-                                .foregroundStyle(theme.textSecondary)
-                        }
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(
-                            Capsule().fill(store.isProfileSwitcherOpen && store.profileSwitcherAnchor == .topHudPill
-                                ? theme.accent.opacity(0.14)
-                                : Color.clear)
-                        )
-                        .contentShape(Capsule())
+        let usableSize = store.usableCanvasSize
+        let baseBarFrame = resolvedHudBarFrame(store: store, usableSize: usableSize)
+        let activeBarOrigin = liveBarOrigin ?? baseBarFrame.origin
+
+        ZStack(alignment: .topLeading) {
+            // 1. Centered by default, freely draggable, persistent Control Bar
+            HStack(spacing: 10) {
+                // Dedicated drag grip handle (drag anywhere on screen; double-click to reset to top center)
+                Image(systemName: "line.3.horizontal")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(theme.textTertiary)
+                    .frame(width: 18, height: 22)
+                    .contentShape(Rectangle())
+                    .onHover { hovering in
+                        if hovering { NSCursor.openHand.push() } else { NSCursor.pop() }
                     }
-                    .buttonStyle(.plain)
-                    .help("Switch or manage profiles")
-                    .accessibilityLabel("Profile switcher, active profile \(store.activeProfile.name)")
+                    .onTapGesture(count: 2) {
+                        store.commitHudBarOrigin(nil)
+                    }
+                    .gesture(
+                        DragGesture(minimumDistance: 2, coordinateSpace: .named("canvasSpace"))
+                            .onChanged { value in
+                                if !isDraggingBar {
+                                    isDraggingBar = true
+                                    dragStartOrigin = baseBarFrame.origin
+                                    store.isProfileSwitcherOpen = false
+                                    store.isThemePickerOpen = false
+                                }
+                                if let start = dragStartOrigin {
+                                    let raw = CGPoint(
+                                        x: start.x + value.translation.width,
+                                        y: start.y + value.translation.height
+                                    )
+                                    let shiftHeld = NSEvent.modifierFlags.contains(.shift)
+                                    if store.isShiftSnappingActive != shiftHeld {
+                                        store.isShiftSnappingActive = shiftHeld
+                                    }
+                                    let clamped = GeometryAdapter.clampedSnappedOrigin(
+                                        raw,
+                                        size: baseBarFrame.size,
+                                        usableSize: usableSize,
+                                        snapToGrid: shiftHeld
+                                    )
+                                    liveBarOrigin = clamped
+                                    store.activeSnapPoint = shiftHeld ? clamped : nil
+                                }
+                            }
+                            .onEnded { _ in
+                                if let finalOrigin = liveBarOrigin {
+                                    store.commitHudBarOrigin(finalOrigin)
+                                }
+                                isDraggingBar = false
+                                dragStartOrigin = nil
+                                liveBarOrigin = nil
+                                store.activeSnapPoint = nil
+                                store.isShiftSnappingActive = false
+                            }
+                    )
+                    .summonTooltip("Drag to move control bar", subtitle: "Double-click to center · Hold Shift to snap")
+                    .accessibilityLabel("Move control bar")
 
-                    Text("•")
-                        .foregroundStyle(theme.textTertiary)
+                Button {
+                    store.toggleProfileSwitcher(from: .topHudPill)
+                } label: {
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(theme.accent)
+                            .frame(width: 6.5, height: 6.5)
+                        Text(store.activeProfile.name)
+                            .font(.system(size: 12, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
+                            .foregroundStyle(theme.textPrimary)
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.system(size: 8.5, weight: .semibold))
+                            .foregroundStyle(theme.textSecondary)
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(
+                        Capsule().fill(store.isProfileSwitcherOpen && store.profileSwitcherAnchor == .topHudPill
+                            ? theme.accent.opacity(0.14)
+                            : Color.clear)
+                    )
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .summonTooltip("Switch or manage profiles")
+                .accessibilityLabel("Profile switcher, active profile \(store.activeProfile.name)")
 
-                    Text("\(KeyCodeTranslator.displayString(for: store.settings.shortcut)) or Esc")
-                        .font(.system(size: 11.5))
+                Text("•")
+                    .foregroundStyle(theme.textTertiary)
+
+                Text("\(KeyCodeTranslator.displayString(for: store.settings.shortcut)) or Esc")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(theme.textSecondary)
+
+                // Quick live Theme, Surface Effect & Light/Dark/System Switcher right on the floating canvas
+                Button {
+                    store.toggleThemePicker()
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: theme.effectiveMaterialStyle.symbolName)
+                            .font(.system(size: 10.5, weight: .semibold))
+                        Text(store.activeThemeDisplayName)
+                            .font(.system(size: 11, weight: .medium))
+                    }
+                    .foregroundStyle(theme.accent)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(
+                        Capsule().fill(theme.accent.opacity(store.isThemePickerOpen ? 0.22 : 0.13))
+                    )
+                }
+                .buttonStyle(.plain)
+                .summonTooltip("Change theme or Light/Dark mode")
+                .accessibilityLabel("Theme and appearance switcher, current theme \(theme.theme.name)")
+
+                Button(action: onOpenSettings) {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(theme.textSecondary)
+                        .frame(width: 22, height: 22)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .summonTooltip("Open Settings")
+                .accessibilityLabel("Settings")
 
-                    // Quick live Theme, Surface Effect & Light/Dark/System Switcher right on the floating canvas
+                // Direct build: quick 1-click Accessibility setup pill when Auto-Paste is enabled but not yet granted
+                if AutoPasteService.isSupportedInBuild && store.settings.autoPasteEnabled && !AutoPasteService.hasAccessibilityPermission {
                     Button {
-                        store.toggleThemePicker()
+                        AutoPasteService.requestAccessibilityPermission(openSystemSettings: true)
                     } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: theme.effectiveMaterialStyle.symbolName)
+                        HStack(spacing: 4) {
+                            Image(systemName: "hand.raised.fill")
                                 .font(.system(size: 10.5, weight: .semibold))
-                            Text(store.activeThemeDisplayName)
-                                .font(.system(size: 11, weight: .medium))
+                            Text("Enable Auto-Paste")
+                                .font(.system(size: 11, weight: .semibold))
                         }
-                        .foregroundStyle(theme.accent)
+                        .foregroundStyle(.orange)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
-                        .background(
-                            Capsule().fill(theme.accent.opacity(store.isThemePickerOpen ? 0.22 : 0.13))
-                        )
+                        .background(Capsule().fill(Color.orange.opacity(0.14)))
                     }
                     .buttonStyle(.plain)
-                    .help("Change theme or Light/Dark mode")
-                    .accessibilityLabel("Theme and appearance switcher, current theme \(theme.theme.name)")
+                    .summonTooltip(
+                        "Enable Auto-Paste (⌘V)",
+                        subtitle: "Grant Accessibility permission so clicking a card pastes straight into your active app"
+                    )
+                }
 
-                    Button(action: onOpenSettings) {
-                        Image(systemName: "gearshape")
-                            .font(.system(size: 12, weight: .medium))
+                // Direct Quit / App menu right in the HUD pill (always reachable even on notched MacBooks)
+                Menu {
+                    if store.accountUIState != .signedOut {
+                        Text(store.syncStatus.statusLine)
+                        if store.hasSyncAttentionIndicator {
+                            Button("Review in Settings…", action: onOpenSettings)
+                        } else if store.canRunCloudSync {
+                            Button("Sync to the Cloud Now") {
+                                Task { await store.syncCoordinator.syncNow() }
+                            }
+                        }
+                        Divider()
+                    }
+                    Button("History & Trash…") {
+                        store.isWorkspaceTrashOpen = true
+                    }
+                    Button("Settings…", action: onOpenSettings)
+                    if AutoPasteService.isSupportedInBuild {
+                        Toggle("Auto-Paste into Active App", isOn: Binding(
+                            get: { store.settings.autoPasteEnabled },
+                            set: { store.updateAutoPasteEnabled($0) }
+                        ))
+                    }
+                    Toggle("Show App in Dock", isOn: Binding(
+                        get: { store.settings.showInDock },
+                        set: { store.updateShowInDock($0) }
+                    ))
+                    Divider()
+                    if store.hudBarOrigin != nil {
+                        Button("Reset Control Bar Position") {
+                            store.commitHudBarOrigin(nil)
+                        }
+                        Divider()
+                    }
+                    Button("Quit Summon", role: .destructive) {
+                        NSApp.terminate(nil)
+                    }
+                } label: {
+                    ZStack(alignment: .topTrailing) {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 11.5, weight: .semibold))
                             .foregroundStyle(theme.textSecondary)
                             .frame(width: 22, height: 22)
                             .contentShape(Circle())
+                        if store.hasSyncAttentionIndicator {
+                            Circle()
+                                .fill(Color.orange)
+                                .frame(width: 6, height: 6)
+                                .offset(x: -1, y: 1)
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .help("Open Settings")
-                    .accessibilityLabel("Settings")
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .summonTooltip(store.hasSyncAttentionIndicator ? "App menu (sync attention needed)" : "App menu")
+                .accessibilityLabel("Summon menu")
+                .accessibilityValue(store.hasSyncAttentionIndicator ? "Sync attention needed" : "")
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .adaptiveGlassControl(cornerRadius: 999)
+            .background(
+                GeometryReader { geo in
+                    Color.clear
+                        .onAppear {
+                            updateMeasuredBarSize(geo.size)
+                        }
+                        .onChange(of: geo.size) { _, newSize in
+                            updateMeasuredBarSize(newSize)
+                        }
+                }
+            )
+            .offset(x: activeBarOrigin.x, y: activeBarOrigin.y)
 
-                    // Direct build: quick 1-click Accessibility setup pill when Auto-Paste is enabled but not yet granted
-                    if AutoPasteService.isSupportedInBuild && store.settings.autoPasteEnabled && !AutoPasteService.hasAccessibilityPermission {
+            // 2. Centered Status Pills, Auto-Profile Badge, Toasts & Error Banners
+            VStack(spacing: 8) {
+                if store.isResolvingCopy {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text("Preparing snippet text…")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(theme.textPrimary)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .adaptiveGlassControl(cornerRadius: 999)
+                }
+
+                if store.isPeekingOverlay {
+                    HStack(spacing: 6) {
+                        Image(systemName: "eye")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(theme.accent)
+                        Text("Peeking · release to hide")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(theme.textPrimary)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 7)
+                    .adaptiveGlassControl(cornerRadius: 999)
+                }
+
+                if store.isProfileLocked || !(store.autoSwitchedAppName ?? "").isEmpty {
+                    HStack(spacing: 7) {
+                        if store.isProfileLocked {
+                            Image(systemName: "lock.fill")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(.orange)
+                        } else {
+                            InstalledAppIconView(
+                                bundleId: store.autoSwitchedAppBundleId,
+                                fallbackSymbol: "sparkles",
+                                size: 15
+                            )
+                        }
+                        Text(
+                            store.isProfileLocked
+                                ? "Profile Locked"
+                                : "Auto · \(store.autoSwitchedAppName ?? "")"
+                        )
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(theme.textPrimary)
                         Button {
-                            AutoPasteService.requestAccessibilityPermission(openSystemSettings: true)
+                            store.isProfileLocked.toggle()
                         } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: "hand.raised.fill")
-                                    .font(.system(size: 10.5, weight: .semibold))
-                                Text("Enable Auto-Paste")
-                                    .font(.system(size: 11, weight: .semibold))
-                            }
-                            .foregroundStyle(.orange)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(Capsule().fill(Color.orange.opacity(0.14)))
+                            Label(store.isProfileLocked ? "Unlock" : "Lock Profile", systemImage: store.isProfileLocked ? "lock.open" : "lock.fill")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(store.isProfileLocked ? .orange : theme.accent)
                         }
                         .buttonStyle(.plain)
-                        .help("Grant macOS Accessibility permission so clicking a card automatically pastes (⌘V) into the app underneath")
+                        .summonTooltip(store.isProfileLocked ? "Resume automatic app profile switching" : "Keep this profile active while switching apps")
                     }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .adaptiveGlassControl(cornerRadius: 999)
+                }
 
-                    // Direct Quit / App menu right in the HUD pill (always reachable even on notched MacBooks)
-                    Menu {
-                        if store.accountUIState != .signedOut {
-                            Text(store.syncStatus.statusLine)
-                            if store.hasSyncAttentionIndicator {
-                                Button("Review in Settings…", action: onOpenSettings)
-                            } else if store.canRunCloudSync {
-                                Button("Sync Now") {
-                                    Task { await store.syncCoordinator.syncNow() }
-                                }
-                            }
-                            Divider()
-                        }
-                        Button("History & Trash…") {
-                            store.isWorkspaceTrashOpen = true
-                        }
-                        Button("Settings…", action: onOpenSettings)
-                        if AutoPasteService.isSupportedInBuild {
-                            Toggle("Auto-Paste into Active App", isOn: Binding(
-                                get: { store.settings.autoPasteEnabled },
-                                set: { store.updateAutoPasteEnabled($0) }
-                            ))
-                        }
-                        Toggle("Show App in Dock", isOn: Binding(
-                            get: { store.settings.showInDock },
-                            set: { store.updateShowInDock($0) }
-                        ))
-                        Divider()
-                        Button("Quit Summon", role: .destructive) {
-                            NSApp.terminate(nil)
-                        }
-                    } label: {
-                        ZStack(alignment: .topTrailing) {
-                            Image(systemName: "ellipsis")
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .foregroundStyle(theme.textSecondary)
-                                .frame(width: 22, height: 22)
-                                .contentShape(Circle())
-                            if store.hasSyncAttentionIndicator {
-                                Circle()
-                                    .fill(Color.orange)
-                                    .frame(width: 6, height: 6)
-                                    .offset(x: -1, y: 1)
-                            }
-                        }
+                if let toast = store.copiedToast {
+                    let willAutoPaste = AutoPasteService.isSupportedInBuild
+                        && store.settings.autoPasteEnabled
+                        && AutoPasteService.hasAccessibilityPermission
+                    let displayMessage = toast.customMessage
+                        ?? "\(willAutoPaste ? "Pasting" : "Copied") “\(UnicodeDisplayLimiter.truncate(toast.cardTitle, maxGraphemes: 32))”"
+                    HStack(spacing: 7) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(theme.accent)
+                        Text(displayMessage)
+                            .font(.system(size: 13, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
+                            .foregroundStyle(theme.textPrimary)
+                            .lineLimit(2)
                     }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-                    .help(store.hasSyncAttentionIndicator ? "App menu (sync attention needed)" : "App menu")
-                    .accessibilityLabel("Summon menu")
-                    .accessibilityValue(store.hasSyncAttentionIndicator ? "Sync attention needed" : "")
+                    .padding(.horizontal, 15)
+                    .padding(.vertical, 8)
+                    .adaptiveGlassControl(cornerRadius: 999)
+                    .accessibilityLabel(toast.customMessage ?? "\(willAutoPaste ? "Pasting" : "Copied") \(toast.cardTitle)")
                 }
-                .padding(.horizontal, 13)
-                .padding(.vertical, 6)
-                .adaptiveGlassControl(cornerRadius: 999)
 
-                Spacer()
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
-
-            if store.isResolvingCopy {
-                HStack(spacing: 8) {
-                    ProgressView()
-                        .controlSize(.small)
-                    Text("Preparing snippet text…")
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(theme.textPrimary)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .adaptiveGlassControl(cornerRadius: 999)
-            }
-
-            if store.isPeekingOverlay {
-                HStack(spacing: 6) {
-                    Image(systemName: "eye")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(theme.accent)
-                    Text("Peeking · release to hide")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(theme.textPrimary)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 7)
-                .adaptiveGlassControl(cornerRadius: 999)
-            }
-
-            if store.isProfileLocked || !(store.autoSwitchedAppName ?? "").isEmpty {
-                HStack(spacing: 8) {
-                    Image(systemName: store.isProfileLocked ? "lock.fill" : "sparkles")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(store.isProfileLocked ? .orange : theme.accent)
-                    Text(
-                        store.isProfileLocked
-                            ? "Profile Locked"
-                            : "Auto · \(store.autoSwitchedAppName ?? "")"
-                    )
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(theme.textPrimary)
-                    Button {
-                        store.isProfileLocked.toggle()
-                    } label: {
-                        Label(store.isProfileLocked ? "Unlock" : "Lock Profile", systemImage: store.isProfileLocked ? "lock.open" : "lock.fill")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(store.isProfileLocked ? .orange : theme.accent)
-                    }
-                    .buttonStyle(.plain)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .adaptiveGlassControl(cornerRadius: 999)
-            }
-
-            if let toast = store.copiedToast {
-                let willAutoPaste = AutoPasteService.isSupportedInBuild
-                    && store.settings.autoPasteEnabled
-                    && AutoPasteService.hasAccessibilityPermission
-                let displayMessage = toast.customMessage
-                    ?? "\(willAutoPaste ? "Pasting" : "Copied") “\(UnicodeDisplayLimiter.truncate(toast.cardTitle, maxGraphemes: 32))”"
-                HStack(spacing: 7) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(theme.accent)
-                    Text(displayMessage)
-                        .font(.system(size: 13, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
-                        .foregroundStyle(theme.textPrimary)
-                        .lineLimit(2)
-                }
-                .padding(.horizontal, 15)
-                .padding(.vertical, 8)
-                .adaptiveGlassControl(cornerRadius: 999)
-                .accessibilityLabel(toast.customMessage ?? "\(willAutoPaste ? "Pasting" : "Copied") \(toast.cardTitle)")
-            }
-
-            if let undoToast = store.undoRestoreToast {
-                HStack(spacing: 10) {
-                    Image(systemName: "clock.arrow.circlepath")
-                        .foregroundStyle(theme.accent)
-                    Text(undoToast.message)
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(theme.textPrimary)
-                    Button("Undo") {
-                        store.undoLastRevisionRestore()
-                    }
-                    .controlSize(.small)
-                    .buttonStyle(.borderedProminent)
-                    .tint(theme.accent)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .adaptiveGlassControl(cornerRadius: 999)
-            }
-
-            if let errorBanner = store.errorBanner {
-                HStack(spacing: 10) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                    Text(errorBanner)
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(theme.textPrimary)
-                        .lineLimit(3)
-                    if store.persistenceError != nil {
-                        Button("Retry Save") {
-                            store.retrySave()
+                if let undoToast = store.undoRestoreToast {
+                    HStack(spacing: 10) {
+                        Image(systemName: "clock.arrow.circlepath")
+                            .foregroundStyle(theme.accent)
+                        Text(undoToast.message)
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(theme.textPrimary)
+                        Button("Undo") {
+                            store.undoLastRevisionRestore()
                         }
                         .controlSize(.small)
                         .buttonStyle(.borderedProminent)
+                        .tint(theme.accent)
                     }
-                    Button {
-                        store.errorBanner = nil
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(theme.textSecondary)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Dismiss notice")
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .adaptiveGlassControl(cornerRadius: 999)
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
-                .frame(maxWidth: 580)
-                .contentPanelSurface(cornerRadius: 12, elevation: 14)
-            }
 
-            Spacer()
+                if let errorBanner = store.errorBanner {
+                    HStack(spacing: 10) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                        Text(errorBanner)
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(theme.textPrimary)
+                            .lineLimit(3)
+                        if store.persistenceError != nil {
+                            Button("Retry Save") {
+                                store.retrySave()
+                            }
+                            .controlSize(.small)
+                            .buttonStyle(.borderedProminent)
+                        }
+                        Button {
+                            store.errorBanner = nil
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(theme.textSecondary)
+                        }
+                        .buttonStyle(.plain)
+                        .summonTooltip("Dismiss notice")
+                        .accessibilityLabel("Dismiss notice")
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .frame(maxWidth: 580)
+                    .contentPanelSurface(cornerRadius: 12, elevation: 14)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .top)
+            .padding(.top, 56)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .frame(width: usableSize.width, height: usableSize.height, alignment: .topLeading)
+    }
+
+    private func updateMeasuredBarSize(_ size: CGSize) {
+        guard size.width > 80, size.height > 20 else { return }
+        if abs(store.hudBarMeasuredSize.width - size.width) > 1 || abs(store.hudBarMeasuredSize.height - size.height) > 1 {
+            DispatchQueue.main.async {
+                store.hudBarMeasuredSize = size
+            }
+        }
     }
 }
 
@@ -671,7 +828,13 @@ private struct ProfileSwitcherOverlayLayer: View {
             let anchorOrigin: CGPoint = {
                 switch store.profileSwitcherAnchor {
                 case .topHudPill:
-                    return CGPoint(x: 16, y: 50)
+                    let bar = resolvedHudBarFrame(store: store, usableSize: usable)
+                    let x = max(12, min(usable.width - popoverWidth - 12, bar.minX + 20))
+                    let belowY = bar.maxY + 8
+                    let y = (belowY + estimatedHeight <= usable.height - 12)
+                        ? belowY
+                        : max(12, bar.minY - estimatedHeight - 8)
+                    return CGPoint(x: x, y: y)
                 case .masterList:
                     let masterFrame = GeometryAdapter.adaptedMasterListFrame(
                         stored: store.activeProfile.masterListFrame.cgRect,
@@ -713,10 +876,14 @@ private struct ThemePickerOverlayLayer: View {
     var body: some View {
         if store.isThemePickerOpen {
             let usable = store.usableCanvasSize
+            let bar = resolvedHudBarFrame(store: store, usableSize: usable)
             let popoverWidth = min(396, max(300, usable.width - 32))
             let maxHeight = min(640, max(260, usable.height - 72))
-            let x = max(16, min(usable.width - popoverWidth - 16, 132))
-            let y: CGFloat = 50
+            let x = max(12, min(usable.width - popoverWidth - 12, bar.midX - popoverWidth / 2))
+            let belowY = bar.maxY + 8
+            let y: CGFloat = (belowY + 320 <= usable.height - 12)
+                ? belowY
+                : max(12, bar.minY - min(maxHeight, 440) - 8)
 
             ZStack(alignment: .topLeading) {
                 Color.black.opacity(0.001)
@@ -790,7 +957,7 @@ private struct OverlayModalsLayer: View {
             }
 
             if let blockedParents = store.deleteBlockedParents {
-                modalScrim {
+                modalScrim(scrimOpacity: 0.58) {
                     store.deleteBlockedParents = nil
                 } content: {
                     DeleteBlockedModalView(
@@ -815,7 +982,7 @@ private struct OverlayModalsLayer: View {
 
             if let confirmCardId = store.deleteConfirmationCardId,
                let targetCard = store.card(by: confirmCardId) {
-                modalScrim {
+                modalScrim(scrimOpacity: 0.58) {
                     store.deleteConfirmationCardId = nil
                 } content: {
                     DeleteCardConfirmationModalView(
@@ -882,38 +1049,6 @@ private struct OverlayModalsLayer: View {
                         onDismiss: {
                             store.isQuickJumpOpen = false
                         }
-                    )
-                }
-            }
-
-            if let aiTaskId = store.aiTaskManager.openResultWindowCardId,
-               let aiTaskCard = store.card(by: aiTaskId) {
-                modalScrim(surface: .aiTaskWindow(aiTaskCard.id)) {
-                    store.aiTaskManager.closeResultWindow()
-                    if case .aiTaskWindow = store.focusedSurface { store.clearFocusedSurface() }
-                } content: {
-                    AITaskResultWindowView(
-                        card: aiTaskCard,
-                        store: store,
-                        onPinCard: { id in store.onTogglePinCard?(id) },
-                        onDismiss: {
-                            store.aiTaskManager.closeResultWindow()
-                            if case .aiTaskWindow = store.focusedSurface { store.clearFocusedSurface() }
-                        }
-                    )
-                }
-            }
-
-            if let aiChatId = store.aiQuickChatManager.expandedCardId,
-               let aiChatCard = store.card(by: aiChatId) {
-                modalScrim(surface: .aiChatWindow(aiChatCard.id)) {
-                    store.aiQuickChatManager.minimize(cardId: aiChatId)
-                    if case .aiChatWindow = store.focusedSurface { store.focusSurface(.card(aiChatId)) }
-                } content: {
-                    AIQuickChatWindowView(
-                        card: aiChatCard,
-                        store: store,
-                        onPinCard: { id in store.onTogglePinCard?(id) }
                     )
                 }
             }
@@ -1021,11 +1156,12 @@ private struct OverlayModalsLayer: View {
     @ViewBuilder
     private func modalScrim<Content: View>(
         surface: OverlayFocusedSurface = .modal,
+        scrimOpacity: Double = 0.24,
         onDismiss: @escaping () -> Void,
         @ViewBuilder content: () -> Content
     ) -> some View {
         ZStack {
-            Color.black.opacity(0.22)
+            Color.black.opacity(scrimOpacity)
                 .ignoresSafeArea()
                 .trackOverlayFocusSurface(.none, layerPriority: 55)
                 .onTapGesture(perform: onDismiss)
@@ -1045,22 +1181,36 @@ private struct DeleteCardConfirmationModalView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Label("Delete “\(card.title)”?", systemImage: "trash")
-                .font(.system(size: 15, weight: .semibold))
-            Text("This removes the card and its canvas layout from this profile. Referenced child cards remain intact.")
+            HStack(spacing: 10) {
+                Image(systemName: "trash.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 28, height: 28)
+                    .background(Circle().fill(Color.red))
+                Text("Delete “\(card.title)”?")
+                    .font(.system(size: 15, weight: .semibold))
+                    .lineLimit(2)
+            }
+            Text("This removes the card and its canvas layout from this profile. Referenced child cards remain intact, and you can restore it from History & Trash.")
                 .font(.system(size: 12.5))
                 .foregroundStyle(.secondary)
             HStack {
                 Spacer()
                 Button("Cancel", action: onCancel)
+                    .keyboardShortcut(.cancelAction)
                 Button("Delete Card", role: .destructive, action: onConfirm)
                     .buttonStyle(.borderedProminent)
                     .tint(.red)
+                    .keyboardShortcut(.defaultAction)
             }
         }
         .padding(18)
-        .frame(width: 360)
-        .contentPanelSurface(cornerRadius: 16, elevation: 22)
+        .frame(width: 376)
+        .contentPanelSurface(cornerRadius: 16, elevation: 26)
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(Color.red.opacity(0.45), lineWidth: 1.2)
+        )
     }
 }
 

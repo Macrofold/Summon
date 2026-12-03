@@ -101,32 +101,36 @@ export const AIQuickChatWindow: React.FC<AIQuickChatWindowProps> = ({
     void launchAgentSession(false);
   }, [launchAgentSession]);
 
+  const usableSize = useCanvasStore((s) => s.usableSize);
+  const mutate = useCanvasStore((s) => s.mutate);
+  const isFocusedSurface = useCanvasStore(
+    (s) => s.focusedSurface.kind === 'aiChatWindow' && s.focusedSurface.cardId === card.id
+  );
+  const [livePos, setLivePos] = React.useState<{ x: number; y: number } | null>(null);
+  const dragRef = React.useRef<{ startX: number; startY: number; ox: number; oy: number; latest: { x: number; y: number } } | null>(null);
+
+  const width = Math.min(Math.max(460, payload?.expandedFrame?.width ?? 780), Math.max(460, usableSize.width - 24));
+  const height = Math.min(Math.max(340, payload?.expandedFrame?.height ?? 560), Math.max(340, usableSize.height - 24));
+  const defaultX = Math.max(12, Math.round((usableSize.width - width) / 2));
+  const defaultY = Math.max(56, Math.round((usableSize.height - height) / 2));
+  const posX = livePos?.x ?? Math.min(Math.max(12, payload?.expandedFrame?.x ?? defaultX), Math.max(12, usableSize.width - width - 12));
+  const posY = livePos?.y ?? Math.min(Math.max(12, payload?.expandedFrame?.y ?? defaultY), Math.max(12, usableSize.height - height - 12));
+
   return (
-    <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 865,
-        background: 'rgba(0,0,0,0.40)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 20,
-      }}
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onMinimize();
-      }}
-    >
       <div
         className="summon-panel"
         style={{
-          width: Math.max(460, payload?.expandedFrame?.width ?? 780),
-          height: Math.max(340, payload?.expandedFrame?.height ?? 560),
-          maxWidth: '94vw',
-          maxHeight: '88vh',
+          position: 'fixed',
+          left: 0,
+          top: 0,
+          transform: `translate3d(${posX}px, ${posY}px, 0)`,
+          width,
+          height,
+          zIndex: 635,
           display: 'flex',
           flexDirection: 'column',
           overflow: 'hidden',
+          outline: isFocusedSurface ? '1.5px solid var(--accent)' : undefined,
         }}
         onPointerDown={(e) => {
           e.stopPropagation();
@@ -141,6 +145,36 @@ export const AIQuickChatWindow: React.FC<AIQuickChatWindowProps> = ({
             display: 'flex',
             alignItems: 'center',
             gap: 8,
+            cursor: 'grab',
+            userSelect: 'none',
+          }}
+          onPointerDown={(e) => {
+            if (e.button !== 0 || (e.target as HTMLElement).closest('button, input')) return;
+            e.stopPropagation();
+            e.currentTarget.setPointerCapture(e.pointerId);
+            dragRef.current = { startX: e.clientX, startY: e.clientY, ox: posX, oy: posY, latest: { x: posX, y: posY } };
+          }}
+          onPointerMove={(e) => {
+            const d = dragRef.current;
+            if (!d) return;
+            const nx = Math.min(Math.max(12, d.ox + (e.clientX - d.startX)), Math.max(12, usableSize.width - width - 12));
+            const ny = Math.min(Math.max(12, d.oy + (e.clientY - d.startY)), Math.max(12, usableSize.height - height - 12));
+            d.latest = { x: nx, y: ny };
+            setLivePos(d.latest);
+          }}
+          onPointerUp={(e) => {
+            const d = dragRef.current;
+            if (!d) return;
+            dragRef.current = null;
+            try { e.currentTarget.releasePointerCapture(e.pointerId); } catch {}
+            setLivePos(null);
+            if (payload) {
+              void mutate({
+                type: 'updateCard',
+                cardId: card.id,
+                patch: { typePayload: { ...payload, expandedFrame: { x: d.latest.x, y: d.latest.y, width, height } } },
+              });
+            }
           }}
         >
           <button
@@ -197,6 +231,5 @@ export const AIQuickChatWindow: React.FC<AIQuickChatWindowProps> = ({
           <EmbeddedTerminal cardId={card.id} autoStartShellIfStopped={false} autoFocus />
         </div>
       </div>
-    </div>
   );
 };

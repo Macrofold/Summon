@@ -90,6 +90,39 @@ public enum GeometryAdapter {
         )
     }
 
+    /// Universal drag positioning helper ensuring EVERY card, zone, floating window, and HUD bar
+    /// snaps to the EXACT same global 16-point canvas coordinate grid (`16, 32, 48, ...`) even near screen edges.
+    public static func clampedSnappedOrigin(
+        _ rawOrigin: CGPoint,
+        size: CGSize,
+        usableSize: CGSize,
+        snapToGrid shouldSnap: Bool,
+        margin: CGFloat = screenMargin
+    ) -> CGPoint {
+        guard usableSize.width > 0, usableSize.height > 0 else {
+            return shouldSnap ? snapToGrid(rawOrigin) : rawOrigin
+        }
+        if !shouldSnap {
+            let maxX = max(margin, usableSize.width - size.width - margin)
+            let maxY = max(margin, usableSize.height - size.height - margin)
+            return CGPoint(
+                x: min(max(rawOrigin.x, margin), maxX),
+                y: min(max(rawOrigin.y, margin), maxY)
+            )
+        }
+        let snapped = snapToGrid(rawOrigin)
+        let minGridX = ceil(margin / gridSpacing) * gridSpacing
+        let minGridY = ceil(margin / gridSpacing) * gridSpacing
+        let rawMaxX = usableSize.width - size.width - margin
+        let rawMaxY = usableSize.height - size.height - margin
+        let maxGridX = max(minGridX, floor(rawMaxX / gridSpacing) * gridSpacing)
+        let maxGridY = max(minGridY, floor(rawMaxY / gridSpacing) * gridSpacing)
+        return CGPoint(
+            x: min(max(snapped.x, minGridX), maxGridX),
+            y: min(max(snapped.y, minGridY), maxGridY)
+        )
+    }
+
     /// Constrains a resized card frame to minimum size and usable display bounds.
     public static func clampedResizedCardFrame(
         _ proposed: CGRect,
@@ -118,8 +151,13 @@ public enum GeometryAdapter {
         var minY = start.minY
         var maxY = start.maxY
 
-        let boundMaxX = max(margin + minSize.width, usableSize.width - margin)
-        let boundMaxY = max(margin + minSize.height, usableSize.height - margin)
+        let minEdgeBound = snapToGrid ? ceil(margin / gridSpacing) * gridSpacing : margin
+        let boundMaxX = snapToGrid
+            ? max(minEdgeBound + minSize.width, floor((usableSize.width - margin) / gridSpacing) * gridSpacing)
+            : max(margin + minSize.width, usableSize.width - margin)
+        let boundMaxY = snapToGrid
+            ? max(minEdgeBound + minSize.height, floor((usableSize.height - margin) / gridSpacing) * gridSpacing)
+            : max(margin + minSize.height, usableSize.height - margin)
 
         func snap(_ value: CGFloat) -> CGFloat {
             snapToGrid ? (value / gridSpacing).rounded() * gridSpacing : value
@@ -127,7 +165,7 @@ public enum GeometryAdapter {
 
         if edge.resizesLeft {
             let proposed = snap(start.minX + delta.width)
-            minX = min(max(proposed, margin), maxX - minSize.width)
+            minX = min(max(proposed, minEdgeBound), maxX - minSize.width)
         }
         if edge.resizesRight {
             let proposed = snap(start.maxX + delta.width)
@@ -135,7 +173,7 @@ public enum GeometryAdapter {
         }
         if edge.resizesTop {
             let proposed = snap(start.minY + delta.height)
-            minY = min(max(proposed, margin), maxY - minSize.height)
+            minY = min(max(proposed, minEdgeBound), maxY - minSize.height)
         }
         if edge.resizesBottom {
             let proposed = snap(start.maxY + delta.height)
@@ -252,13 +290,13 @@ public enum GeometryAdapter {
         masterListFrame: CGRect
     ) -> CGRect {
         let cardSize = Card.defaultSize
-        let step: CGFloat = 24
+        let step: CGFloat = 32
         let slot = creationIndex % 10
         let columnOffset = CGFloat((creationIndex / 10) % 3) * 64
 
-        // Place comfortably on the left/center area away from the default right-hand master list when possible
-        let baseX: CGFloat = (masterListFrame.minX > cardSize.width + 80) ? 56 : 36
-        let baseY: CGFloat = 56
+        // Place cleanly on the global 16-point canvas grid away from the default right-hand master list when possible
+        let baseX: CGFloat = (masterListFrame.minX > cardSize.width + 80) ? 48 : 32
+        let baseY: CGFloat = 64
 
         let proposed = CGRect(
             x: baseX + CGFloat(slot) * step + columnOffset,

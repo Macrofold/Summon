@@ -9,14 +9,23 @@ struct SettingsView: View {
 
     @State private var loginItemError: String?
     @State private var hasAccessibilityAccess: Bool = AutoPasteService.hasAccessibilityPermission
+    @State private var tooltipManager = SummonTooltipManager()
 
     var body: some View {
-        SettingsThemedContent(
-            store: store,
-            hotKeyManager: hotKeyManager,
-            loginItemError: $loginItemError,
-            hasAccessibilityAccess: $hasAccessibilityAccess
-        )
+        GeometryReader { geo in
+            ZStack(alignment: .topLeading) {
+                SettingsThemedContent(
+                    store: store,
+                    hotKeyManager: hotKeyManager,
+                    loginItemError: $loginItemError,
+                    hasAccessibilityAccess: $hasAccessibilityAccess
+                )
+                .frame(width: geo.size.width, height: geo.size.height)
+
+                SummonTooltipOverlayHost(manager: tooltipManager, containerSize: geo.size)
+            }
+        }
+        .environment(\.summonTooltipManager, tooltipManager)
         .applyAppTheme(store: store)
         .onAppear {
             hasAccessibilityAccess = AutoPasteService.hasAccessibilityPermission

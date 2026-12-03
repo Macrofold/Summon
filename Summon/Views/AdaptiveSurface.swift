@@ -908,6 +908,233 @@ extension View {
             isJustCopied: isJustCopied
         ))
     }
+
+    /// Universal instant (`0 ms`) theme-styled UI hover callout replacing slow native macOS `.help(...)` tooltips.
+    /// Computes anchor coordinates lazily only on hover-enter with zero per-frame layout or drag overhead.
+    func summonTooltip(_ title: String, subtitle: String? = nil) -> some View {
+        modifier(SummonInstantTooltipModifier(title: title, subtitle: subtitle))
+    }
+}
+
+// MARK: - Universal Instant (`0 ms`) Styled UI Tooltip System
+
+public struct SummonTooltipPayload: Equatable {
+    public let id: UUID
+    public let title: String
+    public let subtitle: String?
+    public let anchorRect: CGRect
+}
+
+@MainActor
+@Observable
+public final class SummonTooltipManager {
+    public var activeTooltip: SummonTooltipPayload?
+
+    public init() {}
+
+    public func show(id: UUID, title: String, subtitle: String? = nil, anchorRect: CGRect) {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, anchorRect.width > 0, anchorRect.height > 0 else { return }
+        activeTooltip = SummonTooltipPayload(
+            id: id,
+            title: trimmed,
+            subtitle: subtitle?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? subtitle : nil,
+            anchorRect: anchorRect
+        )
+    }
+
+    public func hide(id: UUID) {
+        if activeTooltip?.id == id {
+            activeTooltip = nil
+        }
+    }
+
+    public func hideAll() {
+        activeTooltip = nil
+    }
+}
+
+private struct SummonTooltipManagerKey: EnvironmentKey {
+    static let defaultValue: SummonTooltipManager? = nil
+}
+
+extension EnvironmentValues {
+    var summonTooltipManager: SummonTooltipManager? {
+        get { self[SummonTooltipManagerKey.self] }
+        set { self[SummonTooltipManagerKey.self] = newValue }
+    }
+}
+
+@MainActor
+private final class TooltipAnchorViewBox {
+    weak var view: NSView?
+
+    func windowTopLeftRect() -> CGRect {
+        guard let view, let window = view.window, let contentView = window.contentView else {
+            return .zero
+        }
+        let rectInContent = view.convert(view.bounds, to: contentView)
+        let topY = contentView.isFlipped
+            ? rectInContent.minY
+            : (contentView.bounds.height - rectInContent.maxY)
+        return CGRect(x: rectInContent.minX, y: topY, width: rectInContent.width, height: rectInContent.height)
+    }
+}
+
+private struct TooltipAnchorBridge: NSViewRepresentable {
+    let box: TooltipAnchorViewBox
+
+    func makeNSView(context: Context) -> PassiveAnchorNSView {
+        let view = PassiveAnchorNSView()
+        box.view = view
+        return view
+    }
+
+    func updateNSView(_ nsView: PassiveAnchorNSView, context: Context) {
+        box.view = nsView
+    }
+
+    final class PassiveAnchorNSView: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+}
+
+private struct SummonInstantTooltipModifier: ViewModifier {
+    let title: String
+    let subtitle: String?
+
+    @Environment(\.summonTooltipManager) private var manager
+    @State private var token = UUID()
+    @State private var anchorBox = TooltipAnchorViewBox()
+
+    func body(content: Content) -> some View {
+        content
+            .background(TooltipAnchorBridge(box: anchorBox).allowsHitTesting(false))
+            .onHover { hovering in
+                guard let manager else { return }
+                if hovering {
+                    let rect = anchorBox.windowTopLeftRect()
+                    manager.show(id: token, title: title, subtitle: subtitle, anchorRect: rect)
+                } else {
+                    manager.hide(id: token)
+                }
+            }
+            .onDisappear {
+                manager?.hide(id: token)
+            }
+    }
+}
+
+private struct SummonTooltipCaretShape: Shape {
+    let pointsDown: Bool
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        if pointsDown {
+            path.move(to: CGPoint(x: rect.minX, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+        } else {
+            path.move(to: CGPoint(x: rect.midX, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+            path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        }
+        path.closeSubpath()
+        return path
+    }
+}
+
+private struct SummonTooltipMeasuredSizeKey: PreferenceKey {
+    static var defaultValue: CGSize { CGSize(width: 180, height: 36) }
+    static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
+}
+
+/// Topmost non-hit-testing overlay rendering instant (`0 ms`) theme-styled tooltips cleanly above every
+/// window, modal, and scroll view without ever clipping.
+struct SummonTooltipOverlayHost: View {
+    let manager: SummonTooltipManager
+    let containerSize: CGSize
+
+    @State private var bubbleSize: CGSize = CGSize(width: 180, height: 36)
+    @Environment(\.resolvedTheme) private var theme
+
+    var body: some View {
+        if let tip = manager.activeTooltip, containerSize.width > 0, containerSize.height > 0 {
+            let gap: CGFloat = 6
+            let caretW: CGFloat = 10
+            let caretH: CGFloat = 5
+            let maxW = min(280, max(160, containerSize.width - 24))
+            let measuredW = min(maxW, max(72, bubbleSize.width))
+            let measuredH = max(28, bubbleSize.height)
+
+            // Prefer showing above the control; flip cleanly below if near the top edge.
+            let placeBelow = (tip.anchorRect.minY - measuredH - gap) < 10
+            let rawX = tip.anchorRect.midX - measuredW / 2
+            let clampedX = max(10, min(containerSize.width - measuredW - 10, rawX))
+            let caretX = max(14, min(measuredW - 14, tip.anchorRect.midX - clampedX))
+            let yPos = placeBelow
+                ? min(containerSize.height - measuredH - 10, tip.anchorRect.maxY + gap)
+                : max(10, tip.anchorRect.minY - measuredH - gap)
+
+            VStack(alignment: .leading, spacing: 0) {
+                if placeBelow {
+                    SummonTooltipCaretShape(pointsDown: false)
+                        .fill(theme.panelSurface)
+                        .overlay(SummonTooltipCaretShape(pointsDown: false).stroke(theme.accent.opacity(0.45), lineWidth: 1))
+                        .frame(width: caretW, height: caretH)
+                        .offset(x: caretX - caretW / 2, y: 1)
+                        .zIndex(1)
+                }
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(tip.title)
+                        .font(.system(size: 11.5, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
+                        .foregroundStyle(theme.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let subtitle = tip.subtitle {
+                        Text(subtitle)
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(theme.textSecondary)
+                            .lineSpacing(1.5)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .frame(maxWidth: maxW, alignment: .leading)
+                .fixedSize(horizontal: true, vertical: true)
+                .background(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(theme.panelSurface)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .strokeBorder(theme.accent.opacity(0.45), lineWidth: 1)
+                )
+                .shadow(color: Color.black.opacity(theme.isDark ? 0.44 : 0.16), radius: 12, y: 5)
+
+                if !placeBelow {
+                    SummonTooltipCaretShape(pointsDown: true)
+                        .fill(theme.panelSurface)
+                        .overlay(SummonTooltipCaretShape(pointsDown: true).stroke(theme.accent.opacity(0.45), lineWidth: 1))
+                        .frame(width: caretW, height: caretH)
+                        .offset(x: caretX - caretW / 2, y: -1)
+                        .zIndex(1)
+                }
+            }
+            .background(
+                GeometryReader { geo in
+                    Color.clear.preference(key: SummonTooltipMeasuredSizeKey.self, value: geo.size)
+                }
+            )
+            .onPreferenceChange(SummonTooltipMeasuredSizeKey.self) { size in
+                bubbleSize = size
+            }
+            .offset(x: clampedX, y: yPos)
+            .allowsHitTesting(false)
+            .zIndex(999)
+        }
+    }
 }
 
 /// Passive zero-hit-test AppKit marker registering a SwiftUI surface's frame with `OverlayPanel`.

@@ -11,7 +11,6 @@ import { IconGlyph, SymbolPicker } from '../components/IconGlyph';
 import { CardVersionHistoryList } from '../components/SyncAndHistoryViews';
 import { getSortedBacklinksForCard, useCanvasStore } from '../store/useCanvasStore';
 import { EdgeResizeOverlay } from './EdgeResizeOverlay';
-import { EmbeddedTerminal } from './EmbeddedTerminal';
 import { SnippetEditor } from './SnippetEditor';
 import { WorkbenchCardEditorPanel } from './cards/WorkbenchCardEditorPanel';
 import { AICardEditorPanel, TokenMetricsFooter } from './ai/AICardEditorPanel';
@@ -29,14 +28,12 @@ export const CardEditorModal: React.FC = () => {
   );
   const editorBackStack = useCanvasStore((s) => s.editorBackStack);
   const restoreCaretPos = useCanvasStore((s) => s.editorRestoreCaretPos);
-  const termState = useCanvasStore((s) => (s.editingCardId ? s.terminalStatesByCardId[s.editingCardId] : undefined));
 
   const mutate = useCanvasStore((s) => s.mutate);
   const closeCardEditor = useCanvasStore((s) => s.closeCardEditor);
   const navigateEditorBack = useCanvasStore((s) => s.navigateEditorBack);
   const openCardEditor = useCanvasStore((s) => s.openCardEditor);
   const expandBrowserCard = useCanvasStore((s) => s.expandBrowserCard);
-  const activateCard = useCanvasStore((s) => s.activateCard);
   const setHighlightedCardId = useCanvasStore((s) => s.setHighlightedCardId);
   const setDeleteConfirmCardId = useCanvasStore((s) => s.setDeleteConfirmCardId);
   const showToast = useCanvasStore((s) => s.showToast);
@@ -650,59 +647,6 @@ export const CardEditorModal: React.FC = () => {
               />
               Show interactive mini-terminal directly on canvas card
             </label>
-
-            {/* Live Interactive Terminal inside Editor */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
-                Live Terminal {termState?.running ? `· Running: ${termState.processName ?? 'busy'}` : '· Idle'}
-              </span>
-              <div style={{ display: 'flex', gap: 5 }}>
-                <button
-                  type="button"
-                  className="summon-btn primary"
-                  style={{ padding: '3px 8px', fontSize: 11.5 }}
-                  onClick={() => void activateCard(card.id)}
-                >
-                  Run
-                </button>
-                <button
-                  type="button"
-                  className="summon-btn"
-                  style={{ padding: '3px 8px', fontSize: 11.5 }}
-                  onClick={() => void window.summon.termInterrupt(card.id)}
-                >
-                  Ctrl+C
-                </button>
-                <button
-                  type="button"
-                  className="summon-btn"
-                  style={{ padding: '3px 8px', fontSize: 11.5 }}
-                  onClick={() => void window.summon.termClear(card.id)}
-                >
-                  Clear
-                </button>
-                <button
-                  type="button"
-                  className="summon-btn"
-                  style={{ padding: '3px 8px', fontSize: 11.5 }}
-                  onClick={async () => {
-                    const cfg = await window.summon.termResolveConfig(card.id);
-                    await window.summon.termRestart({
-                      cardId: card.id,
-                      effectiveDirectory: cfg.effectiveDirectory,
-                      effectiveShell: cfg.effectiveShell,
-                      cols: 80,
-                      rows: 16,
-                    });
-                  }}
-                >
-                  Restart
-                </button>
-              </div>
-            </div>
-            <div style={{ height: 210 }}>
-              <EmbeddedTerminal cardId={card.id} />
-            </div>
           </div>
         )}
 

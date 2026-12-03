@@ -59,10 +59,13 @@ struct DedicatedCardView: View {
         let isCompact = frame.width < 118 || frame.height < 78
         let showEditControl = (isHovering || isCardFocused) && !isDragging && !isResizing
         let isRunning = store.isCardRunning(card)
-        let showMiniTerm = card.cardType == .terminal && card.showMiniTerminalOnCard && frame.height >= 100 && frame.width >= 150
+        let terminalState = card.cardType == .terminal ? store.terminalViewState(for: card) : .hidden
+        let showMiniTerm = card.cardType == .terminal && terminalState == .mini && frame.height >= 100 && frame.width >= 150
         let showInlineScratchpad = card.cardType == .scratchpad && frame.width >= 160 && frame.height >= 100
         let showInlineChecklist = card.cardType == .checklist && frame.width >= 170 && frame.height >= 110
         let showInlineFileBoard = card.cardType == .fileBoard && frame.width >= 170 && frame.height >= 110
+        let isActionableHeaderCard = !showMiniTerm && !showInlineScratchpad && !showInlineChecklist && !showInlineFileBoard
+        let showHoverActionOverlay = isActionableHeaderCard && isHovering && !isDragging && !isResizing && !isJustCopied
 
         ZStack(alignment: .topLeading) {
             // 1. Tactile card surface + interactive body (Mini-Terminal / Scratchpad / Checklist / File Board / Header-Only)
@@ -100,9 +103,15 @@ struct DedicatedCardView: View {
                         }
                     }
                 } else {
-                    cardHeaderSurface(size: frame.size, isCompact: isCompact)
-                        .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-                        .gesture(cardDragAndClickGesture(currentDisplayFrame: frame))
+                    ZStack {
+                        cardHeaderSurface(size: frame.size, isCompact: isCompact)
+                        if showHoverActionOverlay {
+                            cardHoverActionOverlay(isCompact: isCompact, isRunning: isRunning)
+                                .transition(.opacity)
+                        }
+                    }
+                    .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                    .gesture(cardDragAndClickGesture(currentDisplayFrame: frame))
                 }
             }
             .frame(width: frame.width, height: frame.height)
@@ -143,7 +152,7 @@ struct DedicatedCardView: View {
                 }
             )
 
-            // 3. Top-left Card Type corner badge (with configurable soft pulsating glow / Amber Needs-Input / Ready pill)
+            // 3. Top-left Card Type corner badge + AI platform logo (with soft pulsating glow / Needs-Input / Ready pill)
             let runtimeBadge = store.runtimeBadgeState(for: card)
             HStack(spacing: 4) {
                 CardTypeCornerBadgeView(
@@ -153,6 +162,9 @@ struct DedicatedCardView: View {
                     runningGlowHex: runtimeBadge == .needsInput ? "#F59E0B" : store.settings.runningGlowColorHex,
                     compact: isCompact
                 )
+                if let aiProviderId = cardAIProviderId {
+                    PlatformBrandLogoView(providerId: aiProviderId, size: isCompact ? 15 : 18)
+                }
                 if runtimeBadge == .needsInput && !isCompact {
                     Text("Needs input")
                         .font(.system(size: 9.5, weight: .semibold))
@@ -171,9 +183,36 @@ struct DedicatedCardView: View {
             }
             .padding(isCompact ? 5 : 8)
 
-            // 4. Top-right controls: Browser "Open in System Browser" (↗) + hover Pin & Edit buttons
+            // 4. Top-right controls: Mini-Terminal actions (Pop-Out / Hide / Stop), Browser (↗), Pin & Edit buttons
             HStack(spacing: 5) {
                 Spacer()
+                if showMiniTerm && !isDragging && !isResizing {
+                    miniTerminalHeaderButton(
+                        symbol: "arrow.up.left.and.arrow.down.right",
+                        tooltip: "Pop out terminal",
+                        subtitle: "Open in a movable floating window",
+                        isCompact: isCompact
+                    ) {
+                        store.popOutTerminal(cardId: card.id)
+                    }
+                    miniTerminalHeaderButton(
+                        symbol: "minus",
+                        tooltip: "Hide terminal view",
+                        subtitle: "Keeps the process running in the background",
+                        isCompact: isCompact
+                    ) {
+                        store.hideTerminalView(cardId: card.id)
+                    }
+                    miniTerminalHeaderButton(
+                        symbol: "xmark",
+                        tooltip: "Close & stop terminal",
+                        subtitle: "Stops the shell process to save memory",
+                        isCompact: isCompact,
+                        isDestructive: true
+                    ) {
+                        store.closeAndStopTerminal(cardId: card.id)
+                    }
+                }
                 if card.cardType == .browser && !isDragging && !isResizing {
                     openInSystemBrowserButton(isCompact: isCompact)
                 }
@@ -204,16 +243,61 @@ struct DedicatedCardView: View {
             }
         }
         // Strictly bound size, focus, and hover BEFORE offsetting so hit-testing & focus NEVER leak onto the canvas!
-        // Keep hover scale at 1.0 (use shadow elevation instead) so WindowServer edge resize cursors stay rock-solid.
+        // Keep scale at 1.0 during hover and drag (shadow elevation communicates lift) so card edges stay exact on the 16-pt grid.
         .frame(width: frame.width, height: frame.height)
         .trackOverlayFocusSurface(.card(card.id), layerPriority: 10, subOrder: card.zIndex)
-        .scaleEffect(reduceMotion ? 1.0 : (isDragging ? 1.018 : 1.0))
-        .animation(reduceMotion ? nil : .spring(response: 0.20, dampingFraction: 0.82), value: isDragging)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isHovering)
         .onHover { hovering in
             isHovering = hovering
             if !isDragging && !isResizing {
                 onHoverCardChanged(card.id, hovering)
+            }
+        }
+        .contextMenu {
+            Button {
+                store.openEditor(for: card.id, pushCurrentToBackStack: false)
+            } label: {
+                Label("Edit Card…", systemImage: "pencil")
+            }
+
+            Button {
+                store.onTogglePinCard?(card.id)
+            } label: {
+                Label(
+                    store.pinnedCardIds.contains(card.id) ? "Unpin from Desktop" : "Pin to Desktop",
+                    systemImage: store.pinnedCardIds.contains(card.id) ? "pin.slash" : "pin"
+                )
+            }
+
+            if card.cardType == .terminal {
+                Divider()
+                if terminalState == .mini {
+                    Button {
+                        store.popOutTerminal(cardId: card.id)
+                    } label: {
+                        Label("Pop Out Terminal", systemImage: "arrow.up.left.and.arrow.down.right")
+                    }
+                    Button {
+                        store.hideTerminalView(cardId: card.id)
+                    } label: {
+                        Label("Hide Terminal View", systemImage: "minus")
+                    }
+                }
+                if isRunning || terminalState != .hidden {
+                    Button {
+                        store.closeAndStopTerminal(cardId: card.id)
+                    } label: {
+                        Label("Close & Stop Terminal", systemImage: "stop.circle")
+                    }
+                }
+            }
+
+            Divider()
+
+            Button(role: .destructive) {
+                store.requestDeleteCard(cardId: card.id)
+            } label: {
+                Label("Delete Card", systemImage: "trash")
             }
         }
         .focusable(true)
@@ -254,7 +338,97 @@ struct DedicatedCardView: View {
         .offset(x: frame.minX, y: frame.minY)
     }
 
-    // MARK: - Top-Right Action Controls
+    // MARK: - Top-Right Action Controls & Hover Action Overlay
+
+    private var cardAIProviderId: String? {
+        switch card.cardType {
+        case .aiTask:
+            return card.typePayload.aiTaskPayload?.providerId ?? "agent:claude-code"
+        case .aiChat:
+            return card.typePayload.aiChatPayload?.providerId ?? "agent:claude-code"
+        default:
+            return nil
+        }
+    }
+
+    private func hoverActionMeta(isRunning: Bool) -> (symbol: String, label: String) {
+        switch card.cardType {
+        case .snippet:
+            return ("doc.on.doc.fill", store.settings.autoPasteEnabled ? "Copy & Paste" : "Copy")
+        case .browser:
+            return ("safari.fill", "Open")
+        case .terminal:
+            return (isRunning ? "terminal.fill" : "play.fill", isRunning ? "Open" : "Run")
+        case .aiTask:
+            return ("play.fill", "Run")
+        case .aiChat:
+            return ("bubble.left.and.text.bubble.right.fill", "Chat")
+        case .launcher:
+            return ("play.fill", "Launch")
+        case .macro:
+            return ("play.fill", "Run")
+        case .scratchpad, .checklist, .fileBoard:
+            return ("arrow.up.left.and.arrow.down.right", "Open")
+        }
+    }
+
+    @ViewBuilder
+    private func cardHoverActionOverlay(isCompact: Bool, isRunning: Bool) -> some View {
+        let meta = hoverActionMeta(isRunning: isRunning)
+        ZStack {
+            // Subtle translucent veil over card body so the click action icon stands out cleanly
+            bgColor.opacity(0.62)
+
+            HStack(spacing: 6) {
+                Image(systemName: meta.symbol)
+                    .font(.system(size: isCompact ? 13 : 15, weight: .semibold))
+                if !isCompact {
+                    Text(meta.label)
+                        .font(.system(size: 12, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
+                        .lineLimit(1)
+                }
+            }
+            .foregroundStyle(fgColor)
+            .padding(.horizontal, isCompact ? 9 : 13)
+            .padding(.vertical, isCompact ? 6 : 7)
+            .background(
+                Capsule()
+                    .fill(bgColor.opacity(0.92))
+                    .shadow(color: Color.black.opacity(0.18), radius: 8, y: 2)
+            )
+            .overlay(
+                Capsule()
+                    .strokeBorder(fgColor.opacity(0.28), lineWidth: 1)
+            )
+        }
+        .allowsHitTesting(false)
+    }
+
+    @ViewBuilder
+    private func miniTerminalHeaderButton(
+        symbol: String,
+        tooltip: String,
+        subtitle: String,
+        isCompact: Bool,
+        isDestructive: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
+        let size: CGFloat = isCompact ? 20 : 23
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: isCompact ? 9 : 10, weight: .semibold))
+                .foregroundStyle(isDestructive ? Color.red.opacity(0.92) : fgColor.opacity(0.90))
+                .frame(width: size, height: size)
+                .background(Circle().fill(bgColor.opacity(0.88)))
+                .overlay(Circle().strokeBorder((isDestructive ? Color.red : fgColor).opacity(0.24), lineWidth: 0.9))
+                .shadow(color: Color.black.opacity(0.12), radius: 3, y: 1)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .highPriorityGesture(TapGesture().onEnded(action))
+        .summonTooltip(tooltip, subtitle: subtitle)
+        .accessibilityLabel(tooltip)
+    }
 
     @ViewBuilder
     private func openInSystemBrowserButton(isCompact: Bool) -> some View {
@@ -275,7 +449,7 @@ struct DedicatedCardView: View {
         .highPriorityGesture(TapGesture().onEnded {
             store.browserManager.openInSystemBrowser(card: card)
         })
-        .help("Open URL in default system browser")
+        .summonTooltip("Open in default system browser")
         .accessibilityLabel("Open \(card.title) in default system browser")
     }
 
@@ -298,7 +472,7 @@ struct DedicatedCardView: View {
         .highPriorityGesture(TapGesture().onEnded {
             store.onTogglePinCard?(card.id)
         })
-        .help("Pin “\(card.title)” as a floating window")
+        .summonTooltip("Pin “\(card.title)” to desktop", subtitle: "Keeps this card floating above other apps")
         .accessibilityLabel("Pin \(card.title)")
     }
 
@@ -321,7 +495,7 @@ struct DedicatedCardView: View {
         .highPriorityGesture(TapGesture().onEnded {
             store.openEditor(for: card.id, pushCurrentToBackStack: false)
         })
-        .help("Edit “\(card.title)”")
+        .summonTooltip("Edit “\(card.title)”")
         .accessibilityLabel("Edit \(card.title)")
     }
 
@@ -336,12 +510,10 @@ struct DedicatedCardView: View {
     ) -> some View {
         let effectiveDir = store.effectiveTerminalConfig(for: card).effectiveDirectory
         let session = store.terminalManager.getOrCreateSession(for: card, workingDirectoryOverride: effectiveDir)
-        let isEditingThisCard = (store.editingCardId == card.id)
-        let isPinned = store.pinnedCardIds.contains(card.id)
         let glowColor = ColorPalette.color(fromHex: store.settings.runningGlowColorHex)
 
         VStack(alignment: .leading, spacing: 6) {
-            // Draggable & clickable top header strip (click header runs configured command if idle; drag moves card)
+            // Draggable & clickable top header strip (drag moves card; buttons on right pop-out / hide / stop / pin / edit)
             HStack(spacing: 6) {
                 Spacer().frame(width: isCompact ? 22 : 28)
                 Text(card.displayShortTitle)
@@ -359,21 +531,20 @@ struct DedicatedCardView: View {
                         .background(Capsule().fill(glowColor.opacity(0.16)))
                         .lineLimit(1)
                 }
-                Spacer(minLength: 28)
+                Spacer(minLength: 92)
             }
             .frame(height: 26)
             .contentShape(Rectangle())
             .gesture(cardDragAndClickGesture(currentDisplayFrame: displayFrame))
 
-            // Real interactive SwiftTerm PTY directly inside the card (transfers cleanly to editor or floating pinned panel)
-            if isEditingThisCard || isPinned || session.sandboxBlockedMessage != nil {
+            // Real interactive SwiftTerm PTY directly inside the card (exclusive: never simultaneously in Pop-Out or Editor)
+            if session.sandboxBlockedMessage != nil {
                 MiniTerminalPreviewView(
                     session: session,
                     commandHint: card.terminalCommand,
                     isRunning: isRunning,
                     runningGlowHex: store.settings.runningGlowColorHex,
-                    hostedInEditor: isEditingThisCard || isPinned,
-                    hostedLabel: isPinned ? "Live terminal open in pinned window" : nil
+                    hostedInEditor: false
                 )
             } else {
                 EmbeddedTerminalView(
@@ -552,11 +723,11 @@ struct DedicatedCardView: View {
                     if store.isShiftSnappingActive != shiftHeld {
                         store.isShiftSnappingActive = shiftHeld
                     }
-                    let positioned = shiftHeld ? GeometryAdapter.snapToGrid(raw) : raw
-                    let clamped = GeometryAdapter.clampedDragOrigin(
-                        positioned,
+                    let clamped = GeometryAdapter.clampedSnappedOrigin(
+                        raw,
                         size: displayFrame.size,
-                        usableSize: store.usableCanvasSize
+                        usableSize: store.usableCanvasSize,
+                        snapToGrid: shiftHeld
                     )
                     liveOrigin = clamped
                     store.activeSnapPoint = shiftHeld ? clamped : nil
@@ -614,11 +785,11 @@ struct DedicatedCardView: View {
                     if store.isShiftSnappingActive != shiftHeld {
                         store.isShiftSnappingActive = shiftHeld
                     }
-                    let positioned = shiftHeld ? GeometryAdapter.snapToGrid(rawOrigin) : rawOrigin
-                    let clamped = GeometryAdapter.clampedDragOrigin(
-                        positioned,
+                    let clamped = GeometryAdapter.clampedSnappedOrigin(
+                        rawOrigin,
                         size: currentDisplayFrame.size,
-                        usableSize: store.usableCanvasSize
+                        usableSize: store.usableCanvasSize,
+                        snapToGrid: shiftHeld
                     )
                     liveOrigin = clamped
                     store.activeSnapPoint = shiftHeld ? clamped : nil

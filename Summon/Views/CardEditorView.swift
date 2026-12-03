@@ -18,16 +18,6 @@ struct CardEditorView: View {
     @State private var imageErrorBanner: String?
     @State private var isDropTargeted: Bool = false
 
-    // Movable / resizable floating panel state
-    @State private var isDragging = false
-    @State private var dragStartOrigin: CGPoint?
-    @State private var liveOrigin: CGPoint?
-
-    @State private var isResizing = false
-    @State private var resizeStartFrame: CGRect?
-    @State private var activeResizeEdge: ResizeEdge?
-    @State private var lastResizeDelta: CGSize = .zero
-    @State private var liveFrame: CGRect?
     @Environment(\.resolvedTheme) private var theme
 
     private var baseFrame: CGRect {
@@ -37,145 +27,192 @@ struct CardEditorView: View {
         )
     }
 
-    private var currentFrame: CGRect {
-        if let liveFrame { return liveFrame }
-        return CGRect(
-            origin: liveOrigin ?? baseFrame.origin,
-            size: baseFrame.size
-        )
-    }
-
     var body: some View {
-        let frame = currentFrame
         let scale = store.settings.readingTextScale
         let parents = store.directParents(of: card.id)
 
-        ZStack(alignment: .topLeading) {
-            VStack(spacing: 0) {
-                // Header: Back, status, History, Sync pill, Copy card, Close (§7.1)
+        FloatingOverlayWindow(
+            store: store,
+            surface: .cardEditor(card.id),
+            layerPriority: 40,
+            subOrder: store.floatingWindowZOrderIndex(for: .cardEditor(card.id)),
+            baseFrame: baseFrame,
+            minSize: CGSize(width: 420, height: 440),
+            elevation: 24,
+            margin: 12,
+            onCommitFrame: { finalFrame in
+                store.commitEditorFrame(finalFrame)
+            },
+            header: {
+                // Header: Back, status, History, Sync pill, Close (§7.1) — entire bar is draggable!
                 editorHeader(scale: scale)
+            },
+            content: {
+                VStack(spacing: 0) {
+                    Divider()
+                        .opacity(theme.isDark ? 0.5 : 0.7)
 
-                Divider()
-                    .opacity(theme.isDark ? 0.5 : 0.7)
-
-                // Dismissible Conflict Backup banner when an unreviewed offline conflict exists on this card
-                if store.unreviewedConflictCardIds.contains(card.id) {
-                    CardConflictBannerView(
-                        deviceName: store.conflictDeviceNameByCardId[card.id] ?? "another computer",
-                        onCompare: {
-                            store.historyModalCardId = card.id
-                        },
-                        onDismiss: {
-                            store.dismissConflictBanner(for: card.id)
-                        }
-                    )
-                    Divider().opacity(0.4)
-                }
-
-                // Compact Local-Only cross-boundary reference strip when a synced Snippet references a Local-Only card on another machine
-                let missingLocalHints = (store.crossBoundaryHintsByCardId[card.id] ?? []).filter {
-                    store.card(by: $0.targetCardId) == nil
-                }
-                if !missingLocalHints.isEmpty {
-                    CrossBoundaryHintsStripView(hints: missingLocalHints)
-                    Divider().opacity(0.4)
-                }
-
-                // Scrollable editor body
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        // 1. Canonical Title field (present in every label mode §7.1, §7.2)
-                        titleFieldSection(scale: scale)
-
-                        // 2. Optional multiline description field (§7.1)
-                        descriptionFieldSection(scale: scale)
-
-                        // 3. Card-Type-Specific Body (Immutable once created)
-                        switch card.cardType {
-                        case .snippet:
-                            contentEditorSection(scale: scale)
-                            usedBySection(parents: parents, scale: scale)
-
-                        case .terminal:
-                            terminalConfigurationSection(scale: scale)
-
-                        case .browser:
-                            browserConfigurationSection(scale: scale)
-
-                        case .aiTask:
-                            AITaskEditorSectionView(card: card, store: store)
-                            usedBySection(parents: parents, scale: scale)
-
-                        case .aiChat:
-                            AIChatEditorSectionView(card: card, store: store)
-
-                        case .checklist, .scratchpad, .fileBoard, .launcher, .macro:
-                            WorkbenchCardEditorSectionView(card: card, store: store)
-                            if CardBehaviorRegistry.isProseReferenceTarget(card.cardType) {
-                                usedBySection(parents: parents, scale: scale)
+                    // Dismissible Conflict Backup banner when an unreviewed offline conflict exists on this card
+                    if store.unreviewedConflictCardIds.contains(card.id) {
+                        CardConflictBannerView(
+                            deviceName: store.conflictDeviceNameByCardId[card.id] ?? "another computer",
+                            onCompare: {
+                                store.historyModalCardId = card.id
+                            },
+                            onDismiss: {
+                                store.dismissConflictBanner(for: card.id)
                             }
-                        }
+                        )
+                        Divider().opacity(0.4)
+                    }
 
-                        // 5. Appearance controls (§6.2, §6.3, §6.4, §6.5, §7.1)
-                        appearanceSection(scale: scale)
+                    // Compact Local-Only cross-boundary reference strip when a synced Snippet references a Local-Only card on another machine
+                    let missingLocalHints = (store.crossBoundaryHintsByCardId[card.id] ?? []).filter {
+                        store.card(by: $0.targetCardId) == nil
+                    }
+                    if !missingLocalHints.isEmpty {
+                        CrossBoundaryHintsStripView(hints: missingLocalHints)
+                        Divider().opacity(0.4)
+                    }
 
-                        // 5.5 Dynamic Placeholders & Presets controls (`EXP01`)
-                        if card.cardType == .snippet || card.cardType == .terminal || card.cardType == .browser || card.cardType == .launcher || card.cardType == .aiTask || card.cardType == .macro {
-                            VStack(alignment: .leading, spacing: 8) {
-                                HStack {
-                                    Text("Placeholders & Presets")
-                                        .font(.system(size: 11.5 * scale.multiplier, weight: .semibold))
-                                        .foregroundStyle(.secondary)
-                                    Spacer()
-                                    if !card.presets.isEmpty {
-                                        Text("\(card.presets.count) saved")
-                                            .font(.system(size: 11 * scale.multiplier))
+                    // Scrollable editor body
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 14) {
+                            // 1. Canonical Title field (present in every label mode §7.1, §7.2)
+                            titleFieldSection(scale: scale)
+
+                            // 2. Optional multiline description field (§7.1)
+                            descriptionFieldSection(scale: scale)
+
+                            // 3. Card-Type-Specific Body (Immutable once created)
+                            switch card.cardType {
+                            case .snippet:
+                                contentEditorSection(scale: scale)
+                                usedBySection(parents: parents, scale: scale)
+
+                            case .terminal:
+                                terminalConfigurationSection(scale: scale)
+
+                            case .browser:
+                                browserConfigurationSection(scale: scale)
+
+                            case .aiTask:
+                                AITaskEditorSectionView(card: card, store: store)
+                                usedBySection(parents: parents, scale: scale)
+
+                            case .aiChat:
+                                AIChatEditorSectionView(card: card, store: store)
+
+                            case .checklist, .scratchpad, .fileBoard, .launcher, .macro:
+                                WorkbenchCardEditorSectionView(card: card, store: store)
+                                if CardBehaviorRegistry.isProseReferenceTarget(card.cardType) {
+                                    usedBySection(parents: parents, scale: scale)
+                                }
+                            }
+
+                            // 5. Appearance controls (§6.2, §6.3, §6.4, §6.5, §7.1)
+                            appearanceSection(scale: scale)
+
+                            // 5.5 Dynamic Placeholders & Presets controls (`EXP01`)
+                            if card.cardType == .snippet || card.cardType == .terminal || card.cardType == .browser || card.cardType == .launcher || card.cardType == .aiTask || card.cardType == .macro {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    HStack {
+                                        Text("Placeholders & Presets")
+                                            .font(.system(size: 11.5 * scale.multiplier, weight: .semibold))
+                                            .foregroundStyle(.secondary)
+                                        Spacer()
+                                        if !card.presets.isEmpty {
+                                            Text("\(card.presets.count) saved")
+                                                .font(.system(size: 11 * scale.multiplier))
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        if card.cardType != .macro {
+                                            Menu("Insert {{…}}") {
+                                                Button("Text Variable  {{Field}}") { insertPlaceholderSyntax("{{Field}}") }
+                                                Button("Default Value  {{Field=value}}") { insertPlaceholderSyntax("{{Field=default}}") }
+                                                Button("Multi-Line Block  {{multiline: Notes}}") { insertPlaceholderSyntax("{{multiline: Notes}}") }
+                                                Button("Dropdown  {{select: Tone | *Warm, Direct}}") { insertPlaceholderSyntax("{{select: Tone | *Warm, Direct}}") }
+                                                Button("Toggle Clause  {{toggle+: Tests | Include tests.}}") { insertPlaceholderSyntax("{{toggle+: Tests | Include tests.}}") }
+                                                Button("Optional  {{optional: Reviewer}}") { insertPlaceholderSyntax("{{optional: Reviewer}}") }
+                                                Divider()
+                                                Button("Clipboard  {{clipboard}}") { insertPlaceholderSyntax("{{clipboard}}") }
+                                                Button("Today's Date  {{date}}") { insertPlaceholderSyntax("{{date}}") }
+                                                Button("Relative Date  {{date:+3 business days | MMM D}}") { insertPlaceholderSyntax("{{date:+3 business days | MMM D}}") }
+                                                Button("Active App  {{active_app}}") { insertPlaceholderSyntax("{{active_app}}") }
+                                                if card.cardType == .terminal {
+                                                    Divider()
+                                                    Button("Shell-Safe Quote  {{shellquote: Arg}}") { insertPlaceholderSyntax("{{shellquote: Arg}}") }
+                                                }
+                                                if card.cardType == .browser || card.cardType == .launcher {
+                                                    Divider()
+                                                    Button("URL Encode  {{urlencode: Query}}") { insertPlaceholderSyntax("{{urlencode: Query}}") }
+                                                }
+                                            }
+                                            .menuStyle(.borderlessButton)
+                                            .fixedSize()
+                                        }
+                                    }
+
+                                    Toggle(isOn: Binding(
+                                        get: { store.isRememberLastUsedEnabled(for: card) },
+                                        set: { store.setRememberLastUsedInputs(cardId: card.id, enabled: $0) }
+                                    )) {
+                                        Text("Remember last used placeholder values on this Mac")
+                                            .font(AppTypography.bodyMedium(scale))
+                                    }
+                                    .toggleStyle(.switch)
+
+                                    Toggle(isOn: Binding(
+                                        get: { store.isPlaceholdersDisabled(for: card) },
+                                        set: { store.setDisablePlaceholders(cardId: card.id, disabled: $0) }
+                                    )) {
+                                        Text("Disable {{…}} placeholders on this card")
+                                            .font(AppTypography.bodyMedium(scale))
+                                    }
+                                    .toggleStyle(.switch)
+                                }
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 9)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .fill(Color.primary.opacity(0.035))
+                                )
+                            }
+
+                            // 6. Show dedicated card & Sync to the cloud toggles (§7.1, UI Blueprint §3.1)
+                            VStack(spacing: 8) {
+                                Toggle(isOn: Binding(
+                                    get: { card.isDedicatedVisible },
+                                    set: { store.setDedicatedVisibility(cardId: card.id, isVisible: $0) }
+                                )) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("Show dedicated card on canvas")
+                                            .font(AppTypography.bodyMedium(scale))
+                                        Text("Hiding keeps the card usable in the master list, search, and references.")
+                                            .font(.system(size: 11.5 * scale.multiplier))
                                             .foregroundStyle(.secondary)
                                     }
-                                    if card.cardType != .macro {
-                                        Menu("Insert {{…}}") {
-                                            Button("Text Variable  {{Field}}") { insertPlaceholderSyntax("{{Field}}") }
-                                            Button("Default Value  {{Field=value}}") { insertPlaceholderSyntax("{{Field=default}}") }
-                                            Button("Multi-Line Block  {{multiline: Notes}}") { insertPlaceholderSyntax("{{multiline: Notes}}") }
-                                            Button("Dropdown  {{select: Tone | *Warm, Direct}}") { insertPlaceholderSyntax("{{select: Tone | *Warm, Direct}}") }
-                                            Button("Toggle Clause  {{toggle+: Tests | Include tests.}}") { insertPlaceholderSyntax("{{toggle+: Tests | Include tests.}}") }
-                                            Button("Optional  {{optional: Reviewer}}") { insertPlaceholderSyntax("{{optional: Reviewer}}") }
-                                            Divider()
-                                            Button("Clipboard  {{clipboard}}") { insertPlaceholderSyntax("{{clipboard}}") }
-                                            Button("Today's Date  {{date}}") { insertPlaceholderSyntax("{{date}}") }
-                                            Button("Relative Date  {{date:+3 business days | MMM D}}") { insertPlaceholderSyntax("{{date:+3 business days | MMM D}}") }
-                                            Button("Active App  {{active_app}}") { insertPlaceholderSyntax("{{active_app}}") }
-                                            if card.cardType == .terminal {
-                                                Divider()
-                                                Button("Shell-Safe Quote  {{shellquote: Arg}}") { insertPlaceholderSyntax("{{shellquote: Arg}}") }
-                                            }
-                                            if card.cardType == .browser || card.cardType == .launcher {
-                                                Divider()
-                                                Button("URL Encode  {{urlencode: Query}}") { insertPlaceholderSyntax("{{urlencode: Query}}") }
-                                            }
-                                        }
-                                        .menuStyle(.borderlessButton)
-                                        .fixedSize()
+                                }
+                                .toggleStyle(.switch)
+
+                                let workspaceSynced = store.isProfileSyncEnabled(card.profileId)
+                                Divider().opacity(0.4)
+                                Toggle(isOn: Binding(
+                                    get: { workspaceSynced && store.isCardSyncEnabled(card.id) },
+                                    set: { store.requestToggleCardSync(cardId: card.id, enabled: $0) }
+                                )) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("Sync this card to the cloud")
+                                            .font(AppTypography.bodyMedium(scale))
+                                        Text(workspaceSynced
+                                             ? "Included in Cloud Sync across your devices."
+                                             : "Cloud sync is off for this profile.")
+                                            .font(.system(size: 11.5 * scale.multiplier))
+                                            .foregroundStyle(.secondary)
                                     }
                                 }
-
-                                Toggle(isOn: Binding(
-                                    get: { store.isRememberLastUsedEnabled(for: card) },
-                                    set: { store.setRememberLastUsedInputs(cardId: card.id, enabled: $0) }
-                                )) {
-                                    Text("Remember last used placeholder values on this Mac")
-                                        .font(AppTypography.bodyMedium(scale))
-                                }
                                 .toggleStyle(.switch)
-
-                                Toggle(isOn: Binding(
-                                    get: { store.isPlaceholdersDisabled(for: card) },
-                                    set: { store.setDisablePlaceholders(cardId: card.id, disabled: $0) }
-                                )) {
-                                    Text("Disable {{…}} placeholders on this card")
-                                        .font(AppTypography.bodyMedium(scale))
-                                }
-                                .toggleStyle(.switch)
+                                .disabled(!workspaceSynced)
                             }
                             .padding(.horizontal, 12)
                             .padding(.vertical, 9)
@@ -183,106 +220,36 @@ struct CardEditorView: View {
                                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                                     .fill(Color.primary.opacity(0.035))
                             )
-                        }
 
-                        // 6. Show dedicated card & Sync card toggles (§7.1, UI Blueprint §3.1)
-                        VStack(spacing: 8) {
-                            Toggle(isOn: Binding(
-                                get: { card.isDedicatedVisible },
-                                set: { store.setDedicatedVisibility(cardId: card.id, isVisible: $0) }
-                            )) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("Show dedicated card on canvas")
-                                        .font(AppTypography.bodyMedium(scale))
-                                    Text("Hiding keeps the card usable in the master list, search, and references.")
-                                        .font(.system(size: 11.5 * scale.multiplier))
-                                        .foregroundStyle(.secondary)
+                            Divider()
+
+                            // 7. Delete card action (§7.1, §13.2)
+                            HStack {
+                                Button(role: .destructive) {
+                                    store.requestDeleteCard(cardId: card.id)
+                                } label: {
+                                    Label("Delete Card", systemImage: "trash")
+                                        .font(.system(size: 12.5, weight: .medium))
                                 }
-                            }
-                            .toggleStyle(.switch)
+                                .buttonStyle(.bordered)
+                                .tint(.red)
 
-                            let workspaceSynced = store.isProfileSyncEnabled(card.profileId)
-                            Divider().opacity(0.4)
-                            Toggle(isOn: Binding(
-                                get: { workspaceSynced && store.isCardSyncEnabled(card.id) },
-                                set: { store.requestToggleCardSync(cardId: card.id, enabled: $0) }
-                            )) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("Sync this card")
-                                        .font(AppTypography.bodyMedium(scale))
-                                    Text(workspaceSynced
-                                         ? "Included in Pro Cloud Sync across your computers."
-                                         : "Sync is off for this workspace.")
-                                        .font(.system(size: 11.5 * scale.multiplier))
-                                        .foregroundStyle(.secondary)
+                                Spacer()
+
+                                if card.cardType == .snippet || card.cardType == .scratchpad || card.cardType == .aiTask {
+                                    TokenMetricsFooterView(card: card, store: store)
                                 }
+
+                                Text("Changes save automatically")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(.tertiary)
                             }
-                            .toggleStyle(.switch)
-                            .disabled(!workspaceSynced)
                         }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 9)
-                        .background(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(Color.primary.opacity(0.035))
-                        )
-
-                        Divider()
-
-                        // 7. Delete card action (§7.1, §13.2)
-                        HStack {
-                            Button(role: .destructive) {
-                                store.requestDeleteCard(cardId: card.id)
-                            } label: {
-                                Label("Delete Card", systemImage: "trash")
-                                    .font(.system(size: 12.5, weight: .medium))
-                            }
-                            .buttonStyle(.bordered)
-                            .tint(.red)
-
-                            Spacer()
-
-                            if card.cardType == .snippet || card.cardType == .scratchpad || card.cardType == .aiTask {
-                                TokenMetricsFooterView(card: card, store: store)
-                            }
-
-                            Text("Changes save automatically")
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(.tertiary)
-                        }
+                        .padding(16)
                     }
-                    .padding(16)
                 }
             }
-            .frame(width: frame.width, height: frame.height)
-            .contentPanelSurface(elevation: 24, isFocused: store.focusedSurface == .cardEditor(card.id))
-
-            // Native macOS 8-edge & corner window resize perimeter (with Shift-to-grid snap)
-            EdgeResizeOverlay(
-                onResizeChanged: { edge, delta in
-                    if !isResizing {
-                        isResizing = true
-                        resizeStartFrame = frame
-                        activeResizeEdge = edge
-                    }
-                    lastResizeDelta = delta
-                    applyEditorResize(edge: edge, delta: delta, shiftHeld: NSEvent.modifierFlags.contains(.shift))
-                },
-                onResizeEnded: { _ in
-                    if let finalFrame = liveFrame {
-                        store.commitEditorFrame(finalFrame)
-                    }
-                    isResizing = false
-                    resizeStartFrame = nil
-                    activeResizeEdge = nil
-                    liveFrame = nil
-                    store.activeSnapPoint = nil
-                    store.isShiftSnappingActive = false
-                }
-            )
-        }
-        .frame(width: frame.width, height: frame.height)
-        .trackOverlayFocusSurface(.cardEditor(card.id), layerPriority: 40)
+        )
         .onAppear {
             syncLocalFieldsFromStore()
         }
@@ -292,11 +259,6 @@ struct CardEditorView: View {
             imageErrorBanner = nil
             syncLocalFieldsFromStore()
         }
-        .onChange(of: store.isShiftSnappingActive) { _, shiftHeld in
-            if isResizing, let edge = activeResizeEdge {
-                applyEditorResize(edge: edge, delta: lastResizeDelta, shiftHeld: shiftHeld)
-            }
-        }
         .onChange(of: store.isAtPickerOpen) { _, isOpen in
             if !isOpen && mentionSession.isOpen {
                 activeTextView?.closeMentionPicker()
@@ -304,7 +266,6 @@ struct CardEditorView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Card editor for \(card.title)")
-        .offset(x: frame.minX, y: frame.minY)
     }
 
     // MARK: - Header
@@ -314,25 +275,25 @@ struct CardEditorView: View {
         HStack(spacing: 8) {
             if let lastHistory = store.editorBackStack.last,
                let prevCard = store.card(by: lastHistory.cardId) {
-                Button {
-                    store.navigateEditorBack()
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 11, weight: .semibold))
-                        Text("Back")
-                            .font(.system(size: 12.5, weight: .medium))
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .adaptiveGlassControl(cornerRadius: 7)
+            Button {
+                store.navigateEditorBack()
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text("Back")
+                        .font(.system(size: 12.5, weight: .medium))
                 }
-                .buttonStyle(.plain)
-                .help("Return to “\(prevCard.title)”")
-                .accessibilityLabel("Back to \(prevCard.title)")
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .adaptiveGlassControl(cornerRadius: 7)
+            }
+            .buttonStyle(.plain)
+            .summonTooltip("Return to “\(prevCard.title)”")
+            .accessibilityLabel("Back to \(prevCard.title)")
             }
 
-            // Draggable header label + immutable Card Type pill
+            // Draggable header label + immutable Card Type pill (entire header bar is draggable via FloatingOverlayWindow!)
             HStack(spacing: 7) {
                 Text("Edit Card")
                     .font(AppTypography.title(scale, traits: theme.traits))
@@ -348,7 +309,7 @@ struct CardEditorView: View {
                 .padding(.horizontal, 7)
                 .padding(.vertical, 2.5)
                 .background(Capsule().fill(theme.accent.opacity(0.13)))
-                .help("Card type is locked after creation")
+                .summonTooltip("Card type is fixed", subtitle: "Create a new card to choose a different type")
 
                 // Honest persistence status indicator (§7.2: never claims saved when persistence failed!)
                 if store.persistenceError != nil {
@@ -375,8 +336,6 @@ struct CardEditorView: View {
 
                 Spacer()
             }
-            .contentShape(Rectangle())
-            .gesture(editorDragGesture(baseFrame: currentFrame))
 
             // History icon button (with amber conflict badge when unreviewed conflict backup exists) + Sync pill
             Button {
@@ -397,7 +356,7 @@ struct CardEditorView: View {
                 }
             }
             .buttonStyle(.plain)
-            .help("Version History")
+            .summonTooltip("Version History", subtitle: "Compare or restore previous versions of this card")
             .accessibilityLabel("Version History for \(card.title)")
 
             if store.accountUIState != .signedOut {
@@ -405,88 +364,17 @@ struct CardEditorView: View {
                 HStack(spacing: 4) {
                     Image(systemName: isSynced ? "icloud" : "icloud.slash")
                         .font(.system(size: 10, weight: .medium))
-                    Text(isSynced ? "Synced" : "Local Only")
+                    Text(isSynced ? "Cloud Sync" : "Local Only")
                         .font(.system(size: 10.5, weight: .medium))
                 }
                 .foregroundStyle(isSynced ? theme.textSecondary : .orange)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
                 .background(Capsule().fill(theme.subtleFill))
-            }
-
-            // Primary header action by Card Type
-            switch card.cardType {
-            case .snippet:
-                Button {
-                    store.copyWholeCard(cardId: card.id, skipAutoPaste: NSEvent.modifierFlags.contains(.option))
-                } label: {
-                    Label("Copy Card", systemImage: "doc.on.doc")
-                        .font(.system(size: 12, weight: .medium))
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
-                        .adaptiveGlassControl(cornerRadius: 8)
-                }
-                .buttonStyle(.plain)
-                .help("Copy complete resolved text and dismiss overlay")
-
-            case .terminal:
-                #if DIRECT_DISTRIBUTION
-                let isRunning = store.terminalManager.isProcessRunning(for: card.id)
-                Button {
-                    store.activateCard(cardId: card.id)
-                } label: {
-                    Label(isRunning ? "Running" : "Run", systemImage: isRunning ? "waveform" : "play.fill")
-                        .font(.system(size: 12, weight: .medium))
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
-                        .adaptiveGlassControl(cornerRadius: 8)
-                }
-                .buttonStyle(.plain)
-                .disabled(isRunning || card.terminalCommand.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .help(isRunning ? "A process is currently running in this terminal" : "Run configured command")
-                #else
-                EmptyView()
-                #endif
-
-            case .browser:
-                Button {
-                    store.activateCard(cardId: card.id)
-                } label: {
-                    Label("Open Browser", systemImage: "globe")
-                        .font(.system(size: 12, weight: .medium))
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
-                        .adaptiveGlassControl(cornerRadius: 8)
-                }
-                .buttonStyle(.plain)
-                .help("Expand browser card on canvas")
-
-            case .checklist, .scratchpad:
-                Button {
-                    store.copyWholeCard(cardId: card.id, skipAutoPaste: NSEvent.modifierFlags.contains(.option))
-                } label: {
-                    Label("Copy Text", systemImage: "doc.on.doc")
-                        .font(.system(size: 12, weight: .medium))
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
-                        .adaptiveGlassControl(cornerRadius: 8)
-                }
-                .buttonStyle(.plain)
-
-            case .fileBoard:
-                EmptyView()
-
-            case .launcher, .macro, .aiTask, .aiChat:
-                Button {
-                    store.activateCard(cardId: card.id)
-                } label: {
-                    Label("Run", systemImage: "play.fill")
-                        .font(.system(size: 12, weight: .medium))
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
-                        .adaptiveGlassControl(cornerRadius: 8)
-                }
-                .buttonStyle(.plain)
+                .summonTooltip(
+                    isSynced ? "Sync to the cloud (On)" : "Sync to the cloud (Off)",
+                    subtitle: isSynced ? "Changes sync across your signed-in devices" : "Stored locally on this Mac only"
+                )
             }
 
             Button {
@@ -501,12 +389,11 @@ struct CardEditorView: View {
                     )
             }
             .buttonStyle(.plain)
-            .help("Close editor (Escape)")
+            .summonTooltip("Close editor (Esc or ⌘W)")
             .accessibilityLabel("Close editor")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(theme.panelHeader.opacity(theme.effectiveMaterialStyle.usesFrostedBackdrop ? 0.42 : 0.96))
     }
 
     // MARK: - Title & Description
@@ -642,7 +529,11 @@ struct CardEditorView: View {
 
                 // Anchored scrollable `@` typeahead picker (§8.1, §8.2)
                 if mentionSession.isOpen {
-                    let anchorX = min(max(8, mentionSession.caretAnchorRect.minX), max(8, currentFrame.width - 376))
+                    let editorW = GeometryAdapter.adaptedEditorFrame(
+                        stored: store.settings.editorFrame?.cgRect,
+                        usableSize: store.usableCanvasSize
+                    ).width
+                    let anchorX = min(max(8, mentionSession.caretAnchorRect.minX), max(8, editorW - 376))
                     let anchorY = min(mentionSession.caretAnchorRect.maxY + 4, 150)
 
                     AtMentionPickerView(
@@ -662,13 +553,11 @@ struct CardEditorView: View {
         }
     }
 
-    // MARK: - Terminal Card Configuration & Embedded Interactive Terminal
+    // MARK: - Terminal Card Configuration (No embedded live terminal inside Edit Card)
 
     @ViewBuilder
     private func terminalConfigurationSection(scale: ReadingTextScale) -> some View {
         let effective = store.effectiveTerminalConfig(for: card)
-        let session = store.terminalManager.getOrCreateSession(for: card, workingDirectoryOverride: effective.effectiveDirectory)
-        let glowColor = ColorPalette.color(fromHex: store.settings.runningGlowColorHex)
 
         VStack(alignment: .leading, spacing: 12) {
             // Working directory picker (portable ~/ normalized + optional per-device local override)
@@ -813,111 +702,33 @@ struct CardEditorView: View {
                     }
             }
 
-            Toggle(isOn: Binding(
-                get: { card.showMiniTerminalOnCard },
-                set: { store.setShowMiniTerminalOnCard(cardId: card.id, show: $0) }
-            )) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Show interactive terminal on canvas card")
-                        .font(.system(size: 12.5, weight: .medium))
-                    Text("Embeds the live interactive terminal directly on the main card tile.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+            // Preferred Display Mode (Mini inside card vs. Pop-Out floating window; remembered automatically)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Default Terminal View")
+                    .font(AppTypography.caption(scale))
+                    .foregroundStyle(.secondary)
+
+                Picker("", selection: Binding(
+                    get: { card.showMiniTerminalOnCard },
+                    set: { preferMini in
+                        store.setShowMiniTerminalOnCard(cardId: card.id, show: preferMini)
+                        if preferMini {
+                            store.dockTerminalToCard(cardId: card.id)
+                        } else if store.terminalViewState(for: card) == .mini {
+                            store.popOutTerminal(cardId: card.id)
+                        }
+                    }
+                )) {
+                    Text("Mini on Card").tag(true)
+                    Text("Pop-Out Window").tag(false)
                 }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+
+                Text("You can also pop out or dock back to the card directly from the terminal header — Summon remembers your last choice.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
             }
-            .toggleStyle(.switch)
-
-            // Embedded Interactive Terminal Window (all keys including Ctrl+C go directly to the PTY when focused)
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 8) {
-                    HStack(spacing: 5) {
-                        Circle()
-                            .fill(session.isProcessRunning ? glowColor : Color.secondary.opacity(0.45))
-                            .frame(width: 7, height: 7)
-                            .shadow(color: session.isProcessRunning ? glowColor.opacity(0.85) : .clear, radius: 4)
-                        Text(session.isProcessRunning
-                             ? "Running\(session.runningProcessName.map { ": \($0)" } ?? "")"
-                             : "Interactive Terminal (idle)")
-                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(session.isProcessRunning ? glowColor : theme.textSecondary)
-                    }
-
-                    Spacer()
-
-                    Button {
-                        store.activateCard(cardId: card.id)
-                    } label: {
-                        Label("Run", systemImage: "play.fill")
-                            .font(.system(size: 10.5, weight: .semibold))
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
-                    .disabled(session.isProcessRunning || card.terminalCommand.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-
-                    Button {
-                        session.sendInterrupt()
-                    } label: {
-                        Label("^C", systemImage: "stop.fill")
-                            .font(.system(size: 10.5, weight: .semibold))
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
-                    .help("Send Ctrl+C interrupt to terminal")
-
-                    Button {
-                        session.clearScreen()
-                    } label: {
-                        Image(systemName: "eraser")
-                            .font(.system(size: 10.5))
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
-                    .help("Clear terminal screen")
-
-                    Button {
-                        session.restartShell(directory: effective.effectiveDirectory)
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 10.5))
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
-                    .help("Restart shell in working directory")
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .background(theme.panelHeader.opacity(0.85))
-
-                Divider().opacity(0.45)
-
-                if let blocked = session.sandboxBlockedMessage {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Label("Direct Build Required for Live Shell PTY", systemImage: "terminal")
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundStyle(.orange)
-                        Text(blocked)
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(14)
-                    .frame(maxWidth: .infinity, minHeight: 110, alignment: .topLeading)
-                    .background(Color(red: 0.08, green: 0.09, blue: 0.12))
-                } else {
-                    EmbeddedTerminalView(
-                        session: session,
-                        workingDirectory: effective.effectiveDirectory,
-                        isDark: true,
-                        insetX: 10,
-                        insetY: 8
-                    )
-                    .frame(minHeight: 240, maxHeight: 300)
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(session.isProcessRunning ? glowColor.opacity(0.55) : theme.border, lineWidth: 1)
-            )
         }
     }
 
@@ -926,7 +737,6 @@ struct CardEditorView: View {
     @ViewBuilder
     private func browserConfigurationSection(scale: ReadingTextScale) -> some View {
         let isRunning = store.browserManager.isSessionRunning(for: card.id)
-        let isExpanded = store.browserManager.isExpanded(for: card.id)
         let glowColor = ColorPalette.color(fromHex: store.settings.runningGlowColorHex)
 
         VStack(alignment: .leading, spacing: 10) {
@@ -954,26 +764,9 @@ struct CardEditorView: View {
                     }
             }
 
-            HStack(spacing: 8) {
-                Button {
-                    store.activateCard(cardId: card.id)
-                } label: {
-                    Label(isExpanded ? "Browser Open" : (isRunning ? "Resume Browser" : "Open Browser"), systemImage: "globe")
-                        .font(.system(size: 12, weight: .medium))
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-
-                Button {
-                    store.browserManager.openInSystemBrowser(card: card)
-                } label: {
-                    Label("Open in System Browser", systemImage: "arrow.up.right")
-                        .font(.system(size: 12, weight: .medium))
-                }
-                .controlSize(.small)
-
-                if isRunning {
-                    Button("Close Session") {
+            if isRunning {
+                HStack(spacing: 8) {
+                    Button("Close Active Session") {
                         store.closeBrowser(cardId: card.id)
                     }
                     .controlSize(.small)
@@ -1071,7 +864,7 @@ struct CardEditorView: View {
                                     .foregroundStyle(theme.textPrimary)
                             }
                             .toggleStyle(.checkbox)
-                            .help("Uncheck to display a larger \(card.labelMode == .icon ? "icon" : "image") alone on the card.")
+                            .summonTooltip("Uncheck to display a larger \(card.labelMode == .icon ? "icon" : "image") alone on the card")
                         }
                     }
 
@@ -1597,60 +1390,6 @@ struct CardEditorView: View {
         default:
             break
         }
-    }
-
-    private func applyEditorResize(edge: ResizeEdge, delta: CGSize, shiftHeld: Bool) {
-        guard let start = resizeStartFrame else { return }
-        if store.isShiftSnappingActive != shiftHeld {
-            store.isShiftSnappingActive = shiftHeld
-        }
-        let minSize = CGSize(
-            width: min(420, max(320, store.usableCanvasSize.width - 24)),
-            height: min(440, max(320, store.usableCanvasSize.height - 24))
-        )
-        let resized = GeometryAdapter.resizedRect(
-            from: start,
-            edge: edge,
-            delta: delta,
-            minSize: minSize,
-            usableSize: store.usableCanvasSize,
-            margin: 12,
-            snapToGrid: shiftHeld
-        )
-        liveFrame = resized
-        store.activeSnapPoint = shiftHeld ? GeometryAdapter.activeSnapGuidePoint(for: resized, edge: edge) : nil
-    }
-
-    // MARK: - Move & Resize Gestures
-
-    private func editorDragGesture(baseFrame: CGRect) -> some Gesture {
-        DragGesture(minimumDistance: 3, coordinateSpace: .named("canvasSpace"))
-            .onChanged { value in
-                if !isDragging {
-                    isDragging = true
-                    dragStartOrigin = baseFrame.origin
-                }
-                if let start = dragStartOrigin {
-                    let proposed = CGPoint(
-                        x: start.x + value.translation.width,
-                        y: start.y + value.translation.height
-                    )
-                    let clamped = GeometryAdapter.clampedDragOrigin(
-                        proposed,
-                        size: baseFrame.size,
-                        usableSize: store.usableCanvasSize
-                    )
-                    liveOrigin = clamped
-                }
-            }
-            .onEnded { _ in
-                if let finalOrigin = liveOrigin {
-                    store.commitEditorFrame(CGRect(origin: finalOrigin, size: baseFrame.size))
-                }
-                isDragging = false
-                dragStartOrigin = nil
-                liveOrigin = nil
-            }
     }
 }
 

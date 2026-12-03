@@ -60,6 +60,7 @@ struct EmbeddedTerminalView: NSViewRepresentable {
             termView.translatesAutoresizingMaskIntoConstraints = true
             termView.autoresizingMask = []
             container.addSubview(termView)
+            container.needsSyncAfterAttach = true
         }
         container.syncTerminalFrameAndStartIfReady(forceSizeSync: didReparent)
     }
@@ -71,8 +72,17 @@ struct EmbeddedTerminalView: NSViewRepresentable {
         var insetX: CGFloat = 8
         var insetY: CGFloat = 6
         var autoStartShellIfStopped: Bool = true
+        var needsSyncAfterAttach: Bool = true
 
         override var acceptsFirstResponder: Bool { true }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window != nil {
+                needsSyncAfterAttach = true
+                syncTerminalFrameAndStartIfReady(forceSizeSync: true)
+            }
+        }
 
         override func layout() {
             super.layout()
@@ -96,11 +106,18 @@ struct EmbeddedTerminalView: NSViewRepresentable {
             )
 
             // Apply exact padded frame BEFORE starting the shell so TIOCSWINSZ reports exact columns/rows on frame 1.
+            // Also force a size sync & redraw once after reparenting/re-attaching (even when targetFrame matches old frame)
+            // so returning from Pop-Out or Pinned windows never leaves a blank black canvas.
             if termView.frame != targetFrame {
                 termView.frame = targetFrame
-            } else if forceSizeSync {
-                // Force SwiftTerm to recompute cols/rows (subtracting scroller width) and redraw on reparent.
+                termView.needsLayout = true
+                termView.needsDisplay = true
+                needsSyncAfterAttach = false
+            } else if forceSizeSync || needsSyncAfterAttach {
                 termView.setFrameSize(targetFrame.size)
+                termView.needsLayout = true
+                termView.needsDisplay = true
+                needsSyncAfterAttach = false
             }
 
             if autoStartShellIfStopped, let session, !session.isStarted {
@@ -203,5 +220,193 @@ struct MiniTerminalPreviewView: View {
                 )
         )
         .clipped()
+    }
+}
+
+/// Movable, 8-edge-resizable Pop-Out Floating Terminal Window sharing the exact `FloatingOverlayWindow` chrome
+/// as Expanded Browser and AI Quick Chat. Docking back to card remembers Mini mode; hiding or closing directly
+/// remembers Pop-Out mode so clicking the card next time pops straight back out.
+struct ExpandedTerminalCardView: View {
+    let card: Card
+    let store: CanvasStore
+
+    @Environment(\.resolvedTheme) private var theme
+
+    private var adaptedFrame: CGRect {
+        GeometryAdapter.adaptedBrowserExpandedFrame(
+            stored: card.browserExpandedFrame?.cgRect,
+            usableSize: store.usableCanvasSize
+        )
+    }
+
+    var body: some View {
+        let effective = store.effectiveTerminalConfig(for: card)
+        let session = store.terminalManager.getOrCreateSession(
+            for: card,
+            workingDirectoryOverride: effective.effectiveDirectory
+        )
+        let isRunning = session.isProcessRunning
+        let glowColor = ColorPalette.color(fromHex: store.settings.runningGlowColorHex)
+
+        FloatingOverlayWindow(
+            store: store,
+            surface: .expandedTerminal(card.id),
+            layerPriority: 30,
+            subOrder: store.floatingWindowZOrderIndex(for: .expandedTerminal(card.id)),
+            baseFrame: adaptedFrame,
+            minSize: CGSize(width: 420, height: 280),
+            cornerRadius: max(14, theme.traits.panelCornerRadius),
+            elevation: 26,
+            margin: 12,
+            onCommitFrame: { finalFrame in
+                store.commitTerminalExpandedFrame(cardId: card.id, frame: finalFrame)
+            },
+            header: {
+                HStack(spacing: 8) {
+                    // Top-left macOS controls: Close & Stop Process (×) and Hide Window (–)
+                    HStack(spacing: 6) {
+                        Button {
+                            store.closeAndStopTerminal(cardId: card.id)
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 8.5, weight: .bold))
+                                .foregroundStyle(Color.black.opacity(0.65))
+                                .frame(width: 15, height: 15)
+                                .background(Circle().fill(Color(red: 1.0, green: 0.37, blue: 0.34)))
+                        }
+                        .buttonStyle(.plain)
+                        .summonTooltip("Close & stop terminal (⌘W)", subtitle: "Stops the shell process to save memory. Next click pops out again.")
+
+                        Button {
+                            store.hideTerminalView(cardId: card.id)
+                        } label: {
+                            Image(systemName: "minus")
+                                .font(.system(size: 8.5, weight: .bold))
+                                .foregroundStyle(Color.black.opacity(0.65))
+                                .frame(width: 15, height: 15)
+                                .background(Circle().fill(Color(red: 0.99, green: 0.74, blue: 0.18)))
+                        }
+                        .buttonStyle(.plain)
+                        .summonTooltip("Hide window", subtitle: "Keeps the terminal running in the background. Next click pops out again.")
+                    }
+
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(isRunning ? glowColor : theme.textTertiary.opacity(0.45))
+                            .frame(width: 7, height: 7)
+                            .shadow(color: isRunning ? glowColor.opacity(0.75) : .clear, radius: 4)
+                        Text(card.title)
+                            .font(.system(size: 13, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
+                            .foregroundStyle(theme.textPrimary)
+                            .lineLimit(1)
+                        if isRunning, let proc = session.runningProcessName {
+                            Text(proc)
+                                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(glowColor)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1.5)
+                                .background(Capsule().fill(glowColor.opacity(0.15)))
+                        }
+                    }
+
+                    Spacer(minLength: 8)
+
+                    Button {
+                        store.dockTerminalToCard(cardId: card.id)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "arrow.down.right.and.arrow.up.left")
+                                .font(.system(size: 10, weight: .semibold))
+                            Text("Dock to Card")
+                                .font(.system(size: 11, weight: .medium))
+                        }
+                        .foregroundStyle(theme.textPrimary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(theme.subtleFill))
+                    }
+                    .buttonStyle(.plain)
+                    .summonTooltip("Minimize into card", subtitle: "Moves this live terminal back onto the canvas card")
+
+                    Button {
+                        session.sendInterrupt()
+                    } label: {
+                        Text("^C")
+                            .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(theme.textSecondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 4)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(theme.subtleFill))
+                    }
+                    .buttonStyle(.plain)
+                    .summonTooltip("Send Ctrl+C interrupt")
+
+                    Button {
+                        session.clearScreen()
+                    } label: {
+                        Image(systemName: "eraser")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(theme.textSecondary)
+                            .frame(width: 24, height: 24)
+                            .background(Circle().fill(theme.subtleFill))
+                    }
+                    .buttonStyle(.plain)
+                    .summonTooltip("Clear terminal (⌘K)")
+
+                    Button {
+                        store.onTogglePinCard?(card.id)
+                    } label: {
+                        Image(systemName: "pin")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(theme.textSecondary)
+                            .frame(width: 24, height: 24)
+                            .background(Circle().fill(theme.subtleFill))
+                    }
+                    .buttonStyle(.plain)
+                    .summonTooltip("Pin to desktop", subtitle: "Keep this terminal floating above other apps")
+
+                    Button {
+                        store.openEditor(for: card.id, pushCurrentToBackStack: false)
+                    } label: {
+                        Image(systemName: "pencil")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(theme.textSecondary)
+                            .frame(width: 24, height: 24)
+                            .background(Circle().fill(theme.subtleFill))
+                    }
+                    .buttonStyle(.plain)
+                    .summonTooltip("Edit terminal settings")
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+            },
+            content: {
+                VStack(spacing: 0) {
+                    Divider().opacity(0.4)
+                    if let blocked = session.sandboxBlockedMessage {
+                        VStack(spacing: 8) {
+                            Image(systemName: "terminal")
+                                .font(.system(size: 24))
+                                .foregroundStyle(.orange)
+                            Text(blocked)
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                                .frame(maxWidth: 380)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .padding(24)
+                    } else {
+                        EmbeddedTerminalView(
+                            session: session,
+                            workingDirectory: effective.effectiveDirectory,
+                            isDark: true,
+                            insetX: 10,
+                            insetY: 8
+                        )
+                    }
+                }
+            }
+        )
     }
 }

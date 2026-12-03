@@ -6,110 +6,61 @@ struct MasterListView: View {
     let store: CanvasStore
     let displayFrame: CGRect
 
-    @State private var isDragging = false
-    @State private var dragStartOrigin: CGPoint?
-    @State private var rawDragOrigin: CGPoint?
-    @State private var liveOrigin: CGPoint?
-
-    @State private var isResizing = false
-    @State private var resizeStartFrame: CGRect?
-    @State private var activeResizeEdge: ResizeEdge?
-    @State private var lastResizeDelta: CGSize = .zero
-    @State private var liveFrame: CGRect?
-
     @Environment(\.resolvedTheme) private var theme
     @Environment(\.colorSchemeContrast) private var contrast
 
-    private var currentFrame: CGRect {
-        if let liveFrame { return liveFrame }
-        return CGRect(
-            origin: liveOrigin ?? displayFrame.origin,
-            size: displayFrame.size
-        )
-    }
-
     var body: some View {
-        let frame = currentFrame
         let scale = store.settings.readingTextScale
 
-        ZStack(alignment: .topLeading) {
-            VStack(spacing: 0) {
-                // Header: adaptive glass navigation surface + drag area + Profile Switcher + New Card (§6.1, §11)
+        FloatingOverlayWindow(
+            store: store,
+            surface: .masterList,
+            layerPriority: 20,
+            subOrder: store.floatingWindowZOrderIndex(for: .masterList),
+            baseFrame: displayFrame,
+            minSize: Profile.minimumMasterListSize,
+            elevation: 20,
+            margin: GeometryAdapter.screenMargin,
+            onCommitFrame: { finalFrame in
+                store.commitMasterListFrame(finalFrame)
+            },
+            header: {
+                // Header: entire top bar is draggable via FloatingOverlayWindow!
                 headerBar(scale: scale)
+            },
+            content: {
+                VStack(spacing: 0) {
+                    Divider()
+                        .opacity(theme.isDark ? 0.5 : 0.7)
 
-                Divider()
-                    .opacity(theme.isDark ? 0.5 : 0.7)
-
-                // Scrollable virtualized card list preserving per-profile scroll position (§11, §14.2)
-                if store.activeProfileCardsSorted.isEmpty {
-                    emptyProfileState(scale: scale)
-                } else {
-                    ScrollView(.vertical, showsIndicators: true) {
-                        LazyVStack(alignment: .leading, spacing: 2) {
-                            ForEach(store.activeProfileCardsSorted) { card in
-                                MasterListRowView(card: card, store: store)
-                            }
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 6)
-                        .background(
-                            ScrollPositionBridge(
-                                profileId: store.activeProfileId,
-                                savedOffset: store.activeProfile.masterListScrollOffset,
-                                onOffsetChanged: { newOffset in
-                                    store.commitMasterListScrollOffset(newOffset)
+                    // Scrollable virtualized card list preserving per-profile scroll position (§11, §14.2)
+                    if store.activeProfileCardsSorted.isEmpty {
+                        emptyProfileState(scale: scale)
+                    } else {
+                        ScrollView(.vertical, showsIndicators: true) {
+                            LazyVStack(alignment: .leading, spacing: 2) {
+                                ForEach(store.activeProfileCardsSorted) { card in
+                                    MasterListRowView(card: card, store: store)
                                 }
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
+                            .background(
+                                ScrollPositionBridge(
+                                    profileId: store.activeProfileId,
+                                    savedOffset: store.activeProfile.masterListScrollOffset,
+                                    onOffsetChanged: { newOffset in
+                                        store.commitMasterListScrollOffset(newOffset)
+                                    }
+                                )
                             )
-                        )
+                        }
                     }
                 }
             }
-            .frame(width: frame.width, height: frame.height)
-            .contentPanelSurface(elevation: 20, isFocused: store.focusedSurface == .masterList)
-
-            // Native macOS 8-edge & corner invisible window resize perimeter (with Shift-to-grid snap)
-            EdgeResizeOverlay(
-                onResizeChanged: { edge, delta in
-                    if !isResizing {
-                        isResizing = true
-                        resizeStartFrame = frame
-                        activeResizeEdge = edge
-                    }
-                    lastResizeDelta = delta
-                    applyMasterResize(edge: edge, delta: delta, shiftHeld: NSEvent.modifierFlags.contains(.shift))
-                },
-                onResizeEnded: { _ in
-                    if let finalFrame = liveFrame {
-                        store.commitMasterListFrame(finalFrame)
-                    }
-                    isResizing = false
-                    resizeStartFrame = nil
-                    activeResizeEdge = nil
-                    liveFrame = nil
-                    store.activeSnapPoint = nil
-                    store.isShiftSnappingActive = false
-                }
-            )
-        }
-        .frame(width: frame.width, height: frame.height)
-        .trackOverlayFocusSurface(.masterList, layerPriority: 20)
-        .onChange(of: store.isShiftSnappingActive) { _, shiftHeld in
-            if isDragging, let raw = rawDragOrigin {
-                let snapped = shiftHeld ? GeometryAdapter.snapToGrid(raw) : raw
-                let clamped = GeometryAdapter.clampedDragOrigin(
-                    snapped,
-                    size: currentFrame.size,
-                    usableSize: store.usableCanvasSize
-                )
-                liveOrigin = clamped
-                store.activeSnapPoint = shiftHeld ? clamped : nil
-            } else if isResizing, let edge = activeResizeEdge {
-                applyMasterResize(edge: edge, delta: lastResizeDelta, shiftHeld: shiftHeld)
-            }
-        }
+        )
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Master list for profile \(store.activeProfile.name)")
-        .offset(x: frame.minX, y: frame.minY)
     }
 
     // MARK: - Header & Profile Switcher (§2.3, §11)
@@ -117,7 +68,7 @@ struct MasterListView: View {
     @ViewBuilder
     private func headerBar(scale: ReadingTextScale) -> some View {
         HStack(spacing: 8) {
-            // Active profile switcher button (clicking does NOT start a drag; renders via in-overlay popover layer)
+            // Active profile switcher button (renders via in-overlay popover layer)
             Button {
                 store.toggleProfileSwitcher(from: .masterList)
             } label: {
@@ -140,14 +91,10 @@ struct MasterListView: View {
             }
             .buttonStyle(.plain)
             .layoutPriority(1)
-            .help("Switch or manage profiles")
+            .summonTooltip("Switch or manage profiles", subtitle: "Open profile switcher, Manage Profiles, or Starter Boards")
             .accessibilityLabel("Profile switcher, active profile \(store.activeProfile.name)")
 
-            // Unoccupied draggable grip space (§11) — fixed height so it never steals vertical space from the card list
-            Color.clear
-                .frame(minWidth: 8, maxWidth: .infinity, minHeight: 28, maxHeight: 28)
-                .contentShape(Rectangle())
-                .gesture(masterListDragGesture(baseFrame: currentFrame))
+            Spacer(minLength: 8)
 
             // + Zone quick button (`EXP08b`)
             Button {
@@ -161,7 +108,7 @@ struct MasterListView: View {
                     .adaptiveGlassControl(cornerRadius: 8)
             }
             .buttonStyle(.plain)
-            .help("Create a new Spatial Zone on the canvas")
+            .summonTooltip("New Spatial Zone", subtitle: "Create an organizing backdrop container card on the canvas")
             .accessibilityLabel("New Spatial Zone")
 
             // Single New Card action — opens Card Type selector (§6.5, §11)
@@ -181,15 +128,11 @@ struct MasterListView: View {
             }
             .buttonStyle(.plain)
             .layoutPriority(1)
-            .help("Create a new card in \(store.activeProfile.name)")
+            .summonTooltip("New Card", subtitle: "Create a new card in \(store.activeProfile.name)")
             .accessibilityLabel("New Card")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .background(
-            theme.panelHeader.opacity(theme.effectiveMaterialStyle.usesFrostedBackdrop ? 0.42 : 0.96)
-                .gesture(masterListDragGesture(baseFrame: currentFrame))
-        )
     }
 
     @ViewBuilder
@@ -216,65 +159,6 @@ struct MasterListView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(16)
-    }
-
-    // MARK: - Drag & Shift-Snap / Resize Gestures (§5.2, §11)
-
-    private func applyMasterResize(edge: ResizeEdge, delta: CGSize, shiftHeld: Bool) {
-        guard let start = resizeStartFrame else { return }
-        if store.isShiftSnappingActive != shiftHeld {
-            store.isShiftSnappingActive = shiftHeld
-        }
-        let resized = GeometryAdapter.resizedRect(
-            from: start,
-            edge: edge,
-            delta: delta,
-            minSize: Profile.minimumMasterListSize,
-            usableSize: store.usableCanvasSize,
-            snapToGrid: shiftHeld
-        )
-        liveFrame = resized
-        store.activeSnapPoint = shiftHeld ? GeometryAdapter.activeSnapGuidePoint(for: resized, edge: edge) : nil
-    }
-
-    private func masterListDragGesture(baseFrame: CGRect) -> some Gesture {
-        DragGesture(minimumDistance: 3, coordinateSpace: .named("canvasSpace"))
-            .onChanged { value in
-                if !isDragging {
-                    isDragging = true
-                    dragStartOrigin = baseFrame.origin
-                }
-                if let start = dragStartOrigin {
-                    let raw = CGPoint(
-                        x: start.x + value.translation.width,
-                        y: start.y + value.translation.height
-                    )
-                    rawDragOrigin = raw
-                    let shiftHeld = NSEvent.modifierFlags.contains(.shift)
-                    if store.isShiftSnappingActive != shiftHeld {
-                        store.isShiftSnappingActive = shiftHeld
-                    }
-                    let snapped = shiftHeld ? GeometryAdapter.snapToGrid(raw) : raw
-                    let clamped = GeometryAdapter.clampedDragOrigin(
-                        snapped,
-                        size: baseFrame.size,
-                        usableSize: store.usableCanvasSize
-                    )
-                    liveOrigin = clamped
-                    store.activeSnapPoint = shiftHeld ? clamped : nil
-                }
-            }
-            .onEnded { _ in
-                if let finalOrigin = liveOrigin {
-                    store.commitMasterListFrame(CGRect(origin: finalOrigin, size: baseFrame.size))
-                }
-                isDragging = false
-                dragStartOrigin = nil
-                rawDragOrigin = nil
-                liveOrigin = nil
-                store.activeSnapPoint = nil
-                store.isShiftSnappingActive = false
-            }
     }
 }
 
@@ -378,12 +262,15 @@ private struct MasterListRowView: View {
         let isRunning = (runtimeBadge == .running)
         let isPinned = (store.localCardOverrides[card.id]?.pinnedState?.isPinned == true)
         let glowColor = ColorPalette.color(fromHex: store.settings.runningGlowColorHex)
-        let actionLabel = CardBehaviorRegistry.primaryActionAccessibilityLabel(for: card.cardType)
 
         HStack(alignment: .center, spacing: 8) {
-            // Clickable body activates the card according to its CardType
+            // Clicking a card in the Master List focuses & highlights it (does NOT activate/copy/run it!)
             Button {
-                store.activateCard(cardId: card.id, skipAutoPaste: NSEvent.modifierFlags.contains(.option))
+                if card.isDedicatedVisible {
+                    store.bringCardToFront(cardId: card.id)
+                    store.highlightedCardId = card.id
+                }
+                _ = store.focusSurface(.card(card.id))
             } label: {
                 HStack(alignment: .top, spacing: 8) {
                     CardVisualBadgeView(card: card, imageStore: store.imageStore, style: .listRow)
@@ -444,7 +331,7 @@ private struct MasterListRowView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(card.hasDescription ? "\(card.title)\n\(card.cardDescription)" : "\(actionLabel): “\(card.title)”")
+            .summonTooltip(card.title, subtitle: card.hasDescription ? card.cardDescription : "Click to focus this card on the canvas")
 
             // Edit button: visible on hover/focus and always reachable by VoiceOver/keyboard (§11, §14.1)
             Button {
@@ -461,14 +348,14 @@ private struct MasterListRowView: View {
             }
             .buttonStyle(.plain)
             .opacity(isHovering || isRowFocused || isEditing ? 1.0 : 0.001)
-            .help("Edit “\(card.title)”")
+            .summonTooltip("Edit “\(card.title)”")
             .accessibilityLabel("Edit \(card.title)")
 
             if !store.isCardEffectivelySynced(card) {
                 Image(systemName: "icloud.slash")
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(theme.textTertiary)
-                    .help("Local Only — stays on this computer")
+                    .summonTooltip("Sync to the cloud (Off)", subtitle: "Stored locally on this Mac only")
                     .accessibilityLabel("Local Only")
             }
 
@@ -486,7 +373,7 @@ private struct MasterListRowView: View {
                     )
             }
             .buttonStyle(.plain)
-            .help(card.isDedicatedVisible ? "Hide dedicated card on canvas" : "Show dedicated card on canvas")
+            .summonTooltip(card.isDedicatedVisible ? "Hide from canvas" : "Show on canvas", subtitle: card.isDedicatedVisible ? "Keep in list only" : "Display dedicated card on canvas")
             .accessibilityLabel("Show dedicated card for \(card.title)")
             .accessibilityValue(card.isDedicatedVisible ? "Visible on canvas" : "List only")
         }
@@ -499,7 +386,7 @@ private struct MasterListRowView: View {
         .overlay(
             RoundedRectangle(cornerRadius: 9, style: .continuous)
                 .strokeBorder(
-                    isRowFocused || isEditing ? theme.accent.opacity(0.55) : Color.clear,
+                    isRowFocused || isEditing || store.focusedSurface == .card(card.id) ? theme.accent.opacity(0.55) : Color.clear,
                     lineWidth: 1.2
                 )
         )
@@ -515,7 +402,7 @@ private struct MasterListRowView: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(card.hasDescription ? "\(card.title). \(card.cardDescription)" : card.title)
         .contextMenu {
-            Button(isPinned ? "Unpin Floating Window" : "Pin as Floating Window") {
+            Button(isPinned ? "Unpin from Desktop" : "Pin to Desktop") {
                 store.onTogglePinCard?(card.id)
             }
             Button("Edit Card…") {
@@ -525,10 +412,14 @@ private struct MasterListRowView: View {
             Button("Version History…") {
                 store.historyModalCardId = card.id
             }
-            Button(store.isCardSyncEnabled(card.id) ? "Turn Off Sync…" : "Turn On Sync") {
+            Button(store.isCardSyncEnabled(card.id) ? "Turn Off Cloud Sync…" : "Sync to the Cloud") {
                 store.requestToggleCardSync(cardId: card.id, enabled: !store.isCardSyncEnabled(card.id))
             }
             .disabled(!store.isProfileSyncEnabled(card.profileId))
+            Divider()
+            Button("Delete Card", role: .destructive) {
+                store.requestDeleteCard(cardId: card.id)
+            }
         }
     }
 

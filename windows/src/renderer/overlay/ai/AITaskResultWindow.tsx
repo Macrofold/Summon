@@ -61,39 +61,43 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
     onClose();
   };
 
+  const usableSize = useCanvasStore((s) => s.usableSize);
+  const mutate = useCanvasStore((s) => s.mutate);
+  const isFocusedSurface = useCanvasStore(
+    (s) => s.focusedSurface.kind === 'aiTaskWindow' && s.focusedSurface.cardId === card.id
+  );
+  const [livePos, setLivePos] = useState<{ x: number; y: number } | null>(null);
+  const dragRef = useRef<{ startX: number; startY: number; ox: number; oy: number; latest: { x: number; y: number } } | null>(null);
+
+  const width = Math.min(Math.max(540, payload?.expandedFrame?.width ?? 680), Math.max(540, usableSize.width - 24));
+  const height = Math.min(Math.max(400, payload?.expandedFrame?.height ?? 540), Math.max(400, usableSize.height - 24));
+  const defaultX = Math.max(12, Math.round((usableSize.width - width) / 2));
+  const defaultY = Math.max(56, Math.round((usableSize.height - height) / 2));
+  const posX = livePos?.x ?? Math.min(Math.max(12, payload?.expandedFrame?.x ?? defaultX), Math.max(12, usableSize.width - width - 12));
+  const posY = livePos?.y ?? Math.min(Math.max(12, payload?.expandedFrame?.y ?? defaultY), Math.max(12, usableSize.height - height - 12));
+
   return (
-    <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 870,
-        background: 'rgba(0,0,0,0.42)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 20,
-      }}
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
       <div
         className="summon-panel"
         style={{
-          width: Math.max(540, payload?.expandedFrame?.width ?? 680),
-          height: Math.max(400, payload?.expandedFrame?.height ?? 540),
-          maxWidth: '94vw',
-          maxHeight: '88vh',
+          position: 'fixed',
+          left: 0,
+          top: 0,
+          transform: `translate3d(${posX}px, ${posY}px, 0)`,
+          width,
+          height,
+          zIndex: 640,
           display: 'flex',
           flexDirection: 'column',
           overflow: 'hidden',
+          outline: isFocusedSurface ? '1.5px solid var(--accent)' : undefined,
         }}
         onPointerDown={(e) => {
           e.stopPropagation();
           useCanvasStore.getState().focusSurface({ kind: 'aiTaskWindow', cardId: card.id });
         }}
       >
-        {/* Header Chrome */}
+        {/* Draggable Header Chrome */}
         <div
           style={{
             padding: '10px 14px',
@@ -102,6 +106,36 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
             display: 'flex',
             alignItems: 'center',
             gap: 10,
+            cursor: 'grab',
+            userSelect: 'none',
+          }}
+          onPointerDown={(e) => {
+            if (e.button !== 0 || (e.target as HTMLElement).closest('button, input')) return;
+            e.stopPropagation();
+            e.currentTarget.setPointerCapture(e.pointerId);
+            dragRef.current = { startX: e.clientX, startY: e.clientY, ox: posX, oy: posY, latest: { x: posX, y: posY } };
+          }}
+          onPointerMove={(e) => {
+            const d = dragRef.current;
+            if (!d) return;
+            const nx = Math.min(Math.max(12, d.ox + (e.clientX - d.startX)), Math.max(12, usableSize.width - width - 12));
+            const ny = Math.min(Math.max(12, d.oy + (e.clientY - d.startY)), Math.max(12, usableSize.height - height - 12));
+            d.latest = { x: nx, y: ny };
+            setLivePos(d.latest);
+          }}
+          onPointerUp={(e) => {
+            const d = dragRef.current;
+            if (!d) return;
+            dragRef.current = null;
+            try { e.currentTarget.releasePointerCapture(e.pointerId); } catch {}
+            setLivePos(null);
+            if (payload) {
+              void mutate({
+                type: 'updateCard',
+                cardId: card.id,
+                patch: { typePayload: { ...payload, expandedFrame: { x: d.latest.x, y: d.latest.y, width, height } } },
+              });
+            }
           }}
         >
           <button type="button" className="summon-icon-btn" title="Close window" onClick={onClose}>
@@ -397,6 +431,5 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
           </button>
         </form>
       </div>
-    </div>
   );
 };

@@ -419,7 +419,7 @@ struct ThemeStudioView: View {
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
-                    .help("Discard unsaved changes")
+                    .summonTooltip("Discard unsaved changes")
                 }
 
                 if let saved = store.activeSavedCustomTheme {
@@ -625,7 +625,7 @@ struct ThemeStudioView: View {
                                         supportsOpacity: false
                                     )
                                     .labelsHidden()
-                                    .help("Pick custom glow color")
+                                    .summonTooltip("Pick custom glow color")
                                 }
                             }
                         }

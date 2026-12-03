@@ -56,6 +56,7 @@ struct AISettingsTabView: View {
                                 Circle()
                                     .fill(badgeColor(for: agent.availability))
                                     .frame(width: 9, height: 9)
+                                PlatformBrandLogoView(providerId: agent.id, size: 20)
                                 VStack(alignment: .leading, spacing: 2) {
                                     HStack(spacing: 6) {
                                         Text(agent.name)
@@ -131,6 +132,7 @@ struct AISettingsTabView: View {
                         ForEach(BYOKProviderKind.allCases) { kind in
                             let configured = registry.configuredBYOKProviders.contains(kind.rawValue)
                             HStack(spacing: 8) {
+                                PlatformBrandLogoView(providerId: kind.rawValue, size: 20)
                                 VStack(alignment: .leading, spacing: 2) {
                                     HStack(spacing: 6) {
                                         Text(kind.displayName)
@@ -192,8 +194,7 @@ struct AISettingsTabView: View {
                 GroupBox("3. Local Model Servers & On-Device Apple Intelligence") {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
-                            Image(systemName: "apple.intelligence")
-                                .foregroundStyle(.purple)
+                            PlatformBrandLogoView(providerId: "apple:foundation", size: 20)
                             Text("Apple Intelligence (Foundation Models)")
                                 .font(.system(size: 13, weight: .semibold))
                             Spacer()
@@ -216,6 +217,7 @@ struct AISettingsTabView: View {
                         Divider().opacity(0.35)
 
                         HStack(spacing: 8) {
+                            PlatformBrandLogoView(providerId: "ollama:", size: 20)
                             Text("Ollama Server:")
                                 .font(.system(size: 12.5, weight: .semibold))
                             TextField("http://127.0.0.1:11434", text: $ollamaURLInput)

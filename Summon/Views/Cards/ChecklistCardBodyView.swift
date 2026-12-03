@@ -44,7 +44,7 @@ struct ChecklistCardBodyView: View {
                             .foregroundStyle(foregroundColor.opacity(0.75))
                     }
                     .buttonStyle(.plain)
-                    .help("Reset checklist to defaults (4s undo)")
+                    .summonTooltip("Reset checklist to defaults", subtitle: "4-second undo")
                 }
             }
             .padding(.horizontal, 8)
@@ -115,7 +115,7 @@ struct ChecklistCardBodyView: View {
                                         .background(Capsule().fill(theme.accent.opacity(0.14)))
                                 }
                                 .buttonStyle(.plain)
-                                .help("Click to run @\(linkedCard.title) · ⌥+Click to edit")
+                                .summonTooltip("Run @\(linkedCard.title)", subtitle: "⌥+Click to edit")
                                 .onHover { hovering in
                                     if hovering {
                                         store.highlightedCardId = linkedCard.id

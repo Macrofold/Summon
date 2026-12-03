@@ -552,7 +552,7 @@ struct ScratchpadCardBodyView: View {
                         .foregroundStyle(locked ? theme.accent : foregroundColor.opacity(0.7))
                 }
                 .buttonStyle(.plain)
-                .help(locked ? "Locked (Read-Only Cheat Sheet) — click to unlock" : "Lock as Read-Only Cheat Sheet")
+                .summonTooltip(locked ? "Unlock scratchpad" : "Lock as read-only cheat sheet")
 
                 Button {
                     _ = store.clipboard.publishPlainText(payload.markdown)
@@ -563,7 +563,7 @@ struct ScratchpadCardBodyView: View {
                         .foregroundStyle(foregroundColor.opacity(0.75))
                 }
                 .buttonStyle(.plain)
-                .help("Copy Markdown")
+                .summonTooltip("Copy Markdown")
 
                 if !locked && !payload.markdown.isEmpty {
                     Button {
@@ -574,7 +574,7 @@ struct ScratchpadCardBodyView: View {
                             .foregroundStyle(foregroundColor.opacity(0.68))
                     }
                     .buttonStyle(.plain)
-                    .help("Clear scratchpad (5s undo)")
+                    .summonTooltip("Clear scratchpad", subtitle: "5-second undo")
                 }
 
                 Spacer()

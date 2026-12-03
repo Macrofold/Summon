@@ -6,6 +6,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { clampedSnappedOrigin } from '../../../shared/geometryAdapter';
 import { getSpatialZoneMemberCardIds } from '../../../shared/launcherAndMacro';
 import { SpatialZone, SpatialZoneTint, StoredRect } from '../../../shared/types';
 import { IconGlyph } from '../../components/IconGlyph';
@@ -151,16 +152,18 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
     const drag = dragRef.current;
     if (!drag) return;
     const shift = e.shiftKey || useCanvasStore.getState().shiftHeld;
-    const rawDx = e.clientX - drag.startX;
-    const rawDy = e.clientY - drag.startY;
-    const minDx = 8 - baseFrame.x;
-    const maxDx = Math.max(minDx, usableSize.width - 8 - baseFrame.width - baseFrame.x);
-    const minDy = 8 - baseFrame.y;
-    const maxDy = Math.max(minDy, usableSize.height - 8 - baseFrame.height - baseFrame.y);
-    const clampedDx = Math.min(maxDx, Math.max(minDx, rawDx));
-    const clampedDy = Math.min(maxDy, Math.max(minDy, rawDy));
-    const dx = shift ? Math.round(clampedDx / 16) * 16 : clampedDx;
-    const dy = shift ? Math.round(clampedDy / 16) * 16 : clampedDy;
+    const rawOrigin = {
+      x: baseFrame.x + (e.clientX - drag.startX),
+      y: baseFrame.y + (e.clientY - drag.startY),
+    };
+    const snapped = clampedSnappedOrigin(
+      rawOrigin,
+      { width: baseFrame.width, height: baseFrame.height },
+      usableSize,
+      shift
+    );
+    const dx = snapped.x - baseFrame.x;
+    const dy = snapped.y - baseFrame.y;
     drag.dx = dx;
     drag.dy = dy;
     setActiveZoneDrag({
@@ -208,17 +211,23 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
         width: frame.width,
         height: frame.height,
         zIndex: Math.max(0, zone.zIndex),
-        pointerEvents: 'none', // Interior MUST pass clicks through to backdrop dismiss!
+        pointerEvents: 'auto', // Real focusable card — clicking interior focuses zone instead of dismissing Summon
+      }}
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        useCanvasStore.getState().focusSurface({ kind: 'none' });
       }}
     >
-      {/* Visual tinted frame */}
+      {/* Frosted blurred tinted surface so desktop text behind the zone never clashes with card content */}
       <div
         style={{
           position: 'absolute',
           inset: 0,
           borderRadius: zone.isMinimized ? 14 : 16,
-          background: zone.isMinimized ? `rgba(${rgb}, 0.18)` : `rgba(${rgb}, 0.08)`,
-          border: `1.5px ${zone.isMinimized ? 'solid' : 'dashed'} rgba(${rgb}, 0.42)`,
+          background: zone.isMinimized ? `rgba(${rgb}, 0.24)` : `rgba(${rgb}, 0.14)`,
+          backdropFilter: 'blur(16px)',
+          WebkitBackdropFilter: 'blur(16px)',
+          border: `1.5px ${zone.isMinimized ? 'solid' : 'dashed'} rgba(${rgb}, 0.45)`,
           boxShadow:
             aggregateStatus !== 'idle'
               ? `0 0 0 1.5px ${aggregateStatus === 'needsInput' ? '#f59e0b' : glowHex}`

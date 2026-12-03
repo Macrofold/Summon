@@ -281,7 +281,34 @@ public final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
 
     public func clearScreen() {
         guard isStarted else { return }
+        // Clear scrollback + viewport (macOS Terminal.app / iTerm2 ⌘K behavior) and redraw prompt cleanly.
+        terminalView.feed(text: "\u{1B}[3J\u{1B}[2J\u{1B}[H")
         terminalView.send([0x0C]) // Ctrl+L
+        terminalView.needsDisplay = true
+    }
+
+    /// Handles standard macOS terminal Command shortcuts (`⌘K` clear, `⌘C` copy, `⌘V` paste, `⌘A` select all)
+    /// when SwiftTerm is hosted inside a non-activating NSPanel where macOS's menu bar belongs to another app.
+    public static func handleCommandShortcut(chars: String, responder: NSResponder?) -> Bool {
+        guard let termView = responder as? LocalProcessTerminalView else { return false }
+        switch chars {
+        case "k":
+            termView.feed(text: "\u{1B}[3J\u{1B}[2J\u{1B}[H")
+            termView.send([0x0C])
+            termView.needsDisplay = true
+            return true
+        case "c":
+            termView.copy(termView)
+            return true
+        case "v":
+            termView.paste(termView)
+            return true
+        case "a":
+            termView.selectAll(nil)
+            return true
+        default:
+            return false
+        }
     }
 
     public func restartShell(directory: String) {
@@ -622,6 +649,7 @@ public final class TerminalSession: NSObject {
     public func sendInput(_ text: String) {}
     public func sendInterrupt() {}
     public func clearScreen() {}
+    public static func handleCommandShortcut(chars: String, responder: NSResponder?) -> Bool { false }
     public func restartShell(directory: String) { ensureShellStarted(directory: directory) }
     public func terminate() {
         isStarted = false

@@ -7,8 +7,7 @@ import { subtleBorderCss } from '../../shared/colorPalette';
 import {
   DRAG_THRESHOLD,
   adaptedCardFrame,
-  clampedDragOrigin,
-  snapToGrid,
+  clampedSnappedOrigin,
 } from '../../shared/geometryAdapter';
 import { CARD_TYPE_META, MIN_CARD_SIZE, StoredRect, truncateGraphemes } from '../../shared/types';
 import { IconGlyph } from '../components/IconGlyph';
@@ -51,6 +50,7 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
   const showToast = useCanvasStore((s) => s.showToast);
 
   const [liveFrame, setLiveFrame] = useState<StoredRect | null>(null);
+  const [isCardHovering, setIsCardHovering] = useState(false);
   const pendingCommitFrameRef = useRef<StoredRect | null>(null);
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
 
@@ -157,8 +157,7 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
         x: drag.originX + (drag.lastX - drag.startX),
         y: drag.originY + (drag.lastY - drag.startY),
       };
-      const proposed = state.shiftHeld ? snapToGrid(rawOrigin) : rawOrigin;
-      const clamped = clampedDragOrigin(proposed, { width: drag.width, height: drag.height }, state.usableSize);
+      const clamped = clampedSnappedOrigin(rawOrigin, { width: drag.width, height: drag.height }, state.usableSize, state.shiftHeld);
       const next: StoredRect = { x: clamped.x, y: clamped.y, width: drag.width, height: drag.height };
       drag.latestFrame = next;
       setLiveFrame(next);
@@ -181,8 +180,7 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
 
     const isShift = useCanvasStore.getState().shiftHeld || e.shiftKey;
     const rawOrigin = { x: drag.originX + dx, y: drag.originY + dy };
-    const proposed = isShift ? snapToGrid(rawOrigin) : rawOrigin;
-    const clamped = clampedDragOrigin(proposed, { width: drag.width, height: drag.height }, usableSize);
+    const clamped = clampedSnappedOrigin(rawOrigin, { width: drag.width, height: drag.height }, usableSize, isShift);
     const next: StoredRect = { x: clamped.x, y: clamped.y, width: drag.width, height: drag.height };
     drag.latestFrame = next;
     setLiveFrame(next);
@@ -251,11 +249,13 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerCancel}
       onMouseEnter={() => {
+        setIsCardHovering(true);
         if (!dragRef.current && card.cardDescription.trim().length > 0) {
           setHoveredCardId(card.id);
         }
       }}
       onMouseLeave={() => {
+        setIsCardHovering(false);
         if (useCanvasStore.getState().hoveredCardId === card.id) {
           setHoveredCardId(null);
         }
@@ -344,6 +344,7 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
       ) : (
         <div
           style={{
+            position: 'relative',
             flex: 1,
             padding: '2px 12px 10px',
             display: 'flex',
@@ -355,6 +356,57 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
             minHeight: 0,
           }}
         >
+          {isCardHovering && !dragRef.current && (
+            <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                background: `${card.backgroundColorHex}99`,
+                pointerEvents: 'none',
+                zIndex: 2,
+              }}
+            >
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  padding: '5px 11px',
+                  borderRadius: 999,
+                  background: card.backgroundColorHex,
+                  color: card.foregroundColorHex,
+                  border: `1px solid ${borderCss}`,
+                  fontSize: 11.5,
+                  fontWeight: 650,
+                  boxShadow: '0 4px 12px rgba(0,0,0,0.18)',
+                }}
+              >
+                <IconGlyph
+                  lucideName={
+                    card.cardType === 'snippet'
+                      ? 'Copy'
+                      : card.cardType === 'browser'
+                      ? 'Globe'
+                      : card.cardType === 'ai_chat'
+                      ? 'MessageSquare'
+                      : 'Play'
+                  }
+                  size={13}
+                />
+                {activeFrame.width >= 120 &&
+                  (card.cardType === 'snippet'
+                    ? 'Copy'
+                    : card.cardType === 'browser'
+                    ? 'Open'
+                    : card.cardType === 'ai_chat'
+                    ? 'Chat'
+                    : 'Run')}
+              </span>
+            </div>
+          )}
           {card.labelMode === 'image' && imageDataUrl ? (
             <img
               src={imageDataUrl}

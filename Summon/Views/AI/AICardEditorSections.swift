@@ -290,19 +290,17 @@ struct AITaskEditorSectionView: View {
         let banner = store.aiAgentRegistry.availabilityBanner(for: payload.providerId)
 
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
+            HStack(spacing: 8) {
                 Text("AI Task Configuration")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button {
-                    store.activateCard(cardId: card.id, forceNewAITaskRun: true)
-                } label: {
-                    Label("Run Task", systemImage: "play.fill")
-                        .font(.system(size: 11.5, weight: .semibold))
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
+                ProviderBrandLabelView(
+                    providerId: payload.providerId,
+                    displayName: formatAIProviderDisplayName(providerId: payload.providerId, modelId: payload.modelId, registry: store.aiAgentRegistry),
+                    logoSize: 15,
+                    fontSize: 11
+                )
             }
 
             // Unified Grouped Model & Agent Picker
@@ -310,6 +308,7 @@ struct AITaskEditorSectionView: View {
                 Text("Agent / Model")
                     .font(.system(size: 12, weight: .medium))
                     .frame(width: 104, alignment: .leading)
+                PlatformBrandLogoView(providerId: payload.providerId, size: 18)
                 Picker("", selection: Binding(
                     get: { "\(payload.providerId)|\(payload.modelId)" },
                     set: { combined in
@@ -522,25 +521,24 @@ struct AIChatEditorSectionView: View {
         let banner = store.aiAgentRegistry.availabilityBanner(for: payload.providerId)
 
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
+            HStack(spacing: 8) {
                 Text("AI Quick Chat Configuration")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button {
-                    store.activateCard(cardId: card.id)
-                } label: {
-                    Label("Open Chat", systemImage: "bubble.left.and.text.bubble.right")
-                        .font(.system(size: 11.5, weight: .semibold))
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
+                ProviderBrandLabelView(
+                    providerId: payload.providerId,
+                    displayName: formatAIProviderDisplayName(providerId: payload.providerId, modelId: payload.modelId, registry: store.aiAgentRegistry),
+                    logoSize: 15,
+                    fontSize: 11
+                )
             }
 
             HStack(spacing: 8) {
                 Text("CLI Agent")
                     .font(.system(size: 12, weight: .medium))
                     .frame(width: 96, alignment: .leading)
+                PlatformBrandLogoView(providerId: payload.providerId, size: 18)
                 Picker("", selection: Binding(
                     get: { "\(payload.providerId)|\(payload.modelId)" },
                     set: { combined in

@@ -206,4 +206,53 @@ final class Wave1FlowMultipliersTests: XCTestCase {
         XCTAssertTrue(store.closeFocusedWindow())
         XCTAssertFalse(store.isProfileSwitcherOpen)
     }
+
+    @MainActor
+    func testTerminalExclusiveMiniVsPopoutStateMachineAndZoneFocus() {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("SummonTermMode-\(UUID().uuidString)")
+        let persistence = CanvasStorePersistence(baseDirectory: dir)
+        let store = CanvasStore(persistence: persistence)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let termCard = store.createCard(ofType: .terminal, openInEditor: false)
+        // New terminal cards start cleanly collapsed (.hidden) with Pop-Out as default preference
+        XCTAssertEqual(store.terminalViewState(for: termCard), .hidden)
+
+        // Clicking a collapsed terminal opens Pop-Out (its remembered mode) and focuses the floating window
+        store.activateCard(cardId: termCard.id)
+        XCTAssertEqual(store.terminalViewState(for: termCard), .popout)
+        XCTAssertEqual(store.focusedSurface, .expandedTerminal(termCard.id))
+        XCTAssertFalse(store.card(by: termCard.id)?.showMiniTerminalOnCard ?? true)
+
+        // Pressing ⌘W on focused pop-out terminal closes & stops it while preserving Pop-Out preference
+        XCTAssertTrue(store.closeFocusedWindow())
+        XCTAssertEqual(store.terminalViewState(for: termCard), .hidden)
+        XCTAssertFalse(store.card(by: termCard.id)?.showMiniTerminalOnCard ?? true)
+
+        // Clicking the terminal card again reopens Pop-Out (remembered preference!)
+        store.activateCard(cardId: termCard.id)
+        XCTAssertEqual(store.terminalViewState(for: termCard), .popout)
+
+        // Dock to Card switches exclusively back to .mini and remembers Mini preference
+        store.dockTerminalToCard(cardId: termCard.id)
+        XCTAssertEqual(store.terminalViewState(for: termCard), .mini)
+        XCTAssertTrue(store.card(by: termCard.id)?.showMiniTerminalOnCard ?? false)
+
+        // Hiding terminal hides the view while preserving Mini preference so next click restores Mini
+        store.hideTerminalView(cardId: termCard.id)
+        XCTAssertEqual(store.terminalViewState(for: termCard), .hidden)
+        store.activateCard(cardId: termCard.id)
+        XCTAssertEqual(store.terminalViewState(for: termCard), .mini)
+
+        // Pop out switches exclusively from Mini back to Pop-Out and remembers Pop-Out
+        store.popOutTerminal(cardId: termCard.id)
+        XCTAssertEqual(store.terminalViewState(for: termCard), .popout)
+        XCTAssertFalse(store.card(by: termCard.id)?.showMiniTerminalOnCard ?? true)
+
+        // Spatial Zone focus does not close via closeFocusedWindow()
+        let zone = store.createSpatialZone(title: "Dev Area")
+        XCTAssertTrue(store.focusSurface(.zone(zone.id)))
+        XCTAssertEqual(store.focusedSurface, .zone(zone.id))
+        XCTAssertFalse(store.closeFocusedWindow())
+    }
 }

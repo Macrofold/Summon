@@ -1,7 +1,7 @@
 # Feature Spec: Overlay Lifecycle, Global Summon & Focus Management
 
 - **Applies To:** macOS (App Store & Direct), Windows (Direct — Phase W1)
-- **Status:** Canonical Specification *(Core overlay, focus & Escape stack implemented; Hold-to-Peek, Tear-Off Pinning, Quick-Jump & Fill-In/AI popovers are Target Additions)*
+- **Status:** Canonical Specification *(Implemented & automated-verified across macOS and Windows, including Hold-to-Peek, Tear-Off Pinning, Quick-Jump & Fill-In/AI popovers; live physical desktop focus checks tracked in [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
 - **Related Specs:** [Windows Platform Parity](./windows-platform-parity.md), [Accessibility & Performance](./accessibility-and-performance.md), [Spatial Canvas & Layout](../workspace/spatial-canvas-and-layout.md), [Tear-Off Pinning & Hold-to-Peek](../workspace/tear-off-pinning-and-hold-to-peek.md), [Context Switching, Zones & Quick-Jump](../workspace/context-switching-zones-and-quick-jump.md), [Dynamic Variables & Live System Tokens](../composition/dynamic-variables-and-tokens.md), [Card-Type Specs](../cards/README.md)
 
 ---

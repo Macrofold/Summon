@@ -87,6 +87,7 @@ export interface ChecklistPayload {
 export interface ScratchpadPayload {
   markdown: string;
   isLocked: boolean;
+  tokenBudgetWarning?: number | null;
 }
 
 export type FileBoardViewMode = 'grid' | 'list';
@@ -120,6 +121,8 @@ export interface LauncherPayload {
   shortcutInputSegments: ContentSegment[];
   confirmBeforeLaunch: boolean;
   dismissOverlayOnLaunch: boolean;
+  disablePlaceholders?: boolean;
+  rememberLastUsedInputs?: boolean;
 }
 
 export type MacroStepKind = 'card' | 'delay' | 'pin_toggle' | 'switch_profile';
@@ -143,6 +146,7 @@ export interface MacroPayload {
   steps: MacroStep[];
   errorPolicy: MacroErrorPolicy;
   dismissOverlayOnComplete: boolean;
+  rememberLastUsedInputs?: boolean;
 }
 
 export type AITaskNotifyMode = 'off' | 'finished_or_input' | 'input_only';
@@ -156,6 +160,8 @@ export interface AITaskPayload {
   promptSegments: ContentSegment[];
   systemInstructions: string;
   rememberLastUsedInputs: boolean;
+  disablePlaceholders?: boolean;
+  tokenBudgetWarning?: number | null;
   notifyMode: AITaskNotifyMode;
   deliveryMode: AITaskDeliveryMode;
   workingDirectory: string;
@@ -717,6 +723,25 @@ export function clampNumber(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
+/** Normalizes legacy/shorthand AI provider IDs (e.g. `"claude"` -> `"agent:claude-code"`) consistently across macOS & Windows. */
+export function canonicalizeAIProviderId(raw: string | null | undefined): string {
+  const trimmed = (raw ?? '').trim();
+  switch (trimmed.toLowerCase()) {
+    case 'claude':
+    case 'claude-code':
+    case 'agent:claude':
+      return 'agent:claude-code';
+    case 'codex':
+      return 'agent:codex';
+    case 'gemini':
+      return 'agent:gemini';
+    case 'opencode':
+      return 'agent:opencode';
+    default:
+      return trimmed || 'agent:claude-code';
+  }
+}
+
 export function normalizeSegments(segments: readonly ContentSegment[]): ContentSegment[] {
   const result: ContentSegment[] = [];
   for (const seg of segments) {
@@ -729,12 +754,16 @@ export function normalizeSegments(segments: readonly ContentSegment[]): ContentS
         result.push({ type: 'text', text: seg.text });
       }
     } else if (seg.type === 'reference' && seg.reference) {
+      const ref: CardReference = {
+        occurrenceId: normalizeUUID(seg.reference.occurrenceId || newUpperUUID()),
+        targetCardId: normalizeUUID(seg.reference.targetCardId),
+      };
+      if (seg.reference.options && Object.keys(seg.reference.options).length > 0) {
+        ref.options = { ...seg.reference.options };
+      }
       result.push({
         type: 'reference',
-        reference: {
-          occurrenceId: normalizeUUID(seg.reference.occurrenceId || newUpperUUID()),
-          targetCardId: normalizeUUID(seg.reference.targetCardId),
-        },
+        reference: ref,
       });
     }
   }

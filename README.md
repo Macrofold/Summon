@@ -9,7 +9,7 @@ Press one global shortcut (`⌃Space` on macOS, `Ctrl+Space` on Windows) from an
 ## Highlights
 
 - **10 Composable Card Types:**
-  - **Snippet** — modular text & prompt blocks with live `@Card` references, inline `{{placeholders}}` (`text`, `multiline`, `select`, `toggle`, `{{clipboard}}`, `{{date:+3 business days}}`, `|shellquote`, `|urlencode`), saved Presets, and 1-click copy / Auto-Paste.
+  - **Snippet** — modular text & prompt blocks with live `@Card` references, inline `{{placeholders}}` (`text`, `multiline`, `select`, `toggle`, `{{clipboard}}`, `{{date: +3 business days}}`, `{{shellquote: ...}}`, `{{urlencode: ...}}`), saved Presets, and 1-click copy / Auto-Paste.
   - **AI Task** — run your existing CLI coding agents (`Claude Code`, `Codex CLI`, `Gemini CLI`, `OpenCode`), local **Ollama** models, or BYOK APIs in an optional isolated **Git worktree** with structured streaming, tool approvals, and composable `@AITask` output piping.
   - **AI Quick Chat** — persistent floating interactive terminal chat sessions for CLI coding agents.
   - **Terminal** — live embedded shells (`zsh`/`bash`/`PowerShell`/`WSL`) with 1-click commands and composable `@Terminal` last-N-lines output injection.
@@ -37,9 +37,9 @@ Summon's entire codebase — macOS app, Windows app, Cloud Sync backend, and web
 
 | Edition / Plan | Price | What's Included |
 | --- | --- | --- |
-| **Summon Basic** | **Free forever** | Local-only storage, up to 3 workspaces & 50 cards, Snippets, Scratchpads, Checklists, Launchers, Quick-Jump, Hold-to-Peek, 18 curated themes, Starter Boards, full `.summon.json` export/import. |
-| **Summon Pro** | **$29 one-time** | Unlocks unlimited workspaces & cards, AI Task & AI Quick Chat cards, Git Worktree orchestration, Terminal, Browser, File Board, Macros, Tear-Off Pinning, Spatial Zones, and App Auto-Switching on macOS & Windows permanently. |
-| **Summon Cloud Sync** *(optional)* | **$3.99 / month** | Cross-device macOS + Windows cloud sync, 200 MB cloud asset storage, cloud Version History & 30-day Trash. Includes Pro features while active; cancelling Cloud Sync never revokes a purchased one-time Pro unlock. |
+| **Summon Basic** | **Free forever** | Local-only storage, up to 3 workspaces & 50 cards, Snippets, Terminal *(Direct)*, Browser, Scratchpads, Checklists, Quick-Jump (`⌘K`/`Ctrl+K`), 4 curated themes, Starter Boards, full `.summon.json` export/import. |
+| **Summon Pro** | **$29 one-time** | Unlocks unlimited workspaces & cards, Launcher, Macro, File Board, AI Task & AI Quick Chat cards, Git Worktree orchestration, Hold-to-Peek, Tear-Off Pinning, Spatial Zones, App Auto-Switching, Inline Placeholders & Presets, all 18+ curated themes + Theme Studio, and Live Token Counter across macOS & Windows permanently. |
+| **Summon Cloud Sync** *(optional)* | **$3.99 / month** | Cross-device macOS + Windows cloud sync, 2 GB cloud asset storage, 90-day Version History & 30-day Trash. Includes Pro features while active; cancelling Cloud Sync never revokes a purchased one-time Pro unlock. |
 
 Building from source for your own use unlocks local features cleanly with no login wall. Official signed, notarized App Store / Direct releases and hosted Cloud Sync fund ongoing development.
 
@@ -52,7 +52,7 @@ Building from source for your own use unlocks local features cleanly with no log
 | [`Summon/`](Summon/) & [`project.yml`](project.yml) | Native macOS app (Swift 6, SwiftUI + AppKit) with dual targets: `Summon` (App Store sandboxed) & `SummonDirect` (unsandboxed direct distribution) |
 | [`SummonTests/`](SummonTests/) | macOS XCTest suite & isolated performance benchmarks |
 | [`windows/`](windows/) | Native Windows desktop app (Electron + TypeScript + React + Zustand + ConPTY + Koffi Win32) |
-| [`backend/`](backend/) | Fastify + PostgreSQL + Cloudflare R2 + Stripe Personal Cloud Sync & Billing API |
+| [`backend/`](backend/) | AWS Lambda (API Gateway HTTP API v2) + AWS CDK + PostgreSQL + S3 + KMS + SES + Auth0 + Stripe + StoreKit 2 Personal Cloud Sync & Billing API |
 | [`web/`](web/) | React account, billing & device management web portal |
 | [`shared/`](shared/) | Cross-OS JSON wire schemas, sync conflict vectors, placeholder vectors & `.summon.json` golden fixtures |
 | [`docs/`](docs/) | Feature specifications, technical designs, roadmap & release guides |
@@ -86,8 +86,8 @@ npm --prefix windows run build
 ### Cloud Sync Backend & Web Portal (Node.js 22+)
 
 ```bash
-npm --prefix backend ci && npm --prefix backend test && npm --prefix backend run build
-npm --prefix web ci && npm --prefix web run build
+npm --prefix backend ci && npm --prefix backend run typecheck && npm --prefix backend test && npm --prefix backend run build
+npm --prefix web ci && npm --prefix web run typecheck && npm --prefix web run build
 ```
 
 ---

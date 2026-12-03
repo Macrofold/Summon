@@ -12,6 +12,176 @@ interface ScratchpadCardBodyProps {
   card: Card;
 }
 
+/** Pure React JSX inline Markdown renderer (zero `dangerouslySetInnerHTML`) for locked Cheat Sheet mode. */
+function renderInlineMarkdown(line: string, keyPrefix: string): React.ReactNode[] {
+  const nodes: React.ReactNode[] = [];
+  const pattern = /(\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|`([^`]+)`|\*\*([^*]+)\*\*|~~([^~]+)~~|\*([^*]+)\*)/g;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  let part = 0;
+  while ((match = pattern.exec(line)) !== null) {
+    if (match.index > lastIndex) {
+      nodes.push(line.slice(lastIndex, match.index));
+    }
+    const key = `${keyPrefix}-${part++}`;
+    if (match[2] && match[3]) {
+      const href = match[3];
+      nodes.push(
+        <a
+          key={key}
+          href={href}
+          onClick={(e) => {
+            e.preventDefault();
+            void window.summon.browserOpenExternal(href);
+          }}
+          style={{ color: 'var(--accent)', textDecoration: 'underline' }}
+        >
+          {match[2]}
+        </a>
+      );
+    } else if (match[4] !== undefined) {
+      nodes.push(
+        <code
+          key={key}
+          style={{
+            fontFamily: 'monospace',
+            fontSize: '0.92em',
+            padding: '0 4px',
+            borderRadius: 4,
+            background: 'rgba(128,128,128,0.18)',
+          }}
+        >
+          {match[4]}
+        </code>
+      );
+    } else if (match[5] !== undefined) {
+      nodes.push(<strong key={key}>{match[5]}</strong>);
+    } else if (match[6] !== undefined) {
+      nodes.push(<del key={key}>{match[6]}</del>);
+    } else if (match[7] !== undefined) {
+      nodes.push(<em key={key}>{match[7]}</em>);
+    }
+    lastIndex = pattern.lastIndex;
+  }
+  if (lastIndex < line.length) {
+    nodes.push(line.slice(lastIndex));
+  }
+  return nodes;
+}
+
+function renderLockedMarkdown(markdown: string): React.ReactNode {
+  const lines = markdown.split(/\r?\n/);
+  const blocks: React.ReactNode[] = [];
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    // Markdown pipe table detection
+    if (
+      line.trim().startsWith('|') &&
+      i + 1 < lines.length &&
+      /^\s*\|?\s*[-:| ]+\s*\|?\s*$/.test(lines[i + 1]) &&
+      lines[i + 1].includes('-')
+    ) {
+      const parseCells = (row: string) =>
+        row
+          .trim()
+          .replace(/^\|/, '')
+          .replace(/\|$/, '')
+          .split('|')
+          .map((c) => c.trim());
+      const headers = parseCells(line);
+      const rows: string[][] = [];
+      i += 2;
+      while (i < lines.length && lines[i].trim().startsWith('|')) {
+        rows.push(parseCells(lines[i]));
+        i += 1;
+      }
+      blocks.push(
+        <table
+          key={`tbl-${i}`}
+          style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11.5, margin: '4px 0' }}
+        >
+          <thead>
+            <tr>
+              {headers.map((h, hi) => (
+                <th
+                  key={hi}
+                  style={{
+                    textAlign: 'left',
+                    padding: '3px 6px',
+                    borderBottom: '1px solid var(--border)',
+                    fontWeight: 650,
+                  }}
+                >
+                  {renderInlineMarkdown(h, `th-${i}-${hi}`)}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r, ri) => (
+              <tr key={ri}>
+                {r.map((cell, ci) => (
+                  <td
+                    key={ci}
+                    style={{ padding: '3px 6px', borderBottom: '1px solid rgba(128,128,128,0.16)' }}
+                  >
+                    {renderInlineMarkdown(cell, `td-${i}-${ri}-${ci}`)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      );
+      continue;
+    }
+
+    const headingMatch = line.match(/^(#{1,3})\s+(.*)$/);
+    if (headingMatch) {
+      const level = headingMatch[1].length;
+      blocks.push(
+        <div
+          key={`h-${i}`}
+          style={{
+            fontWeight: 700,
+            fontSize: level === 1 ? 14 : level === 2 ? 13 : 12.5,
+            margin: '4px 0 2px',
+          }}
+        >
+          {renderInlineMarkdown(headingMatch[2], `h-${i}`)}
+        </div>
+      );
+      i += 1;
+      continue;
+    }
+
+    const bulletMatch = line.match(/^\s*[-*]\s+(.*)$/);
+    if (bulletMatch) {
+      blocks.push(
+        <div key={`li-${i}`} style={{ display: 'flex', gap: 6, paddingLeft: 4 }}>
+          <span>•</span>
+          <span>{renderInlineMarkdown(bulletMatch[1], `li-${i}`)}</span>
+        </div>
+      );
+      i += 1;
+      continue;
+    }
+
+    if (!line.trim()) {
+      blocks.push(<div key={`sp-${i}`} style={{ height: 6 }} />);
+      i += 1;
+      continue;
+    }
+
+    blocks.push(
+      <div key={`p-${i}`}>{renderInlineMarkdown(line, `p-${i}`)}</div>
+    );
+    i += 1;
+  }
+  return blocks;
+}
+
 export const ScratchpadCardBody: React.FC<ScratchpadCardBodyProps> = ({ card }) => {
   const mutate = useCanvasStore((s) => s.mutate);
   const showToast = useCanvasStore((s) => s.showToast);
@@ -244,14 +414,17 @@ export const ScratchpadCardBody: React.FC<ScratchpadCardBodyProps> = ({ card }) 
             overflowY: 'auto',
             fontSize: 12,
             lineHeight: 1.45,
-            whiteSpace: 'pre-wrap',
             wordBreak: 'break-word',
             userSelect: 'text',
             cursor: 'text',
             opacity: 0.94,
           }}
         >
-          {draft || <span style={{ opacity: 0.55 }}>Empty cheat sheet — click lock to edit.</span>}
+          {draft.trim() ? (
+            renderLockedMarkdown(draft)
+          ) : (
+            <span style={{ opacity: 0.55 }}>Empty cheat sheet — click lock to edit.</span>
+          )}
         </div>
       ) : (
         <textarea

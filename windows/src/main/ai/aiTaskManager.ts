@@ -5,7 +5,7 @@
 import crypto from 'node:crypto';
 import { Notification } from 'electron';
 import { CardRuntimeBadgeState } from '../../shared/activeCardRuntimeRegistry';
-import { AITaskPayload, Card } from '../../shared/types';
+import { AITaskPayload, Card, canonicalizeAIProviderId } from '../../shared/types';
 import { WindowsAIAgentRegistry } from './aiAgentRegistry';
 import {
   AIStreamEvent,
@@ -73,6 +73,8 @@ export class WindowsAITaskManager {
   private readonly states = new Map<string, AITaskRunState>();
   private readonly handles = new Map<string, ActiveAITaskHandle>();
   private readonly originatingHwnds = new Map<string, number | null>();
+  private readonly runGeneration = new Map<string, number>();
+  private readonly emitTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private openResultCardId: string | null = null;
 
   constructor(
@@ -132,20 +134,28 @@ export class WindowsAITaskManager {
     workingDirectoryOverride?: string | null,
     originatingHwnd?: number | null,
   ): Promise<AITaskRunState> {
-    const payload = (card.typePayload as AITaskPayload | null) ?? defaultAITaskPayload();
+    const rawPayload = (card.typePayload as AITaskPayload | null) ?? defaultAITaskPayload();
+    const payload: AITaskPayload = {
+      ...rawPayload,
+      providerId: canonicalizeAIProviderId(rawPayload.providerId),
+    };
     const existing = this.states.get(card.id);
     if (existing && (existing.status === 'running' || existing.status === 'needs_input')) {
       return existing;
     }
 
+    const gen = (this.runGeneration.get(card.id) ?? 0) + 1;
+    this.runGeneration.set(card.id, gen);
+
     const st: AITaskRunState = existing ?? this.getState(card.id);
     st.status = 'running';
+    st.sessionId = null;
     st.pendingApproval = null;
     st.errorMessage = null;
     st.hasUnreadResult = false;
+    st.rawLines = [];
     st.statusSubtitle = payload.worktreeMode === 'isolated_worktree' ? 'Preparing worktree…' : 'Running…';
     st.messages = [
-      ...st.messages,
       { id: crypto.randomUUID(), role: 'user', markdown: resolvedPrompt, thinkingText: '', toolCalls: [], timestampMs: Date.now() },
       { id: crypto.randomUUID(), role: 'assistant', markdown: '', thinkingText: '', toolCalls: [], timestampMs: Date.now() },
     ];
@@ -153,7 +163,7 @@ export class WindowsAITaskManager {
     this.originatingHwnds.set(card.id, originatingHwnd ?? this.callbacks.getCurrentForegroundHwnd());
     this.emitState(st);
 
-    void this.launchExecution(card, payload, resolvedPrompt, workingDirectoryOverride ?? null, false);
+    void this.launchExecution(card, payload, resolvedPrompt, workingDirectoryOverride ?? null, false, gen);
     return st;
   }
 
@@ -164,9 +174,16 @@ export class WindowsAITaskManager {
   ): Promise<AITaskRunState> {
     const trimmed = text.trim();
     const st = this.getState(card.id);
-    if (!trimmed || st.status === 'running') return st;
+    if (!trimmed || st.status === 'running' || st.status === 'needs_input') return st;
 
-    const payload = (card.typePayload as AITaskPayload | null) ?? defaultAITaskPayload();
+    const rawPayload = (card.typePayload as AITaskPayload | null) ?? defaultAITaskPayload();
+    const payload: AITaskPayload = {
+      ...rawPayload,
+      providerId: canonicalizeAIProviderId(rawPayload.providerId),
+    };
+    const gen = (this.runGeneration.get(card.id) ?? 0) + 1;
+    this.runGeneration.set(card.id, gen);
+
     st.status = 'running';
     st.pendingApproval = null;
     st.errorMessage = null;
@@ -180,7 +197,7 @@ export class WindowsAITaskManager {
     this.states.set(card.id, st);
     this.emitState(st);
 
-    void this.launchExecution(card, payload, trimmed, workingDirectoryOverride ?? null, true);
+    void this.launchExecution(card, payload, trimmed, workingDirectoryOverride ?? null, true, gen);
     return st;
   }
 
@@ -195,6 +212,8 @@ export class WindowsAITaskManager {
   }
 
   public stopRun(cardId: string): void {
+    this.runGeneration.set(cardId, (this.runGeneration.get(cardId) ?? 0) + 1);
+    this.clearPendingEmitTimer(cardId);
     const handle = this.handles.get(cardId);
     if (handle) {
       this.handles.delete(cardId);
@@ -232,6 +251,10 @@ export class WindowsAITaskManager {
   }
 
   public terminateAll(): void {
+    for (const timer of this.emitTimers.values()) {
+      clearTimeout(timer);
+    }
+    this.emitTimers.clear();
     for (const handle of this.handles.values()) {
       handle.cancel();
     }
@@ -354,7 +377,15 @@ export class WindowsAITaskManager {
         break;
     }
 
-    this.emitState(st);
+    const isHighFrequencyDelta =
+      event.type === 'assistant_delta' ||
+      event.type === 'thinking_delta' ||
+      event.type === 'raw_line';
+    if (isHighFrequencyDelta) {
+      this.scheduleCoalescedEmit(cardId);
+    } else {
+      this.emitState(st);
+    }
   }
 
   private async launchExecution(
@@ -363,10 +394,30 @@ export class WindowsAITaskManager {
     promptText: string,
     workingDirectoryOverride: string | null,
     isFollowUp: boolean,
+    expectedGeneration: number,
   ): Promise<void> {
+    const isStale = () => this.runGeneration.get(card.id) !== expectedGeneration;
+
     if (payload.providerId.startsWith('agent:')) {
       const st = this.states.get(card.id);
-      if (!st) return;
+      if (!st || isStale()) return;
+
+      // Verify CLI readiness BEFORE creating a Git worktree so missing CLIs never leave orphan worktrees on disk.
+      let agent = this.registry.findDetectedAgent(payload.providerId);
+      if (!agent) {
+        await this.registry.refreshAll();
+        if (isStale()) return;
+        agent = this.registry.findDetectedAgent(payload.providerId);
+      }
+      if (!agent || agent.availability !== 'ready') {
+        this.applyStreamEvent(
+          { type: 'turn_failed', errorMessage: `CLI agent (${payload.providerId}) is not ready. Check Settings → AI & Agents.` },
+          card.id,
+          card.title,
+          payload,
+        );
+        return;
+      }
 
       let effectiveDir = (workingDirectoryOverride || payload.workingDirectory || '~').trim() || '~';
       if (payload.worktreeMode === 'isolated_worktree' && !st.worktree) {
@@ -381,10 +432,15 @@ export class WindowsAITaskManager {
             setupCommand: payload.setupCommand,
           });
           st.worktree = wt;
+          if (isStale()) {
+            // Stop/Clean Up happened while worktree was being created; do not spawn an orphan agent process!
+            return;
+          }
           st.statusSubtitle = `Running in ${wt.branchName}…`;
           this.emitState(st);
           effectiveDir = wt.worktreePath;
         } catch (err) {
+          if (isStale()) return;
           this.applyStreamEvent(
             { type: 'turn_failed', errorMessage: err instanceof Error ? err.message : String(err) },
             card.id,
@@ -397,20 +453,7 @@ export class WindowsAITaskManager {
         effectiveDir = st.worktree.worktreePath;
       }
 
-      let agent = this.registry.findDetectedAgent(payload.providerId);
-      if (!agent) {
-        await this.registry.refreshAll();
-        agent = this.registry.findDetectedAgent(payload.providerId);
-      }
-      if (!agent || agent.availability !== 'ready') {
-        this.applyStreamEvent(
-          { type: 'turn_failed', errorMessage: `CLI agent (${payload.providerId}) is not ready. Check Settings → AI & Agents.` },
-          card.id,
-          card.title,
-          payload,
-        );
-        return;
-      }
+      if (isStale()) return;
 
       const handle = launchWindowsCLITask({
         agent,
@@ -421,8 +464,11 @@ export class WindowsAITaskManager {
         permissionMode: payload.permissionMode,
         resumeSessionId: isFollowUp ? st.sessionId : null,
         customProfile: this.registry.findCustomProfile(payload.providerId),
-        onEvent: (ev) => this.applyStreamEvent(ev, card.id, card.title, payload),
+        onEvent: (ev) => {
+          if (!isStale()) this.applyStreamEvent(ev, card.id, card.title, payload);
+        },
         onExit: (code, stderr) => {
+          if (isStale()) return;
           const current = this.states.get(card.id);
           if (!current || (current.status !== 'running' && current.status !== 'needs_input')) return;
           if (code === 0) {
@@ -441,6 +487,8 @@ export class WindowsAITaskManager {
       return;
     }
 
+    if (isStale()) return;
+
     // Direct API / Ollama
     const st = this.states.get(card.id);
     const history: DirectChatTurn[] = (st?.messages ?? [])
@@ -455,12 +503,34 @@ export class WindowsAITaskManager {
       apiKey: this.registry.readApiKey(payload.providerId),
       ollamaBaseURL: this.registry.getOllamaBaseURL(),
       customOpenAIBaseURL: this.registry.getCustomOpenAIBaseURL(),
-      onEvent: (ev) => this.applyStreamEvent(ev, card.id, card.title, payload),
+      onEvent: (ev) => {
+        if (!isStale()) this.applyStreamEvent(ev, card.id, card.title, payload);
+      },
     });
     this.handles.set(card.id, handle);
   }
 
+  private clearPendingEmitTimer(cardId: string): void {
+    const existing = this.emitTimers.get(cardId);
+    if (existing) {
+      clearTimeout(existing);
+      this.emitTimers.delete(cardId);
+    }
+  }
+
+  private scheduleCoalescedEmit(cardId: string): void {
+    if (this.emitTimers.has(cardId)) return;
+    const timer = setTimeout(() => {
+      this.emitTimers.delete(cardId);
+      const st = this.states.get(cardId);
+      if (st) this.emitState(st);
+    }, 50);
+    timer.unref?.();
+    this.emitTimers.set(cardId, timer);
+  }
+
   private emitState(st: AITaskRunState): void {
+    this.clearPendingEmitTimer(st.cardId);
     const badge: CardRuntimeBadgeState =
       st.status === 'needs_input'
         ? { kind: 'needsInput', prompt: st.pendingApproval?.toolName ?? 'Approval required' }

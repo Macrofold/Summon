@@ -15,7 +15,7 @@ export const ChecklistCardBody: React.FC<ChecklistCardBodyProps> = ({ card }) =>
   const mutate = useCanvasStore((s) => s.mutate);
   const cardsById = useCanvasStore((s) => s.cardsById);
   const setHighlightedCardId = useCanvasStore((s) => s.setHighlightedCardId);
-  const openCardEditor = useCanvasStore((s) => s.openCardEditor);
+  const activateCard = useCanvasStore((s) => s.activateCard);
 
   const payload: ChecklistPayload =
     card.typePayload && 'items' in card.typePayload && 'outputSeparator' in card.typePayload
@@ -179,7 +179,8 @@ export const ChecklistCardBody: React.FC<ChecklistCardBodyProps> = ({ card }) =>
                     type="button"
                     onMouseEnter={() => setHighlightedCardId(linked.id)}
                     onMouseLeave={() => setHighlightedCardId(null)}
-                    onClick={() => openCardEditor(linked.id)}
+                    onClick={() => void activateCard(linked.id)}
+                    title={`Run / activate @${linked.title}`}
                     style={{
                       marginLeft: 5,
                       fontSize: 10.5,

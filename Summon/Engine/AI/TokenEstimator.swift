@@ -34,9 +34,7 @@ public struct TokenMetrics: Equatable, Sendable {
 
     private static func formatInt(_ value: Int) -> String {
         if value < 1_000 { return "\(value)" }
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
-        return formatter.string(from: NSNumber(value: value)) ?? "\(value)"
+        return value.formatted(.number)
     }
 }
 
@@ -184,7 +182,7 @@ public enum TokenEstimator {
         snapshot: [UUID: Card],
         runtimeOutputs: RuntimeOutputSnapshot = RuntimeOutputSnapshot()
     ) -> ComposedTokenReport {
-        let budget = card.typePayload.baseOptionsPayload.tokenBudgetWarning
+        let budget = card.typePayload.tokenBudgetWarning
 
         switch card.cardType {
         case .scratchpad:

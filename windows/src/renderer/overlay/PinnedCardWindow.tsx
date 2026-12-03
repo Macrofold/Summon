@@ -1,0 +1,366 @@
+// Floating Tear-Off Pinned Card Window (`EXP08a`) on Windows.
+// Rendered when `overlay.html?pinnedCardId=<id>` is opened by `PinnedWindowManager`.
+
+import React, { useMemo, useState } from 'react';
+import { AIChatPayload, AITaskPayload, CARD_TYPE_META, LauncherPayload, MacroPayload } from '../../shared/types';
+import { IconGlyph } from '../components/IconGlyph';
+import { useCanvasStore } from '../store/useCanvasStore';
+import { EmbeddedTerminal } from './EmbeddedTerminal';
+import { ChecklistCardBody } from './cards/ChecklistCardBody';
+import { FileBoardCardBody } from './cards/FileBoardCardBody';
+import { ScratchpadCardBody } from './cards/ScratchpadCardBody';
+
+interface PinnedCardWindowProps {
+  cardId: string;
+}
+
+export const PinnedCardWindow: React.FC<PinnedCardWindowProps> = ({ cardId }) => {
+  const card = useCanvasStore((s) => s.cardsById[cardId]);
+  const pinOverride = useCanvasStore((s) => s.local.cardLocalOverrides[cardId]?.pinnedState);
+  const aiState = useCanvasStore((s) => s.aiTaskStatesByCardId[cardId]);
+  const activateCard = useCanvasStore((s) => s.activateCard);
+  const showToast = useCanvasStore((s) => s.showToast);
+  const toast = useCanvasStore((s) => s.bannerToast);
+  const [showControls, setShowControls] = useState(false);
+
+  const opacity = pinOverride?.opacity ?? 0.96;
+  const clickThrough = Boolean(pinOverride?.clickThrough);
+  const hideFromCapture = Boolean(pinOverride?.hideFromCapture);
+
+  const body = useMemo(() => {
+    if (!card) return null;
+    if (card.cardType === 'scratchpad') {
+      return <ScratchpadCardBody card={card} />;
+    }
+    if (card.cardType === 'checklist') {
+      return <ChecklistCardBody card={card} />;
+    }
+    if (card.cardType === 'file_board') {
+      return <FileBoardCardBody card={card} />;
+    }
+    if (card.cardType === 'terminal' || card.cardType === 'ai_chat') {
+      return (
+        <div style={{ flex: 1, minHeight: 0, padding: 6 }}>
+          <EmbeddedTerminal
+            cardId={card.id}
+            autoStartShellIfStopped={card.cardType === 'terminal'}
+          />
+        </div>
+      );
+    }
+    if (card.cardType === 'ai_task') {
+      const payload = card.typePayload as AITaskPayload | null;
+      const lastAssistant = aiState?.messages.filter((m) => m.role === 'assistant').slice(-1)[0];
+      return (
+        <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 6, padding: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--text-secondary)' }}>
+            <span>{aiState?.statusSubtitle || `${payload?.providerId ?? 'AI Task'} · Ready`}</span>
+            <div style={{ flex: 1 }} />
+            <button
+              type="button"
+              className="summon-btn primary"
+              style={{ fontSize: 11, padding: '2px 8px' }}
+              onClick={() => void activateCard(card.id, { forceNewAITaskRun: true })}
+            >
+              {aiState?.status === 'running' ? 'Running…' : 'Run'}
+            </button>
+          </div>
+          <div
+            style={{
+              flex: 1,
+              minHeight: 0,
+              overflowY: 'auto',
+              whiteSpace: 'pre-wrap',
+              fontSize: 12,
+              lineHeight: 1.45,
+              padding: 8,
+              borderRadius: 8,
+              background: 'var(--bg-subtle)',
+              border: '1px solid var(--border)',
+            }}
+          >
+            {lastAssistant?.markdown || aiState?.lastCompletedMarkdown || card.cardDescription || 'Click Run to execute this AI Task.'}
+          </div>
+        </div>
+      );
+    }
+    if (card.cardType === 'launcher') {
+      const lp = card.typePayload as LauncherPayload | null;
+      return (
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: 10, gap: 8 }}>
+          <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', wordBreak: 'break-all' }}>
+            {lp?.target || card.cardDescription || 'Quick Launcher'}
+          </div>
+          <button
+            type="button"
+            className="summon-btn primary"
+            onClick={() => void activateCard(card.id)}
+          >
+            Launch
+          </button>
+        </div>
+      );
+    }
+    if (card.cardType === 'macro') {
+      const mp = card.typePayload as MacroPayload | null;
+      return (
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: 10, gap: 8 }}>
+          <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+            {mp?.steps.length ?? 0} step{(mp?.steps.length ?? 0) === 1 ? '' : 's'}
+            {card.cardDescription ? ` — ${card.cardDescription}` : ''}
+          </div>
+          <button
+            type="button"
+            className="summon-btn primary"
+            onClick={() => void activateCard(card.id)}
+          >
+            Run Macro
+          </button>
+        </div>
+      );
+    }
+    if (card.cardType === 'browser') {
+      return (
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: 10, gap: 8 }}>
+          <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', wordBreak: 'break-all' }}>
+            {card.browserURL}
+          </div>
+          <button
+            type="button"
+            className="summon-btn primary"
+            onClick={() => void window.summon.browserOpenExternal(card.browserURL)}
+          >
+            Open in Default Browser
+          </button>
+        </div>
+      );
+    }
+
+    // Default: Snippet
+    const preview = card.segments
+      .map((seg) => (seg.type === 'text' ? seg.text : `@card`))
+      .join('');
+    return (
+      <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 6, padding: 8 }}>
+        <div
+          style={{
+            flex: 1,
+            minHeight: 0,
+            overflowY: 'auto',
+            whiteSpace: 'pre-wrap',
+            fontSize: 12,
+            lineHeight: 1.45,
+            padding: 8,
+            borderRadius: 8,
+            background: 'var(--bg-subtle)',
+            border: '1px solid var(--border)',
+          }}
+        >
+          {preview || card.cardDescription || '(Empty snippet)'}
+        </div>
+        <div style={{ display: 'flex', gap: 6 }}>
+          <button
+            type="button"
+            className="summon-btn primary"
+            style={{ flex: 1, fontSize: 11.5 }}
+            onClick={async () => {
+              await activateCard(card.id, { skipAutoPaste: true });
+              showToast(`Copied “${card.title}”`, 'info');
+            }}
+          >
+            Copy Snippet
+          </button>
+        </div>
+      </div>
+    );
+  }, [activateCard, aiState, card, showToast]);
+
+  if (!card) {
+    return (
+      <div
+        className="summon-panel"
+        style={{
+          width: '100vw',
+          height: '100vh',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 8,
+          padding: 16,
+          boxSizing: 'border-box',
+        }}
+      >
+        <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Card is no longer available.</div>
+        <button type="button" className="summon-btn" onClick={() => void window.summon.pinToggle(cardId)}>
+          Close Pin
+        </button>
+      </div>
+    );
+  }
+
+  const chatPayload = card.cardType === 'ai_chat' ? (card.typePayload as AIChatPayload | null) : null;
+
+  return (
+    <div
+      className="summon-panel"
+      style={{
+        width: '100vw',
+        height: '100vh',
+        display: 'flex',
+        flexDirection: 'column',
+        overflow: 'hidden',
+        boxSizing: 'border-box',
+        borderRadius: 12,
+        border: clickThrough ? '1.5px dashed var(--accent)' : '1px solid var(--border)',
+      }}
+    >
+      {/* Draggable Floating Pin Header */}
+      <div
+        style={{
+          padding: '6px 8px',
+          background: 'var(--bg-header)',
+          borderBottom: '1px solid var(--border)',
+          display: 'flex',
+          alignItems: 'center',
+          gap: 6,
+          // @ts-expect-error Electron WebKit drag region
+          WebkitAppRegion: 'drag',
+          userSelect: 'none',
+        }}
+      >
+        <IconGlyph
+          symbolName={CARD_TYPE_META[card.cardType].badgeIconName}
+          fallbackCardType={card.cardType}
+          size={13}
+          style={{ flexShrink: 0, opacity: 0.85 }}
+        />
+        <strong
+          style={{
+            fontSize: 12,
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+            flex: 1,
+          }}
+        >
+          {card.title}
+        </strong>
+        {chatPayload && (
+          <span style={{ fontSize: 10, color: 'var(--text-secondary)' }}>{chatPayload.modelId}</span>
+        )}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 2,
+            // @ts-expect-error Electron WebKit no-drag region for interactive buttons
+            WebkitAppRegion: 'no-drag',
+          }}
+        >
+          <button
+            type="button"
+            className="summon-icon-btn"
+            title={clickThrough ? 'Click-Through ON (hold Alt to interact) — click to disable' : 'Enable Click-Through'}
+            onClick={() => void window.summon.pinSetClickThrough(card.id, !clickThrough)}
+            style={{ padding: '2px 4px', color: clickThrough ? 'var(--accent)' : undefined }}
+          >
+            <IconGlyph lucideName="MousePointerClick" size={12} />
+          </button>
+          <button
+            type="button"
+            className="summon-icon-btn"
+            title={hideFromCapture ? 'Hidden from Screen Share — click to show' : 'Hide from Screen Share'}
+            onClick={() => void window.summon.pinSetHideCapture(card.id, !hideFromCapture)}
+            style={{ padding: '2px 4px', color: hideFromCapture ? 'var(--accent)' : undefined }}
+          >
+            <IconGlyph lucideName={hideFromCapture ? 'EyeOff' : 'Eye'} size={12} />
+          </button>
+          <button
+            type="button"
+            className="summon-icon-btn"
+            title="Opacity controls"
+            onClick={() => setShowControls((v) => !v)}
+            style={{ padding: '2px 4px' }}
+          >
+            <IconGlyph lucideName="SlidersHorizontal" size={12} />
+          </button>
+          <button
+            type="button"
+            className="summon-icon-btn"
+            title="Unpin card"
+            onClick={() => void window.summon.pinToggle(card.id)}
+            style={{ padding: '2px 4px' }}
+          >
+            <IconGlyph lucideName="PinOff" size={12} />
+          </button>
+        </div>
+      </div>
+
+      {showControls && (
+        <div
+          style={{
+            padding: '5px 10px',
+            borderBottom: '1px solid var(--border)',
+            background: 'var(--bg-subtle)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            fontSize: 11,
+          }}
+        >
+          <span style={{ color: 'var(--text-secondary)' }}>Opacity</span>
+          <input
+            type="range"
+            min={0.3}
+            max={1}
+            step={0.02}
+            value={opacity}
+            onChange={(e) => void window.summon.pinSetOpacity(card.id, Number(e.target.value))}
+            style={{ flex: 1 }}
+          />
+          <span style={{ width: 32, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+            {Math.round(opacity * 100)}%
+          </span>
+        </div>
+      )}
+
+      {clickThrough && (
+        <div
+          style={{
+            padding: '2px 8px',
+            fontSize: 10,
+            background: 'color-mix(in srgb, var(--accent) 14%, transparent)',
+            color: 'var(--text-secondary)',
+            borderBottom: '1px solid var(--border)',
+          }}
+        >
+          Click-Through ON — hold Alt while hovering to interact
+        </div>
+      )}
+
+      <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+        {body}
+      </div>
+
+      {toast && (
+        <div
+          style={{
+            position: 'fixed',
+            bottom: 8,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            padding: '4px 10px',
+            borderRadius: 99,
+            background: 'var(--bg-panel)',
+            border: '1px solid var(--border)',
+            fontSize: 11,
+            pointerEvents: 'none',
+          }}
+        >
+          {toast.message}
+        </div>
+      )}
+    </div>
+  );
+};

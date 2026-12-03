@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { AIAgentRegistrySnapshotPayload } from '../../shared/ipcContract';
+import { CustomCLIAgentProfile, newUpperUUID } from '../../shared/types';
 
 const BYOK_LIST = [
   { id: 'byok:anthropic', label: 'Anthropic (Claude)' },
@@ -17,20 +18,38 @@ export const AISettingsTab: React.FC = () => {
   const [ollamaUrl, setOllamaUrl] = useState('http://127.0.0.1:11434');
   const [customOpenAiUrl, setCustomOpenAiUrl] = useState('https://openrouter.ai/api/v1');
   const [worktrees, setWorktrees] = useState<string[]>([]);
+  const [customAgents, setCustomAgents] = useState<CustomCLIAgentProfile[]>([]);
+  const [newAgentName, setNewAgentName] = useState('');
+  const [newAgentExe, setNewAgentExe] = useState('');
+  const [newAgentArgs, setNewAgentArgs] = useState('-p {prompt}');
   const [banner, setBanner] = useState<string | null>(null);
 
   const load = async (refresh = false) => {
     setRefreshing(true);
     try {
-      const snap = refresh ? await window.summon.aiRefreshRegistry() : await window.summon.aiGetRegistry();
+      const [snap, wts, bootstrap] = await Promise.all([
+        refresh ? window.summon.aiRefreshRegistry() : window.summon.aiGetRegistry(),
+        window.summon.aiListWorktrees(),
+        window.summon.getSnapshot(),
+      ]);
       setSnapshot(snap);
       setOllamaUrl(snap.ollamaBaseURL);
       setCustomOpenAiUrl(snap.customOpenAIBaseURL);
-      const wts = await window.summon.aiListWorktrees();
       setWorktrees(wts);
+      setCustomAgents(bootstrap.local.customCLIAgents ?? []);
     } finally {
       setRefreshing(false);
     }
+  };
+
+  const saveCustomAgents = async (next: CustomCLIAgentProfile[], msg: string) => {
+    setCustomAgents(next);
+    await window.summon.mutate({
+      type: 'updateLocalSettings',
+      patch: { customCLIAgents: next },
+    });
+    setBanner(msg);
+    await load(true);
   };
 
   useEffect(() => {
@@ -87,20 +106,86 @@ export const AISettingsTab: React.FC = () => {
               </div>
               <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>{agent.statusDetail}</div>
             </div>
-            {agent.availability === 'not_installed' && (
+            {agent.isCustom ? (
               <button
                 type="button"
-                className="summon-btn"
+                className="summon-btn danger"
                 onClick={() => {
-                  void window.summon.writePlainClipboard(agent.installCommand);
-                  setBanner(`Copied install command: ${agent.installCommand}`);
+                  const customId = agent.id.replace(/^agent:custom:/, '');
+                  const next = customAgents.filter((c) => c.id !== customId);
+                  void saveCustomAgents(next, `Removed custom CLI agent “${agent.name}”.`);
                 }}
               >
-                Copy Install
+                Delete
               </button>
+            ) : (
+              agent.availability === 'not_installed' && (
+                <button
+                  type="button"
+                  className="summon-btn"
+                  onClick={() => {
+                    void window.summon.writePlainClipboard(agent.installCommand);
+                    setBanner(`Copied install command: ${agent.installCommand}`);
+                  }}
+                >
+                  Copy Install
+                </button>
+              )
             )}
           </div>
         ))}
+
+        {/* Add Custom CLI Agent */}
+        <div style={{ paddingTop: 8, borderTop: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div style={{ fontSize: 12, fontWeight: 600 }}>Add Custom CLI Agent</div>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <input
+              className="summon-input"
+              placeholder="Display name (e.g. Aider)"
+              value={newAgentName}
+              onChange={(e) => setNewAgentName(e.target.value)}
+              style={{ flex: 1, minWidth: 140 }}
+            />
+            <input
+              className="summon-input"
+              placeholder="Executable (e.g. aider)"
+              value={newAgentExe}
+              onChange={(e) => setNewAgentExe(e.target.value)}
+              style={{ flex: 1, minWidth: 140 }}
+            />
+            <input
+              className="summon-input"
+              placeholder="Args (e.g. --message {prompt})"
+              value={newAgentArgs}
+              onChange={(e) => setNewAgentArgs(e.target.value)}
+              style={{ flex: 1.4, minWidth: 180 }}
+            />
+            <button
+              type="button"
+              className="summon-btn primary"
+              disabled={!newAgentName.trim() || !newAgentExe.trim()}
+              onClick={() => {
+                const args = newAgentArgs
+                  .trim()
+                  .split(/\s+/)
+                  .filter(Boolean);
+                const profile: CustomCLIAgentProfile = {
+                  id: newUpperUUID(),
+                  name: newAgentName.trim(),
+                  executable: newAgentExe.trim(),
+                  interactiveArgs: [],
+                  headlessTemplateArgs: args.length > 0 ? args : ['-p', '{prompt}'],
+                };
+                setNewAgentName('');
+                setNewAgentExe('');
+                setNewAgentArgs('-p {prompt}');
+                void saveCustomAgents([...customAgents, profile], `Added custom CLI agent “${profile.name}”.`);
+              }}
+            >
+              Add Agent
+            </button>
+          </div>
+        </div>
       </div>
 
       {/* 2. API Key Providers (BYOK) */}

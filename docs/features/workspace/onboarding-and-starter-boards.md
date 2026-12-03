@@ -1,7 +1,7 @@
 # Feature Spec: First-Run Onboarding & Built-In Curated Starter Boards
 
 - **Applies To:** macOS (App Store & Direct), Windows (Direct)
-- **Status:** Canonical Target Specification *(Proposed — not yet implemented; see [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
+- **Status:** Canonical Specification *(Implemented & automated-verified across macOS and Windows with 5 bundled `.summon.json` Starter Boards; signed Finder/Explorer double-click verification tracked in [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
 - **Tier:** **Basic (Free)** — every user (Guest/Basic or Pro) can install curated Starter Boards during first-run onboarding or anytime later from Settings / Profile Switcher *(Starter Boards using Pro card types stay 100% inspectable/runnable in Basic preview or activate seamlessly during the 14-day Pro trial; see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
 - **Related Specs:** [JSON Import & Export](../storage/json-import-export.md), [Profiles & Master List](./profiles-and-master-list.md), [Overlay Lifecycle & Focus](../platform/overlay-lifecycle-and-focus.md), [Card Creation & Type System](./card-creation-and-type-system.md), [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md)
 

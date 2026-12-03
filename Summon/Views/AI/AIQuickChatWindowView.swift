@@ -51,7 +51,7 @@ struct AIQuickChatWindowView: View {
                     .font(.system(size: 13, weight: .semibold))
                     .lineLimit(1)
 
-                Text("\(payload.providerId) · \(payload.modelId)")
+                Text(formatAIProviderDisplayName(providerId: payload.providerId, modelId: payload.modelId, registry: store.aiAgentRegistry))
                     .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 6)
@@ -113,17 +113,39 @@ struct AIQuickChatWindowView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(24)
             } else if let session = store.aiQuickChatManager.session(for: card.id) {
-                EmbeddedTerminalView(
-                    session: session,
-                    workingDirectory: worktree?.worktreePath ?? payload.workingDirectory,
-                    isDark: theme.isDark,
-                    insetX: 10,
-                    insetY: 8
-                )
+                if session.isStarted {
+                    EmbeddedTerminalView(
+                        session: session,
+                        workingDirectory: worktree?.worktreePath ?? payload.workingDirectory,
+                        isDark: theme.isDark,
+                        insetX: 10,
+                        insetY: 8,
+                        autoStartShellIfStopped: false
+                    )
+                } else {
+                    VStack(spacing: 10) {
+                        Image(systemName: "terminal")
+                            .font(.system(size: 24))
+                            .foregroundStyle(.secondary)
+                        Text("Session ended")
+                            .font(.system(size: 13, weight: .semibold))
+                        Text("Start a fresh \(formatAIProviderDisplayName(providerId: payload.providerId, modelId: payload.modelId, registry: store.aiAgentRegistry)) session whenever you're ready.")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                        Button("Start New Session") {
+                            Task { await requestEndOrRestart(restartAfter: true) }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(24)
+                }
             } else {
                 VStack(spacing: 8) {
                     ProgressView()
-                    Text("Launching \(payload.providerId)…")
+                    Text("Launching \(formatAIProviderDisplayName(providerId: payload.providerId, modelId: payload.modelId, registry: store.aiAgentRegistry))…")
                         .font(.system(size: 12.5))
                         .foregroundStyle(.secondary)
                 }
@@ -144,13 +166,15 @@ struct AIQuickChatWindowView: View {
         ) {
             if let prompt = dirtyCleanupPrompt, prompt.status.dirtyFiles.isEmpty {
                 Button("Keep Branch & Remove Worktree") {
-                    Task { await finishCleanup(restartAfter: prompt.restartAfter, force: true, keepBranch: true) }
+                    let restart = prompt.restartAfter
                     dirtyCleanupPrompt = nil
+                    Task { await finishCleanup(restartAfter: restart, force: true, keepBranch: true) }
                 }
             }
             Button("Discard Changes & Delete Worktree", role: .destructive) {
-                Task { await finishCleanup(restartAfter: dirtyCleanupPrompt?.restartAfter ?? false, force: true, keepBranch: false) }
+                let restart = dirtyCleanupPrompt?.restartAfter ?? false
                 dirtyCleanupPrompt = nil
+                Task { await finishCleanup(restartAfter: restart, force: true, keepBranch: false) }
             }
             Button("Cancel", role: .cancel) {
                 dirtyCleanupPrompt = nil

@@ -1,7 +1,7 @@
 # Feature Spec: Hold-to-Peek Ghost Mode & Individual Card Tear-Off Pinning
 
 - **Applies To:** macOS (App Store & Direct), Windows (Direct)
-- **Status:** Canonical Target Specification *(Proposed — not yet implemented; see [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
+- **Status:** Canonical Specification *(Implemented & automated-verified across macOS and Windows; physical desktop focus & elevated-app click-through verification tracked in [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
 - **Tier:** **Pro** *(with non-destructive downgrade guarantees; see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
 - **Related Specs:** [Overlay Lifecycle & Focus](../platform/overlay-lifecycle-and-focus.md), [Spatial Canvas & Layout](./spatial-canvas-and-layout.md), [Themes & Theme Studio](../appearance/themes-and-theme-studio.md), [Accessibility & Performance](../platform/accessibility-and-performance.md), [Timer Cards](../cards/timer-cards.md), [Scratchpad & Reference Cards](../cards/scratchpad-and-reference-cards.md), [AI Task Cards](../ai/ai-task-cards.md), [AI Quick Chat Cards](../ai/ai-quick-chat-cards.md), [Terminal Cards](../cards/terminal-cards.md), [Browser Cards](../cards/browser-cards.md)
 - **Related Research:** [Community Workflow Research §3.4 (`550 ms` Hold-to-Peek Ergonomics)](../../research/desktop-agent-and-hud-workflows.md#34-finding-8--hold-to-peek-threshold-ergonomics-on-shared-hotkeys)

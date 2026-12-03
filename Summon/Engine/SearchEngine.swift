@@ -124,6 +124,9 @@ public enum SearchEngine {
             if candidate.id == sourceCardId {
                 return .selfReference
             }
+            if !CardBehaviorRegistry.descriptor(for: candidate.cardType).isProseReferenceTarget {
+                return .unsupportedTargetType(targetTitle: candidate.title, cardType: candidate.cardType)
+            }
             if disallowedCycleTargets.contains(candidate.id) {
                 return .circularReference(targetTitle: candidate.title)
             }

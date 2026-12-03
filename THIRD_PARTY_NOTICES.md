@@ -30,9 +30,11 @@ Summon builds on the following open-source libraries. Full license texts are inc
 
 | Dependency | License | Purpose |
 | --- | --- | --- |
-| [Fastify](https://github.com/fastify/fastify) | MIT | HTTP API server for Personal Cloud Sync & Billing |
+| [aws-cdk-lib & constructs](https://github.com/aws/aws-cdk) | Apache-2.0 | Infrastructure-as-code definitions for AWS Lambda, API Gateway HTTP API v2, RDS PostgreSQL, S3, KMS, Secrets Manager, and EventBridge |
+| [@aws-sdk/client-s3, @aws-sdk/s3-request-presigner, @aws-sdk/client-kms, @aws-sdk/client-secrets-manager, @aws-sdk/client-ses](https://github.com/aws/aws-sdk-js-v3) | Apache-2.0 | S3 presigned asset storage, KMS token encryption, Secrets Manager config loading, and SES account-deletion notifications |
 | [pg (node-postgres)](https://github.com/brianc/node-postgres) | MIT | PostgreSQL client |
 | [stripe-node](https://github.com/stripe/stripe-node) | MIT | Stripe Checkout, Customer Portal & Webhook verification |
+| [@apple/app-store-server-library](https://github.com/apple/app-store-server-library-node) | MIT | StoreKit 2 JWS transaction & App Store Server Notifications V2 verification |
 | [jose](https://github.com/panva/jose) | MIT | OIDC / JWT verification (JWKS) |
-| [@aws-sdk/client-s3](https://github.com/aws/aws-sdk-js-v3) | Apache-2.0 | Cloudflare R2 / S3-compatible asset storage |
-| [zod](https://github.com/colinhacks/zod) | MIT | Wire-schema runtime validation |
+| [esbuild](https://github.com/evanw/esbuild) | MIT | Lambda bundle compilation |
+| [React, React DOM & Vite](https://github.com/facebook/react) | MIT | Hosted Web Account Portal (`web/`) |

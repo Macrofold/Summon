@@ -271,22 +271,27 @@ public enum SyncConflictResolver {
             appBindings: profile.appBindings
         )
 
+        let cardIdMap = Dictionary(cards.map { ($0.id, UUID()) }, uniquingKeysWith: { first, _ in first })
         let duplicatedZones: [SpatialZone] = zones.map { zone in
             var copy = zone
             copy.id = UUID()
             copy.profileId = newProfileId
+            copy.minimizedCardIds = zone.minimizedCardIds.compactMap { cardIdMap[$0] }
             copy.createdAt = Date()
             copy.updatedAt = Date()
             return copy
         }
 
-        let cardIdMap = Dictionary(cards.map { ($0.id, UUID()) }, uniquingKeysWith: { first, _ in first })
         let duplicatedCards: [Card] = cards.compactMap { card in
             guard let mappedId = cardIdMap[card.id] else { return nil }
             var copy = card
             copy.id = mappedId
             copy.profileId = newProfileId
-            CardBehaviorRegistry.remapCardReferences(in: &copy, using: cardIdMap)
+            CardBehaviorRegistry.remapCardReferences(
+                in: &copy,
+                using: cardIdMap,
+                profileIdMap: [profile.id: newProfileId]
+            )
             copy.createdAt = Date()
             copy.updatedAt = Date()
             return copy
@@ -300,32 +305,46 @@ public enum SyncConflictResolver {
         )
     }
 
-    /// Collects non-sensitive display hints for any `@`-reference on a synced card whose target card is `local_only`.
+    /// Collects non-sensitive display hints for any `@`-reference or linked card on a synced card whose target is `local_only`.
     public static func crossBoundaryReferenceHints(
         for card: Card,
         cardsById: [UUID: Card],
         cardSyncMeta: [UUID: SyncEntityMeta],
         originDeviceName: String
     ) -> [CrossBoundaryReferenceHint] {
-        let segments: [ContentSegment]
+        var pairs: [(occurrenceId: UUID, targetCardId: UUID)] = []
         switch card.cardType {
         case .snippet:
-            segments = card.segments
+            for seg in card.segments {
+                if case .reference(let ref) = seg { pairs.append((ref.occurrenceId, ref.targetCardId)) }
+            }
         case .aiTask:
-            segments = card.typePayload.aiTaskPayload?.promptSegments ?? card.segments
+            for seg in card.typePayload.aiTaskPayload?.promptSegments ?? card.segments {
+                if case .reference(let ref) = seg { pairs.append((ref.occurrenceId, ref.targetCardId)) }
+            }
         case .launcher:
-            segments = card.typePayload.launcherPayload?.shortcutInputSegments ?? []
-        default:
+            for seg in card.typePayload.launcherPayload?.shortcutInputSegments ?? [] {
+                if case .reference(let ref) = seg { pairs.append((ref.occurrenceId, ref.targetCardId)) }
+            }
+        case .checklist:
+            for item in card.typePayload.checklistPayload?.items ?? [] {
+                if let linked = item.linkedCardId { pairs.append((item.id, linked)) }
+            }
+        case .macro:
+            for step in card.typePayload.macroPayload?.steps ?? [] {
+                if let target = step.targetCardId { pairs.append((step.id, target)) }
+            }
+        case .terminal, .browser, .scratchpad, .fileBoard, .aiChat:
             return []
         }
+
         var hints: [CrossBoundaryReferenceHint] = []
-        for segment in segments {
-            if case .reference(let ref) = segment,
-               let target = cardsById[ref.targetCardId],
-               cardSyncMeta[ref.targetCardId]?.syncEnabled == false {
+        for (occId, targetId) in pairs {
+            if let target = cardsById[targetId],
+               cardSyncMeta[targetId]?.syncEnabled == false {
                 hints.append(CrossBoundaryReferenceHint(
-                    occurrenceId: ref.occurrenceId,
-                    targetCardId: ref.targetCardId,
+                    occurrenceId: occId,
+                    targetCardId: targetId,
                     lastKnownTitle: target.title,
                     originDeviceName: originDeviceName
                 ))

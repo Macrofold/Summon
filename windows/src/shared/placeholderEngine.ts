@@ -182,17 +182,36 @@ function splitNameAndDefault(input: string): { name: string; defaultRaw: string 
   return { name: input.trim(), defaultRaw: '' };
 }
 
+const MAX_DATE_OFFSET_DAYS = 3650;
+const MAX_DATE_OFFSET_WEEKS = 520;
+
+/**
+ * Escapes every `{{` opener as `\{{` so untrusted text (`@Terminal`, `@AITask`, or cards with
+ * `disablePlaceholders == true`) round-trips verbatim through `parsePlaceholders` with zero live evaluation.
+ */
+export function escapeLiteralPlaceholderText(text: string): string {
+  if (!text.includes('{{')) return text;
+  return text.replaceAll('{{', '\\{{');
+}
+
 function parseDateOffset(raw: string): PlaceholderDateOffset | null {
   const parts = raw.trim().toLowerCase().split(/\s+/);
   if (parts.length !== 2 && parts.length !== 3) return null;
   if (!/^[+-]\d+$/.test(parts[0])) return null;
-  const amount = Number.parseInt(parts[0], 10);
-  if (!Number.isFinite(amount)) return null;
+  const rawAmount = Number.parseInt(parts[0], 10);
+  if (!Number.isFinite(rawAmount)) return null;
 
   if (parts.length === 2) {
-    if (parts[1] === 'day' || parts[1] === 'days') return { amount, unit: 'days' };
-    if (parts[1] === 'week' || parts[1] === 'weeks') return { amount, unit: 'weeks' };
+    if (parts[1] === 'day' || parts[1] === 'days') {
+      const amount = Math.max(-MAX_DATE_OFFSET_DAYS, Math.min(MAX_DATE_OFFSET_DAYS, rawAmount));
+      return { amount, unit: 'days' };
+    }
+    if (parts[1] === 'week' || parts[1] === 'weeks') {
+      const amount = Math.max(-MAX_DATE_OFFSET_WEEKS, Math.min(MAX_DATE_OFFSET_WEEKS, rawAmount));
+      return { amount, unit: 'weeks' };
+    }
   } else if (parts.length === 3 && parts[1] === 'business' && (parts[2] === 'day' || parts[2] === 'days')) {
+    const amount = Math.max(-MAX_DATE_OFFSET_DAYS, Math.min(MAX_DATE_OFFSET_DAYS, rawAmount));
     return { amount, unit: 'businessDays' };
   }
   return null;
@@ -484,7 +503,7 @@ export function parsePlaceholders(template: string, disabled = false): Placehold
         canonicalKey: merged.canonicalKey,
         displayLabel: merged.displayLabel,
         control: merged.control,
-        transform: p.spec.transform !== 'none' ? p.spec.transform : merged.transform,
+        transform: p.spec.transform,
         rawSyntax: p.spec.rawSyntax,
       },
     };

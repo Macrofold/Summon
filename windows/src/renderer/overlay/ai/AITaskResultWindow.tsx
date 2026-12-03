@@ -1,7 +1,7 @@
 // Movable/resizable AI Task Result & Follow-Up Chat Window (`EXP07`, `ai-task-cards.md` §4).
 // Registered with `browserManager` WebContentsView occlusion so native webviews never bleed above it.
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AITaskPayload, Card } from '../../../shared/types';
 import { IconGlyph } from '../../components/IconGlyph';
 import { useCanvasStore } from '../../store/useCanvasStore';
@@ -24,16 +24,25 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
     dirtyCount: number;
     unmergedCount: number;
   } | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
   const payload = (card.typePayload as AITaskPayload | null) ?? null;
   const status = runState?.status ?? 'idle';
+  const isBusy = status === 'running' || status === 'needs_input';
   const messages = runState?.messages ?? [];
   const rawLines = runState?.rawLines ?? [];
   const pendingApproval = runState?.pendingApproval ?? null;
 
+  useEffect(() => {
+    const el = scrollContainerRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [messages.length, messages[messages.length - 1]?.markdown.length, rawLines.length, showRawLog]);
+
   const submitFollowUp = async () => {
     const trimmed = replyDraft.trim();
-    if (!trimmed || status === 'running') return;
+    if (!trimmed || isBusy) return;
     setReplyDraft('');
     await window.summon.aiTaskFollowUp(card.id, trimmed);
   };
@@ -242,6 +251,7 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
         {/* Body */}
         {showRawLog ? (
           <div
+            ref={scrollContainerRef}
             style={{
               flex: 1,
               overflowY: 'auto',
@@ -256,7 +266,7 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
             {rawLines.length === 0 ? 'No raw output lines yet.' : rawLines.join('\n')}
           </div>
         ) : (
-          <div style={{ flex: 1, overflowY: 'auto', padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div ref={scrollContainerRef} style={{ flex: 1, overflowY: 'auto', padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
             {runState?.errorMessage && (
               <div
                 style={{
@@ -372,10 +382,14 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
             className="summon-input"
             value={replyDraft}
             onChange={(e) => setReplyDraft(e.target.value)}
-            placeholder="Send a follow-up message in this session…"
-            disabled={status === 'running'}
+            placeholder={
+              status === 'needs_input'
+                ? 'Approve or deny the pending tool request above first…'
+                : 'Send a follow-up message in this session…'
+            }
+            disabled={isBusy}
           />
-          <button type="submit" className="summon-btn primary" disabled={!replyDraft.trim() || status === 'running'}>
+          <button type="submit" className="summon-btn primary" disabled={!replyDraft.trim() || isBusy}>
             Send
           </button>
         </form>

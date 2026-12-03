@@ -478,10 +478,12 @@ export function duplicateProfileAsLocalOnly(
     name,
     creationOrder: nextCreationOrder,
   };
+  const profileIdMap = new Map<string, string>([[profile.id, newProfileId]]);
   const dupZones: SpatialZone[] = zones.map((z) => ({
     ...z,
     id: newUpperUUID(),
     profileId: newProfileId,
+    minimizedCardIds: (z.minimizedCardIds ?? []).map((id) => idMap.get(id) ?? id),
   }));
   const dupCards: Card[] = cards.map((c) =>
     remapCardReferences(
@@ -490,7 +492,8 @@ export function duplicateProfileAsLocalOnly(
         id: idMap.get(c.id) ?? newUpperUUID(),
         profileId: newProfileId,
       },
-      idMap
+      idMap,
+      profileIdMap
     )
   );
   return { profile: dupProfile, zones: dupZones, cards: dupCards };

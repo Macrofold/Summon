@@ -29,14 +29,16 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Test & build backend
+      - name: Typecheck, test & build backend
         run: |
           npm --prefix backend ci
+          npm --prefix backend run typecheck
           npm --prefix backend test
           npm --prefix backend run build
-      - name: Build web account portal
+      - name: Typecheck & build web account portal
         run: |
           npm --prefix web ci
+          npm --prefix web run typecheck
           npm --prefix web run build
 
   windows-desktop:

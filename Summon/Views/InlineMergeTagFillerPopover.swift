@@ -63,7 +63,7 @@ public final class InlineFillerSession: Identifiable {
     }
 
     public var estimatedTokens: Int {
-        max(1, (renderedPreview.utf8.count + 3) / 4)
+        TokenEstimator.estimate(renderedPreview).estimatedTokens
     }
 
     public func updateValue(_ newValue: String, for canonicalKey: String, programmatic: Bool = false) {
@@ -171,6 +171,20 @@ struct InlineMergeTagFillerPopover: View {
         }
         .frame(minWidth: 460, idealWidth: 560, maxWidth: 640)
         .contentPanelSurface(cornerRadius: 16, elevation: 24)
+        .onKeyPress(.escape) {
+            if session.isSavingPreset {
+                session.isSavingPreset = false
+                return .handled
+            }
+            session.onCancel()
+            return .handled
+        }
+        .onKeyPress(.return) {
+            guard !session.isSavingPreset else { return .ignored }
+            let altHeld = NSEvent.modifierFlags.contains(.option)
+            session.attemptSubmit(skipAutoPaste: altHeld)
+            return .handled
+        }
     }
 
     private var headerBar: some View {

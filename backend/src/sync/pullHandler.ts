@@ -215,18 +215,32 @@ export async function handleSyncPull(params: {
       [params.ctx.userId, idList]
     );
     const activeTrashedWorkspaces = trashedWorkspaces.rows.filter((w) => w.deleted_at !== null);
-    let deletedCardsByWorkspace = new Map<string, Record<string, unknown>[]>();
+    const deletedCardsByWorkspace = new Map<string, Record<string, unknown>[]>();
+    const deletedZonesByWorkspace = new Map<string, Record<string, unknown>[]>();
     if (activeTrashedWorkspaces.length > 0) {
-      const allDeletedCards = await params.db.query<CardRow>(
-        `/* query:cards.listDeletedByOwner */
-         SELECT * FROM cards WHERE owner_user_id = $1 AND deleted_at IS NOT NULL ORDER BY deleted_at DESC`,
-        [params.ctx.userId]
-      );
+      const [allDeletedCards, allDeletedZones] = await Promise.all([
+        params.db.query<CardRow>(
+          `/* query:cards.listDeletedByOwner */
+           SELECT * FROM cards WHERE owner_user_id = $1 AND deleted_at IS NOT NULL ORDER BY deleted_at DESC`,
+          [params.ctx.userId]
+        ),
+        params.db.query<ZoneRow>(
+          `/* query:zones.listDeletedByOwner */
+           SELECT * FROM zones WHERE owner_user_id = $1 AND deleted_at IS NOT NULL ORDER BY deleted_at DESC`,
+          [params.ctx.userId]
+        )
+      ]);
       for (const c of allDeletedCards.rows) {
         const key = c.workspace_id.toUpperCase();
         const list = deletedCardsByWorkspace.get(key) ?? [];
         list.push(serializeCardWire(c));
         deletedCardsByWorkspace.set(key, list);
+      }
+      for (const z of allDeletedZones.rows) {
+        const key = z.workspace_id.toUpperCase();
+        const list = deletedZonesByWorkspace.get(key) ?? [];
+        list.push(serializeZoneWire(z));
+        deletedZonesByWorkspace.set(key, list);
       }
     }
     for (const ws of activeTrashedWorkspaces) {
@@ -242,7 +256,8 @@ export async function handleSyncPull(params: {
         cardType: null,
         snapshot: {
           profile: serializeWorkspaceWire(ws),
-          cards: deletedCardsByWorkspace.get(wsIdUpper) ?? []
+          cards: deletedCardsByWorkspace.get(wsIdUpper) ?? [],
+          zones: deletedZonesByWorkspace.get(wsIdUpper) ?? []
         },
         deletedByDeviceId: deletedDeviceId,
         deletedByDevice:

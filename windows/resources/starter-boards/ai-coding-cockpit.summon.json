@@ -32,7 +32,7 @@
         "x": 32,
         "y": 48,
         "width": 760,
-        "height": 410
+        "height": 432
       },
       "collapsedFrame": {
         "x": 32,
@@ -53,13 +53,13 @@
       "tint": "teal",
       "expandedFrame": {
         "x": 32,
-        "y": 478,
+        "y": 496,
         "width": 760,
         "height": 260
       },
       "collapsedFrame": {
         "x": 32,
-        "y": 478,
+        "y": 496,
         "width": 200,
         "height": 52
       },
@@ -323,7 +323,7 @@
       "browserExpandedFrame": null,
       "presets": [],
       "typePayload": {
-        "providerId": "claude",
+        "providerId": "agent:claude-code",
         "modelId": "sonnet",
         "promptSegments": [
           {
@@ -345,7 +345,7 @@
         "workingDirectory": "~",
         "worktreeMode": "isolated_worktree",
         "baseBranch": "main",
-        "branchPattern": "summon/fix-{{slug}}",
+        "branchPattern": "summon/fix-{slug}-{ts}",
         "copyUntrackedEnv": true,
         "setupCommand": "",
         "permissionMode": "interactive"
@@ -384,7 +384,7 @@
       "browserExpandedFrame": null,
       "presets": [],
       "typePayload": {
-        "providerId": "claude",
+        "providerId": "agent:claude-code",
         "modelId": "default",
         "workingDirectory": "~",
         "worktreeMode": "off",
@@ -400,7 +400,7 @@
         "x": 48,
         "y": 350,
         "width": 224,
-        "height": 92
+        "height": 116
       },
       "zIndex": 6,
       "isDedicatedVisible": true,
@@ -437,7 +437,7 @@
         "x": 288,
         "y": 350,
         "width": 488,
-        "height": 92
+        "height": 116
       },
       "zIndex": 7,
       "isDedicatedVisible": true,
@@ -469,7 +469,7 @@
       "colorPresetId": null,
       "frame": {
         "x": 48,
-        "y": 520,
+        "y": 538,
         "width": 280,
         "height": 196
       },
@@ -503,7 +503,7 @@
       "colorPresetId": null,
       "frame": {
         "x": 344,
-        "y": 520,
+        "y": 538,
         "width": 200,
         "height": 110
       },
@@ -543,7 +543,7 @@
       "colorPresetId": null,
       "frame": {
         "x": 560,
-        "y": 520,
+        "y": 538,
         "width": 212,
         "height": 110
       },

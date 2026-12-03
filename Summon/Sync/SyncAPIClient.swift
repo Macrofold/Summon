@@ -632,6 +632,20 @@ public struct SyncPullResponse: Codable, Equatable, Sendable {
     }
 }
 
+public struct AssetUploadDescriptor: Codable, Equatable, Sendable {
+    public var sha256: String
+    public var byteSize: Int
+    public var mimeType: String
+    public var fileExt: String
+
+    public init(sha256: String, byteSize: Int, mimeType: String = "image/png", fileExt: String = "png") {
+        self.sha256 = sha256
+        self.byteSize = byteSize
+        self.mimeType = mimeType
+        self.fileExt = fileExt
+    }
+}
+
 public struct AssetPresignUploadItem: Codable, Equatable, Sendable {
     public var sha256: String
     public var putUrl: String
@@ -645,6 +659,15 @@ public struct AssetPresignUploadResponse: Codable, Equatable, Sendable {
 public struct AssetPresignDownloadItem: Codable, Equatable, Sendable {
     public var sha256: String
     public var getUrl: String
+    public var mimeType: String?
+    public var fileExt: String?
+
+    public init(sha256: String, getUrl: String, mimeType: String? = nil, fileExt: String? = nil) {
+        self.sha256 = sha256
+        self.getUrl = getUrl
+        self.mimeType = mimeType
+        self.fileExt = fileExt
+    }
 }
 
 public struct AssetPresignDownloadResponse: Codable, Equatable, Sendable {
@@ -663,12 +686,32 @@ public protocol SyncAPIClientProtocol: Sendable {
     func pushMutations(accessToken: String, deviceId: String, mutations: [SyncPushWireMutation]) async throws -> SyncPushResponse
     func pullChanges(accessToken: String, deviceId: String, cursor: Int64, limit: Int) async throws -> SyncPullResponse
     func presignAssetUploads(accessToken: String, deviceId: String, items: [(sha256: String, byteSize: Int)]) async throws -> AssetPresignUploadResponse
+    func presignAssetUploads(accessToken: String, deviceId: String, descriptors: [AssetUploadDescriptor]) async throws -> AssetPresignUploadResponse
     func presignAssetDownloads(accessToken: String, deviceId: String, sha256s: [String]) async throws -> AssetPresignDownloadResponse
     func uploadBinaryToPresignedURL(_ url: URL, data: Data) async throws
+    func uploadBinaryToPresignedURL(_ url: URL, data: Data, contentType: String) async throws
     func downloadBinaryFromPresignedURL(_ url: URL) async throws -> Data
     func verifyAppleTransaction(accessToken: String, deviceId: String, signedTransactionJWS: String) async throws -> EntitlementState
     func resendVerificationEmail(accessToken: String, deviceId: String) async throws
     func deleteAccount(accessToken: String, deviceId: String) async throws
+}
+
+public extension SyncAPIClientProtocol {
+    func presignAssetUploads(
+        accessToken: String,
+        deviceId: String,
+        descriptors: [AssetUploadDescriptor]
+    ) async throws -> AssetPresignUploadResponse {
+        try await presignAssetUploads(
+            accessToken: accessToken,
+            deviceId: deviceId,
+            items: descriptors.map { ($0.sha256, $0.byteSize) }
+        )
+    }
+
+    func uploadBinaryToPresignedURL(_ url: URL, data: Data, contentType: String) async throws {
+        try await uploadBinaryToPresignedURL(url, data: data)
+    }
 }
 
 /// Concrete `URLSession` client targeting `https://api.getsummon.app/v1`.
@@ -753,14 +796,21 @@ public final class SyncAPIClient: SyncAPIClientProtocol, @unchecked Sendable {
     }
 
     public func presignAssetUploads(accessToken: String, deviceId: String, items: [(sha256: String, byteSize: Int)]) async throws -> AssetPresignUploadResponse {
-        struct Item: Encodable { let sha256: String; let byteSize: Int }
-        struct Req: Encodable { let assets: [Item] }
+        try await presignAssetUploads(
+            accessToken: accessToken,
+            deviceId: deviceId,
+            descriptors: items.map { AssetUploadDescriptor(sha256: $0.sha256, byteSize: $0.byteSize) }
+        )
+    }
+
+    public func presignAssetUploads(accessToken: String, deviceId: String, descriptors: [AssetUploadDescriptor]) async throws -> AssetPresignUploadResponse {
+        struct Req: Encodable { let assets: [AssetUploadDescriptor] }
         return try await sendJSON(
             path: "assets/presign-upload",
             method: "POST",
             accessToken: accessToken,
             deviceId: deviceId,
-            body: Req(assets: items.map { Item(sha256: $0.sha256, byteSize: $0.byteSize) })
+            body: Req(assets: descriptors)
         )
     }
 
@@ -770,9 +820,13 @@ public final class SyncAPIClient: SyncAPIClientProtocol, @unchecked Sendable {
     }
 
     public func uploadBinaryToPresignedURL(_ url: URL, data: Data) async throws {
+        try await uploadBinaryToPresignedURL(url, data: data, contentType: "image/png")
+    }
+
+    public func uploadBinaryToPresignedURL(_ url: URL, data: Data, contentType: String) async throws {
         var req = URLRequest(url: url)
         req.httpMethod = "PUT"
-        req.setValue("image/png", forHTTPHeaderField: "Content-Type")
+        req.setValue(contentType, forHTTPHeaderField: "Content-Type")
         let (_, response) = try await session.upload(for: req, from: data)
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
             throw SyncAPIError.serverError(status: (response as? HTTPURLResponse)?.statusCode ?? 0, message: "Asset upload failed")

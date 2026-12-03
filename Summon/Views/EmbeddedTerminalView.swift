@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+#if DIRECT_DISTRIBUTION
 import SwiftTerm
 
 /// Hosts a persistent `TerminalSession.terminalView` (`SwiftTerm.LocalProcessTerminalView`) inside SwiftUI
@@ -14,14 +15,16 @@ struct EmbeddedTerminalView: NSViewRepresentable {
     let isDark: Bool
     var insetX: CGFloat = 8
     var insetY: CGFloat = 6
+    var autoStartShellIfStopped: Bool = true
 
     func makeNSView(context: Context) -> TerminalContainerNSView {
         let container = TerminalContainerNSView()
         container.insetX = insetX
         container.insetY = insetY
+        container.autoStartShellIfStopped = autoStartShellIfStopped
         container.wantsLayer = true
         container.appearance = NSAppearance(named: isDark ? .darkAqua : .aqua)
-        container.layer?.backgroundColor = NSColor(calibratedRed: 0.085, green: 0.095, blue: 0.130, alpha: 1.0).cgColor
+        container.layer?.backgroundColor = Self.containerBackgroundColor(isDark: isDark).cgColor
         attachTerminal(to: container)
         return container
     }
@@ -29,11 +32,19 @@ struct EmbeddedTerminalView: NSViewRepresentable {
     func updateNSView(_ nsView: TerminalContainerNSView, context: Context) {
         nsView.insetX = insetX
         nsView.insetY = insetY
+        nsView.autoStartShellIfStopped = autoStartShellIfStopped
         let targetAppearanceName: NSAppearance.Name = isDark ? .darkAqua : .aqua
         if nsView.appearance?.name != targetAppearanceName {
             nsView.appearance = NSAppearance(named: targetAppearanceName)
         }
+        nsView.layer?.backgroundColor = Self.containerBackgroundColor(isDark: isDark).cgColor
         attachTerminal(to: nsView)
+    }
+
+    private static func containerBackgroundColor(isDark: Bool) -> NSColor {
+        isDark
+            ? NSColor(calibratedRed: 0.085, green: 0.095, blue: 0.130, alpha: 1.0)
+            : NSColor(calibratedRed: 0.97, green: 0.97, blue: 0.98, alpha: 1.0)
     }
 
     private func attachTerminal(to container: TerminalContainerNSView) {
@@ -59,6 +70,7 @@ struct EmbeddedTerminalView: NSViewRepresentable {
         var workingDirectory: String = ""
         var insetX: CGFloat = 8
         var insetY: CGFloat = 6
+        var autoStartShellIfStopped: Bool = true
 
         override var acceptsFirstResponder: Bool { true }
 
@@ -91,12 +103,33 @@ struct EmbeddedTerminalView: NSViewRepresentable {
                 termView.setFrameSize(targetFrame.size)
             }
 
-            if let session, !session.isStarted {
+            if autoStartShellIfStopped, let session, !session.isStarted {
                 session.ensureShellStarted(directory: workingDirectory)
             }
         }
     }
 }
+#else
+/// App Store sandbox fallback: zero `SwiftTerm` dependency.
+struct EmbeddedTerminalView: View {
+    let session: TerminalSession
+    let workingDirectory: String
+    let isDark: Bool
+    var insetX: CGFloat = 8
+    var insetY: CGFloat = 6
+    var autoStartShellIfStopped: Bool = true
+
+    var body: some View {
+        MiniTerminalPreviewView(
+            session: session,
+            commandHint: "",
+            isRunning: false,
+            runningGlowHex: "#10B981",
+            hostedInEditor: false
+        )
+    }
+}
+#endif
 
 /// Syntax-highlighted, wrapping fallback shown on the main card ONLY while its live PTY view is temporarily
 /// hosted inside the open Card Editor (or when running in the App Store sandboxed build).

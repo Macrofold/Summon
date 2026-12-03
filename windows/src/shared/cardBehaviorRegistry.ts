@@ -526,7 +526,12 @@ export function sanitizeCardForSharing(
     case 'ai_task':
       if (copy.typePayload) {
         const next = { ...(copy.typePayload as AITaskPayload) };
-        next.workingDirectory = options.sanitizeForSharing ? '' : helpers.normalizeTerminalPath(next.workingDirectory);
+        if (options.sanitizeForSharing) {
+          next.workingDirectory = '';
+          next.setupCommand = '';
+        } else {
+          next.workingDirectory = helpers.normalizeTerminalPath(next.workingDirectory);
+        }
         copy.typePayload = next;
       }
       break;

@@ -43,6 +43,9 @@ CREATE TABLE entitlements (
     cloud_archive_until           TIMESTAMPTZ,                      -- >= current_period_end + 90 days on lapse
     updated_at                    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+CREATE INDEX idx_entitlements_lapsed_archive
+    ON entitlements(cloud_archive_until)
+    WHERE status = 'lapsed' AND cloud_archive_until IS NOT NULL;
 
 CREATE TABLE devices (
     id                   UUID PRIMARY KEY,                          -- Client-generated stable device UUID
@@ -77,6 +80,7 @@ CREATE TABLE workspaces (
 );
 CREATE INDEX idx_workspaces_owner ON workspaces(owner_user_id);
 CREATE INDEX idx_workspaces_owner_deleted ON workspaces(owner_user_id, deleted_at) WHERE deleted_at IS NOT NULL;
+CREATE INDEX idx_workspaces_deleted_at ON workspaces(deleted_at) WHERE deleted_at IS NOT NULL;
 
 CREATE TABLE zones (
     id                        UUID PRIMARY KEY,
@@ -98,6 +102,7 @@ CREATE TABLE zones (
 );
 CREATE INDEX idx_zones_owner ON zones(owner_user_id);
 CREATE INDEX idx_zones_workspace ON zones(workspace_id);
+CREATE INDEX idx_zones_deleted_at ON zones(deleted_at) WHERE deleted_at IS NOT NULL;
 
 CREATE TABLE cards (
     id                        UUID PRIMARY KEY,
@@ -137,7 +142,9 @@ CREATE TABLE cards (
 CREATE INDEX idx_cards_owner ON cards(owner_user_id);
 CREATE INDEX idx_cards_workspace ON cards(workspace_id);
 CREATE INDEX idx_cards_owner_deleted ON cards(owner_user_id, deleted_at) WHERE deleted_at IS NOT NULL;
+CREATE INDEX idx_cards_deleted_at ON cards(deleted_at) WHERE deleted_at IS NOT NULL;
 CREATE INDEX idx_cards_owner_asset ON cards(owner_user_id, image_asset_id) WHERE image_asset_id IS NOT NULL;
+CREATE INDEX idx_cards_owner_file_board ON cards(owner_user_id) WHERE card_type = 'file_board';
 
 CREATE TABLE custom_themes (
     owner_user_id        UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -166,7 +173,7 @@ CREATE TABLE user_preferences (
 CREATE TABLE sync_changes (
     seq                  BIGSERIAL PRIMARY KEY,
     owner_user_id        UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    entity_type          TEXT NOT NULL,                             -- 'workspace' | 'card' | 'custom_theme' | 'preferences' | 'revision' | 'trash'
+    entity_type          TEXT NOT NULL,                             -- 'workspace' | 'zone' | 'card' | 'custom_theme' | 'preferences' | 'revision' | 'trash'
     entity_id            TEXT NOT NULL,
     server_rev           BIGINT NOT NULL,
     created_at           TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -201,6 +208,7 @@ CREATE TABLE card_revisions (
     created_at           TIMESTAMPTZ NOT NULL
 );
 CREATE INDEX idx_card_revisions_lookup ON card_revisions(owner_user_id, card_id, created_at DESC);
+CREATE INDEX idx_card_revisions_owner_workspace ON card_revisions(owner_user_id, workspace_id);
 CREATE INDEX idx_card_revisions_prune ON card_revisions(created_at) WHERE is_pinned = FALSE;
 
 CREATE TABLE workspace_activity (
@@ -225,3 +233,4 @@ CREATE TABLE assets (
     uploaded_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (owner_user_id, sha256)
 );
+CREATE INDEX idx_assets_uploaded_at ON assets(uploaded_at);

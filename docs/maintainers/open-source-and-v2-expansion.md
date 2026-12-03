@@ -6,7 +6,7 @@
 - **Feature Specs:** [Composition Engine](../features/composition/README.md) · [AI & Agent Suite](../features/ai/README.md) · [Card Types](../features/cards/README.md) · [Workspace Flow & Onboarding](../features/workspace/README.md) · [Open-Core Distribution](../features/distribution/README.md)
 - **Supporting Research:** [Community Workflow Research](../research/desktop-agent-and-hud-workflows.md)
 
-This tracker owns **actionable implementation & verification TODOs** across Waves 1–3 and public open-source repo launch. All agent-verifiable implementation and automated tests across Waves 1–3 (`EXP00`–`EXP04`, `EXP06`–`EXP11`, `OSS01`–`OSS04`) are complete on `feat/composable-mvp`; human/account-gated release steps (`OSS05`, live Auth0/Stripe/Apple credentials, physical Windows 10/11 hardware verification, and subjective visual sign-off) remain open below.
+This tracker owns **actionable implementation & verification TODOs** across Waves 1–3 and public open-source repo launch. All agent-verifiable implementation, cross-platform review fixes, and automated test suites across Waves 1–3 (`EXP00`–`EXP04`, `EXP06`–`EXP11`, `OSS01`–`OSS04`) are complete on `feat/composable-mvp` (`95/95` macOS Release `-O` XCTests, `63/63` Windows Vitest, `26/26` backend Vitest, web build, and docs link integrity); human/account-gated release steps (`OSS05`, live Auth0/Stripe/Apple credentials, physical macOS/Windows 10/11 hardware verification, and subjective visual sign-off) remain open below.
 
 ---
 
@@ -71,12 +71,16 @@ This tracker owns **actionable implementation & verification TODOs** across Wave
   - [x] Split `hasLocalPro` (`$29` Stripe `mode: 'payment'` / 14-day trial / unsigned OSS dev build) from `hasCloudSync` (`$3.99/mo` Stripe `mode: 'subscription'` / 14-day trial) across `backend/src/billing/`, `Summon/`, `windows/`, and `web/`, keeping `enforcePlanLimits = false` / `FEATURE_ENFORCE_PAID_GATES = false` by default while explicit `enforcePlanLimits = true` unit tests pass.
   - [ ] Provision live Auth0 + Stripe (`$29` Pro + `$3.99/mo` Cloud Sync) production keys when ready to charge *(human/account-gated, tracked alongside [Personal Cloud Sync](personal-cloud-sync.md) `SYN04`–`SYN06`)*.
 - [ ] **Human / Hardware Interactive Verification Gates (macOS & Windows 10/11)**
-  - [ ] Live macOS desktop verification of `550 ms` Hold-to-Peek over VS Code/Chrome, Tear-Off Pinning + `Option` Click-Through unlock, cross-Space File Board drag-out, and subjective visual sign-off across Wave 1–3 UI.
+  - [ ] Live macOS desktop verification of `550 ms` Hold-to-Peek over VS Code/Chrome, Tear-Off Pinning + `Option` Click-Through unlock, cross-Space File Board drag-out, `.summon.json` Finder double-click opening on a signed bundle, and subjective visual sign-off across Wave 1–3 UI.
   - [ ] Physical Windows 10/11 verification of `Ctrl+Space` Hold-to-Peek, elevated-app Click-Through (`EXP-W1-PIN-PASS`), OLE File Board drag-out into Explorer/Slack, and live `.summon.json` double-click file association.
 
 ---
 
-## 4. Explicitly Deferred Post-MVP
+## 4. Known Limitations, Next Steps & Future Improvements
 
-- [ ] **EXP05 — *(Deferred Post-MVP)* Focus Timer (`timer`) & `Reference` (`reference`) Cards**
-  - Specs preserved in [Timer Cards](../features/cards/timer-cards.md) and [Scratchpad & Reference Cards §3](../features/cards/scratchpad-and-reference-cards.md#3-visual-reference-cards-cardtype--reference--deferred-post-mvp); revisit only if user demand warrants post-MVP.
+- **Paid Gate Activation (`EXP11` / `SYN04`):** `enforcePlanLimits = false` (macOS) and `FEATURE_ENFORCE_PAID_GATES = false` (Windows) intentionally remain off in runtime builds until live Auth0, Stripe (`$29` one-time `pro_lifetime` + `$3.99/mo` Cloud Sync), and App Store Connect credentials are provisioned; explicit `enforcePlanLimits = true` unit tests already verify every gating rule.
+- **macOS Finder Compound `.summon.json` Association:** macOS LaunchServices matches single filename extensions in `UTTypeTagSpecification`, so `Info.plist` registers `.summon` and `.json` alongside `.summon.json`. In-app Import and `File → Open` handle `.summon.json` directly today; double-clicking `.summon.json` in Finder should be verified on a signed app bundle during human desktop testing, and a single-extension `.summon` export alias can be considered if Finder defaults `.json` to another editor.
+- **macOS Sandbox File Board Local Shortcuts:** `com.apple.security.files.bookmarks.app-scope` is enabled in `Summon.entitlements` so user-picked local shortcuts survive relaunches inside the Mac App Store sandbox; verify bookmark resolution across app restarts on a signed sandboxed archive alongside `REL03`.
+- **Direct-Edition Multi-CLI Live Smoke Testing:** Structured stream adapters (`Claude Code`, `Codex`, `Gemini CLI`, custom CLIs) and `GitWorktreeManager` are verified with automated process/stream fixtures and real local `git` repos; run a live end-to-end check against installed CLI binaries on both macOS Direct and Windows 10/11 before public launch.
+- **Deferred Post-MVP Scope:**
+  - [ ] **EXP05 — *(Deferred Post-MVP)* Focus Timer (`timer`) & `Reference` (`reference`) Cards:** Specs preserved in [Timer Cards](../features/cards/timer-cards.md) and [Scratchpad & Reference Cards §3](../features/cards/scratchpad-and-reference-cards.md#3-visual-reference-cards-cardtype--reference--deferred-post-mvp); revisit only if user demand warrants post-MVP.

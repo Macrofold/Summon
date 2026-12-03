@@ -10,7 +10,8 @@ import {
   type AuthenticatedContext,
   type CardRow,
   type WorkspaceActivityRow,
-  type WorkspaceRow
+  type WorkspaceRow,
+  type ZoneRow
 } from '../types';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -111,6 +112,15 @@ export async function purgeTrashedEntityById(
   );
   for (const c of deletedCards.rows) {
     freedBytes += Buffer.byteLength(JSON.stringify(c), 'utf8');
+  }
+
+  const deletedZones = await tx.query<ZoneRow>(
+    `/* query:zones.hardDeleteByWorkspaceId */
+     DELETE FROM zones WHERE workspace_id = $1 AND owner_user_id = $2 RETURNING *`,
+    [targetId, ownerUserId]
+  );
+  for (const z of deletedZones.rows) {
+    freedBytes += Buffer.byteLength(JSON.stringify(z), 'utf8');
   }
 
   const deletedWs = await tx.query<WorkspaceRow>(
@@ -315,6 +325,15 @@ export async function handleRestoreTrashItem(params: {
       [targetId, params.ctx.userId, now.toISOString()]
     );
 
+    const restoredZones = await tx.query<ZoneRow>(
+      `/* query:zones.restoreByWorkspace */
+       UPDATE zones
+       SET deleted_at = NULL, deleted_by_device_id = NULL, server_rev = server_rev + 1, updated_at = $3
+       WHERE workspace_id = $1 AND owner_user_id = $2 AND deleted_at IS NOT NULL
+       RETURNING *`,
+      [targetId, params.ctx.userId, now.toISOString()]
+    );
+
     await tx.query(
       `/* query:sync_changes.insert */
        INSERT INTO sync_changes (owner_user_id, entity_type, entity_id, server_rev, created_at)
@@ -323,6 +342,16 @@ export async function handleRestoreTrashItem(params: {
       [params.ctx.userId, 'workspace', targetId, nextWsRev, now.toISOString()]
     );
     await logTrashChange(tx, params.ctx.userId, targetId, nextWsRev, now);
+
+    for (const z of restoredZones.rows) {
+      await tx.query(
+        `/* query:sync_changes.insert */
+         INSERT INTO sync_changes (owner_user_id, entity_type, entity_id, server_rev, created_at)
+         VALUES ($1, $2, $3, $4, $5)
+         RETURNING seq`,
+        [params.ctx.userId, 'zone', z.id, Number(z.server_rev), now.toISOString()]
+      );
+    }
 
     for (const c of restoredCards.rows) {
       await tx.query(
@@ -393,6 +422,11 @@ export async function handleEmptyTrash(params: {
        DELETE FROM cards WHERE owner_user_id = $1 AND deleted_at IS NOT NULL RETURNING *`,
       [params.ctx.userId]
     );
+    const deletedZones = await tx.query<ZoneRow>(
+      `/* query:zones.hardDeleteAllDeletedByOwner */
+       DELETE FROM zones WHERE owner_user_id = $1 AND deleted_at IS NOT NULL RETURNING *`,
+      [params.ctx.userId]
+    );
     const deletedWorkspaces = await tx.query<WorkspaceRow>(
       `/* query:workspaces.hardDeleteAllDeletedByOwner */
        DELETE FROM workspaces WHERE owner_user_id = $1 AND deleted_at IS NOT NULL RETURNING *`,
@@ -402,25 +436,38 @@ export async function handleEmptyTrash(params: {
     let freedBytes = 0;
     for (const c of deletedCards.rows) {
       freedBytes += Buffer.byteLength(JSON.stringify(c), 'utf8');
-      const revFreed = await tx.query<{ total_bytes: number | string }>(
-        `/* query:card_revisions.deleteByCardId */
-         WITH deleted AS (
-           DELETE FROM card_revisions WHERE owner_user_id = $1 AND card_id = $2 RETURNING byte_size
-         )
-         SELECT COALESCE(SUM(byte_size), 0)::bigint AS total_bytes FROM deleted`,
-        [params.ctx.userId, c.id]
-      );
-      freedBytes += Number(revFreed.rows[0]?.total_bytes ?? 0);
+    }
+    for (const z of deletedZones.rows) {
+      freedBytes += Buffer.byteLength(JSON.stringify(z), 'utf8');
     }
     for (const w of deletedWorkspaces.rows) {
       freedBytes += Buffer.byteLength(JSON.stringify(w), 'utf8');
+    }
+
+    // Batch revision reclamation instead of N+1 DELETE queries per card/workspace.
+    if (deletedCards.rows.length > 0) {
       const revFreed = await tx.query<{ total_bytes: number | string }>(
-        `/* query:card_revisions.deleteByWorkspaceId */
+        `/* query:card_revisions.deleteByCardIds */
          WITH deleted AS (
-           DELETE FROM card_revisions WHERE owner_user_id = $1 AND workspace_id = $2 RETURNING byte_size
+           DELETE FROM card_revisions
+           WHERE owner_user_id = $1 AND card_id = ANY($2::uuid[])
+           RETURNING byte_size
          )
          SELECT COALESCE(SUM(byte_size), 0)::bigint AS total_bytes FROM deleted`,
-        [params.ctx.userId, w.id]
+        [params.ctx.userId, deletedCards.rows.map((c) => c.id)]
+      );
+      freedBytes += Number(revFreed.rows[0]?.total_bytes ?? 0);
+    }
+    if (deletedWorkspaces.rows.length > 0) {
+      const revFreed = await tx.query<{ total_bytes: number | string }>(
+        `/* query:card_revisions.deleteByWorkspaceIds */
+         WITH deleted AS (
+           DELETE FROM card_revisions
+           WHERE owner_user_id = $1 AND workspace_id = ANY($2::uuid[])
+           RETURNING byte_size
+         )
+         SELECT COALESCE(SUM(byte_size), 0)::bigint AS total_bytes FROM deleted`,
+        [params.ctx.userId, deletedWorkspaces.rows.map((w) => w.id)]
       );
       freedBytes += Number(revFreed.rows[0]?.total_bytes ?? 0);
     }

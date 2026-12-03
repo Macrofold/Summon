@@ -353,11 +353,17 @@ struct AccountSettingsTabView: View {
 
             VStack(alignment: .leading, spacing: 12) {
                 let archivePart = archiveDateStr.map { " Your cloud data stays archived and exportable until \($0)." } ?? ""
-                Text(
-                    store.syncMetadata.entitlement.proUnlockedPermanently
-                        ? "Summon Pro ($29 one-time) is unlocked permanently on this device. Optional Cloud Sync ($3.99/mo) is currently paused.\(archivePart)"
-                        : "Cloud Sync is paused. All local workspaces and cards remain fully usable on this computer.\(archivePart)"
-                )
+                let pausedCopy: String = {
+                    if store.syncMetadata.entitlement.proUnlockedPermanently {
+                        if StoreKitBillingManager.isMacAppStoreEdition {
+                            return "Summon Pro is unlocked permanently on this Mac. Optional Cloud Sync is currently paused.\(archivePart)"
+                        } else {
+                            return "Summon Pro ($29 one-time) is unlocked permanently on this device. Optional Cloud Sync ($3.99/mo) is currently paused.\(archivePart)"
+                        }
+                    }
+                    return "Cloud Sync is paused. All local workspaces and cards remain fully usable on this computer.\(archivePart)"
+                }()
+                Text(pausedCopy)
                     .font(.system(size: 13))
                     .foregroundStyle(theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)

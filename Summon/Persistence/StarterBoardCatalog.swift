@@ -119,9 +119,17 @@ public enum StarterBoardCatalog {
     ) -> Result<ImportCommitResult, Error> {
         do {
             let payload = try loadValidatedPayload(for: board, bundle: bundle)
+            let stagedImages = WorkspaceExchangeService.stageEmbeddedImages(payload.envelope.embeddedAssets, into: store.imageStore)
+            let stagedVault = WorkspaceExchangeService.stageEmbeddedVaultAssets(payload.envelope.embeddedVaultAssets, into: store.imageStore)
+            let mergedStaged = StagedImportAssets(
+                assetIdRemap: stagedImages.assetIdRemap.merging(stagedVault.assetIdRemap) { _, newer in newer },
+                importedCount: stagedImages.importedCount + stagedVault.importedCount,
+                skippedCount: stagedImages.skippedCount + stagedVault.skippedCount
+            )
             let result = try store.commitValidatedImport(
                 payload,
-                options: ImportOptions(mode: .importAsNewProfiles, importCustomThemes: true, applyImportedActiveTheme: false)
+                options: ImportOptions(mode: .importAsNewProfiles, importCustomThemes: true, applyImportedActiveTheme: false),
+                stagedAssets: mergedStaged
             )
             store.markOnboardingCompleted()
             store.isStarterBoardsGalleryOpen = false

@@ -60,6 +60,7 @@ export interface LocalSyncDeviceMetadata {
   cachedTrialEndsAtMs: number | null;
   cachedEntitlementStatus: 'active' | 'grace_period' | 'lapsed' | 'inactive';
   cachedEntitlementSource: 'none' | 'trial' | 'apple_iap' | 'stripe';
+  cachedPeriodEndMs?: number | null;
   cachedArchiveUntilMs: number | null;
 }
 
@@ -191,6 +192,7 @@ CREATE TABLE IF NOT EXISTS local_device_state (
   cached_trial_ends_at_ms         INTEGER,
   cached_entitlement_status       TEXT NOT NULL DEFAULT 'inactive',
   cached_entitlement_source       TEXT NOT NULL DEFAULT 'none',
+  cached_period_end_ms            INTEGER,
   cached_archive_until_ms         INTEGER
 );
 
@@ -443,6 +445,7 @@ export class SummonSqliteStore {
     ensureCol('local_device_state', 'custom_cli_agents_json', "TEXT NOT NULL DEFAULT '[]'");
     ensureCol('local_device_state', 'has_completed_onboarding', 'INTEGER NOT NULL DEFAULT 0');
     ensureCol('local_device_state', 'cached_pro_unlocked', 'INTEGER NOT NULL DEFAULT 0');
+    ensureCol('local_device_state', 'cached_period_end_ms', 'INTEGER');
     ensureCol('card_local_overrides', 'bookmarks_by_key_json', "TEXT NOT NULL DEFAULT '{}'");
     ensureCol('card_local_overrides', 'last_placeholder_values_json', "TEXT NOT NULL DEFAULT '{}'");
     ensureCol('card_local_overrides', 'recent_placeholder_values_json', "TEXT NOT NULL DEFAULT '{}'");
@@ -1252,6 +1255,7 @@ export class SummonSqliteStore {
         cachedTrialEndsAtMs: null,
         cachedEntitlementStatus: 'inactive',
         cachedEntitlementSource: 'none',
+        cachedPeriodEndMs: null,
         cachedArchiveUntilMs: null,
       };
     }
@@ -1268,6 +1272,7 @@ export class SummonSqliteStore {
       cachedTrialEndsAtMs: r.cached_trial_ends_at_ms != null ? Number(r.cached_trial_ends_at_ms) : null,
       cachedEntitlementStatus: String(r.cached_entitlement_status ?? 'inactive') as LocalSyncDeviceMetadata['cachedEntitlementStatus'],
       cachedEntitlementSource: String(r.cached_entitlement_source ?? 'none') as LocalSyncDeviceMetadata['cachedEntitlementSource'],
+      cachedPeriodEndMs: r.cached_period_end_ms != null ? Number(r.cached_period_end_ms) : null,
       cachedArchiveUntilMs: r.cached_archive_until_ms != null ? Number(r.cached_archive_until_ms) : null,
     };
   }
@@ -1278,8 +1283,8 @@ export class SummonSqliteStore {
       INSERT INTO local_device_state (
         singleton_id, device_id, owner_user_id, shortcuts_by_os_json, shortcut_local_override,
         sync_cursor, last_synced_at_ms, cached_plan, cached_pro_unlocked, cached_trial_ends_at_ms,
-        cached_entitlement_status, cached_entitlement_source, cached_archive_until_ms
-      ) VALUES (1, ?, ?, '{}', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        cached_entitlement_status, cached_entitlement_source, cached_period_end_ms, cached_archive_until_ms
+      ) VALUES (1, ?, ?, '{}', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(singleton_id) DO UPDATE SET
         device_id = excluded.device_id,
         owner_user_id = excluded.owner_user_id,
@@ -1291,6 +1296,7 @@ export class SummonSqliteStore {
         cached_trial_ends_at_ms = excluded.cached_trial_ends_at_ms,
         cached_entitlement_status = excluded.cached_entitlement_status,
         cached_entitlement_source = excluded.cached_entitlement_source,
+        cached_period_end_ms = excluded.cached_period_end_ms,
         cached_archive_until_ms = excluded.cached_archive_until_ms;
     `).run(
       meta.deviceId,
@@ -1303,6 +1309,7 @@ export class SummonSqliteStore {
       meta.cachedTrialEndsAtMs,
       meta.cachedEntitlementStatus,
       meta.cachedEntitlementSource,
+      meta.cachedPeriodEndMs ?? null,
       meta.cachedArchiveUntilMs
     );
     this.stmt('UPDATE portable_settings SET sync_active_appearance = ? WHERE singleton_id = 1;').run(
@@ -2057,8 +2064,8 @@ export class SummonSqliteStore {
         hold_to_peek_enabled, hold_to_peek_ms, peek_shortcuts_by_os_json,
         auto_switch_profiles, restore_pins_on_launch, custom_cli_agents_json, has_completed_onboarding,
         sync_cursor, last_synced_at_ms,
-        cached_plan, cached_pro_unlocked, cached_trial_ends_at_ms, cached_entitlement_status, cached_entitlement_source, cached_archive_until_ms
-      ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        cached_plan, cached_pro_unlocked, cached_trial_ends_at_ms, cached_entitlement_status, cached_entitlement_source, cached_period_end_ms, cached_archive_until_ms
+      ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(singleton_id) DO UPDATE SET
         device_id = excluded.device_id,
         owner_user_id = excluded.owner_user_id,
@@ -2084,6 +2091,7 @@ export class SummonSqliteStore {
         cached_trial_ends_at_ms = excluded.cached_trial_ends_at_ms,
         cached_entitlement_status = excluded.cached_entitlement_status,
         cached_entitlement_source = excluded.cached_entitlement_source,
+        cached_period_end_ms = excluded.cached_period_end_ms,
         cached_archive_until_ms = excluded.cached_archive_until_ms;
     `).run(
       meta.deviceId,
@@ -2110,6 +2118,7 @@ export class SummonSqliteStore {
       meta.cachedTrialEndsAtMs,
       meta.cachedEntitlementStatus,
       meta.cachedEntitlementSource,
+      meta.cachedPeriodEndMs ?? null,
       meta.cachedArchiveUntilMs
     );
   }

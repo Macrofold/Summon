@@ -46,11 +46,20 @@ export class ProductionStripeGateway implements StripeGateway {
 
   getPriceId(intervalOrSku: 'monthly' | 'annual' | BillingSku): string {
     if (intervalOrSku === 'pro_lifetime') {
-      return this.secretConfig.proLifetimePriceId || this.secretConfig.proAnnualPriceId;
+      const lifetimePrice = this.secretConfig.proLifetimePriceId?.trim();
+      if (!lifetimePrice || lifetimePrice === 'REPLACE_ME') {
+        throw Errors.internal('Stripe one-time Pro price ID (proLifetimePriceId) is not configured.');
+      }
+      return lifetimePrice;
     }
-    return intervalOrSku === 'annual' || intervalOrSku === 'cloud_sync_annual'
-      ? this.secretConfig.proAnnualPriceId
-      : this.secretConfig.proMonthlyPriceId;
+    const priceId =
+      intervalOrSku === 'annual' || intervalOrSku === 'cloud_sync_annual'
+        ? this.secretConfig.proAnnualPriceId?.trim()
+        : this.secretConfig.proMonthlyPriceId?.trim();
+    if (!priceId || priceId === 'REPLACE_ME') {
+      throw Errors.internal(`Stripe price ID for "${intervalOrSku}" is not configured.`);
+    }
+    return priceId;
   }
 
   async createCheckoutSession(params: {
@@ -69,6 +78,7 @@ export class ProductionStripeGateway implements StripeGateway {
       mode: checkoutMode,
       customer: params.customerId ?? undefined,
       customer_email: params.customerId ? undefined : params.email,
+      ...(checkoutMode === 'payment' && !params.customerId ? { customer_creation: 'always' as const } : {}),
       line_items: [{ price: params.priceId, quantity: 1 }],
       success_url: params.successUrl,
       cancel_url: params.cancelUrl,
@@ -144,6 +154,12 @@ export async function handleCreateStripeCheckout(params: {
     [params.ctx.userId]
   );
   const existing = entRes.rows[0];
+  if (sku === 'pro_lifetime' && existing?.pro_unlocked_permanently) {
+    throw Errors.conflict(
+      'PRO_ALREADY_UNLOCKED',
+      'Summon Pro is already permanently unlocked on this account.'
+    );
+  }
   if (mode === 'subscription' && existing?.source === 'apple_iap' && existing.status === 'active') {
     throw Errors.conflict(
       'APPLE_SUBSCRIPTION_ACTIVE',
@@ -270,8 +286,21 @@ export async function handleStripeWebhook(params: {
   const now = params.now ?? new Date();
   let updatedUserId: string | null = null;
 
-  if (event.type === 'checkout.session.completed') {
+  if (
+    event.type === 'checkout.session.completed' ||
+    event.type === 'checkout.session.async_payment_succeeded'
+  ) {
     const session = event.data.object as Stripe.Checkout.Session;
+    // Wait for async_payment_succeeded before granting access when payment_status is explicitly unpaid.
+    if (
+      event.type === 'checkout.session.completed' &&
+      session.payment_status !== undefined &&
+      session.payment_status !== 'paid' &&
+      session.payment_status !== 'no_payment_required'
+    ) {
+      return { received: true, eventType: event.type, updatedUserId: null };
+    }
+
     const customerId = typeof session.customer === 'string' ? session.customer : session.customer?.id ?? null;
     const subscriptionId =
       typeof session.subscription === 'string' ? session.subscription : session.subscription?.id ?? null;
@@ -286,15 +315,15 @@ export async function handleStripeWebhook(params: {
       subscriptionId
     );
     if (userId) {
+      const existingRes = await params.db.query<EntitlementRow>(
+        `/* query:entitlements.findByUserId */
+         SELECT * FROM entitlements WHERE user_id = $1`,
+        [userId]
+      );
+      const existing = existingRes.rows[0];
       const isOneTimePro = session.mode === 'payment' || session.metadata?.summon_sku === 'pro_lifetime';
       if (isOneTimePro) {
         // $29 one-time Summon Pro unlock: preserve any existing Cloud Sync subscription status/period!
-        const existingRes = await params.db.query<EntitlementRow>(
-          `/* query:entitlements.findByUserId */
-           SELECT * FROM entitlements WHERE user_id = $1`,
-          [userId]
-        );
-        const existing = existingRes.rows[0];
         await upsertBillingEntitlement(params.db, {
           userId,
           plan: existing?.plan ?? 'basic',
@@ -307,7 +336,22 @@ export async function handleStripeWebhook(params: {
           currentPeriodEnd: existing?.current_period_end ? new Date(existing.current_period_end) : null,
           now
         });
+        updatedUserId = userId;
       } else {
+        // Never overwrite an active Mac App Store subscription with a stray Stripe checkout webhook.
+        if (
+          existing?.source === 'apple_iap' &&
+          (existing.status === 'active' || existing.status === 'grace_period')
+        ) {
+          return { received: true, eventType: event.type, updatedUserId: null };
+        }
+        // Preserve a further-future period end (e.g. annual subscription already set by customer.subscription.created).
+        const existingPeriodEnd = existing?.current_period_end ? new Date(existing.current_period_end) : null;
+        const fallbackPeriodEnd = new Date(now.getTime() + 31 * 24 * 60 * 60 * 1000);
+        const currentPeriodEnd =
+          existingPeriodEnd && existingPeriodEnd.getTime() > fallbackPeriodEnd.getTime()
+            ? existingPeriodEnd
+            : fallbackPeriodEnd;
         await upsertBillingEntitlement(params.db, {
           userId,
           plan: 'pro',
@@ -315,11 +359,11 @@ export async function handleStripeWebhook(params: {
           status: 'active',
           stripeCustomerId: customerId,
           stripeSubscriptionId: subscriptionId,
-          currentPeriodEnd: new Date(now.getTime() + 31 * 24 * 60 * 60 * 1000),
+          currentPeriodEnd,
           now
         });
+        updatedUserId = userId;
       }
-      updatedUserId = userId;
     }
   } else if (
     event.type === 'customer.subscription.created' ||
@@ -335,13 +379,49 @@ export async function handleStripeWebhook(params: {
       sub.id
     );
     if (userId) {
+      const existingRes = await params.db.query<EntitlementRow>(
+        `/* query:entitlements.findByUserId */
+         SELECT * FROM entitlements WHERE user_id = $1`,
+        [userId]
+      );
+      const existing = existingRes.rows[0];
+      // Do not clobber an active Apple StoreKit subscription.
+      if (
+        existing?.source === 'apple_iap' &&
+        (existing.status === 'active' || existing.status === 'grace_period')
+      ) {
+        return { received: true, eventType: event.type, updatedUserId: null };
+      }
+      // Do not let a delayed deletion for an old subscription revoke a newer active subscription.
+      if (
+        event.type === 'customer.subscription.deleted' &&
+        existing?.stripe_subscription_id &&
+        existing.stripe_subscription_id !== sub.id &&
+        (existing.status === 'active' || existing.status === 'grace_period')
+      ) {
+        return { received: true, eventType: event.type, updatedUserId: null };
+      }
+      // Ignore out-of-order stale Stripe events for the same subscription.
+      if (
+        typeof event.created === 'number' &&
+        existing?.stripe_subscription_id === sub.id &&
+        existing.updated_at &&
+        event.created * 1000 < new Date(existing.updated_at).getTime()
+      ) {
+        return { received: true, eventType: event.type, updatedUserId: null };
+      }
+
       const mapped =
         event.type === 'customer.subscription.deleted'
           ? { plan: 'basic' as PlanTier, status: 'lapsed' as EntitlementStatus }
           : mapStripeSubscriptionStatus(sub.status);
       const periodEndSec = (sub as unknown as { current_period_end?: number }).current_period_end;
       const currentPeriodEnd =
-        typeof periodEndSec === 'number' ? new Date(periodEndSec * 1000) : null;
+        typeof periodEndSec === 'number'
+          ? new Date(periodEndSec * 1000)
+          : existing?.current_period_end
+            ? new Date(existing.current_period_end)
+            : null;
       await upsertBillingEntitlement(params.db, {
         userId,
         plan: mapped.plan,
@@ -366,6 +446,25 @@ export async function handleStripeWebhook(params: {
       subscriptionId
     );
     if (userId) {
+      const existingRes = await params.db.query<EntitlementRow>(
+        `/* query:entitlements.findByUserId */
+         SELECT * FROM entitlements WHERE user_id = $1`,
+        [userId]
+      );
+      const existing = existingRes.rows[0];
+      if (
+        existing?.source === 'apple_iap' &&
+        (existing.status === 'active' || existing.status === 'grace_period')
+      ) {
+        return { received: true, eventType: event.type, updatedUserId: null };
+      }
+      if (
+        existing?.stripe_subscription_id &&
+        subscriptionId &&
+        existing.stripe_subscription_id !== subscriptionId
+      ) {
+        return { received: true, eventType: event.type, updatedUserId: null };
+      }
       await upsertBillingEntitlement(params.db, {
         userId,
         plan: 'pro',
@@ -377,6 +476,42 @@ export async function handleStripeWebhook(params: {
         now
       });
       updatedUserId = userId;
+    }
+  } else if (event.type === 'charge.refunded' || event.type === 'charge.dispute.created') {
+    const obj = event.data.object as Stripe.Charge | Stripe.Dispute;
+    const isFullRefund =
+      event.type === 'charge.dispute.created' ||
+      Boolean((obj as Stripe.Charge).refunded) ||
+      ((obj as Stripe.Charge).amount > 0 &&
+        (obj as Stripe.Charge).amount_refunded >= (obj as Stripe.Charge).amount);
+    const paymentIntentId =
+      typeof obj.payment_intent === 'string'
+        ? obj.payment_intent
+        : obj.payment_intent?.id ?? null;
+
+    if (isFullRefund && paymentIntentId) {
+      const entRes = await params.db.query<EntitlementRow>(
+        `/* query:entitlements.findByStripeProPaymentIntentId */
+         SELECT * FROM entitlements WHERE stripe_pro_payment_intent_id = $1`,
+        [paymentIntentId]
+      );
+      const existing = entRes.rows[0];
+      if (existing && existing.pro_unlocked_permanently) {
+        await upsertBillingEntitlement(params.db, {
+          userId: existing.user_id,
+          plan: existing.plan,
+          source: existing.source,
+          status: existing.status,
+          revokePermanentPro: true,
+          stripeCustomerId: existing.stripe_customer_id,
+          stripeSubscriptionId: existing.stripe_subscription_id,
+          appleOriginalTransactionId: existing.apple_original_transaction_id,
+          currentPeriodEnd: existing.current_period_end ? new Date(existing.current_period_end) : null,
+          cloudArchiveUntil: existing.cloud_archive_until ? new Date(existing.cloud_archive_until) : null,
+          now
+        });
+        updatedUserId = existing.user_id;
+      }
     }
   }
 

@@ -17,6 +17,7 @@ export interface ResolvedEntitlement {
   proUnlockedPermanently: boolean;
   hasLocalPro: boolean;
   hasCloudSync: boolean;
+  hasStripeCustomer: boolean;
   isProOrTrial: boolean;
   isSyncAllowed: boolean;
   isCloudExportAllowed: boolean;
@@ -117,6 +118,7 @@ export function computeResolvedEntitlement(
   const archiveUntil = toDateOrNull(row?.cloud_archive_until);
 
   const proUnlockedPermanently = Boolean(row?.pro_unlocked_permanently);
+  const hasStripeCustomer = Boolean(row?.stripe_customer_id);
 
   if (!row || (row.source === 'none' && !proUnlockedPermanently)) {
     return {
@@ -126,6 +128,7 @@ export function computeResolvedEntitlement(
       proUnlockedPermanently,
       hasLocalPro: proUnlockedPermanently,
       hasCloudSync: false,
+      hasStripeCustomer,
       isProOrTrial: proUnlockedPermanently,
       isSyncAllowed: false,
       isCloudExportAllowed: archiveUntil !== null && archiveUntil.getTime() > now.getTime(),
@@ -172,6 +175,7 @@ export function computeResolvedEntitlement(
     proUnlockedPermanently,
     hasLocalPro,
     hasCloudSync,
+    hasStripeCustomer,
     isProOrTrial: hasLocalPro,
     isSyncAllowed: hasCloudSync && user.email_verified,
     isCloudExportAllowed: hasCloudSync || isInArchiveWindow,
@@ -219,7 +223,7 @@ export async function assertActiveSyncEntitlement(
     throw Errors.emailUnverified();
   }
   if (!resolved.isSyncAllowed) {
-    throw Errors.proRequired('Upgrade to Pro to sync changes.');
+    throw Errors.proRequired('Upgrade to Cloud Sync to sync changes.');
   }
   return resolved;
 }
@@ -232,6 +236,7 @@ export async function upsertBillingEntitlement(
     source: EntitlementSource;
     status: EntitlementStatus;
     proUnlockedPermanently?: boolean;
+    revokePermanentPro?: boolean;
     stripeCustomerId?: string | null;
     stripeSubscriptionId?: string | null;
     stripeProPaymentIntentId?: string | null;
@@ -252,6 +257,7 @@ export async function upsertBillingEntitlement(
     );
   }
 
+  const revokePermanentPro = Boolean(params.revokePermanentPro);
   const res = await db.query<EntitlementRow>(
     `/* query:entitlements.upsertBilling */
      INSERT INTO entitlements (
@@ -265,10 +271,16 @@ export async function upsertBillingEntitlement(
        plan = EXCLUDED.plan,
        source = EXCLUDED.source,
        status = EXCLUDED.status,
-       pro_unlocked_permanently = (entitlements.pro_unlocked_permanently OR EXCLUDED.pro_unlocked_permanently),
+       pro_unlocked_permanently = CASE
+         WHEN $13 THEN FALSE
+         ELSE (entitlements.pro_unlocked_permanently OR EXCLUDED.pro_unlocked_permanently)
+       END,
        stripe_customer_id = COALESCE(EXCLUDED.stripe_customer_id, entitlements.stripe_customer_id),
        stripe_subscription_id = COALESCE(EXCLUDED.stripe_subscription_id, entitlements.stripe_subscription_id),
-       stripe_pro_payment_intent_id = COALESCE(EXCLUDED.stripe_pro_payment_intent_id, entitlements.stripe_pro_payment_intent_id),
+       stripe_pro_payment_intent_id = CASE
+         WHEN $13 THEN NULL
+         ELSE COALESCE(EXCLUDED.stripe_pro_payment_intent_id, entitlements.stripe_pro_payment_intent_id)
+       END,
        apple_original_transaction_id = COALESCE(EXCLUDED.apple_original_transaction_id, entitlements.apple_original_transaction_id),
        current_period_end = EXCLUDED.current_period_end,
        cloud_archive_until = COALESCE(EXCLUDED.cloud_archive_until, entitlements.cloud_archive_until),
@@ -285,8 +297,9 @@ export async function upsertBillingEntitlement(
       params.currentPeriodEnd ? params.currentPeriodEnd.toISOString() : null,
       cloudArchiveUntil ? cloudArchiveUntil.toISOString() : null,
       now.toISOString(),
-      Boolean(params.proUnlockedPermanently),
-      params.stripeProPaymentIntentId ?? null
+      revokePermanentPro ? false : Boolean(params.proUnlockedPermanently),
+      revokePermanentPro ? null : (params.stripeProPaymentIntentId ?? null),
+      revokePermanentPro
     ]
   );
 

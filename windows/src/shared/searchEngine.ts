@@ -4,7 +4,7 @@
 
 import { ReferenceRejectionReason } from './referenceGraph';
 import { Card, compareCardsByTitleAndId } from './types';
-import { getOutgoingReferencedCardIds, getSearchableLiteralRuns } from './cardBehaviorRegistry';
+import { getOutgoingReferencedCardIds, getSearchableLiteralRuns, isProseReferenceTarget } from './cardBehaviorRegistry';
 
 export type SearchMatchTier = 1 | 2 | 3; // 1 = title, 2 = description, 3 = content
 
@@ -304,6 +304,9 @@ export function searchIndexedCards(
   const disabledReasonFor = (candidate: Card): ReferenceRejectionReason | null => {
     if (!sourceCardId) return null;
     if (candidate.id === sourceCardId) return { kind: 'selfReference' };
+    if (!isProseReferenceTarget(candidate.cardType)) {
+      return { kind: 'unsupportedTargetType', targetTitle: candidate.title, cardType: candidate.cardType };
+    }
     if (disallowedCycleTargets.has(candidate.id)) {
       return { kind: 'circularReference', targetTitle: candidate.title };
     }

@@ -424,14 +424,72 @@ export class ImageAssetStore {
     fs.mkdirSync(this.vaultDirectory, { recursive: true, mode: 0o700 });
     const finalPath = path.join(this.vaultDirectory, `${sha256}.${ext}`);
     if (!fs.existsSync(finalPath)) {
-      const tmpPath = path.join(
-        this.vaultDirectory,
-        `${sha256}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`
-      );
-      fs.writeFileSync(tmpPath, data, { mode: 0o600 });
-      fs.renameSync(tmpPath, finalPath);
+      this.writeVaultAtomically(sha256, finalPath, data);
     }
     return sha256;
+  }
+
+  /** Reads a Managed Vault asset from disk along with its sanitized file extension. */
+  public readVaultAssetBytes(sha256: string, preferredExt?: string): { bytes: Buffer; fileExt: string } | null {
+    const filePath = this.findVaultAssetPath(sha256, preferredExt);
+    if (!filePath || !fs.existsSync(filePath)) return null;
+    try {
+      const bytes = fs.readFileSync(filePath);
+      const ext = sanitizeVaultExtension(path.extname(filePath).replace(/^\./, ''));
+      return { bytes, fileExt: ext };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Stores arbitrary Managed Vault bytes downloaded from Cloud Sync after verifying byte-size limit
+   * and exact SHA-256 content match against `expectedSha256`.
+   */
+  public storeVerifiedVaultAsset(expectedSha256: string, fileExt: string, rawBytes: Buffer): boolean {
+    const normalized = expectedSha256.trim().toLowerCase();
+    if (!isValidAssetId(normalized)) return false;
+    if (rawBytes.byteLength === 0 || rawBytes.byteLength > MAX_VAULT_FILE_BYTES) return false;
+    const actualHash = crypto.createHash('sha256').update(rawBytes).digest('hex');
+    if (actualHash !== normalized) return false;
+
+    const ext = sanitizeVaultExtension(fileExt);
+    fs.mkdirSync(this.vaultDirectory, { recursive: true, mode: 0o700 });
+    const finalPath = path.join(this.vaultDirectory, `${normalized}.${ext}`);
+    if (!fs.existsSync(finalPath)) {
+      this.writeVaultAtomically(normalized, finalPath, rawBytes);
+    }
+    return true;
+  }
+
+  private writeVaultAtomically(sha256: string, finalPath: string, data: Buffer): void {
+    const tmpPath = path.join(
+      this.vaultDirectory,
+      `${sha256}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`
+    );
+    let fd: number | null = null;
+    try {
+      fd = fs.openSync(tmpPath, 'w', 0o600);
+      fs.writeFileSync(fd, data);
+      fs.fsyncSync(fd);
+      fs.closeSync(fd);
+      fd = null;
+      fs.renameSync(tmpPath, finalPath);
+    } catch (err) {
+      if (fd !== null) {
+        try {
+          fs.closeSync(fd);
+        } catch {
+          // ignore
+        }
+      }
+      try {
+        if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+      } catch {
+        // ignore
+      }
+      throw err;
+    }
   }
 
   /** Removes any `assets/<sha256>.png` and `vault/<sha256>.<ext>` files no longer referenced by any card, revision, trash, or outbox. */

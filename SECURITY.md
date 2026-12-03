@@ -23,4 +23,4 @@ We aim to acknowledge reports within 48 hours and provide an initial remediation
 
 - **Local-First Storage:** Workspaces stay on-device unless you explicitly enable Cloud Sync.
 - **Secret Handling:** BYOK API keys and sync tokens are stored in macOS Keychain / Windows DPAPI (`safeStorage`), never in plain-text SQLite or `.summon.json` exports.
-- **Input & Scheme Hardening:** Launcher URLs block `javascript:`, `vbscript:`, `data:`, and `file:` schemes; Terminal placeholders support dialect-aware `|shellquote`; imported images enforce strict magic-byte, 25 MB, and 64 MP pixel-bomb limits before decode; `.summon.json` imports sanitize filenames and asset hashes.
+- **Input & Scheme Hardening:** Launcher URLs block `javascript:`, `vbscript:`, `data:`, and `file:` schemes; Terminal placeholders support dialect-aware `{{shellquote: ...}}`; imported images enforce strict magic-byte, 25 MB, and 64 MP pixel-bomb limits before decode; `.summon.json` imports sanitize filenames and asset hashes.

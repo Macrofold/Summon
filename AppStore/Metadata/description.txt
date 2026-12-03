@@ -30,6 +30,7 @@ INDEPENDENT PROFILES & MOVABLE MASTER LIST
 • Choose from 18 handcrafted themes including Studio, Braun Swiss, Kyoto Washi, Monograph, Catppuccin, Rosé Pine, Nord, Tokyo Night, Kanagawa, Gruvbox, Solarized, Dracula, Everforest, Ayu Mirage, Coastal Mist, Monokai Pro, Synthwave ’84, and Amber Terminal.
 • Supports native macOS materials, Reduce Transparency, Reduce Motion, Increase Contrast, and enlarged Reading Text Size.
 
-100% LOCAL & PRIVATE BY DESIGN
-• No accounts, no cloud servers, no telemetry, and no network access.
-• Sandboxed storage with atomic crash-safe saving and zero Accessibility or Input Monitoring permissions required.
+LOCAL-FIRST & PRIVATE BY DESIGN
+• Works 100% locally with zero account required, zero telemetry, and zero tracking.
+• Network requests happen only when you open a URL in a Browser card, connect an optional local or BYOK AI endpoint, or opt into Personal Cloud Sync.
+• Sandboxed storage with atomic crash-safe saving, `.summon.json` portability, and zero Accessibility or Input Monitoring permissions required.

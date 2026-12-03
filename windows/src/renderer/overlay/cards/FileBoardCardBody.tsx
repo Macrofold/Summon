@@ -25,6 +25,7 @@ export const FileBoardCardBody: React.FC<FileBoardCardBodyProps> = ({ card }) =>
   const mutate = useCanvasStore((s) => s.mutate);
   const showToast = useCanvasStore((s) => s.showToast);
   const [isDropOver, setIsDropOver] = useState(false);
+  const [oversizedPaths, setOversizedPaths] = useState<string[]>([]);
 
   const payload: FileBoardPayload =
     card.typePayload && 'viewMode' in card.typePayload && 'defaultStorageMode' in card.typePayload
@@ -42,6 +43,7 @@ export const FileBoardCardBody: React.FC<FileBoardCardBodyProps> = ({ card }) =>
   const stagePaths = async (paths: string[], forceMode?: 'managed' | 'shortcut') => {
     const mode = forceMode ?? payload.defaultStorageMode;
     const added: FileBoardItem[] = [];
+    const newlyOversized: string[] = [];
     let runningVault = totalVaultBytes;
 
     for (const filePath of paths) {
@@ -51,13 +53,21 @@ export const FileBoardCardBody: React.FC<FileBoardCardBodyProps> = ({ card }) =>
         remainingBoardVaultBytes: Math.max(0, MANAGED_VAULT_MAX_BOARD_BYTES - runningVault),
       });
       if (!res.ok || !res.item) {
-        if (res.error) showToast(res.error, 'error');
+        if (res.oversized && mode === 'managed') {
+          newlyOversized.push(filePath);
+        } else if (res.error) {
+          showToast(res.error, 'error');
+        }
         continue;
       }
       if (res.item.mode === 'managed') {
         runningVault += res.item.byteSize;
       }
       added.push(res.item);
+    }
+
+    if (newlyOversized.length > 0) {
+      setOversizedPaths(newlyOversized);
     }
 
     if (added.length > 0) {
@@ -70,6 +80,25 @@ export const FileBoardCardBody: React.FC<FileBoardCardBodyProps> = ({ card }) =>
     const picked = await window.summon.fileBoardPickFiles();
     if (picked.length > 0) {
       await stagePaths(picked);
+    }
+  };
+
+  const handlePasteFromClipboard = async () => {
+    const res = await window.summon.fileBoardPasteClipboard({
+      mode: payload.defaultStorageMode,
+      remainingBoardVaultBytes: Math.max(0, MANAGED_VAULT_MAX_BOARD_BYTES - totalVaultBytes),
+    });
+    if (!res.ok) {
+      if (res.oversizedPath) {
+        setOversizedPaths([res.oversizedPath]);
+      } else if (res.error) {
+        showToast(res.error, 'error');
+      }
+      return;
+    }
+    if (res.items && res.items.length > 0) {
+      savePayload({ ...payload, items: [...payload.items, ...res.items] });
+      showToast(`Pasted ${res.items.length} item${res.items.length === 1 ? '' : 's'}`, 'info');
     }
   };
 
@@ -95,7 +124,7 @@ export const FileBoardCardBody: React.FC<FileBoardCardBodyProps> = ({ card }) =>
     const files = Array.from(e.dataTransfer.files);
     const localPaths: string[] = [];
     for (const f of files) {
-      const p = (f as File & { path?: string }).path;
+      const p = window.summon.getPathForFile?.(f) || (f as File & { path?: string }).path;
       if (p) localPaths.push(p);
     }
     if (localPaths.length > 0) {
@@ -153,6 +182,15 @@ export const FileBoardCardBody: React.FC<FileBoardCardBodyProps> = ({ card }) =>
         >
           + Add
         </button>
+        <button
+          type="button"
+          className="summon-btn"
+          style={{ fontSize: 10.5, padding: '2px 6px' }}
+          title="Paste clipboard image, file path, or URL"
+          onClick={() => void handlePasteFromClipboard()}
+        >
+          Paste
+        </button>
         {draggableItems.length > 1 && (
           <button
             type="button"
@@ -184,6 +222,46 @@ export const FileBoardCardBody: React.FC<FileBoardCardBodyProps> = ({ card }) =>
           <IconGlyph lucideName={payload.viewMode === 'grid' ? 'List' : 'LayoutGrid'} size={12} />
         </button>
       </div>
+
+      {oversizedPaths.length > 0 && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 6,
+            padding: '4px 7px',
+            borderRadius: 6,
+            fontSize: 10.5,
+            background: 'rgba(245, 158, 11, 0.16)',
+            border: '1px solid rgba(245, 158, 11, 0.45)',
+          }}
+        >
+          <span style={{ flex: 1 }}>
+            {oversizedPaths.length} file{oversizedPaths.length === 1 ? '' : 's'} over Managed Vault limit.
+          </span>
+          <button
+            type="button"
+            className="summon-btn primary"
+            style={{ fontSize: 10, padding: '2px 6px' }}
+            onClick={() => {
+              const paths = oversizedPaths;
+              setOversizedPaths([]);
+              void stagePaths(paths, 'shortcut');
+            }}
+          >
+            Add as Local Shortcut Instead
+          </button>
+          <button
+            type="button"
+            className="summon-icon-btn"
+            style={{ width: 18, height: 18 }}
+            onClick={() => setOversizedPaths([])}
+          >
+            ×
+          </button>
+        </div>
+      )}
 
       {payload.items.length === 0 ? (
         <div
@@ -224,13 +302,17 @@ export const FileBoardCardBody: React.FC<FileBoardCardBodyProps> = ({ card }) =>
                 handleDragOut([item]);
               }}
               onDoubleClick={() => {
-                void window.summon.fileBoardOpenItem({
-                  mode: item.mode,
-                  assetSha256: item.assetSha256 ?? null,
-                  fileExt: item.fileExt,
-                  shortcutPath: item.shortcutPath ?? null,
-                  webUrl: item.webUrl ?? null,
-                });
+                void window.summon
+                  .fileBoardOpenItem({
+                    mode: item.mode,
+                    assetSha256: item.assetSha256 ?? null,
+                    fileExt: item.fileExt,
+                    shortcutPath: item.shortcutPath ?? null,
+                    webUrl: item.webUrl ?? null,
+                  })
+                  .then((res) => {
+                    if (res && !res.ok && res.error) showToast(res.error, 'error');
+                  });
               }}
               style={{
                 display: 'flex',

@@ -239,7 +239,16 @@ export function launchWindowsCLITask(opts: {
   let parser: (line: string) => AIStreamEvent[];
 
   if (opts.agent.id === 'agent:claude-code') {
-    cliArgs = ['--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'];
+    cliArgs = [
+      '-p',
+      '--input-format',
+      'stream-json',
+      '--output-format',
+      'stream-json',
+      '--verbose',
+      '--permission-prompt-tool',
+      'stdio',
+    ];
     if (opts.modelId && opts.modelId !== 'default') cliArgs.push('--model', opts.modelId);
     const perm =
       opts.permissionMode === 'interactive'
@@ -254,16 +263,21 @@ export function launchWindowsCLITask(opts: {
   } else if (opts.agent.id === 'agent:codex') {
     const cwdForCodex = opts.agent.wslDistro ? translateToWSLPath(expandedDir) : expandedDir;
     if (opts.resumeSessionId) {
-      cliArgs = ['exec', 'resume', opts.resumeSessionId, '--json', fullPrompt];
+      cliArgs = ['exec', 'resume', opts.resumeSessionId, '--json', '--', fullPrompt];
     } else {
       cliArgs = ['exec', '--json', '-C', cwdForCodex];
       if (opts.permissionMode === 'interactive') cliArgs.push('--sandbox', 'read-only');
       else if (opts.permissionMode === 'auto_edit') cliArgs.push('--sandbox', 'workspace-write');
       else cliArgs.push('--full-auto');
       if (opts.modelId && opts.modelId !== 'default') cliArgs.push('-m', opts.modelId);
-      cliArgs.push(fullPrompt);
+      cliArgs.push('--', fullPrompt);
     }
     parser = parseCodexJSONLLine;
+  } else if (opts.agent.id === 'agent:gemini') {
+    cliArgs = [];
+    if (opts.modelId && opts.modelId !== 'default') cliArgs.push('--model', opts.modelId);
+    cliArgs.push('-p', fullPrompt);
+    parser = (line) => [{ type: 'assistant_delta', text: `${line}\n` }];
   } else {
     const template = opts.customProfile?.headlessTemplateArgs ?? ['-p', '{prompt}'];
     cliArgs = template.map((arg) => arg.replace(/\{prompt\}/g, fullPrompt).replace(/\{cwd\}/g, expandedDir));
@@ -272,6 +286,7 @@ export function launchWindowsCLITask(opts: {
 
   let spawnCmd: string;
   let spawnArgs: string[];
+  let useWindowsCmdWrapper = false;
   if (opts.agent.wslDistro) {
     const wslCwd = translateToWSLPath(expandedDir);
     spawnCmd = 'wsl.exe';
@@ -279,6 +294,17 @@ export function launchWindowsCLITask(opts: {
   } else {
     spawnCmd = opts.agent.resolvedExecutablePath || opts.agent.executableName;
     spawnArgs = cliArgs;
+    if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(spawnCmd)) {
+      // Node >= 20 rejects direct `spawn` of `.cmd`/`.bat` shims with EINVAL unless routed via `cmd.exe`.
+      useWindowsCmdWrapper = true;
+      const quoteCmdToken = (token: string): string => {
+        const sanitized = token.replace(/[\r\n]/g, ' ').replace(/"/g, '""');
+        return `"${sanitized.replace(/%/g, '%%')}"`;
+      };
+      const commandLine = [quoteCmdToken(spawnCmd), ...spawnArgs.map(quoteCmdToken)].join(' ');
+      spawnCmd = process.env.COMSPEC || 'cmd.exe';
+      spawnArgs = ['/d', '/s', '/c', `"${commandLine}"`];
+    }
   }
 
   const child = spawn(spawnCmd, spawnArgs, {
@@ -286,6 +312,7 @@ export function launchWindowsCLITask(opts: {
     env: { ...process.env, NO_COLOR: '1' },
     detached: process.platform !== 'win32',
     windowsHide: true,
+    windowsVerbatimArguments: useWindowsCmdWrapper,
     stdio: ['pipe', 'pipe', 'pipe'],
   });
 

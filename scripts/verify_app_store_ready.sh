@@ -61,8 +61,9 @@ echo "  Frameworks: Apple public system frameworks only across x86_64 & arm64 (O
 ENTS="$(codesign -d --entitlements - "$APP_OUT" 2>&1)"
 echo "$ENTS" | grep -q "com.apple.security.app-sandbox"
 echo "$ENTS" | grep -q "com.apple.security.files.user-selected.read-write"
+echo "$ENTS" | grep -q "com.apple.security.files.bookmarks.app-scope"
 echo "$ENTS" | grep -q "com.apple.security.network.client"
-echo "  Entitlements: App Sandbox + user-selected.read-write + network.client (Browser cards & .summon.json export) (OK)"
+echo "  Entitlements: App Sandbox + user-selected.read-write + bookmarks.app-scope + network.client (OK)"
 
 # Verify signed entitlements & Info.plist declare identical macOS App Group ID (single dot via TeamIdentifierPrefix)
 MAS_GROUP="$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.application-groups:0' Summon/Resources/Summon.entitlements)"

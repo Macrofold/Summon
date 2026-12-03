@@ -96,12 +96,30 @@ export async function handleDeleteAccount(params: {
     [userId]
   );
 
-  // 1. Cancel active Stripe subscription if present.
+  // 1. Cancel active Stripe subscription if present (tolerate already-canceled / 404 subscriptions so Guideline 5.1.1(v) deletion is never blocked).
   let canceledStripeSubscription = false;
-  const stripeSubId = entRes.rows[0]?.stripe_subscription_id;
-  if (stripeSubId && entRes.rows[0]?.source === 'stripe' && entRes.rows[0]?.status !== 'lapsed') {
-    await params.stripe.cancelSubscription(stripeSubId);
-    canceledStripeSubscription = true;
+  const entRow = entRes.rows[0];
+  const stripeSubId = entRow?.stripe_subscription_id;
+  if (
+    stripeSubId &&
+    entRow?.source === 'stripe' &&
+    (entRow.status === 'active' || entRow.status === 'grace_period')
+  ) {
+    try {
+      await params.stripe.cancelSubscription(stripeSubId);
+      canceledStripeSubscription = true;
+    } catch (err) {
+      const e = err as { statusCode?: number; code?: string; message?: string };
+      const msg = (e?.message ?? '').toLowerCase();
+      const isAlreadyGone =
+        e?.statusCode === 404 ||
+        e?.code === 'resource_missing' ||
+        msg.includes('no such subscription') ||
+        msg.includes('already canceled');
+      if (!isAlreadyGone) {
+        throw err;
+      }
+    }
   }
 
   // 2. Revoke Sign in with Apple and Google OAuth refresh tokens (Guideline 5.1.1(v)).

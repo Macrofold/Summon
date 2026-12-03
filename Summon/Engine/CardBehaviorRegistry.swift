@@ -228,9 +228,14 @@ public enum CardBehaviorRegistry {
         return ids
     }
 
-    /// Atomically remaps all card UUID references inside `card` using `cardIdMap` (generating fresh
-    /// `occurrenceId`s). Shared by both `.summon.json` additive import and Sync-OFF Option-B duplication.
-    public static func remapCardReferences(in card: inout Card, using cardIdMap: [UUID: UUID]) {
+    /// Atomically remaps all card UUID references (and optional Macro profile targets) inside `card`
+    /// using `cardIdMap` / `profileIdMap` (generating fresh `occurrenceId`s).
+    /// Shared by both `.summon.json` additive import and Sync-OFF Option-B duplication.
+    public static func remapCardReferences(
+        in card: inout Card,
+        using cardIdMap: [UUID: UUID],
+        profileIdMap: [UUID: UUID] = [:]
+    ) {
         if !card.segments.isEmpty {
             card.segments = remapSegments(card.segments, using: cardIdMap)
         }
@@ -251,6 +256,9 @@ public enum CardBehaviorRegistry {
             for idx in payload.steps.indices {
                 if let oldId = payload.steps[idx].targetCardId, let mapped = cardIdMap[oldId] {
                     payload.steps[idx].targetCardId = mapped
+                }
+                if let oldPid = payload.steps[idx].targetProfileId, let mappedPid = profileIdMap[oldPid] {
+                    payload.steps[idx].targetProfileId = mappedPid
                 }
             }
             card.typePayload = .macro(payload)
@@ -329,9 +337,7 @@ public enum CardBehaviorRegistry {
             if var payload = copy.typePayload.aiTaskPayload {
                 if options.sanitizeForSharing {
                     payload.workingDirectory = ""
-                    if options.clearTerminalCommands {
-                        payload.setupCommand = ""
-                    }
+                    payload.setupCommand = ""
                 } else {
                     payload.workingDirectory = TerminalPathNormalizer.normalizeForStorage(payload.workingDirectory)
                 }
@@ -348,6 +354,103 @@ public enum CardBehaviorRegistry {
             }
         }
         return copy
+    }
+
+    /// Exhaustive human-readable primary action verb & accessibility hint shared by Canvas cards, Master List rows, and Card Editor.
+    public static func primaryActionAccessibilityLabel(for cardType: CardType) -> String {
+        switch cardType {
+        case .snippet: return "Copy snippet"
+        case .terminal: return "Run terminal command"
+        case .browser: return "Open browser"
+        case .checklist: return "Copy checked items"
+        case .scratchpad: return "Copy scratchpad"
+        case .fileBoard: return "Open file board"
+        case .launcher: return "Run launcher"
+        case .macro: return "Run macro"
+        case .aiTask: return "Run AI task"
+        case .aiChat: return "Open AI Quick Chat"
+        }
+    }
+
+    /// Exhaustive deterministic textual projection for Version History diffs & copy-version preview across all 10 card types.
+    public static func revisionDiffText(for snapshot: CardRevisionSnapshot, titleLookup: [UUID: String]) -> String {
+        func formatSegments(_ segments: [ContentSegment]) -> String {
+            segments.map { seg in
+                switch seg {
+                case .text(let s): return s
+                case .reference(let ref): return "@[\(titleLookup[ref.targetCardId] ?? ref.targetCardId.uuidString.prefix(8).description)]"
+                }
+            }.joined()
+        }
+
+        switch snapshot.cardType {
+        case .snippet:
+            return formatSegments(snapshot.segments)
+        case .terminal:
+            return "Directory: \(snapshot.terminalDirectory)\nCommand: \(snapshot.terminalCommand)"
+        case .browser:
+            return "URL: \(snapshot.browserURL)"
+        case .scratchpad:
+            let p = snapshot.typePayload.scratchpadPayload ?? ScratchpadPayload()
+            return (p.isLocked ? "[Locked Cheat Sheet]\n" : "") + p.markdown
+        case .checklist:
+            let p = snapshot.typePayload.checklistPayload ?? ChecklistPayload()
+            return p.items.map { item in
+                let box = item.isChecked ? "[x]" : "[ ]"
+                let link = item.linkedCardId.map { " -> @[\(titleLookup[$0] ?? String($0.uuidString.prefix(8)))]" } ?? ""
+                return "\(box) \(item.text)\(link)"
+            }.joined(separator: "\n")
+        case .fileBoard:
+            let p = snapshot.typePayload.fileBoardPayload ?? FileBoardPayload()
+            return p.items.map { item in
+                "[\(item.mode.rawValue)] \(item.name) (\(item.byteSize) B)"
+            }.joined(separator: "\n")
+        case .launcher:
+            let p = snapshot.typePayload.launcherPayload ?? LauncherPayload()
+            let input = formatSegments(p.shortcutInputSegments)
+            return "Kind: \(p.kind.rawValue)\nTarget: \(p.target)" + (input.isEmpty ? "" : "\nInput:\n\(input)")
+        case .macro:
+            let p = snapshot.typePayload.macroPayload ?? MacroPayload()
+            return p.steps.enumerated().map { idx, step in
+                let target = step.targetCardId.map { titleLookup[$0] ?? String($0.uuidString.prefix(8)) } ?? ""
+                return "\(idx + 1). \(step.kind.rawValue)\(target.isEmpty ? "" : " (\(target))")"
+            }.joined(separator: "\n")
+        case .aiTask:
+            let p = snapshot.typePayload.aiTaskPayload ?? AITaskPayload()
+            var lines = ["Provider: \(p.providerId) (\(p.modelId))"]
+            if !p.systemInstructions.isEmpty { lines.append("System: \(p.systemInstructions)") }
+            lines.append("Prompt:\n\(formatSegments(p.promptSegments))")
+            return lines.joined(separator: "\n")
+        case .aiChat:
+            let p = snapshot.typePayload.aiChatPayload ?? AIChatPayload()
+            return "Provider: \(p.providerId) (\(p.modelId))\nDirectory: \(p.workingDirectory)" +
+                (p.initialPrompt.isEmpty ? "" : "\nInitial Prompt: \(p.initialPrompt)")
+        }
+    }
+
+    /// Exhaustive helper extracting outgoing card UUIDs from a `CardRevisionSnapshot` (used for Version History title lookup).
+    public static func outgoingReferencedCardIds(in snapshot: CardRevisionSnapshot) -> [UUID] {
+        var ids: [UUID] = []
+        for seg in snapshot.segments {
+            if case .reference(let ref) = seg { ids.append(ref.targetCardId) }
+        }
+        switch snapshot.typePayload {
+        case .none, .baseOptions, .scratchpad, .fileBoard, .aiChat:
+            break
+        case .checklist(let p):
+            ids.append(contentsOf: p.items.compactMap(\.linkedCardId))
+        case .launcher(let p):
+            for seg in p.shortcutInputSegments {
+                if case .reference(let ref) = seg { ids.append(ref.targetCardId) }
+            }
+        case .macro(let p):
+            ids.append(contentsOf: p.steps.compactMap(\.targetCardId))
+        case .aiTask(let p):
+            for seg in p.promptSegments {
+                if case .reference(let ref) = seg { ids.append(ref.targetCardId) }
+            }
+        }
+        return ids
     }
 
     // MARK: - Private Segment Helpers

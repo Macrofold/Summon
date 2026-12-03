@@ -54,6 +54,10 @@ export function parseOpenAISSEData(jsonLine: string): AIStreamEvent[] {
 export function parseGeminiSSEData(jsonLine: string): AIStreamEvent[] {
   try {
     const obj = JSON.parse(jsonLine) as Record<string, unknown>;
+    if (obj.error && typeof obj.error === 'object') {
+      const msg = (obj.error as Record<string, unknown>).message;
+      if (typeof msg === 'string' && msg) return [{ type: 'turn_failed', errorMessage: msg }];
+    }
     const candidates = Array.isArray(obj.candidates) ? obj.candidates : [];
     const first = candidates[0] as Record<string, unknown> | undefined;
     const content = (first?.content && typeof first.content === 'object' ? first.content : null) as Record<string, unknown> | null;
@@ -150,10 +154,33 @@ export function startDirectLLMStream(opts: {
           };
         } else {
           mode = 'openai';
-          url =
-            opts.providerId === 'byok:openrouter'
-              ? `${opts.customOpenAIBaseURL.replace(/\/+$/, '')}/chat/completions`
-              : 'https://api.openai.com/v1/chat/completions';
+          if (opts.providerId === 'byok:openrouter') {
+            const base = opts.customOpenAIBaseURL.replace(/\/+$/, '');
+            try {
+              const parsed = new URL(base);
+              const isLoopback =
+                parsed.hostname === 'localhost' ||
+                parsed.hostname === '127.0.0.1' ||
+                parsed.hostname === '::1' ||
+                parsed.hostname === '[::1]';
+              if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && isLoopback)) {
+                opts.onEvent({
+                  type: 'turn_failed',
+                  errorMessage: 'Custom OpenAI-compatible endpoints must use HTTPS (or http://localhost for local servers).',
+                });
+                return;
+              }
+            } catch {
+              opts.onEvent({
+                type: 'turn_failed',
+                errorMessage: 'Invalid custom OpenAI-compatible endpoint URL.',
+              });
+              return;
+            }
+            url = `${base}/chat/completions`;
+          } else {
+            url = 'https://api.openai.com/v1/chat/completions';
+          }
           headers.Authorization = `Bearer ${opts.apiKey}`;
           const messages = [
             ...(opts.systemInstructions.trim() ? [{ role: 'system', content: opts.systemInstructions.trim() }] : []),
@@ -170,9 +197,12 @@ export function startDirectLLMStream(opts: {
         signal: controller.signal,
       });
       if (!res.ok) {
+        const snippet = (await res.text().catch(() => '')).trim().slice(0, 240);
         opts.onEvent({
           type: 'turn_failed',
-          errorMessage: `Provider returned HTTP ${res.status}. Verify your API key and model name.`,
+          errorMessage: snippet
+            ? `Provider returned HTTP ${res.status}: ${snippet}`
+            : `Provider returned HTTP ${res.status}. Verify your API key and model name.`,
         });
         return;
       }
@@ -185,6 +215,7 @@ export function startDirectLLMStream(opts: {
       const decoder = new TextDecoder();
       let buf = '';
       let accumulated = '';
+      let failed = false;
 
       while (true) {
         const { done, value } = await reader.read();
@@ -201,9 +232,10 @@ export function startDirectLLMStream(opts: {
             const parsed = parseOllamaNDJSONLine(line);
             for (const ev of parsed.events) {
               if (ev.type === 'assistant_delta') accumulated += ev.text;
+              if (ev.type === 'turn_failed') failed = true;
               opts.onEvent(ev);
             }
-            if (parsed.done) break;
+            if (parsed.done || failed) break;
           } else if (line.startsWith('data:')) {
             const data = line.slice(5).trim();
             const events =
@@ -214,13 +246,18 @@ export function startDirectLLMStream(opts: {
                   : parseOpenAISSEData(data);
             for (const ev of events) {
               if (ev.type === 'assistant_delta') accumulated += ev.text;
+              if (ev.type === 'turn_failed') failed = true;
               opts.onEvent(ev);
             }
+            if (failed) break;
           }
         }
+        if (failed) break;
       }
 
-      opts.onEvent({ type: 'turn_completed', finalMarkdown: accumulated });
+      if (!failed) {
+        opts.onEvent({ type: 'turn_completed', finalMarkdown: accumulated });
+      }
     } catch (err) {
       if ((err as { name?: string })?.name === 'AbortError') return;
       opts.onEvent({

@@ -14,10 +14,10 @@ export function DataDangerPage({ profile }: DataDangerPageProps) {
   const [error, setError] = useState<string | null>(null);
 
   const freshAuth = !isAuthConfigured() || isFreshAuthActive();
-  const hasAppleSub =
-    profile.entitlement.source === 'apple_iap' && profile.entitlement.isProOrTrial;
-  const hasStripeSub =
-    profile.entitlement.source === 'stripe' && profile.entitlement.isProOrTrial;
+  const hasCloudSync = Boolean(profile.entitlement.hasCloudSync ?? profile.entitlement.isSyncAllowed);
+  const hasPermanentPro = Boolean(profile.entitlement.proUnlockedPermanently);
+  const hasAppleSub = profile.entitlement.source === 'apple_iap' && hasCloudSync;
+  const hasStripeSub = profile.entitlement.source === 'stripe' && hasCloudSync;
 
   async function handleExport() {
     setExporting(true);
@@ -80,9 +80,9 @@ export function DataDangerPage({ profile }: DataDangerPageProps) {
               Download Workspace Backup (.summon.json)
             </h2>
             <p className="muted">
-              Includes all synced workspaces, cards, My Themes, and embedded PNG label images in
-              Summon&apos;s standard portable format. Available even during the 90-day lapse archive
-              window.
+              Includes all synced workspaces, Spatial Zones, cards, My Themes, label images, and
+              File Board Managed Vault files in Summon&apos;s standard portable format. Available
+              even during the 90-day lapse archive window.
             </p>
           </div>
           <button
@@ -128,7 +128,18 @@ export function DataDangerPage({ profile }: DataDangerPageProps) {
 
         {hasStripeSub && (
           <div className="banner">
-            <span>Your active Stripe Pro subscription will be canceled automatically on deletion.</span>
+            <span>
+              Your active Stripe Cloud Sync subscription will be canceled automatically on deletion.
+            </span>
+          </div>
+        )}
+
+        {hasPermanentPro && (
+          <div className="banner banner-amber">
+            <span>
+              Your permanent $29 Summon Pro license is tied to this account. Deleting your account
+              permanently removes your cloud license record.
+            </span>
           </div>
         )}
 

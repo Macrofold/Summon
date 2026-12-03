@@ -1,25 +1,169 @@
 import SwiftUI
 import AppKit
 
-/// Compact live Token / Word / Character footer pill with clickable per-child `@Card` breakdown popover
-/// and optional amber budget warning (`EXP09`, `OQ-COMP-03`).
+/// Shared human-readable display name for an AI provider & model pair (used across AI windows & pickers).
+@MainActor
+func formatAIProviderDisplayName(providerId: String, modelId: String, registry: AIAgentRegistry) -> String {
+    let canonical = canonicalizeAIProviderId(providerId)
+    let providerName: String
+    if let detected = registry.detectedCLIAgents.first(where: { $0.id == canonical }) {
+        providerName = detected.name
+    } else if canonical == "agent:claude-code" {
+        providerName = "Claude Code"
+    } else if canonical == "agent:codex" {
+        providerName = "OpenAI Codex"
+    } else if canonical == "agent:gemini" {
+        providerName = "Gemini CLI"
+    } else if canonical == "apple:foundation" {
+        providerName = "Apple Intelligence"
+    } else if canonical.hasPrefix("ollama:") {
+        providerName = "Ollama"
+    } else if let byok = BYOKProviderKind(rawValue: canonical) {
+        providerName = byok.displayName
+    } else {
+        providerName = canonical
+    }
+    if modelId.isEmpty || modelId == "default" {
+        return providerName
+    }
+    return "\(providerName) · \(modelId)"
+}
+
+/// Reusable `@Card`-preserving prompt segment editor used by `AI Task` and `Launcher` Shortcut input editors
+/// so opening or typing never strips `@Card` reference segments.
+struct SegmentPromptEditorView: View {
+    let cardId: UUID
+    let profileId: UUID
+    let label: String
+    let segments: [ContentSegment]
+    let store: CanvasStore
+    let onUpdateSegments: ([ContentSegment]) -> Void
+
+    @Environment(\.resolvedTheme) private var theme
+
+    private var references: [CardReference] {
+        segments.compactMap { if case .reference(let ref) = $0 { return ref } else { return nil } }
+    }
+
+    private var plainTextPortion: String {
+        segments.compactMap { if case .text(let s) = $0 { return s } else { return nil } }.joined()
+    }
+
+    private var linkableProseCards: [Card] {
+        store.activeProfileCardsSorted.filter { candidate in
+            CardBehaviorRegistry.descriptor(for: candidate.cardType).isProseReferenceTarget
+                && ReferenceGraph.validateReference(
+                    from: cardId,
+                    to: candidate.id,
+                    in: profileId,
+                    cardsById: store.cardsById,
+                    requireProseReferenceTarget: true
+                ) == nil
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Text(label)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Menu {
+                    if linkableProseCards.isEmpty {
+                        Text("No referenceable cards in profile")
+                    } else {
+                        ForEach(linkableProseCards) { candidate in
+                            Button("@\(candidate.title)") {
+                                var next = segments
+                                next.insert(.reference(CardReference(targetCardId: candidate.id)), at: 0)
+                                onUpdateSegments(ContentSegment.normalized(next))
+                            }
+                        }
+                    }
+                } label: {
+                    Label("Add @Card", systemImage: "at")
+                        .font(.system(size: 11, weight: .medium))
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+            }
+
+            if !references.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(references, id: \.occurrenceId) { ref in
+                            let title = store.cardsById[ref.targetCardId]?.title ?? "Missing card"
+                            HStack(spacing: 4) {
+                                Text("@\(title)")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(theme.accent)
+                                Button {
+                                    var next = segments
+                                    next.removeAll { seg in
+                                        if case .reference(let r) = seg { return r.occurrenceId == ref.occurrenceId }
+                                        return false
+                                    }
+                                    onUpdateSegments(ContentSegment.normalized(next))
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .font(.system(size: 10))
+                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(Capsule().fill(theme.accent.opacity(0.14)))
+                        }
+                    }
+                }
+            }
+
+            TextEditor(text: Binding(
+                get: { plainTextPortion },
+                set: { newValue in
+                    // Preserve all existing `@Card` references cleanly while updating the prompt text!
+                    var preservedRefs: [ContentSegment] = segments.compactMap { seg in
+                        if case .reference = seg { return seg }
+                        return nil
+                    }
+                    if !newValue.isEmpty {
+                        preservedRefs.append(.text(newValue))
+                    }
+                    onUpdateSegments(ContentSegment.normalized(preservedRefs))
+                }
+            ))
+            .font(.system(size: 12.5))
+            .frame(minHeight: 88, maxHeight: 160)
+            .padding(6)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
+        }
+    }
+}
+
+/// Compact live Token / Word / Character footer pill with debounced computation (~180 ms),
+/// clickable per-child `@Card` breakdown popover, and amber budget warning (`EXP09`, `OQ-COMP-03`).
 struct TokenMetricsFooterView: View {
     let card: Card
     let store: CanvasStore
     @State private var showBreakdown: Bool = false
     @State private var budgetDraft: String = ""
+    @State private var cachedReport: ComposedTokenReport = ComposedTokenReport(total: .zero, breakdown: [], budgetLimit: nil)
     @Environment(\.resolvedTheme) private var theme
 
-    private var report: ComposedTokenReport {
-        TokenEstimator.analyzeCard(
-            card: card,
-            snapshot: store.cardsById,
-            runtimeOutputs: store.buildRuntimeOutputSnapshot()
-        )
+    private var refreshKey: Int {
+        var h = Hasher()
+        h.combine(card.id)
+        h.combine(card.updatedAt)
+        h.combine(card.segments)
+        h.combine(card.typePayload)
+        h.combine(store.totalCardCount)
+        return h.finalize()
     }
 
     var body: some View {
-        let rep = report
+        let rep = cachedReport
         Button {
             budgetDraft = rep.budgetLimit.map(String.init) ?? ""
             showBreakdown.toggle()
@@ -43,6 +187,22 @@ struct TokenMetricsFooterView: View {
             )
         }
         .buttonStyle(.plain)
+        .onAppear {
+            cachedReport = TokenEstimator.analyzeCard(
+                card: card,
+                snapshot: store.cardsById,
+                runtimeOutputs: store.buildRuntimeOutputSnapshot()
+            )
+        }
+        .task(id: refreshKey) {
+            try? await Task.sleep(nanoseconds: 180_000_000)
+            guard !Task.isCancelled else { return }
+            cachedReport = TokenEstimator.analyzeCard(
+                card: card,
+                snapshot: store.cardsById,
+                runtimeOutputs: store.buildRuntimeOutputSnapshot()
+            )
+        }
         .popover(isPresented: $showBreakdown, arrowEdge: .top) {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Resolved Output Metrics")
@@ -77,13 +237,8 @@ struct TokenMetricsFooterView: View {
                         .frame(width: 78)
                     Button("Set") {
                         let parsed = Int(budgetDraft.trimmingCharacters(in: .whitespacesAndNewlines))
-                        var opts = card.typePayload.baseOptionsPayload
-                        opts.tokenBudgetWarning = (parsed ?? 0) > 0 ? parsed : nil
-                        if case .baseOptions = card.typePayload {
-                            store.updateCardTypePayload(cardId: card.id, typePayload: .baseOptions(opts))
-                        } else if case .none = card.typePayload {
-                            store.updateCardTypePayload(cardId: card.id, typePayload: .baseOptions(opts))
-                        }
+                        let limit = (parsed ?? 0) > 0 ? parsed : nil
+                        store.setTokenBudgetWarning(cardId: card.id, limit: limit)
                     }
                     .controlSize(.small)
                 }
@@ -105,7 +260,6 @@ struct AITaskEditorSectionView: View {
     let card: Card
     let store: CanvasStore
 
-    @State private var promptText: String = ""
     @State private var systemText: String = ""
     @State private var workingDirText: String = ""
     @State private var baseBranchText: String = ""
@@ -185,21 +339,15 @@ struct AITaskEditorSectionView: View {
                 .background(RoundedRectangle(cornerRadius: 8).fill(Color.orange.opacity(0.10)))
             }
 
-            // Task Prompt (supports {{placeholders}} and @ refs)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Task Prompt (supports {{placeholders}} & @ references)")
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(.secondary)
-                TextEditor(text: $promptText)
-                    .font(.system(size: 12.5))
-                    .frame(minHeight: 88, maxHeight: 160)
-                    .padding(6)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
-                    .onChange(of: promptText) { _, newValue in
-                        mutatePayload { p in
-                            p.promptSegments = newValue.isEmpty ? [] : [.text(newValue)]
-                        }
-                    }
+            // Task Prompt (preserves @Card reference segments & supports live {{placeholders}})
+            SegmentPromptEditorView(
+                cardId: card.id,
+                profileId: card.profileId,
+                label: "Task Prompt (supports {{placeholders}} & @ references)",
+                segments: payload.promptSegments,
+                store: store
+            ) { nextSegments in
+                mutatePayload { $0.promptSegments = nextSegments }
             }
 
             DisclosureGroup("System / Role Instructions (Optional)") {
@@ -300,7 +448,6 @@ struct AITaskEditorSectionView: View {
 
     private func syncFields() {
         let p = payload
-        promptText = p.promptSegments.compactMap { if case .text(let s) = $0 { return s } else { return nil } }.joined()
         systemText = p.systemInstructions
         workingDirText = p.workingDirectory
         baseBranchText = p.baseBranch
@@ -321,7 +468,7 @@ struct AITaskEditorSectionView: View {
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
         panel.level = .floating
-        if panel.runModal() == .OK, let url = panel.url {
+        if NativePanelPresenter.runModal(panel, store: store) == .OK, let url = panel.url {
             completion(url.path)
         }
     }
@@ -413,7 +560,7 @@ struct AIChatEditorSectionView: View {
                     panel.canChooseDirectories = true
                     panel.canChooseFiles = false
                     panel.level = .floating
-                    if panel.runModal() == .OK, let url = panel.url {
+                    if NativePanelPresenter.runModal(panel, store: store) == .OK, let url = panel.url {
                         workingDirText = TerminalPathNormalizer.normalizeForStorage(url.path)
                         mutatePayload { $0.workingDirectory = workingDirText }
                     }
@@ -449,12 +596,15 @@ struct AIChatEditorSectionView: View {
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.035)))
-        .onAppear {
-            workingDirText = payload.workingDirectory
-            baseBranchText = payload.baseBranch
-            initialPromptText = payload.initialPrompt
-            Task { await store.aiAgentRegistry.refreshAll(customProfiles: store.customCLIAgents) }
-        }
+        .onAppear { syncChatFields() }
+        .onChange(of: card.id) { _, _ in syncChatFields() }
+    }
+
+    private func syncChatFields() {
+        workingDirText = payload.workingDirectory
+        baseBranchText = payload.baseBranch
+        initialPromptText = payload.initialPrompt
+        Task { await store.aiAgentRegistry.refreshAll(customProfiles: store.customCLIAgents) }
     }
 
     private func mutatePayload(_ update: (inout AIChatPayload) -> Void) {

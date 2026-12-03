@@ -1,7 +1,6 @@
 import Foundation
 import AppKit
 import SwiftUI
-import SwiftTerm
 import WebKit
 
 /// Explicit 4-state Hold-to-Peek overlay interaction state machine (`EXP08a`, `EXP-W1-PEEK-FOCUS`).
@@ -112,7 +111,7 @@ final class OverlayPanel: NSPanel {
 
     override func cancelOperation(_ sender: Any?) {
         // When focused inside an embedded terminal, let the terminal handle Escape (e.g. vim, claude)
-        if firstResponder is TerminalView {
+        if TerminalSession.isTerminalView(firstResponder) {
             return
         }
         if let onEscapePressed, onEscapePressed() {
@@ -188,6 +187,30 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
 
         store.onDismissOverlayForLaunch = { [weak self] in
             self?.hideOverlay(restorePreviousApp: false)
+        }
+
+        store.onRequestShowOverlayInteractive = { [weak self] in
+            self?.showOverlay(makeKeyImmediately: true)
+        }
+
+        store.previousFrontmostAppProvider = { [weak self] in
+            self?.previousFrontmostApp
+        }
+
+        store.onDismissAndAutoPaste = { [weak self] in
+            guard let self else { return }
+            let targetApp = self.previousFrontmostApp
+            if self.isOverlayShown {
+                self.hideOverlayInternal(
+                    restorePreviousApp: true,
+                    autoPasteAfterRestore: AutoPasteService.isSupportedInBuild,
+                    fastFadeOverride: nil
+                )
+            } else if AutoPasteService.isSupportedInBuild {
+                let fallback = NSWorkspace.shared.frontmostApplication
+                let effectiveTarget = (fallback?.bundleIdentifier != Bundle.main.bundleIdentifier) ? fallback : targetApp
+                AutoPasteService.pasteIntoPreviousApp(effectiveTarget)
+            }
         }
 
         // Listen for deliberate user switching to another application (§4.2, A03)
@@ -571,13 +594,13 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
 
     private func isTextOrEmbeddedSurfaceFocused() -> Bool {
         guard let responder = panel?.firstResponder else { return false }
-        if responder is TerminalView || responder is NSTextView || responder is NSTextField || responder is WKWebView {
+        if TerminalSession.isTerminalView(responder) || responder is NSTextView || responder is NSTextField || responder is WKWebView {
             return true
         }
         if let view = responder as? NSView {
             var cursor: NSView? = view
             while let v = cursor {
-                if v is TerminalView || v is WKWebView { return true }
+                if TerminalSession.isTerminalView(v) || v is WKWebView { return true }
                 cursor = v.superview
             }
         }
@@ -600,17 +623,11 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
 
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
             guard let self, self.isOverlayShown else { return event }
-            if self.panel?.firstResponder is TerminalView {
+            if TerminalSession.isTerminalView(self.panel?.firstResponder) {
                 return event
             }
 
             let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
-
-            // Tab during Peek promotes to interactive session cleanly
-            if event.keyCode == 48 && (self.stateMachine.state == .peeking || self.stateMachine.state == .pendingTapOrPeek) {
-                self.promotePeekToInteractiveIfNeeded()
-                return event
-            }
 
             // KeyCode 53 = Escape
             if event.keyCode == 53, mods.intersection([.command, .option, .control]).isEmpty {
@@ -621,8 +638,14 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
                 if self.store.isPresentingAuxiliaryModal {
                     return event
                 }
-                if let textView = self.panel?.firstResponder as? NSTextView, textView.hasMarkedText() {
-                    return event
+                if let textView = self.panel?.firstResponder as? NSTextView {
+                    if textView.hasMarkedText() {
+                        return event
+                    }
+                    // Innermost-first Escape for inline Scratchpad editor: let it release focus / dismiss link bar first
+                    if textView is MarkdownNSTextView {
+                        return event
+                    }
                 }
                 if self.handleEscapeCommand() {
                     return nil

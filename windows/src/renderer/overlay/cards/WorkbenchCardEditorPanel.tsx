@@ -152,6 +152,21 @@ export const WorkbenchCardEditorPanel: React.FC<WorkbenchCardEditorPanelProps> =
                     </option>
                   ))}
               </select>
+              <label
+                title="Default checked state when Reset (↺) is clicked"
+                style={{ display: 'flex', alignItems: 'center', gap: 3, fontSize: 10.5, color: 'var(--text-secondary)' }}
+              >
+                <input
+                  type="checkbox"
+                  checked={Boolean(item.defaultChecked)}
+                  onChange={(e) => {
+                    const next = [...cp.items];
+                    next[idx] = { ...item, defaultChecked: e.target.checked, updatedAtMs: Date.now() };
+                    updateCP({ ...cp, items: next });
+                  }}
+                />
+                Def
+              </label>
               <button
                 type="button"
                 className="summon-btn"
@@ -168,11 +183,12 @@ export const WorkbenchCardEditorPanel: React.FC<WorkbenchCardEditorPanelProps> =
           <input
             type="text"
             value={newCheckText}
+            disabled={cp.items.length >= 200}
             onChange={(e) => setNewCheckText(e.target.value)}
-            placeholder="New checklist clause…"
+            placeholder={cp.items.length >= 200 ? 'Maximum 200 items reached' : 'New checklist clause…'}
             style={{ flex: 1, fontSize: 12, padding: '4px 8px', borderRadius: 6 }}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && newCheckText.trim()) {
+              if (e.key === 'Enter' && newCheckText.trim() && cp.items.length < 200) {
                 e.preventDefault();
                 updateCP({
                   ...cp,
@@ -195,8 +211,9 @@ export const WorkbenchCardEditorPanel: React.FC<WorkbenchCardEditorPanelProps> =
           <button
             type="button"
             className="summon-btn"
+            disabled={cp.items.length >= 200 || !newCheckText.trim()}
             onClick={() => {
-              if (!newCheckText.trim()) return;
+              if (!newCheckText.trim() || cp.items.length >= 200) return;
               updateCP({
                 ...cp,
                 items: [
@@ -277,7 +294,19 @@ export const WorkbenchCardEditorPanel: React.FC<WorkbenchCardEditorPanelProps> =
           <label style={{ fontSize: 12, fontWeight: 600 }}>Action Type:</label>
           <select
             value={lp.kind}
-            onChange={(e) => updateLP({ kind: e.target.value as LauncherKind })}
+            onChange={(e) => {
+              const nextKind = e.target.value as LauncherKind;
+              if (nextKind === 'system_preset') {
+                const validPreset =
+                  lp.target === 'unpin_all' ||
+                  lp.target === 'clear_clipboard' ||
+                  lp.target === 'copy_datetime' ||
+                  lp.target.startsWith('switch_profile:');
+                updateLP({ kind: nextKind, target: validPreset ? lp.target : 'unpin_all' });
+              } else {
+                updateLP({ kind: nextKind });
+              }
+            }}
             style={{ fontSize: 12, padding: '4px 8px', borderRadius: 6 }}
           >
             <option value="url">URL / Deep Link Template (supports {'{{placeholders}}'})</option>
@@ -308,7 +337,7 @@ export const WorkbenchCardEditorPanel: React.FC<WorkbenchCardEditorPanelProps> =
             onChange={(e) => updateLP({ target: e.target.value })}
             placeholder={
               lp.kind === 'url'
-                ? 'https://github.com/org/repo/issues/{{Ticket|urlencode}}'
+                ? 'https://github.com/org/repo/issues/{{urlencode: Ticket}}'
                 : 'C:\\Projects\\MyRepo'
             }
             style={{ fontSize: 12, padding: '6px 8px', borderRadius: 6 }}
@@ -390,22 +419,67 @@ export const WorkbenchCardEditorPanel: React.FC<WorkbenchCardEditorPanelProps> =
               </select>
 
               {(step.kind === 'card' || step.kind === 'pin_toggle') && (
-                <select
-                  value={step.targetCardId ?? ''}
-                  onChange={(e) => {
-                    const next = [...mp.steps];
-                    next[idx] = { ...step, targetCardId: e.target.value || null };
-                    updateMP({ steps: next });
-                  }}
-                  style={{ flex: 1, fontSize: 11.5, padding: '2px 4px', borderRadius: 6 }}
-                >
-                  <option value="">Choose card…</option>
-                  {profileCards.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.title} ({c.cardType})
-                    </option>
-                  ))}
-                </select>
+                <>
+                  <select
+                    value={step.targetCardId ?? ''}
+                    onChange={(e) => {
+                      const next = [...mp.steps];
+                      next[idx] = { ...step, targetCardId: e.target.value || null };
+                      updateMP({ steps: next });
+                    }}
+                    style={{ flex: 1, fontSize: 11.5, padding: '2px 4px', borderRadius: 6 }}
+                  >
+                    <option value="">Choose card…</option>
+                    {profileCards.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.title} ({c.cardType})
+                      </option>
+                    ))}
+                  </select>
+                  {step.kind === 'pin_toggle' && (
+                    <select
+                      value={step.pinAction ?? 'pin'}
+                      onChange={(e) => {
+                        const next = [...mp.steps];
+                        next[idx] = { ...step, pinAction: e.target.value as MacroStep['pinAction'] };
+                        updateMP({ steps: next });
+                      }}
+                      style={{ fontSize: 11, padding: '2px 4px', borderRadius: 6 }}
+                    >
+                      <option value="pin">Pin</option>
+                      <option value="unpin">Unpin</option>
+                    </select>
+                  )}
+                  {step.kind === 'card' && step.targetCardId && cardsById[step.targetCardId]?.cardType === 'browser' && (
+                    <select
+                      value={step.browserAction ?? 'open'}
+                      onChange={(e) => {
+                        const next = [...mp.steps];
+                        next[idx] = { ...step, browserAction: e.target.value as MacroStep['browserAction'] };
+                        updateMP({ steps: next });
+                      }}
+                      style={{ fontSize: 11, padding: '2px 4px', borderRadius: 6 }}
+                    >
+                      <option value="open">Open</option>
+                      <option value="minimize">Minimize</option>
+                      <option value="close">Close</option>
+                    </select>
+                  )}
+                  {step.kind === 'card' && step.targetCardId && cardsById[step.targetCardId]?.cardType === 'ai_task' && (
+                    <select
+                      value={step.aiRunMode ?? 'wait'}
+                      onChange={(e) => {
+                        const next = [...mp.steps];
+                        next[idx] = { ...step, aiRunMode: e.target.value as MacroStep['aiRunMode'] };
+                        updateMP({ steps: next });
+                      }}
+                      style={{ fontSize: 11, padding: '2px 4px', borderRadius: 6 }}
+                    >
+                      <option value="wait">Wait for output</option>
+                      <option value="fire_and_forget">Run in background</option>
+                    </select>
+                  )}
+                </>
               )}
 
               {step.kind === 'delay' && (
@@ -454,6 +528,15 @@ export const WorkbenchCardEditorPanel: React.FC<WorkbenchCardEditorPanelProps> =
             </div>
           ))}
         </div>
+
+        <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
+          <input
+            type="checkbox"
+            checked={mp.dismissOverlayOnComplete}
+            onChange={(e) => updateMP({ dismissOverlayOnComplete: e.target.checked })}
+          />
+          Dismiss overlay when Macro finishes
+        </label>
 
         <button
           type="button"

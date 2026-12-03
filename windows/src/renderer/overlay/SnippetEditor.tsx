@@ -42,6 +42,7 @@ function extractSelectionSegments(editor: Editor): ContentSegment[] {
             reference: {
               occurrenceId: String(child.attrs.occurrenceId ?? newUpperUUID()),
               targetCardId: String(child.attrs.targetCardId ?? ''),
+              ...(child.attrs.options ? { options: child.attrs.options } : {}),
             },
           });
         }
@@ -54,6 +55,7 @@ function extractSelectionSegments(editor: Editor): ContentSegment[] {
         reference: {
           occurrenceId: String(node.attrs.occurrenceId ?? newUpperUUID()),
           targetCardId: String(node.attrs.targetCardId ?? ''),
+          ...(node.attrs.options ? { options: node.attrs.options } : {}),
         },
       });
     }
@@ -136,6 +138,7 @@ const CardReferenceExtension = Node.create({
     return {
       occurrenceId: { default: '' },
       targetCardId: { default: '' },
+      options: { default: null },
     };
   },
 

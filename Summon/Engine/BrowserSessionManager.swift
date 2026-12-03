@@ -45,13 +45,18 @@ public final class BrowserSession: NSObject, WKNavigationDelegate, WKUIDelegate,
         super.init()
     }
 
-    /// Expands the browser card; creates & loads the configured home URL if not already live.
-    public func expand(homeURL: String) {
-        let normalizedHome = Self.normalizedURLString(homeURL)
+    /// Expands the browser card; creates & loads the configured home URL if not already live,
+    /// or navigates immediately when `navigateToOverride` is explicitly provided (e.g. filled `{{placeholders}}`).
+    public func expand(homeURL: String, navigateToOverride: String? = nil) {
+        let targetRaw = navigateToOverride ?? homeURL
+        let normalizedTarget = Self.normalizedURLString(targetRaw)
         if !isSessionAlive || webView == nil {
             createWebView()
             isSessionAlive = true
-            navigate(to: normalizedHome)
+            navigate(to: normalizedTarget)
+        } else if let override = navigateToOverride,
+                  !override.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            navigate(to: normalizedTarget)
         }
         isExpanded = true
     }
@@ -489,7 +494,7 @@ public final class BrowserSessionManager {
 
     public func expand(card: Card, urlOverride: String? = nil) {
         let session = getOrCreateSession(for: card)
-        session.expand(homeURL: urlOverride ?? card.browserURL)
+        session.expand(homeURL: card.browserURL, navigateToOverride: urlOverride)
     }
 
     public func minimize(cardId: UUID) {

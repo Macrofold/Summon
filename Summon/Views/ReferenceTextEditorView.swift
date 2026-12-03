@@ -573,7 +573,8 @@ final class ReferenceNSTextView: NSTextView {
             from: cardId,
             to: targetCard.id,
             in: store.activeProfileId,
-            cardsById: store.cardsById
+            cardsById: store.cardsById,
+            requireProseReferenceTarget: true
         ) {
             onShowTransientError?(rejection.detailedMessage)
             updateMentionResultsAndAnchor()
@@ -656,7 +657,8 @@ final class ReferenceNSTextView: NSTextView {
             sourceCardId: cardId,
             sourceCardTitle: sourceTitle,
             ownerProfileId: store.activeProfileId,
-            snapshot: store.cardsById
+            snapshot: store.cardsById,
+            runtimeOutputs: store.buildRuntimeOutputSnapshot()
         )
 
         switch resolved {

@@ -245,7 +245,9 @@ public enum PlaceholderEngine {
             }
         }
 
-        // Normalize pieces: upgrade duplicate occurrences to the merged control spec; demote keys beyond 50-key cap to literal
+        // Normalize pieces: upgrade duplicate occurrences to the merged control spec while keeping
+        // each occurrence's own transform (so `{{branch}}` and `{{shellquote:branch}}` do not bleed).
+        // Demote keys beyond 50-key cap to literal.
         let normalizedPieces: [ResolvedPiece] = pieces.map { piece in
             guard case .interactive(let spec) = piece else { return piece }
             guard let merged = mergedByKey[spec.canonicalKey] else {
@@ -256,7 +258,7 @@ public enum PlaceholderEngine {
                 canonicalKey: merged.canonicalKey,
                 displayLabel: merged.displayLabel,
                 control: merged.control,
-                transform: spec.transform != .none ? spec.transform : merged.transform,
+                transform: spec.transform,
                 rawSyntax: spec.rawSyntax
             ))
         }
@@ -673,22 +675,35 @@ public enum PlaceholderEngine {
         return nil
     }
 
+    /// Escapes every `{{` opener as `\{{` so untrusted text (`@Terminal`, `@AITask`, or cards with
+    /// `disablePlaceholders == true`) round-trips verbatim through `PlaceholderEngine.parse` with zero live evaluation.
+    public static func escapeLiteralText(_ text: String) -> String {
+        guard text.contains("{{") else { return text }
+        return text.replacingOccurrences(of: "{{", with: "\\{{")
+    }
+
+    private static let maxDateOffsetDays = 3650
+    private static let maxDateOffsetWeeks = 520
+
     private static func parseDateOffset(_ raw: String) -> PlaceholderDateOffset? {
         let parts = raw.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
         guard parts.count == 2 || parts.count == 3 else { return nil }
         guard parts[0].hasPrefix("+") || parts[0].hasPrefix("-"),
-              let amount = Int(parts[0]) else { return nil }
+              let rawAmount = Int(parts[0]) else { return nil }
 
         if parts.count == 2 {
             if parts[1] == "day" || parts[1] == "days" {
-                return PlaceholderDateOffset(amount: amount, unit: .days)
+                let clamped = max(-maxDateOffsetDays, min(maxDateOffsetDays, rawAmount))
+                return PlaceholderDateOffset(amount: clamped, unit: .days)
             }
             if parts[1] == "week" || parts[1] == "weeks" {
-                return PlaceholderDateOffset(amount: amount, unit: .weeks)
+                let clamped = max(-maxDateOffsetWeeks, min(maxDateOffsetWeeks, rawAmount))
+                return PlaceholderDateOffset(amount: clamped, unit: .weeks)
             }
         } else if parts.count == 3 {
             if parts[1] == "business", (parts[2] == "day" || parts[2] == "days") {
-                return PlaceholderDateOffset(amount: amount, unit: .businessDays)
+                let clamped = max(-maxDateOffsetDays, min(maxDateOffsetDays, rawAmount))
+                return PlaceholderDateOffset(amount: clamped, unit: .businessDays)
             }
         }
         return nil

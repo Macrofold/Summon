@@ -113,6 +113,7 @@ export function isValidSha256Hex(value: unknown): value is string {
 }
 
 const SAFE_EXT_RE = /^[a-z0-9]{1,12}$/;
+const SAFE_MIME_RE = /^[a-z0-9][a-z0-9!#$&^_.+-]{0,63}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,63}$/i;
 
 export function sanitizeAssetExtension(raw: unknown): string {
   if (typeof raw !== 'string') return 'png';
@@ -125,8 +126,9 @@ export function assetS3Key(userId: string, sha256: string, fileExt = 'png'): str
 }
 
 /**
- * `POST /v1/assets/presign-upload` — Deduplicates content-addressed SHA-256 PNGs against `assets`,
- * enforces the 5 MB per-image cap and 2 GB total account quota, and returns 5-minute presigned S3 PUT URLs.
+ * `POST /v1/assets/presign-upload` — Deduplicates content-addressed SHA-256 assets (label PNGs and
+ * File Board Managed Vault files) against `assets`, enforces the 25 MB per-asset cap and 2 GB total
+ * account quota, and returns 5-minute presigned S3 PUT URLs.
  */
 export async function handlePresignUpload(params: {
   db: DbPool;
@@ -154,10 +156,17 @@ export async function handlePresignUpload(params: {
     const rec = item as Record<string, unknown>;
     const sha256 = typeof rec?.sha256 === 'string' ? rec.sha256.trim().toLowerCase() : '';
     const byteSize = typeof rec?.byteSize === 'number' ? rec.byteSize : NaN;
-    const mimeType =
-      typeof rec?.mimeType === 'string' && rec.mimeType.trim().length > 0 && rec.mimeType.length <= 128
-        ? rec.mimeType.trim()
-        : 'image/png';
+    let mimeType = 'image/png';
+    if (rec?.mimeType !== undefined && rec?.mimeType !== null && rec?.mimeType !== '') {
+      const candidate = typeof rec.mimeType === 'string' ? rec.mimeType.trim() : '';
+      if (!SAFE_MIME_RE.test(candidate)) {
+        throw Errors.badRequest(
+          'INVALID_MIME_TYPE',
+          `Invalid asset mimeType "${String(rec.mimeType)}".`
+        );
+      }
+      mimeType = candidate.toLowerCase();
+    }
     const fileExt = sanitizeAssetExtension(rec?.fileExt);
     if (!isValidSha256Hex(sha256)) {
       throw Errors.badRequest(
@@ -257,7 +266,8 @@ export async function handlePresignUpload(params: {
 }
 
 /**
- * `POST /v1/assets/presign-download` — Returns 5-minute presigned S3 GET URLs for owned SHA-256 PNGs.
+ * `POST /v1/assets/presign-download` — Returns 5-minute presigned S3 GET URLs (plus `mimeType` &
+ * `fileExt`) for owned SHA-256 label PNGs and File Board Managed Vault files.
  */
 export async function handlePresignDownload(params: {
   db: DbPool;
@@ -266,7 +276,13 @@ export async function handlePresignDownload(params: {
   body: Record<string, unknown>;
   now?: Date;
 }): Promise<{
-  downloadUrls: Array<{ sha256: string; getUrl: string; expiresInSeconds: number }>;
+  downloadUrls: Array<{
+    sha256: string;
+    getUrl: string;
+    mimeType: string;
+    fileExt: string;
+    expiresInSeconds: number;
+  }>;
   missing: string[];
 }> {
   const now = params.now ?? new Date();
@@ -311,6 +327,8 @@ export async function handlePresignDownload(params: {
     present.map(async (row) => ({
       sha256: row.sha256.trim().toLowerCase(),
       getUrl: await params.storage.presignGet(row.s3_key, SYNC_QUOTAS.PRESIGN_TTL_SECONDS),
+      mimeType: row.mime_type ?? 'image/png',
+      fileExt: sanitizeAssetExtension(row.file_ext),
       expiresInSeconds: SYNC_QUOTAS.PRESIGN_TTL_SECONDS
     }))
   );

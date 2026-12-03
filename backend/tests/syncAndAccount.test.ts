@@ -1093,19 +1093,19 @@ describe('Summon Personal Cloud Sync Backend API', () => {
       {
         id: wsActive, owner_user_id: uActive, name: 'Active', creation_order: 0,
         master_list_frame: { x: 0, y: 0, width: 320, height: 520 }, master_list_scroll_offset: 0,
-        extra_fields: {}, server_rev: 1, field_timestamps: {}, deleted_at: null,
+        app_bindings: [], extra_fields: {}, server_rev: 1, field_timestamps: {}, deleted_at: null,
         deleted_by_device_id: null, created_at: daysAgo(100), updated_at: daysAgo(1)
       },
       {
         id: wsOldTrash, owner_user_id: uActive, name: 'OldTrash', creation_order: 1,
         master_list_frame: { x: 0, y: 0, width: 320, height: 520 }, master_list_scroll_offset: 0,
-        extra_fields: {}, server_rev: 1, field_timestamps: {}, deleted_at: daysAgo(40),
+        app_bindings: [], extra_fields: {}, server_rev: 1, field_timestamps: {}, deleted_at: daysAgo(40),
         deleted_by_device_id: null, created_at: daysAgo(100), updated_at: daysAgo(40)
       },
       {
         id: wsExpiredUser, owner_user_id: uExpired, name: 'ExpiredArchive', creation_order: 0,
         master_list_frame: { x: 0, y: 0, width: 320, height: 520 }, master_list_scroll_offset: 0,
-        extra_fields: {}, server_rev: 1, field_timestamps: {}, deleted_at: null,
+        app_bindings: [], extra_fields: {}, server_rev: 1, field_timestamps: {}, deleted_at: null,
         deleted_by_device_id: null, created_at: daysAgo(120), updated_at: daysAgo(100)
       }
     );
@@ -1117,7 +1117,7 @@ describe('Summon Personal Cloud Sync Backend API', () => {
       browser_url: 'https://google.com', browser_expanded_frame: null,
       background_color_hex: '#000', foreground_color_hex: '#fff', color_preset_id: null,
       is_dedicated_visible: true, has_been_displayed: true, frame: { x: 0, y: 0, width: 240, height: 144 },
-      z_index: 0, extra_fields: {}, server_rev: 1, field_timestamps: {}, deleted_at: null,
+      z_index: 0, presets: [], type_payload: {}, extra_fields: {}, server_rev: 1, field_timestamps: {}, deleted_at: null,
       deleted_by_device_id: null, created_at: daysAgo(50), updated_at: daysAgo(1)
     });
     h.db.state.cardRevisions.push(

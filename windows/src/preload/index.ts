@@ -1,6 +1,6 @@
 // Minimal sandboxed preload bridge exposing strictly typed IPC calls on window.summon.
 
-import { contextBridge, ipcRenderer, IpcRendererEvent } from 'electron';
+import { contextBridge, ipcRenderer, IpcRendererEvent, webUtils } from 'electron';
 import {
   BrowserMenuActionEvent,
   BrowserStateEvent,
@@ -36,6 +36,8 @@ const api: SummonPreloadAPI = {
   hideOverlay: (opts) => ipcRenderer.invoke(IPC_CHANNELS.OVERLAY_HIDE, opts ?? {}),
   openSettings: () => ipcRenderer.invoke(IPC_CHANNELS.OVERLAY_OPEN_SETTINGS),
   setAuxiliaryModal: (open) => ipcRenderer.invoke(IPC_CHANNELS.OVERLAY_SET_AUXILIARY_MODAL, open),
+  setProfileLocked: (locked) => ipcRenderer.invoke(IPC_CHANNELS.OVERLAY_SET_PROFILE_LOCKED, locked),
+  promotePeek: () => ipcRenderer.invoke(IPC_CHANNELS.OVERLAY_PROMOTE_PEEK),
   registerHotkey: (accelerator) => ipcRenderer.invoke(IPC_CHANNELS.HOTKEY_REGISTER, accelerator),
   onOverlayShown: (listener) => subscribe<OverlayShownPayload>(IPC_CHANNELS.OVERLAY_SHOWN, listener),
   onOverlayHidden: (listener) => {
@@ -153,8 +155,16 @@ const api: SummonPreloadAPI = {
   aiGetRuntimeOutputs: () => ipcRenderer.invoke(IPC_CHANNELS.AI_GET_RUNTIME_OUTPUTS),
 
   // Wave 3 Workbench Cards (`EXP04`, `EXP06`)
+  getPathForFile: (file) => {
+    try {
+      return webUtils.getPathForFile(file);
+    } catch {
+      return (file as File & { path?: string }).path ?? '';
+    }
+  },
   fileBoardPickFiles: () => ipcRenderer.invoke(IPC_CHANNELS.FILE_BOARD_PICK_FILES),
   fileBoardStageFile: (req) => ipcRenderer.invoke(IPC_CHANNELS.FILE_BOARD_STAGE_FILE, req),
+  fileBoardPasteClipboard: (req) => ipcRenderer.invoke(IPC_CHANNELS.FILE_BOARD_PASTE_CLIPBOARD, req),
   fileBoardStartOutwardDrag: (items) => ipcRenderer.invoke(IPC_CHANNELS.FILE_BOARD_START_OUTWARD_DRAG, items),
   fileBoardOpenItem: (item) => ipcRenderer.invoke(IPC_CHANNELS.FILE_BOARD_OPEN_ITEM, item),
   launcherExecute: (req) => ipcRenderer.invoke(IPC_CHANNELS.LAUNCHER_EXECUTE, req),

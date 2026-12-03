@@ -31,8 +31,12 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
   const termState = useCanvasStore((s) => s.terminalStatesByCardId[cardId]);
   const browserState = useCanvasStore((s) => s.browserStatesByCardId[cardId]);
   const aiBadge = useCanvasStore((s) => s.aiBadgeByCardId[cardId]);
-  const zoneDragDelta = useCanvasStore((s) =>
-    s.activeZoneDrag && s.activeZoneDrag.memberCardIds.includes(cardId) ? s.activeZoneDrag.delta : null
+  // Primitive selectors ensure non-member cards receive `0 === 0` and skip re-renders during 120 Hz zone drags.
+  const zoneDragDx = useCanvasStore((s) =>
+    s.activeZoneDrag?.memberCardIdSet.has(cardId) ? s.activeZoneDrag.delta.x : 0
+  );
+  const zoneDragDy = useCanvasStore((s) =>
+    s.activeZoneDrag?.memberCardIdSet.has(cardId) ? s.activeZoneDrag.delta.y : 0
   );
 
   const mutate = useCanvasStore((s) => s.mutate);
@@ -87,9 +91,10 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
 
   const adapted = adaptedCardFrame(card.frame, usableSize);
   const rawFrame = liveFrame ?? adapted;
-  const activeFrame = zoneDragDelta
-    ? { ...rawFrame, x: rawFrame.x + zoneDragDelta.x, y: rawFrame.y + zoneDragDelta.y }
-    : rawFrame;
+  const activeFrame =
+    zoneDragDx !== 0 || zoneDragDy !== 0
+      ? { ...rawFrame, x: rawFrame.x + zoneDragDx, y: rawFrame.y + zoneDragDy }
+      : rawFrame;
 
   const isLiveRunning =
     (card.cardType === 'terminal' && Boolean(termState?.running)) ||

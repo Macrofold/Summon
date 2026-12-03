@@ -12,6 +12,25 @@
       "type": "string",
       "enum": ["upsert", "delete", "pin"]
     },
+    "workspaceFieldGroup": {
+      "type": "string",
+      "enum": [
+        "name",
+        "creationOrder",
+        "masterListFrame",
+        "masterListScrollOffset",
+        "appBindings"
+      ]
+    },
+    "zoneFieldGroup": {
+      "type": "string",
+      "enum": [
+        "title",
+        "tint",
+        "frame",
+        "minimized"
+      ]
+    },
     "cardFieldGroup": {
       "type": "string",
       "enum": [

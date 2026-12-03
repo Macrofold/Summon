@@ -1,7 +1,7 @@
 # Feature Spec: Generalized Card Creation, Type System & Visual Labels
 
 - **Applies To:** macOS (App Store & Direct), Windows (Direct)
-- **Status:** Canonical Specification *(Core `snippet`, `terminal`, `browser` types implemented; 7 additional MVP card types designed for Waves 2–3 and 2 card types (`reference`, `timer`) deferred post-MVP — see [MVP Rollout Plan](../../roadmap/mvp.md))*
+- **Status:** Canonical Specification *(All 10 active MVP card types implemented & automated-verified across macOS and Windows; 2 card types (`reference`, `timer`) remain **Deferred Post-MVP** — see [MVP Rollout Plan](../../roadmap/mvp.md))*
 - **Related Specs:** [Spatial Canvas & Layout](./spatial-canvas-and-layout.md), [Generalized Composition Engine](../composition/README.md), [AI & Agent Suite](../ai/README.md), [Card-Type Specs](../cards/README.md), [Themes & Theme Studio](../appearance/themes-and-theme-studio.md), [JSON Import & Export](../storage/json-import-export.md), [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md)
 
 ---

@@ -1,7 +1,7 @@
 # Feature Spec: Dynamic Placeholders (`{{...}}`), Inline Merge-Tag Filler, Presets & Live System Tokens
 
 - **Applies To:** macOS (App Store & Direct), Windows (Direct)
-- **Status:** Canonical Target Specification *(Proposed — not yet implemented; see [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
+- **Status:** Canonical Specification *(Implemented & automated-verified across macOS, Windows, and shared placeholder golden vectors; interactive desktop sign-off tracked in [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
 - **Tier:** **Pro** *(with non-destructive downgrade guarantees; see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
 - **Related Specs:** [Composable Card Outputs & Token Metrics](./composable-outputs-and-token-metrics.md), [AI Task Cards](../ai/ai-task-cards.md), [Snippet Cards & Composition](../cards/snippet-cards-and-composition.md), [Terminal Cards](../cards/terminal-cards.md), [Browser Cards](../cards/browser-cards.md), [Launcher & Macro Cards](../cards/launcher-and-macro-cards.md), [Overlay Lifecycle & Focus](../platform/overlay-lifecycle-and-focus.md)
 - **Related Research:** [Community Workflow Research §3.3](../../research/desktop-agent-and-hud-workflows.md#33-finding-7--inline-mad-libs-tag-pills--preset-switching)

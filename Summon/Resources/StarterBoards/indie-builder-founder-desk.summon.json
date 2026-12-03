@@ -32,7 +32,7 @@
         "x": 32,
         "y": 48,
         "width": 520,
-        "height": 410
+        "height": 460
       },
       "collapsedFrame": {
         "x": 32,
@@ -55,7 +55,7 @@
         "x": 570,
         "y": 48,
         "width": 460,
-        "height": 410
+        "height": 460
       },
       "collapsedFrame": {
         "x": 570,
@@ -125,7 +125,7 @@
         "x": 48,
         "y": 92,
         "width": 240,
-        "height": 200
+        "height": 248
       },
       "zIndex": 1,
       "isDedicatedVisible": true,
@@ -164,7 +164,7 @@
         "x": 304,
         "y": 92,
         "width": 232,
-        "height": 92
+        "height": 116
       },
       "zIndex": 2,
       "isDedicatedVisible": true,
@@ -208,9 +208,9 @@
       "colorPresetId": null,
       "frame": {
         "x": 304,
-        "y": 200,
+        "y": 224,
         "width": 232,
-        "height": 92
+        "height": 116
       },
       "zIndex": 3,
       "isDedicatedVisible": true,
@@ -238,7 +238,7 @@
       "presets": [],
       "typePayload": {
         "kind": "url",
-        "target": "https://github.com/search?q={{clipboard|urlencode}}",
+        "target": "https://github.com/search?q={{urlencode: clipboard}}",
         "shortcutInputSegments": [],
         "confirmBeforeLaunch": false,
         "dismissOverlayOnLaunch": true
@@ -248,7 +248,7 @@
       "colorPresetId": null,
       "frame": {
         "x": 48,
-        "y": 308,
+        "y": 356,
         "width": 240,
         "height": 120
       },
@@ -286,7 +286,7 @@
       "colorPresetId": null,
       "frame": {
         "x": 304,
-        "y": 308,
+        "y": 356,
         "width": 232,
         "height": 120
       },
@@ -325,7 +325,7 @@
         "x": 586,
         "y": 92,
         "width": 220,
-        "height": 180
+        "height": 248
       },
       "zIndex": 6,
       "isDedicatedVisible": true,
@@ -371,7 +371,7 @@
         "x": 822,
         "y": 92,
         "width": 192,
-        "height": 84
+        "height": 116
       },
       "zIndex": 7,
       "isDedicatedVisible": true,
@@ -398,7 +398,7 @@
       "browserExpandedFrame": null,
       "presets": [],
       "typePayload": {
-        "providerId": "claude",
+        "providerId": "agent:claude-code",
         "modelId": "sonnet",
         "promptSegments": [
           {
@@ -423,9 +423,9 @@
       "colorPresetId": null,
       "frame": {
         "x": 822,
-        "y": 192,
+        "y": 224,
         "width": 192,
-        "height": 80
+        "height": 116
       },
       "zIndex": 8,
       "isDedicatedVisible": true,
@@ -457,9 +457,9 @@
       "colorPresetId": null,
       "frame": {
         "x": 586,
-        "y": 288,
+        "y": 356,
         "width": 428,
-        "height": 140
+        "height": 120
       },
       "zIndex": 9,
       "isDedicatedVisible": true,

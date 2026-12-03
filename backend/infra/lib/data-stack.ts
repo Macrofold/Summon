@@ -122,6 +122,7 @@ export class DataStack extends cdk.Stack {
         secretStringTemplate: JSON.stringify({
           secretKey: 'REPLACE_ME',
           webhookSecret: 'REPLACE_ME',
+          proLifetimePriceId: 'REPLACE_ME',
           proMonthlyPriceId: 'REPLACE_ME',
           proAnnualPriceId: 'REPLACE_ME'
         }),

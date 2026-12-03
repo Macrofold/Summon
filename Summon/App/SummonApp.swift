@@ -69,6 +69,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         store.onTogglePinCard = { [weak pinnedManager] cardId in
             pinnedManager?.togglePin(cardId: cardId)
         }
+        store.onPinCard = { [weak pinnedManager] cardId in
+            pinnedManager?.pinCard(cardId: cardId)
+        }
+        store.onUnpinCard = { [weak pinnedManager] cardId in
+            pinnedManager?.unpinCard(cardId: cardId)
+        }
         store.onUnpinAllCards = { [weak pinnedManager] in
             pinnedManager?.unpinAll()
         }
@@ -191,19 +197,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             // Double-click / Open With `.summon.json` or `.summon` file association (`OQ-FLOW-06`)
             let lowerName = url.lastPathComponent.lowercased()
             if url.isFileURL && (lowerName.hasSuffix(".summon.json") || lowerName.hasSuffix(".summon")) {
-                let accessed = url.startAccessingSecurityScopedResource()
-                defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-                do {
-                    let data = try Data(contentsOf: url)
-                    let payload = try WorkspaceExchangeService.inspectImportData(data)
-                    store.pendingExternalImportPayload = payload
-                    if let overlayController, !overlayController.isOverlayShown {
-                        overlayController.showOverlay()
-                    }
-                } catch {
-                    store.errorBanner = "Could not open “\(url.lastPathComponent)”: \(error.localizedDescription)"
-                    if let overlayController, !overlayController.isOverlayShown {
-                        overlayController.showOverlay()
+                let fileName = url.lastPathComponent
+                Task.detached(priority: .userInitiated) {
+                    let accessed = url.startAccessingSecurityScopedResource()
+                    defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+                    let result = Result { try WorkspaceExchangeService.inspectImportFile(at: url) }
+                    await MainActor.run { [weak self, weak store] in
+                        guard let store else { return }
+                        switch result {
+                        case .success(let payload):
+                            store.pendingExternalImportPayload = payload
+                        case .failure(let error):
+                            store.errorBanner = "Could not open “\(fileName)”: \(error.localizedDescription)"
+                        }
+                        if let overlayController = self?.overlayController, !overlayController.isOverlayShown {
+                            overlayController.showOverlay()
+                        }
                     }
                 }
             }
@@ -232,6 +241,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     self?.overlayController?.handleDedicatedPeekReleased()
                 }
             )
+        } else {
+            hotKeyManager?.unregisterDedicatedPeek()
         }
         if case .failed(_, _, let explanation) = hotKeyManager?.status {
             store?.errorBanner = explanation

@@ -32,7 +32,7 @@
         "x": 32,
         "y": 48,
         "width": 540,
-        "height": 390
+        "height": 470
       },
       "collapsedFrame": {
         "x": 32,
@@ -55,7 +55,7 @@
         "x": 590,
         "y": 48,
         "width": 440,
-        "height": 390
+        "height": 470
       },
       "collapsedFrame": {
         "x": 590,
@@ -100,7 +100,7 @@
         "x": 48,
         "y": 92,
         "width": 256,
-        "height": 176
+        "height": 248
       },
       "zIndex": 1,
       "isDedicatedVisible": true,
@@ -139,7 +139,7 @@
         "x": 320,
         "y": 92,
         "width": 232,
-        "height": 80
+        "height": 116
       },
       "zIndex": 2,
       "isDedicatedVisible": true,
@@ -176,9 +176,9 @@
       "colorPresetId": null,
       "frame": {
         "x": 320,
-        "y": 188,
+        "y": 224,
         "width": 232,
-        "height": 80
+        "height": 116
       },
       "zIndex": 3,
       "isDedicatedVisible": true,
@@ -214,7 +214,7 @@
       "colorPresetId": null,
       "frame": {
         "x": 48,
-        "y": 284,
+        "y": 356,
         "width": 504,
         "height": 138
       },
@@ -262,7 +262,7 @@
         "x": 606,
         "y": 92,
         "width": 408,
-        "height": 110
+        "height": 116
       },
       "zIndex": 5,
       "isDedicatedVisible": true,
@@ -322,9 +322,9 @@
       "colorPresetId": null,
       "frame": {
         "x": 606,
-        "y": 218,
+        "y": 224,
         "width": 200,
-        "height": 196
+        "height": 248
       },
       "zIndex": 6,
       "isDedicatedVisible": true,
@@ -362,9 +362,9 @@
       "colorPresetId": null,
       "frame": {
         "x": 822,
-        "y": 218,
+        "y": 224,
         "width": 192,
-        "height": 90
+        "height": 116
       },
       "zIndex": 7,
       "isDedicatedVisible": true,
@@ -419,9 +419,9 @@
       "colorPresetId": null,
       "frame": {
         "x": 822,
-        "y": 324,
+        "y": 356,
         "width": 192,
-        "height": 90
+        "height": 116
       },
       "zIndex": 8,
       "isDedicatedVisible": true,

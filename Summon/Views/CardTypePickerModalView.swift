@@ -29,7 +29,12 @@ struct CardTypePickerModalView: View {
 
     private var filteredTypes: [CardType] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !trimmed.isEmpty else { return orderedTypes }
+        guard !trimmed.isEmpty else {
+            // Follow visual category order top-to-bottom so arrow keys never jump unpredictably across categories.
+            return CardPickerCategory.allCases.flatMap { cat in
+                orderedTypes.filter { CardBehaviorRegistry.descriptor(for: $0).pickerCategory == cat }
+            }
+        }
         return orderedTypes.filter { type in
             type.displayName.lowercased().contains(trimmed)
                 || type.subtitle.lowercased().contains(trimmed)

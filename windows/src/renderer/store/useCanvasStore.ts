@@ -15,7 +15,7 @@ import {
   WorkspaceMutation,
   WorkspaceMutationResult,
 } from '../../shared/ipcContract';
-import { BacklinkEntry } from '../../shared/referenceGraph';
+import { BacklinkEntry, canReach } from '../../shared/referenceGraph';
 import {
   IndexedCardSearchEntry,
   buildSearchIndex,
@@ -113,7 +113,12 @@ export interface CanvasMirrorState {
   usableSize: Size;
   shiftHeld: boolean;
   activeSnapGuide: SnapGuidePoint | null;
-  activeZoneDrag: { zoneId: string; memberCardIds: string[]; delta: { x: number; y: number } } | null;
+  activeZoneDrag: {
+    zoneId: string;
+    memberCardIds: string[];
+    memberCardIdSet: ReadonlySet<string>;
+    delta: { x: number; y: number };
+  } | null;
   pendingLauncherConfirmCardId: string | null;
   hoveredCardId: string | null;
   highlightedCardId: string | null;
@@ -149,7 +154,14 @@ export interface CanvasMirrorState {
 
   setShiftHeld: (held: boolean) => void;
   setActiveSnapGuide: (pt: SnapGuidePoint | null) => void;
-  setActiveZoneDrag: (drag: { zoneId: string; memberCardIds: string[]; delta: { x: number; y: number } } | null) => void;
+  setActiveZoneDrag: (
+    drag: {
+      zoneId: string;
+      memberCardIds: string[];
+      memberCardIdSet: ReadonlySet<string>;
+      delta: { x: number; y: number };
+    } | null
+  ) => void;
   setPendingLauncherConfirmCardId: (cardId: string | null) => void;
   createZone: (title?: string) => Promise<void>;
   toggleZoneMinimized: (zoneId: string) => Promise<void>;
@@ -196,6 +208,7 @@ let toastTimer: ReturnType<typeof setTimeout> | null = null;
 let subscriptionsWired = false;
 let lastOccludedState = false;
 let occlusionSeq = 0;
+const activeMacroControllers = new Map<string, { cancelled: boolean }>();
 
 function indexFromCards(profileId: string, cardsById: Record<string, Card>): IndexedCardSearchEntry[] {
   return buildSearchIndex(profileId, Object.values(cardsById));
@@ -411,6 +424,7 @@ function hydrateBootstrap(data: WorkspaceBootstrapState): Partial<CanvasMirrorSt
     highContrast: data.highContrast,
     reduceTransparency: Boolean(data.reduceTransparency),
     hotkeyStatus: data.hotkeyStatus,
+    onboardingDismissed: Boolean(data.local.hasCompletedOnboarding),
     searchIndexProfileId: data.activeProfileId,
     searchIndex: indexFromCards(data.activeProfileId, cardsById),
     visibleCardIds: buildVisibleCardIds(data.activeProfileId, cardsById, zonesById),
@@ -533,6 +547,9 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
           aiTaskStatesByCardId: { ...s.aiTaskStatesByCardId, [payload.state.cardId]: payload.state },
           aiBadgeByCardId: { ...s.aiBadgeByCardId, [payload.state.cardId]: payload.badge },
         }));
+        if (payload.openWindow) {
+          get().setOpenAITaskCardId(payload.state.cardId);
+        }
       });
       api.onExternalImportPayload?.((payload) => {
         get().setImportModalPayload(payload);
@@ -625,10 +642,12 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
           const prevCard = s.cardsById[delta.card.id];
           const cardsById = { ...s.cardsById, [delta.card.id]: delta.card };
 
-          const wasVisible = Boolean(
-            prevCard && prevCard.profileId === s.activeProfileId && prevCard.isDedicatedVisible
+          const hiddenByZone = Object.values(s.zonesById).some(
+            (z) => z.profileId === s.activeProfileId && z.isMinimized && z.minimizedCardIds.includes(delta.card.id)
           );
-          const isVisible = delta.card.profileId === s.activeProfileId && delta.card.isDedicatedVisible;
+          const wasVisible = s.visibleCardIds.includes(delta.card.id);
+          const isVisible =
+            delta.card.profileId === s.activeProfileId && delta.card.isDedicatedVisible && !hiddenByZone;
           let visibleCardIds = s.visibleCardIds;
           if (!wasVisible && isVisible) {
             visibleCardIds = [...s.visibleCardIds, delta.card.id];
@@ -683,6 +702,20 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
           };
         }
 
+        case 'zoneDragCommitted': {
+          const zonesById = { ...s.zonesById, [delta.zone.id]: delta.zone };
+          const cardsById = { ...s.cardsById };
+          for (const card of delta.cards) {
+            cardsById[card.id] = card;
+          }
+          return {
+            zonesById,
+            cardsById,
+            activeZoneDrag:
+              s.activeZoneDrag?.zoneId === delta.zone.id ? null : s.activeZoneDrag,
+          };
+        }
+
         case 'zoneDeleted': {
           const zonesById = { ...s.zonesById };
           delete zonesById[delta.zoneId];
@@ -707,16 +740,21 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
           for (const card of Object.values(s.cardsById)) {
             if (card.profileId !== delta.profileId) cardsById[card.id] = card;
           }
+          const zonesById: Record<string, SpatialZone> = {};
+          for (const zone of Object.values(s.zonesById)) {
+            if (zone.profileId !== delta.profileId) zonesById[zone.id] = zone;
+          }
           const activeProfileId = delta.nextActiveProfileId;
           return {
             profiles,
+            zonesById,
             cardsById,
             activeProfileId,
             editingCardId: null,
             editorBackStack: [],
             searchIndexProfileId: activeProfileId,
             searchIndex: indexFromCards(activeProfileId, cardsById),
-            visibleCardIds: buildVisibleCardIds(activeProfileId, cardsById),
+            visibleCardIds: buildVisibleCardIds(activeProfileId, cardsById, zonesById),
             backlinksByTarget: buildBacklinksForProfile(activeProfileId, cardsById),
           };
         }
@@ -730,7 +768,7 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
             highlightedCardId: null,
             searchIndexProfileId: delta.profileId,
             searchIndex: indexFromCards(delta.profileId, s.cardsById),
-            visibleCardIds: buildVisibleCardIds(delta.profileId, s.cardsById),
+            visibleCardIds: buildVisibleCardIds(delta.profileId, s.cardsById, s.zonesById),
             backlinksByTarget: buildBacklinksForProfile(delta.profileId, s.cardsById),
           };
         }
@@ -739,7 +777,10 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
           return { settings: delta.settings };
 
         case 'localSettingsUpdated':
-          return { local: delta.local };
+          return {
+            local: delta.local,
+            onboardingDismissed: Boolean(delta.local.hasCompletedOnboarding) || s.onboardingDismissed,
+          };
 
         case 'draftUpdated':
           return { local: { ...s.local, drafts: delta.drafts as CardDraft[] } };
@@ -822,8 +863,10 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
   commitZoneDrag: async (zoneId, delta, memberCardIds) => {
     const s = get();
     const zone = s.zonesById[zoneId];
-    set({ activeZoneDrag: null });
-    if (!zone) return;
+    if (!zone) {
+      set({ activeZoneDrag: null });
+      return;
+    }
     const cardsToMove = zone.isMinimized ? zone.minimizedCardIds : memberCardIds;
     const nextZone: SpatialZone = zone.isMinimized
       ? {
@@ -849,15 +892,19 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
           },
           updatedAt: new Date().toISOString(),
         };
-    await s.mutate({ type: 'upsertZone', zone: nextZone });
-    for (const cid of cardsToMove) {
-      const c = s.cardsById[cid];
-      if (!c) continue;
-      await s.mutate({
-        type: 'updateCard',
-        cardId: cid,
-        patch: { frame: { ...c.frame, x: c.frame.x + delta.x, y: c.frame.y + delta.y } },
-      });
+    const cardMoves = cardsToMove
+      .map((cid) => {
+        const c = s.cardsById[cid];
+        if (!c) return null;
+        return {
+          cardId: cid,
+          frame: { ...c.frame, x: c.frame.x + delta.x, y: c.frame.y + delta.y },
+        };
+      })
+      .filter((m): m is { cardId: string; frame: Card['frame'] } => m !== null);
+    const res = await s.mutate({ type: 'commitZoneDrag', zone: nextZone, cardMoves });
+    if (!res.ok) {
+      set({ activeZoneDrag: null });
     }
   },
   executeLauncherCard: async (cardId) => {
@@ -934,6 +981,15 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
     });
   },
   executeMacroCard: async (cardId) => {
+    const existingController = activeMacroControllers.get(cardId);
+    if (existingController) {
+      existingController.cancelled = true;
+      activeMacroControllers.delete(cardId);
+      set((st) => ({ aiBadgeByCardId: { ...st.aiBadgeByCardId, [cardId]: 'idle' } }));
+      get().showToast('Macro cancelled.', 'info');
+      return;
+    }
+
     const s = get();
     const card = s.cardsById[cardId];
     if (!card || card.cardType !== 'macro') return;
@@ -958,72 +1014,195 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
       shellDialect: 'posix' as PlaceholderShellDialect,
     };
 
+    const waitForAITaskCompletion = (
+      targetCardId: string,
+      controller: { cancelled: boolean }
+    ): Promise<'completed' | 'failed' | 'cancelled'> =>
+      new Promise((resolve) => {
+        let settled = false;
+        const finish = (outcome: 'completed' | 'failed' | 'cancelled') => {
+          if (settled) return;
+          settled = true;
+          clearInterval(cancelCheck);
+          unsub();
+          resolve(outcome);
+        };
+        const checkState = (st: AITaskRunStatePayload | undefined) => {
+          if (controller.cancelled) return finish('cancelled');
+          if (!st) return;
+          if (st.status === 'completed') finish('completed');
+          else if (st.status === 'failed' || st.status === 'idle') finish('failed');
+        };
+        const unsub = useCanvasStore.subscribe((state) => {
+          checkState(state.aiTaskStatesByCardId[targetCardId]);
+        });
+        const cancelCheck = setInterval(() => {
+          if (controller.cancelled) finish('cancelled');
+        }, 120);
+        checkState(get().aiTaskStatesByCardId[targetCardId]);
+      });
+
     const runSteps = async (values: Record<string, string>) => {
+      const controller = { cancelled: false };
+      activeMacroControllers.set(cardId, controller);
+      set((st) => ({ aiBadgeByCardId: { ...st.aiBadgeByCardId, [cardId]: 'running' } }));
+
+      let didAutoPasteDismiss = false;
       const renderStr = (tpl: string) => renderPlaceholders(parsePlaceholders(tpl, false), values, ctx);
-      for (const step of flat.steps) {
-        if (step.kind === 'delay') {
-          const ms = Math.max(500, Math.min(30000, step.delaySeconds * 1000));
-          await new Promise((r) => setTimeout(r, ms));
-        } else if (step.kind === 'switch_profile' && step.targetProfileId) {
-          await get().mutate({ type: 'switchProfile', profileId: step.targetProfileId });
-        } else if (step.kind === 'pin_toggle' && step.targetCardId) {
-          await window.summon.pinToggle(step.targetCardId);
-        } else if (step.kind === 'card' && step.targetCardId) {
-          const target = get().cardsById[step.targetCardId];
-          if (!target) {
-            if (mp.errorPolicy === 'stop_on_error') {
-              get().showToast('Macro stopped: referenced card missing.', 'error');
-              return;
+      const handleStepFailure = (msg: string): boolean => {
+        if (mp.errorPolicy === 'stop_on_error') {
+          get().showToast(`Macro stopped: ${msg}`, 'error');
+          return true;
+        }
+        return false;
+      };
+
+      try {
+        for (let idx = 0; idx < flat.steps.length; idx++) {
+          if (controller.cancelled) return;
+          const step = flat.steps[idx];
+          const isFinalStep = idx === flat.steps.length - 1;
+
+          if (step.kind === 'delay') {
+            const ms = Math.max(500, Math.min(30000, step.delaySeconds * 1000));
+            const start = Date.now();
+            while (Date.now() - start < ms) {
+              if (controller.cancelled) return;
+              await new Promise((r) => setTimeout(r, Math.min(100, ms - (Date.now() - start))));
             }
-            continue;
-          }
-          if (target.cardType === 'snippet') {
-            const res = resolveCard(target.id, target.profileId, get().cardsById);
-            if (res.ok) await window.summon.writePlainClipboard(renderStr(res.text));
-          } else if (target.cardType === 'terminal') {
-            const cfg = await window.summon.termResolveConfig(target.id);
-            await window.summon.termRunIfIdle({
-              cardId: target.id,
-              effectiveDirectory: cfg.effectiveDirectory,
-              effectiveShell: cfg.effectiveShell,
-              command: renderStr(target.terminalCommand),
-            });
-          } else if (target.cardType === 'browser') {
-            if (step.browserAction === 'close') await window.summon.browserClose(target.id);
-            else if (step.browserAction === 'minimize') await window.summon.browserMinimize(target.id);
-            else await get().expandBrowserCard(target.id, renderStr(target.browserURL));
-          } else if (target.cardType === 'checklist') {
-            const cp = target.typePayload as ChecklistPayload | null;
-            if (cp?.items) {
-              const now = Date.now();
-              await get().mutate({
-                type: 'updateCard',
-                cardId: target.id,
-                patch: {
-                  typePayload: {
-                    ...cp,
-                    items: cp.items.map((i) => ({ ...i, isChecked: Boolean(i.defaultChecked), updatedAtMs: now })),
-                  },
-                },
+          } else if (step.kind === 'switch_profile' && step.targetProfileId) {
+            const r = await get().mutate({ type: 'switchProfile', profileId: step.targetProfileId });
+            if (!r.ok && handleStepFailure(r.error ?? 'Failed to switch profile.')) return;
+          } else if (step.kind === 'pin_toggle' && step.targetCardId) {
+            const action = step.pinAction;
+            const currentlyPinned = Boolean(
+              get().local.cardLocalOverrides[step.targetCardId]?.pinnedState?.isPinned
+            );
+            if ((action === 'pin' && !currentlyPinned) || (action === 'unpin' && currentlyPinned)) {
+              const r = await window.summon.pinToggle(step.targetCardId);
+              if (!r.ok && handleStepFailure(r.error ?? 'Failed to toggle pin.')) return;
+            }
+          } else if (step.kind === 'card' && step.targetCardId) {
+            const target = get().cardsById[step.targetCardId];
+            if (!target) {
+              if (handleStepFailure('Referenced card is missing.')) return;
+              continue;
+            }
+            if (target.cardType === 'snippet') {
+              const rt = await window.summon.aiGetRuntimeOutputs?.().catch(() => undefined);
+              const res = resolveCard(target.id, target.profileId, get().cardsById, {
+                runtimeOutputs: rt,
+                escapeUntrustedPlaceholders: true,
               });
-            }
-          } else if (target.cardType === 'launcher') {
-            const lp = target.typePayload as LauncherPayload | null;
-            if (lp && (lp.kind === 'url' || lp.kind === 'open_target')) {
-              await window.summon.launcherExecute({ kind: lp.kind, target: renderStr(lp.target) });
-            }
-          } else if (target.cardType === 'ai_task') {
-            const rt = await window.summon.aiGetRuntimeOutputs?.().catch(() => undefined);
-            const res = resolveCard(target.id, target.profileId, get().cardsById, { runtimeOutputs: rt });
-            if (res.ok) {
-              await window.summon.aiTaskStart(target.id, renderStr(res.text));
+              if (!res.ok) {
+                if (handleStepFailure(res.message)) return;
+                continue;
+              }
+              const renderedText = renderStr(res.text);
+              if (isFinalStep && mp.dismissOverlayOnComplete && get().local.autoPasteEnabled) {
+                const copyRes = await window.summon.copySnippetAndDismiss({
+                  cardId: target.id,
+                  profileId: target.profileId,
+                  skipAutoPaste: false,
+                  overridePlainText: renderedText,
+                });
+                didAutoPasteDismiss = true;
+                if (!copyRes.ok && handleStepFailure(copyRes.errorMessage ?? 'Copy failed.')) return;
+              } else {
+                await window.summon.writePlainClipboard(renderedText);
+              }
+            } else if (target.cardType === 'terminal') {
+              const cfg = await window.summon.termResolveConfig(target.id);
+              const r = await window.summon.termRunIfIdle({
+                cardId: target.id,
+                effectiveDirectory: cfg.effectiveDirectory,
+                effectiveShell: cfg.effectiveShell,
+                command: renderStr(target.terminalCommand),
+              });
+              if (!r.ok && handleStepFailure(r.error ?? 'Terminal command failed.')) return;
+            } else if (target.cardType === 'browser') {
+              if (step.browserAction === 'close') await window.summon.browserClose(target.id);
+              else if (step.browserAction === 'minimize') await window.summon.browserMinimize(target.id);
+              else await get().expandBrowserCard(target.id, renderStr(target.browserURL));
+            } else if (target.cardType === 'checklist') {
+              const cp = target.typePayload as ChecklistPayload | null;
+              if (cp?.items) {
+                const now = Date.now();
+                const r = await get().mutate({
+                  type: 'updateCard',
+                  cardId: target.id,
+                  patch: {
+                    typePayload: {
+                      ...cp,
+                      items: cp.items.map((i) => ({ ...i, isChecked: Boolean(i.defaultChecked), updatedAtMs: now })),
+                    },
+                  },
+                });
+                if (!r.ok && handleStepFailure(r.error ?? 'Failed to reset checklist.')) return;
+              }
+            } else if (target.cardType === 'launcher') {
+              const lp = target.typePayload as LauncherPayload | null;
+              if (lp?.kind === 'system_preset') {
+                const renderedTarget = renderStr(lp.target);
+                if (renderedTarget.startsWith('switch_profile:')) {
+                  await get().mutate({
+                    type: 'switchProfile',
+                    profileId: renderedTarget.slice('switch_profile:'.length),
+                  });
+                } else if (renderedTarget === 'unpin_all') {
+                  await window.summon.pinUnpinAll();
+                } else if (renderedTarget === 'clear_clipboard') {
+                  await window.summon.writePlainClipboard('');
+                } else if (renderedTarget === 'copy_datetime') {
+                  await window.summon.writePlainClipboard(new Date().toISOString());
+                }
+              } else if (lp && (lp.kind === 'url' || lp.kind === 'open_target')) {
+                const r = await window.summon.launcherExecute({ kind: lp.kind, target: renderStr(lp.target) });
+                if (!r.ok && handleStepFailure(r.error ?? 'Launcher failed.')) return;
+              }
+            } else if (target.cardType === 'ai_task') {
+              const rt = await window.summon.aiGetRuntimeOutputs?.().catch(() => undefined);
+              const res = resolveCard(target.id, target.profileId, get().cardsById, {
+                runtimeOutputs: rt,
+                escapeUntrustedPlaceholders: true,
+              });
+              if (!res.ok) {
+                if (handleStepFailure(res.message)) return;
+                continue;
+              }
+              const started = await window.summon.aiTaskStart(target.id, renderStr(res.text));
+              if (!started) {
+                if (handleStepFailure(`Failed to start AI Task “${target.title}”.`)) return;
+                continue;
+              }
+              set((st) => ({
+                aiTaskStatesByCardId: { ...st.aiTaskStatesByCardId, [target.id]: started },
+              }));
+              const laterStepDependsOnAI = flat.steps
+                .slice(idx + 1)
+                .some(
+                  (later) =>
+                    later.kind === 'card' &&
+                    later.targetCardId &&
+                    canReach(later.targetCardId, target.id, target.profileId, get().cardsById)
+                );
+              if (step.aiRunMode === 'wait' || laterStepDependsOnAI) {
+                const outcome = await waitForAITaskCompletion(target.id, controller);
+                if (outcome === 'cancelled') return;
+                if (outcome === 'failed' && handleStepFailure(`AI Task “${target.title}” did not complete.`)) return;
+              }
             }
           }
         }
-      }
-      get().showToast(`Macro “${card.title}” completed (${flat.steps.length} steps)`, 'info');
-      if (mp.dismissOverlayOnComplete) {
-        void window.summon.hideOverlay({ restoreFocus: false, fastFade: true });
+        get().showToast(`Macro “${card.title}” completed (${flat.steps.length} steps)`, 'info');
+        if (mp.dismissOverlayOnComplete && !didAutoPasteDismiss) {
+          void window.summon.hideOverlay({ restoreFocus: false, fastFade: true });
+        }
+      } finally {
+        if (activeMacroControllers.get(cardId) === controller) {
+          activeMacroControllers.delete(cardId);
+        }
+        set((st) => ({ aiBadgeByCardId: { ...st.aiBadgeByCardId, [cardId]: 'idle' } }));
       }
     };
 
@@ -1103,7 +1282,10 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
   },
 
   setIsPeekingOverlay: (peeking) => set({ isPeekingOverlay: peeking }),
-  setProfileLocked: (locked) => set({ isProfileLocked: locked }),
+  setProfileLocked: (locked) => {
+    set({ isProfileLocked: locked });
+    void window.summon.setProfileLocked?.(locked);
+  },
   setAutoSwitchedAppName: (name) => set({ autoSwitchedAppName: name }),
 
   setCardTypePickerOpen: (open) => {
@@ -1122,12 +1304,8 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
   },
 
   dismissOnboarding: () => {
-    try {
-      window.localStorage?.setItem('summon.onboardingDismissed', '1');
-    } catch {
-      // ignore
-    }
     set({ onboardingDismissed: true, starterBoardsModalOpen: false });
+    void get().mutate({ type: 'updateLocalSettings', patch: { hasCompletedOnboarding: true } });
     void get().syncBrowserOcclusion();
   },
 
@@ -1194,6 +1372,8 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
 
   syncBrowserOcclusion: async () => {
     const s = get();
+    const showFirstRunOnboarding =
+      s.initialized && !s.onboardingDismissed && Object.keys(s.cardsById).length === 0;
     const shouldOcclude = Boolean(
       s.editingCardId ||
         s.activeFillerSession ||
@@ -1203,6 +1383,7 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
         s.cardTypePickerOpen ||
         s.profileModalOpen ||
         s.starterBoardsModalOpen ||
+        showFirstRunOnboarding ||
         s.themePopoverOpen ||
         s.trashModalOpen ||
         s.exportModalScope ||
@@ -1301,7 +1482,11 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
     };
 
     if (card.cardType === 'snippet') {
-      const resolved = resolveCard(card.id, card.profileId, cardsById);
+      const runtimeOutputs = await window.summon.aiGetRuntimeOutputs?.().catch(() => undefined);
+      const resolved = resolveCard(card.id, card.profileId, cardsById, {
+        runtimeOutputs,
+        escapeUntrustedPlaceholders: true,
+      });
       if (!resolved.ok) {
         showToast(resolved.message, 'error');
         return;
@@ -1374,7 +1559,10 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
         return;
       }
       const runtimeOutputs = await window.summon.aiGetRuntimeOutputs?.().catch(() => undefined);
-      const resolved = resolveCard(card.id, card.profileId, cardsById, { runtimeOutputs });
+      const resolved = resolveCard(card.id, card.profileId, cardsById, {
+        runtimeOutputs,
+        escapeUntrustedPlaceholders: true,
+      });
       if (!resolved.ok) {
         showToast(resolved.message, 'error');
         return;
@@ -1458,7 +1646,15 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
       s.setExportModalScope(null);
       return true;
     }
-    // 3. Profile management, Theme Studio popover & Workspace Trash modal
+    // 3. Profile management, Starter Boards / Onboarding, Theme Studio popover & Workspace Trash modal
+    if (s.starterBoardsModalOpen) {
+      s.setStarterBoardsModalOpen(false);
+      return true;
+    }
+    if (s.initialized && !s.onboardingDismissed && Object.keys(s.cardsById).length === 0) {
+      s.dismissOnboarding();
+      return true;
+    }
     if (s.trashModalOpen) {
       s.setTrashModalOpen(false);
       return true;

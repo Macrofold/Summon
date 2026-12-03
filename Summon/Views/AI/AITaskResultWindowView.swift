@@ -46,7 +46,7 @@ struct AITaskResultWindowView: View {
                         .font(.system(size: 13.5, weight: .semibold))
                         .lineLimit(1)
                     HStack(spacing: 6) {
-                        Text("\(payload.providerId) · \(payload.modelId)")
+                        Text(formatAIProviderDisplayName(providerId: payload.providerId, modelId: payload.modelId, registry: store.aiAgentRegistry))
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                         if let wt = runState.worktree {
@@ -165,26 +165,42 @@ struct AITaskResultWindowView: View {
                 }
                 .background(Color.black.opacity(0.24))
             } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 12) {
-                        if let err = runState.errorMessage {
-                            HStack(spacing: 8) {
-                                Image(systemName: "xmark.octagon.fill").foregroundStyle(.red)
-                                Text(err)
-                                    .font(.system(size: 12.5))
-                                    .foregroundStyle(.red)
-                                    .textSelection(.enabled)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 12) {
+                            if let err = runState.errorMessage {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "xmark.octagon.fill").foregroundStyle(.red)
+                                    Text(err)
+                                        .font(.system(size: 12.5))
+                                        .foregroundStyle(.red)
+                                        .textSelection(.enabled)
+                                }
+                                .padding(10)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(RoundedRectangle(cornerRadius: 9).fill(Color.red.opacity(0.1)))
                             }
-                            .padding(10)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(RoundedRectangle(cornerRadius: 9).fill(Color.red.opacity(0.1)))
-                        }
 
-                        ForEach(runState.messages) { msg in
-                            messageBubble(for: msg)
+                            ForEach(runState.messages) { msg in
+                                messageBubble(for: msg)
+                                    .id(msg.id)
+                            }
+                            Color.clear
+                                .frame(height: 1)
+                                .id("ai-task-bottom-anchor")
+                        }
+                        .padding(14)
+                    }
+                    .onChange(of: runState.messages.count) { _, _ in
+                        withAnimation(.easeOut(duration: 0.14)) {
+                            proxy.scrollTo("ai-task-bottom-anchor", anchor: .bottom)
                         }
                     }
-                    .padding(14)
+                    .onChange(of: runState.status) { _, _ in
+                        withAnimation(.easeOut(duration: 0.14)) {
+                            proxy.scrollTo("ai-task-bottom-anchor", anchor: .bottom)
+                        }
+                    }
                 }
             }
 
@@ -195,6 +211,7 @@ struct AITaskResultWindowView: View {
                 TextField("Send a follow-up message in this session…", text: $replyDraft)
                     .textFieldStyle(.plain)
                     .font(.system(size: 13))
+                    .disabled(runState.status == .running || runState.status == .needsInput)
                     .onSubmit {
                         submitFollowUp()
                     }
@@ -206,7 +223,7 @@ struct AITaskResultWindowView: View {
                         .foregroundStyle(replyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .secondary : theme.accent)
                 }
                 .buttonStyle(.plain)
-                .disabled(replyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || runState.status == .running)
+                .disabled(replyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || runState.status == .running || runState.status == .needsInput)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
@@ -339,18 +356,7 @@ struct AITaskResultWindowView: View {
             }
 
             if !msg.markdown.isEmpty {
-                let attributed = (try? AttributedString(markdown: msg.markdown, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
-                if let attributed {
-                    Text(attributed)
-                        .font(.system(size: 13))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .textSelection(.enabled)
-                } else {
-                    Text(msg.markdown)
-                        .font(.system(size: 13))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .textSelection(.enabled)
-                }
+                BlockMarkdownView(markdown: msg.markdown, foregroundColor: .primary, fontSize: 13)
             } else if !isUser && runState.status == .running {
                 Text(runState.statusSubtitle.isEmpty ? "Working…" : runState.statusSubtitle)
                     .font(.system(size: 12))

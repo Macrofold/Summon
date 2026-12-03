@@ -58,6 +58,7 @@ export type WorkspaceMutation =
   | { type: 'updateProfileMasterListScroll'; profileId: string; scrollOffset: number }
   | { type: 'updateProfileAppBindings'; profileId: string; appBindings: AppBindingRule[] }
   | { type: 'upsertZone'; zone: SpatialZone }
+  | { type: 'commitZoneDrag'; zone: SpatialZone; cardMoves: Array<{ cardId: string; frame: StoredRect }> }
   | { type: 'deleteZone'; zoneId: string; deleteContainedCards?: boolean }
   | {
       type: 'createCard';
@@ -121,6 +122,7 @@ export type WorkspaceDeltaEvent =
   | { kind: 'cardUpserted'; card: Card }
   | { kind: 'cardDeleted'; cardId: string }
   | { kind: 'zoneUpserted'; zone: SpatialZone }
+  | { kind: 'zoneDragCommitted'; zone: SpatialZone; cards: Card[] }
   | { kind: 'zoneDeleted'; zoneId: string }
   | { kind: 'profileUpserted'; profile: Profile }
   | { kind: 'profileDeleted'; profileId: string; nextActiveProfileId: string }
@@ -302,6 +304,8 @@ export const IPC_CHANNELS = {
   OVERLAY_HIDE: 'overlay:hide',
   OVERLAY_OPEN_SETTINGS: 'overlay:openSettings',
   OVERLAY_SET_AUXILIARY_MODAL: 'overlay:setAuxiliaryModal',
+  OVERLAY_SET_PROFILE_LOCKED: 'overlay:setProfileLocked',
+  OVERLAY_PROMOTE_PEEK: 'overlay:promotePeek',
   HOTKEY_REGISTER: 'hotkey:register',
   OVERLAY_SHOWN: 'overlay:shown',
   OVERLAY_HIDDEN: 'overlay:hidden',
@@ -407,6 +411,7 @@ export const IPC_CHANNELS = {
   // Wave 3 Workbench Cards (File Board & Launcher) (`EXP04`, `EXP06`)
   FILE_BOARD_PICK_FILES: 'fileBoard:pickFiles',
   FILE_BOARD_STAGE_FILE: 'fileBoard:stageFile',
+  FILE_BOARD_PASTE_CLIPBOARD: 'fileBoard:pasteClipboard',
   FILE_BOARD_START_OUTWARD_DRAG: 'fileBoard:startOutwardDrag',
   FILE_BOARD_OPEN_ITEM: 'fileBoard:openItem',
   LAUNCHER_EXECUTE: 'launcher:execute',
@@ -553,6 +558,8 @@ export interface SummonPreloadAPI {
   hideOverlay(opts?: { restoreFocus?: boolean; fastFade?: boolean }): Promise<void>;
   openSettings(): Promise<void>;
   setAuxiliaryModal(open: boolean): Promise<void>;
+  setProfileLocked(locked: boolean): Promise<void>;
+  promotePeek(): Promise<void>;
   registerHotkey(accelerator: string): Promise<HotkeyRegistrationStatus>;
   onOverlayShown(listener: (payload: OverlayShownPayload) => void): () => void;
   onOverlayHidden(listener: () => void): () => void;
@@ -667,19 +674,26 @@ export interface SummonPreloadAPI {
   } | null>;
   aiTaskCleanUp(cardId: string, opts?: { force?: boolean; keepBranch?: boolean }): Promise<void>;
   aiTaskSetOpenWindow(cardId: string | null): Promise<void>;
-  onAITaskStateChanged(listener: (payload: { state: AITaskRunStatePayload; badge: string }) => void): () => void;
+  onAITaskStateChanged(
+    listener: (payload: { state: AITaskRunStatePayload; badge: string; openWindow?: boolean }) => void
+  ): () => void;
   aiGetRuntimeOutputs(): Promise<{
     terminalLinesByCardId: Record<string, string[]>;
     aiTaskOutputByCardId: Record<string, string>;
   }>;
 
   // Wave 3 Workbench Cards (`EXP04`, `EXP06`)
+  getPathForFile(file: File): string;
   fileBoardPickFiles(): Promise<string[]>;
   fileBoardStageFile(req: {
     filePath: string;
     mode: 'managed' | 'shortcut';
     remainingBoardVaultBytes: number;
-  }): Promise<{ ok: boolean; item?: import('./types').FileBoardItem; error?: string }>;
+  }): Promise<{ ok: boolean; item?: import('./types').FileBoardItem; oversized?: boolean; error?: string }>;
+  fileBoardPasteClipboard(req: {
+    mode: 'managed' | 'shortcut';
+    remainingBoardVaultBytes: number;
+  }): Promise<{ ok: boolean; items?: import('./types').FileBoardItem[]; oversizedPath?: string; error?: string }>;
   fileBoardStartOutwardDrag(
     items: Array<{
       mode: 'managed' | 'shortcut';

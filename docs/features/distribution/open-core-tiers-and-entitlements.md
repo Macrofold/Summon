@@ -1,7 +1,7 @@
 # Feature Spec: Open-Core Tiers, Entitlements & Open-Source Distribution
 
 - **Applies To:** macOS (`Summon Direct` & `Summon` App Store), Windows (`Summon Windows`), Hosted Web Account Portal (`https://account.getsummon.app`), and Public Open-Source Repository (`Macrofold/Summon`)
-- **Status:** Canonical Target Specification *(Core Basic 3-workspace / 50-card cap & Sync/Billing entitlement scaffolding exist today; `$29` one-time Pro + `$3.99/mo` Cloud Sync pricing agreed — see [MVP Rollout Plan](../../roadmap/mvp.md) & [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
+- **Status:** Canonical Specification *(`$29` one-time Pro + `$3.99/mo` Cloud Sync entitlement split implemented & automated-verified across macOS, Windows, backend, and web portal with runtime paid gates toggled off until live Auth0/Stripe/App Store Connect keys are provisioned — see [MVP Rollout Plan](../../roadmap/mvp.md) & [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
 - **Related Specs:** [MVP Rollout Plan](../../roadmap/mvp.md), [Accounts & Authentication](../sync/accounts-and-authentication.md), [Personal Cloud Sync](../sync/personal-cloud-sync.md), [Version History](../sync/version-history.md), [Themes & Theme Studio](../appearance/themes-and-theme-studio.md), [Onboarding & Starter Boards](../workspace/onboarding-and-starter-boards.md), [JSON Import & Export](../storage/json-import-export.md)
 
 ## Maintained records
@@ -41,7 +41,7 @@ Summon follows a **community-first, transparent Open-Core model**:
 ## 3. Non-Destructive Downgrade & Calm Upgrade UX
 
 ### 3.1 Strict Non-Destructive Downgrade Contract
-Whenever a user's **14-day Pro trial** ends or a **Pro subscription** lapses (returning the installation to **Basic**):
+Whenever a user's **14-day Pro trial** ends or a **Cloud Sync subscription** lapses (without a `$29` one-time Pro unlock, returning the installation to **Basic**; note that cancelling Cloud Sync never revokes a purchased `$29` one-time Pro unlock):
 1. **Zero Data Loss or Lockout:**
    - Every existing Workspace (even if > 3) and every existing Card (even if > 50, and **regardless of card type**—including existing Launcher, Macro, Timer, File Board, AI Task, AI Quick Chat, or Color Palette cards!) remains **100% readable, searchable, runnable/copyable locally, and exportable via `.summon.json` forever**.
    - Existing cards containing `{{placeholders}}`, saved **Presets**, or cross-type `@` references continue resolving cleanly so active daily workflows never suddenly break mid-week.

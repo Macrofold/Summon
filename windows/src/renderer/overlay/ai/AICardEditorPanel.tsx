@@ -1,6 +1,6 @@
 // Modular Card Editor sections for `ai_task`, `ai_chat`, and `TokenMetricsFooter` (`EXP07`, `EXP09`).
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AIAgentRegistrySnapshotPayload } from '../../../shared/ipcContract';
 import { analyzeCardTokens, formatDetailedTokenFooter } from '../../../shared/tokenEstimator';
 import {
@@ -13,16 +13,43 @@ import {
   Card,
 } from '../../../shared/types';
 import { useCanvasStore } from '../../store/useCanvasStore';
+import { SnippetEditor } from '../SnippetEditor';
+
+const TOKEN_BUDGET_PRESETS: ReadonlyArray<{ label: string; value: number | null }> = [
+  { label: 'No budget warning', value: null },
+  { label: '4,000 tokens', value: 4_000 },
+  { label: '8,000 tokens', value: 8_000 },
+  { label: '16,000 tokens', value: 16_000 },
+  { label: '32,000 tokens', value: 32_000 },
+  { label: '128,000 tokens', value: 128_000 },
+];
 
 export const TokenMetricsFooter: React.FC<{ card: Card }> = ({ card }) => {
   const cardsById = useCanvasStore((s) => s.cardsById);
+  const mutate = useCanvasStore((s) => s.mutate);
   const [open, setOpen] = useState(false);
+  const [report, setReport] = useState(() => analyzeCardTokens(card, cardsById));
 
-  const report = useMemo(() => analyzeCardTokens(card, cardsById), [card, cardsById]);
+  // Debounce token analysis (180 ms) so typing in large composed prompts stays silky smooth
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setReport(analyzeCardTokens(card, cardsById));
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [card, cardsById]);
 
   if (card.cardType !== 'snippet' && card.cardType !== 'scratchpad' && card.cardType !== 'ai_task') {
     return null;
   }
+
+  const updateBudgetWarning = (limit: number | null) => {
+    const prev = (card.typePayload ?? {}) as Record<string, unknown>;
+    void mutate({
+      type: 'updateCard',
+      cardId: card.id,
+      patch: { typePayload: { ...prev, tokenBudgetWarning: limit } as Card['typePayload'] },
+    });
+  };
 
   return (
     <div style={{ position: 'relative' }}>
@@ -50,12 +77,12 @@ export const TokenMetricsFooter: React.FC<{ card: Card }> = ({ card }) => {
             bottom: '100%',
             right: 0,
             marginBottom: 8,
-            width: 270,
+            width: 280,
             padding: 12,
             zIndex: 900,
             display: 'flex',
             flexDirection: 'column',
-            gap: 6,
+            gap: 8,
           }}
         >
           <div style={{ fontWeight: 700, fontSize: 12 }}>Resolved Output Breakdown</div>
@@ -71,6 +98,21 @@ export const TokenMetricsFooter: React.FC<{ card: Card }> = ({ card }) => {
               </div>
             ))
           )}
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, paddingTop: 6, borderTop: '1px solid var(--border)' }}>
+            <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>Token Budget Warning</span>
+            <select
+              className="summon-input"
+              style={{ fontSize: 11.5, padding: '3px 6px' }}
+              value={report.budgetLimit ?? ''}
+              onChange={(e) => updateBudgetWarning(e.target.value ? Number(e.target.value) : null)}
+            >
+              {TOKEN_BUDGET_PRESETS.map((opt) => (
+                <option key={opt.label} value={opt.value ?? ''}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
       )}
     </div>
@@ -106,7 +148,6 @@ export const AICardEditorPanel: React.FC<{ card: Card }> = ({ card }) => {
       permissionMode: 'interactive',
       expandedFrame: null,
     };
-    const promptText = p.promptSegments.map((seg) => (seg.type === 'text' ? seg.text : '')).join('');
     const groups = registry?.groupedOptionsForTask ?? [];
     const currentKey = `${p.providerId}|${p.modelId}`;
     const isCLI = p.providerId.startsWith('agent:');
@@ -160,19 +201,18 @@ export const AICardEditorPanel: React.FC<{ card: Card }> = ({ card }) => {
           </select>
         </label>
 
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>Task Prompt (supports &#123;&#123;placeholders&#125;&#125;)</span>
-          <textarea
-            className="summon-input"
-            rows={4}
-            value={promptText}
-            onChange={(e) =>
-              patchPayload({
-                promptSegments: e.target.value ? [{ type: 'text', text: e.target.value }] : [],
-              })
-            }
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+            Task Prompt (supports @Card references &amp; &#123;&#123;placeholders&#125;&#125;)
+          </span>
+          <SnippetEditor
+            cardId={card.id}
+            profileId={card.profileId}
+            cardTitle={card.title}
+            segments={p.promptSegments}
+            onChangeSegments={(nextSegments) => patchPayload({ promptSegments: nextSegments })}
           />
-        </label>
+        </div>
 
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>System Instructions (Optional)</span>

@@ -16,12 +16,13 @@ public final class AIQuickChatManager {
     public private(set) var windowStateByCardId: [UUID: AIQuickChatWindowState] = [:]
     public private(set) var activeWorktreeByCardId: [UUID: ManagedWorktreeInfo] = [:]
     public private(set) var statusErrorByCardId: [UUID: String] = [:]
+    public private(set) var sessionsByCardId: [UUID: TerminalSession] = [:]
     public var expandedCardId: UUID? = nil
 
     @ObservationIgnored public let registry: AIAgentRegistry
     @ObservationIgnored public let worktreeManager: GitWorktreeManager
     @ObservationIgnored private weak var runtimeRegistry: ActiveCardRuntimeRegistry?
-    @ObservationIgnored private var sessionsByCardId: [UUID: TerminalSession] = [:]
+    @ObservationIgnored private var bootTasksByCardId: [UUID: Task<Void, Never>] = [:]
 
     public init(
         registry: AIAgentRegistry,
@@ -78,7 +79,9 @@ public final class AIQuickChatManager {
         return (info, status)
     }
 
-    public func endAndCleanUp(cardId: UUID, forceDeleteWorktree: Bool = false, keepBranch: Bool = false) async {
+    /// Synchronously cancels any in-flight boot task and terminates the PTY (used when deleting cards).
+    public func stopAndReset(cardId: UUID) {
+        bootTasksByCardId.removeValue(forKey: cardId)?.cancel()
         sessionsByCardId[cardId]?.terminate()
         sessionsByCardId.removeValue(forKey: cardId)
         windowStateByCardId.removeValue(forKey: cardId)
@@ -86,10 +89,14 @@ public final class AIQuickChatManager {
         if expandedCardId == cardId {
             expandedCardId = nil
         }
+        runtimeRegistry?.clearState(for: cardId)
+    }
+
+    public func endAndCleanUp(cardId: UUID, forceDeleteWorktree: Bool = false, keepBranch: Bool = false) async {
+        stopAndReset(cardId: cardId)
         if let info = activeWorktreeByCardId.removeValue(forKey: cardId) {
             try? await worktreeManager.removeWorktree(info, force: forceDeleteWorktree, keepBranch: keepBranch)
         }
-        runtimeRegistry?.clearState(for: cardId)
     }
 
     public func restartNewSession(card: Card, workingDirectoryOverride: String? = nil, forceDeleteWorktree: Bool = false, keepBranch: Bool = false) async {
@@ -98,6 +105,10 @@ public final class AIQuickChatManager {
     }
 
     public func terminateAll() {
+        for task in bootTasksByCardId.values {
+            task.cancel()
+        }
+        bootTasksByCardId.removeAll()
         for session in sessionsByCardId.values {
             session.terminate()
         }
@@ -111,12 +122,22 @@ public final class AIQuickChatManager {
     private func bootSession(for card: Card, workingDirectoryOverride: String?) {
         let payload = card.typePayload.aiChatPayload ?? AIChatPayload()
         let cardId = card.id
+        let canonicalProvider = canonicalizeAIProviderId(payload.providerId)
 
         #if DIRECT_DISTRIBUTION
-        Task { @MainActor [weak self] in
+        bootTasksByCardId[cardId]?.cancel()
+        let task = Task { @MainActor [weak self] in
             guard let self else { return }
+            defer { self.bootTasksByCardId.removeValue(forKey: cardId) }
+
             if self.registry.detectedCLIAgents.isEmpty {
                 await self.registry.refreshAll()
+            }
+            guard !Task.isCancelled else { return }
+
+            guard let exePath = self.registry.resolvedExecutablePath(for: canonicalProvider) else {
+                self.statusErrorByCardId[cardId] = "CLI agent (\(canonicalProvider)) was not found in your PATH. Install or sign in via Settings → AI & Agents."
+                return
             }
 
             let baseDir = workingDirectoryOverride ?? payload.workingDirectory
@@ -132,25 +153,30 @@ public final class AIQuickChatManager {
                         branchPattern: "summon/chat-{slug}-{ts}",
                         copyUntrackedEnv: payload.copyUntrackedEnv
                     )
+                    if Task.isCancelled {
+                        try? await self.worktreeManager.removeWorktree(wt, force: true, keepBranch: false)
+                        return
+                    }
                     self.activeWorktreeByCardId[cardId] = wt
                     effectiveDir = wt.worktreePath
                 } catch {
-                    self.statusErrorByCardId[cardId] = error.localizedDescription
+                    if !Task.isCancelled {
+                        self.statusErrorByCardId[cardId] = error.localizedDescription
+                    }
                     return
                 }
             }
 
-            guard let exePath = self.registry.resolvedExecutablePath(for: payload.providerId) else {
-                self.statusErrorByCardId[cardId] = "CLI agent (\(payload.providerId)) was not found in your PATH. Install or sign in via Settings → AI & Agents."
-                return
-            }
-
+            guard !Task.isCancelled else { return }
             let args = Self.interactiveArgs(
-                providerId: payload.providerId,
+                providerId: canonicalProvider,
                 modelId: payload.modelId,
-                customProfile: self.registry.customProfile(for: payload.providerId)
+                customProfile: self.registry.customProfile(for: canonicalProvider)
             )
             let session = self.sessionsByCardId[cardId] ?? TerminalSession(cardId: cardId, workingDirectory: effectiveDir)
+            session.onProcessTerminated = { [weak self] _ in
+                self?.runtimeRegistry?.clearState(for: cardId)
+            }
             self.sessionsByCardId[cardId] = session
             session.startInteractiveExecutable(
                 executable: exePath,
@@ -163,11 +189,12 @@ public final class AIQuickChatManager {
             let kickoff = payload.initialPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
             if !kickoff.isEmpty {
                 try? await Task.sleep(nanoseconds: 800_000_000)
-                if session.isStarted {
+                if !Task.isCancelled && session.isStarted {
                     session.sendInput(kickoff + "\r")
                 }
             }
         }
+        bootTasksByCardId[cardId] = task
         #else
         statusErrorByCardId[cardId] = "Interactive AI Quick Chat cards run local CLI agents and require Summon Direct."
         #endif

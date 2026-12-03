@@ -3,10 +3,12 @@ import type { ObjectStorageService } from '../sync/assetsHandler';
 import { SYNC_QUOTAS, type AssetRow } from '../types';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const ORPHAN_ASSET_GRACE_MS = 60 * 60 * 1000; // 1-hour grace window for in-flight presigned uploads
 
 export interface NightlyCleanupSummary {
   prunedAutoRevisions: number;
   purgedTrashCards: number;
+  purgedTrashZones: number;
   purgedTrashWorkspaces: number;
   purgedExpiredArchives: number;
   prunedAppliedMutations: number;
@@ -51,7 +53,7 @@ export async function runNightlyCleanup(params: {
     addFreedBytes(rev.owner_user_id, Number(rev.byte_size ?? 0));
   }
 
-  // 2. Purge Trash cards and workspaces older than 30 days, along with their revisions, and reclaim full row bytes.
+  // 2. Purge Trash cards, zones, and workspaces older than 30 days, reclaiming cascade card bytes and batched revisions.
   const purgedCards = await params.db.query<Record<string, unknown>>(
     `/* query:cleanup.purgeExpiredTrashCards */
      DELETE FROM cards
@@ -59,19 +61,48 @@ export async function runNightlyCleanup(params: {
      RETURNING *`,
     [trashCutoff.toISOString()]
   );
-  for (const card of purgedCards.rows) {
+  const purgedCascadeCards = await params.db.query<Record<string, unknown>>(
+    `/* query:cleanup.purgeCardsOfExpiredWorkspaces */
+     DELETE FROM cards
+     WHERE workspace_id IN (
+       SELECT id FROM workspaces WHERE deleted_at IS NOT NULL AND deleted_at < $1
+     )
+     RETURNING *`,
+    [trashCutoff.toISOString()]
+  );
+  const allPurgedCards = [...purgedCards.rows, ...purgedCascadeCards.rows];
+  const cardIdsByOwner = new Map<string, string[]>();
+  for (const card of allPurgedCards) {
     const ownerId = String(card.owner_user_id);
     const cardId = String(card.id);
     addFreedBytes(ownerId, Buffer.byteLength(JSON.stringify(card), 'utf8'));
+    const list = cardIdsByOwner.get(ownerId) ?? [];
+    list.push(cardId);
+    cardIdsByOwner.set(ownerId, list);
+  }
+  for (const [ownerId, cardIds] of cardIdsByOwner.entries()) {
     const revFreed = await params.db.query<{ total_bytes: number | string }>(
-      `/* query:card_revisions.deleteByCardId */
+      `/* query:card_revisions.deleteByCardIds */
        WITH deleted AS (
-         DELETE FROM card_revisions WHERE owner_user_id = $1 AND card_id = $2 RETURNING byte_size
+         DELETE FROM card_revisions
+         WHERE owner_user_id = $1 AND card_id = ANY($2::uuid[])
+         RETURNING byte_size
        )
        SELECT COALESCE(SUM(byte_size), 0)::bigint AS total_bytes FROM deleted`,
-      [ownerId, cardId]
+      [ownerId, cardIds]
     );
     addFreedBytes(ownerId, Number(revFreed.rows[0]?.total_bytes ?? 0));
+  }
+
+  const purgedZones = await params.db.query<Record<string, unknown>>(
+    `/* query:cleanup.purgeExpiredTrashZones */
+     DELETE FROM zones
+     WHERE deleted_at IS NOT NULL AND deleted_at < $1
+     RETURNING *`,
+    [trashCutoff.toISOString()]
+  );
+  for (const zone of purgedZones.rows) {
+    addFreedBytes(String(zone.owner_user_id), Buffer.byteLength(JSON.stringify(zone), 'utf8'));
   }
 
   const purgedWorkspaces = await params.db.query<Record<string, unknown>>(
@@ -81,17 +112,25 @@ export async function runNightlyCleanup(params: {
      RETURNING *`,
     [trashCutoff.toISOString()]
   );
+  const wsIdsByOwner = new Map<string, string[]>();
   for (const ws of purgedWorkspaces.rows) {
     const ownerId = String(ws.owner_user_id);
     const wsId = String(ws.id);
     addFreedBytes(ownerId, Buffer.byteLength(JSON.stringify(ws), 'utf8'));
+    const list = wsIdsByOwner.get(ownerId) ?? [];
+    list.push(wsId);
+    wsIdsByOwner.set(ownerId, list);
+  }
+  for (const [ownerId, wsIds] of wsIdsByOwner.entries()) {
     const revFreed = await params.db.query<{ total_bytes: number | string }>(
-      `/* query:card_revisions.deleteByWorkspaceId */
+      `/* query:card_revisions.deleteByWorkspaceIds */
        WITH deleted AS (
-         DELETE FROM card_revisions WHERE owner_user_id = $1 AND workspace_id = $2 RETURNING byte_size
+         DELETE FROM card_revisions
+         WHERE owner_user_id = $1 AND workspace_id = ANY($2::uuid[])
+         RETURNING byte_size
        )
        SELECT COALESCE(SUM(byte_size), 0)::bigint AS total_bytes FROM deleted`,
-      [ownerId, wsId]
+      [ownerId, wsIds]
     );
     addFreedBytes(ownerId, Number(revFreed.rows[0]?.total_bytes ?? 0));
   }
@@ -161,44 +200,66 @@ export async function runNightlyCleanup(params: {
   );
 
   // 5. Garbage-collect orphan assets unreferenced by any surviving card (label image OR File Board vault) OR revision snapshot.
+  // Uses a set-based CTE + 1-hour upload grace window so in-flight presigned uploads are never deleted before card sync lands.
+  const orphanGraceCutoff = new Date(now.getTime() - ORPHAN_ASSET_GRACE_MS);
   const orphanAssets = await params.db.query<AssetRow>(
     `/* query:cleanup.findOrphanAssets */
-     SELECT a.* FROM assets a
-     WHERE NOT EXISTS (
-       SELECT 1 FROM cards c
-       WHERE c.owner_user_id = a.owner_user_id
-         AND (
-           c.image_asset_id = a.sha256
-           OR c.type_payload::text LIKE '%' || TRIM(a.sha256) || '%'
-         )
+     WITH referenced AS (
+       SELECT owner_user_id, LOWER(TRIM(image_asset_id)) AS sha256
+       FROM cards
+       WHERE image_asset_id IS NOT NULL
+       UNION
+       SELECT c.owner_user_id, LOWER(TRIM(item->>'vaultAssetHash')) AS sha256
+       FROM cards c,
+            LATERAL jsonb_array_elements(
+              CASE WHEN jsonb_typeof(c.type_payload->'items') = 'array' THEN c.type_payload->'items' ELSE '[]'::jsonb END
+            ) AS item
+       WHERE c.card_type = 'file_board'
+         AND item ? 'vaultAssetHash'
+       UNION
+       SELECT owner_user_id, LOWER(TRIM(snapshot->>'imageAssetId')) AS sha256
+       FROM card_revisions
+       WHERE snapshot ? 'imageAssetId' AND snapshot->>'imageAssetId' IS NOT NULL
+       UNION
+       SELECT r.owner_user_id, LOWER(TRIM(item->>'vaultAssetHash')) AS sha256
+       FROM card_revisions r,
+            LATERAL jsonb_array_elements(
+              CASE WHEN jsonb_typeof(r.snapshot->'typePayload'->'items') = 'array' THEN r.snapshot->'typePayload'->'items' ELSE '[]'::jsonb END
+            ) AS item
+       WHERE item ? 'vaultAssetHash'
      )
-     AND NOT EXISTS (
-       SELECT 1 FROM card_revisions r
-       WHERE r.owner_user_id = a.owner_user_id
-         AND (
-           r.snapshot->>'imageAssetId' = TRIM(a.sha256)
-           OR r.snapshot::text LIKE '%' || TRIM(a.sha256) || '%'
-         )
-     )`,
-    []
+     SELECT a.*
+     FROM assets a
+     LEFT JOIN referenced ref
+       ON ref.owner_user_id = a.owner_user_id
+      AND ref.sha256 = LOWER(TRIM(a.sha256))
+     WHERE a.uploaded_at < $1
+       AND ref.sha256 IS NULL`,
+    [orphanGraceCutoff.toISOString()]
   );
 
   let purgedOrphanAssets = 0;
   if (orphanAssets.rows.length > 0) {
     const s3Keys = orphanAssets.rows.map((a) => a.s3_key);
     await params.storage.deleteKeys(s3Keys);
+    const hashesByUser = new Map<string, string[]>();
     const assetBytesByUser = new Map<string, number>();
     for (const asset of orphanAssets.rows) {
-      await params.db.query(
-        `/* query:assets.deleteOne */
-         DELETE FROM assets WHERE owner_user_id = $1 AND sha256 = $2`,
-        [asset.owner_user_id, asset.sha256]
-      );
+      const list = hashesByUser.get(asset.owner_user_id) ?? [];
+      list.push(asset.sha256.trim().toLowerCase());
+      hashesByUser.set(asset.owner_user_id, list);
       assetBytesByUser.set(
         asset.owner_user_id,
         (assetBytesByUser.get(asset.owner_user_id) ?? 0) + Number(asset.byte_size ?? 0)
       );
       purgedOrphanAssets += 1;
+    }
+    for (const [userId, hashes] of hashesByUser.entries()) {
+      await params.db.query(
+        `/* query:assets.deleteByOwnerAndHashes */
+         DELETE FROM assets WHERE owner_user_id = $1 AND sha256 = ANY($2::char(64)[])`,
+        [userId, hashes]
+      );
     }
     for (const [userId, bytes] of assetBytesByUser.entries()) {
       if (bytes <= 0) continue;
@@ -212,7 +273,8 @@ export async function runNightlyCleanup(params: {
 
   return {
     prunedAutoRevisions: prunedRevs.rows.length,
-    purgedTrashCards: purgedCards.rows.length,
+    purgedTrashCards: allPurgedCards.length,
+    purgedTrashZones: purgedZones.rows.length,
     purgedTrashWorkspaces: purgedWorkspaces.rows.length,
     purgedExpiredArchives: expiredArchiveUsers.rows.length,
     prunedAppliedMutations: prunedMutations.rows.length,

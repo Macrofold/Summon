@@ -1337,7 +1337,9 @@ describe('Windows SYN06: Shared Golden Vectors, SQLite WAL, Auth0 Loopback & Syn
     });
 
     await coordinator.syncNow();
-    expect(presignUploadBody).toEqual({ assets: [{ sha256: assetHash, byteSize: validPng.byteLength }] });
+    expect(presignUploadBody).toEqual({
+      assets: [{ sha256: assetHash, byteSize: validPng.byteLength, mimeType: 'image/png', fileExt: 'png' }],
+    });
     expect(uploadedBytesCount).toBe(validPng.byteLength);
     expect(sqlite.getTrashItemById(remotelyPurgedId)).toBeNull();
     sqlite.closeAndCheckpoint();

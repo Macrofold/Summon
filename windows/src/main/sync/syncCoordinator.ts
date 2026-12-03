@@ -10,6 +10,7 @@ import {
 } from '../../shared/syncConflictResolver';
 import {
   Card,
+  FileBoardPayload,
   decodeCard,
   decodeCustomTheme,
   decodeProfile,
@@ -17,7 +18,6 @@ import {
   isValidAssetId,
   newUpperUUID,
 } from '../../shared/types';
-import { getReferencedAssetIds } from '../../shared/cardBehaviorRegistry';
 import type { ImageAssetStore } from '../persistence/imageAssetStore';
 import { WindowsAuthSessionManager } from './authSession';
 import { LocalSyncDeviceMetadata, SummonSqliteStore } from './sqliteStore';
@@ -293,6 +293,7 @@ export class WindowsSyncCoordinator {
           hasLocalPro?: boolean;
           hasCloudSync?: boolean;
           trialEndsAt?: string | null;
+          currentPeriodEnd?: string | null;
           cloudArchiveUntil?: string | null;
         };
         quota?: { storageBytesUsed: number; storageBytesLimit: number };
@@ -314,6 +315,7 @@ export class WindowsSyncCoordinator {
       meta.cachedEntitlementSource = me.entitlement.source;
       meta.cachedEntitlementStatus = me.entitlement.status;
       meta.cachedTrialEndsAtMs = trialMs;
+      meta.cachedPeriodEndMs = me.entitlement.currentPeriodEnd ? Date.parse(me.entitlement.currentPeriodEnd) : null;
       meta.cachedArchiveUntilMs = me.entitlement.cloudArchiveUntil ? Date.parse(me.entitlement.cloudArchiveUntil) : null;
       this.sqlite.updateSyncMetadata(meta);
 
@@ -385,18 +387,48 @@ export class WindowsSyncCoordinator {
         this.status.syncLine = `Syncing ${ready.length} changes…`;
         try {
           const parsedPayloads = ready.map((r) => JSON.parse(r.payloadJSON) as Record<string, unknown>);
-          // Batch-upload any referenced local PNG assets before pushing card metadata (100/request matching backend contract)
+          // Batch-upload any referenced local PNG label assets AND File Board Managed Vault blobs before pushing card metadata
           if (this.imageStore) {
-            const pendingUploadIds = new Set<string>();
+            const pendingUploads = new Map<
+              string,
+              { sha256: string; kind: 'image' | 'vault'; mimeType: string; fileExt: string }
+            >();
             for (let i = 0; i < ready.length; i++) {
               if (ready[i].entityType !== 'card' || ready[i].operation !== 'upsert') continue;
-              const assetId = parsedPayloads[i]?.imageAssetId;
+              const payload = parsedPayloads[i];
+              const assetId = payload?.imageAssetId;
               if (typeof assetId === 'string' && isValidAssetId(assetId) && !uploadedAssetsThisRun.has(assetId)) {
-                pendingUploadIds.add(assetId);
+                pendingUploads.set(assetId, {
+                  sha256: assetId,
+                  kind: 'image',
+                  mimeType: 'image/png',
+                  fileExt: 'png',
+                });
+              }
+              const tp = payload?.typePayload as Partial<FileBoardPayload> | undefined;
+              if (payload?.cardType === 'file_board' && tp && Array.isArray(tp.items)) {
+                for (const item of tp.items) {
+                  if (item?.mode === 'managed' && typeof item.assetSha256 === 'string') {
+                    const sha = item.assetSha256.trim().toLowerCase();
+                    if (isValidAssetId(sha) && !uploadedAssetsThisRun.has(sha) && !pendingUploads.has(sha)) {
+                      pendingUploads.set(sha, {
+                        sha256: sha,
+                        kind: 'vault',
+                        mimeType: item.mimeType || 'application/octet-stream',
+                        fileExt: item.fileExt || 'bin',
+                      });
+                    }
+                  }
+                }
               }
             }
-            if (pendingUploadIds.size > 0) {
-              await this.uploadMissingAssets([...pendingUploadIds], token, meta.deviceId, uploadedAssetsThisRun);
+            if (pendingUploads.size > 0) {
+              await this.uploadMissingAssets(
+                [...pendingUploads.values()],
+                token,
+                meta.deviceId,
+                uploadedAssetsThisRun
+              );
             }
           }
 
@@ -453,7 +485,7 @@ export class WindowsSyncCoordinator {
       // 2. Paginate `/sync/pull` until `hasMore === false` and persist each page inside ONE atomic transaction.
       let cursor = meta.syncCursor;
       let appliedRemoteEntities = 0;
-      const missingAssetIds = new Set<string>();
+      const missingDownloads = new Map<string, { sha256: string; kind: 'image' | 'vault'; fileExt: string }>();
       for (let page = 0; page < 100; page++) {
         const pullRes = await this.apiFetch(
           `/sync/pull?cursor=${cursor}&limit=500`,
@@ -546,9 +578,26 @@ export class WindowsSyncCoordinator {
             });
             appliedRemoteEntities += 1;
             if (deletedAtMs === null && this.imageStore) {
-              for (const assetId of getReferencedAssetIds(card)) {
-                if (isValidAssetId(assetId) && !this.imageStore.hasAsset(assetId)) {
-                  missingAssetIds.add(assetId);
+              if (card.imageAssetId && isValidAssetId(card.imageAssetId) && !this.imageStore.hasAsset(card.imageAssetId)) {
+                missingDownloads.set(card.imageAssetId, {
+                  sha256: card.imageAssetId,
+                  kind: 'image',
+                  fileExt: 'png',
+                });
+              }
+              if (card.cardType === 'file_board' && card.typePayload && 'items' in card.typePayload) {
+                const fb = card.typePayload as FileBoardPayload;
+                for (const item of fb.items ?? []) {
+                  if (item.mode === 'managed' && item.assetSha256) {
+                    const sha = item.assetSha256.trim().toLowerCase();
+                    if (isValidAssetId(sha) && !this.imageStore.findVaultAssetPath(sha, item.fileExt)) {
+                      missingDownloads.set(sha, {
+                        sha256: sha,
+                        kind: 'vault',
+                        fileExt: item.fileExt || 'bin',
+                      });
+                    }
+                  }
                 }
               }
             }
@@ -643,8 +692,8 @@ export class WindowsSyncCoordinator {
         cursor = nextCursor;
       }
 
-      if (this.imageStore && missingAssetIds.size > 0) {
-        const downloaded = await this.downloadMissingAssets([...missingAssetIds], token, meta.deviceId);
+      if (this.imageStore && missingDownloads.size > 0) {
+        const downloaded = await this.downloadMissingAssets([...missingDownloads.values()], token, meta.deviceId);
         if (downloaded > 0) {
           appliedRemoteEntities += downloaded;
         }
@@ -668,26 +717,40 @@ export class WindowsSyncCoordinator {
   }
 
   /**
-   * Batches `POST /v1/assets/presign-upload` (`{ assets: [{ sha256, byteSize }] }`, up to 100/request)
-   * matching `backend/src/sync/assetsHandler.ts` and macOS `SyncCoordinator`.
+   * Batches `POST /v1/assets/presign-upload` (`{ assets: [{ sha256, byteSize, mimeType, fileExt }] }`, up to 100/request)
+   * matching `backend/src/sync/assetsHandler.ts` and macOS `SyncCoordinator` (supporting 5 MB PNG labels and 25 MB Managed Vault files).
    */
   private async uploadMissingAssets(
-    assetIds: string[],
+    assets: Array<{ sha256: string; kind: 'image' | 'vault'; mimeType: string; fileExt: string }>,
     token: string,
     deviceId: string,
     confirmedSet: Set<string>
   ): Promise<void> {
-    if (!this.imageStore || assetIds.length === 0) return;
-    const localBytesByHash = new Map<string, Buffer>();
-    for (const assetId of assetIds) {
-      const bytes = this.imageStore.readAssetBytes(assetId);
-      if (bytes && bytes.byteLength > 0 && bytes.byteLength <= 5 * 1024 * 1024) {
-        localBytesByHash.set(assetId, bytes);
+    if (!this.imageStore || assets.length === 0) return;
+    const maxBytes = 25 * 1024 * 1024;
+    const localEntries = new Map<string, { bytes: Buffer; mimeType: string; fileExt: string }>();
+    for (const asset of assets) {
+      if (asset.kind === 'image') {
+        const bytes = this.imageStore.readAssetBytes(asset.sha256);
+        if (bytes && bytes.byteLength > 0 && bytes.byteLength <= maxBytes) {
+          localEntries.set(asset.sha256, { bytes, mimeType: 'image/png', fileExt: 'png' });
+        }
+      } else {
+        const found = this.imageStore.readVaultAssetBytes(asset.sha256, asset.fileExt);
+        if (found && found.bytes.byteLength > 0 && found.bytes.byteLength <= maxBytes) {
+          localEntries.set(asset.sha256, {
+            bytes: found.bytes,
+            mimeType: asset.mimeType || 'application/octet-stream',
+            fileExt: found.fileExt || asset.fileExt || 'bin',
+          });
+        }
       }
     }
-    const descriptors = [...localBytesByHash.entries()].map(([sha256, bytes]) => ({
+    const descriptors = [...localEntries.entries()].map(([sha256, entry]) => ({
       sha256,
-      byteSize: bytes.byteLength,
+      byteSize: entry.bytes.byteLength,
+      mimeType: entry.mimeType,
+      fileExt: entry.fileExt,
     }));
     for (let i = 0; i < descriptors.length; i += 100) {
       const chunk = descriptors.slice(i, i + 100);
@@ -709,12 +772,12 @@ export class WindowsSyncCoordinator {
       }
       for (const item of presign.uploadUrls ?? []) {
         const hash = item.sha256.trim().toLowerCase();
-        const bytes = localBytesByHash.get(hash);
-        if (!bytes || !item.putUrl) continue;
+        const entry = localEntries.get(hash);
+        if (!entry || !item.putUrl) continue;
         const putRes = await this.fetchImpl(item.putUrl, {
           method: 'PUT',
-          headers: { 'Content-Type': 'image/png' },
-          body: new Uint8Array(bytes),
+          headers: { 'Content-Type': entry.mimeType },
+          body: new Uint8Array(entry.bytes),
         });
         if (!putRes.ok) {
           throw new Error(`Asset upload failed (HTTP ${putRes.status})`);
@@ -726,17 +789,18 @@ export class WindowsSyncCoordinator {
 
   /**
    * Batches `POST /v1/assets/presign-download` (`{ hashes: [...] }`, up to 200/request)
-   * matching `backend/src/sync/assetsHandler.ts` and verifies PNG headers + SHA-256 before writing.
+   * matching `backend/src/sync/assetsHandler.ts` and verifies SHA-256 (plus PNG header bounds for label images) before writing.
    */
   private async downloadMissingAssets(
-    assetIds: string[],
+    assets: Array<{ sha256: string; kind: 'image' | 'vault'; fileExt: string }>,
     token: string,
     deviceId: string
   ): Promise<number> {
-    if (!this.imageStore || assetIds.length === 0) return 0;
+    if (!this.imageStore || assets.length === 0) return 0;
+    const byHash = new Map(assets.map((a) => [a.sha256, a]));
     let downloadedCount = 0;
-    for (let i = 0; i < assetIds.length; i += 200) {
-      const chunk = assetIds.slice(i, i + 200);
+    for (let i = 0; i < assets.length; i += 200) {
+      const chunk = assets.slice(i, i + 200).map((a) => a.sha256);
       try {
         const presignRes = await this.apiFetch(
           '/assets/presign-download',
@@ -748,16 +812,21 @@ export class WindowsSyncCoordinator {
           deviceId
         );
         const presign = (await presignRes.json()) as {
-          downloadUrls?: Array<{ sha256: string; getUrl: string }>;
+          downloadUrls?: Array<{ sha256: string; getUrl: string; fileExt?: string }>;
         };
         for (const item of presign.downloadUrls ?? []) {
           const hash = item.sha256.trim().toLowerCase();
-          if (!item.getUrl) continue;
+          const expected = byHash.get(hash);
+          if (!item.getUrl || !expected) continue;
           try {
             const dlRes = await this.fetchImpl(item.getUrl, { method: 'GET' });
             if (!dlRes.ok) continue;
             const bytes = Buffer.from(await dlRes.arrayBuffer());
-            if (this.imageStore.storeVerifiedAsset(hash, bytes)) {
+            const stored =
+              expected.kind === 'image'
+                ? this.imageStore.storeVerifiedAsset(hash, bytes)
+                : this.imageStore.storeVerifiedVaultAsset(hash, item.fileExt || expected.fileExt, bytes);
+            if (stored) {
               downloadedCount += 1;
             }
           } catch {

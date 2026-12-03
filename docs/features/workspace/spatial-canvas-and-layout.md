@@ -1,7 +1,7 @@
 # Feature Spec: Spatial Canvas, Freeform Layout & Card Geometry
 
 - **Applies To:** macOS (App Store & Direct), Windows (Direct — Phase W1)
-- **Status:** Canonical Specification *(Core canvas, 8-edge resize & Shift-grid implemented; Spatial Zones, inline interactive cards & Tear-Off Pin chrome are Target Additions)*
+- **Status:** Canonical Specification *(Implemented & automated-verified across macOS and Windows, including Spatial Zones, inline interactive cards & Tear-Off Pin chrome)*
 - **Related Specs:** [Overlay Lifecycle & Focus](../platform/overlay-lifecycle-and-focus.md), [Profiles & Master List](./profiles-and-master-list.md), [Card Creation & Type System](./card-creation-and-type-system.md), [Tear-Off Pinning & Hold-to-Peek](./tear-off-pinning-and-hold-to-peek.md), [Context Switching, Zones & Quick-Jump](./context-switching-zones-and-quick-jump.md), [Card-Type Specs](../cards/README.md)
 
 ---

@@ -16,6 +16,7 @@ export interface ManagedWorktreeInfo {
   worktreePath: string;
   branchName: string;
   baseBranch: string;
+  baseCommitSHA?: string;
   copiedEnvFiles: string[];
   createdAtMs: number;
 }
@@ -73,11 +74,23 @@ export class WindowsGitWorktreeManager {
     if (!resolvedBase || resolvedBase.toLowerCase() === 'current') {
       resolvedBase = (await this.runGit(topLevel, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim() || 'HEAD';
     }
+    if (resolvedBase.startsWith('-')) {
+      throw new Error(`Invalid Git base branch name: “${resolvedBase}”.`);
+    }
+    const baseCommitSHA = (await this.runGit(topLevel, ['rev-parse', resolvedBase])).trim();
 
     const slug = slugifyWorktreeName(opts.cardTitle);
     const ts = String(Math.floor(Date.now() / 1000) % 100_000);
     const pattern = opts.branchPattern?.trim() || 'summon/{slug}-{ts}';
     const branchName = pattern.replace(/\{slug\}/g, slug).replace(/\{ts\}/g, ts);
+    if (!branchName || branchName.startsWith('-')) {
+      throw new Error(`Invalid Git worktree branch name: “${branchName}”.`);
+    }
+    try {
+      await this.runGit(topLevel, ['check-ref-format', '--branch', branchName]);
+    } catch {
+      throw new Error(`Invalid Git branch pattern produced “${branchName}”.`);
+    }
 
     const repoSlug = slugifyWorktreeName(path.basename(topLevel));
     const cardShort = opts.cardId.replace(/-/g, '').slice(0, 8).toLowerCase();
@@ -94,7 +107,22 @@ export class WindowsGitWorktreeManager {
     if (setup) {
       const shell = process.platform === 'win32' ? 'powershell.exe' : '/bin/sh';
       const args = process.platform === 'win32' ? ['-NoProfile', '-Command', setup] : ['-lc', setup];
-      await execFileAsync(shell, args, { cwd: targetPath, timeout: 120_000 });
+      try {
+        await execFileAsync(shell, args, { cwd: targetPath, timeout: 120_000 });
+      } catch (err) {
+        // Roll back newly created worktree and branch so failed setup never leaves an orphan on disk
+        try {
+          await this.runGit(topLevel, ['worktree', 'remove', '--force', targetPath]);
+        } catch {
+          // Best-effort
+        }
+        try {
+          await this.runGit(topLevel, ['branch', '-D', branchName]);
+        } catch {
+          // Best-effort
+        }
+        throw err;
+      }
     }
 
     return {
@@ -102,6 +130,7 @@ export class WindowsGitWorktreeManager {
       worktreePath: targetPath,
       branchName,
       baseBranch: resolvedBase,
+      baseCommitSHA,
       copiedEnvFiles,
       createdAtMs: Date.now(),
     };
@@ -123,7 +152,8 @@ export class WindowsGitWorktreeManager {
       dirtyFiles = [];
     }
     try {
-      const log = await this.runGit(info.worktreePath, ['log', `${info.baseBranch}..HEAD`, '--oneline']);
+      const diffBase = info.baseBranch === 'HEAD' && info.baseCommitSHA ? info.baseCommitSHA : info.baseBranch;
+      const log = await this.runGit(info.worktreePath, ['log', `${diffBase}..HEAD`, '--oneline']);
       unmergedCommits = log
         .split(/\r?\n/)
         .map((l) => l.trim())
@@ -186,6 +216,9 @@ export class WindowsGitWorktreeManager {
       const src = path.join(repoRoot, ent.name);
       const dst = path.join(dstPath, ent.name);
       try {
+        // Refuse symlinks so a crafted `.env` symlink cannot exfiltrate files outside the repository.
+        const lst = fs.lstatSync(src);
+        if (lst.isSymbolicLink() || !lst.isFile()) continue;
         fs.copyFileSync(src, dst);
         try {
           fs.chmodSync(dst, 0o600);

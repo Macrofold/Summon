@@ -2,9 +2,12 @@ import Foundation
 import AppKit
 import SwiftUI
 import Observation
+#if DIRECT_DISTRIBUTION
 import SwiftTerm
 import Darwin
+#endif
 
+#if DIRECT_DISTRIBUTION
 /// Live, persistent PTY terminal session owned per Terminal card (`SwiftTerm.LocalProcessTerminalView`).
 /// Survives closing the card editor, dismissing/re-summoning the overlay, or switching profiles.
 /// Detects ANY running child process via macOS kernel `tcgetpgrp` + `proc_listchildpids` (not just click state!).
@@ -21,12 +24,17 @@ public final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     public private(set) var sandboxBlockedMessage: String?
 
     @ObservationIgnored public let terminalView: LocalProcessTerminalView
+    @ObservationIgnored public var onProcessTerminated: (@MainActor (Int32?) -> Void)?
     @ObservationIgnored nonisolated(unsafe) private var monitorTimer: Timer?
     @ObservationIgnored private var appliedIsDark: Bool?
 
     /// Returns true whenever any embedded SwiftTerm terminal currently holds keyboard focus.
     public static var isAnyTerminalFocused: Bool {
         NSApp.keyWindow?.firstResponder is TerminalView
+    }
+
+    public static func isTerminalView(_ obj: AnyObject?) -> Bool {
+        obj is TerminalView
     }
 
     public static var isRunningInsideAppSandbox: Bool {
@@ -469,11 +477,13 @@ public final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
 
     nonisolated public func processTerminated(source: TerminalView, exitCode: Int32?) {
         Task { @MainActor [weak self] in
-            self?.isStarted = false
-            self?.isProcessRunning = false
-            self?.runningProcessName = nil
-            self?.monitorTimer?.invalidate()
-            self?.monitorTimer = nil
+            guard let self else { return }
+            self.isStarted = false
+            self.isProcessRunning = false
+            self.runningProcessName = nil
+            self.monitorTimer?.invalidate()
+            self.monitorTimer = nil
+            self.onProcessTerminated?(exitCode)
         }
     }
 
@@ -540,6 +550,86 @@ public final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         return env.map { "\($0.key)=\($0.value)" }
     }
 }
+#else
+/// App Store sandbox-compliant stub for `TerminalSession` (zero `SwiftTerm` or Darwin PTY/libproc symbols).
+@MainActor
+@Observable
+public final class TerminalSession: NSObject {
+    public let cardId: UUID
+    public private(set) var isStarted: Bool = false
+    public private(set) var isProcessRunning: Bool = false
+    public private(set) var runningProcessName: String?
+    public private(set) var recentPreviewLines: [String] = []
+    public private(set) var recentStyledPreviewLines: [AttributedString] = []
+    public private(set) var currentWorkingDirectory: String
+    public private(set) var sandboxBlockedMessage: String? = "Embedded live shell terminals require Summon Direct (macOS App Sandbox restricts spawning external shells/CLIs)."
+
+    @ObservationIgnored public var onProcessTerminated: (@MainActor (Int32?) -> Void)?
+
+    public static var isAnyTerminalFocused: Bool { false }
+    public static func isTerminalView(_ obj: AnyObject?) -> Bool { false }
+    public static var isRunningInsideAppSandbox: Bool { true }
+
+    public init(cardId: UUID, workingDirectory: String) {
+        self.cardId = cardId
+        self.currentWorkingDirectory = Self.resolvedDirectory(workingDirectory)
+        super.init()
+    }
+
+    public func applyTerminalColors(isDark: Bool) {}
+
+    public func ensureShellStarted(directory: String? = nil) {
+        if let dir = directory, !dir.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            currentWorkingDirectory = Self.resolvedDirectory(dir)
+        }
+        sandboxBlockedMessage = "Embedded live shell terminals require Summon Direct (macOS App Sandbox restricts spawning external shells/CLIs)."
+        recentPreviewLines = [
+            "Live terminal requires Summon Direct.",
+            "macOS App Sandbox restricts launching external shells/CLIs."
+        ]
+    }
+
+    public func startInteractiveExecutable(
+        executable: String,
+        args: [String] = [],
+        directory: String? = nil,
+        extraPathEntries: [String] = []
+    ) {
+        ensureShellStarted(directory: directory)
+    }
+
+    public func extractRecentCleanLines(maxLines: Int = 500) -> [String] {
+        Array(recentPreviewLines.suffix(max(1, min(500, maxLines))))
+    }
+
+    public func runConfiguredCommandIfIdle(directory: String, command: String) {
+        ensureShellStarted(directory: directory)
+    }
+
+    public func sendInput(_ text: String) {}
+    public func sendInterrupt() {}
+    public func clearScreen() {}
+    public func restartShell(directory: String) { ensureShellStarted(directory: directory) }
+    public func terminate() {
+        isStarted = false
+        isProcessRunning = false
+        runningProcessName = nil
+    }
+    public func pollRunningProcessState() {}
+    public func refreshPreviewLines() {}
+
+    public static func resolvedDirectory(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return NSHomeDirectory() }
+        let expanded = (trimmed as NSString).expandingTildeInPath
+        var isDir: ObjCBool = false
+        if FileManager.default.fileExists(atPath: expanded, isDirectory: &isDir), isDir.boolValue {
+            return expanded
+        }
+        return NSHomeDirectory()
+    }
+}
+#endif
 
 /// Manages all live `TerminalSession` instances keyed by `Card.id`.
 @MainActor

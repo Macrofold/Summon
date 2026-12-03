@@ -68,14 +68,20 @@ public enum ReferenceResolver {
         let cardTitle: String
         let segments: [ContentSegment]
         var nextIndex: Int
-        /// Optional separator emitted between non-empty segments (used for `@Checklist` conditional expansion).
+        /// Optional separator emitted lazily before the first non-empty output of each item (used for `@Checklist`).
         let joinSeparator: String?
         let itemPrefix: String?
         var emittedItemCount: Int = 0
+        var needsDelimiterBeforeNextEmission: Bool = false
+        /// When `true`, literal text emitted inside this frame escapes `{{` as `\{{` so downstream
+        /// placeholder parsing treats it strictly as literal data.
+        let escapePlaceholders: Bool
     }
 
     /// Resolves a complete card from an immutable coherent snapshot (§9.2, §9.3, EXP00).
     /// Supports `Snippet`, `Scratchpad`, `Checklist`, `Terminal`, and `AI Task` cards uniformly.
+    /// When `escapeUntrustedPlaceholders` is `true`, untrusted runtime outputs (`@Terminal`, `@AITask`) and
+    /// referenced cards with `disablePlaceholders == true` have `{{` escaped as `\{{` before returning.
     /// Returns `.failure(.emptyResolvedOutput)` when final resolved output has zero characters (§6.5).
     public static func resolveCard(
         cardId: UUID,
@@ -83,6 +89,7 @@ public enum ReferenceResolver {
         snapshot: [UUID: Card],
         runtimeOutputs: RuntimeOutputSnapshot = RuntimeOutputSnapshot(),
         maxOutputBytes: Int = defaultMaxOutputBytes,
+        escapeUntrustedPlaceholders: Bool = false,
         cancellationCheck: (@Sendable () -> Bool)? = nil
     ) -> Result<String, ResolutionError> {
         guard let root = snapshot[cardId] else {
@@ -99,6 +106,7 @@ public enum ReferenceResolver {
         let initialSegments: [ContentSegment]
         var initialSeparator: String?
         var initialItemPrefix: String?
+        var rootEscapePlaceholders = escapeUntrustedPlaceholders && root.typePayload.disablePlaceholders
 
         switch root.cardType {
         case .snippet:
@@ -121,6 +129,7 @@ public enum ReferenceResolver {
             switch resolveTerminalOutput(for: root, options: nil, runtimeOutputs: runtimeOutputs) {
             case .success(let text):
                 initialSegments = text.isEmpty ? [] : [.text(text)]
+                rootEscapePlaceholders = escapeUntrustedPlaceholders
             case .failure(let err):
                 return .failure(err)
             }
@@ -139,6 +148,8 @@ public enum ReferenceResolver {
             allowEmptyResult: false,
             initialJoinSeparator: initialSeparator,
             initialItemPrefix: initialItemPrefix,
+            escapeUntrustedPlaceholders: escapeUntrustedPlaceholders,
+            rootEscapePlaceholders: rootEscapePlaceholders,
             cancellationCheck: cancellationCheck
         )
     }
@@ -153,6 +164,7 @@ public enum ReferenceResolver {
         snapshot: [UUID: Card],
         runtimeOutputs: RuntimeOutputSnapshot = RuntimeOutputSnapshot(),
         maxOutputBytes: Int = defaultMaxOutputBytes,
+        escapeUntrustedPlaceholders: Bool = false,
         cancellationCheck: (@Sendable () -> Bool)? = nil
     ) -> Result<String, ResolutionError> {
         resolveSegments(
@@ -166,6 +178,8 @@ public enum ReferenceResolver {
             allowEmptyResult: true,
             initialJoinSeparator: nil,
             initialItemPrefix: nil,
+            escapeUntrustedPlaceholders: escapeUntrustedPlaceholders,
+            rootEscapePlaceholders: false,
             cancellationCheck: cancellationCheck
         )
     }
@@ -326,12 +340,14 @@ public enum ReferenceResolver {
         allowEmptyResult: Bool,
         initialJoinSeparator: String?,
         initialItemPrefix: String?,
+        escapeUntrustedPlaceholders: Bool,
+        rootEscapePlaceholders: Bool,
         cancellationCheck: (@Sendable () -> Bool)?
     ) -> Result<String, ResolutionError> {
         var output = String()
         var currentUTF8Bytes = 0
 
-        func appendChunk(_ text: String) -> ResolutionError? {
+        func appendRaw(_ text: String) -> ResolutionError? {
             guard !text.isEmpty else { return nil }
             let chunkBytes = text.utf8.count
             if currentUTF8Bytes + chunkBytes > maxOutputBytes {
@@ -349,9 +365,30 @@ public enum ReferenceResolver {
                 segments: initialSegments,
                 nextIndex: 0,
                 joinSeparator: initialJoinSeparator,
-                itemPrefix: initialItemPrefix
+                itemPrefix: initialItemPrefix,
+                escapePlaceholders: rootEscapePlaceholders
             )
         ]
+
+        func appendContent(_ text: String, escapePlaceholders: Bool) -> ResolutionError? {
+            guard !text.isEmpty else { return nil }
+            // Flush any deferred checklist item separators/prefixes strictly once non-empty output is emitted.
+            for idx in stack.indices where stack[idx].needsDelimiterBeforeNextEmission {
+                stack[idx].needsDelimiterBeforeNextEmission = false
+                if let sep = stack[idx].joinSeparator {
+                    if stack[idx].emittedItemCount > 0, let err = appendRaw(sep) {
+                        return err
+                    }
+                    if let prefix = stack[idx].itemPrefix, let err = appendRaw(prefix) {
+                        return err
+                    }
+                    stack[idx].emittedItemCount += 1
+                }
+            }
+            let payload = escapePlaceholders ? PlaceholderEngine.escapeLiteralText(text) : text
+            return appendRaw(payload)
+        }
+
         var activePath: [UUID] = [rootCardId]
         var activePathSet: Set<UUID> = [rootCardId]
         var stepCounter = 0
@@ -365,6 +402,9 @@ public enum ReferenceResolver {
             }
 
             let topIndex = stack.count - 1
+            // Any previous item in this frame that emitted nothing must clear its pending delimiter flag.
+            stack[topIndex].needsDelimiterBeforeNextEmission = false
+
             if stack[topIndex].nextIndex >= stack[topIndex].segments.count {
                 let finished = stack.removeLast()
                 activePath.removeLast()
@@ -374,22 +414,16 @@ public enum ReferenceResolver {
 
             let segment = stack[topIndex].segments[stack[topIndex].nextIndex]
             let parentTitle = stack[topIndex].cardTitle
-            let frameJoinSep = stack[topIndex].joinSeparator
-            let frameItemPrefix = stack[topIndex].itemPrefix
+            let hasChecklistDelimiter = stack[topIndex].joinSeparator != nil
+            let frameEscapePlaceholders = stack[topIndex].escapePlaceholders
             stack[topIndex].nextIndex += 1
 
             switch segment {
             case .text(let literal):
-                if let sep = frameJoinSep, !literal.isEmpty {
-                    if stack[topIndex].emittedItemCount > 0, let err = appendChunk(sep) {
-                        return .failure(err)
-                    }
-                    if let prefix = frameItemPrefix, let err = appendChunk(prefix) {
-                        return .failure(err)
-                    }
-                    stack[topIndex].emittedItemCount += 1
+                if hasChecklistDelimiter, !literal.isEmpty {
+                    stack[topIndex].needsDelimiterBeforeNextEmission = true
                 }
-                if let err = appendChunk(literal) {
+                if let err = appendContent(literal, escapePlaceholders: frameEscapePlaceholders) {
                     return .failure(err)
                 }
 
@@ -422,20 +456,16 @@ public enum ReferenceResolver {
                     return .failure(.circularReference(chainTitles: chainTitles))
                 }
 
+                let childEscape = frameEscapePlaceholders || (escapeUntrustedPlaceholders && child.typePayload.disablePlaceholders)
+
                 switch child.cardType {
                 case .snippet:
                     // An existing empty child contributes an empty string cleanly (§6.5).
                     if child.segments.isEmpty {
                         continue
                     }
-                    if let sep = frameJoinSep {
-                        if stack[topIndex].emittedItemCount > 0, let err = appendChunk(sep) {
-                            return .failure(err)
-                        }
-                        if let prefix = frameItemPrefix, let err = appendChunk(prefix) {
-                            return .failure(err)
-                        }
-                        stack[topIndex].emittedItemCount += 1
+                    if hasChecklistDelimiter {
+                        stack[topIndex].needsDelimiterBeforeNextEmission = true
                     }
                     activePath.append(child.id)
                     activePathSet.insert(child.id)
@@ -445,36 +475,25 @@ public enum ReferenceResolver {
                         segments: child.segments,
                         nextIndex: 0,
                         joinSeparator: nil,
-                        itemPrefix: nil
+                        itemPrefix: nil,
+                        escapePlaceholders: childEscape
                     ))
 
                 case .scratchpad:
                     let md = child.typePayload.scratchpadPayload?.markdown ?? ""
                     guard !md.isEmpty else { continue }
-                    if let sep = frameJoinSep {
-                        if stack[topIndex].emittedItemCount > 0, let err = appendChunk(sep) {
-                            return .failure(err)
-                        }
-                        if let prefix = frameItemPrefix, let err = appendChunk(prefix) {
-                            return .failure(err)
-                        }
-                        stack[topIndex].emittedItemCount += 1
+                    if hasChecklistDelimiter {
+                        stack[topIndex].needsDelimiterBeforeNextEmission = true
                     }
-                    if let err = appendChunk(md) {
+                    if let err = appendContent(md, escapePlaceholders: childEscape) {
                         return .failure(err)
                     }
 
                 case .checklist:
                     let (segs, sep, prefix) = checklistExpansion(for: child, options: ref.options)
                     guard !segs.isEmpty else { continue }
-                    if let parentSep = frameJoinSep {
-                        if stack[topIndex].emittedItemCount > 0, let err = appendChunk(parentSep) {
-                            return .failure(err)
-                        }
-                        if let parentPrefix = frameItemPrefix, let err = appendChunk(parentPrefix) {
-                            return .failure(err)
-                        }
-                        stack[topIndex].emittedItemCount += 1
+                    if hasChecklistDelimiter {
+                        stack[topIndex].needsDelimiterBeforeNextEmission = true
                     }
                     activePath.append(child.id)
                     activePathSet.insert(child.id)
@@ -484,7 +503,8 @@ public enum ReferenceResolver {
                         segments: segs,
                         nextIndex: 0,
                         joinSeparator: sep,
-                        itemPrefix: prefix
+                        itemPrefix: prefix,
+                        escapePlaceholders: childEscape
                     ))
 
                 case .terminal:
@@ -493,16 +513,10 @@ public enum ReferenceResolver {
                         return .failure(err)
                     case .success(let text):
                         guard !text.isEmpty else { continue }
-                        if let sep = frameJoinSep {
-                            if stack[topIndex].emittedItemCount > 0, let err = appendChunk(sep) {
-                                return .failure(err)
-                            }
-                            if let prefix = frameItemPrefix, let err = appendChunk(prefix) {
-                                return .failure(err)
-                            }
-                            stack[topIndex].emittedItemCount += 1
+                        if hasChecklistDelimiter {
+                            stack[topIndex].needsDelimiterBeforeNextEmission = true
                         }
-                        if let err = appendChunk(text) {
+                        if let err = appendContent(text, escapePlaceholders: escapeUntrustedPlaceholders || childEscape) {
                             return .failure(err)
                         }
                     }
@@ -513,16 +527,10 @@ public enum ReferenceResolver {
                         return .failure(err)
                     case .success(let text):
                         guard !text.isEmpty else { continue }
-                        if let sep = frameJoinSep {
-                            if stack[topIndex].emittedItemCount > 0, let err = appendChunk(sep) {
-                                return .failure(err)
-                            }
-                            if let prefix = frameItemPrefix, let err = appendChunk(prefix) {
-                                return .failure(err)
-                            }
-                            stack[topIndex].emittedItemCount += 1
+                        if hasChecklistDelimiter {
+                            stack[topIndex].needsDelimiterBeforeNextEmission = true
                         }
-                        if let err = appendChunk(text) {
+                        if let err = appendContent(text, escapePlaceholders: escapeUntrustedPlaceholders || childEscape) {
                             return .failure(err)
                         }
                     }

@@ -32,7 +32,7 @@
         "x": 32,
         "y": 48,
         "width": 520,
-        "height": 380
+        "height": 400
       },
       "collapsedFrame": {
         "x": 32,
@@ -55,7 +55,7 @@
         "x": 572,
         "y": 48,
         "width": 460,
-        "height": 380
+        "height": 400
       },
       "collapsedFrame": {
         "x": 572,
@@ -236,7 +236,7 @@
       "segments": [
         {
           "type": "text",
-          "text": "Hi {{Client}},\n\nGreat speaking today! Here are our next steps by {{date:+3 business days}}:\n- {{multiline: Action Items}}\n\nBest,\n{{Sender | Me}}"
+          "text": "Hi {{Client}},\n\nGreat speaking today! Here are our next steps by {{date:+3 business days}}:\n- {{multiline: Action Items}}\n\nBest,\n{{Sender=Me}}"
         }
       ],
       "labelMode": "text",
@@ -298,7 +298,7 @@
         "x": 48,
         "y": 308,
         "width": 240,
-        "height": 100
+        "height": 116
       },
       "zIndex": 5,
       "isDedicatedVisible": true,
@@ -335,7 +335,7 @@
         "x": 304,
         "y": 308,
         "width": 232,
-        "height": 100
+        "height": 116
       },
       "zIndex": 6,
       "isDedicatedVisible": true,

@@ -186,7 +186,7 @@ struct MasterListView: View {
             }
             .buttonStyle(.plain)
             .layoutPriority(1)
-            .help("Create a new snippet card in \(store.activeProfile.name)")
+            .help("Create a new card in \(store.activeProfile.name)")
             .accessibilityLabel("New Card")
         }
         .padding(.horizontal, 12)
@@ -206,7 +206,7 @@ struct MasterListView: View {
             Text("No cards in \(store.activeProfile.name)")
                 .font(AppTypography.bodyMedium(scale))
                 .foregroundStyle(.primary)
-            Text("Create a snippet card to place on the canvas or keep in this list.")
+            Text("Create a card to place on the canvas or keep in this list.")
                 .font(AppTypography.secondary(scale))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -379,11 +379,14 @@ private struct MasterListRowView: View {
         let scale = store.settings.readingTextScale
         let isEditing = (store.editingCardId == card.id)
         let isJustCopied = (store.copiedToast?.cardId == card.id)
-        let isRunning = store.isCardRunning(card)
+        let runtimeBadge = store.runtimeBadgeState(for: card)
+        let isRunning = (runtimeBadge == .running)
+        let isPinned = (store.localCardOverrides[card.id]?.pinnedState?.isPinned == true)
         let glowColor = ColorPalette.color(fromHex: store.settings.runningGlowColorHex)
+        let actionLabel = CardBehaviorRegistry.primaryActionAccessibilityLabel(for: card.cardType)
 
         HStack(alignment: .center, spacing: 8) {
-            // Clickable body activates the card (Copy/Paste, Run Terminal, or Open Browser)
+            // Clickable body activates the card according to its CardType
             Button {
                 store.activateCard(cardId: card.id, skipAutoPaste: NSEvent.modifierFlags.contains(.option))
             } label: {
@@ -402,11 +405,28 @@ private struct MasterListRowView: View {
                                 .foregroundStyle(theme.textPrimary)
                                 .lineLimit(1)
 
-                            if isRunning {
+                            switch runtimeBadge {
+                            case .running:
                                 Circle()
                                     .fill(glowColor)
                                     .frame(width: 6, height: 6)
                                     .shadow(color: glowColor.opacity(0.75), radius: 3)
+                            case .needsInput:
+                                Text("Needs input")
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                    .foregroundStyle(.orange)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1)
+                                    .background(Capsule().fill(Color.orange.opacity(0.16)))
+                            case .finishedUnread:
+                                Text("✓ Ready")
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                    .foregroundStyle(.green)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1)
+                                    .background(Capsule().fill(Color.green.opacity(0.16)))
+                            case .idle:
+                                EmptyView()
                             }
 
                             if isJustCopied {
@@ -429,7 +449,7 @@ private struct MasterListRowView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(card.hasDescription ? "\(card.title)\n\(card.cardDescription)" : "Click to copy “\(card.title)”")
+            .help(card.hasDescription ? "\(card.title)\n\(card.cardDescription)" : "\(actionLabel): “\(card.title)”")
 
             // Edit button: visible on hover/focus and always reachable by VoiceOver/keyboard (§11, §14.1)
             Button {
@@ -500,6 +520,13 @@ private struct MasterListRowView: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(card.hasDescription ? "\(card.title). \(card.cardDescription)" : card.title)
         .contextMenu {
+            Button(isPinned ? "Unpin Floating Window" : "Pin as Floating Window") {
+                store.onTogglePinCard?(card.id)
+            }
+            Button("Edit Card…") {
+                store.openEditor(for: card.id, pushCurrentToBackStack: false)
+            }
+            Divider()
             Button("Version History…") {
                 store.historyModalCardId = card.id
             }

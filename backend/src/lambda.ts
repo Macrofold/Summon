@@ -42,6 +42,7 @@ async function getDependencies(): Promise<ApiDependencies> {
         : {
             secretKey: process.env.STRIPE_SECRET_KEY ?? 'sk_test_unconfigured',
             webhookSecret: process.env.STRIPE_WEBHOOK_SECRET ?? 'whsec_unconfigured',
+            proLifetimePriceId: process.env.STRIPE_PRO_LIFETIME_PRICE_ID,
             proMonthlyPriceId: process.env.STRIPE_PRO_MONTHLY_PRICE_ID ?? 'price_monthly',
             proAnnualPriceId: process.env.STRIPE_PRO_ANNUAL_PRICE_ID ?? 'price_annual'
           };

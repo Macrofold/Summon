@@ -319,13 +319,32 @@ struct ImportPreviewSheet: View {
 
                         HStack(spacing: 14) {
                             countBadge("\(summary.profileCount)", label: summary.profileCount == 1 ? "Profile" : "Profiles")
-                            countBadge("\(summary.snippetCount)", label: "Snippets")
-                            countBadge("\(summary.terminalCount)", label: "Terminals")
-                            countBadge("\(summary.browserCount)", label: "Browsers")
-                            countBadge("\(summary.embeddedImageCount)", label: "Images")
-                            countBadge("\(summary.customThemeCount)", label: "Themes")
+                            countBadge("\(summary.totalCardCount)", label: summary.totalCardCount == 1 ? "Card" : "Cards")
+                            if summary.zoneCount > 0 {
+                                countBadge("\(summary.zoneCount)", label: summary.zoneCount == 1 ? "Zone" : "Zones")
+                            }
+                            if summary.embeddedImageCount > 0 {
+                                countBadge("\(summary.embeddedImageCount)", label: "Images")
+                            }
+                            if summary.embeddedVaultFileCount > 0 {
+                                countBadge("\(summary.embeddedVaultFileCount)", label: summary.embeddedVaultFileCount == 1 ? "Vault File" : "Vault Files")
+                            }
+                            if summary.customThemeCount > 0 {
+                                countBadge("\(summary.customThemeCount)", label: "Themes")
+                            }
                         }
                         .padding(.top, 2)
+
+                        let typeBreakdown = CardType.allCases.compactMap { type -> String? in
+                            let count = summary.cardCountsByType[type] ?? 0
+                            return count > 0 ? "\(count) \(type.displayName)" : nil
+                        }
+                        if !typeBreakdown.isEmpty {
+                            Text(typeBreakdown.joined(separator: " · "))
+                                .font(.system(size: 11))
+                                .foregroundStyle(theme.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                     .padding(12)
                     .background(
@@ -510,8 +529,14 @@ struct ImportPreviewSheet: View {
                     return
                 }
             }
-            let staged = WorkspaceExchangeService.stageEmbeddedImages(embeddedAssets, into: imageStore)
-            _ = WorkspaceExchangeService.stageEmbeddedVaultAssets(embeddedVaultAssets, into: imageStore)
+            let stagedImages = WorkspaceExchangeService.stageEmbeddedImages(embeddedAssets, into: imageStore)
+            let stagedVault = WorkspaceExchangeService.stageEmbeddedVaultAssets(embeddedVaultAssets, into: imageStore)
+            let mergedRemap = stagedImages.assetIdRemap.merging(stagedVault.assetIdRemap) { _, newer in newer }
+            let staged = StagedImportAssets(
+                assetIdRemap: mergedRemap,
+                importedCount: stagedImages.importedCount + stagedVault.importedCount,
+                skippedCount: stagedImages.skippedCount + stagedVault.skippedCount
+            )
             await MainActor.run {
                 do {
                     let result = try store.commitValidatedImport(

@@ -49,6 +49,7 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
     startX: number;
     startY: number;
     memberIds: string[];
+    memberIdSet: ReadonlySet<string>;
     dx: number;
     dy: number;
   } | null>(null);
@@ -96,7 +97,14 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
     e.currentTarget.setPointerCapture(e.pointerId);
     const frameOnly = e.altKey;
     const members = frameOnly || zone.isMinimized ? [] : memberIds;
-    dragRef.current = { startX: e.clientX, startY: e.clientY, memberIds: members, dx: 0, dy: 0 };
+    dragRef.current = {
+      startX: e.clientX,
+      startY: e.clientY,
+      memberIds: members,
+      memberIdSet: new Set(members),
+      dx: 0,
+      dy: 0,
+    };
   };
 
   const onHeaderPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -105,11 +113,22 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
     const shift = e.shiftKey || useCanvasStore.getState().shiftHeld;
     const rawDx = e.clientX - drag.startX;
     const rawDy = e.clientY - drag.startY;
-    const dx = shift ? Math.round(rawDx / 16) * 16 : rawDx;
-    const dy = shift ? Math.round(rawDy / 16) * 16 : rawDy;
+    const minDx = 8 - baseFrame.x;
+    const maxDx = Math.max(minDx, usableSize.width - 8 - baseFrame.width - baseFrame.x);
+    const minDy = 8 - baseFrame.y;
+    const maxDy = Math.max(minDy, usableSize.height - 8 - baseFrame.height - baseFrame.y);
+    const clampedDx = Math.min(maxDx, Math.max(minDx, rawDx));
+    const clampedDy = Math.min(maxDy, Math.max(minDy, rawDy));
+    const dx = shift ? Math.round(clampedDx / 16) * 16 : clampedDx;
+    const dy = shift ? Math.round(clampedDy / 16) * 16 : clampedDy;
     drag.dx = dx;
     drag.dy = dy;
-    setActiveZoneDrag({ zoneId: zone.id, memberCardIds: drag.memberIds, delta: { x: dx, y: dy } });
+    setActiveZoneDrag({
+      zoneId: zone.id,
+      memberCardIds: drag.memberIds,
+      memberCardIdSet: drag.memberIdSet,
+      delta: { x: dx, y: dy },
+    });
   };
 
   const onHeaderPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -126,6 +145,17 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
     } else {
       setActiveZoneDrag(null);
     }
+  };
+
+  const onHeaderPointerCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current) return;
+    dragRef.current = null;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+    setActiveZoneDrag(null);
   };
 
   return (
@@ -162,6 +192,7 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
         onPointerDown={onHeaderPointerDown}
         onPointerMove={onHeaderPointerMove}
         onPointerUp={onHeaderPointerUp}
+        onPointerCancel={onHeaderPointerCancel}
         style={{
           position: 'relative',
           height: zone.isMinimized ? '100%' : 28,
@@ -201,17 +232,22 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
             }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
+                e.stopPropagation();
                 setEditingTitle(false);
                 void mutate({ type: 'upsertZone', zone: { ...zone, title: draftTitle.trim() || 'Zone' } });
+              } else if (e.key === 'Escape') {
+                e.stopPropagation();
+                setDraftTitle(zone.title);
+                setEditingTitle(false);
               }
             }}
             style={{
               fontSize: 11.5,
               fontWeight: 600,
               width: 140,
-              background: 'var(--surface-input)',
+              background: 'var(--bg-input)',
               color: 'var(--text-primary)',
-              border: '1px solid var(--border-subtle)',
+              border: '1px solid var(--border)',
               borderRadius: 4,
               padding: '1px 4px',
             }}

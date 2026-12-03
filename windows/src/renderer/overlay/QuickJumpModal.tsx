@@ -45,6 +45,20 @@ export const QuickJumpModal: React.FC = () => {
     return map;
   }, [profiles]);
 
+  // Build non-active profile search indexes ONCE when All Profiles mode opens, never per keystroke.
+  const indexesByProfileId = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof buildSearchIndex>>();
+    map.set(activeProfileId, searchIndex);
+    if (!isOpen || !allProfiles) return map;
+    const allCards = Object.values(cardsById);
+    for (const profile of profiles) {
+      if (profile.id !== activeProfileId) {
+        map.set(profile.id, buildSearchIndex(profile.id, allCards));
+      }
+    }
+    return map;
+  }, [isOpen, allProfiles, cardsById, profiles, activeProfileId, searchIndex]);
+
   const results = useMemo<QuickJumpItem[]>(() => {
     if (!isOpen) return [];
     const trimmed = query.trim();
@@ -78,12 +92,8 @@ export const QuickJumpModal: React.FC = () => {
     }
 
     const combined: Array<{ tier: number; item: QuickJumpItem }> = [];
-    const allCards = Object.values(cardsById);
     for (const profile of profiles) {
-      const idx =
-        profile.id === activeProfileId
-          ? searchIndex
-          : buildSearchIndex(profile.id, allCards);
+      const idx = indexesByProfileId.get(profile.id) ?? [];
       for (const m of searchIndexedCards(trimmed, profile.id, idx)) {
         combined.push({
           tier: m.tier ?? 99,
@@ -101,7 +111,7 @@ export const QuickJumpModal: React.FC = () => {
       return compareCardsByTitleAndId(a.item.card, b.item.card);
     });
     return combined.slice(0, 40).map((x) => x.item);
-  }, [isOpen, query, allProfiles, cardsById, activeProfileId, searchIndex, profiles, profileNames, recentIds]);
+  }, [isOpen, query, allProfiles, cardsById, activeProfileId, searchIndex, profiles, profileNames, recentIds, indexesByProfileId]);
 
   if (!isOpen) return null;
 

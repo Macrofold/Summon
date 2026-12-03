@@ -1,10 +1,48 @@
 // Self-contained floating AI Quick Chat Window (`EXP07`, `OQ-AI-06`).
 // Reuses `EmbeddedTerminal` (node-pty + xterm.js) and registers with browserManager occlusion.
 
-import React, { useEffect } from 'react';
-import { AIChatPayload, Card } from '../../../shared/types';
+import React, { useCallback, useEffect } from 'react';
+import { AIChatPayload, Card, canonicalizeAIProviderId } from '../../../shared/types';
 import { IconGlyph } from '../../components/IconGlyph';
+import { useCanvasStore } from '../../store/useCanvasStore';
 import { EmbeddedTerminal } from '../EmbeddedTerminal';
+
+const SAFE_MODEL_ID_RE = /^[A-Za-z0-9._:/-]{1,80}$/;
+
+function buildSafeQuickChatCommand(
+  payload: AIChatPayload | null,
+  customAgents: ReadonlyArray<{ id: string; executable: string }>
+): string {
+  const providerId = canonicalizeAIProviderId(payload?.providerId ?? 'agent:claude-code');
+  const rawModel = (payload?.modelId ?? '').trim();
+  const safeModel = rawModel && rawModel !== 'default' && SAFE_MODEL_ID_RE.test(rawModel) ? rawModel : '';
+
+  if (providerId === 'agent:codex') {
+    return safeModel ? `codex -m ${safeModel}` : 'codex';
+  }
+  if (providerId === 'agent:gemini') {
+    return safeModel ? `gemini -m ${safeModel}` : 'gemini';
+  }
+  if (providerId.startsWith('agent:custom:')) {
+    const customId = providerId.slice('agent:custom:'.length);
+    const custom = customAgents.find((c) => c.id === customId);
+    const exe = custom?.executable?.trim() ?? '';
+    if (exe && /^[A-Za-z0-9._:\\/-]{1,120}$/.test(exe)) {
+      return exe.includes(' ') ? `"${exe}"` : exe;
+    }
+  }
+  return safeModel ? `claude --model ${safeModel}` : 'claude';
+}
+
+function expandHomeDirectory(rawDir: string | undefined, homeDir: string, fallbackDir: string): string {
+  const trimmed = (rawDir ?? '').trim();
+  if (!trimmed) return fallbackDir;
+  if (trimmed === '~') return homeDir || fallbackDir;
+  if (trimmed.startsWith('~/') || trimmed.startsWith('~\\')) {
+    return `${homeDir}${trimmed.slice(1)}`;
+  }
+  return trimmed;
+}
 
 export interface AIQuickChatWindowProps {
   card: Card;
@@ -17,32 +55,43 @@ export const AIQuickChatWindow: React.FC<AIQuickChatWindowProps> = ({
   onMinimize,
   onEndAndCleanUp,
 }) => {
+  const customAgents = useCanvasStore((s) => s.local.customCLIAgents ?? []);
   const payload = (card.typePayload as AIChatPayload | null) ?? null;
 
-  useEffect(() => {
-    // Launch interactive agent command inside the card's persistent terminal session if idle
-    const cmd =
-      payload?.providerId === 'agent:codex'
-        ? payload.modelId && payload.modelId !== 'default'
-          ? `codex -m ${payload.modelId}`
-          : 'codex'
-        : payload?.providerId === 'agent:gemini'
-          ? payload.modelId && payload.modelId !== 'default'
-            ? `gemini -m ${payload.modelId}`
-            : 'gemini'
-          : payload?.modelId && payload.modelId !== 'default'
-            ? `claude --model ${payload.modelId}`
-            : 'claude';
-
-    void window.summon.termResolveConfig(card.id).then((cfg) =>
-      window.summon.termRunIfIdle({
-        cardId: card.id,
-        effectiveDirectory: payload?.workingDirectory || cfg.effectiveDirectory,
-        effectiveShell: cfg.effectiveShell,
-        command: cmd,
-      }),
+  const launchAgentSession = useCallback(async (restartFirst: boolean) => {
+    const cmd = buildSafeQuickChatCommand(payload, customAgents);
+    const cfg = await window.summon.termResolveConfig(card.id);
+    const effectiveDirectory = expandHomeDirectory(
+      payload?.workingDirectory,
+      cfg.homeDirectory,
+      cfg.effectiveDirectory
     );
-  }, [card.id, payload?.providerId, payload?.modelId, payload?.workingDirectory]);
+    if (restartFirst) {
+      await window.summon.termRestart({
+        cardId: card.id,
+        effectiveDirectory,
+        effectiveShell: cfg.effectiveShell,
+        cols: 100,
+        rows: 30,
+      });
+    }
+    await window.summon.termRunIfIdle({
+      cardId: card.id,
+      effectiveDirectory,
+      effectiveShell: cfg.effectiveShell,
+      command: cmd,
+    });
+    const initPrompt = payload?.initialPrompt?.trim();
+    if (initPrompt) {
+      setTimeout(() => {
+        void window.summon.termWrite(card.id, `${initPrompt}\r`);
+      }, 900);
+    }
+  }, [card.id, customAgents, payload]);
+
+  useEffect(() => {
+    void launchAgentSession(false);
+  }, [launchAgentSession]);
 
   return (
     <div
@@ -118,17 +167,7 @@ export const AIQuickChatWindow: React.FC<AIQuickChatWindowProps> = ({
             type="button"
             className="summon-btn"
             style={{ padding: '3px 8px', fontSize: 11.5 }}
-            onClick={() =>
-              void window.summon.termResolveConfig(card.id).then((cfg) =>
-                window.summon.termRestart({
-                  cardId: card.id,
-                  effectiveDirectory: payload?.workingDirectory || cfg.effectiveDirectory,
-                  effectiveShell: cfg.effectiveShell,
-                  cols: 100,
-                  rows: 30,
-                }),
-              )
-            }
+            onClick={() => void launchAgentSession(true)}
           >
             New Session
           </button>
@@ -144,7 +183,7 @@ export const AIQuickChatWindow: React.FC<AIQuickChatWindowProps> = ({
         </div>
 
         <div style={{ flex: 1, minHeight: 0, padding: 8 }}>
-          <EmbeddedTerminal cardId={card.id} />
+          <EmbeddedTerminal cardId={card.id} autoStartShellIfStopped={false} autoFocus />
         </div>
       </div>
     </div>

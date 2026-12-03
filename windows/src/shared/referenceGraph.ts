@@ -1,7 +1,7 @@
 // Reference DAG backlinks, validation & O(V+E) linear cycle counter mirroring Summon/Engine/ReferenceGraph.swift 1:1.
 
-import { Card, ContentSegment, compareCardsByTitleAndId } from './types';
-import { getOutgoingReferencedCardIds } from './cardBehaviorRegistry';
+import { CARD_TYPE_META, Card, CardType, ContentSegment, compareCardsByTitleAndId } from './types';
+import { getOutgoingReferencedCardIds, isProseReferenceTarget } from './cardBehaviorRegistry';
 
 export interface BacklinkEntry {
   parentCard: Card;
@@ -13,7 +13,8 @@ export type ReferenceRejectionReason =
   | { kind: 'circularReference'; targetTitle: string }
   | { kind: 'missingTarget'; targetId: string }
   | { kind: 'crossProfile'; targetTitle: string | null }
-  | { kind: 'sourceCardMissing' };
+  | { kind: 'sourceCardMissing' }
+  | { kind: 'unsupportedTargetType'; targetTitle: string; cardType: CardType };
 
 export function formatRejectionShort(reason: ReferenceRejectionReason): string {
   switch (reason.kind) {
@@ -29,6 +30,8 @@ export function formatRejectionShort(reason: ReferenceRejectionReason): string {
         : 'Cannot reference a card from another profile';
     case 'sourceCardMissing':
       return 'Current card is unavailable';
+    case 'unsupportedTargetType':
+      return `${CARD_TYPE_META[reason.cardType].displayName} cards cannot be embedded as @ text references`;
   }
 }
 
@@ -46,6 +49,8 @@ export function formatRejectionDetailed(reason: ReferenceRejectionReason): strin
         : 'Cross-profile live references are not allowed.';
     case 'sourceCardMissing':
       return 'The target card cannot be modified because it no longer exists.';
+    case 'unsupportedTargetType':
+      return `“${reason.targetTitle}” is a ${CARD_TYPE_META[reason.cardType].displayName} card and does not produce embeddable @ text output.`;
   }
 }
 
@@ -112,7 +117,8 @@ export function validateReference(
   sourceCardId: string,
   targetCardId: string,
   profileId: string,
-  cardsById: Readonly<Record<string, Card>>
+  cardsById: Readonly<Record<string, Card>>,
+  requireProseReferenceTarget = false
 ): ReferenceRejectionReason | null {
   const source = cardsById[sourceCardId];
   if (!source || source.profileId !== profileId) {
@@ -128,6 +134,9 @@ export function validateReference(
   if (sourceCardId === targetCardId) {
     return { kind: 'selfReference' };
   }
+  if (requireProseReferenceTarget && !isProseReferenceTarget(target.cardType)) {
+    return { kind: 'unsupportedTargetType', targetTitle: target.title, cardType: target.cardType };
+  }
   if (canReach(targetCardId, sourceCardId, profileId, cardsById)) {
     return { kind: 'circularReference', targetTitle: target.title };
   }
@@ -141,7 +150,8 @@ export function validateSegments(
   segments: readonly ContentSegment[],
   sourceCardId: string,
   profileId: string,
-  cardsById: Readonly<Record<string, Card>>
+  cardsById: Readonly<Record<string, Card>>,
+  requireProseReferenceTarget = true
 ): ReferenceRejectionReason | null {
   const checked = new Set<string>();
   for (const seg of segments) {
@@ -149,7 +159,27 @@ export function validateSegments(
     const targetId = seg.reference.targetCardId;
     if (checked.has(targetId)) continue;
     checked.add(targetId);
-    const rejection = validateReference(sourceCardId, targetId, profileId, cardsById);
+    const rejection = validateReference(sourceCardId, targetId, profileId, cardsById, requireProseReferenceTarget);
+    if (rejection) return rejection;
+  }
+  return null;
+}
+
+/**
+ * Validates all outgoing references from any card (segments, checklist links, macro steps, AI Task prompts, Launcher inputs).
+ */
+export function validateOutgoingCardReferences(
+  targetCardIds: readonly string[],
+  sourceCardId: string,
+  profileId: string,
+  cardsById: Readonly<Record<string, Card>>,
+  requireProseReferenceTarget = false
+): ReferenceRejectionReason | null {
+  const checked = new Set<string>();
+  for (const targetId of targetCardIds) {
+    if (checked.has(targetId)) continue;
+    checked.add(targetId);
+    const rejection = validateReference(sourceCardId, targetId, profileId, cardsById, requireProseReferenceTarget);
     if (rejection) return rejection;
   }
   return null;

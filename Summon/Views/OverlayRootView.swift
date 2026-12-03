@@ -204,14 +204,19 @@ private struct DedicatedCardsLayer: View {
 
     var body: some View {
         let usableSize = store.usableCanvasSize
+        let activeDrag = store.activeZoneDrag
         ForEach(store.activeDedicatedCardsOrdered) { card in
             let displayFrame = GeometryAdapter.adaptedCardFrame(
                 stored: card.frame.cgRect,
                 usableSize: usableSize
             )
+            let zoneDelta: CGSize = (activeDrag != nil && activeDrag!.memberCardIds.contains(card.id))
+                ? activeDrag!.delta
+                : .zero
             DedicatedCardView(
                 card: card,
                 displayFrame: displayFrame,
+                zoneDragOffset: zoneDelta,
                 store: store,
                 onHoverCardChanged: onHoverCardChanged,
                 onFocusCardChanged: onFocusCardChanged
@@ -533,18 +538,22 @@ private struct OverlayTopChromeLayer: View {
                 .adaptiveGlassControl(cornerRadius: 999)
             }
 
-            if let autoApp = store.autoSwitchedAppName, !autoApp.isEmpty {
+            if store.isProfileLocked || !(store.autoSwitchedAppName ?? "").isEmpty {
                 HStack(spacing: 8) {
-                    Image(systemName: "sparkles")
+                    Image(systemName: store.isProfileLocked ? "lock.fill" : "sparkles")
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(theme.accent)
-                    Text("Auto · \(autoApp)")
+                        .foregroundStyle(store.isProfileLocked ? .orange : theme.accent)
+                    Text(
+                        store.isProfileLocked
+                            ? "Profile Locked"
+                            : "Auto · \(store.autoSwitchedAppName ?? "")"
+                    )
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(theme.textPrimary)
                     Button {
                         store.isProfileLocked.toggle()
                     } label: {
-                        Label(store.isProfileLocked ? "Locked" : "Lock Profile", systemImage: store.isProfileLocked ? "lock.fill" : "lock.open")
+                        Label(store.isProfileLocked ? "Unlock" : "Lock Profile", systemImage: store.isProfileLocked ? "lock.open" : "lock.fill")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(store.isProfileLocked ? .orange : theme.accent)
                     }
@@ -559,18 +568,21 @@ private struct OverlayTopChromeLayer: View {
                 let willAutoPaste = AutoPasteService.isSupportedInBuild
                     && store.settings.autoPasteEnabled
                     && AutoPasteService.hasAccessibilityPermission
+                let displayMessage = toast.customMessage
+                    ?? "\(willAutoPaste ? "Pasting" : "Copied") “\(UnicodeDisplayLimiter.truncate(toast.cardTitle, maxGraphemes: 32))”"
                 HStack(spacing: 7) {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(theme.accent)
-                    Text("\(willAutoPaste ? "Pasting" : "Copied") “\(UnicodeDisplayLimiter.truncate(toast.cardTitle, maxGraphemes: 32))”")
+                    Text(displayMessage)
                         .font(.system(size: 13, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
                         .foregroundStyle(theme.textPrimary)
+                        .lineLimit(2)
                 }
                 .padding(.horizontal, 15)
                 .padding(.vertical, 8)
                 .adaptiveGlassControl(cornerRadius: 999)
-                .accessibilityLabel("\(willAutoPaste ? "Pasting" : "Copied") \(toast.cardTitle)")
+                .accessibilityLabel(toast.customMessage ?? "\(willAutoPaste ? "Pasting" : "Copied") \(toast.cardTitle)")
             }
 
             if let undoToast = store.undoRestoreToast {

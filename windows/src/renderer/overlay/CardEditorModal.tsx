@@ -185,6 +185,7 @@ export const CardEditorModal: React.FC = () => {
       type: 'setCardLocalOverride',
       cardId: card.id,
       override: {
+        ...(localOverride ?? {}),
         terminalDirectoryOverride: picked,
         terminalShellOverride: localOverride?.terminalShellOverride ?? null,
       },
@@ -543,8 +544,8 @@ export const CardEditorModal: React.FC = () => {
                     void mutate({
                       type: 'setCardLocalOverride',
                       cardId: card.id,
-                      override: localOverride?.terminalShellOverride
-                        ? { terminalShellOverride: localOverride.terminalShellOverride }
+                      override: localOverride
+                        ? { ...localOverride, terminalDirectoryOverride: null }
                         : null,
                     })
                   }

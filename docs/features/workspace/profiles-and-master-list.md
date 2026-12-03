@@ -1,7 +1,7 @@
 # Feature Spec: Independent Profiles & Movable Master List
 
 - **Applies To:** macOS (App Store & Direct), Windows (Direct — Phase W1)
-- **Status:** Canonical Specification *(Core Profiles & Master List implemented; Auto-Profile Switching, `⌘1`–`⌘9` hotkeys, Quick-Jump & Starter Gallery entry points are Target Additions)*
+- **Status:** Canonical Specification *(Implemented & automated-verified across macOS and Windows, including Auto-Profile Switching, `⌘1`–`⌘9` / `Ctrl+1`–`9` hotkeys, Quick-Jump & Starter Gallery entry points)*
 - **Related Specs:** [Spatial Canvas & Layout](./spatial-canvas-and-layout.md), [Card Creation & Type System](./card-creation-and-type-system.md), [Context Switching, Zones & Quick-Jump](./context-switching-zones-and-quick-jump.md), [Onboarding & Starter Boards](./onboarding-and-starter-boards.md), [Snippet Cards & Composition](../cards/snippet-cards-and-composition.md), [JSON Import & Export](../storage/json-import-export.md)
 
 ---

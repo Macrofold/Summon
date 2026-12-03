@@ -10,7 +10,7 @@ Summon ships two native desktop clients backed by shared schemas and an optional
   - `Summon` target: Mac App Store sandboxed build (`ENABLE_APP_SANDBOX: YES`).
   - `SummonDirect` target: Direct distribution unsandboxed build (`DIRECT_DISTRIBUTION` compiler flag), enabling Terminal PTYs, AI Quick Chat, CLI Agent subprocesses, Git Worktrees, `/usr/bin/shortcuts`, `CGEvent` Auto-Paste, and on-demand update checks.
 - **Windows (`windows/`)** — Electron + TypeScript + React + Zustand + `node-pty` + `koffi`.
-- **Backend (`backend/`)** — Fastify + PostgreSQL + Stripe + R2/S3.
+- **Backend (`backend/`)** — AWS Lambda (API Gateway HTTP API v2) + AWS CDK + PostgreSQL + S3 + KMS + SES + Auth0 + Stripe + StoreKit 2.
 - **Web (`web/`)** — React + Vite account portal.
 - **Shared (`shared/`)** — Golden test vectors and wire schemas verified across Swift and TypeScript.
 
@@ -40,8 +40,8 @@ Summon ships two native desktop clients backed by shared schemas and an optional
 npm --prefix windows run typecheck && npm --prefix windows test && npm --prefix windows run build
 
 # Backend & Web
-npm --prefix backend test && npm --prefix backend run build
-npm --prefix web run build
+npm --prefix backend run typecheck && npm --prefix backend test && npm --prefix backend run build
+npm --prefix web run typecheck && npm --prefix web run build
 
 # Documentation link integrity
 python3 scripts/check_docs_links.py

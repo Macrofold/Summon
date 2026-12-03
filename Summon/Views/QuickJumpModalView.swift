@@ -11,6 +11,7 @@ struct QuickJumpModalView: View {
     @State private var query: String = ""
     @State private var searchAllProfiles: Bool = false
     @State private var selectedIndex: Int = 0
+    @State private var cachedResults: [QuickJumpEntry] = []
     @FocusState private var isSearchFocused: Bool
     @Environment(\.resolvedTheme) private var theme
 
@@ -21,7 +22,7 @@ struct QuickJumpModalView: View {
         var id: UUID { card.id }
     }
 
-    private var results: [QuickJumpEntry] {
+    private func recomputeResults() -> [QuickJumpEntry] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let profileNames = Dictionary(uniqueKeysWithValues: store.profiles.map { ($0.id, $0.name) })
 
@@ -84,7 +85,7 @@ struct QuickJumpModalView: View {
     }
 
     var body: some View {
-        let items = results
+        let items = cachedResults
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass")
@@ -203,10 +204,23 @@ struct QuickJumpModalView: View {
         .contentPanelSurface(cornerRadius: 15, elevation: 26)
         .onAppear {
             selectedIndex = 0
+            cachedResults = recomputeResults()
             DispatchQueue.main.async { isSearchFocused = true }
         }
-        .onChange(of: query) { _, _ in selectedIndex = 0 }
-        .onChange(of: searchAllProfiles) { _, _ in selectedIndex = 0 }
+        .onChange(of: query) { _, _ in
+            selectedIndex = 0
+            cachedResults = recomputeResults()
+        }
+        .onChange(of: searchAllProfiles) { _, _ in
+            selectedIndex = 0
+            cachedResults = recomputeResults()
+        }
+        .onChange(of: store.activeProfileId) { _, _ in
+            cachedResults = recomputeResults()
+        }
+        .onChange(of: store.totalCardCount) { _, _ in
+            cachedResults = recomputeResults()
+        }
         .onKeyPress(.downArrow) {
             if !items.isEmpty { selectedIndex = (selectedIndex + 1) % items.count }
             return .handled

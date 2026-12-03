@@ -1,7 +1,7 @@
 # Feature Spec: AI Task Cards (`ai_task` — One-Click Agent Workflows & Generalized Input Transforms)
 
 - **Applies To:** macOS (App Store & Direct), Windows (Direct) *(CLI Agent harnesses & Git worktrees require macOS Direct or Windows Direct; API Key, Local Model, and On-Device Apple Intelligence tasks work across all editions including Mac App Store)*
-- **Status:** Canonical Target Specification *(Proposed — not yet implemented; see [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
+- **Status:** Canonical Specification *(Implemented & automated-verified across macOS and Windows; live multi-CLI & interactive desktop sign-off tracked in [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
 - **Tier:** **Pro** *(with non-destructive downgrade guarantees; see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
 - **Related Specs:** [AI Models & Agent Settings](./ai-models-and-agent-settings.md), [AI Quick Chat Cards](./ai-quick-chat-cards.md), [Dynamic Placeholders, Inline Merge-Tag Filler & Presets](../composition/dynamic-variables-and-tokens.md), [Composable Card Outputs & Token Metrics](../composition/composable-outputs-and-token-metrics.md), [Launcher & Macro Cards](../cards/launcher-and-macro-cards.md), [Tear-Off Pinning & Hold-to-Peek](../workspace/tear-off-pinning-and-hold-to-peek.md)
 - **Related Research:** [Community Workflow Research §2.1–§2.3 (Permission Stalls, Worktree Isolation & Structured Output)](../../research/desktop-agent-and-hud-workflows.md#2-cli-coding-agents--subscription-harnesses-hn-rclaudeai-x)

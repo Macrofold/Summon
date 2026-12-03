@@ -1,7 +1,7 @@
 # Feature Spec: Terminal Cards (Interactive Embedded PTY & Per-Card Shell)
 
 - **Applies To:** macOS Direct Edition, Windows Direct Edition (Phase W1) *(macOS App Store Edition displays an honest informational notice explaining that live local shells require the Direct edition)*
-- **Status:** Canonical Specification *(Core PTY, shell selector & mini-terminal implemented; parameterized `{{vars}}`, `@Terminal` output composition, and Tear-Off Pinning are Target Additions)*
+- **Status:** Canonical Specification *(Implemented & automated-verified across macOS Direct and Windows, including PTY, shell selector, mini-terminal, parameterized `{{vars}}`, `@Terminal` output composition, and Tear-Off Pinning; physical desktop sign-off open)*
 - **Related Specs:** [Card Creation & Type System](../workspace/card-creation-and-type-system.md), [Spatial Canvas & Layout](../workspace/spatial-canvas-and-layout.md), [Dynamic Variables & Live System Tokens](../composition/dynamic-variables-and-tokens.md), [Composable Card Outputs & Token Metrics](../composition/composable-outputs-and-token-metrics.md), [Tear-Off Pinning & Hold-to-Peek](../workspace/tear-off-pinning-and-hold-to-peek.md), [Launcher & Macro Cards](./launcher-and-macro-cards.md), [AI Quick Chat Cards](../ai/ai-quick-chat-cards.md), [Windows Platform Parity](../platform/windows-platform-parity.md), [Local Storage & Unification](../storage/local-storage-and-unification.md)
 
 ---

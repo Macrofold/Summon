@@ -111,21 +111,53 @@ public enum SnippetDiffEngine {
             appearanceChanges.append("Title Visibility")
         }
 
-        guard older.cardType == .snippet || newer.cardType == .snippet else {
+        let olderSegments: [ContentSegment]
+        let newerSegments: [ContentSegment]
+        switch newer.cardType {
+        case .snippet:
+            olderSegments = older.segments
+            newerSegments = newer.segments
+        case .terminal, .browser:
             return CardDiffResult(
                 usedLineFallback: false,
                 snippetChunks: [],
                 fieldChanges: fieldChanges,
                 appearanceChanges: appearanceChanges
             )
+        case .aiTask:
+            let oldP = older.typePayload.aiTaskPayload ?? AITaskPayload()
+            let newP = newer.typePayload.aiTaskPayload ?? AITaskPayload()
+            if oldP.providerId != newP.providerId || oldP.modelId != newP.modelId {
+                fieldChanges.append(FieldDiffRow(
+                    id: "aiModel",
+                    fieldName: "Model",
+                    oldValue: "\(oldP.providerId) (\(oldP.modelId))",
+                    newValue: "\(newP.providerId) (\(newP.modelId))"
+                ))
+            }
+            if oldP.systemInstructions != newP.systemInstructions {
+                fieldChanges.append(FieldDiffRow(
+                    id: "systemInstructions",
+                    fieldName: "System Instructions",
+                    oldValue: oldP.systemInstructions,
+                    newValue: newP.systemInstructions
+                ))
+            }
+            olderSegments = oldP.promptSegments.isEmpty ? older.segments : oldP.promptSegments
+            newerSegments = newP.promptSegments.isEmpty ? newer.segments : newP.promptSegments
+        case .scratchpad, .checklist, .fileBoard, .launcher, .macro, .aiChat:
+            let oldText = CardBehaviorRegistry.revisionDiffText(for: older, titleLookup: titleLookup)
+            let newText = CardBehaviorRegistry.revisionDiffText(for: newer, titleLookup: titleLookup)
+            olderSegments = oldText.isEmpty ? [] : [.text(oldText)]
+            newerSegments = newText.isEmpty ? [] : [.text(newText)]
         }
 
-        let totalBytes = utf8Size(of: older.segments) + utf8Size(of: newer.segments)
+        let totalBytes = utf8Size(of: olderSegments) + utf8Size(of: newerSegments)
         let forceLineLevel = totalBytes > lineFallbackByteThreshold
 
         if !forceLineLevel {
-            let oldTokens = tokenizeWords(older.segments, titleLookup: titleLookup)
-            let newTokens = tokenizeWords(newer.segments, titleLookup: titleLookup)
+            let oldTokens = tokenizeWords(olderSegments, titleLookup: titleLookup)
+            let newTokens = tokenizeWords(newerSegments, titleLookup: titleLookup)
             if let chunks = myersDiff(old: oldTokens, new: newTokens, maxD: maxMyersEditDistance) {
                 return CardDiffResult(
                     usedLineFallback: false,
@@ -137,8 +169,8 @@ public enum SnippetDiffEngine {
         }
 
         // Line-level fallback for very large (>100 KB) or highly divergent edits
-        let oldLines = tokenizeLines(older.segments, titleLookup: titleLookup)
-        let newLines = tokenizeLines(newer.segments, titleLookup: titleLookup)
+        let oldLines = tokenizeLines(olderSegments, titleLookup: titleLookup)
+        let newLines = tokenizeLines(newerSegments, titleLookup: titleLookup)
         let chunks = myersDiff(old: oldLines, new: newLines, maxD: maxMyersEditDistance)
             ?? fallbackLinearDiff(old: oldLines, new: newLines)
 

@@ -565,7 +565,11 @@ export function mergeChecklistTypePayloads(
       const iUpdated = typeof inc.updatedAtMs === 'number' ? inc.updatedAtMs : incomingTsMs;
       mergedItems.push(iUpdated >= sUpdated ? inc : s);
     } else if (inc) {
-      mergedItems.push(inc);
+      // Keep incoming-only item only when incoming list edit is newer or item was added after server's edit
+      const iUpdated = typeof inc.updatedAtMs === 'number' ? inc.updatedAtMs : incomingTsMs;
+      if (incomingWinsOrder || iUpdated > serverTsMs) {
+        mergedItems.push(inc);
+      }
     } else if (s) {
       // Keep server-only item only when server list edit is newer or item was added after incoming baseline
       const sUpdated = typeof s.updatedAtMs === 'number' ? s.updatedAtMs : serverTsMs;

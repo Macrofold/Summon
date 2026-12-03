@@ -196,19 +196,233 @@ struct MarkdownTextView: NSViewRepresentable {
     }
 }
 
+/// Clean, dependency-free block Markdown renderer (headings, fenced code blocks, tables, lists, inline styling)
+/// shared by locked Cheat Sheet `Scratchpad` cards and `AI Task` result windows.
+struct BlockMarkdownView: View {
+    let markdown: String
+    let foregroundColor: Color
+    var fontSize: CGFloat = 12.5
+
+    private enum MarkdownBlock: Identifiable {
+        case heading(level: Int, text: String)
+        case codeBlock(language: String, code: String)
+        case table(headers: [String], rows: [[String]])
+        case bulletList(items: [String])
+        case paragraph(text: String)
+
+        var id: String {
+            switch self {
+            case .heading(let l, let t): return "h\(l):\(t)"
+            case .codeBlock(let lang, let c): return "c:\(lang):\(c.prefix(32))"
+            case .table(let h, let r): return "t:\(h.joined()):\(r.count)"
+            case .bulletList(let items): return "b:\(items.count):\(items.first ?? "")"
+            case .paragraph(let t): return "p:\(t.prefix(40))"
+            }
+        }
+    }
+
+    private static func parseBlocks(_ raw: String) -> [MarkdownBlock] {
+        let lines = raw.components(separatedBy: .newlines)
+        var blocks: [MarkdownBlock] = []
+        var i = 0
+
+        func splitTableRow(_ line: String) -> [String] {
+            var trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("|") { trimmed.removeFirst() }
+            if trimmed.hasSuffix("|") { trimmed.removeLast() }
+            return trimmed.split(separator: "|", omittingEmptySubsequences: false)
+                .map { String($0).trimmingCharacters(in: .whitespaces) }
+        }
+
+        func isTableDivider(_ line: String) -> Bool {
+            let cells = splitTableRow(line)
+            guard !cells.isEmpty else { return false }
+            return cells.allSatisfy { cell in
+                let stripped = cell.replacingOccurrences(of: ":", with: "").replacingOccurrences(of: "-", with: "")
+                return !cell.isEmpty && stripped.isEmpty && cell.contains("-")
+            }
+        }
+
+        while i < lines.count {
+            let line = lines[i]
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty {
+                i += 1
+                continue
+            }
+
+            // Fenced code block
+            if trimmed.hasPrefix("```") {
+                let lang = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)
+                i += 1
+                var codeLines: [String] = []
+                while i < lines.count && !lines[i].trimmingCharacters(in: .whitespaces).hasPrefix("```") {
+                    codeLines.append(lines[i])
+                    i += 1
+                }
+                if i < lines.count { i += 1 }
+                blocks.append(.codeBlock(language: lang, code: codeLines.joined(separator: "\n")))
+                continue
+            }
+
+            // Heading (#, ##, ###)
+            if trimmed.hasPrefix("#") {
+                let hashes = trimmed.prefix { $0 == "#" }.count
+                if hashes >= 1 && hashes <= 4 && trimmed.dropFirst(hashes).first == " " {
+                    let text = String(trimmed.dropFirst(hashes + 1))
+                    blocks.append(.heading(level: hashes, text: text))
+                    i += 1
+                    continue
+                }
+            }
+
+            // Markdown pipe table
+            if trimmed.contains("|"), i + 1 < lines.count, isTableDivider(lines[i + 1]) {
+                let headers = splitTableRow(trimmed)
+                i += 2
+                var rows: [[String]] = []
+                while i < lines.count {
+                    let rowTrimmed = lines[i].trimmingCharacters(in: .whitespaces)
+                    if rowTrimmed.isEmpty || !rowTrimmed.contains("|") { break }
+                    rows.append(splitTableRow(rowTrimmed))
+                    i += 1
+                }
+                blocks.append(.table(headers: headers, rows: rows))
+                continue
+            }
+
+            // Bullet list
+            if trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") {
+                var items: [String] = []
+                while i < lines.count {
+                    let lt = lines[i].trimmingCharacters(in: .whitespaces)
+                    if lt.hasPrefix("- ") || lt.hasPrefix("* ") {
+                        items.append(String(lt.dropFirst(2)))
+                        i += 1
+                    } else {
+                        break
+                    }
+                }
+                blocks.append(.bulletList(items: items))
+                continue
+            }
+
+            // Paragraph
+            var paraLines: [String] = [line]
+            i += 1
+            while i < lines.count {
+                let nt = lines[i].trimmingCharacters(in: .whitespaces)
+                if nt.isEmpty || nt.hasPrefix("```") || nt.hasPrefix("# ") || nt.hasPrefix("## ") || nt.hasPrefix("### ")
+                    || nt.hasPrefix("- ") || nt.hasPrefix("* ")
+                    || (nt.contains("|") && i + 1 < lines.count && isTableDivider(lines[i + 1])) {
+                    break
+                }
+                paraLines.append(lines[i])
+                i += 1
+            }
+            blocks.append(.paragraph(text: paraLines.joined(separator: "\n")))
+        }
+        return blocks
+    }
+
+    private func inlineMarkdownText(_ raw: String) -> Text {
+        if let attr = try? AttributedString(markdown: raw, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) {
+            return Text(attr)
+        }
+        return Text(raw)
+    }
+
+    var body: some View {
+        let blocks = Self.parseBlocks(markdown)
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+                switch block {
+                case .heading(let level, let text):
+                    let scale: CGFloat = level == 1 ? 1.28 : (level == 2 ? 1.14 : 1.04)
+                    inlineMarkdownText(text)
+                        .font(.system(size: fontSize * scale, weight: .bold))
+                        .foregroundStyle(foregroundColor)
+                case .codeBlock(_, let code):
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        Text(code)
+                            .font(.system(size: max(10.5, fontSize - 1), design: .monospaced))
+                            .foregroundStyle(foregroundColor.opacity(0.92))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .padding(7)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(foregroundColor.opacity(0.08)))
+                case .table(let headers, let rows):
+                    VStack(spacing: 0) {
+                        HStack(spacing: 0) {
+                            ForEach(Array(headers.enumerated()), id: \.offset) { _, col in
+                                inlineMarkdownText(col)
+                                    .font(.system(size: max(10.5, fontSize - 1), weight: .semibold))
+                                    .foregroundStyle(foregroundColor)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 4)
+                            }
+                        }
+                        .background(foregroundColor.opacity(0.10))
+                        ForEach(Array(rows.enumerated()), id: \.offset) { rIdx, row in
+                            Divider().opacity(0.22)
+                            HStack(spacing: 0) {
+                                ForEach(0..<max(headers.count, row.count), id: \.self) { cIdx in
+                                    let val = cIdx < row.count ? row[cIdx] : ""
+                                    inlineMarkdownText(val)
+                                        .font(.system(size: max(10.5, fontSize - 1)))
+                                        .foregroundStyle(foregroundColor.opacity(0.92))
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 3.5)
+                                }
+                            }
+                            .background(rIdx.isMultiple(of: 2) ? Color.clear : foregroundColor.opacity(0.035))
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(foregroundColor.opacity(0.18), lineWidth: 0.75))
+                case .bulletList(let items):
+                    VStack(alignment: .leading, spacing: 3) {
+                        ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                            HStack(alignment: .top, spacing: 5) {
+                                Text("•")
+                                    .font(.system(size: fontSize, weight: .bold))
+                                    .foregroundStyle(foregroundColor.opacity(0.7))
+                                inlineMarkdownText(item)
+                                    .font(.system(size: fontSize))
+                                    .foregroundStyle(foregroundColor)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                    }
+                case .paragraph(let text):
+                    inlineMarkdownText(text)
+                        .font(.system(size: fontSize))
+                        .foregroundStyle(foregroundColor)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .textSelection(.enabled)
+    }
+}
+
 /// On-canvas & Editor Rich-Markdown Scratchpad Card surface (`EXP03`) with contextual toolbar,
 /// 1-click Read-Only Cheat Sheet Lock (`🔒`), `⌘K` link popover, and `5 s` Undo Clear.
 struct ScratchpadCardBodyView: View {
     let card: Card
     let store: CanvasStore
-    let foregroundColor: Color
-    let showPermanentToolbar: Bool
+    var foregroundColor: Color = .primary
+    var showPermanentToolbar: Bool = false
 
     @State private var isFocused: Bool = false
     @State private var activeTextView: MarkdownNSTextView? = nil
     @State private var pendingUndoClearedMarkdown: String? = nil
     @State private var undoClearTask: Task<Void, Never>? = nil
     @State private var linkPopoverState: (range: NSRange, label: String, url: String)? = nil
+    @Environment(\.resolvedTheme) private var theme
 
     private var payload: ScratchpadPayload {
         card.typePayload.scratchpadPayload ?? ScratchpadPayload()
@@ -226,7 +440,7 @@ struct ScratchpadCardBodyView: View {
                 } label: {
                     Image(systemName: locked ? "lock.fill" : "lock.open")
                         .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(locked ? Color.accentColor : foregroundColor.opacity(0.7))
+                        .foregroundStyle(locked ? theme.accent : foregroundColor.opacity(0.7))
                 }
                 .buttonStyle(.plain)
                 .help(locked ? "Locked (Read-Only Cheat Sheet) — click to unlock" : "Lock as Read-Only Cheat Sheet")
@@ -309,7 +523,7 @@ struct ScratchpadCardBodyView: View {
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
-                .background(Color.accentColor.opacity(0.14))
+                .background(theme.accent.opacity(0.14))
             }
 
             // Inline Cmd+K Link Popover Bar
@@ -321,6 +535,7 @@ struct ScratchpadCardBodyView: View {
                     ))
                     .textFieldStyle(.roundedBorder)
                     .controlSize(.small)
+                    .onExitCommand { linkPopoverState = nil }
                     Button("Insert") {
                         let label = linkState.label.isEmpty ? linkState.url : linkState.label
                         activeTextView?.insertText("[\(label)](\(linkState.url))", replacementRange: linkState.range)
@@ -335,23 +550,20 @@ struct ScratchpadCardBodyView: View {
                 .background(foregroundColor.opacity(0.07))
             }
 
-            // Rich Markdown Body (Read-only rendered Markdown when locked, live TextKit 2 NSTextView when unlocked)
+            // Rich Markdown Body (Read-only formatted block Markdown when locked, live TextKit 2 NSTextView when unlocked)
             if locked {
                 ScrollView {
-                    let rendered = (try? AttributedString(markdown: payload.markdown, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
                     Group {
-                        if let rendered, !payload.markdown.isEmpty {
-                            Text(rendered)
-                        } else {
-                            Text(payload.markdown.isEmpty ? "Locked empty scratchpad" : payload.markdown)
+                        if payload.markdown.isEmpty {
+                            Text("Locked empty scratchpad")
+                                .font(.system(size: 12.5))
                                 .foregroundStyle(foregroundColor.opacity(0.55))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        } else {
+                            BlockMarkdownView(markdown: payload.markdown, foregroundColor: foregroundColor, fontSize: 12.5)
                         }
                     }
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(foregroundColor)
-                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(8)
-                    .textSelection(.enabled)
                 }
             } else {
                 MarkdownTextView(

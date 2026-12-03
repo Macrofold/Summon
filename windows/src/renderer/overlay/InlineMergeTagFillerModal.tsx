@@ -20,6 +20,7 @@ import {
   CardPlaceholderPreset,
   newUpperUUID,
 } from '../../shared/types';
+import { estimateTokens } from '../../shared/tokenEstimator';
 import { IconGlyph } from '../components/IconGlyph';
 import { useCanvasStore } from '../store/useCanvasStore';
 
@@ -96,7 +97,10 @@ export const InlineMergeTagFillerModal: React.FC = () => {
     return renderPlaceholders(session.document, values, session.context);
   }, [session, values]);
 
-  const estimatedTokens = Math.max(1, Math.ceil(new TextEncoder().encode(renderedPreview).length / 4));
+  const estimatedTokens = useMemo(
+    () => estimateTokens(renderedPreview).estimatedTokens,
+    [renderedPreview]
+  );
 
   if (!session || !card) return null;
 
@@ -231,6 +235,8 @@ export const InlineMergeTagFillerModal: React.FC = () => {
             e.stopPropagation();
             if (recentDropdownKey) {
               setRecentDropdownKey(null);
+            } else if (savingPreset) {
+              setSavingPreset(false);
             } else if (presetMenuOpen) {
               setPresetMenuOpen(false);
             } else {
@@ -496,7 +502,7 @@ export const InlineMergeTagFillerModal: React.FC = () => {
                         setRecentDropdownKey(spec.id);
                       } else if (e.key === 'Enter') {
                         e.preventDefault();
-                        attemptSubmit(e.altKey);
+                        attemptSubmit(e.altKey ? true : undefined);
                       }
                     }}
                     style={{
@@ -562,7 +568,7 @@ export const InlineMergeTagFillerModal: React.FC = () => {
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
                       e.preventDefault();
-                      attemptSubmit(e.altKey);
+                      attemptSubmit(e.altKey ? true : undefined);
                     } else if (e.key === 'Tab') {
                       e.preventDefault();
                       focusRelativeField(spec.canonicalKey, e.shiftKey ? -1 : 1);
@@ -601,7 +607,7 @@ export const InlineMergeTagFillerModal: React.FC = () => {
                       focusRelativeField(spec.canonicalKey, e.shiftKey ? -1 : 1);
                     } else if (e.key === 'Enter') {
                       e.preventDefault();
-                      attemptSubmit(e.altKey);
+                      attemptSubmit(e.altKey ? true : undefined);
                     }
                   }}
                   style={{
@@ -642,7 +648,7 @@ export const InlineMergeTagFillerModal: React.FC = () => {
                     focusRelativeField(spec.canonicalKey, e.shiftKey ? -1 : 1);
                   } else if (e.key === 'Enter') {
                     e.preventDefault();
-                    attemptSubmit(e.altKey);
+                    attemptSubmit(e.altKey ? true : undefined);
                   }
                 }}
                 style={{
@@ -685,7 +691,7 @@ export const InlineMergeTagFillerModal: React.FC = () => {
           <button
             type="button"
             className="summon-btn-primary"
-            onClick={(e) => attemptSubmit(e.altKey)}
+            onClick={(e) => attemptSubmit(e.altKey ? true : undefined)}
           >
             {session.primaryActionLabel}
           </button>

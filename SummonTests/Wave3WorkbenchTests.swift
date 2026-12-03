@@ -398,6 +398,169 @@ final class Wave3WorkbenchTests: XCTestCase {
         XCTAssertTrue(trySuccess(store.createProfile(named: "Unlocked 4th")))
     }
 
+    // MARK: - Review Regression Guards
+
+    func testStarterBoardsUseCanonicalProvidersAndValidPlaceholderSyntax() throws {
+        for board in StarterBoardCatalog.allBoards {
+            let payload = try StarterBoardCatalog.loadValidatedPayload(for: board)
+            for card in payload.envelope.cards {
+                XCTAssertGreaterThanOrEqual(card.frame.height, 108, "\(board.id) card \(card.title) must meet comfortable min height")
+                if let ai = card.typePayload.aiTaskPayload {
+                    XCTAssertTrue(ai.providerId.contains(":"), "\(board.id) AI Task \(card.title) must use canonical providerId, got \(ai.providerId)")
+                    XCTAssertFalse(ai.branchPattern.contains("{{"), "\(board.id) branchPattern must use {slug} syntax, not {{slug}}")
+                }
+                if let chat = card.typePayload.aiChatPayload {
+                    XCTAssertTrue(chat.providerId.contains(":"), "\(board.id) AI Chat \(card.title) must use canonical providerId, got \(chat.providerId)")
+                }
+                if let launcher = card.typePayload.launcherPayload {
+                    XCTAssertFalse(launcher.target.contains("clipboard|urlencode"), "\(board.id) launcher target must use {{urlencode: clipboard}}")
+                }
+                for seg in card.segments {
+                    if case .text(let s) = seg {
+                        let parsed = PlaceholderEngine.parse(s)
+                        for field in parsed.fields {
+                            XCTAssertFalse(
+                                field.displayLabel.contains("|"),
+                                "\(board.id) card \(card.title) placeholder '\(field.rawSyntax)' must use = for defaults, not |"
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    func testPlaceholderTransformDoesNotBleedAndDateOffsetIsClamped() {
+        let doc = PlaceholderEngine.parse("echo {{Branch}} && git checkout {{shellquote: Branch}}")
+        let rendered = PlaceholderEngine.render(document: doc, values: ["branch": "feat/a b"], context: PlaceholderContext())
+        XCTAssertEqual(rendered, "echo feat/a b && git checkout 'feat/a b'")
+
+        let extreme = PlaceholderEngine.parse("Due {{date: +999999999 business days}}")
+        let out = PlaceholderEngine.render(document: extreme, values: [:], context: PlaceholderContext())
+        XCTAssertTrue(out.hasPrefix("Due 2"), "Expected clamped ISO date, got: \(out)")
+    }
+
+    func testUntrustedRuntimeOutputsAndDisablePlaceholdersEscapeTokens() throws {
+        let profileId = UUID()
+        let term = Card(profileId: profileId, cardType: .terminal, title: "Logs", terminalCommand: "echo hi")
+        let disabledSnippet = Card(
+            profileId: profileId,
+            cardType: .snippet,
+            title: "Raw Template",
+            segments: [.text("Literal {{clipboard}} and {{Name}}")],
+            typePayload: .baseOptions(BaseCardOptionsPayload(disablePlaceholders: true))
+        )
+        let checklist = Card(
+            profileId: profileId,
+            cardType: .checklist,
+            title: "Tasks",
+            typePayload: .checklist(ChecklistPayload(
+                items: [
+                    ChecklistItem(text: "   ", isChecked: true),
+                    ChecklistItem(text: "Ship release", isChecked: true)
+                ],
+                outputSeparator: .markdownBullets
+            ))
+        )
+        let root = Card(
+            profileId: profileId,
+            cardType: .snippet,
+            title: "Prompt",
+            segments: [
+                .text("Logs: "),
+                .reference(CardReference(targetCardId: term.id)),
+                .text("\nRaw: "),
+                .reference(CardReference(targetCardId: disabledSnippet.id)),
+                .text("\nChecklist:\n"),
+                .reference(CardReference(targetCardId: checklist.id)),
+                .text("\nUser: {{Author}}")
+            ]
+        )
+
+        let snap = [term.id: term, disabledSnippet.id: disabledSnippet, checklist.id: checklist, root.id: root]
+        let runtime = RuntimeOutputSnapshot(
+            terminalLinesByCardId: [term.id: ["Injected {{clipboard}} token"]],
+            isDirectEdition: true
+        )
+        let resolved = try ReferenceResolver.resolveCard(
+            cardId: root.id,
+            ownerProfileId: profileId,
+            snapshot: snap,
+            runtimeOutputs: runtime,
+            escapeUntrustedPlaceholders: true
+        ).get()
+
+        let doc = PlaceholderEngine.parse(resolved)
+        XCTAssertEqual(doc.fields.map(\.canonicalKey), ["author"], "Untrusted @Terminal and disablePlaceholders children must not inject interactive fields")
+        let hasSystemToken = doc.pieces.contains { if case .system = $0 { return true }; return false }
+        XCTAssertFalse(hasSystemToken, "Untrusted children must not trigger {{clipboard}} exfiltration")
+        let rendered = PlaceholderEngine.render(
+            document: doc,
+            values: ["author": "Mike"],
+            context: PlaceholderContext(clipboardText: "TOP_SECRET")
+        )
+        XCTAssertTrue(rendered.contains("Injected {{clipboard}} token"))
+        XCTAssertTrue(rendered.contains("Literal {{clipboard}} and {{Name}}"))
+        XCTAssertFalse(rendered.contains("TOP_SECRET"))
+        XCTAssertFalse(rendered.contains("- \n"), "Empty checklist items must not emit dangling bullet markers")
+        XCTAssertTrue(rendered.contains("- Ship release"))
+    }
+
+    func testCardPayloadOptionsDoNotOverwriteTypedPayloadsAndSanitizeStripsSetupCommand() {
+        var aiCard = Card(
+            profileId: UUID(),
+            cardType: .aiTask,
+            title: "Bug Fix",
+            typePayload: .aiTask(AITaskPayload(
+                providerId: "agent:claude-code",
+                modelId: "sonnet",
+                promptSegments: [.text("Fix bug")],
+                setupCommand: "cp ~/.secret .env"
+            ))
+        )
+        aiCard.typePayload = aiCard.typePayload.updatingDisablePlaceholders(true, for: .aiTask)
+        aiCard.typePayload = aiCard.typePayload.updatingRememberLastUsedInputs(true, for: .aiTask)
+        aiCard.typePayload = aiCard.typePayload.updatingTokenBudgetWarning(12_000, for: .aiTask)
+
+        XCTAssertNotNil(aiCard.typePayload.aiTaskPayload, "Toggling options must preserve AITaskPayload")
+        XCTAssertTrue(aiCard.typePayload.disablePlaceholders)
+        XCTAssertTrue(aiCard.typePayload.rememberLastUsedInputs)
+        XCTAssertEqual(aiCard.typePayload.tokenBudgetWarning, 12_000)
+
+        let sanitized = CardBehaviorRegistry.sanitizeForSharing(aiCard, options: ExportOptions(sanitizeForSharing: true))
+        XCTAssertEqual(sanitized.typePayload.aiTaskPayload?.setupCommand, "", "Sharing export must strip setupCommand")
+    }
+
+    func testNonProseTargetsRejectedInMentionGraphAndOptionBRemapsMinimizedZoneIds() {
+        let profileId = UUID()
+        let snippet = Card(profileId: profileId, cardType: .snippet, title: "Prompt")
+        let browser = Card(profileId: profileId, cardType: .browser, title: "Docs", browserURL: "https://example.com")
+        let cardsById = [snippet.id: snippet, browser.id: browser]
+
+        let rejection = ReferenceGraph.validateReference(
+            from: snippet.id,
+            to: browser.id,
+            in: profileId,
+            cardsById: cardsById,
+            requireProseReferenceTarget: true
+        )
+        XCTAssertEqual(rejection, .unsupportedTargetType(targetTitle: "Docs", cardType: .browser))
+
+        let profile = Profile(id: profileId, name: "Work", creationOrder: 0)
+        let zone = SpatialZone(profileId: profileId, title: "Focus", minimizedCardIds: [snippet.id, browser.id])
+        let dup = SyncConflictResolver.duplicateProfileAsLocalOnly(
+            profile: profile,
+            zones: [zone],
+            cards: [snippet, browser],
+            nextCreationOrder: 1,
+            existingProfileNamesLower: ["work"]
+        )
+        XCTAssertEqual(dup.duplicatedZones.count, 1)
+        let remappedIds = dup.duplicatedZones[0].minimizedCardIds
+        XCTAssertEqual(remappedIds.count, 2)
+        XCTAssertEqual(Set(remappedIds), Set([dup.cardIdMap[snippet.id]!, dup.cardIdMap[browser.id]!]))
+    }
+
     private func trySuccess<T, E>(_ result: Result<T, E>) -> Bool {
         if case .success = result { return true }
         return false

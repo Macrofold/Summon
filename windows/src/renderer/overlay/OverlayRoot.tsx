@@ -165,6 +165,8 @@ const ExpandedBrowsersLayer: React.FC = () => {
         s.openAIChatCardId ||
         s.cardTypePickerOpen ||
         s.profileModalOpen ||
+        s.starterBoardsModalOpen ||
+        (s.initialized && !s.onboardingDismissed && Object.keys(s.cardsById).length === 0) ||
         s.themePopoverOpen ||
         s.trashModalOpen ||
         s.exportModalScope ||
@@ -489,7 +491,7 @@ export const OverlayRoot: React.FC = () => {
   const starterBoardsModalOpen = useCanvasStore((s) => s.starterBoardsModalOpen);
   const onboardingDismissed = useCanvasStore((s) => s.onboardingDismissed);
   const initialized = useCanvasStore((s) => s.initialized);
-  const totalCardCount = useCanvasStore((s) => Object.keys(s.cardsById).length);
+  const hasAnyCards = useCanvasStore((s) => Object.keys(s.cardsById).length > 0);
   const setStarterBoardsModalOpen = useCanvasStore((s) => s.setStarterBoardsModalOpen);
   const themePopoverOpen = useCanvasStore((s) => s.themePopoverOpen);
   const trashModalOpen = useCanvasStore((s) => s.trashModalOpen);
@@ -518,6 +520,9 @@ export const OverlayRoot: React.FC = () => {
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (useCanvasStore.getState().isPeekingOverlay && e.key !== 'Shift' && e.key !== 'Control' && e.key !== 'Alt' && e.key !== 'Meta') {
+        void window.summon.promotePeek?.();
+      }
       if (e.key === 'Shift') {
         setShiftHeld(true);
         return;
@@ -581,6 +586,11 @@ export const OverlayRoot: React.FC = () => {
   return (
     <div
       className={`overlay-root${isOverlayVisible ? ' is-visible' : ''}${reducedMotion ? ' reduced-motion' : ''}`}
+      onPointerDownCapture={() => {
+        if (useCanvasStore.getState().isPeekingOverlay) {
+          void window.summon.promotePeek?.();
+        }
+      }}
     >
       {/* Layer 1A: Optional EXP-W2-BLUR summon-time desktop snapshot (only when snapshot-filter strategy is active) */}
       {backdropSnapshotDataUrl && cssFilterStr && (
@@ -641,7 +651,7 @@ export const OverlayRoot: React.FC = () => {
       {editingCardId && <CardEditorModal />}
 
       {/* Layer 8: Quick-Jump, Inline Merge-Tag Filler, Card Type Picker, Profile Modals, Floating Theme Studio & 30-Day Trash */}
-      {(isPeekingOverlay || autoSwitchedAppName) && (
+      {(isPeekingOverlay || autoSwitchedAppName || isProfileLocked) && (
         <div
           style={{
             position: 'fixed',
@@ -662,7 +672,7 @@ export const OverlayRoot: React.FC = () => {
               Peeking · release to hide
             </div>
           )}
-          {autoSwitchedAppName && (
+          {(autoSwitchedAppName || isProfileLocked) && (
             <div
               className="summon-panel"
               style={{
@@ -674,14 +684,14 @@ export const OverlayRoot: React.FC = () => {
                 gap: 8,
               }}
             >
-              <span>Auto · {autoSwitchedAppName}</span>
+              <span>{autoSwitchedAppName ? `Auto · ${autoSwitchedAppName}` : 'Profile Locked'}</span>
               <button
                 type="button"
                 className="summon-btn"
                 style={{ fontSize: 11, padding: '2px 7px' }}
                 onClick={() => setProfileLocked(!isProfileLocked)}
               >
-                {isProfileLocked ? 'Locked' : 'Lock Profile'}
+                {isProfileLocked ? 'Unlock' : 'Lock Profile'}
               </button>
             </div>
           )}
@@ -692,7 +702,7 @@ export const OverlayRoot: React.FC = () => {
       <AIWindowsLayer />
       {cardTypePickerOpen && <CardTypePickerModal />}
       {profileModalOpen && <ProfileModals />}
-      {(starterBoardsModalOpen || (initialized && !onboardingDismissed && totalCardCount === 0 && !editingCardId)) && (
+      {(starterBoardsModalOpen || (initialized && !onboardingDismissed && !hasAnyCards && !editingCardId)) && (
         <OnboardingModal
           isFirstRun={!starterBoardsModalOpen}
           onDismiss={() => setStarterBoardsModalOpen(false)}

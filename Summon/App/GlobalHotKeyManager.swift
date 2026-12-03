@@ -155,6 +155,10 @@ public final class GlobalHotKeyManager {
         }
     }
 
+    public func unregisterDedicatedPeek() {
+        unregisterPeekHotKey()
+    }
+
     public func unregisterCurrentHotKey() {
         unregisterMainHotKey()
         unregisterPeekHotKey()

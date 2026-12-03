@@ -345,10 +345,10 @@ struct VersionHistoryModalView: View {
             }
         }
 
-        if snapshot.cardType == .snippet {
+        if !diff.snippetChunks.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 if diff.usedLineFallback {
-                    Text("Large snippet — showing line-level diff")
+                    Text("Large card content — showing line-level diff")
                         .font(.system(size: 11))
                         .foregroundStyle(theme.textTertiary)
                 }
@@ -487,9 +487,14 @@ struct VersionHistoryModalView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: 9).fill(theme.subtleFill.opacity(0.55)))
             case .fileBoard, .launcher, .macro, .aiChat:
-                Text("\(snapshot.cardType.displayName) configuration snapshot")
-                    .font(.system(size: 12))
-                    .foregroundStyle(theme.textSecondary)
+                let summaryText = CardBehaviorRegistry.revisionDiffText(
+                    for: snapshot,
+                    titleLookup: titleLookup(for: [snapshot])
+                )
+                Text(summaryText.isEmpty ? "(\(snapshot.cardType.displayName) empty)" : summaryText)
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(theme.textPrimary)
+                    .textSelection(.enabled)
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: 9).fill(theme.subtleFill.opacity(0.55)))
@@ -536,16 +541,11 @@ struct VersionHistoryModalView: View {
                         text = rev.snapshot.browserURL
                     case .scratchpad:
                         text = rev.snapshot.typePayload.scratchpadPayload?.markdown ?? ""
-                    case .checklist:
-                        text = (rev.snapshot.typePayload.checklistPayload?.items ?? [])
-                            .map { "\($0.isChecked ? "[x]" : "[ ]") \($0.text)" }
-                            .joined(separator: "\n")
-                    case .aiTask:
-                        text = plainTextRepresentation(of: rev.snapshot.typePayload.aiTaskPayload?.promptSegments ?? rev.snapshot.segments)
-                    case .launcher:
-                        text = rev.snapshot.typePayload.launcherPayload?.target ?? rev.snapshot.title
-                    case .fileBoard, .macro, .aiChat:
-                        text = rev.snapshot.title
+                    case .checklist, .aiTask, .launcher, .fileBoard, .macro, .aiChat:
+                        text = CardBehaviorRegistry.revisionDiffText(
+                            for: rev.snapshot,
+                            titleLookup: titleLookup(for: [rev.snapshot])
+                        )
                     }
                     _ = store.clipboard.publishPlainText(text)
                     copyFeedback = "Copied version text"
@@ -614,6 +614,18 @@ struct VersionHistoryModalView: View {
         selectedRevisionId = revisions[next].id
     }
 
+    private func titleLookup(for snapshots: [CardRevisionSnapshot]) -> [UUID: String] {
+        var lookup: [UUID: String] = [:]
+        for snap in snapshots {
+            for targetId in CardBehaviorRegistry.outgoingReferencedCardIds(in: snap) where lookup[targetId] == nil {
+                if let target = store.cardsById[targetId] {
+                    lookup[targetId] = target.title
+                }
+            }
+        }
+        return lookup
+    }
+
     private func recomputeDiffAsync() {
         diffTask?.cancel()
         guard let selected = selectedRevision, let card = currentCard else {
@@ -621,19 +633,13 @@ struct VersionHistoryModalView: View {
             return
         }
         let currentSnapshot = CardRevisionSnapshot(card: card)
-        // Build O(referenced chips) title lookup instead of copying all 3,000+ cards on every keypress.
-        var titleLookup: [UUID: String] = [:]
-        for seg in selected.snapshot.segments + currentSnapshot.segments {
-            if case .reference(let ref) = seg, titleLookup[ref.targetCardId] == nil,
-               let target = store.cardsById[ref.targetCardId] {
-                titleLookup[ref.targetCardId] = target.title
-            }
-        }
+        // Build O(referenced cards) title lookup instead of copying all 3,000+ cards on every keypress.
+        let lookup = titleLookup(for: [selected.snapshot, currentSnapshot])
         diffTask = Task {
             let computed = await SnippetDiffEngine.diffAsync(
                 older: selected.snapshot,
                 newer: currentSnapshot,
-                titleLookup: titleLookup
+                titleLookup: lookup
             )
             guard !Task.isCancelled else { return }
             await MainActor.run {

@@ -284,8 +284,8 @@ public final class ProcessGroupCLIRunner: ActiveAITaskHandle, @unchecked Sendabl
         process.standardOutput = stdoutPipe
         process.standardError = stderrPipe
 
-        let stderrBuffer = LockedStringBuffer()
-        let stdoutRemainder = LockedStringBuffer()
+        let stderrBuffer = LockedByteBuffer()
+        let stdoutRemainder = LockedByteBuffer()
 
         stdoutPipe.fileHandleForReading.readabilityHandler = { handle in
             let data = handle.availableData
@@ -293,8 +293,7 @@ public final class ProcessGroupCLIRunner: ActiveAITaskHandle, @unchecked Sendabl
                 handle.readabilityHandler = nil
                 return
             }
-            guard let chunk = String(data: data, encoding: .utf8) else { return }
-            let lines = stdoutRemainder.appendAndDrainLines(chunk)
+            let lines = stdoutRemainder.appendAndDrainLines(data)
             for line in lines {
                 onEvent(.rawLine(line))
                 for ev in lineParser(line) {
@@ -309,23 +308,41 @@ public final class ProcessGroupCLIRunner: ActiveAITaskHandle, @unchecked Sendabl
                 handle.readabilityHandler = nil
                 return
             }
-            if let chunk = String(data: data, encoding: .utf8) {
-                stderrBuffer.append(chunk)
-                for line in chunk.split(whereSeparator: \.isNewline) {
-                    onEvent(.rawLine("[stderr] \(line)"))
-                }
+            let lines = stderrBuffer.appendAndDrainLines(data, keepSnapshot: true)
+            for line in lines where !line.isEmpty {
+                onEvent(.rawLine("[stderr] \(line)"))
             }
         }
 
         process.terminationHandler = { [weak self] proc in
             stdoutPipe.fileHandleForReading.readabilityHandler = nil
             stderrPipe.fileHandleForReading.readabilityHandler = nil
+            // Drain any remaining unread bytes before closing so final result/turn.completed frames are never dropped.
+            let remainingStdout = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
+            if !remainingStdout.isEmpty {
+                for line in stdoutRemainder.appendAndDrainLines(remainingStdout) {
+                    onEvent(.rawLine(line))
+                    for ev in lineParser(line) {
+                        onEvent(ev)
+                    }
+                }
+            }
             let tail = stdoutRemainder.drainRemaining()
             if !tail.isEmpty {
                 onEvent(.rawLine(tail))
                 for ev in lineParser(tail) {
                     onEvent(ev)
                 }
+            }
+            let remainingStderr = stderrPipe.fileHandleForReading.readDataToEndOfFile()
+            if !remainingStderr.isEmpty {
+                for line in stderrBuffer.appendAndDrainLines(remainingStderr, keepSnapshot: true) where !line.isEmpty {
+                    onEvent(.rawLine("[stderr] \(line)"))
+                }
+            }
+            let errTail = stderrBuffer.drainRemaining()
+            if !errTail.isEmpty {
+                onEvent(.rawLine("[stderr] \(errTail)"))
             }
             let cancelled = self?.readCancelled() ?? false
             if !cancelled {
@@ -384,28 +401,29 @@ public final class ProcessGroupCLIRunner: ActiveAITaskHandle, @unchecked Sendabl
     }
 }
 
-private final class LockedStringBuffer: @unchecked Sendable {
+/// Byte-accurate line accumulator that buffers raw UTF-8 bytes up to `0x0A` (`\n`) before decoding,
+/// preventing silent data loss when a pipe read splits a multibyte UTF-8 sequence (emoji, CJK, em-dash).
+private final class LockedByteBuffer: @unchecked Sendable {
     private let lock = NSLock()
-    private var buffer = ""
+    private var lineBuffer = Data()
+    private var snapshotText = ""
 
-    func append(_ str: String) {
+    func appendAndDrainLines(_ chunk: Data, keepSnapshot: Bool = false) -> [String] {
         lock.lock()
         defer { lock.unlock() }
-        buffer.append(str)
-        if buffer.count > 64_000 {
-            buffer = String(buffer.suffix(32_000))
-        }
-    }
-
-    func appendAndDrainLines(_ chunk: String) -> [String] {
-        lock.lock()
-        defer { lock.unlock() }
-        buffer.append(chunk)
+        lineBuffer.append(chunk)
         var lines: [String] = []
-        while let nl = buffer.firstIndex(of: "\n") {
-            let line = String(buffer[..<nl])
-            buffer.removeSubrange(...nl)
-            lines.append(line)
+        while let nlIndex = lineBuffer.firstIndex(of: 0x0A) {
+            var lineData = lineBuffer.subdata(in: lineBuffer.startIndex..<nlIndex)
+            if lineData.last == 0x0D {
+                lineData.removeLast()
+            }
+            lineBuffer.removeSubrange(lineBuffer.startIndex...nlIndex)
+            let decoded = String(decoding: lineData, as: UTF8.self)
+            lines.append(decoded)
+            if keepSnapshot {
+                appendSnapshotLocked(decoded + "\n")
+            }
         }
         return lines
     }
@@ -413,15 +431,23 @@ private final class LockedStringBuffer: @unchecked Sendable {
     func drainRemaining() -> String {
         lock.lock()
         defer { lock.unlock() }
-        let rem = buffer
-        buffer = ""
+        guard !lineBuffer.isEmpty else { return "" }
+        let rem = String(decoding: lineBuffer, as: UTF8.self)
+        lineBuffer.removeAll(keepingCapacity: false)
         return rem
     }
 
     func snapshot() -> String {
         lock.lock()
         defer { lock.unlock() }
-        return buffer
+        return snapshotText
+    }
+
+    private func appendSnapshotLocked(_ str: String) {
+        snapshotText.append(str)
+        if snapshotText.count > 64_000 {
+            snapshotText = String(snapshotText.suffix(32_000))
+        }
     }
 }
 
@@ -443,9 +469,11 @@ public enum AgentHarnessLauncher {
         let fullPrompt = systemInstructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? prompt
             : "\(systemInstructions)\n\n\(prompt)"
+        let canonicalProvider = canonicalizeAIProviderId(providerId)
 
-        if providerId == "agent:claude-code" {
+        if canonicalProvider == "agent:claude-code" {
             var args = [
+                "-p",
                 "--input-format", "stream-json",
                 "--output-format", "stream-json",
                 "--verbose"
@@ -459,6 +487,9 @@ public enum AgentHarnessLauncher {
             case .autonomousInWorktree: "bypassPermissions"
             }
             args += ["--permission-mode", permFlag]
+            if permissionMode == .interactive {
+                args += ["--permission-prompt-tool", "stdio"]
+            }
             if let resumeSessionId, !resumeSessionId.isEmpty {
                 args += ["--resume", resumeSessionId]
             }
@@ -475,10 +506,10 @@ public enum AgentHarnessLauncher {
             )
         }
 
-        if providerId == "agent:codex" {
+        if canonicalProvider == "agent:codex" {
             var args: [String]
             if let resumeSessionId, !resumeSessionId.isEmpty {
-                args = ["exec", "resume", resumeSessionId, "--json", fullPrompt]
+                args = ["exec", "resume", resumeSessionId, "--json", "--", fullPrompt]
             } else {
                 args = ["exec", "--json", "-C", (workingDirectory as NSString).expandingTildeInPath]
                 switch permissionMode {
@@ -492,7 +523,7 @@ public enum AgentHarnessLauncher {
                 if modelId != "default" && !modelId.isEmpty {
                     args += ["-m", modelId]
                 }
-                args.append(fullPrompt)
+                args += ["--", fullPrompt]
             }
             return try ProcessGroupCLIRunner(
                 executablePath: executablePath,
@@ -506,7 +537,28 @@ public enum AgentHarnessLauncher {
             )
         }
 
-        // Custom CLI / Gemini CLI fallback adapter
+        if canonicalProvider == "agent:gemini" {
+            var args: [String] = []
+            if modelId != "default" && !modelId.isEmpty {
+                args += ["-m", modelId]
+            }
+            if permissionMode == .autonomousInWorktree || permissionMode == .autoEdit {
+                args += ["--yolo"]
+            }
+            args += ["-p", fullPrompt]
+            return try ProcessGroupCLIRunner(
+                executablePath: executablePath,
+                arguments: args,
+                workingDirectory: workingDirectory,
+                pathEntries: pathEntries,
+                initialStdinPayload: nil,
+                lineParser: { line in [.assistantTextDelta(line + "\n")] },
+                onEvent: onEvent,
+                onExit: onExit
+            )
+        }
+
+        // Custom CLI adapter
         let templateArgs = customProfile?.headlessTemplateArgs ?? ["-p", "{prompt}"]
         let resolvedArgs = templateArgs.map { arg in
             arg

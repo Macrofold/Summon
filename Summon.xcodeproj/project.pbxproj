@@ -219,7 +219,6 @@
 		F776C46315397485572A8F38 /* ReferenceResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FA8CBEB3DA599790418A7A9 /* ReferenceResolver.swift */; };
 		F80CEB9C974CDCA1E6B64457 /* SQLiteDatabase.swift in Sources */ = {isa = PBXBuildFile; fileRef = C35FC82E83D9CC4ACE3C3530 /* SQLiteDatabase.swift */; };
 		F8FB0616B0BEDEF56719F349 /* MasterListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DD98EC292CC2E6228A8B246 /* MasterListView.swift */; };
-		FA76A8854D807D331BE02491 /* SwiftTerm in Frameworks */ = {isa = PBXBuildFile; productRef = DBE04FD7FB35C7681ADF2C65 /* SwiftTerm */; };
 		FB68A68B31408A3C6684F01E /* TerminalSessionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34E7906269ECAC43A3D76879 /* TerminalSessionManager.swift */; };
 		FB98BF936024C902DF529948 /* SpatialZonesLayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B9B958B89D2E7A400F87C4E /* SpatialZonesLayerView.swift */; };
 		FC58079AB446A0E521190006 /* StarterBoards in Resources */ = {isa = PBXBuildFile; fileRef = 45BF7ED24985FAE51005B0BA /* StarterBoards */; };
@@ -368,7 +367,6 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				FA76A8854D807D331BE02491 /* SwiftTerm in Frameworks */,
 				96A9747ADCA89C2213B8DA6E /* AppKit.framework in Frameworks */,
 				B2693C4686734BB2FED146E0 /* SwiftUI.framework in Frameworks */,
 				9B3A377B3FE4E9094AA03823 /* WebKit.framework in Frameworks */,
@@ -711,7 +709,6 @@
 			);
 			name = Summon;
 			packageProductDependencies = (
-				DBE04FD7FB35C7681ADF2C65 /* SwiftTerm */,
 			);
 			productName = Summon;
 			productReference = 20651257EAAA3BB470294369 /* Summon.app */;
@@ -1313,11 +1310,6 @@
 
 /* Begin XCSwiftPackageProductDependency section */
 		3DAA445D356D13D832502880 /* SwiftTerm */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 659827EFE4823C528799C599 /* XCRemoteSwiftPackageReference "SwiftTerm" */;
-			productName = SwiftTerm;
-		};
-		DBE04FD7FB35C7681ADF2C65 /* SwiftTerm */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 659827EFE4823C528799C599 /* XCRemoteSwiftPackageReference "SwiftTerm" */;
 			productName = SwiftTerm;

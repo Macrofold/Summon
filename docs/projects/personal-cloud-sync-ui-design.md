@@ -2,7 +2,7 @@
 
 | Status | Current progress | Last updated |
 | --- | --- | --- |
-| In progress | Implemented across macOS SwiftUI (`Summon/Views/Sync/`), `account.getsummon.app` (`web/`), and Windows React (`SyncAndHistoryViews.tsx`); live visual sign-off across 18 themes / Reduce Transparency and Windows Settings/Overlay mounting remain open. | 2026-11-29 |
+| In progress | Implemented and mounted across macOS SwiftUI (`Summon/Views/Sync/`), `account.getsummon.app` (`web/` with `$29` one-time Pro + `$3.99/mo` Cloud Sync billing UI), and Windows React (`SyncAndHistoryViews.tsx`); live visual sign-off across 18 themes and Reduce Transparency remains open. | 2026-12-03 |
 
 ## Maintained records
 

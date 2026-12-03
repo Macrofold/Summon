@@ -66,9 +66,9 @@ private struct SpatialZoneItemView: View {
     @State private var draftTitle: String = ""
     @State private var liveResizeFrame: CGRect? = nil
     @State private var resizeStartFrame: CGRect? = nil
-    @State private var activeResizeEdge: ResizeEdge? = nil
     @State private var isDragging: Bool = false
     @State private var dragStartMembers: Set<UUID> = []
+    @FocusState private var isTitleFieldFocused: Bool
     @Environment(\.resolvedTheme) private var theme
 
     private var activeDragDelta: CGSize {
@@ -105,11 +105,7 @@ private struct SpatialZoneItemView: View {
         let frame = liveResizeFrame ?? baseFrame
         let memberIds = zone.isMinimized
             ? zone.minimizedCardIds
-            : SpatialZoneContainment.memberCardIds(
-                for: zone,
-                allZones: store.activeZonesOrdered,
-                cards: store.activeProfileCardsSorted
-            )
+            : (store.activeZoneMemberCardIdsByZoneId[zone.id] ?? [])
         let aggregateBadge = store.runtimeRegistry.aggregateBadgeState(
             for: memberIds,
             cardsById: store.cardsById,
@@ -130,23 +126,12 @@ private struct SpatialZoneItemView: View {
                     if zone.isMinimized { store.toggleZoneMinimized(zoneId: zone.id) }
                 }
 
-            // 2. Interactive Header Strip (draggable for 120 Hz group move; Option-drag moves frame only!)
-            if zone.isMinimized {
-                minimizedContent(memberCount: memberIds.count, badge: aggregateBadge)
-                    .frame(width: frame.width, height: frame.height)
-                    .gesture(zoneDragGesture(currentFrame: frame, memberIds: memberIds))
-            } else {
-                expandedHeaderStrip(memberCount: memberIds.count, badge: aggregateBadge)
-                    .frame(width: frame.width, height: 28, alignment: .leading)
-                    .gesture(zoneDragGesture(currentFrame: frame, memberIds: memberIds))
-            }
-
-            // 3. 8-Edge Independent Resize Perimeter (works in BOTH expanded & minimized states!)
+            // 2. 8-Edge Independent Resize Perimeter placed BELOW header controls so top-right corner
+            // never steals clicks from minimize/expand/color buttons!
             EdgeResizeOverlay(
                 onResizeChanged: { edge, delta in
                     if resizeStartFrame == nil {
                         resizeStartFrame = frame
-                        activeResizeEdge = edge
                     }
                     guard let start = resizeStartFrame else { return }
                     let minSize = zone.isMinimized ? SpatialZone.minimumCollapsedSize : SpatialZone.minimumExpandedSize
@@ -175,10 +160,20 @@ private struct SpatialZoneItemView: View {
                     }
                     liveResizeFrame = nil
                     resizeStartFrame = nil
-                    activeResizeEdge = nil
                 }
             )
             .frame(width: frame.width, height: frame.height)
+
+            // 3. Interactive Header Strip (draggable for 120 Hz group move; Option-drag moves frame only!)
+            if zone.isMinimized {
+                minimizedContent(memberCount: memberIds.count, badge: aggregateBadge)
+                    .frame(width: frame.width, height: frame.height)
+                    .gesture(zoneDragGesture(currentFrame: frame, memberIds: memberIds))
+            } else {
+                expandedHeaderStrip(memberCount: memberIds.count, badge: aggregateBadge)
+                    .frame(width: frame.width, height: 28, alignment: .leading)
+                    .gesture(zoneDragGesture(currentFrame: frame, memberIds: memberIds))
+            }
         }
         .frame(width: frame.width, height: frame.height)
         .offset(x: frame.minX + activeDragDelta.width, y: frame.minY + activeDragDelta.height)
@@ -198,12 +193,15 @@ private struct SpatialZoneItemView: View {
                     .textFieldStyle(.plain)
                     .font(.system(size: 11.5, weight: .semibold))
                     .frame(maxWidth: 180)
-                    .onSubmit {
-                        var updated = zone
-                        updated.title = draftTitle
-                        store.upsertZone(updated)
+                    .focused($isTitleFieldFocused)
+                    .onSubmit { commitZoneTitle() }
+                    .onChange(of: isTitleFieldFocused) { _, focused in
+                        if !focused && isEditingTitle { commitZoneTitle() }
+                    }
+                    .onExitCommand {
                         isEditingTitle = false
                     }
+                    .onAppear { isTitleFieldFocused = true }
             } else {
                 Text(zone.title)
                     .font(.system(size: 11.5, weight: .semibold))
@@ -294,6 +292,13 @@ private struct SpatialZoneItemView: View {
         }
     }
 
+    private func commitZoneTitle() {
+        var updated = zone
+        updated.title = draftTitle
+        store.upsertZone(updated, changedFields: ["title"])
+        isEditingTitle = false
+    }
+
     private func zoneDragGesture(currentFrame: CGRect, memberIds: [UUID]) -> some Gesture {
         DragGesture(minimumDistance: 3, coordinateSpace: .named("canvasSpace"))
             .onChanged { value in
@@ -304,8 +309,14 @@ private struct SpatialZoneItemView: View {
                     dragStartMembers = (frameOnly || zone.isMinimized) ? [] : Set(memberIds)
                 }
                 let shiftHeld = NSEvent.modifierFlags.contains(.shift)
-                let dx = shiftHeld ? round(value.translation.width / 16) * 16 : value.translation.width
-                let dy = shiftHeld ? round(value.translation.height / 16) * 16 : value.translation.height
+                let rawDx = shiftHeld ? round(value.translation.width / 16) * 16 : value.translation.width
+                let rawDy = shiftHeld ? round(value.translation.height / 16) * 16 : value.translation.height
+                let minDx = 8.0 - currentFrame.minX
+                let maxDx = max(minDx, usableSize.width - currentFrame.width - 8.0 - currentFrame.minX)
+                let minDy = 8.0 - currentFrame.minY
+                let maxDy = max(minDy, usableSize.height - currentFrame.height - 8.0 - currentFrame.minY)
+                let dx = max(minDx, min(maxDx, rawDx))
+                let dy = max(minDy, min(maxDy, rawDy))
                 store.activeZoneDrag = ActiveZoneDragState(
                     zoneId: zone.id,
                     memberCardIds: dragStartMembers,

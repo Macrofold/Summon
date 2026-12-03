@@ -8,6 +8,7 @@ import AppKit
 struct DedicatedCardView: View {
     let card: Card
     let displayFrame: CGRect
+    var zoneDragOffset: CGSize = .zero
     let store: CanvasStore
     let onHoverCardChanged: (UUID, Bool) -> Void
     let onFocusCardChanged: (UUID, Bool) -> Void
@@ -35,11 +36,11 @@ struct DedicatedCardView: View {
         } else {
             base = CGRect(origin: liveOrigin ?? displayFrame.origin, size: displayFrame.size)
         }
-        // Apply 120 Hz GPU-only Spatial Zone group-drag delta (0 SQLite writes during drag!)
-        if let zDrag = store.activeZoneDrag, zDrag.memberCardIds.contains(card.id) {
+        // Apply 120 Hz GPU-only Spatial Zone group-drag delta passed from parent layer (non-member cards never re-evaluate!)
+        if zoneDragOffset != .zero {
             return CGRect(
-                x: base.origin.x + zDrag.delta.width,
-                y: base.origin.y + zDrag.delta.height,
+                x: base.origin.x + zoneDragOffset.width,
+                y: base.origin.y + zoneDragOffset.height,
                 width: base.width,
                 height: base.height
             )
@@ -162,7 +163,7 @@ struct DedicatedCardView: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1.5)
-                        .background(Capsule().fill(Color.accentColor))
+                        .background(Capsule().fill(theme.accent))
                 }
             }
             .padding(isCompact ? 5 : 8)
@@ -244,7 +245,7 @@ struct DedicatedCardView: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibleCardLabel)
         .accessibilityHint(accessibleHint)
-        .accessibilityAction(named: card.cardType == .snippet ? "Copy card" : (card.cardType == .terminal ? "Run terminal command" : "Open browser")) {
+        .accessibilityAction(named: CardBehaviorRegistry.primaryActionAccessibilityLabel(for: card.cardType)) {
             store.activateCard(cardId: card.id)
         }
         .accessibilityAction(named: "Edit card") {

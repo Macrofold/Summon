@@ -138,16 +138,19 @@ public struct ChecklistPayload: Codable, Equatable, Hashable, Sendable {
 public struct ScratchpadPayload: Codable, Equatable, Hashable, Sendable {
     public var markdown: String
     public var isLocked: Bool
+    public var tokenBudgetWarning: Int?
 
-    public init(markdown: String = "", isLocked: Bool = false) {
+    public init(markdown: String = "", isLocked: Bool = false, tokenBudgetWarning: Int? = nil) {
         self.markdown = markdown
         self.isLocked = isLocked
+        self.tokenBudgetWarning = tokenBudgetWarning
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.markdown = try c.decodeIfPresent(String.self, forKey: .markdown) ?? ""
         self.isLocked = try c.decodeIfPresent(Bool.self, forKey: .isLocked) ?? false
+        self.tokenBudgetWarning = try c.decodeIfPresent(Int.self, forKey: .tokenBudgetWarning)
     }
 }
 
@@ -272,19 +275,25 @@ public struct LauncherPayload: Codable, Equatable, Hashable, Sendable {
     public var shortcutInputSegments: [ContentSegment]
     public var confirmBeforeLaunch: Bool
     public var dismissOverlayOnLaunch: Bool
+    public var disablePlaceholders: Bool
+    public var rememberLastUsedInputs: Bool
 
     public init(
         kind: LauncherKind = .url,
         target: String = "",
         shortcutInputSegments: [ContentSegment] = [],
         confirmBeforeLaunch: Bool = false,
-        dismissOverlayOnLaunch: Bool? = nil
+        dismissOverlayOnLaunch: Bool? = nil,
+        disablePlaceholders: Bool = false,
+        rememberLastUsedInputs: Bool = false
     ) {
         self.kind = kind
         self.target = target
         self.shortcutInputSegments = ContentSegment.normalized(shortcutInputSegments)
         self.confirmBeforeLaunch = confirmBeforeLaunch
         self.dismissOverlayOnLaunch = dismissOverlayOnLaunch ?? (kind != .systemPreset)
+        self.disablePlaceholders = disablePlaceholders
+        self.rememberLastUsedInputs = rememberLastUsedInputs
     }
 
     public init(from decoder: Decoder) throws {
@@ -297,6 +306,8 @@ public struct LauncherPayload: Codable, Equatable, Hashable, Sendable {
         )
         self.confirmBeforeLaunch = try c.decodeIfPresent(Bool.self, forKey: .confirmBeforeLaunch) ?? false
         self.dismissOverlayOnLaunch = try c.decodeIfPresent(Bool.self, forKey: .dismissOverlayOnLaunch) ?? (kind != .systemPreset)
+        self.disablePlaceholders = try c.decodeIfPresent(Bool.self, forKey: .disablePlaceholders) ?? false
+        self.rememberLastUsedInputs = try c.decodeIfPresent(Bool.self, forKey: .rememberLastUsedInputs) ?? false
     }
 }
 
@@ -378,15 +389,18 @@ public struct MacroPayload: Codable, Equatable, Hashable, Sendable {
     public var steps: [MacroStep]
     public var errorPolicy: MacroErrorPolicy
     public var dismissOverlayOnComplete: Bool
+    public var rememberLastUsedInputs: Bool
 
     public init(
         steps: [MacroStep] = [],
         errorPolicy: MacroErrorPolicy = .stopOnError,
-        dismissOverlayOnComplete: Bool = false
+        dismissOverlayOnComplete: Bool = false,
+        rememberLastUsedInputs: Bool = false
     ) {
         self.steps = steps
         self.errorPolicy = errorPolicy
         self.dismissOverlayOnComplete = dismissOverlayOnComplete
+        self.rememberLastUsedInputs = rememberLastUsedInputs
     }
 
     public init(from decoder: Decoder) throws {
@@ -394,6 +408,7 @@ public struct MacroPayload: Codable, Equatable, Hashable, Sendable {
         self.steps = try c.decodeIfPresent([MacroStep].self, forKey: .steps) ?? []
         self.errorPolicy = try c.decodeIfPresent(MacroErrorPolicy.self, forKey: .errorPolicy) ?? .stopOnError
         self.dismissOverlayOnComplete = try c.decodeIfPresent(Bool.self, forKey: .dismissOverlayOnComplete) ?? false
+        self.rememberLastUsedInputs = try c.decodeIfPresent(Bool.self, forKey: .rememberLastUsedInputs) ?? false
     }
 }
 
@@ -451,6 +466,23 @@ public enum AITaskPermissionMode: String, Codable, CaseIterable, Hashable, Senda
     }
 }
 
+/// Normalizes legacy/shorthand AI provider IDs (e.g., `"claude"` -> `"agent:claude-code"`) consistently across macOS & Windows.
+public func canonicalizeAIProviderId(_ raw: String) -> String {
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    switch trimmed.lowercased() {
+    case "claude", "claude-code", "agent:claude":
+        return "agent:claude-code"
+    case "codex":
+        return "agent:codex"
+    case "gemini":
+        return "agent:gemini"
+    case "opencode":
+        return "agent:opencode"
+    default:
+        return trimmed.isEmpty ? "agent:claude-code" : trimmed
+    }
+}
+
 public struct AITaskPayload: Codable, Equatable, Hashable, Sendable {
     public static let defaultExpandedSize = CGSize(width: 680, height: 540)
 
@@ -459,6 +491,8 @@ public struct AITaskPayload: Codable, Equatable, Hashable, Sendable {
     public var promptSegments: [ContentSegment]
     public var systemInstructions: String
     public var rememberLastUsedInputs: Bool
+    public var disablePlaceholders: Bool
+    public var tokenBudgetWarning: Int?
     public var notifyMode: AITaskNotifyMode
     public var deliveryMode: AITaskDeliveryMode
     public var workingDirectory: String
@@ -476,6 +510,8 @@ public struct AITaskPayload: Codable, Equatable, Hashable, Sendable {
         promptSegments: [ContentSegment] = [],
         systemInstructions: String = "",
         rememberLastUsedInputs: Bool = false,
+        disablePlaceholders: Bool = false,
+        tokenBudgetWarning: Int? = nil,
         notifyMode: AITaskNotifyMode = .finishedOrInput,
         deliveryMode: AITaskDeliveryMode = .openWindowLive,
         workingDirectory: String = "~",
@@ -487,11 +523,13 @@ public struct AITaskPayload: Codable, Equatable, Hashable, Sendable {
         permissionMode: AITaskPermissionMode = .interactive,
         expandedFrame: StoredRect? = nil
     ) {
-        self.providerId = providerId
+        self.providerId = canonicalizeAIProviderId(providerId)
         self.modelId = modelId
         self.promptSegments = ContentSegment.normalized(promptSegments)
         self.systemInstructions = systemInstructions
         self.rememberLastUsedInputs = rememberLastUsedInputs
+        self.disablePlaceholders = disablePlaceholders
+        self.tokenBudgetWarning = tokenBudgetWarning
         self.notifyMode = notifyMode
         self.deliveryMode = deliveryMode
         self.workingDirectory = workingDirectory
@@ -506,13 +544,15 @@ public struct AITaskPayload: Codable, Equatable, Hashable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.providerId = try c.decodeIfPresent(String.self, forKey: .providerId) ?? "agent:claude-code"
+        self.providerId = canonicalizeAIProviderId(try c.decodeIfPresent(String.self, forKey: .providerId) ?? "agent:claude-code")
         self.modelId = try c.decodeIfPresent(String.self, forKey: .modelId) ?? "default"
         self.promptSegments = ContentSegment.normalized(
             try c.decodeIfPresent([ContentSegment].self, forKey: .promptSegments) ?? []
         )
         self.systemInstructions = try c.decodeIfPresent(String.self, forKey: .systemInstructions) ?? ""
         self.rememberLastUsedInputs = try c.decodeIfPresent(Bool.self, forKey: .rememberLastUsedInputs) ?? false
+        self.disablePlaceholders = try c.decodeIfPresent(Bool.self, forKey: .disablePlaceholders) ?? false
+        self.tokenBudgetWarning = try c.decodeIfPresent(Int.self, forKey: .tokenBudgetWarning)
         self.notifyMode = try c.decodeIfPresent(AITaskNotifyMode.self, forKey: .notifyMode) ?? .finishedOrInput
         self.deliveryMode = try c.decodeIfPresent(AITaskDeliveryMode.self, forKey: .deliveryMode) ?? .openWindowLive
         self.workingDirectory = try c.decodeIfPresent(String.self, forKey: .workingDirectory) ?? "~"
@@ -556,7 +596,7 @@ public struct AIChatPayload: Codable, Equatable, Hashable, Sendable {
         notifyOnIdlePrompt: Bool = true,
         expandedFrame: StoredRect? = nil
     ) {
-        self.providerId = providerId
+        self.providerId = canonicalizeAIProviderId(providerId)
         self.modelId = modelId
         self.workingDirectory = workingDirectory
         self.worktreeMode = worktreeMode
@@ -569,7 +609,7 @@ public struct AIChatPayload: Codable, Equatable, Hashable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.providerId = try c.decodeIfPresent(String.self, forKey: .providerId) ?? "agent:claude-code"
+        self.providerId = canonicalizeAIProviderId(try c.decodeIfPresent(String.self, forKey: .providerId) ?? "agent:claude-code")
         self.modelId = try c.decodeIfPresent(String.self, forKey: .modelId) ?? "default"
         self.workingDirectory = try c.decodeIfPresent(String.self, forKey: .workingDirectory) ?? "~"
         self.worktreeMode = try c.decodeIfPresent(AIChatWorktreeMode.self, forKey: .worktreeMode) ?? .off
@@ -747,6 +787,96 @@ public enum CardPayload: Equatable, Hashable, Sendable {
     public var baseOptionsPayload: BaseCardOptionsPayload {
         if case .baseOptions(let p) = self { return p }
         return BaseCardOptionsPayload()
+    }
+
+    /// Exhaustive read accessors for shared card-level placeholder & token-budget options so no card type
+    /// ever overwrites another type's payload with `.baseOptions`.
+    public var disablePlaceholders: Bool {
+        switch self {
+        case .baseOptions(let opts): return opts.disablePlaceholders
+        case .aiTask(let p): return p.disablePlaceholders
+        case .launcher(let p): return p.disablePlaceholders
+        case .none, .checklist, .scratchpad, .fileBoard, .macro, .aiChat:
+            return false
+        }
+    }
+
+    public var rememberLastUsedInputs: Bool {
+        switch self {
+        case .baseOptions(let opts): return opts.rememberLastUsedInputs
+        case .aiTask(let p): return p.rememberLastUsedInputs
+        case .launcher(let p): return p.rememberLastUsedInputs
+        case .macro(let p): return p.rememberLastUsedInputs
+        case .none, .checklist, .scratchpad, .fileBoard, .aiChat:
+            return false
+        }
+    }
+
+    public var tokenBudgetWarning: Int? {
+        switch self {
+        case .baseOptions(let opts): return opts.tokenBudgetWarning
+        case .aiTask(let p): return p.tokenBudgetWarning
+        case .scratchpad(let p): return p.tokenBudgetWarning
+        case .none, .checklist, .fileBoard, .launcher, .macro, .aiChat:
+            return nil
+        }
+    }
+
+    public func updatingDisablePlaceholders(_ disabled: Bool, for cardType: CardType) -> CardPayload {
+        switch self {
+        case .none, .baseOptions:
+            guard cardType == .snippet || cardType == .terminal || cardType == .browser else { return self }
+            var opts = baseOptionsPayload
+            opts.disablePlaceholders = disabled
+            return opts.isDefault ? .none : .baseOptions(opts)
+        case .aiTask(var p):
+            p.disablePlaceholders = disabled
+            return .aiTask(p)
+        case .launcher(var p):
+            p.disablePlaceholders = disabled
+            return .launcher(p)
+        case .checklist, .scratchpad, .fileBoard, .macro, .aiChat:
+            return self
+        }
+    }
+
+    public func updatingRememberLastUsedInputs(_ enabled: Bool, for cardType: CardType) -> CardPayload {
+        switch self {
+        case .none, .baseOptions:
+            guard cardType == .snippet || cardType == .terminal || cardType == .browser else { return self }
+            var opts = baseOptionsPayload
+            opts.rememberLastUsedInputs = enabled
+            return opts.isDefault ? .none : .baseOptions(opts)
+        case .aiTask(var p):
+            p.rememberLastUsedInputs = enabled
+            return .aiTask(p)
+        case .launcher(var p):
+            p.rememberLastUsedInputs = enabled
+            return .launcher(p)
+        case .macro(var p):
+            p.rememberLastUsedInputs = enabled
+            return .macro(p)
+        case .checklist, .scratchpad, .fileBoard, .aiChat:
+            return self
+        }
+    }
+
+    public func updatingTokenBudgetWarning(_ limit: Int?, for cardType: CardType) -> CardPayload {
+        switch self {
+        case .none, .baseOptions:
+            guard cardType == .snippet || cardType == .terminal || cardType == .browser else { return self }
+            var opts = baseOptionsPayload
+            opts.tokenBudgetWarning = limit
+            return opts.isDefault ? .none : .baseOptions(opts)
+        case .aiTask(var p):
+            p.tokenBudgetWarning = limit
+            return .aiTask(p)
+        case .scratchpad(var p):
+            p.tokenBudgetWarning = limit
+            return .scratchpad(p)
+        case .checklist, .fileBoard, .launcher, .macro, .aiChat:
+            return self
+        }
     }
 }
 

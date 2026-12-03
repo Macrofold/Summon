@@ -7,14 +7,15 @@ import AppKit
 struct ChecklistCardBodyView: View {
     let card: Card
     let store: CanvasStore
-    let foregroundColor: Color
+    var foregroundColor: Color = .primary
 
     @State private var quickAddText: String = ""
     @State private var undoResetSnapshot: [ChecklistItem]? = nil
     @State private var undoResetTask: Task<Void, Never>? = nil
+    @Environment(\.resolvedTheme) private var theme
 
     private var payload: ChecklistPayload {
-        card.typePayload.checklistPayload ?? ChecklistPayload()
+        store.cardsById[card.id]?.typePayload.checklistPayload ?? card.typePayload.checklistPayload ?? ChecklistPayload()
     }
 
     var body: some View {
@@ -30,7 +31,7 @@ struct ChecklistCardBodyView: View {
                     .foregroundStyle(allComplete ? Color.white : foregroundColor.opacity(0.8))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 1.5)
-                    .background(Capsule().fill(allComplete ? Color.accentColor : foregroundColor.opacity(0.10)))
+                    .background(Capsule().fill(allComplete ? theme.accent : foregroundColor.opacity(0.10)))
 
                 Spacer()
 
@@ -68,7 +69,7 @@ struct ChecklistCardBodyView: View {
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
-                .background(Color.accentColor.opacity(0.14))
+                .background(theme.accent.opacity(0.14))
             }
 
             // Virtualized Checklist Rows (`LazyVStack` handles up to 200 items effortlessly)
@@ -84,7 +85,7 @@ struct ChecklistCardBodyView: View {
                             } label: {
                                 Image(systemName: item.isChecked ? "checkmark.square.fill" : "square")
                                     .font(.system(size: 13))
-                                    .foregroundStyle(item.isChecked ? Color.accentColor : foregroundColor.opacity(0.7))
+                                    .foregroundStyle(item.isChecked ? theme.accent : foregroundColor.opacity(0.7))
                             }
                             .buttonStyle(.plain)
 
@@ -103,18 +104,18 @@ struct ChecklistCardBodyView: View {
                                     if NSEvent.modifierFlags.contains(.option) {
                                         store.openEditor(for: linkedCard.id, pushCurrentToBackStack: false)
                                     } else {
-                                        toggleItem(item.id)
+                                        store.activateCard(cardId: linkedCard.id, allowInactiveProfile: true)
                                     }
                                 } label: {
                                     Text("@")
                                         .font(.system(size: 10, weight: .bold))
-                                        .foregroundStyle(Color.accentColor)
+                                        .foregroundStyle(theme.accent)
                                         .padding(.horizontal, 4)
                                         .padding(.vertical, 1)
-                                        .background(Capsule().fill(Color.accentColor.opacity(0.14)))
+                                        .background(Capsule().fill(theme.accent.opacity(0.14)))
                                 }
                                 .buttonStyle(.plain)
-                                .help("Linked to @\(linkedCard.title) (⌥+Click to edit)")
+                                .help("Click to run @\(linkedCard.title) · ⌥+Click to edit")
                                 .onHover { hovering in
                                     store.highlightedCardId = hovering ? linkedCard.id : nil
                                 }

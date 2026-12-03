@@ -427,6 +427,7 @@ struct CardEditorView: View {
                 .help("Copy complete resolved text and dismiss overlay")
 
             case .terminal:
+                #if DIRECT_DISTRIBUTION
                 let isRunning = store.terminalManager.isProcessRunning(for: card.id)
                 Button {
                     let effectiveDir = store.effectiveTerminalConfig(for: card).effectiveDirectory
@@ -441,6 +442,9 @@ struct CardEditorView: View {
                 .buttonStyle(.plain)
                 .disabled(isRunning || card.terminalCommand.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .help(isRunning ? "A process is currently running in this terminal" : "Run configured command")
+                #else
+                EmptyView()
+                #endif
 
             case .browser:
                 Button {
@@ -467,7 +471,10 @@ struct CardEditorView: View {
                 }
                 .buttonStyle(.plain)
 
-            case .fileBoard, .launcher, .macro, .aiTask, .aiChat:
+            case .fileBoard:
+                EmptyView()
+
+            case .launcher, .macro, .aiTask, .aiChat:
                 Button {
                     store.activateCard(cardId: card.id)
                 } label: {
@@ -1561,11 +1568,17 @@ struct CardEditorView: View {
         case .snippet:
             var next = card.segments
             next.append(.text(token))
-            _ = store.updateCardSegments(cardId: card.id, segments: next)
+            if store.updateCardSegments(cardId: card.id, segments: next) == nil {
+                store.editorReloadVersion &+= 1
+            }
         case .terminal:
-            store.updateTerminalCommand(cardId: card.id, command: card.terminalCommand + token)
+            let updated = terminalCommandInput + token
+            terminalCommandInput = updated
+            store.updateTerminalCommand(cardId: card.id, command: updated)
         case .browser:
-            store.updateBrowserURL(cardId: card.id, url: card.browserURL + token)
+            let updated = browserURLInput + token
+            browserURLInput = updated
+            store.updateBrowserURL(cardId: card.id, url: updated)
         case .launcher:
             var p = card.typePayload.launcherPayload ?? LauncherPayload()
             p.target += token

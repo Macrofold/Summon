@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { BrowserWindow, dialog, ipcMain, nativeImage, shell } from 'electron';
+import { BrowserWindow, app, clipboard, dialog, ipcMain, nativeImage, shell } from 'electron';
 import {
   MANAGED_VAULT_MAX_FILE_BYTES,
   validateLauncherUrlTarget,
@@ -124,6 +124,14 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
     ctx.overlay.setAuxiliaryModalOpen(Boolean(open));
   });
 
+  ipcMain.handle(IPC_CHANNELS.OVERLAY_SET_PROFILE_LOCKED, (_e, locked: boolean) => {
+    ctx.overlay.setProfileLocked(Boolean(locked));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.OVERLAY_PROMOTE_PEEK, () => {
+    ctx.overlay.promotePeekToInteractive();
+  });
+
   ipcMain.handle(IPC_CHANNELS.HOTKEY_REGISTER, (_e, accelerator: string) => {
     const status = ctx.hotkey.register(accelerator);
     ctx.workspace.setHotkeyStatus(status);
@@ -177,7 +185,8 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
       ctx.pinned.unpinCard(cardId);
       return { ok: true, pinned: false };
     }
-    const res = ctx.pinned.pinCard(cardId);
+    const saved = ctx.workspace.getLocalSettings().cardLocalOverrides[cardId]?.pinnedState ?? undefined;
+    const res = ctx.pinned.pinCard(cardId, saved);
     return { ...res, pinned: res.ok };
   });
 
@@ -380,6 +389,7 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
           const jsonText = buildExportJson({
             scope,
             profiles: ctx.workspace.getProfiles(),
+            zones: Object.values(ctx.workspace.getZonesById()),
             cards: Object.values(ctx.workspace.getCardsById()),
             portableSettings: ctx.workspace.getPortableSettings(),
             imageStore: ctx.workspace.imageStore,
@@ -565,7 +575,8 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
     const card = ctx.workspace.getCard(cardId);
     if (!card || !ctx.aiTaskManager) return null;
     const override = ctx.workspace.getLocalSettings().cardLocalOverrides[cardId]?.terminalDirectoryOverride ?? null;
-    return ctx.aiTaskManager.startRun(card, resolvedPrompt, override);
+    const originatingHwnd = Number(ctx.overlay.getPreviousHwnd()) || null;
+    return ctx.aiTaskManager.startRun(card, resolvedPrompt, override, originatingHwnd);
   });
   ipcMain.handle(IPC_CHANNELS.AI_TASK_FOLLOW_UP, async (_e, cardId: string, text: string) => {
     const card = ctx.workspace.getCard(cardId);
@@ -615,9 +626,12 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
     async (
       _e,
       req: { filePath: string; mode: 'managed' | 'shortcut'; remainingBoardVaultBytes: number }
-    ): Promise<{ ok: boolean; item?: FileBoardItem; error?: string }> => {
+    ): Promise<{ ok: boolean; item?: FileBoardItem; oversized?: boolean; error?: string }> => {
       try {
-        const stat = fs.statSync(req.filePath);
+        const stat = await fs.promises.stat(req.filePath);
+        if (!stat.isFile()) {
+          return { ok: false, error: 'Only regular files can be staged onto a File Board.' };
+        }
         const name = path.basename(req.filePath);
         const ext = path.extname(name).replace(/^\./, '').toLowerCase() || 'bin';
         if (req.mode === 'shortcut') {
@@ -638,16 +652,18 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
         if (stat.size > MANAGED_VAULT_MAX_FILE_BYTES) {
           return {
             ok: false,
-            error: `“${name}” exceeds the 25 MB Managed Vault limit. Switch default storage to Local Shortcut to link it without copying.`,
+            oversized: true,
+            error: `“${name}” exceeds the 25 MB Managed Vault limit.`,
           };
         }
         if (stat.size > req.remainingBoardVaultBytes) {
           return {
             ok: false,
+            oversized: true,
             error: `“${name}” would exceed the 100 MB Managed Vault budget for this File Board.`,
           };
         }
-        const bytes = fs.readFileSync(req.filePath);
+        const bytes = await fs.promises.readFile(req.filePath);
         const sha = ctx.workspace.imageStore.importVaultBuffer(bytes, ext);
         return {
           ok: true,
@@ -669,8 +685,125 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
   );
 
   ipcMain.handle(
+    IPC_CHANNELS.FILE_BOARD_PASTE_CLIPBOARD,
+    async (
+      _e,
+      req: { mode: 'managed' | 'shortcut'; remainingBoardVaultBytes: number }
+    ): Promise<{ ok: boolean; items?: FileBoardItem[]; oversizedPath?: string; error?: string }> => {
+      try {
+        // 1. Check clipboard bitmap image first (e.g. Snipping Tool screenshot)
+        const img = clipboard.readImage();
+        if (!img.isEmpty()) {
+          const png = img.toPNG();
+          if (png.byteLength > 0 && png.byteLength <= MANAGED_VAULT_MAX_FILE_BYTES && png.byteLength <= req.remainingBoardVaultBytes) {
+            const sha = ctx.workspace.imageStore.importVaultBuffer(png, 'png');
+            const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+            return {
+              ok: true,
+              items: [
+                {
+                  id: newUpperUUID(),
+                  name: `Clipboard-${stamp}.png`,
+                  mode: 'managed',
+                  assetSha256: sha,
+                  fileExt: 'png',
+                  mimeType: 'image/png',
+                  byteSize: png.byteLength,
+                  addedAtMs: Date.now(),
+                },
+              ],
+            };
+          }
+          if (png.byteLength > MANAGED_VAULT_MAX_FILE_BYTES || png.byteLength > req.remainingBoardVaultBytes) {
+            return { ok: false, error: 'Clipboard image exceeds this File Board vault limit.' };
+          }
+        }
+
+        // 2. Check clipboard text for a web URL or local file path
+        const text = clipboard.readText().trim();
+        if (!text) {
+          return { ok: false, error: 'Clipboard does not contain an image, file path, or web URL.' };
+        }
+        if (/^https?:\/\//i.test(text)) {
+          const v = validateLauncherUrlTarget(text);
+          if (!v.ok) return { ok: false, error: v.error };
+          return {
+            ok: true,
+            items: [
+              {
+                id: newUpperUUID(),
+                name: v.url.replace(/^https?:\/\//i, '').slice(0, 48),
+                mode: 'url',
+                fileExt: 'url',
+                mimeType: 'text/uri-list',
+                byteSize: 0,
+                webUrl: v.url,
+                addedAtMs: Date.now(),
+              },
+            ],
+          };
+        }
+
+        const unquoted = text.replace(/^["']|["']$/g, '');
+        if (fs.existsSync(unquoted)) {
+          const stat = await fs.promises.stat(unquoted);
+          if (stat.isFile()) {
+            const name = path.basename(unquoted);
+            const ext = path.extname(name).replace(/^\./, '').toLowerCase() || 'bin';
+            if (req.mode === 'shortcut') {
+              return {
+                ok: true,
+                items: [
+                  {
+                    id: newUpperUUID(),
+                    name,
+                    mode: 'shortcut',
+                    fileExt: ext,
+                    mimeType: 'application/octet-stream',
+                    byteSize: stat.size,
+                    shortcutPath: unquoted,
+                    addedAtMs: Date.now(),
+                  },
+                ],
+              };
+            }
+            if (stat.size > MANAGED_VAULT_MAX_FILE_BYTES || stat.size > req.remainingBoardVaultBytes) {
+              return {
+                ok: false,
+                oversizedPath: unquoted,
+                error: `“${name}” exceeds the Managed Vault limit.`,
+              };
+            }
+            const bytes = await fs.promises.readFile(unquoted);
+            const sha = ctx.workspace.imageStore.importVaultBuffer(bytes, ext);
+            return {
+              ok: true,
+              items: [
+                {
+                  id: newUpperUUID(),
+                  name,
+                  mode: 'managed',
+                  assetSha256: sha,
+                  fileExt: ext,
+                  mimeType: 'application/octet-stream',
+                  byteSize: bytes.byteLength,
+                  addedAtMs: Date.now(),
+                },
+              ],
+            };
+          }
+        }
+
+        return { ok: false, error: 'Clipboard text is neither a web URL nor an existing file path.' };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : 'Failed to paste into File Board.' };
+      }
+    }
+  );
+
+  ipcMain.handle(
     IPC_CHANNELS.FILE_BOARD_START_OUTWARD_DRAG,
-    (
+    async (
       event,
       items: Array<{
         mode: 'managed' | 'shortcut';
@@ -691,24 +824,37 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
       }
       if (files.length === 0) return;
 
+      // Windows Electron OLE `startDrag` silently aborts if given `nativeImage.createEmpty()`.
+      let icon = nativeImage.createEmpty();
+      try {
+        icon = await app.getFileIcon(files[0], { size: 'normal' });
+      } catch {
+        // fallback below
+      }
+      if (icon.isEmpty()) {
+        icon = nativeImage.createFromBitmap(Buffer.alloc(16 * 16 * 4, 220), { width: 16, height: 16 });
+      }
+
       // Keep overlay window shown (NEVER win.hide() mid-drag!) while fading opacity to 0 + click-through
       const overlayWin = ctx.overlay.getWindow();
-      if (overlayWin && !overlayWin.isDestroyed()) {
+      const senderWin = BrowserWindow.fromWebContents(event.sender);
+      const isOverlaySender = Boolean(overlayWin && senderWin && overlayWin.id === senderWin.id);
+      if (isOverlaySender && overlayWin && !overlayWin.isDestroyed()) {
         overlayWin.setOpacity(0);
         overlayWin.setIgnoreMouseEvents(true);
       }
       try {
-        const icon = nativeImage.createEmpty();
         if (files.length === 1) {
           event.sender.startDrag({ file: files[0], icon });
         } else {
           event.sender.startDrag({ file: files[0], files, icon });
         }
       } finally {
-        if (overlayWin && !overlayWin.isDestroyed()) {
+        if (isOverlaySender && overlayWin && !overlayWin.isDestroyed()) {
+          // Hide FIRST while still transparent so restoring opacity=1 never flashes white!
+          ctx.overlay.hide({ restoreFocus: false, fastFade: true });
           overlayWin.setIgnoreMouseEvents(false);
           overlayWin.setOpacity(1);
-          ctx.overlay.hide({ restoreFocus: false, fastFade: true });
         }
       }
     }
@@ -783,7 +929,7 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
       if (!found) {
         return { ok: false, error: `Bundled starter board '${safeName}' not found.` };
       }
-      const bytes = fs.readFileSync(found);
+      const bytes = await fs.promises.readFile(found);
       const payload = inspectImportBytes(bytes);
       const result = ctx.workspace.commitValidatedImport(payload, {
         mode: 'importAsNewProfiles',

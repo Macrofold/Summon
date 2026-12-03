@@ -111,6 +111,9 @@ public final class AITaskSessionManager {
     @ObservationIgnored public let worktreeManager: GitWorktreeManager
     @ObservationIgnored private weak var runtimeRegistry: ActiveCardRuntimeRegistry?
     @ObservationIgnored private var activeHandlesByCardId: [UUID: ActiveAITaskHandle] = [:]
+    @ObservationIgnored private var launchTasksByCardId: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var pendingDeltasByCardId: [UUID: (text: String, thinking: String, rawLines: [String], title: String, payload: AITaskPayload)] = [:]
+    @ObservationIgnored private var deltaFlushTask: Task<Void, Never>?
     @ObservationIgnored public var onAutoCopyOrPasteResult: ((_ cardTitle: String, _ finalMarkdown: String, _ shouldAutoPaste: Bool) -> Void)?
     @ObservationIgnored public var onShowToast: ((_ message: String) -> Void)?
     @ObservationIgnored public var onNotificationOpenCard: ((_ cardId: UUID) -> Void)?
@@ -179,8 +182,12 @@ public final class AITaskSessionManager {
         st.originatingExternalPid = originatingExternalPid
         st.startedAt = Date()
         st.completedAt = nil
-        st.messages.append(AITaskMessage(role: "user", markdown: resolvedPrompt))
-        st.messages.append(AITaskMessage(role: "assistant", markdown: ""))
+        st.sessionId = nil
+        st.messages = [
+            AITaskMessage(role: "user", markdown: resolvedPrompt),
+            AITaskMessage(role: "assistant", markdown: "")
+        ]
+        st.rawLines = []
         statesByCardId[card.id] = st
         syncRuntimeBadge(for: card.id, state: st)
 
@@ -207,7 +214,7 @@ public final class AITaskSessionManager {
         guard !trimmed.isEmpty else { return }
         let payload = card.typePayload.aiTaskPayload ?? AITaskPayload()
         var st = statesByCardId[card.id] ?? AITaskRunState()
-        guard st.status != .running else { return }
+        guard st.status != .running && st.status != .needsInput else { return }
 
         st.status = .running
         st.pendingApproval = nil
@@ -244,6 +251,8 @@ public final class AITaskSessionManager {
     }
 
     public func stopRun(cardId: UUID) {
+        launchTasksByCardId.removeValue(forKey: cardId)?.cancel()
+        pendingDeltasByCardId.removeValue(forKey: cardId)
         if let handle = activeHandlesByCardId.removeValue(forKey: cardId) {
             Task { await handle.cancel() }
         }
@@ -265,7 +274,11 @@ public final class AITaskSessionManager {
     public func cleanUp(cardId: UUID, forceDeleteWorktree: Bool = false, keepBranch: Bool = false) async {
         stopRun(cardId: cardId)
         if let info = statesByCardId[cardId]?.worktree {
-            try? await worktreeManager.removeWorktree(info, force: forceDeleteWorktree, keepBranch: keepBranch)
+            do {
+                try await worktreeManager.removeWorktree(info, force: forceDeleteWorktree, keepBranch: keepBranch)
+            } catch {
+                onShowToast?("Could not remove worktree: \(error.localizedDescription)")
+            }
         }
         statesByCardId.removeValue(forKey: cardId)
         runtimeRegistry?.clearState(for: cardId)
@@ -275,10 +288,81 @@ public final class AITaskSessionManager {
     }
 
     public func terminateAll() {
+        deltaFlushTask?.cancel()
+        deltaFlushTask = nil
+        pendingDeltasByCardId.removeAll()
+        for task in launchTasksByCardId.values {
+            task.cancel()
+        }
+        launchTasksByCardId.removeAll()
         for handle in activeHandlesByCardId.values {
             Task { await handle.cancel() }
         }
         activeHandlesByCardId.removeAll()
+    }
+
+    /// Buffers high-frequency streaming deltas (~40 ms) so `@Observable` and SwiftUI Markdown views never re-render O(N^2) per token.
+    private func enqueueCoalescedEvent(
+        _ event: AIStreamEvent,
+        for cardId: UUID,
+        cardTitle: String,
+        payload: AITaskPayload
+    ) {
+        switch event {
+        case .assistantTextDelta(let delta):
+            var entry = pendingDeltasByCardId[cardId] ?? ("", "", [], cardTitle, payload)
+            entry.text += delta
+            pendingDeltasByCardId[cardId] = entry
+            scheduleDeltaFlushIfNeeded()
+        case .thinkingDelta(let delta):
+            var entry = pendingDeltasByCardId[cardId] ?? ("", "", [], cardTitle, payload)
+            entry.thinking += delta
+            pendingDeltasByCardId[cardId] = entry
+            scheduleDeltaFlushIfNeeded()
+        case .rawLine(let line):
+            var entry = pendingDeltasByCardId[cardId] ?? ("", "", [], cardTitle, payload)
+            entry.rawLines.append(line)
+            pendingDeltasByCardId[cardId] = entry
+            scheduleDeltaFlushIfNeeded()
+        default:
+            flushPendingDeltas(for: cardId)
+            applyStreamEvent(event, for: cardId, cardTitle: cardTitle, payload: payload)
+        }
+    }
+
+    private func scheduleDeltaFlushIfNeeded() {
+        guard deltaFlushTask == nil else { return }
+        deltaFlushTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 40_000_000)
+            guard let self, !Task.isCancelled else { return }
+            self.deltaFlushTask = nil
+            let cardIds = Array(self.pendingDeltasByCardId.keys)
+            for cid in cardIds {
+                self.flushPendingDeltas(for: cid)
+            }
+        }
+    }
+
+    private func flushPendingDeltas(for cardId: UUID) {
+        guard let pending = pendingDeltasByCardId.removeValue(forKey: cardId),
+              var st = statesByCardId[cardId] else { return }
+        if !pending.rawLines.isEmpty {
+            st.rawLines.append(contentsOf: pending.rawLines)
+            if st.rawLines.count > AITaskRunState.maxRawLines {
+                st.rawLines.removeFirst(st.rawLines.count - AITaskRunState.maxRawLines)
+            }
+        }
+        if !pending.thinking.isEmpty {
+            ensureAssistantMessageExists(&st)
+            st.messages[st.messages.count - 1].thinkingText += pending.thinking
+            st.statusSubtitle = "Thinking…"
+        }
+        if !pending.text.isEmpty {
+            ensureAssistantMessageExists(&st)
+            st.messages[st.messages.count - 1].markdown += pending.text
+            st.statusSubtitle = "Writing answer…"
+        }
+        statesByCardId[cardId] = st
     }
 
     /// Directly applies a normalized stream event (public for unit tests `EXP-AI-STREAM-ADAPTER`).
@@ -339,7 +423,9 @@ public final class AITaskSessionManager {
             }
 
         case .turnCompleted(let finalMarkdown):
-            activeHandlesByCardId.removeValue(forKey: cardId)
+            if let handle = activeHandlesByCardId.removeValue(forKey: cardId) {
+                Task { await handle.cancel() }
+            }
             ensureAssistantMessageExists(&st)
             if !finalMarkdown.isEmpty && st.messages[st.messages.count - 1].markdown.isEmpty {
                 st.messages[st.messages.count - 1].markdown = finalMarkdown
@@ -402,12 +488,30 @@ public final class AITaskSessionManager {
     ) {
         let cardId = card.id
         let cardTitle = card.title
-        let providerId = payload.providerId
+        let providerId = canonicalizeAIProviderId(payload.providerId)
 
         if providerId.hasPrefix("agent:") {
             #if DIRECT_DISTRIBUTION
-            Task { @MainActor [weak self] in
+            launchTasksByCardId[cardId]?.cancel()
+            let task = Task { @MainActor [weak self] in
                 guard let self else { return }
+                defer { self.launchTasksByCardId.removeValue(forKey: cardId) }
+
+                // Verify CLI executable exists BEFORE creating a Git worktree so missing CLIs never leak worktrees.
+                if self.registry.detectedCLIAgents.isEmpty {
+                    await self.registry.refreshAll()
+                }
+                guard !Task.isCancelled, self.statesByCardId[cardId]?.status == .running else { return }
+                guard let exePath = self.registry.resolvedExecutablePath(for: providerId) else {
+                    self.applyStreamEvent(
+                        .turnFailed(errorMessage: "CLI agent for \(providerId) is not installed. Check Settings → AI & Agents."),
+                        for: cardId,
+                        cardTitle: cardTitle,
+                        payload: payload
+                    )
+                    return
+                }
+
                 let baseDir = workingDirectoryOverride ?? payload.workingDirectory
                 var effectiveDir = baseDir.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? NSHomeDirectory() : baseDir
 
@@ -423,6 +527,10 @@ public final class AITaskSessionManager {
                             copyUntrackedEnv: payload.copyUntrackedEnv,
                             setupCommand: payload.setupCommand
                         )
+                        if Task.isCancelled || self.statesByCardId[cardId]?.status != .running {
+                            try? await self.worktreeManager.removeWorktree(wt, force: true, keepBranch: false)
+                            return
+                        }
                         if var st = self.statesByCardId[cardId] {
                             st.worktree = wt
                             st.statusSubtitle = "Running in \(wt.branchName)…"
@@ -430,26 +538,16 @@ public final class AITaskSessionManager {
                         }
                         effectiveDir = wt.worktreePath
                     } catch {
-                        self.applyStreamEvent(.turnFailed(errorMessage: error.localizedDescription), for: cardId, cardTitle: cardTitle, payload: payload)
+                        if !Task.isCancelled {
+                            self.applyStreamEvent(.turnFailed(errorMessage: error.localizedDescription), for: cardId, cardTitle: cardTitle, payload: payload)
+                        }
                         return
                     }
                 } else if let existingWT = self.statesByCardId[cardId]?.worktree {
                     effectiveDir = existingWT.worktreePath
                 }
 
-                if self.registry.detectedCLIAgents.isEmpty {
-                    await self.registry.refreshAll()
-                }
-                guard let exePath = self.registry.resolvedExecutablePath(for: providerId) else {
-                    self.applyStreamEvent(
-                        .turnFailed(errorMessage: "CLI agent for \(providerId) is not installed. Check Settings → AI & Agents."),
-                        for: cardId,
-                        cardTitle: cardTitle,
-                        payload: payload
-                    )
-                    return
-                }
-
+                guard !Task.isCancelled, self.statesByCardId[cardId]?.status == .running else { return }
                 let resumeId = isFollowUp ? self.statesByCardId[cardId]?.sessionId : nil
                 let pathEntries = self.registry.cachedLoginPathEntries
                 let customProfile = self.registry.customProfile(for: providerId)
@@ -468,12 +566,14 @@ public final class AITaskSessionManager {
                         customProfile: customProfile,
                         onEvent: { [weak self] ev in
                             Task { @MainActor [weak self] in
-                                self?.applyStreamEvent(ev, for: cardId, cardTitle: cardTitle, payload: payload)
+                                self?.enqueueCoalescedEvent(ev, for: cardId, cardTitle: cardTitle, payload: payload)
                             }
                         },
                         onExit: { [weak self] code, stderr in
                             Task { @MainActor [weak self] in
-                                guard let self, let current = self.statesByCardId[cardId] else { return }
+                                guard let self else { return }
+                                self.flushPendingDeltas(for: cardId)
+                                guard let current = self.statesByCardId[cardId] else { return }
                                 if current.status == .running || current.status == .needsInput {
                                     if code == 0 {
                                         self.applyStreamEvent(.turnCompleted(finalMarkdown: ""), for: cardId, cardTitle: cardTitle, payload: payload)
@@ -495,6 +595,7 @@ public final class AITaskSessionManager {
                     self.applyStreamEvent(.turnFailed(errorMessage: error.localizedDescription), for: cardId, cardTitle: cardTitle, payload: payload)
                 }
             }
+            launchTasksByCardId[cardId] = task
             #else
             applyStreamEvent(
                 .turnFailed(errorMessage: "CLI subscription agents require Summon Direct. Switch this card to an API Key, Ollama, or Apple Intelligence model to run in the Mac App Store edition."),
@@ -522,7 +623,7 @@ public final class AITaskSessionManager {
             customOpenAIBaseURL: registry.customOpenAIBaseURL,
             onEvent: { [weak self] ev in
                 Task { @MainActor [weak self] in
-                    self?.applyStreamEvent(ev, for: cardId, cardTitle: cardTitle, payload: payload)
+                    self?.enqueueCoalescedEvent(ev, for: cardId, cardTitle: cardTitle, payload: payload)
                 }
             }
         )

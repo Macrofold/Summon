@@ -80,11 +80,20 @@ struct AISettingsTabView: View {
                                     }
                                     .buttonStyle(.borderedProminent)
                                     .controlSize(.small)
-                                } else if agent.availability == .notInstalled {
+                                } else if agent.availability == .notInstalled && !agent.isCustom {
                                     Button("Copy Install") {
                                         NSPasteboard.general.clearContents()
                                         NSPasteboard.general.setString(agent.installCommand, forType: .string)
                                         statusBanner = "Copied install command: \(agent.installCommand)"
+                                    }
+                                    .controlSize(.small)
+                                }
+                                if agent.isCustom {
+                                    Button("Remove", role: .destructive) {
+                                        let customId = agent.id.replacingOccurrences(of: "agent:custom:", with: "")
+                                        store.removeCustomCLIAgent(id: customId)
+                                        statusBanner = "Removed custom CLI agent “\(agent.name)”."
+                                        Task { await registry.refreshAll(customProfiles: store.customCLIAgents) }
                                     }
                                     .controlSize(.small)
                                 }
@@ -149,6 +158,8 @@ struct AISettingsTabView: View {
                                     if registry.saveAPIKey(val, for: kind) {
                                         draftKeys[kind] = ""
                                         statusBanner = "Saved \(kind.displayName) API key in macOS Keychain."
+                                    } else {
+                                        statusBanner = "Could not save \(kind.displayName) key to macOS Keychain. Check Keychain access permissions."
                                     }
                                 }
                                 .disabled((draftKeys[kind] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

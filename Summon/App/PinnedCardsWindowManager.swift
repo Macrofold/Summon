@@ -289,7 +289,7 @@ public final class PinnedCardsWindowManager: NSObject, NSWindowDelegate {
             store.deletedOverrideCardIds.remove(cardId)
             store.dirtyOverrideCardIds.insert(cardId)
         }
-        store.markDirtyAndCommitAsync(portable: false, local: true)
+        store.markDirtyAndScheduleSave(portable: false, local: true)
     }
 
     // MARK: - Option-Hover Click-Through Temporary Unlock Monitors (`OQ-FLOW-01`)
@@ -484,44 +484,42 @@ private struct PinnedCardContentView: View {
 
         case .browser:
             let session = store.browserManager.getOrCreateSession(for: card)
-            if let webView = session.webView {
-                BrowserWebViewContainer(webView: webView)
-            } else {
-                Color.clear
+            Group {
+                if let webView = session.webView {
+                    BrowserWebViewContainer(webView: webView)
+                } else {
+                    VStack(spacing: 8) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text(card.browserURL)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Button("Load Page") {
+                            session.expand(homeURL: card.browserURL)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .onAppear {
+                        session.expand(homeURL: card.browserURL)
+                    }
+                }
             }
 
         case .scratchpad:
-            ScrollView {
-                Text(card.typePayload.scratchpadPayload?.markdown ?? "")
-                    .font(.system(size: 12.5))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(10)
-                    .textSelection(.enabled)
-            }
+            ScratchpadCardBodyView(card: card, store: store)
+                .padding(6)
 
         case .checklist:
-            let items = card.typePayload.checklistPayload?.items ?? []
-            ScrollView {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(items) { item in
-                        Button {
-                            toggleChecklistItem(card: card, itemId: item.id)
-                        } label: {
-                            HStack(alignment: .top, spacing: 6) {
-                                Image(systemName: item.isChecked ? "checkmark.square.fill" : "square")
-                                    .foregroundStyle(item.isChecked ? theme.accent : .secondary)
-                                Text(item.text)
-                                    .font(.system(size: 12.5))
-                                    .strikethrough(item.isChecked)
-                                    .foregroundStyle(item.isChecked ? .secondary : .primary)
-                                Spacer()
-                            }
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(10)
-            }
+            ChecklistCardBodyView(card: card, store: store)
+                .padding(6)
+
+        case .fileBoard:
+            FileBoardCardBodyView(card: card, store: store)
+                .padding(6)
 
         case .aiTask:
             let runState = store.aiTaskManager.state(for: card.id)
@@ -538,7 +536,7 @@ private struct PinnedCardContentView: View {
                         .foregroundStyle(.secondary)
                     Spacer()
                     Button("Run") {
-                        store.activateCard(cardId: card.id, forceNewAITaskRun: true)
+                        store.activateCard(cardId: card.id, forceNewAITaskRun: true, allowInactiveProfile: true)
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
@@ -552,7 +550,8 @@ private struct PinnedCardContentView: View {
                 EmbeddedTerminalView(
                     session: session,
                     workingDirectory: card.typePayload.aiChatPayload?.workingDirectory ?? "~",
-                    isDark: theme.isDark
+                    isDark: theme.isDark,
+                    autoStartShellIfStopped: false
                 )
                 .padding(4)
             } else {
@@ -561,7 +560,7 @@ private struct PinnedCardContentView: View {
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                     Button("Start Chat") {
-                        store.activateCard(cardId: card.id)
+                        store.activateCard(cardId: card.id, allowInactiveProfile: true)
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
@@ -582,11 +581,12 @@ private struct PinnedCardContentView: View {
                     Text(literalPreview.isEmpty ? card.cardDescription : literalPreview)
                         .font(.system(size: 12.5))
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled)
                 }
                 HStack {
                     Spacer()
-                    Button("Run / Copy") {
-                        store.activateCard(cardId: card.id)
+                    Button(CardBehaviorRegistry.primaryActionAccessibilityLabel(for: card.cardType)) {
+                        store.activateCard(cardId: card.id, allowInactiveProfile: true)
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
@@ -594,14 +594,6 @@ private struct PinnedCardContentView: View {
             }
             .padding(10)
         }
-    }
-
-    private func toggleChecklistItem(card: Card, itemId: UUID) {
-        guard var payload = card.typePayload.checklistPayload,
-              let idx = payload.items.firstIndex(where: { $0.id == itemId }) else { return }
-        payload.items[idx].isChecked.toggle()
-        payload.items[idx].updatedAtMs = Int64(Date().timeIntervalSince1970 * 1000)
-        store.updateCardTypePayload(cardId: card.id, typePayload: .checklist(payload))
     }
 }
 

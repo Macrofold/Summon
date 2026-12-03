@@ -2,7 +2,7 @@
 
 | Status | Current progress | Last updated |
 | --- | --- | --- |
-| In progress | Waves 1–3 agent-verifiable MVP (`EXP00`–`EXP04`, `EXP06`–`EXP11`, `OSS01`–`OSS04`) implemented and verified across macOS (`90/90` Release `-O` XCTests, App Store + Direct Universal archives), Windows (`58/58` Vitest + Electron build), backend (`24/24` Vitest + build), and web portal on `feat/composable-mvp`; human/account/physical-hardware launch gates (`OSS05`, live Auth0/Stripe/Apple credentials, live Windows 10/11 checks) remain open. | 2026-12-03 |
+| In progress | Waves 1–3 agent-verifiable MVP (`EXP00`–`EXP04`, `EXP06`–`EXP11`, `OSS01`–`OSS04`) and cross-platform review hardening are implemented and verified across macOS (`95/95` Release `-O` XCTests, App Store + Direct Universal archives), Windows (`63/63` Vitest + Electron build), backend (`26/26` Vitest + CDK/app typecheck + Lambda build), and web portal on `feat/composable-mvp`; human/account/physical-hardware launch gates (`OSS05`, live Auth0/Stripe/Apple credentials, live macOS/Windows desktop checks) remain open. | 2026-12-03 |
 
 - **Technical Architecture & Execution Plans:** [Wave 1 Design](../projects/composable-foundation-and-wave1-design.md) · [Wave 2 Design](../projects/ai-agents-and-wave2-design.md) · [Wave 3 Design](../projects/workbench-cards-and-wave3-design.md)
 - **Behavioral Specifications:** [`docs/features/`](../features/README.md) *(Note: feature specs define desired user behavior, inputs, and outcomes—not pixel styling or UI libraries; visual components inherit Summon's theme tokens during implementation)*
@@ -12,9 +12,9 @@
 
 ---
 
-## 1. Already Built in Repository Today (Baseline Foundation)
+## 1. Pre-Wave Baseline Foundation (Now Extended Through Waves 1–3)
 
-Before Wave 1 begins, the following foundation is already implemented and passing automated test suites across macOS (`Summon/`), Windows (`windows/`), cloud backend (`backend/`), and web portal (`web/`):
+Before Wave 1 began, the repository shipped the baseline foundation below across macOS (`Summon/`), Windows (`windows/`), cloud backend (`backend/`), and web portal (`web/`); all three waves in §3 have now been implemented and agent-verified on `feat/composable-mvp`:
 
 - **Instant Spatial Canvas (`< 150 ms`):** Global hotkey overlay above full-screen apps and Spaces/Virtual Desktops, freeform drag, 8-edge resize, `16`-pt Shift-to-grid, Master List, 3-tier search, and non-destructive multi-monitor clamping.
 - **Core 3 Card Types:** `Snippet` (recursive `@` live composition, backlinks, deletion guard, Auto-Paste), `Terminal` (embedded interactive PTY + live OS process glow on macOS Direct & Windows), and `Browser` (persistent cookies, remembered expanded window frame, OAuth popups).

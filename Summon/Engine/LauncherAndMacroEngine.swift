@@ -317,14 +317,15 @@ public final class MacroExecutionEngine {
         guard activeTasksByCardId[macroCard.id] == nil else { return }
         let payload = macroCard.typePayload.macroPayload ?? MacroPayload()
 
-        // Detect downstream `@AITask` dependencies to auto-force `.wait` mode where needed
+        // Detect direct & transitive downstream `@AITask` dependencies to auto-force `.wait` mode where needed
         var waitedAITaskIds = Set<UUID>()
         for (idx, step) in flattenedSteps.enumerated() where step.kind == .card {
-            guard let tid = step.targetCardId, store.cardsById[tid]?.cardType == .aiTask else { continue }
+            guard let tid = step.targetCardId, let aiCard = store.cardsById[tid], aiCard.cardType == .aiTask else { continue }
             for downstream in flattenedSteps[(idx + 1)...] where downstream.kind == .card {
-                guard let dtid = downstream.targetCardId, let dCard = store.cardsById[dtid] else { continue }
-                if CardBehaviorRegistry.outgoingReferencedCardIds(in: dCard).contains(tid) {
+                guard let dtid = downstream.targetCardId else { continue }
+                if ReferenceGraph.canReach(from: dtid, destination: tid, in: aiCard.profileId, cardsById: store.cardsById) {
                     waitedAITaskIds.insert(tid)
+                    break
                 }
             }
         }
@@ -380,7 +381,11 @@ public final class MacroExecutionEngine {
             if !Task.isCancelled {
                 if errors.isEmpty {
                     store.showToast("Macro “\(macroCard.title)” completed (\(flattenedSteps.count) steps)")
+                    if payload.dismissOverlayOnComplete {
+                        store.onDismissOverlayForLaunch?()
+                    }
                 } else {
+                    store.errorBanner = "Macro finished with \(errors.count) warning(s): \(errors.first ?? "")"
                     store.showToast("Macro finished with \(errors.count) warning(s)")
                 }
             }
@@ -418,7 +423,20 @@ public final class MacroExecutionEngine {
 
         case .pinToggle:
             guard let tid = step.targetCardId else { return "Missing target card." }
-            store.onTogglePinCard?(tid)
+            switch step.pinAction {
+            case .pin:
+                if let pin = store.onPinCard {
+                    pin(tid)
+                } else {
+                    store.onTogglePinCard?(tid)
+                }
+            case .unpin:
+                if let unpin = store.onUnpinCard {
+                    unpin(tid)
+                } else {
+                    store.onTogglePinCard?(tid)
+                }
+            }
             return nil
 
         case .card:
@@ -428,12 +446,23 @@ public final class MacroExecutionEngine {
             switch card.cardType {
             case .snippet:
                 let snap = store.buildRuntimeOutputSnapshot()
-                switch ReferenceResolver.resolveCard(cardId: tid, ownerProfileId: card.profileId, snapshot: store.cardsById, runtimeOutputs: snap) {
+                let shouldEscape = !store.isPlaceholdersDisabled(for: card)
+                switch ReferenceResolver.resolveCard(
+                    cardId: tid,
+                    ownerProfileId: card.profileId,
+                    snapshot: store.cardsById,
+                    runtimeOutputs: snap,
+                    escapeUntrustedPlaceholders: shouldEscape
+                ) {
                 case .success(let raw):
-                    let final = render(raw)
+                    let final = store.isPlaceholdersDisabled(for: card) ? raw : render(raw)
                     _ = store.clipboard.publishPlainText(final)
-                    if isLastStep && store.settings.autoPasteEnabled {
-                        AutoPasteService.pasteIntoPreviousApp(NSWorkspace.shared.frontmostApplication)
+                    if isLastStep && AutoPasteService.isSupportedInBuild && store.settings.autoPasteEnabled {
+                        if let dismissAndPaste = store.onDismissAndAutoPaste {
+                            dismissAndPaste()
+                        } else {
+                            AutoPasteService.pasteIntoPreviousApp(store.previousFrontmostAppProvider?())
+                        }
                     }
                     return nil
                 case .failure(let err):
@@ -493,22 +522,25 @@ public final class MacroExecutionEngine {
                     payload: lp,
                     renderedTarget: renderedTarget,
                     renderedShortcutInput: renderedInput,
-                    store: store
+                    store: store,
+                    onUnpinAll: store.onUnpinAllCards
                 )
                 if case .failure(let err) = res { return err.localizedDescription }
                 return nil
 
             case .aiTask:
                 let snap = store.buildRuntimeOutputSnapshot()
+                let shouldEscape = !store.isPlaceholdersDisabled(for: card)
                 guard case .success(let rawPrompt) = ReferenceResolver.resolveCard(
                     cardId: card.id,
                     ownerProfileId: card.profileId,
                     snapshot: store.cardsById,
-                    runtimeOutputs: snap
+                    runtimeOutputs: snap,
+                    escapeUntrustedPlaceholders: shouldEscape
                 ) else {
                     return "Failed to resolve AI Task prompt."
                 }
-                let prompt = render(rawPrompt)
+                let prompt = store.isPlaceholdersDisabled(for: card) ? rawPrompt : render(rawPrompt)
                 let dirOverride = store.localCardOverrides[card.id]?.terminalDirectoryOverride
                 store.aiTaskManager.startRun(card: card, resolvedPrompt: prompt, workingDirectoryOverride: dirOverride)
                 if forceWaitAI || step.aiRunMode == .wait {
@@ -517,7 +549,7 @@ public final class MacroExecutionEngine {
                         let st = store.aiTaskManager.state(for: card.id).status
                         if st == .completed { return nil }
                         if st == .failed { return store.aiTaskManager.state(for: card.id).errorMessage ?? "AI Task failed." }
-                        if st == .idle { return nil }
+                        if st == .idle { return "AI Task was stopped before completion." }
                         try? await Task.sleep(nanoseconds: 150_000_000)
                     }
                 }

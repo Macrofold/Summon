@@ -22,6 +22,7 @@ export interface AccountProfile {
     proUnlockedPermanently?: boolean;
     hasLocalPro?: boolean;
     hasCloudSync?: boolean;
+    hasStripeCustomer?: boolean;
     isProOrTrial: boolean;
     isSyncAllowed: boolean;
     isCloudExportAllowed: boolean;
@@ -95,6 +96,7 @@ const DEMO_PROFILE: AccountProfile = {
     proUnlockedPermanently: false,
     hasLocalPro: true,
     hasCloudSync: true,
+    hasStripeCustomer: false,
     isProOrTrial: true,
     isSyncAllowed: true,
     isCloudExportAllowed: true,
@@ -295,6 +297,7 @@ export const portalApi = {
         sourcePlatform: 'cloud',
         sanitized: false,
         profiles: [],
+        zones: [],
         cards: [],
         appearance: {},
         customThemes: [],

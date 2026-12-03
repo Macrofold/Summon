@@ -22,6 +22,8 @@ export const MasterListPanel: React.FC = () => {
   const highContrast = useCanvasStore((s) => s.highContrast);
   const terminalStates = useCanvasStore((s) => s.terminalStatesByCardId);
   const browserStates = useCanvasStore((s) => s.browserStatesByCardId);
+  const aiBadges = useCanvasStore((s) => s.aiBadgeByCardId);
+  const cardOverrides = useCanvasStore((s) => s.local.cardLocalOverrides);
   const syncStatus = useCanvasStore((s) => s.syncStatus);
   const themePopoverOpen = useCanvasStore((s) => s.themePopoverOpen);
 
@@ -351,9 +353,13 @@ export const MasterListPanel: React.FC = () => {
             {virtualizer.getVirtualItems().map((vItem) => {
               const res = results[vItem.index];
               const card = res.card;
+              const aiBadge = aiBadges[card.id];
+              const isPinned = Boolean(cardOverrides[card.id]?.pinnedState?.isPinned);
               const isLive =
                 (card.cardType === 'terminal' && Boolean(terminalStates[card.id]?.running)) ||
-                (card.cardType === 'browser' && Boolean(browserStates[card.id]?.isAlive));
+                (card.cardType === 'browser' && Boolean(browserStates[card.id]?.isAlive)) ||
+                aiBadge === 'running' ||
+                aiBadge === 'needsInput';
 
               return (
                 <div
@@ -421,12 +427,23 @@ export const MasterListPanel: React.FC = () => {
                         style={{
                           fontWeight: 600,
                           fontSize: 12.5,
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 6,
                         }}
                       >
-                        {card.title}
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {card.title}
+                        </span>
+                        {aiBadge === 'running' && (
+                          <span style={{ fontSize: 10, color: 'var(--accent)', flexShrink: 0 }}>Running</span>
+                        )}
+                        {aiBadge === 'needsInput' && (
+                          <span style={{ fontSize: 10, color: '#f59e0b', flexShrink: 0 }}>Needs input</span>
+                        )}
+                        {aiBadge === 'completed' && (
+                          <span style={{ fontSize: 10, color: '#22c55e', flexShrink: 0 }}>✓ Ready</span>
+                        )}
                       </div>
                       <div
                         style={{
@@ -442,6 +459,19 @@ export const MasterListPanel: React.FC = () => {
                           : card.cardDescription || CARD_TYPE_META[card.cardType].displayName}
                       </div>
                     </div>
+
+                    <button
+                      type="button"
+                      className="summon-icon-btn"
+                      title={isPinned ? 'Unpin floating card' : 'Pin floating card'}
+                      style={{ color: isPinned ? 'var(--accent)' : undefined }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void window.summon.pinToggle(card.id);
+                      }}
+                    >
+                      <IconGlyph lucideName={isPinned ? 'PinOff' : 'Pin'} size={13} />
+                    </button>
 
                     <button
                       type="button"

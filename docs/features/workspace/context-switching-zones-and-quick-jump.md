@@ -1,7 +1,7 @@
 # Feature Spec: Context-Aware Auto-Profile Switching, Spatial Zones & Overlay Quick-Jump
 
 - **Applies To:** macOS (App Store & Direct), Windows (Direct)
-- **Status:** Canonical Target Specification *(Proposed — not yet implemented; see [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
+- **Status:** Canonical Specification *(Implemented & automated-verified across macOS, Windows, and Cloud Sync backend; interactive desktop sign-off tracked in [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
 - **Tier:** **Overlay Quick-Jump (`⌘K` / `Ctrl+K`)** and **`⌘1`–`⌘9` / `Ctrl+1`–`Ctrl+9` Profile Hotkeys** are **Basic (Free)**; **Context-Aware Auto-Profile Switching** and **Spatial Zones** are **Pro** *(see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
 - **Related Specs:** [Profiles & Master List](./profiles-and-master-list.md), [Spatial Canvas & Layout](./spatial-canvas-and-layout.md), [Overlay Lifecycle & Focus](../platform/overlay-lifecycle-and-focus.md), [Accessibility & Performance](../platform/accessibility-and-performance.md), [Local Storage & Unification](../storage/local-storage-and-unification.md)
 

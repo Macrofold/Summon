@@ -31,7 +31,7 @@ import { WindowsAITaskManager } from './ai/aiTaskManager';
 import { WindowsGitWorktreeManager } from './ai/gitWorktreeManager';
 import { ImageAssetStore } from './persistence/imageAssetStore';
 import { StorePersistence } from './persistence/storePersistence';
-import { inspectImportBytes } from './persistence/workspaceExchange';
+import { MAX_IMPORT_FILE_BYTES, inspectImportBytes } from './persistence/workspaceExchange';
 import { SettingsWindowController } from './settingsWindow';
 import { WindowsAuthSessionManager } from './sync/authSession';
 import { SummonSqliteStore } from './sync/sqliteStore';
@@ -56,6 +56,7 @@ let elevatedToast: ElevatedToastWindow | null = null;
 let hotkey: HotkeyManager | null = null;
 let terminalManager: TerminalManager | null = null;
 let browserManager: BrowserManager | null = null;
+let aiTaskManagerRef: WindowsAITaskManager | null = null;
 let syncCoordinator: WindowsSyncCoordinator | null = null;
 let syncHeartbeatTimer: NodeJS.Timeout | null = null;
 
@@ -112,8 +113,21 @@ function sendToOverlayWindow(channel: string, payload: unknown): void {
   }
 }
 
+function sendToCanvasWindows(channel: string, payload: unknown): void {
+  sendToOverlayWindow(channel, payload);
+  for (const pinWin of pinnedManager?.getWindows() ?? []) {
+    if (!pinWin.isDestroyed()) {
+      pinWin.webContents.send(channel, payload);
+    }
+  }
+}
+
 function broadcastToAllWindows(channel: string, payload: unknown): void {
-  const targets = [overlay?.getWindow(), settingsWindow?.getWindow()];
+  const targets = [
+    overlay?.getWindow(),
+    settingsWindow?.getWindow(),
+    ...(pinnedManager?.getWindows() ?? []),
+  ];
   for (const win of targets) {
     if (win && !win.isDestroyed()) {
       win.webContents.send(channel, payload);
@@ -218,6 +232,8 @@ function handlePotentialWorkspaceFileArgs(argv: string[]): void {
   });
   if (!fileArg) return;
   try {
+    const stat = fs.statSync(fileArg);
+    if (!stat.isFile() || stat.size > MAX_IMPORT_FILE_BYTES) return;
     const payload = inspectImportBytes(fs.readFileSync(fileArg));
     overlay?.show(getOwnHwnds());
     sendToOverlayWindow(IPC_CHANNELS.EXCHANGE_EXTERNAL_IMPORT_PAYLOAD, payload);
@@ -270,14 +286,21 @@ app.whenReady().then(() => {
     isSyncOutboxEnabled: () => syncCoordinator?.isSignedInAndPro() ?? false,
     onTerminateTerminal: (cardId) => terminalManager?.terminate(cardId),
     onCloseBrowser: (cardId) => browserManager?.close(cardId),
+    onStopAITask: (cardId) => aiTaskManagerRef?.stopRun(cardId),
+    onUnpinCard: (cardId) => pinnedManager?.unpinCard(cardId),
     onTerminateAllSessions: () => {
       terminalManager?.terminateAll();
       browserManager?.closeAll();
+      aiTaskManagerRef?.terminateAll();
+      pinnedManager?.unpinAll();
     },
     onLocalSettingsSideEffects: (local, prev) => {
       if (local.showInDockOrTaskbar !== prev.showInDockOrTaskbar) {
         overlay?.setShowInTaskbar(local.showInDockOrTaskbar);
         rebuildTrayMenu();
+      }
+      if (local.customCLIAgents !== prev.customCLIAgents) {
+        aiRegistry?.syncCustomCLIAgents(local.customCLIAgents ?? []);
       }
       if (local.launchAtLogin !== prev.launchAtLogin) {
         try {
@@ -315,7 +338,9 @@ app.whenReady().then(() => {
     },
     getOwnHwnds,
     onBeforeShowExternalApp: (exeName) =>
-      workspace?.applyAutoProfileSwitchIfNeeded(exeName, false) ?? { autoSwitchedAppName: null },
+      workspace?.applyAutoProfileSwitchIfNeeded(exeName, overlay?.isProfileLocked() ?? false) ?? {
+        autoSwitchedAppName: null,
+      },
     onShown: () => {
       browserManager?.onOverlayShown();
       syncCoordinator?.triggerOverlayShownSync();
@@ -376,10 +401,10 @@ app.whenReady().then(() => {
   terminalManager = new TerminalManager({
     win32,
     callbacks: {
-      // Terminal & Browser live card events are consumed strictly by the Overlay window (avoid waking Settings)
-      onData: (cardId, chunk) => sendToOverlayWindow(IPC_CHANNELS.TERM_DATA, { cardId, chunk }),
-      onProcessState: (state) => sendToOverlayWindow(IPC_CHANNELS.TERM_PROCESS_STATE, state),
-      onExited: (cardId) => sendToOverlayWindow(IPC_CHANNELS.TERM_EXITED, { cardId }),
+      // Terminal & Browser live card events go to Overlay + any open Pinned windows (never waking Settings)
+      onData: (cardId, chunk) => sendToCanvasWindows(IPC_CHANNELS.TERM_DATA, { cardId, chunk }),
+      onProcessState: (state) => sendToCanvasWindows(IPC_CHANNELS.TERM_PROCESS_STATE, state),
+      onExited: (cardId) => sendToCanvasWindows(IPC_CHANNELS.TERM_EXITED, { cardId }),
     },
   });
 
@@ -388,22 +413,24 @@ app.whenReady().then(() => {
   const worktreeManager = new WindowsGitWorktreeManager();
   aiTaskManager = new WindowsAITaskManager(aiRegistry, worktreeManager, {
     onStateChanged: (state, badge) => {
-      sendToOverlayWindow(IPC_CHANNELS.AI_TASK_STATE_CHANGED, { state, badge: badge.kind });
+      sendToCanvasWindows(IPC_CHANNELS.AI_TASK_STATE_CHANGED, { state, badge: badge.kind });
     },
     onAutoCopyOrPasteResult: (_cardTitle, finalMarkdown, safeToAutoPaste) => {
       clipboardService.writePlainText(finalMarkdown);
       if (safeToAutoPaste && workspace?.getLocalSettings().autoPasteEnabled) {
         const hwnd = win32.getForegroundWindow();
         if (hwnd > 0n) {
-          win32.sendCtrlV();
+          if (win32.isWindowElevated(hwnd)) {
+            elevatedToast?.show(overlay?.getLastWorkArea());
+          } else {
+            win32.sendCtrlV();
+          }
         }
-      } else {
-        elevatedToast?.show();
       }
     },
     onNotificationOpenCard: (cardId) => {
       overlay?.show(getOwnHwnds());
-      sendToOverlayWindow(IPC_CHANNELS.AI_TASK_STATE_CHANGED, {
+      sendToCanvasWindows(IPC_CHANNELS.AI_TASK_STATE_CHANGED, {
         state: aiTaskManager!.getState(cardId),
         badge: 'idle',
         openWindow: true,
@@ -416,6 +443,7 @@ app.whenReady().then(() => {
       return first !== undefined ? Number(first) : null;
     },
   });
+  aiTaskManagerRef = aiTaskManager;
 
   browserManager = new BrowserManager({
     getOverlayWindow: () => overlay?.getWindow() ?? null,
@@ -467,6 +495,9 @@ app.whenReady().then(() => {
     if (
       delta.kind === 'cardUpserted' ||
       delta.kind === 'cardDeleted' ||
+      delta.kind === 'zoneUpserted' ||
+      delta.kind === 'zoneDragCommitted' ||
+      delta.kind === 'zoneDeleted' ||
       delta.kind === 'profileUpserted' ||
       delta.kind === 'profileDeleted' ||
       delta.kind === 'portableSettingsUpdated'
@@ -526,6 +557,16 @@ app.whenReady().then(() => {
     }
   });
 
+  // Restore persisted Tear-Off Pinned cards when `restorePinsOnLaunch` is enabled
+  const initialLocal = workspace.getLocalSettings();
+  if (initialLocal.restorePinsOnLaunch) {
+    for (const [cardId, override] of Object.entries(initialLocal.cardLocalOverrides)) {
+      if (override.pinnedState?.isPinned && workspace.getCard(cardId)) {
+        pinnedManager.pinCard(cardId, override.pinnedState);
+      }
+    }
+  }
+
   // Pre-warm overlay window once at startup so summon latency stays < 150 ms
   const prewarmed = overlay.prewarm();
   const suppressInitialShow =
@@ -553,6 +594,8 @@ app.on('before-quit', () => {
   }
   syncCoordinator?.dispose();
   hotkey?.unregisterAll();
+  aiTaskManagerRef?.terminateAll();
+  pinnedManager?.dispose();
   terminalManager?.terminateAll();
   browserManager?.closeAll();
   workspace?.flushSync();

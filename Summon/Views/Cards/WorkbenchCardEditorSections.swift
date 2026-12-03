@@ -185,33 +185,44 @@ private struct ChecklistEditorSection: View {
                     .disabled(newItemText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || payload.items.count >= ChecklistPayload.maxItems)
             }
 
-            VStack(spacing: 6) {
-                ForEach(Array(payload.items.enumerated()), id: \.element.id) { idx, item in
+            LazyVStack(spacing: 6) {
+                ForEach(payload.items) { item in
+                    let itemId = item.id
                     ChecklistEditorRow(
                         card: card,
                         item: item,
                         linkableCards: linkableCards,
                         store: store,
                         onToggleChecked: {
-                            mutate {
-                                $0.items[idx].isChecked.toggle()
-                                $0.items[idx].updatedAtMs = Int64(Date().timeIntervalSince1970 * 1000)
+                            mutate { p in
+                                guard let i = p.items.firstIndex(where: { $0.id == itemId }) else { return }
+                                p.items[i].isChecked.toggle()
+                                p.items[i].updatedAtMs = Int64(Date().timeIntervalSince1970 * 1000)
                             }
                         },
                         onChangeText: { val in
-                            mutate {
-                                $0.items[idx].text = val
-                                $0.items[idx].updatedAtMs = Int64(Date().timeIntervalSince1970 * 1000)
+                            mutate { p in
+                                guard let i = p.items.firstIndex(where: { $0.id == itemId }) else { return }
+                                p.items[i].text = val
+                                p.items[i].updatedAtMs = Int64(Date().timeIntervalSince1970 * 1000)
                             }
                         },
                         onSetLinkedCard: { targetId in
-                            mutate { $0.items[idx].linkedCardId = targetId }
+                            mutate { p in
+                                guard let i = p.items.firstIndex(where: { $0.id == itemId }) else { return }
+                                p.items[i].linkedCardId = targetId
+                            }
                         },
                         onToggleDefaultChecked: {
-                            mutate { $0.items[idx].defaultChecked.toggle() }
+                            mutate { p in
+                                guard let i = p.items.firstIndex(where: { $0.id == itemId }) else { return }
+                                p.items[i].defaultChecked.toggle()
+                            }
                         },
                         onDelete: {
-                            mutate { $0.items.remove(at: idx) }
+                            mutate { p in
+                                p.items.removeAll { $0.id == itemId }
+                            }
                         }
                     )
                 }
@@ -340,7 +351,14 @@ private struct LauncherEditorSection: View {
 
             Picker("Kind", selection: Binding(
                 get: { payload.kind },
-                set: { k in mutate { $0.kind = k } }
+                set: { k in
+                    mutate { p in
+                        p.kind = k
+                        if k == .systemPreset && p.target.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            p.target = "unpin_all"
+                        }
+                    }
+                }
             )) {
                 ForEach(LauncherKind.allCases, id: \.self) { k in
                     Text(k.displayName).tag(k)
@@ -349,7 +367,7 @@ private struct LauncherEditorSection: View {
 
             if payload.kind == .systemPreset {
                 Picker("Workspace Action", selection: Binding(
-                    get: { payload.target },
+                    get: { payload.target.isEmpty ? "unpin_all" : payload.target },
                     set: { val in mutate { $0.target = val } }
                 )) {
                     Text("Unpin All Floating Cards").tag("unpin_all")
@@ -373,7 +391,7 @@ private struct LauncherEditorSection: View {
                             panel.canChooseFiles = true
                             panel.canChooseDirectories = true
                             panel.level = .floating
-                            if panel.runModal() == .OK, let url = panel.url {
+                            if NativePanelPresenter.runModal(panel, store: store) == .OK, let url = panel.url {
                                 mutate { $0.target = TerminalPathNormalizer.normalizeForStorage(url.path) }
                             }
                         }
@@ -382,15 +400,15 @@ private struct LauncherEditorSection: View {
             }
 
             if payload.kind == .appleShortcut {
-                TextField("Optional Shortcut text input (supports {{clipboard}} / {{vars}})", text: Binding(
-                    get: {
-                        payload.shortcutInputSegments.compactMap { if case .text(let s) = $0 { return s } else { return nil } }.joined()
-                    },
-                    set: { val in
-                        mutate { $0.shortcutInputSegments = val.isEmpty ? [] : [.text(val)] }
-                    }
-                ))
-                .textFieldStyle(.roundedBorder)
+                SegmentPromptEditorView(
+                    cardId: card.id,
+                    profileId: card.profileId,
+                    label: "Optional Shortcut text input (supports {{clipboard}} / {{vars}} & @ references)",
+                    segments: payload.shortcutInputSegments,
+                    store: store
+                ) { nextSegments in
+                    mutate { $0.shortcutInputSegments = nextSegments }
+                }
             }
 
             Toggle("Confirm before launching", isOn: Binding(
@@ -472,6 +490,9 @@ private struct MacroEditorSection: View {
                         Button("Pin \(c.title)") {
                             mutate { $0.steps.append(MacroStep(kind: .pinToggle, targetCardId: c.id, pinAction: .pin)) }
                         }
+                        Button("Unpin \(c.title)") {
+                            mutate { $0.steps.append(MacroStep(kind: .pinToggle, targetCardId: c.id, pinAction: .unpin)) }
+                        }
                     }
                 }
                 .menuStyle(.borderlessButton)
@@ -488,6 +509,7 @@ private struct MacroEditorSection: View {
 
             VStack(spacing: 6) {
                 ForEach(Array(payload.steps.enumerated()), id: \.element.id) { idx, step in
+                    let stepId = step.id
                     HStack(spacing: 6) {
                         Text("\(idx + 1).")
                             .font(.system(size: 11, design: .monospaced))
@@ -500,7 +522,11 @@ private struct MacroEditorSection: View {
                         if step.kind == .card, let tid = step.targetCardId, store.cardsById[tid]?.cardType == .aiTask {
                             Picker("", selection: Binding(
                                 get: { step.aiRunMode },
-                                set: { m in mutate { $0.steps[idx].aiRunMode = m } }
+                                set: { m in
+                                    mutate { p in
+                                        if let i = p.steps.firstIndex(where: { $0.id == stepId }) { p.steps[i].aiRunMode = m }
+                                    }
+                                }
                             )) {
                                 Text("Wait").tag(MacroAIRunMode.wait)
                                 Text("Background").tag(MacroAIRunMode.background)
@@ -509,16 +535,55 @@ private struct MacroEditorSection: View {
                             .frame(width: 108)
                         }
 
+                        if step.kind == .card, let tid = step.targetCardId, store.cardsById[tid]?.cardType == .browser {
+                            Picker("", selection: Binding(
+                                get: { step.browserAction },
+                                set: { a in
+                                    mutate { p in
+                                        if let i = p.steps.firstIndex(where: { $0.id == stepId }) { p.steps[i].browserAction = a }
+                                    }
+                                }
+                            )) {
+                                Text("Open").tag(MacroBrowserAction.open)
+                                Text("Minimize").tag(MacroBrowserAction.minimize)
+                                Text("Close").tag(MacroBrowserAction.close)
+                            }
+                            .labelsHidden()
+                            .frame(width: 96)
+                        }
+
+                        if step.kind == .pinToggle {
+                            Picker("", selection: Binding(
+                                get: { step.pinAction },
+                                set: { a in
+                                    mutate { p in
+                                        if let i = p.steps.firstIndex(where: { $0.id == stepId }) { p.steps[i].pinAction = a }
+                                    }
+                                }
+                            )) {
+                                Text("Pin").tag(MacroPinAction.pin)
+                                Text("Unpin").tag(MacroPinAction.unpin)
+                            }
+                            .labelsHidden()
+                            .frame(width: 78)
+                        }
+
                         if step.kind == .delay {
                             Stepper("\(String(format: "%.1fs", step.delaySeconds))", value: Binding(
                                 get: { step.delaySeconds },
-                                set: { v in mutate { $0.steps[idx].delaySeconds = max(0.5, min(30, v)) } }
+                                set: { v in
+                                    mutate { p in
+                                        if let i = p.steps.firstIndex(where: { $0.id == stepId }) {
+                                            p.steps[i].delaySeconds = max(0.5, min(30, v))
+                                        }
+                                    }
+                                }
                             ), in: 0.5...30, step: 0.5)
                             .controlSize(.small)
                         }
 
                         Button(role: .destructive) {
-                            mutate { $0.steps.remove(at: idx) }
+                            mutate { $0.steps.removeAll { $0.id == stepId } }
                         } label: {
                             Image(systemName: "trash").font(.system(size: 11))
                         }
@@ -529,6 +594,12 @@ private struct MacroEditorSection: View {
                     .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.04)))
                 }
             }
+
+            Toggle("Dismiss Summon overlay when Macro completes", isOn: Binding(
+                get: { payload.dismissOverlayOnComplete },
+                set: { on in mutate { $0.dismissOverlayOnComplete = on } }
+            ))
+            .toggleStyle(.switch)
 
             Picker("On Step Error", selection: Binding(
                 get: { payload.errorPolicy },

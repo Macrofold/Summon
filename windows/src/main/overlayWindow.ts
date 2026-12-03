@@ -186,6 +186,16 @@ export class OverlayWindowController {
     this.auxiliaryModalCount = Math.max(0, this.auxiliaryModalCount + (open ? 1 : -1));
   }
 
+  private profileLocked = false;
+
+  public setProfileLocked(locked: boolean): void {
+    this.profileLocked = locked;
+  }
+
+  public isProfileLocked(): boolean {
+    return this.profileLocked;
+  }
+
   public getInteractionState(): OverlayInteractionState {
     return this.interactionState;
   }

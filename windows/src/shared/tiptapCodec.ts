@@ -1,6 +1,6 @@
 // Pure lossless serializer between Summon ContentSegment[] and TipTap/ProseMirror JSON documents.
 
-import { ContentSegment, newUpperUUID, normalizeSegments } from './types';
+import { CardReference, CardReferenceOptions, ContentSegment, newUpperUUID, normalizeSegments } from './types';
 
 export interface TiptapJsonNode {
   type?: string;
@@ -26,6 +26,7 @@ export function segmentsToTiptapInlineNodes(segments: readonly ContentSegment[])
         attrs: {
           occurrenceId: seg.reference.occurrenceId,
           targetCardId: seg.reference.targetCardId,
+          options: seg.reference.options ?? null,
         },
       });
     }
@@ -51,6 +52,7 @@ export function segmentsToTiptapDoc(segments: readonly ContentSegment[]): Tiptap
         attrs: {
           occurrenceId: seg.reference.occurrenceId,
           targetCardId: seg.reference.targetCardId,
+          options: seg.reference.options ?? null,
         },
       });
     }
@@ -82,12 +84,17 @@ export function tiptapDocToSegments(doc: TiptapJsonNode): ContentSegment[] {
       } else if (child.type === 'cardReference' && child.attrs) {
         const targetCardId = String(child.attrs.targetCardId ?? '');
         if (targetCardId) {
+          const ref: CardReference = {
+            occurrenceId: String(child.attrs.occurrenceId ?? newUpperUUID()),
+            targetCardId,
+          };
+          const rawOpts = child.attrs.options;
+          if (rawOpts && typeof rawOpts === 'object' && !Array.isArray(rawOpts)) {
+            ref.options = rawOpts as CardReferenceOptions;
+          }
           out.push({
             type: 'reference',
-            reference: {
-              occurrenceId: String(child.attrs.occurrenceId ?? newUpperUUID()),
-              targetCardId,
-            },
+            reference: ref,
           });
         }
       }

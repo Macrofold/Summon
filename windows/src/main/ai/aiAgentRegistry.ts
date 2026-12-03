@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { safeStorage } from 'electron';
-import { CardType, CustomCLIAgentProfile } from '../../shared/types';
+import { CardType, CustomCLIAgentProfile, canonicalizeAIProviderId } from '../../shared/types';
 import { parseWslListOutput } from '../../shared/terminalPathNormalizer';
 
 const execFileAsync = promisify(execFile);
@@ -63,6 +63,7 @@ export const BYOK_PROVIDERS: ReadonlyArray<{
 
 export class WindowsAIAgentRegistry {
   private readonly secretsPath: string;
+  private readonly endpointsPath: string;
   private detectedCLIAgents: DetectedCLIAgent[] = [];
   private ollamaModels: string[] = [];
   private ollamaBaseURL = 'http://127.0.0.1:11434';
@@ -72,7 +73,9 @@ export class WindowsAIAgentRegistry {
 
   constructor(baseDirectory: string) {
     this.secretsPath = path.join(baseDirectory, 'ai-byok-keys.dpapi.json');
+    this.endpointsPath = path.join(baseDirectory, 'ai-endpoints.json');
     this.loadEncryptedKeysFromDisk();
+    this.loadEndpointsFromDisk();
   }
 
   public syncCustomCLIAgents(profiles: readonly CustomCLIAgentProfile[]): void {
@@ -122,12 +125,18 @@ export class WindowsAIAgentRegistry {
 
   public setOllamaBaseURL(raw: string): void {
     const trimmed = raw.trim().replace(/\/+$/, '');
-    if (trimmed) this.ollamaBaseURL = trimmed;
+    if (trimmed) {
+      this.ollamaBaseURL = trimmed;
+      this.persistEndpoints();
+    }
   }
 
   public setCustomOpenAIBaseURL(raw: string): void {
     const trimmed = raw.trim().replace(/\/+$/, '');
-    if (trimmed) this.customOpenAIBaseURL = trimmed;
+    if (trimmed) {
+      this.customOpenAIBaseURL = trimmed;
+      this.persistEndpoints();
+    }
   }
 
   public getOllamaBaseURL(): string {
@@ -139,7 +148,8 @@ export class WindowsAIAgentRegistry {
   }
 
   public findDetectedAgent(providerId: string): DetectedCLIAgent | null {
-    return this.detectedCLIAgents.find((a) => a.id === providerId) ?? null;
+    const canonical = canonicalizeAIProviderId(providerId);
+    return this.detectedCLIAgents.find((a) => a.id === canonical) ?? null;
   }
 
   public findCustomProfile(providerId: string): CustomCLIAgentProfile | null {
@@ -374,11 +384,19 @@ export class WindowsAIAgentRegistry {
     try {
       const cmd = process.platform === 'win32' ? 'where.exe' : 'which';
       const { stdout } = await execFileAsync(cmd, [exe], { timeout: 1500 });
-      const first = stdout
+      const lines = stdout
         .split(/\r?\n/)
         .map((s) => s.trim())
-        .find((s) => s.length > 0);
-      return first ?? null;
+        .filter((s) => s.length > 0);
+      if (lines.length === 0) return null;
+      if (process.platform === 'win32') {
+        // Prefer real Win32 binaries/batch wrappers over extensionless npm POSIX shims returned first by `where.exe`.
+        const exeMatch = lines.find((l) => /\.exe$/i.test(l));
+        if (exeMatch) return exeMatch;
+        const cmdMatch = lines.find((l) => /\.(cmd|bat)$/i.test(l));
+        if (cmdMatch) return cmdMatch;
+      }
+      return lines[0];
     } catch {
       return null;
     }
@@ -416,6 +434,41 @@ export class WindowsAIAgentRegistry {
       }
     } catch {
       this.encryptedKeys = {};
+    }
+  }
+
+  private loadEndpointsFromDisk(): void {
+    try {
+      if (!fs.existsSync(this.endpointsPath)) return;
+      const raw = JSON.parse(fs.readFileSync(this.endpointsPath, 'utf8')) as Record<string, unknown>;
+      if (typeof raw.ollamaBaseURL === 'string' && raw.ollamaBaseURL.trim()) {
+        this.ollamaBaseURL = raw.ollamaBaseURL.trim().replace(/\/+$/, '');
+      }
+      if (typeof raw.customOpenAIBaseURL === 'string' && raw.customOpenAIBaseURL.trim()) {
+        this.customOpenAIBaseURL = raw.customOpenAIBaseURL.trim().replace(/\/+$/, '');
+      }
+    } catch {
+      // Keep default endpoints
+    }
+  }
+
+  private persistEndpoints(): void {
+    try {
+      fs.mkdirSync(path.dirname(this.endpointsPath), { recursive: true, mode: 0o700 });
+      fs.writeFileSync(
+        this.endpointsPath,
+        JSON.stringify(
+          {
+            ollamaBaseURL: this.ollamaBaseURL,
+            customOpenAIBaseURL: this.customOpenAIBaseURL,
+          },
+          null,
+          2
+        ),
+        { encoding: 'utf8', mode: 0o600 }
+      );
+    } catch {
+      // Non-fatal
     }
   }
 

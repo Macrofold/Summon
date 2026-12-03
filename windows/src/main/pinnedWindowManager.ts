@@ -55,6 +55,14 @@ export class PinnedWindowManager {
     return [...this.windowsByCardId.keys()];
   }
 
+  public getWindows(): BrowserWindow[] {
+    const out: BrowserWindow[] = [];
+    for (const win of this.windowsByCardId.values()) {
+      if (!win.isDestroyed()) out.push(win);
+    }
+    return out;
+  }
+
   public getPinnedHwnds(): bigint[] {
     const out: bigint[] = [];
     for (const win of this.windowsByCardId.values()) {
@@ -264,7 +272,10 @@ export class PinnedWindowManager {
     if (this.altPollTimer) return;
 
     this.altPollTimer = setInterval(() => {
-      const state = this.opts.win32.getCursorAndAltState?.() ?? { x: 0, y: 0, altDown: false };
+      const altState = this.opts.win32.getCursorAndAltState?.() ?? { x: 0, y: 0, altDown: false };
+      // Electron's `win.getBounds()` is in DIPs, whereas Win32 `GetCursorPos` is in physical pixels;
+      // use Electron's DPI-aware `screen.getCursorScreenPoint()` so HiDPI displays hit-test accurately.
+      const cursorDip = screen.getCursorScreenPoint();
       for (const [cardId, pin] of this.statesByCardId.entries()) {
         if (!pin.clickThrough) continue;
         const win = this.windowsByCardId.get(cardId);
@@ -272,9 +283,9 @@ export class PinnedWindowManager {
         const bounds = win.getBounds();
         const shouldUnlock = shouldTemporarilyUnlockClickThrough({
           isClickThroughEnabled: true,
-          altDown: state.altDown,
-          cursorX: state.x,
-          cursorY: state.y,
+          altDown: altState.altDown,
+          cursorX: cursorDip.x,
+          cursorY: cursorDip.y,
           bounds,
         });
         const currentlyUnlocked = this.tempUnlockedCardIds.has(cardId);

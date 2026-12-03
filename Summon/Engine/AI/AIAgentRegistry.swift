@@ -240,8 +240,19 @@ public final class AIAgentRegistry {
         #endif
     }
 
+    private static let ollamaURLDefaultsKey = "summon.ai.ollamaBaseURL"
+    private static let customOpenAIURLDefaultsKey = "summon.ai.customOpenAIBaseURL"
+
     public init(keychainStore: BYOKKeychainStore = BYOKKeychainStore()) {
         self.keychainStore = keychainStore
+        if let savedOllama = UserDefaults.standard.string(forKey: Self.ollamaURLDefaultsKey),
+           !savedOllama.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            self.ollamaBaseURL = savedOllama
+        }
+        if let savedCustom = UserDefaults.standard.string(forKey: Self.customOpenAIURLDefaultsKey),
+           !savedCustom.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            self.customOpenAIBaseURL = savedCustom
+        }
         self.appleIntelligenceStatus = Self.probeAppleIntelligenceStatus()
         refreshBYOKFlags()
     }
@@ -278,14 +289,18 @@ public final class AIAgentRegistry {
     public func updateOllamaBaseURL(_ raw: String) {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty {
-            ollamaBaseURL = trimmed.hasSuffix("/") ? String(trimmed.dropLast()) : trimmed
+            let normalized = trimmed.hasSuffix("/") ? String(trimmed.dropLast()) : trimmed
+            ollamaBaseURL = normalized
+            UserDefaults.standard.set(normalized, forKey: Self.ollamaURLDefaultsKey)
         }
     }
 
     public func updateCustomOpenAIBaseURL(_ raw: String) {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty {
-            customOpenAIBaseURL = trimmed.hasSuffix("/") ? String(trimmed.dropLast()) : trimmed
+            let normalized = trimmed.hasSuffix("/") ? String(trimmed.dropLast()) : trimmed
+            customOpenAIBaseURL = normalized
+            UserDefaults.standard.set(normalized, forKey: Self.customOpenAIURLDefaultsKey)
         }
     }
 

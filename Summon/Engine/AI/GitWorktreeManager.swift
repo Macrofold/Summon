@@ -8,6 +8,7 @@ public struct ManagedWorktreeInfo: Identifiable, Codable, Equatable, Hashable, S
     public let worktreePath: String
     public let branchName: String
     public let baseBranch: String
+    public let baseCommitSHA: String?
     public let copiedEnvFiles: [String]
     public let createdAt: Date
 
@@ -16,6 +17,7 @@ public struct ManagedWorktreeInfo: Identifiable, Codable, Equatable, Hashable, S
         worktreePath: String,
         branchName: String,
         baseBranch: String,
+        baseCommitSHA: String? = nil,
         copiedEnvFiles: [String] = [],
         createdAt: Date = Date()
     ) {
@@ -23,6 +25,7 @@ public struct ManagedWorktreeInfo: Identifiable, Codable, Equatable, Hashable, S
         self.worktreePath = worktreePath
         self.branchName = branchName
         self.baseBranch = baseBranch
+        self.baseCommitSHA = baseCommitSHA
         self.copiedEnvFiles = copiedEnvFiles
         self.createdAt = createdAt
     }
@@ -122,14 +125,26 @@ public actor GitWorktreeManager {
             resolvedBase = (try? runGit(in: topLevel, args: ["rev-parse", "--abbrev-ref", "HEAD"])
                 .trimmingCharacters(in: .whitespacesAndNewlines)) ?? "HEAD"
         } else {
+            guard !trimmedBase.hasPrefix("-") else {
+                throw GitWorktreeError.gitCommandFailed("Invalid base branch name “\(trimmedBase)”.")
+            }
             resolvedBase = trimmedBase
         }
 
+        let baseSHA = try? runGit(in: topLevel, args: ["rev-parse", "--verify", "\(resolvedBase)^{commit}"])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
         let slug = Self.slugify(cardTitle)
         let ts = String(Int(Date().timeIntervalSince1970) % 100_000)
-        let branchName = branchPattern
+        var branchName = branchPattern
             .replacingOccurrences(of: "{slug}", with: slug)
             .replacingOccurrences(of: "{ts}", with: ts)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if branchName.isEmpty || branchName.hasPrefix("-") {
+            branchName = "summon/\(slug)-\(ts)"
+        }
+        // Validate via git check-ref-format so malformed or option-like branch names are rejected safely.
+        _ = try runGit(in: topLevel, args: ["check-ref-format", "--branch", branchName])
 
         let repoSlug = Self.slugify(URL(fileURLWithPath: topLevel).lastPathComponent)
         let cardShort = String(cardId.uuidString.prefix(8)).lowercased()
@@ -139,7 +154,7 @@ public actor GitWorktreeManager {
         try FileManager.default.createDirectory(at: worktreesRootURL, withIntermediateDirectories: true)
         let targetURL = worktreesRootURL.appendingPathComponent(folderName, isDirectory: true)
 
-        _ = try runGit(in: topLevel, args: ["worktree", "add", "-b", branchName, targetURL.path, resolvedBase])
+        _ = try runGit(in: topLevel, args: ["worktree", "add", "-b", branchName, "--", targetURL.path, resolvedBase])
 
         var copiedEnv: [String] = []
         if copyUntrackedEnv {
@@ -148,7 +163,14 @@ public actor GitWorktreeManager {
 
         let trimmedSetup = setupCommand.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedSetup.isEmpty {
-            try runShellSetup(command: trimmedSetup, workingDirectory: targetURL.path)
+            do {
+                try runShellSetup(command: trimmedSetup, workingDirectory: targetURL.path)
+            } catch {
+                // Roll back the newly created worktree and branch cleanly on setup failure.
+                _ = try? runGit(in: topLevel, args: ["worktree", "remove", "--force", "--", targetURL.path])
+                _ = try? runGit(in: topLevel, args: ["branch", "-D", "--", branchName])
+                throw error
+            }
         }
 
         return ManagedWorktreeInfo(
@@ -156,6 +178,7 @@ public actor GitWorktreeManager {
             worktreePath: targetURL.path,
             branchName: branchName,
             baseBranch: resolvedBase,
+            baseCommitSHA: (baseSHA?.isEmpty == false) ? baseSHA : nil,
             copiedEnvFiles: copiedEnv,
             createdAt: Date()
         )
@@ -175,7 +198,9 @@ public actor GitWorktreeManager {
             .map { String($0).trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
 
-        let logOut = (try? runGit(in: info.worktreePath, args: ["log", "\(info.baseBranch)..HEAD", "--oneline"])) ?? ""
+        // Anchor against the exact base commit SHA when available so detached-HEAD bases never compare `HEAD..HEAD`.
+        let logBase = info.baseCommitSHA ?? info.baseBranch
+        let logOut = (try? runGit(in: info.worktreePath, args: ["log", "\(logBase)..HEAD", "--oneline"])) ?? ""
         let unmerged = logOut
             .split(whereSeparator: \.isNewline)
             .map { String($0).trimmingCharacters(in: .whitespaces) }
@@ -191,12 +216,13 @@ public actor GitWorktreeManager {
         #if DIRECT_DISTRIBUTION
         var removeArgs = ["worktree", "remove"]
         if force { removeArgs.append("--force") }
+        removeArgs.append("--")
         removeArgs.append(info.worktreePath)
         _ = try runGit(in: info.repoRoot, args: removeArgs)
 
-        if !keepBranch {
+        if !keepBranch, !info.branchName.hasPrefix("-") {
             let deleteFlag = force ? "-D" : "-d"
-            _ = try? runGit(in: info.repoRoot, args: ["branch", deleteFlag, info.branchName])
+            _ = try? runGit(in: info.repoRoot, args: ["branch", deleteFlag, "--", info.branchName])
         }
         #else
         throw GitWorktreeError.directEditionRequired
@@ -229,6 +255,12 @@ public actor GitWorktreeManager {
             }
             let src = (repoRoot as NSString).appendingPathComponent(name)
             let dst = (dstPath as NSString).appendingPathComponent(name)
+            let srcURL = URL(fileURLWithPath: src)
+            // Strictly reject symlinks (preventing `.env.local -> ~/.ssh/id_rsa` secret exfiltration) and directories.
+            if let values = try? srcURL.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey]),
+               values.isSymbolicLink == true || values.isRegularFile != true {
+                continue
+            }
             var isDir: ObjCBool = false
             guard FileManager.default.fileExists(atPath: src, isDirectory: &isDir), !isDir.boolValue else { continue }
             do {
@@ -255,9 +287,26 @@ public actor GitWorktreeManager {
         proc.standardOutput = stdout
         proc.standardError = stderr
         try proc.run()
+
+        // Drain stdout and stderr concurrently BEFORE `waitUntilExit()` to avoid >64 KB pipe buffer deadlocks.
+        let group = DispatchGroup()
+        let outBox = PipeDataBox()
+        let errBox = PipeDataBox()
+        group.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            outBox.set(stdout.fileHandleForReading.readDataToEndOfFile())
+            group.leave()
+        }
+        group.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            errBox.set(stderr.fileHandleForReading.readDataToEndOfFile())
+            group.leave()
+        }
         proc.waitUntilExit()
-        let outStr = String(data: stdout.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-        let errStr = String(data: stderr.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        group.wait()
+
+        let outStr = String(data: outBox.get(), encoding: .utf8) ?? ""
+        let errStr = String(data: errBox.get(), encoding: .utf8) ?? ""
         guard proc.terminationStatus == 0 else {
             throw GitWorktreeError.gitCommandFailed(errStr.isEmpty ? outStr : errStr)
         }
@@ -273,11 +322,31 @@ public actor GitWorktreeManager {
         proc.standardError = stderr
         proc.standardOutput = FileHandle.nullDevice
         try proc.run()
+        let errData = stderr.fileHandleForReading.readDataToEndOfFile()
         proc.waitUntilExit()
         guard proc.terminationStatus == 0 else {
-            let errStr = String(data: stderr.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            let errStr = String(data: errData, encoding: .utf8) ?? ""
             throw GitWorktreeError.gitCommandFailed("Setup command failed: \(errStr)")
         }
     }
     #endif
 }
+
+#if DIRECT_DISTRIBUTION
+private final class PipeDataBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var data = Data()
+
+    func set(_ newData: Data) {
+        lock.lock()
+        data = newData
+        lock.unlock()
+    }
+
+    func get() -> Data {
+        lock.lock()
+        defer { lock.unlock() }
+        return data
+    }
+}
+#endif

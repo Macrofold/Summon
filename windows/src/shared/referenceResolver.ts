@@ -2,12 +2,14 @@
 
 import {
   AITaskPayload,
+  BaseCardOptionsPayload,
   Card,
   CardReferenceOptions,
   ChecklistPayload,
   ContentSegment,
   ScratchpadPayload,
 } from './types';
+import { escapeLiteralPlaceholderText } from './placeholderEngine';
 
 export const DEFAULT_MAX_RESOLVED_OUTPUT_BYTES = 50 * 1024 * 1024; // 50 MB UTF-8 cap
 
@@ -122,8 +124,14 @@ function utf8ByteLength(str: string): number {
 export interface ResolveOptions {
   maxOutputBytes?: number;
   runtimeOutputs?: RuntimeOutputSnapshot;
+  escapeUntrustedPlaceholders?: boolean;
   signal?: AbortSignal;
   isCancelled?: () => boolean;
+}
+
+function cardDisablesPlaceholders(card: Card): boolean {
+  const p = card.typePayload as (BaseCardOptionsPayload & { disablePlaceholders?: boolean }) | null | undefined;
+  return Boolean(p?.disablePlaceholders);
 }
 
 function buildChecklistExpansion(
@@ -243,6 +251,8 @@ export function resolveCard(
   let initialSegments: readonly ContentSegment[] = root.segments;
   let initialJoinSep: string | null = null;
   let initialItemPrefix: string | null = null;
+  const escapeUntrusted = Boolean(options.escapeUntrustedPlaceholders);
+  let rootEscapePlaceholders = escapeUntrusted && cardDisablesPlaceholders(root);
 
   if (root.cardType === 'scratchpad') {
     const md = (root.typePayload as ScratchpadPayload | null | undefined)?.markdown ?? '';
@@ -259,6 +269,7 @@ export function resolveCard(
     const res = resolveTerminalOutput(root, null, options.runtimeOutputs);
     if (!res.ok) return { ok: false, error: res.error, message: formatResolutionError(res.error) };
     initialSegments = res.text ? [{ type: 'text', text: res.text }] : [];
+    rootEscapePlaceholders = escapeUntrusted;
   }
 
   return resolveSegmentsInternal(
@@ -271,6 +282,8 @@ export function resolveCard(
     false,
     initialJoinSep,
     initialItemPrefix,
+    escapeUntrusted,
+    rootEscapePlaceholders,
     options.runtimeOutputs,
     options.signal,
     options.isCancelled
@@ -295,6 +308,8 @@ export function resolveSelection(
     true,
     null,
     null,
+    Boolean(options.escapeUntrustedPlaceholders),
+    false,
     options.runtimeOutputs,
     options.signal,
     options.isCancelled
@@ -309,6 +324,8 @@ interface StackFrame {
   joinSeparator: string | null;
   itemPrefix: string | null;
   emittedItemCount: number;
+  needsDelimiterBeforeNextEmission: boolean;
+  escapePlaceholders: boolean;
 }
 
 function resolveSegmentsInternal(
@@ -321,6 +338,8 @@ function resolveSegmentsInternal(
   allowEmptyResult: boolean,
   initialJoinSeparator: string | null,
   initialItemPrefix: string | null,
+  escapeUntrustedPlaceholders: boolean,
+  rootEscapePlaceholders: boolean,
   runtimeOutputs?: RuntimeOutputSnapshot,
   signal?: AbortSignal,
   isCancelled?: () => boolean
@@ -328,7 +347,7 @@ function resolveSegmentsInternal(
   const chunks: string[] = [];
   let currentUtf8Bytes = 0;
 
-  const appendChunk = (text: string): ResolutionError | null => {
+  const appendRaw = (text: string): ResolutionError | null => {
     if (!text) return null;
     const chunkBytes = utf8ByteLength(text);
     if (currentUtf8Bytes + chunkBytes > maxOutputBytes) {
@@ -348,8 +367,32 @@ function resolveSegmentsInternal(
       joinSeparator: initialJoinSeparator,
       itemPrefix: initialItemPrefix,
       emittedItemCount: 0,
+      needsDelimiterBeforeNextEmission: false,
+      escapePlaceholders: rootEscapePlaceholders,
     },
   ];
+
+  const appendContent = (text: string, escapePlaceholders: boolean): ResolutionError | null => {
+    if (!text) return null;
+    for (let idx = 0; idx < stack.length; idx++) {
+      const f = stack[idx];
+      if (!f.needsDelimiterBeforeNextEmission) continue;
+      f.needsDelimiterBeforeNextEmission = false;
+      if (f.joinSeparator !== null) {
+        if (f.emittedItemCount > 0) {
+          const sepErr = appendRaw(f.joinSeparator);
+          if (sepErr) return sepErr;
+        }
+        if (f.itemPrefix) {
+          const prefErr = appendRaw(f.itemPrefix);
+          if (prefErr) return prefErr;
+        }
+        f.emittedItemCount += 1;
+      }
+    }
+    return appendRaw(escapePlaceholders ? escapeLiteralPlaceholderText(text) : text);
+  };
+
   const activePath: string[] = [rootCardId];
   const activePathSet = new Set<string>([rootCardId]);
   let stepCounter = 0;
@@ -364,6 +407,8 @@ function resolveSegmentsInternal(
     }
 
     const top = stack[stack.length - 1];
+    top.needsDelimiterBeforeNextEmission = false;
+
     if (top.nextIndex >= top.segments.length) {
       stack.pop();
       activePath.pop();
@@ -373,20 +418,13 @@ function resolveSegmentsInternal(
 
     const seg = top.segments[top.nextIndex++];
     const parentTitle = top.cardTitle;
+    const hasChecklistDelimiter = top.joinSeparator !== null;
 
     if (seg.type === 'text') {
-      if (top.joinSeparator !== null && seg.text.length > 0) {
-        if (top.emittedItemCount > 0) {
-          const sepErr = appendChunk(top.joinSeparator);
-          if (sepErr) return { ok: false, error: sepErr, message: formatResolutionError(sepErr) };
-        }
-        if (top.itemPrefix) {
-          const prefErr = appendChunk(top.itemPrefix);
-          if (prefErr) return { ok: false, error: prefErr, message: formatResolutionError(prefErr) };
-        }
-        top.emittedItemCount += 1;
+      if (hasChecklistDelimiter && seg.text.length > 0) {
+        top.needsDelimiterBeforeNextEmission = true;
       }
-      const err = appendChunk(seg.text);
+      const err = appendContent(seg.text, top.escapePlaceholders);
       if (err) return { ok: false, error: err, message: formatResolutionError(err) };
     } else {
       const child = snapshot[seg.reference.targetCardId];
@@ -423,25 +461,11 @@ function resolveSegmentsInternal(
         return { ok: false, error, message: formatResolutionError(error) };
       }
 
-      const emitFrameDelimiter = (): ResolutionError | null => {
-        if (top.joinSeparator !== null) {
-          if (top.emittedItemCount > 0) {
-            const e = appendChunk(top.joinSeparator);
-            if (e) return e;
-          }
-          if (top.itemPrefix) {
-            const e = appendChunk(top.itemPrefix);
-            if (e) return e;
-          }
-          top.emittedItemCount += 1;
-        }
-        return null;
-      };
+      const childEscape = top.escapePlaceholders || (escapeUntrustedPlaceholders && cardDisablesPlaceholders(child));
 
       if (child.cardType === 'snippet') {
         if (child.segments.length === 0) continue;
-        const delimErr = emitFrameDelimiter();
-        if (delimErr) return { ok: false, error: delimErr, message: formatResolutionError(delimErr) };
+        if (hasChecklistDelimiter) top.needsDelimiterBeforeNextEmission = true;
         activePath.push(child.id);
         activePathSet.add(child.id);
         stack.push({
@@ -452,19 +476,19 @@ function resolveSegmentsInternal(
           joinSeparator: null,
           itemPrefix: null,
           emittedItemCount: 0,
+          needsDelimiterBeforeNextEmission: false,
+          escapePlaceholders: childEscape,
         });
       } else if (child.cardType === 'scratchpad') {
         const md = (child.typePayload as ScratchpadPayload | null | undefined)?.markdown ?? '';
         if (!md) continue;
-        const delimErr = emitFrameDelimiter();
-        if (delimErr) return { ok: false, error: delimErr, message: formatResolutionError(delimErr) };
-        const err = appendChunk(md);
+        if (hasChecklistDelimiter) top.needsDelimiterBeforeNextEmission = true;
+        const err = appendContent(md, childEscape);
         if (err) return { ok: false, error: err, message: formatResolutionError(err) };
       } else if (child.cardType === 'checklist') {
         const exp = buildChecklistExpansion(child, seg.reference.options);
         if (exp.segments.length === 0) continue;
-        const delimErr = emitFrameDelimiter();
-        if (delimErr) return { ok: false, error: delimErr, message: formatResolutionError(delimErr) };
+        if (hasChecklistDelimiter) top.needsDelimiterBeforeNextEmission = true;
         activePath.push(child.id);
         activePathSet.add(child.id);
         stack.push({
@@ -475,22 +499,22 @@ function resolveSegmentsInternal(
           joinSeparator: exp.joinSeparator,
           itemPrefix: exp.itemPrefix,
           emittedItemCount: 0,
+          needsDelimiterBeforeNextEmission: false,
+          escapePlaceholders: childEscape,
         });
       } else if (child.cardType === 'terminal') {
         const res = resolveTerminalOutput(child, seg.reference.options, runtimeOutputs);
         if (!res.ok) return { ok: false, error: res.error, message: formatResolutionError(res.error) };
         if (!res.text) continue;
-        const delimErr = emitFrameDelimiter();
-        if (delimErr) return { ok: false, error: delimErr, message: formatResolutionError(delimErr) };
-        const err = appendChunk(res.text);
+        if (hasChecklistDelimiter) top.needsDelimiterBeforeNextEmission = true;
+        const err = appendContent(res.text, escapeUntrustedPlaceholders || childEscape);
         if (err) return { ok: false, error: err, message: formatResolutionError(err) };
       } else if (child.cardType === 'ai_task') {
         const res = resolveAITaskOutput(child, seg.reference.options, runtimeOutputs);
         if (!res.ok) return { ok: false, error: res.error, message: formatResolutionError(res.error) };
         if (!res.text) continue;
-        const delimErr = emitFrameDelimiter();
-        if (delimErr) return { ok: false, error: delimErr, message: formatResolutionError(delimErr) };
-        const err = appendChunk(res.text);
+        if (hasChecklistDelimiter) top.needsDelimiterBeforeNextEmission = true;
+        const err = appendContent(res.text, escapeUntrustedPlaceholders || childEscape);
         if (err) return { ok: false, error: err, message: formatResolutionError(err) };
       }
     }

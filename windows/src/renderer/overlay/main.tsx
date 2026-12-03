@@ -4,6 +4,9 @@ import '../styles.css';
 import { useCanvasStore } from '../store/useCanvasStore';
 import { ThemeProvider } from '../theme/ThemeProvider';
 import { OverlayRoot } from './OverlayRoot';
+import { PinnedCardWindow } from './PinnedCardWindow';
+
+const pinnedCardId = new URLSearchParams(window.location.search).get('pinnedCardId');
 
 const OverlayShell: React.FC = () => {
   const settings = useCanvasStore((s) => s.settings);
@@ -23,7 +26,7 @@ const OverlayShell: React.FC = () => {
       reduceTransparency={reduceTransparency}
       highContrast={highContrast}
     >
-      <OverlayRoot />
+      {pinnedCardId ? <PinnedCardWindow cardId={pinnedCardId} /> : <OverlayRoot />}
     </ThemeProvider>
   );
 };

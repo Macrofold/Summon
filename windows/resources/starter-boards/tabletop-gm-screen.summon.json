@@ -154,7 +154,7 @@
       "segments": [
         {
           "type": "text",
-          "text": "Create a memorable {{select: Archetype | *Tavern Keeper, Shady Fence, Noble Envoy, Veteran Scout}} in {{Location | Crossroads Inn}} with 1 secret motivation and 1 distinct mannerism."
+          "text": "Create a memorable {{select: Archetype | *Tavern Keeper, Shady Fence, Noble Envoy, Veteran Scout}} in {{Location=Crossroads Inn}} with 1 secret motivation and 1 distinct mannerism."
         }
       ],
       "labelMode": "text",

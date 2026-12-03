@@ -156,6 +156,10 @@ public enum DirectLLMStreamClient {
     public static func parseGeminiSSEData(_ jsonLine: String) -> [AIStreamEvent] {
         guard let data = jsonLine.data(using: .utf8),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [] }
+        if let errObj = obj["error"] as? [String: Any],
+           let message = errObj["message"] as? String {
+            return [.turnFailed(errorMessage: message)]
+        }
         if let candidates = obj["candidates"] as? [[String: Any]],
            let content = candidates.first?["content"] as? [String: Any],
            let parts = content["parts"] as? [[String: Any]] {
@@ -245,16 +249,19 @@ public enum DirectLLMStreamClient {
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         let (bytes, response) = try await URLSession.shared.bytes(for: req)
-        try validateHTTP(response: response)
+        try await validateHTTP(bytes: bytes, response: response)
         var accumulated = ""
+        var failed = false
         for try await line in bytes.lines {
             try Task.checkCancellation()
             guard line.hasPrefix("data:") else { continue }
             let payload = String(line.dropFirst(5)).trimmingCharacters(in: .whitespaces)
             for ev in parseAnthropicSSEData(payload) {
                 if case .assistantTextDelta(let d) = ev { accumulated += d }
+                if case .turnFailed = ev { failed = true }
                 onEvent(ev)
             }
+            if failed { return }
         }
         onEvent(.turnCompleted(finalMarkdown: accumulated))
     }
@@ -267,7 +274,15 @@ public enum DirectLLMStreamClient {
         history: [DirectChatTurn],
         onEvent: @escaping @Sendable (AIStreamEvent) -> Void
     ) async throws {
-        guard let url = URL(string: endpointURL) else { return }
+        guard let url = URL(string: endpointURL), let scheme = url.scheme?.lowercased(), let host = url.host?.lowercased() else {
+            onEvent(.turnFailed(errorMessage: "Invalid OpenAI-compatible endpoint URL: \(endpointURL)"))
+            return
+        }
+        let isLoopback = host == "localhost" || host == "127.0.0.1" || host == "::1"
+        guard scheme == "https" || (scheme == "http" && isLoopback) else {
+            onEvent(.turnFailed(errorMessage: "Custom API endpoints must use https:// (http:// is allowed only for localhost)."))
+            return
+        }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
         req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
@@ -287,16 +302,19 @@ public enum DirectLLMStreamClient {
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         let (bytes, response) = try await URLSession.shared.bytes(for: req)
-        try validateHTTP(response: response)
+        try await validateHTTP(bytes: bytes, response: response)
         var accumulated = ""
+        var failed = false
         for try await line in bytes.lines {
             try Task.checkCancellation()
             guard line.hasPrefix("data:") else { continue }
             let payload = String(line.dropFirst(5)).trimmingCharacters(in: .whitespaces)
             for ev in parseOpenAISSEData(payload) {
                 if case .assistantTextDelta(let d) = ev { accumulated += d }
+                if case .turnFailed = ev { failed = true }
                 onEvent(ev)
             }
+            if failed { return }
         }
         onEvent(.turnCompleted(finalMarkdown: accumulated))
     }
@@ -310,6 +328,7 @@ public enum DirectLLMStreamClient {
     ) async throws {
         let encodedModel = modelId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? modelId
         guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(encodedModel):streamGenerateContent?alt=sse") else {
+            onEvent(.turnFailed(errorMessage: "Invalid Gemini model identifier: \(modelId)"))
             return
         }
         var req = URLRequest(url: url)
@@ -331,16 +350,19 @@ public enum DirectLLMStreamClient {
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         let (bytes, response) = try await URLSession.shared.bytes(for: req)
-        try validateHTTP(response: response)
+        try await validateHTTP(bytes: bytes, response: response)
         var accumulated = ""
+        var failed = false
         for try await line in bytes.lines {
             try Task.checkCancellation()
             guard line.hasPrefix("data:") else { continue }
             let payload = String(line.dropFirst(5)).trimmingCharacters(in: .whitespaces)
             for ev in parseGeminiSSEData(payload) {
                 if case .assistantTextDelta(let d) = ev { accumulated += d }
+                if case .turnFailed = ev { failed = true }
                 onEvent(ev)
             }
+            if failed { return }
         }
         onEvent(.turnCompleted(finalMarkdown: accumulated))
     }
@@ -352,7 +374,10 @@ public enum DirectLLMStreamClient {
         history: [DirectChatTurn],
         onEvent: @escaping @Sendable (AIStreamEvent) -> Void
     ) async throws {
-        guard let url = URL(string: "\(baseURL)/api/chat") else { return }
+        guard let url = URL(string: "\(baseURL)/api/chat") else {
+            onEvent(.turnFailed(errorMessage: "Invalid Ollama base URL: \(baseURL)"))
+            return
+        }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -371,28 +396,60 @@ public enum DirectLLMStreamClient {
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         let (bytes, response) = try await URLSession.shared.bytes(for: req)
-        try validateHTTP(response: response)
+        try await validateHTTP(bytes: bytes, response: response)
         var accumulated = ""
+        var failed = false
         for try await line in bytes.lines {
             try Task.checkCancellation()
             let (events, done) = parseOllamaNDJSONLine(line)
             for ev in events {
                 if case .assistantTextDelta(let d) = ev { accumulated += d }
+                if case .turnFailed = ev { failed = true }
                 onEvent(ev)
             }
+            if failed { return }
             if done { break }
         }
         onEvent(.turnCompleted(finalMarkdown: accumulated))
     }
 
-    private static func validateHTTP(response: URLResponse) throws {
+    private static func validateHTTP(bytes: URLSession.AsyncBytes, response: URLResponse) async throws {
         guard let http = response as? HTTPURLResponse else { return }
         guard (200..<300).contains(http.statusCode) else {
+            var snippet = Data()
+            do {
+                for try await b in bytes {
+                    snippet.append(b)
+                    if snippet.count >= 4096 { break }
+                }
+            } catch {
+                // Best effort reading error body
+            }
+            let detail = extractProviderErrorDetail(from: snippet)
+            let message = detail.isEmpty
+                ? "Provider returned HTTP \(http.statusCode). Verify your API key and model name."
+                : "Provider returned HTTP \(http.statusCode): \(detail)"
             throw NSError(
                 domain: "DirectLLMStreamClient",
                 code: http.statusCode,
-                userInfo: [NSLocalizedDescriptionKey: "Provider returned HTTP \(http.statusCode). Verify your API key and model name."]
+                userInfo: [NSLocalizedDescriptionKey: message]
             )
         }
+    }
+
+    private static func extractProviderErrorDetail(from data: Data) -> String {
+        guard !data.isEmpty else { return "" }
+        if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            if let errObj = obj["error"] as? [String: Any], let msg = errObj["message"] as? String {
+                return msg
+            }
+            if let errStr = obj["error"] as? String {
+                return errStr
+            }
+            if let msg = obj["message"] as? String {
+                return msg
+            }
+        }
+        return String(decoding: data.prefix(240), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

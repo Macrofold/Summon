@@ -277,23 +277,24 @@ struct CardTypeCornerBadgeView: View {
 
         ZStack {
             if isRunning {
-                // Soft GPU radial halo glow (animates opacity/scale only — never re-rasterizes a Gaussian blur filter)
+                // Soft GPU radial halo glow (animates opacity/scale only — never re-rasterizes a Gaussian blur filter,
+                // and stays compact inside the 40 pt header strip so it never overlaps an embedded AppKit TerminalView)
                 Circle()
                     .fill(
                         RadialGradient(
                             colors: [
-                                glowColor.opacity(0.62),
+                                glowColor.opacity(0.64),
                                 glowColor.opacity(0.24),
                                 Color.clear
                             ],
                             center: .center,
                             startRadius: 1,
-                            endRadius: (boxSize + 14) * 0.5
+                            endRadius: (boxSize + 8) * 0.5
                         )
                     )
-                    .frame(width: boxSize + 14, height: boxSize + 14)
+                    .frame(width: boxSize + 8, height: boxSize + 8)
                     .opacity(pulsePhase ? 1.0 : 0.48)
-                    .scaleEffect(pulsePhase ? 1.16 : 0.90)
+                    .scaleEffect(pulsePhase ? 1.12 : 0.92)
             }
 
             Image(systemName: cardType.badgeIconName)

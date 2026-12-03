@@ -554,7 +554,14 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
                   type="button"
                   className={`summon-btn${settings.backdropBlurStyle === styleId ? ' primary' : ''}`}
                   style={{ fontSize: 11.5, padding: '5px 6px', gap: 5 }}
-                  onClick={() => patchThemeEdit({ backdropBlurStyle: styleId })}
+                  onClick={() =>
+                    patchThemeEdit({
+                      backdropBlurStyle: styleId,
+                      ...(styleId !== 'none' && settings.backdropBlurIntensity < 0.02
+                        ? { backdropBlurIntensity: 0.5 }
+                        : {}),
+                    })
+                  }
                   {...bindHoverTarget({ kind: 'blur', style: styleId })}
                 >
                   <IconGlyph lucideName={BACKDROP_BLUR_META[styleId].lucideIcon} size={12} />

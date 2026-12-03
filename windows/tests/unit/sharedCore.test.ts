@@ -82,6 +82,7 @@ describe('Shared Domain Core (Cross-OS Parity)', () => {
     expect(formatIso8601UtcSeconds(new Date('2026-11-28T19:00:00.456Z'))).toBe('2026-11-28T19:00:00Z');
     expect(normalizeIso8601Timestamp('2026-11-28T19:00:00.999Z')).toBe('2026-11-28T19:00:00Z');
 
+    expect(normalizeBackdropBlurStyle(undefined)).toBe('none');
     expect(normalizeBackdropBlurStyle('frostedGlass')).toBe('clearFrost');
     expect(normalizeBackdropBlurStyle('liquidGlass')).toBe('appleVibrancy');
     expect(normalizeBackdropBlurStyle('cinemaGlass')).toBe('cinemaBokeh');

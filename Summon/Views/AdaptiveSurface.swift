@@ -199,25 +199,30 @@ struct VisualEffectView: NSViewRepresentable {
     let blendingMode: NSVisualEffectView.BlendingMode
     let state: NSVisualEffectView.State
     let maskAlpha: Double
+    let cornerRadius: CGFloat
 
     init(
         material: NSVisualEffectView.Material = .hudWindow,
         blendingMode: NSVisualEffectView.BlendingMode = .behindWindow,
         state: NSVisualEffectView.State = .active,
-        maskAlpha: Double = 1.0
+        maskAlpha: Double = 1.0,
+        cornerRadius: CGFloat = 0
     ) {
         self.material = material
         self.blendingMode = blendingMode
         self.state = state
         self.maskAlpha = maskAlpha
+        self.cornerRadius = cornerRadius
     }
 
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
+        view.wantsLayer = true
         view.material = material
         view.blendingMode = blendingMode
         view.state = state
         view.maskImage = BlurMaskImageCache.maskImage(forAlpha: maskAlpha)
+        applyCornerClipping(to: view)
         return view
     }
 
@@ -235,6 +240,19 @@ struct VisualEffectView: NSViewRepresentable {
         if nsView.maskImage !== targetMask {
             nsView.maskImage = targetMask
         }
+        applyCornerClipping(to: nsView)
+    }
+
+    private func applyCornerClipping(to view: NSVisualEffectView) {
+        guard let layer = view.layer else { return }
+        let shouldMask = cornerRadius > 0
+        guard layer.cornerRadius != cornerRadius || layer.masksToBounds != shouldMask else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.cornerRadius = cornerRadius
+        layer.cornerCurve = .continuous
+        layer.masksToBounds = shouldMask
+        CATransaction.commit()
     }
 }
 
@@ -781,7 +799,12 @@ struct AdaptiveGlassControlModifier: ViewModifier {
         // resets SwiftUI structural identity or dismisses anchored popovers/menus!
         content
             .background {
-                controlBackground(shape: shape, material: material, useTranslucentGlass: useTranslucentGlass)
+            controlBackground(
+                radius: radius,
+                shape: shape,
+                material: material,
+                useTranslucentGlass: useTranslucentGlass
+            )
             }
             .overlay(ThemeMaterialRimOverlay(cornerRadius: radius, theme: theme, increasedContrast: contrast == .increased))
             .shadow(color: Color.black.opacity(shadowOpacity), radius: shadowRadius, x: 0, y: 4)
@@ -789,6 +812,7 @@ struct AdaptiveGlassControlModifier: ViewModifier {
 
     @ViewBuilder
     private func controlBackground(
+        radius: CGFloat,
         shape: RoundedRectangle,
         material: ThemeMaterialStyle,
         useTranslucentGlass: Bool
@@ -824,12 +848,15 @@ struct AdaptiveGlassControlModifier: ViewModifier {
             ZStack {
                 VisualEffectView(
                     material: material == .clearGlass ? .fullScreenUI : (theme.isDark ? .hudWindow : .popover),
-                    blendingMode: .behindWindow
+                    blendingMode: .behindWindow,
+                    cornerRadius: radius
                 )
-                theme.glassTint.opacity(tintAlpha)
-                ThemeMaterialTextureLayer(materialStyle: material, isDark: theme.isDark)
+                ZStack {
+                    theme.glassTint.opacity(tintAlpha)
+                    ThemeMaterialTextureLayer(materialStyle: material, isDark: theme.isDark)
+                }
+                .clipShape(shape)
             }
-            .clipShape(shape)
         }
     }
 }
@@ -840,6 +867,9 @@ struct AdaptiveGlassControlModifier: ViewModifier {
 struct ContentPanelSurfaceModifier: ViewModifier {
     let customCornerRadius: CGFloat?
     let elevation: CGFloat
+    /// Static per-callsite flag: set `false` on panels hosting live AppKit `TerminalView`/`NSTextView` subviews
+    /// (`CardEditorView`) whose top headers round themselves, avoiding SwiftUI `CAShapeLayer` masks over `NSView`s.
+    let clipContent: Bool
     @Environment(\.resolvedTheme) private var theme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
@@ -877,36 +907,46 @@ struct ContentPanelSurfaceModifier: ViewModifier {
         }()
         let hasGlow = (material == .prismGlass || (material == .crtPhosphor && theme.isDark) || theme.glow != nil)
 
-        content
+        let base = content
             .background(
                 ZStack {
                     if mountOwnBackdrop {
                         VisualEffectView(
                             material: material == .clearGlass ? .fullScreenUI : (theme.isDark ? .hudWindow : .popover),
-                            blendingMode: .behindWindow
+                            blendingMode: .behindWindow,
+                            cornerRadius: radius
                         )
                     }
-                    theme.panelSurface.opacity(surfaceOpacity)
-                    ThemeMaterialTextureLayer(materialStyle: material, isDark: theme.isDark)
+                    ZStack {
+                        theme.panelSurface.opacity(surfaceOpacity)
+                        ThemeMaterialTextureLayer(materialStyle: material, isDark: theme.isDark)
+                    }
+                    .clipShape(shape)
                 }
-                .clipShape(shape)
             )
-            .clipShape(shape)
-            .overlay(ThemeMaterialRimOverlay(cornerRadius: radius, theme: theme, increasedContrast: contrast == .increased))
-            // Sharp contact shadow + diffuse realistic elevation shadow
-            .shadow(color: Color.black.opacity(theme.isDark ? 0.34 : 0.09), radius: 2, x: 0, y: 1)
-            .shadow(
-                color: Color.black.opacity(theme.palette.shadowOpacity * 0.78),
-                radius: elevation,
-                x: 0,
-                y: elevation * 0.38
-            )
-            .shadow(
-                color: glowColor.opacity(hasGlow ? (theme.isDark ? 0.22 : 0.08) : 0),
-                radius: hasGlow ? elevation * 0.95 : 0,
-                x: 0,
-                y: 0
-            )
+
+        Group {
+            if clipContent {
+                base.clipShape(shape)
+            } else {
+                base
+            }
+        }
+        .overlay(ThemeMaterialRimOverlay(cornerRadius: radius, theme: theme, increasedContrast: contrast == .increased))
+        // Sharp contact shadow + diffuse realistic elevation shadow
+        .shadow(color: Color.black.opacity(theme.isDark ? 0.34 : 0.09), radius: 2, x: 0, y: 1)
+        .shadow(
+            color: Color.black.opacity(theme.palette.shadowOpacity * 0.78),
+            radius: elevation,
+            x: 0,
+            y: elevation * 0.38
+        )
+        .shadow(
+            color: glowColor.opacity(hasGlow ? (theme.isDark ? 0.22 : 0.08) : 0),
+            radius: hasGlow ? elevation * 0.95 : 0,
+            x: 0,
+            y: 0
+        )
     }
 }
 
@@ -954,21 +994,25 @@ struct ThemedCardSurfaceModifier: ViewModifier {
             }
         }()
 
+        // Avoid wrapping `content` in SwiftUI `.clipShape(shape)` so embedded AppKit `LocalProcessTerminalView`
+        // subviews (and their 60 Hz blinking `CaretView` layer) never sit inside an offscreen `CAShapeLayer` mask.
         content
             .background(
                 ZStack {
                     if mountOwnBackdrop {
                         VisualEffectView(
                             material: material == .clearGlass ? .fullScreenUI : (isCardDark ? .hudWindow : .popover),
-                            blendingMode: .behindWindow
+                            blendingMode: .behindWindow,
+                            cornerRadius: cornerRadius
                         )
                     }
-                    bgColor.opacity(fillOpacity)
-                    ThemeMaterialTextureLayer(materialStyle: material, isDark: isCardDark)
+                    ZStack {
+                        bgColor.opacity(fillOpacity)
+                        ThemeMaterialTextureLayer(materialStyle: material, isDark: isCardDark)
+                    }
+                    .clipShape(shape)
                 }
-                .clipShape(shape)
             )
-            .clipShape(shape)
             .overlay(cardBorderOverlay(shape: shape, isCardDark: isCardDark, material: material))
             // Realistic dual shadow: crisp contact + atmospheric elevation
             .shadow(
@@ -1082,8 +1126,8 @@ extension View {
         modifier(AdaptiveGlassControlModifier(customCornerRadius: cornerRadius))
     }
 
-    func contentPanelSurface(cornerRadius: CGFloat? = nil, elevation: CGFloat = 18) -> some View {
-        modifier(ContentPanelSurfaceModifier(customCornerRadius: cornerRadius, elevation: elevation))
+    func contentPanelSurface(cornerRadius: CGFloat? = nil, elevation: CGFloat = 18, clipContent: Bool = true) -> some View {
+        modifier(ContentPanelSurfaceModifier(customCornerRadius: cornerRadius, elevation: elevation, clipContent: clipContent))
     }
 
     func themedCardSurface(

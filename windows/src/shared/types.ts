@@ -13,7 +13,7 @@ export const MIN_MASTER_LIST_SIZE = { width: 260, height: 200 } as const;
 
 export const DEFAULT_BACKDROP_TINT_LIGHT = 0.20;
 export const DEFAULT_BACKDROP_TINT_DARK = 0.25;
-export const DEFAULT_BACKDROP_BLUR_STYLE: BackdropBlurStyle = 'clearFrost';
+export const DEFAULT_BACKDROP_BLUR_STYLE: BackdropBlurStyle = 'none';
 export const DEFAULT_BACKDROP_BLUR_INTENSITY = 0.50;
 export const DEFAULT_RUNNING_GLOW_COLOR_HEX = '#3B82F6';
 export const DEFAULT_WINDOWS_ACCELERATOR = 'Control+Space';
@@ -411,7 +411,7 @@ export function normalizeBackdropBlurStyle(raw: unknown): BackdropBlurStyle {
     case 'etchedGlass':
       return 'etchedGlass';
     default:
-      return DEFAULT_BACKDROP_BLUR_STYLE;
+      return 'clearFrost';
   }
 }
 

@@ -172,7 +172,7 @@ struct CardEditorView: View {
                 }
             }
             .frame(width: frame.width, height: frame.height)
-            .contentPanelSurface(elevation: 24)
+            .contentPanelSurface(elevation: 24, clipContent: false)
 
             // Native macOS 8-edge & corner window resize perimeter (with Shift-to-grid snap)
             EdgeResizeOverlay(
@@ -392,7 +392,16 @@ struct CardEditorView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(theme.panelHeader.opacity(theme.effectiveMaterialStyle.usesFrostedBackdrop ? 0.42 : 0.96))
+        .background(
+            UnevenRoundedRectangle(
+                topLeadingRadius: theme.traits.panelCornerRadius,
+                bottomLeadingRadius: 0,
+                bottomTrailingRadius: 0,
+                topTrailingRadius: theme.traits.panelCornerRadius,
+                style: .continuous
+            )
+            .fill(theme.panelHeader.opacity(theme.effectiveMaterialStyle.usesFrostedBackdrop ? 0.42 : 0.96))
+        )
     }
 
     // MARK: - Title & Description
@@ -772,7 +781,16 @@ struct CardEditorView: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 7)
-                .background(theme.panelHeader.opacity(0.85))
+                .background(
+                    UnevenRoundedRectangle(
+                        topLeadingRadius: 10,
+                        bottomLeadingRadius: 0,
+                        bottomTrailingRadius: 0,
+                        topTrailingRadius: 10,
+                        style: .continuous
+                    )
+                    .fill(theme.panelHeader.opacity(0.85))
+                )
 
                 Divider().opacity(0.45)
 
@@ -787,22 +805,33 @@ struct CardEditorView: View {
                     }
                     .padding(14)
                     .frame(maxWidth: .infinity, minHeight: 110, alignment: .topLeading)
-                    .background(Color(red: 0.08, green: 0.09, blue: 0.12))
+                    .background(
+                        UnevenRoundedRectangle(
+                            topLeadingRadius: 0,
+                            bottomLeadingRadius: 10,
+                            bottomTrailingRadius: 10,
+                            topTrailingRadius: 0,
+                            style: .continuous
+                        )
+                        .fill(Color(red: 0.08, green: 0.09, blue: 0.12))
+                    )
                 } else {
                     EmbeddedTerminalView(
                         session: session,
                         workingDirectory: effective.effectiveDirectory,
                         isDark: true,
                         insetX: 10,
-                        insetY: 8
+                        insetY: 8,
+                        cornerRadius: 10,
+                        maskedCorners: EmbeddedTerminalView.bottomCorners
                     )
                     .frame(minHeight: 240, maxHeight: 300)
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .strokeBorder(session.isProcessRunning ? glowColor.opacity(0.55) : theme.border, lineWidth: 1)
+                    .allowsHitTesting(false)
             )
         }
     }

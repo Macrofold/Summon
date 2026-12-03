@@ -299,15 +299,16 @@ struct DedicatedCardView: View {
                     workingDirectory: effectiveDir,
                     isDark: true,
                     insetX: 8,
-                    insetY: 6
+                    insetY: 6,
+                    cornerRadius: 8
                 )
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .strokeBorder(
                             isRunning ? glowColor.opacity(0.60) : Color.white.opacity(0.14),
                             lineWidth: isRunning ? 1.15 : 0.75
                         )
+                        .allowsHitTesting(false)
                 )
             }
         }

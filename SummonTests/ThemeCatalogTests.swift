@@ -208,6 +208,12 @@ final class ThemeCatalogTests: XCTestCase {
         XCTAssertEqual(OverlayWindowController.summonFadeInDuration, 0.04, accuracy: 0.0001)
         XCTAssertEqual(OverlayWindowController.summonFadeOutDuration, 0.04, accuracy: 0.0001)
 
+        // 1b. Fresh workspace default backdrop blur is zero (.none), while keeping 50% ready for active presets
+        XCTAssertEqual(AppSettings.defaultBackdropBlurStyle, .none)
+        XCTAssertEqual(AppSettings().backdropBlurStyle, .none)
+        XCTAssertEqual(PortableSettings().backdropBlurStyle, .none)
+        XCTAssertEqual(AppSettings.defaultBackdropBlurIntensity, 0.50, accuracy: 0.001)
+
         // 2. Every BackdropBlurStyle exposes rich UI hover popover metadata
         for style in BackdropBlurStyle.allCases {
             XCTAssertFalse(style.symbolName.isEmpty)
@@ -310,5 +316,19 @@ final class ThemeCatalogTests: XCTestCase {
             store.activeProfileCardsSorted.first(where: { $0.id == snippetZ.id })?.frame.x,
             320
         )
+
+        // Fresh store starts at zero blur (.none); if intensity was dragged to 0% and user picks a preset, restores 50%
+        XCTAssertEqual(store.settings.backdropBlurStyle, .none)
+        store.updateBackdropBlurIntensity(0.0)
+        store.updateBackdropBlurStyle(.clearFrost)
+        XCTAssertEqual(store.settings.backdropBlurStyle, .clearFrost)
+        XCTAssertEqual(store.settings.backdropBlurIntensity, AppSettings.defaultBackdropBlurIntensity, accuracy: 0.001)
+
+        // TerminalSession pins an opaque matched backing layer and disables partial RGBA8Uint format swapping to prevent flicker
+        let termCard = store.createCard(ofType: .terminal, openInEditor: false)
+        let session = store.terminalManager.getOrCreateSession(for: termCard)
+        XCTAssertFalse(session.terminalView.disableFullRedrawOnAnyChanges)
+        XCTAssertEqual(session.terminalView.layer?.isOpaque, true)
+        XCTAssertEqual(session.terminalView.layer?.backgroundColor, session.resolvedBackgroundCGColor)
     }
 }

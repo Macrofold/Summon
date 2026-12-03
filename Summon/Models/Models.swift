@@ -682,7 +682,7 @@ public struct AppSettings: Codable, Equatable, Hashable, Sendable {
 
     public static let defaultBackdropTintLight: Double = 0.20
     public static let defaultBackdropTintDark: Double = 0.25
-    public static let defaultBackdropBlurStyle: BackdropBlurStyle = .clearFrost
+    public static let defaultBackdropBlurStyle: BackdropBlurStyle = .none
     public static let defaultBackdropBlurIntensity: Double = 0.50
 
     public init(

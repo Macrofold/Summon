@@ -907,6 +907,9 @@ public final class CanvasStore {
     public func updateBackdropBlurStyle(_ style: BackdropBlurStyle) {
         guard settings.backdropBlurStyle != style else { return }
         settings.backdropBlurStyle = style
+        if style != .none && settings.backdropBlurIntensity < 0.02 {
+            settings.backdropBlurIntensity = AppSettings.defaultBackdropBlurIntensity
+        }
         settings.hasUnsavedThemeEdits = true
         markPortableSettingsDirty()
     }

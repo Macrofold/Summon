@@ -60,8 +60,8 @@ The full-screen backdrop veil sitting behind the canvas cards separates underlyi
 ### 5.1 Six Backdrop Blur Styles (`BackdropBlurStyle`)
 | Style | Desired Visual Outcome |
 | --- | --- |
-| **None** | Crisp, unblurred desktop behind Summon with optional tint scrim only. |
-| **Clear Frost** *(Default)* | Pure, tint-free optical frosted glass blur. |
+| **None** *(Default)* | Crisp, unblurred desktop behind Summon with optional tint scrim only. |
+| **Clear Frost** | Pure, tint-free optical frosted glass blur. |
 | **Vibrant Glass** | Silky frosted glass with vivid desktop color vibrancy. |
 | **Soft Mist** | Delicate low-radius photographic soft focus. |
 | **Cinema Bokeh** | Wide, painterly blur melting background text cleanly into soft shapes. |

@@ -23,6 +23,13 @@ public final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     @ObservationIgnored public let terminalView: LocalProcessTerminalView
     @ObservationIgnored nonisolated(unsafe) private var monitorTimer: Timer?
     @ObservationIgnored private var appliedIsDark: Bool?
+    @ObservationIgnored private var activePreviewConsumers: Int = 0
+    @ObservationIgnored public private(set) var resolvedBackgroundCGColor: CGColor = NSColor(
+        calibratedRed: 0.085,
+        green: 0.095,
+        blue: 0.130,
+        alpha: 1.0
+    ).cgColor
 
     /// Returns true whenever any embedded SwiftTerm terminal currently holds keyboard focus.
     public static var isAnyTerminalFocused: Bool {
@@ -41,6 +48,11 @@ public final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
 
         self.terminalView.processDelegate = self
         self.terminalView.scrollerStyle = .overlay
+        // Keep a stable wide-gamut backing-layer pixel format inside `OverlayPanel`'s translucent `NSHostingView`:
+        // SwiftTerm's `disableFullRedrawOnAnyChanges = true` mutates `layer.contentsFormat = .RGBA8Uint` inside
+        // `viewWillDraw()` and clears partial bands to transparent (`context.clear(dirtyRect)`), which flickers
+        // against AppKit/WindowServer backdrop compositing. Full draws of 15–25 rows take < 0.15 ms at 60 fps max.
+        self.terminalView.disableFullRedrawOnAnyChanges = false
         // Configure font ONCE before shell launch so SwiftTerm's resetFont() never soft-resets an active PTY.
         self.terminalView.font = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
         // Re-sync initial columns accounting for SwiftTerm's reservedScrollerWidth.
@@ -53,24 +65,54 @@ public final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     }
 
     public func applyTerminalColors(isDark: Bool) {
-        guard appliedIsDark != isDark else { return }
+        let bgColor = isDark
+            ? NSColor(calibratedRed: 0.085, green: 0.095, blue: 0.130, alpha: 1.0)
+            : NSColor(calibratedRed: 0.97, green: 0.97, blue: 0.98, alpha: 1.0)
+        resolvedBackgroundCGColor = bgColor.cgColor
+
+        guard appliedIsDark != isDark else {
+            syncTerminalBackingLayerStyle()
+            return
+        }
         appliedIsDark = isDark
 
         terminalView.appearance = NSAppearance(named: isDark ? .darkAqua : .aqua)
         terminalView.scrollerStyle = .overlay
 
         if isDark {
-            terminalView.nativeBackgroundColor = NSColor(calibratedRed: 0.085, green: 0.095, blue: 0.130, alpha: 1.0)
+            terminalView.nativeBackgroundColor = bgColor
             terminalView.nativeForegroundColor = NSColor(calibratedRed: 0.88, green: 0.91, blue: 0.97, alpha: 1.0)
             terminalView.caretColor = NSColor(calibratedRed: 0.48, green: 0.64, blue: 0.97, alpha: 1.0)
             terminalView.selectedTextBackgroundColor = NSColor(calibratedRed: 0.24, green: 0.31, blue: 0.48, alpha: 0.72)
             terminalView.installColors(Self.darkAnsiPalette)
         } else {
-            terminalView.nativeBackgroundColor = NSColor(calibratedRed: 0.97, green: 0.97, blue: 0.98, alpha: 1.0)
+            terminalView.nativeBackgroundColor = bgColor
             terminalView.nativeForegroundColor = NSColor(calibratedRed: 0.11, green: 0.13, blue: 0.16, alpha: 1.0)
             terminalView.caretColor = NSColor(calibratedRed: 0.18, green: 0.35, blue: 0.72, alpha: 1.0)
             terminalView.installColors(Self.lightAnsiPalette)
         }
+        syncTerminalBackingLayerStyle()
+    }
+
+    /// SwiftTerm's `nativeBackgroundColor` setter does not update `terminalView.layer?.backgroundColor`
+    /// (leaving it at `NSColor.textBackgroundColor` from `setupOptions()`), which flashes through unpainted
+    /// sub-row/sub-column strips after `context.clear(dirtyRect)`. Pin the backing layer opaque and matched.
+    public func syncTerminalBackingLayerStyle() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        terminalView.wantsLayer = true
+        terminalView.layer?.backgroundColor = resolvedBackgroundCGColor
+        terminalView.layer?.isOpaque = true
+        CATransaction.commit()
+    }
+
+    public func beginObservingPreview() {
+        activePreviewConsumers += 1
+        refreshPreviewLines()
+    }
+
+    public func endObservingPreview() {
+        activePreviewConsumers = max(0, activePreviewConsumers - 1)
     }
 
     private static func termColor(_ r: UInt8, _ g: UInt8, _ b: UInt8) -> SwiftTerm.Color {
@@ -246,8 +288,11 @@ public final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         monitorTimer?.invalidate()
         monitorTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.pollRunningProcessState()
-                self?.refreshPreviewLines()
+                guard let self else { return }
+                self.pollRunningProcessState()
+                if self.activePreviewConsumers > 0 {
+                    self.refreshPreviewLines()
+                }
             }
         }
     }
@@ -528,5 +573,17 @@ public final class TerminalSessionManager {
             session.terminate()
         }
         sessionsByCardId.removeAll()
+    }
+
+    /// Flushes pending CoreGraphics `draw(_:)` updates strictly on mounted terminal views before showing
+    /// `OverlayPanel`, avoiding a 1-frame stale/blank terminal flash without paying full-window `displayIfNeeded()`.
+    public func flushDisplayIfNeeded() {
+        for session in sessionsByCardId.values {
+            let termView = session.terminalView
+            if termView.window != nil && termView.needsDisplay {
+                session.syncTerminalBackingLayerStyle()
+                termView.displayIfNeeded()
+            }
+        }
     }
 }

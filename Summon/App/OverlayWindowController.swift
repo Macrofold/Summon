@@ -151,6 +151,7 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
         installLocalEventMonitors()
 
         panel.contentView?.layoutSubtreeIfNeeded()
+        store.terminalManager.flushDisplayIfNeeded()
         CATransaction.flush()
 
         // 4. Present with crisp 40 ms micro-fade (or instant 0 ms under Reduce Motion) (§2.4)

@@ -7,8 +7,9 @@
 
 ## Maintained records
 
+- Technical Design: [Wave 1 Design](../../projects/composable-foundation-and-wave1-design.md) · [Wave 2 Design (`TokenEstimator` & `@Terminal` Output)](../../projects/ai-agents-and-wave2-design.md)
 - Implementation & TODOs: [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md) (`EXP01`, `EXP09`)
-- Open Questions: [Needs Design & Open Decisions](../../maintainers/needs-design.md) (`OQ-COMP-*`)
+- Open Questions: [Needs Design & Open Decisions](../../maintainers/needs-design.md) *(all `OQ-COMP-*` resolved)*
 
 ---
 
@@ -73,9 +74,9 @@ Only **text-producing card types** appear in the `@` Mention Picker inside Snipp
 
 ---
 
-## 6. Open Questions & Needs-Design Items
+## 6. Resolved Design Decisions
 
-| ID | Topic | Status | Recommended Default / Notes |
+| ID | Topic | Status | Decision |
 | --- | --- | --- | --- |
-| `OQ-COMP-03` | Local heuristic token estimator vs. bundled model-specific tokenizer tables | Open | Use a fast, zero-dependency local BPE-calibrated heuristic (~5–10% accuracy) labeled with `~` (`~1,420 tokens`) so bundle size stays tiny and offline speed stays instant. |
-| `OQ-COMP-04` | Stripping ANSI escape codes & TUI redraws when composing `@TerminalCard` output | Open | Pull from the clean rendered line buffer with ANSI sequences and blank trailing lines stripped. |
+| `OQ-COMP-03` | Local heuristic token estimator vs. bundled model-specific tokenizer tables | **Resolved** | Zero-dependency `< 1 ms` `TokenEstimator` (`~` prefix, verified via `EXP-COMP-TOKEN-SPEED` in [Wave 2 Design §7](../../projects/ai-agents-and-wave2-design.md#7--1-ms-token-estimator--terminal-output-stripper-exp09--oq-comp-03--oq-comp-04-resolved)). |
+| `OQ-COMP-04` | Stripping ANSI escape codes & TUI redraws when composing `@TerminalCard` output | **Resolved** | Extract clean parsed lines directly from `SwiftTerm` / `xterm.js` line buffers with trailing blank prompt lines trimmed ([Wave 2 Design §7](../../projects/ai-agents-and-wave2-design.md#7--1-ms-token-estimator--terminal-output-stripper-exp09--oq-comp-03--oq-comp-04-resolved)). |

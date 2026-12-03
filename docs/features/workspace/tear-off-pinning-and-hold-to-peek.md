@@ -8,8 +8,9 @@
 
 ## Maintained records
 
-- Implementation & TODOs: [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md) (`EXP08`)
-- Open Questions: [Needs Design & Open Decisions](../../maintainers/needs-design.md) (`OQ-FLOW-*`)
+- Technical Design: [Wave 1: Shared Polymorphic Schema & Flow Multipliers](../../projects/composable-foundation-and-wave1-design.md)
+- Implementation & TODOs: [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md) (`EXP08a`)
+- Open Questions: [Needs Design & Open Decisions](../../maintainers/needs-design.md) *(`OQ-FLOW-01`–`02` resolved)*
 
 ---
 
@@ -117,9 +118,9 @@ When Card `X` is pinned:
 
 ---
 
-## 6. Open Questions & Needs-Design Items
+## 6. Resolved Design Decisions
 
-| ID | Topic | Status | Recommended Default / Notes |
+| ID | Topic | Status | Decision |
 | --- | --- | --- | --- |
-| `OQ-FLOW-01` | Exact modifier-hold detection to unlock a Click-Through pinned card across macOS and Windows | Needs technical design | Verify reliable non-activating modifier/hover unlock while a pinned card is in click-through pass-through mode on macOS and Windows so holding `Option`/`Alt` always unlocks interaction cleanly, backed by the Menu Bar / System Tray **"Pinned Cards"** menu as a guaranteed fallback. |
-| `OQ-FLOW-02` | Screen-sharing privacy option for Pinned Cards (`"Hide pinned cards from screen capture/sharing"`) | Open | Strongly recommended as an opt-in toggle per pinned card (or global Setting) using native OS window capture-exclusion controls on macOS and Windows so talking points and notes stay invisible during Zoom/Meet screen shares! |
+| `OQ-FLOW-01` | Exact modifier-hold detection to unlock a Click-Through pinned card across macOS and Windows | **Resolved** | macOS uses `NSEvent` `.flagsChanged`/`.mouseMoved` monitors toggling `panel.ignoresMouseEvents` while `Option` is held over the panel; Windows uses Win32 `WS_EX_TRANSPARENT` + `GetAsyncKeyState(VK_MENU)` via `koffi` (bypassing UIPI `setIgnoreMouseEvents` limits), backed by the Menu Bar / Tray `Pinned Cards` menu ([Wave 1 Design §5](../../projects/composable-foundation-and-wave1-design.md#5-individual-card-tear-off-pinning-exp08a--resolves-oq-flow-01--oq-flow-02)). |
+| `OQ-FLOW-02` | Screen-sharing privacy option for Pinned Cards (`"Hide pinned cards from screen capture/sharing"`) | **Resolved** | Included per pinned card via `NSWindow.SharingType.none` (macOS) and `BrowserWindow.setContentProtection(true)` / `WDA_EXCLUDEFROMCAPTURE` (Windows) ([Wave 1 Design §5](../../projects/composable-foundation-and-wave1-design.md#5-individual-card-tear-off-pinning-exp08a--resolves-oq-flow-01--oq-flow-02)). |

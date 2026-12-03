@@ -2,11 +2,12 @@
 
 | Status | Current progress | Last updated |
 | --- | --- | --- |
-| Not started | MVP scope, 3-wave build order, `$29` one-time Pro + `$3.99/mo` Cloud Sync pricing, and `type_payload_json` storage architecture agreed; awaiting Wave 1 implementation go-ahead and distribution channel confirmation (`OQ-DIST-04`). | 2026-12-02 |
+| Not started | MVP scope, 3-wave build order, `$29` one-time Pro + `$3.99/mo` Cloud Sync pricing, `Summon Direct`-first launch, and full Wave 1–3 technical designs (`docs/projects/`) complete; awaiting Wave 1 implementation go-ahead. | 2026-12-02 |
 
+- **Technical Architecture & Execution Plans:** [Wave 1 Design](../projects/composable-foundation-and-wave1-design.md) · [Wave 2 Design](../projects/ai-agents-and-wave2-design.md) · [Wave 3 Design](../projects/workbench-cards-and-wave3-design.md)
 - **Behavioral Specifications:** [`docs/features/`](../features/README.md)
-- **Task & Launch Tracker:** [Open-Source & Expansion Tracker (`OSS01`–`OSS05`, `EXP01`–`EXP11`)](../maintainers/open-source-and-v2-expansion.md)
-- **Open Decisions:** [Needs Design & Open Decisions](../maintainers/needs-design.md)
+- **Task & Launch Tracker:** [Open-Source & Expansion Tracker (`OSS01`–`OSS05`, `EXP00`–`EXP11`)](../maintainers/open-source-and-v2-expansion.md)
+- **Open Decisions:** [Needs Design & Open Decisions](../maintainers/needs-design.md) *(0 open MVP blockers)*
 
 ---
 

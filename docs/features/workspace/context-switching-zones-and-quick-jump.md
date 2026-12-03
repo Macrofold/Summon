@@ -7,8 +7,9 @@
 
 ## Maintained records
 
-- Implementation & TODOs: [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md) (`EXP08`)
-- Open Questions: [Needs Design & Open Decisions](../../maintainers/needs-design.md) (`OQ-FLOW-*`)
+- Technical Design: [Wave 1 Design (Auto-Switch & Quick-Jump)](../../projects/composable-foundation-and-wave1-design.md) · [Wave 3 Design (`Spatial Zones`)](../../projects/workbench-cards-and-wave3-design.md)
+- Implementation & TODOs: [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md) (`EXP08a`, `EXP08b`)
+- Open Questions: [Needs Design & Open Decisions](../../maintainers/needs-design.md) *(`OQ-FLOW-03`–`04` resolved)*
 
 ---
 
@@ -126,9 +127,9 @@ While the Summon overlay is open (and focus is NOT inside a text input, unlocked
 
 ---
 
-## 7. Open Questions & Needs-Design Items
+## 7. Resolved Design Decisions
 
-| ID | Topic | Status | Recommended Default / Notes |
+| ID | Topic | Status | Decision |
 | --- | --- | --- | --- |
-| `OQ-FLOW-03` | Whether clicking empty space *inside* a Spatial Zone body should dismiss the Summon overlay or stay open | Open | **Dismiss the overlay** on click inside empty Zone space (matching backdrop-click muscle memory across the entire canvas!), while reserving dragging/clicking the Zone's **header strip and 8 resize edges** strictly for Zone manipulation. |
-| `OQ-FLOW-04` | Behavior when two Spatial Zones overlap and a card sits in the intersection | Open | The top-most Zone (`highest zIndex`) containing the card's center owns the card during a Zone drag; nested Zones inside Zones are disallowed to keep containment simple and predictable. |
+| `OQ-FLOW-03` | Whether clicking empty space *inside* a Spatial Zone body should dismiss the Summon overlay or stay open | **Resolved** | Zone interior fill uses `.allowsHitTesting(false)` / `pointer-events: none` so clicking empty space inside an expanded Zone dismisses the overlay naturally, while header strip & 8 resize edges capture drag/resize ([Wave 3 Design §4.2](../../projects/workbench-cards-and-wave3-design.md#42-containment-120-hz-group-drag--backdrop-click-oq-flow-03--oq-flow-04-resolved)). |
+| `OQ-FLOW-04` | Behavior when two Spatial Zones overlap and a card sits in the intersection | **Resolved** | Highest-`zIndex` Zone containing the card's center owns it during group drag or minimize; nested Zones are disallowed ([Wave 3 Design §4.2](../../projects/workbench-cards-and-wave3-design.md#42-containment-120-hz-group-drag--backdrop-click-oq-flow-03--oq-flow-04-resolved)). |

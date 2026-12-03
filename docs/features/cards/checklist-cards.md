@@ -7,8 +7,9 @@
 
 ## Maintained records
 
+- Technical Design: [Wave 3: Workbench Cards, Spatial Zones & Billing Design](../../projects/workbench-cards-and-wave3-design.md)
 - Implementation & TODOs: [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md) (`EXP02`)
-- Open Questions: [Needs Design & Open Decisions](../../maintainers/needs-design.md) (`OQ-CARD-*`)
+- Open Questions: [Needs Design & Open Decisions](../../maintainers/needs-design.md) *(`OQ-CARD-01`–`02` resolved)*
 
 ---
 
@@ -117,9 +118,9 @@ When a parent Snippet or AI Task card embeds `@MyChecklist`:
 
 ---
 
-## 8. Open Questions & Needs-Design Items
+## 8. Resolved Design Decisions
 
-| ID | Topic | Status | Recommended Default / Notes |
+| ID | Topic | Status | Decision |
 | --- | --- | --- | --- |
-| `OQ-CARD-01` | Maximum items per Checklist card | Open | Soft cap at `200` items per Checklist card (virtualized scrolling above `40` items) so single boards stay fast and scannable. |
-| `OQ-CARD-02` | Whether checking/unchecking items directly on the canvas creates an automatic Version History revision on every click | Open | Coalesce rapid checkbox toggles under Summon's standard revision coalescing window (do not spam 10 separate revisions when checking off 5 boxes in 3 seconds); structural item edits always record revisions normally. |
+| `OQ-CARD-01` | Maximum items per Checklist card | **Resolved** | `200`-item cap per card, virtualized via `LazyVStack` / `@tanstack/react-virtual` above `40` items ([Wave 3 Design §3](../../projects/workbench-cards-and-wave3-design.md#3-interactive-checklist-cards--conditional--clauses-exp02--checklistpayload--resolves-oq-card-01--oq-card-02)). |
+| `OQ-CARD-02` | Coalescing rapid on-canvas checkbox toggles in Version History | **Resolved** | Coalesced under Summon's `10-minute` same-card `auto` revision window in `VersionHistoryRecorder`, with per-item LWW sync merge ([Wave 3 Design §3](../../projects/workbench-cards-and-wave3-design.md#3-interactive-checklist-cards--conditional--clauses-exp02--checklistpayload--resolves-oq-card-01--oq-card-02)). |

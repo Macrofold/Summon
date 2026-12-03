@@ -7,8 +7,9 @@
 
 ## Maintained records
 
+- Technical Design: [Wave 3: Workbench Cards, Spatial Zones & Billing Design](../../projects/workbench-cards-and-wave3-design.md)
 - Implementation & TODOs: [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md) (`EXP10`)
-- Open Questions: [Needs Design & Open Decisions](../../maintainers/needs-design.md) (`OQ-FLOW-*`)
+- Open Questions: [Needs Design & Open Decisions](../../maintainers/needs-design.md) *(`OQ-FLOW-05`–`06` resolved)*
 
 ---
 
@@ -72,9 +73,9 @@ All curated Starter Boards are bundled locally inside the app (zero internet req
 
 ---
 
-## 7. Open Questions & Needs-Design Items
+## 7. Resolved Design Decisions
 
-| ID | Topic | Status | Recommended Default / Notes |
+| ID | Topic | Status | Decision |
 | --- | --- | --- | --- |
-| `OQ-FLOW-05` | How Starter Boards containing Pro-tier card types behave for a Basic (signed-out) user during first-run onboarding | Open | Let Basic users install any Starter Board cleanly (staying under the 3-workspace / 50-card Basic limit—each Starter Board contains `≤ 12` cards!) with a clear subtle `"Included Preview"` / `"Pro"` hint on Pro-tier features so users can experience the board's value immediately and optionally start the 14-day Pro trial to author more Pro cards. |
-| `OQ-FLOW-06` | Registering OS file association for `.summon.json` double-click import on macOS and Windows | Needs technical design | Register `.summon.json` as a recognized document type on both macOS and Windows so double-clicking opens Summon's non-destructive Import Preview Modal (never auto-importing without explicit user confirmation!). |
+| `OQ-FLOW-05` | How Starter Boards containing Pro-tier card types behave for a Basic (signed-out) user during first-run onboarding | **Resolved** | Each Starter Board has `8–11` cards (`≪ 50` Basic cap); Basic's non-destructive contract allows installing and running any Starter Board immediately on first launch ([Wave 3 Design §7.1](../../projects/workbench-cards-and-wave3-design.md#71-bundled-starter-boards--double-click-summonjson-oq-flow-05--oq-flow-06-resolved)). |
+| `OQ-FLOW-06` | Registering OS file association for `.summon.json` double-click import on macOS and Windows | **Resolved** | Exported UTI `app.getsummon.workspace` in `Info.plist` (macOS) + `fileAssociations` in `electron-builder.yml` (Windows) routing straight to Summon's non-destructive Import Preview Modal ([Wave 3 Design §7.1](../../projects/workbench-cards-and-wave3-design.md#71-bundled-starter-boards--double-click-summonjson-oq-flow-05--oq-flow-06-resolved)). |

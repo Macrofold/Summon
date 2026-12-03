@@ -8,8 +8,9 @@
 
 ## Maintained records
 
-- Implementation & TODOs: [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md) (`EXP01`)
-- Open Questions: [Needs Design & Open Decisions](../../maintainers/needs-design.md) (`OQ-COMP-*`)
+- Technical Design: [Wave 1: Shared Polymorphic Schema & Flow Multipliers](../../projects/composable-foundation-and-wave1-design.md)
+- Implementation & TODOs: [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md) (`EXP00`, `EXP01`)
+- Open Questions: [Needs Design & Open Decisions](../../maintainers/needs-design.md) *(all `OQ-COMP-*` resolved)*
 
 ---
 
@@ -161,9 +162,9 @@ Inside the Shared Card Editor (for Snippets, AI Tasks, Terminals, Browsers, and 
 
 ---
 
-## 9. Open Questions & Needs-Design Items
+## 9. Resolved Design Decisions
 
-| ID | Topic | Status | Recommended Default / Notes |
+| ID | Topic | Status | Decision |
 | --- | --- | --- | --- |
-| `OQ-COMP-01` | Existing `{{placeholder}}` cards & saved Presets after Pro → Basic downgrade | Open | Non-destructive downgrade: existing cards and their already-saved Presets continue resolving cleanly; authoring *new* placeholders or saving *new* Presets badges calmly as Pro. |
-| `OQ-COMP-02` | Maximum distinct interactive placeholders & saved Presets per card | Open | Soft cap at `50` distinct interactive keys per run and `25` saved Presets per card so inline rendering stays instantaneous. |
+| `OQ-COMP-01` | Existing `{{placeholder}}` cards & saved Presets after trial/entitlement change | **Resolved** | Non-destructive: existing cards and already-saved Presets continue resolving cleanly; authoring *new* placeholders or *new* Presets badges calmly as Pro ([Wave 1 Design](../../projects/composable-foundation-and-wave1-design.md)). |
+| `OQ-COMP-02` | Maximum distinct interactive placeholders & saved Presets per card | **Resolved** | Soft cap at `50` distinct interactive keys per run and `25` saved Presets per card ([Wave 1 Design §3.2](../../projects/composable-foundation-and-wave1-design.md#32-placeholder-tokenizer--ast-summonengineplaceholderengineswift--windowssrcsharedplaceholderenginets)). |

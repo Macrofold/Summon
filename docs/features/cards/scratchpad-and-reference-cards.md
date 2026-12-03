@@ -8,8 +8,9 @@
 
 ## Maintained records
 
+- Technical Design: [Wave 3: Workbench Cards, Spatial Zones & Billing Design](../../projects/workbench-cards-and-wave3-design.md) *(`Scratchpad` `EXP03`; `Reference` deferred post-MVP)*
 - Implementation & TODOs: [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md) (`EXP03`)
-- Open Questions: [Needs Design & Open Decisions](../../maintainers/needs-design.md) (`OQ-CARD-*`)
+- Open Questions: [Needs Design & Open Decisions](../../maintainers/needs-design.md) *(`OQ-CARD-03`–`04` deferred post-MVP with `Reference`)*
 
 ---
 

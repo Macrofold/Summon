@@ -7,8 +7,9 @@
 
 ## Maintained records
 
+- Technical Design: [Wave 3: Workbench Cards, Spatial Zones & Billing Design](../../projects/workbench-cards-and-wave3-design.md)
 - Implementation & TODOs: [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md) (`EXP04`)
-- Open Questions: [Needs Design & Open Decisions](../../maintainers/needs-design.md) (`OQ-CARD-*`)
+- Open Questions: [Needs Design & Open Decisions](../../maintainers/needs-design.md) *(`OQ-CARD-05`–`06` resolved)*
 
 ---
 
@@ -90,9 +91,9 @@ Hardware macro pads cost \$150–\$250, stay stuck on one desk, and separate act
 
 ---
 
-## 6. Open Questions & Needs-Design Items
+## 6. Resolved Design Decisions
 
-| ID | Topic | Status | Recommended Default / Notes |
+| ID | Topic | Status | Decision |
 | --- | --- | --- | --- |
-| `OQ-CARD-05` | Maximum expanded step count (`25`) per Macro execution | Open | Cap at `25` expanded steps alongside hard cycle prevention so accidental massive chains cannot overwhelm the OS. |
-| `OQ-CARD-06` | Sandboxed Apple Shortcuts invocation & text-input passing on macOS 14–26 | Needs technical design | Verify exact App-Sandbox-compliant Shortcut launching (zero private APIs, zero extra entitlements) and smooth text-input/return behavior during `EXP04` technical design. |
+| `OQ-CARD-05` | Maximum expanded step count (`25`) per Macro execution | **Resolved** | Static preflight enforces `≤ 25` flattened steps + cycle detection before Step 1 starts ([Wave 3 Design §6.2](../../projects/workbench-cards-and-wave3-design.md#62-macro-runner-macroexecutionengine--oq-card-05-resolved)). |
+| `OQ-CARD-06` | Sandboxed Apple Shortcuts invocation & text-input passing on macOS 14–26 | **Resolved** | `SummonDirect` runs `/usr/bin/shortcuts run` over `stdin` silently in background; sandboxed `Summon` uses `shortcuts://run-shortcut?name=...&input=text&text=...` via `NSWorkspace` ([Wave 3 Design §6.1](../../projects/workbench-cards-and-wave3-design.md#61-launcher-execution-oq-card-06-resolved)). |

@@ -8,8 +8,9 @@
 
 ## Maintained records
 
+- Technical Design: [Wave 3: Workbench Cards, Spatial Zones & Billing Design](../../projects/workbench-cards-and-wave3-design.md)
 - Implementation & TODOs: [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md) (`EXP06`)
-- Open Questions: [Needs Design & Open Decisions](../../maintainers/needs-design.md) (`OQ-CARD-*`)
+- Open Questions: [Needs Design & Open Decisions](../../maintainers/needs-design.md) *(`OQ-CARD-08`–`09` resolved)*
 
 ---
 
@@ -80,9 +81,9 @@ Every File Board sets a default storage mode in its Card Editor (overrideable pe
 
 ---
 
-## 6. Open Questions & Needs-Design Items
+## 6. Resolved Design Decisions
 
-| ID | Topic | Status | Recommended Default / Notes |
+| ID | Topic | Status | Decision |
 | --- | --- | --- | --- |
-| `OQ-CARD-08` | Outward native drag-session handoff while fading the Summon overlay on macOS & Windows | Needs technical design | Verify native OS drag-session continuity when making the overlay transparent/non-activating mid-drag so files drop reliably into underlying apps across multi-monitor and full-screen Spaces. |
-| `OQ-CARD-09` | Default `25 MB` per-file / `100 MB` per-board Managed Vault limits (with automatic prompt to add larger files as Local Shortcuts) | Open | Confirm limits during `EXP06`; offering 1-click fallback to `Live Local Shortcut` makes large files work effortlessly without bloating storage or Cloud Sync. |
+| `OQ-CARD-08` | Outward native drag-session handoff while fading the Summon overlay on macOS & Windows | **Resolved** | Keep overlay window ordered in while animating `alpha = 0` + click-through until `draggingSession(_:endedAt:)` / drag completion fires, verified on Windows via `EXP-W3-FILE-DRAG` ([Wave 3 Design §5.2](../../projects/workbench-cards-and-wave3-design.md#52-outward-os-drag-session-continuity-while-fading-overlay-oq-card-08-resolved--exp-w3-file-drag)). |
+| `OQ-CARD-09` | Default `25 MB` per-file / `100 MB` per-board Managed Vault limits | **Resolved** | Confirmed (`≤ 25 MB`/file, `≤ 100 MB`/board) reusing content-addressed SHA-256 `assets/` sync with 1-click fallback to `Live Local Shortcut` ([Wave 3 Design §5.1](../../projects/workbench-cards-and-wave3-design.md#51-storage--security-scoped-bookmarks-oq-card-09-resolved)). |

@@ -1,73 +1,79 @@
-# Maintainer Tracker: Open-Source Prep & Composable Expansion Suite
+# Maintainer Tracker: Open-Source Prep & Composable Expansion Suite (`OSS01`–`OSS05`, `EXP00`–`EXP11`)
 
 - **Maintainer Index:** [Maintainer Work Index](README.md) · [Needs Design & Open Decisions](needs-design.md)
 - **MVP Rollout & Sequencing:** [MVP Rollout & Launch Plan (`docs/roadmap/mvp.md`)](../roadmap/mvp.md)
+- **Technical Designs (Execution Plans):** [Wave 1: Schema, Placeholders & Flow](../projects/composable-foundation-and-wave1-design.md) · [Wave 2: AI & Agents](../projects/ai-agents-and-wave2-design.md) · [Wave 3: Workbench, Zones & Billing](../projects/workbench-cards-and-wave3-design.md)
 - **Feature Specs:** [Composition Engine](../features/composition/README.md) · [AI & Agent Suite](../features/ai/README.md) · [Card Types](../features/cards/README.md) · [Workspace Flow & Onboarding](../features/workspace/README.md) · [Open-Core Distribution](../features/distribution/README.md)
 - **Supporting Research:** [Community Workflow Research](../research/desktop-agent-and-hud-workflows.md)
 
-This tracker owns two distinct workstreams:
-1. **Open-Source Public Launch Preparation (`OSS01`–`OSS05`)** for making the full `Macrofold/Summon` monorepo (`Summon/`, `windows/`, `backend/`, `web/`) public under Apache 2.0.
-2. **Proposed Technical Design & Implementation Gates (`EXP01`–`EXP11`)** for the expanded composable feature suite across macOS (App Store & Direct) and Windows Direct. *(All `EXP*` items are **Proposed**—feature specs are complete, while technical designs and runtime implementation await explicit go-ahead and resolution of `Decision required` items in [Needs Design](needs-design.md).)*
+This tracker owns **actionable implementation & verification TODOs** across Waves 1–3 and public open-source repo launch. All MVP product and technical designs are complete; implementation awaits explicit Wave 1 go-ahead.
 
 ---
 
-## 1. Open-Source Repository Launch Prep (`OSS01`–`OSS05`)
+## 1. Wave 1 — Shared Schema, Inline Placeholders & Flow Multipliers ([Wave 1 Design](../projects/composable-foundation-and-wave1-design.md))
 
-- [ ] **OSS01 — License Copyright, `NOTICE` / Trademark Policy & Third-Party Attributions** *(Depends on `OQ-DIST-03` canonical copyright holder string)*
-  - Fill in the `[yyyy] [name of copyright owner]` placeholder at the bottom of [LICENSE](../../LICENSE).
-  - Add an Apache 2.0 `NOTICE` file (and optional `TRADEMARKS.md`) reserving the **Summon** name, logo, app icon, `com.summon.*` identifiers, and official signed builds under Apache 2.0 Section 6.
-  - Align copyright strings across [Info.plist](../../Summon/Resources/Info.plist) and [electron-builder.yml](../../windows/electron-builder.yml).
-  - Add `THIRD_PARTY_NOTICES.md` attributing bundled open-source packages (`SwiftTerm`, Lucide, Electron, `xterm.js`, `node-pty`, TipTap, `better-sqlite3`, React, etc.).
-- [ ] **OSS02 — Public-Facing `README.md` Rewrite**
-  - Rewrite [README.md](../../README.md) for external users and contributors: concise plain-English value pitch, hero demo video/GIF, official download links (**Mac App Store**, **macOS Direct**, **Windows**, **Build from Source**), transparent Open-Core / Apache 2.0 summary, Starter Board links, and up-to-date local build & test instructions across macOS, Windows, `backend/`, and `web/`.
-- [ ] **OSS03 — Standard Open-Source Community Files**
-  - Add `CONTRIBUTING.md` (local macOS Xcode/XcodeGen + Windows/Node setup, App Store sandbox vs. Direct rules, test commands, PR checklist).
-  - Add `SECURITY.md` (private vulnerability reporting process for terminal, clipboard, browser, and auth surfaces).
-  - Add `CODE_OF_CONDUCT.md` (Contributor Covenant).
-- [ ] **OSS04 — `.github/` CI Workflows, Templates & Funding Metadata**
-  - Add GitHub Actions CI workflows running macOS tests (`xcodebuild`), Windows checks (`typecheck`, `test`, `build`), backend/web checks, and `python3 scripts/check_docs_links.py` on pull requests.
-  - Add issue templates (macOS App Store Bug, macOS Direct Bug, Windows Bug, Feature Request, Community Starter Board) and a PR template.
-  - Optionally add `.github/FUNDING.yml` linking to official builds / sponsorship channels.
-- [ ] **OSS05 — Pre-Public Repository Hygiene & Git History Audit** *(Human review before flipping repo visibility to Public)*
-  - Neutralize internal personal/project notes and third-party inspiration URLs where desired (`"Mike"` in `AGENTS.md` / `.agents/`, internal AWS cost/account notes in [sync-auth-and-aws-hosting.md](../research/sync-auth-and-aws-hosting.md), legacy `"OpenLegend"` test/doc references, and external URL fixture in `SummonTests/GeometryAndLayoutTests.swift:169`).
-  - Verify `git log --format="%an <%ae>" | sort -u` contains no unintended private email addresses and confirm zero secrets or user stores exist in commit history before toggling `Macrofold/Summon` public on GitHub.
+- [ ] **EXP00 — Shared Polymorphic Schema, `zones` Table & Sync Wire Update**
+  - [ ] Expand `CardType` (+ unknown-case fallback) and `CardReference.options` in [Models.swift](../../Summon/Models/Models.swift) and [types.ts](../../windows/src/shared/types.ts); add `Card.allOutgoingReferencedCardIds` into `ReferenceGraph`.
+  - [ ] Bump `SummonSQLiteStore.swift` & `windows/src/main/sync/sqliteStore.ts` to `user_version = 2` (`app_bindings_json`, `presets_json`, `type_payload_json`, `zones`, local Peek/Pin/Placeholder columns).
+  - [ ] Update [001_initial_schema.sql](../../backend/migrations/001_initial_schema.sql), [sync-wire-v1.schema.json](../../shared/sync-contract/sync-wire-v1.schema.json), and [conflictResolver.ts](../../backend/src/sync/conflictResolver.ts) (`zone` entity, `presets` & `typePayload` field groups, `pro_unlocked_permanently`, generalized `assets` mime/ext).
+  - [ ] Verify round-trip SQLite, `.summon.json`, and sync conflict unit tests on macOS and Windows.
+- [ ] **EXP01 — `PlaceholderEngine`, Single-Surface Inline Merge-Tag Filler, Presets & Last Used**
+  - [ ] Implement `PlaceholderEngine.swift` & `placeholderEngine.ts` + shared test vectors (`shared/test-fixtures/placeholder-vectors.json`: `\{{` escapes, JSX `style={{ top: 0 }}` non-triggers, nested `{{Ticket={{clipboard}}}}`, graph deduplication).
+  - [ ] Build `InlineMergeTagFillerPopover.swift` (macOS `NSTextAttachmentViewProvider` inline pills) and `InlineMergeTagFillerModal.tsx` (Windows) with Preset dropdown, `+ Save Preset…`, `Remember Last Used`, `↓` recent values, and live multi-occurrence sync.
+  - [ ] Wire into `Snippet`, `Terminal`, and `Browser` activation paths + Card Editor `{{` autocomplete.
+  - [ ] Run isolated benchmark **`EXP-COMP-INLINE-PERF`** (`< 2 ms` keystroke update across 25 inline tags in Release `-O`).
+- [ ] **EXP08a — `550 ms` Hold-to-Peek, Tear-Off Pinning, App Auto-Profile Switching & `⌘K` Quick-Jump**
+  - [ ] Add `kEventHotKeyReleased` + `200 ms` modifier-release watchdog in [GlobalHotKeyManager.swift](../../Summon/App/GlobalHotKeyManager.swift) and `GetAsyncKeyState` poll in [win32Native.ts](../../windows/src/main/win32Native.ts) / [hotkeyManager.ts](../../windows/src/main/hotkeyManager.ts); wire `.pendingTapOrPeek` non-key state machine in `OverlayWindowController`.
+  - [ ] Run isolated experiment **`EXP-W1-PEEK-FOCUS`** (verify `0` focus-theft/blur events over Neovim/VS Code/Chrome and `0` auto-repeat flickers).
+  - [ ] Implement `PinnedCardsWindowManager.swift` & `pinnedWindowManager.ts` (`≤ 6` cap, opacity slider, Click-Through + `Option`/`Alt` hover unlock, screen-sharing exclusion, Menu Bar/Tray `Pinned Cards` menu, zero-restart `NSView`/`WebContentsView` handoff).
+  - [ ] Run isolated experiment **`EXP-W1-PIN-PASS`** (verify Click-Through + `Option`/`Alt` unlock including over elevated Windows apps).
+  - [ ] Implement `CrossPlatformAppCatalog`, pre-paint `applyAutoProfileSwitchIfNeeded` (`< 0.2 ms`), HUD `Lock Profile` pill, `⌘1`–`⌘9` / `Ctrl+1`–`Ctrl+9` hotkeys, and `QuickJumpModalView` / `QuickJumpModal.tsx` (`< 15 ms` at 3,000 cards).
 
 ---
 
-## 2. Proposed Feature Expansion Roadmap (`EXP01`–`EXP11` — Sequenced in [`docs/roadmap/mvp.md`](../roadmap/mvp.md))
+## 2. Wave 2 — Unified AI & Subscription Agents ([Wave 2 Design](../projects/ai-agents-and-wave2-design.md))
 
-> **Status & Shared Schema Architecture:** Feature specifications are complete in `docs/features/` and sequenced into a 3-wave MVP in [`docs/roadmap/mvp.md`](../roadmap/mvp.md) (with `Reference` and `Focus Timer` deferred post-MVP). **Agreed database/sync rule:** store new card-type properties in a **single versioned `type_payload_json` column** on `cards` (plus `zones` for Spatial Zones) across macOS SQLite, Windows SQLite, and AWS Postgres so card types evolve without multi-database column sprawl or sync schema churn. Runtime implementation awaits Wave 1 go-ahead.
+- [ ] **EXP09 — `< 1 ms` Token Estimator & `@Terminal` / `@AITask` Output Composition**
+  - [ ] Implement `TokenEstimator.swift` & `tokenEstimator.ts` + Card Editor footer badge & per-child breakdown popover.
+  - [ ] Wire ANSI-stripped `TerminalSession` scrollback (`last N` lines) and latest `AI Task` final Markdown into `ReferenceResolver`.
+  - [ ] Run isolated benchmark **`EXP-COMP-TOKEN-SPEED`** (`< 2 ms` p95 on `250 KB` composed prompt in Release `-O`).
+- [ ] **EXP07 — `Settings → AI & Agents`, `GitWorktreeManager`, `AI Task` & `AI Quick Chat` Cards**
+  - [ ] Build `AIAgentRegistry` + `AISettingsTabView` (off-main-actor login-shell `PATH` & WSL discovery for `claude`, `codex`, `gemini`, custom CLI profiles, 1-click `Sign In…` terminal, Keychain/`safeStorage` BYOK keys, Ollama probe, `#if canImport(FoundationModels)` macOS 26+ check).
+  - [ ] Build `GitWorktreeManager` (`worktrees/` storage, `git worktree add`, `0600` untracked `.env*` copy, dirty/unmerged 3-choice Clean Up guard, and Settings active-worktrees sweeper); run **`EXP-AI-WORKTREE-PERF`** (`0` main-thread frame drops).
+  - [ ] Implement `ClaudeCodeStreamAdapter` (`--input-format stream-json --output-format stream-json`, instant `control_request` → `.needsInput` Amber state & `control_response` approval), `CodexStreamAdapter` (`codex exec --json` + `resume`), `CustomPTYAdapter`, and `DirectLLMStreamClient`.
+  - [ ] Build `AITaskSessionManager` + `AITaskResultWindowView` / `AITaskResultWindow.tsx` (4 live badge states, OS notifications, app-switch Auto-Paste abort guard, collapsible thinking/tool trace, follow-up chat, Raw Terminal toggle); run **`EXP-AI-STREAM-ADAPTER`**.
+  - [ ] Build `AIQuickChatManager` + `AIQuickChatWindowView` / `AIQuickChatWindow.tsx` reusing `TerminalSession` (`780 × 560` default, Minimize, Pin, New Session, Clean Up). Verify `./scripts/verify_app_store_ready.sh` and `./scripts/build_direct.sh` both pass.
 
-- [ ] **EXP01 — *(Wave 1)* Inline Merge-Tag Placeholders (`{{...}}`), Saved Presets, Last Used & Generalized `@` Outputs**
-  - Specs: [Dynamic Variables & Live System Tokens](../features/composition/dynamic-variables-and-tokens.md), [Composable Card Outputs & Token Metrics](../features/composition/composable-outputs-and-token-metrics.md).
-  - Needs: Technical design for placeholder parser, single-surface **Inline Merge-Tag Filler** (embedded text/multi-line/dropdown/toggle tags with live multi-occurrence sync), portable per-card **Named Presets**, local **Last Used** recall, and cross-type `@` output resolvers (macOS + Windows).
-- [ ] **EXP02 — *(Wave 3)* Interactive Checklist Cards & Conditional `@` Clause Builders**
-  - Spec: [Checklist Cards](../features/cards/checklist-cards.md).
-  - Needs: `type_payload_json` schema (`checklist` type + ordered `items` + optional `linkedCardId` & `defaultChecked`), inline canvas card UI, undoable Reset, and item-level sync merge.
-- [ ] **EXP03 — *(Wave 3: Scratchpad · Post-MVP Deferred: Reference)* Rich-Markdown Scratchpad Cards (With Read-Only Cheat Sheet Lock)**
-  - Spec: [Scratchpad & Reference Cards](../features/cards/scratchpad-and-reference-cards.md).
-  - Needs (Wave 3): Rich-Markdown WYSIWYG/hybrid editor with contextual formatting bar (bold, italic, bullet/numbered lists, headings, inline checkboxes, code blocks, links, tables; one-way `@Scratchpad` outbound composition only) + 1-click Read-Only Lock (`🔒`). *(`Reference` Color Swatch Palettes & Lightbox Images deferred post-MVP.)*
-- [ ] **EXP04 — *(Wave 3)* Launcher Cards & Composable Macro Cards** *(Includes `OQ-CARD-06` Apple Shortcuts sandbox verification)*
-  - Spec: [Launcher & Macro Cards](../features/cards/launcher-and-macro-cards.md).
-  - Needs: Technical design verifying sandboxed macOS Apple Shortcuts behavior (`OQ-CARD-06`), Windows launcher/URI handling, cross-OS local overrides, and cycle-checked Macro runner (including parallel/sequential `AI Task` steps) with unified up-front input prompting.
-- [ ] **EXP05 — *(Deferred Post-MVP)* Focus Timer, Pomodoro & Stopwatch Cards**
-  - Spec: [Timer Cards](../features/cards/timer-cards.md).
-  - Needs (Post-MVP): Monotonic background timer service surviving overlay hide/profile switch/sleep, inline canvas dial/controls, built-in chimes, and non-activating completion banner.
-- [ ] **EXP06 — *(Wave 3)* File Board Cards (Cross-Space File, Screenshot & Brand Staging)** *(Includes `OQ-CARD-08` outward drag verification)*
-  - Spec: [File Board Cards](../features/cards/file-board-cards.md).
-  - Needs: Technical design for Managed Vault (`≤ 25 MB`/file, `≤ 100 MB`/board) + macOS security-scoped bookmark live shortcuts, `⌘V`/`Ctrl+V` screenshot/file paste, `Drag All` batch drag, and reliable outward OS drag while fading the overlay (`OQ-CARD-08`).
-- [ ] **EXP07 — *(Wave 2)* Unified `Settings → AI & Agents`, `AI Task` Cards & `AI Quick Chat` Cards** *(Includes `OQ-AI-02` & `OQ-AI-03`)*
-  - Specs: [AI Models & Agent Settings](../features/ai/ai-models-and-agent-settings.md), [AI Task Cards](../features/ai/ai-task-cards.md), [AI Quick Chat Cards](../features/ai/ai-quick-chat-cards.md).
-  - Needs: Technical design for CLI Agent subscription discovery/sign-in (`Claude Code`, `Codex`, `Gemini CLI`, custom harnesses), structured stream parsing + PTY fallback (`OQ-AI-03`), isolated Git worktree creation + `.env` copy + dirty-worktree cleanup guard, 4-state badges + OS notifications (`Running` / `Needs Input` / `Finished` / `Failed`), UI-fied Result & Follow-Up Chat window, On-Device Apple Foundation Models gating (`OQ-AI-02`), local Ollama/BYOK Keychain clients, and self-contained resizable `AI Quick Chat` terminal windows.
-- [ ] **EXP08 — *(Wave 1: Peek, Pinning, Auto-Switch, Quick-Jump · Wave 3: Spatial Zones)* Spatial Flow Multipliers** *(Includes `OQ-FLOW-01` click-through modifier unlock)*
-  - Specs: [Tear-Off Pinning & Hold-to-Peek](../features/workspace/tear-off-pinning-and-hold-to-peek.md), [Context Switching, Zones & Quick-Jump](../features/workspace/context-switching-zones-and-quick-jump.md).
-  - Needs: `550 ms` press-and-hold Peek mode (with key-repeat suppression), independent floating pinned windows + Click-Through modifier unlock (`OQ-FLOW-01`), frontmost app-binding matcher, `⌘K`/`Ctrl+K` Quick-Jump palette (Wave 1), and Spatial Zones with independent resizable `expandedFrame` & `collapsedFrame` shapes (Wave 3).
-- [ ] **EXP09 — *(Wave 2)* Live Resolved Token/Word/Char Counter & Terminal / AI Task `@` Output Composition**
-  - Spec: [Composable Card Outputs & Token Metrics](../features/composition/composable-outputs-and-token-metrics.md) + [Terminal Cards](../features/cards/terminal-cards.md).
-  - Needs: Fast off-main-actor BPE-calibrated local token counter with per-child breakdown popover, and clean ANSI-stripped line-buffer extraction from active Terminal sessions.
-- [ ] **EXP10 — *(Wave 3)* First-Run Onboarding Welcome Card, Curated `.summon.json` Starter Boards & File Association** *(Includes `OQ-FLOW-06`)*
-  - Spec: [Onboarding & Starter Boards](../features/workspace/onboarding-and-starter-boards.md).
-  - Needs: Curated `.summon.json` starter templates, calm first-run picker, Starter Gallery, and `.summon.json` OS file association (`OQ-FLOW-06`).
-- [ ] **EXP11 — *(Wave 3)* Open-Core Basic vs. `$29` Pro / `$3.99/mo` Cloud Sync Entitlement Enforcement** *(Includes `OQ-DIST-04` channel choice)*
-  - Spec: [Open-Core Tiers & Entitlements](../features/distribution/open-core-tiers-and-entitlements.md).
-  - Needs: Local feature gating (Basic vs. `$29` one-time Pro vs. `$3.99/mo` Cloud Sync, avoiding dead-end card caps before live billing is active), non-destructive downgrade behavior, Stripe checkout wiring (plus StoreKit 2 only if Mac App Store listing is chosen under `OQ-DIST-04`), and self-build dev defaults.
+---
+
+## 3. Wave 3 — Workbench Cards, Spatial Zones, Open-Source Prep & Billing ([Wave 3 Design](../projects/workbench-cards-and-wave3-design.md))
+
+- [ ] **EXP03 — Rich-Markdown `Scratchpad` Cards (With Read-Only Cheat Sheet Lock)**
+  - [ ] Build `MarkdownTextView.swift` + `ScratchpadCardBodyView.swift` (macOS) and TipTap `ScratchpadCardBody.tsx` (Windows) with contextual formatting bar, `⌘K`/`Ctrl+K` link popover precedence, `🔒` Read-Only Lock, `5 s` Undo Clear + revision snapshot, Tier 3 search indexing, and outbound `@Scratchpad` output.
+  - [ ] Run isolated benchmark **`EXP-W3-SCRATCH-BOOT`** (`10` Scratchpads add `< 15 ms` to cold summon).
+- [ ] **EXP02 — Interactive `Checklist` Cards & Conditional `@` Clauses**
+  - [ ] Build `ChecklistCardBodyView` / `ChecklistCardBody.tsx` (`≤ 200` cap, virtualized `> 40`), item-level LWW merge in `conflictResolver.ts`, `ReferenceGraph` `linkedCardId` edges, undoable Reset, and `@Checklist` conditional clause expansion.
+- [ ] **EXP08b — Dual-Shape Minimizable `Spatial Zones`**
+  - [ ] Build Layer 2.5 `SpatialZonesLayer`, independent 8-edge-resizable `expandedFrame` & `collapsedFrame` (`112 × 112` default square), transient 120 Hz `activeZoneDrag` GPU offset (`Option`/`Alt` frame-only drag), pass-through interior click dismissal, and minimized running-glow dot bubbling.
+  - [ ] Run isolated benchmark **`EXP-W3-ZONE-DRAG`** (`< 1 ms` per tick dragging 30 cards, `0` mid-drag SQLite writes).
+- [ ] **EXP06 — Cross-Space `File Board` Cards**
+  - [ ] Extend `ImageAssetStore` / `assetsHandler.ts` with `vault/<sha256>.<ext>` (`≤ 25 MB`/file, `≤ 100 MB`/board, 1-click Local Shortcut fallback), security-scoped bookmarks in `card_local_overrides`, `⌘V`/`Ctrl+V` screenshot/file paste, Quick Look / Preview, and alpha-fade `NSDraggingSession` / Windows `Drag All`.
+  - [ ] Run isolated experiment **`EXP-W3-FILE-DRAG`** (verify native single-file & multi-file `Drag All` drops across macOS Spaces and Windows Explorer/Slack/Mail).
+- [ ] **EXP04 & EXP10 — `Launcher` & `Macro` Cards + Starter Boards & `.summon.json` File Association**
+  - [ ] Build `LauncherExecutor` (`/usr/bin/shortcuts run` on Direct, `shortcuts://run-shortcut` on Sandbox, scheme-validated URLs/paths) and `MacroExecutionEngine` (`≤ 25` flattened steps, cycle guard, unified up-front placeholder prompt, parallel/sequential `AI Task` steps).
+  - [ ] Bundle 5 curated `.summon.json` Starter Boards, first-run welcome picker, and `.summon.json` OS file association (`Info.plist` UTI + `electron-builder.yml` `fileAssociations` → Import Preview Modal).
+- [ ] **OSS01–OSS05 — Public Apache 2.0 Repository Readiness (`Copyright © 2026 Macrofold`)**
+  - [ ] **OSS01:** Update [LICENSE](../../LICENSE) (`Copyright © 2026 Macrofold`), add `NOTICE` (Apache 2.0 Section 6 **Summon** trademark reservation) and `THIRD_PARTY_NOTICES.md`, and align [Info.plist](../../Summon/Resources/Info.plist) & [electron-builder.yml](../../windows/electron-builder.yml).
+  - [ ] **OSS02:** Rewrite public [README.md](../../README.md) (`Summon Direct` `.dmg` + Homebrew + Windows + Build from Source, Starter Boards, Open-Core overview).
+  - [ ] **OSS03 & OSS04:** Add `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `.github/workflows/ci.yml` (`xcodebuild`, Windows `typecheck`/`test`/`build`, backend/web tests, `check_docs_links.py`), and issue/PR templates.
+  - [ ] **OSS05:** Audit internal notes/fixtures and verify `git log` author emails & zero secrets before flipping `Macrofold/Summon` public *(human review gate)*.
+- [ ] **EXP11 — `$29` One-Time Pro + `$3.99/mo` Cloud Sync Entitlements & Live Billing Switch-On**
+  - [ ] Split `hasLocalPro` (`$29` Stripe `mode: 'payment'` / 14-day trial / unsigned OSS dev build) from `hasCloudSync` (`$3.99/mo` Stripe `mode: 'subscription'` / 14-day trial) across `backend/src/billing/`, `Summon/`, `windows/`, and `web/`, keeping `FEATURE_ENFORCE_PAID_GATES = false` until live credentials are active.
+  - [ ] Provision live Auth0 + Stripe (`$29` Pro + `$3.99/mo` Cloud Sync) production keys when ready to charge *(human/account-gated, tracked alongside [Personal Cloud Sync](personal-cloud-sync.md) `SYN04`–`SYN06`)*.
+
+---
+
+## 4. Explicitly Deferred Post-MVP
+
+- [ ] **EXP05 — *(Deferred Post-MVP)* Focus Timer (`timer`) & `Reference` (`reference`) Cards**
+  - Specs preserved in [Timer Cards](../features/cards/timer-cards.md) and [Scratchpad & Reference Cards §3](../features/cards/scratchpad-and-reference-cards.md#3-visual-reference-cards-cardtype--reference--deferred-post-mvp); revisit only if user demand warrants post-MVP.

@@ -8,8 +8,9 @@
 
 ## Maintained records
 
+- Technical Design: [Wave 2: Unified AI & Subscription Agents Design](../../projects/ai-agents-and-wave2-design.md)
 - Implementation & TODOs: [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md) (`EXP07`)
-- Open Questions: [Needs Design & Open Decisions](../../maintainers/needs-design.md) (`OQ-AI-*`)
+- Open Questions: [Needs Design & Open Decisions](../../maintainers/needs-design.md) *(all `OQ-AI-*` resolved)*
 
 ---
 
@@ -25,7 +26,7 @@ Once a subscription agent, API key, or local model is enabled in `Settings → A
 
 | Category | Supported Providers | How Authentication & Execution Work | macOS App Store | macOS Direct | Windows Direct |
 | --- | --- | --- | --- | --- | --- |
-| **1. Subscription CLI Agents** *(Harness Agents)* | **Claude Code**, **Codex**, **Gemini CLI**, plus **Custom CLI Agent** | Uses the user's existing local CLI tool and subscription login in their terminal environment—zero API key required unless desired. Can read/edit files, run tools, and manage sessions. | Unavailable *(displays calm informational note explaining local CLI execution requires Summon Direct)* | **Full** | **Full** *(native Windows CLI or inside selected WSL distro!)* |
+| **1. Subscription CLI Agents** *(Harness Agents)* | **Claude Code**, **Codex**, **Gemini CLI**, plus **Custom CLI Agent** | Uses the user's existing local CLI tool and subscription login in their terminal environment—zero API key required unless desired. Can read/edit files, run tools, and manage sessions. | Omitted at compile time (`#if DIRECT_DISTRIBUTION`) | **Full** | **Full** *(native Windows CLI or inside selected WSL distro!)* |
 | **2. API Key Providers (BYOK)** | **Anthropic (Claude)**, **OpenAI**, **Google Gemini**, **OpenRouter / Custom HTTPS OpenAI-Compatible** | Direct HTTPS requests from the user's computer to the provider using the user's own API key (stored strictly in macOS Keychain / Windows Credential Manager). | **Full** | **Full** | **Full** |
 | **3. Local Model Servers** | **Ollama**, **LM Studio**, or custom localhost OpenAI-compatible server | Connects over localhost loopback (`127.0.0.1`) with 1-click **"Detect Installed Models"**—100% offline. | **Full** | **Full** | **Full** |
 | **4. On-Device Apple Intelligence** | **Apple Foundation Models** | System built-in on-device language model—zero setup, zero network, zero cost. | **Full** *(macOS 26+ Apple Silicon)* | **Full** *(macOS 26+ Apple Silicon)* | N/A *(macOS-only system model)* |
@@ -62,7 +63,7 @@ Whenever a user picks an AI model/agent (such as inside an **AI Task** card, **A
 ### 4.3 Graceful Cross-Device & Cross-Edition Fallback
 When a workspace is synced or imported onto another computer (e.g., macOS Direct → Windows Direct, or Direct → Mac App Store):
 - Cards store a **non-secret provider & model identifier** (e.g., `agent:claude-code / opus` or `byok:anthropic / claude-sonnet`).
-- If that provider/key is not yet configured on the current computer—or if a CLI Agent card is viewed inside the Mac App Store edition—the card preserves its stored selection untouched (never corrupting the synced card!) and shows a calm, actionable inline notice (`"Set up Claude API key in AI Settings…"` or `"CLI Agent execution requires Summon Direct — switch to an API Key or Apple Intelligence model to run here"`).
+- If that provider/key is not yet configured on the current computer—or if a synced CLI Agent card is opened inside a sandboxed build—the card preserves its stored selection untouched (never corrupting the synced card!) and shows a calm inline prompt (`"Set up Claude API key in AI Settings…"` or `"Switch to an API Key or Apple Intelligence model to run on this device"`).
 
 ---
 
@@ -84,9 +85,9 @@ When a workspace is synced or imported onto another computer (e.g., macOS Direct
 
 ---
 
-## 7. Open Questions & Needs-Design Items
+## 7. Resolved Design Decisions
 
-| ID | Topic | Status | Recommended Default / Notes |
+| ID | Topic | Status | Decision |
 | --- | --- | --- | --- |
-| `OQ-AI-01` | Supporting user-defined **Custom CLI Agent** profiles (command template + arguments) alongside built-in presets (`Claude Code`, `Codex`, `Gemini CLI`) | Open | Include a simple `"Custom CLI Agent…"` option in `Settings → AI & Agents` so open-source and new CLI harnesses (`aider`, `goose`, `opencode`, internal company CLIs) work without waiting for a Summon app update. |
-| `OQ-AI-02` | Runtime detection of macOS 26+ On-Device Apple Foundation Models across Intel Macs, macOS 14–15, and Windows | Needs scoped design | Detect availability cleanly at runtime so unsupported OS/hardware hides or dims On-Device Apple Intelligence with a clear compatibility note instead of failing on click. |
+| `OQ-AI-01` | Supporting user-defined **Custom CLI Agent** profiles alongside built-in presets (`Claude Code`, `Codex`, `Gemini CLI`) | **Resolved** | Stored locally in `local_device_state.custom_cli_agents_json` and executed via `CustomPTYAdapter` ([Wave 2 Design §3.1](../../projects/ai-agents-and-wave2-design.md#31-login-shell-path--wsl-cli-discovery-off-main-actor)). |
+| `OQ-AI-02` | Runtime detection of macOS 26+ On-Device Apple Foundation Models across Intel Macs, macOS 14–15, and Windows | **Resolved** | Guarded via `#if canImport(FoundationModels)` + `#available(macOS 26.0, *)` + `SystemLanguageModel.default.availability` ([Wave 2 Design §3.2](../../projects/ai-agents-and-wave2-design.md#32-on-device-apple-intelligence-oq-ai-02-resolved)). |

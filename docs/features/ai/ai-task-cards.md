@@ -8,8 +8,9 @@
 
 ## Maintained records
 
+- Technical Design: [Wave 2: Unified AI & Subscription Agents Design](../../projects/ai-agents-and-wave2-design.md)
 - Implementation & TODOs: [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md) (`EXP07`)
-- Open Questions: [Needs Design & Open Decisions](../../maintainers/needs-design.md) (`OQ-AI-*`)
+- Open Questions: [Needs Design & Open Decisions](../../maintainers/needs-design.md) *(all `OQ-AI-*` resolved)*
 
 ---
 
@@ -149,10 +150,10 @@ Clicking a running, waiting, or finished `AI Task` card opens its movable, 8-edg
 
 ---
 
-## 8. Open Questions & Needs-Design Items
+## 8. Resolved Design Decisions
 
-| ID | Topic | Status | Recommended Default / Notes |
+| ID | Topic | Status | Decision |
 | --- | --- | --- | --- |
-| `OQ-AI-03` | Structured stream parsing vs. PTY fallback across different CLI agent versions (`Claude Code`, `Codex`, custom CLIs) | Needs scoped design | Use native structured JSON event streaming + session-ID resume where supported (`claude`, `codex`) for crisp UI-fied thinking/tool blocks and reliable `Needs Input` detection, with automatic clean ANSI-stripped PTY fallback for arbitrary custom CLI agents. |
-| `OQ-AI-04` | Default disk location for Summon-managed temporary Git worktrees | Open | Store under a clean, predictable user-local directory (`~/.summon/worktrees/<repo>-<runId>` on macOS / `%LOCALAPPDATA%\Summon\worktrees\` on Windows) so worktrees never pollute the repository's parent folder, with a global **"Manage Active Worktrees"** list in `Settings → AI & Agents` to spot and clean up any orphaned worktrees anytime! |
-| `OQ-AI-05` | Aborting `Auto-Paste` if the user switched applications while an `AI Task` was running | Open | **Strictly abort synthetic Auto-Paste** if the frontmost external app changed since the task started; copy to clipboard and show a calm toast instead so output never pastes into the wrong window. |
+| `OQ-AI-03` | Structured stream parsing vs. PTY fallback across CLI agent versions (`Claude Code`, `Codex`, custom CLIs) | **Resolved** | Bidirectional NDJSON (`claude --input-format stream-json --output-format stream-json` with `control_request`/`control_response` & `--resume`) and JSONL (`codex exec --json` + `resume`), plus `CustomPTYAdapter` fallback ([Wave 2 Design §4](../../projects/ai-agents-and-wave2-design.md#4-verified-cli-harness-stream-adapters-oq-ai-03-resolved)). |
+| `OQ-AI-04` | Default disk location for Summon-managed temporary Git worktrees | **Resolved** | Managed inside Summon's local app support `worktrees/` directory with a global **Active Worktrees** cleanup list in `Settings → AI & Agents` ([Wave 2 Design §5](../../projects/ai-agents-and-wave2-design.md#5-isolated-git-worktree-lifecycle-gitworktreemanager--oq-ai-04-resolved)). |
+| `OQ-AI-05` | Aborting `Auto-Paste` if the user switched applications while an `AI Task` was running | **Resolved** | Record originating external PID / HWND at task start; strictly abort synthetic paste and copy to clipboard with a non-activating toast if the foreground window changed ([Wave 2 Design §6](../../projects/ai-agents-and-wave2-design.md#6-notifications-auto-paste-guard-oq-ai-05--ai-quick-chat-oq-ai-06)). |

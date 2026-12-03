@@ -1,6 +1,6 @@
 # Feature Spec: AI Quick Chat Cards (`ai_chat` — Instant Self-Contained Agent Sessions)
 
-- **Applies To:** macOS Direct Edition, Windows Direct Edition *(On macOS App Store Edition, displays an honest notice explaining that embedded local CLI agent terminals require Summon Direct—or offers switching to a lightweight API-key / On-Device chat card if desired; see `OQ-AI-06`)*
+- **Applies To:** macOS Direct Edition, Windows Direct Edition *(Omitted from New Card creation in App-Sandboxed builds via `#if DIRECT_DISTRIBUTION`; if a synced `ai_chat` card is viewed in a sandboxed build, preserves the card intact with a calm read-only notice)*
 - **Status:** Canonical Target Specification *(Proposed — not yet implemented; see [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
 - **Tier:** **Pro** *(with non-destructive downgrade guarantees; see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
 - **Related Specs:** [AI Models & Agent Settings](./ai-models-and-agent-settings.md), [AI Task Cards](./ai-task-cards.md), [Terminal Cards](../cards/terminal-cards.md), [Tear-Off Pinning & Hold-to-Peek](../workspace/tear-off-pinning-and-hold-to-peek.md), [Overlay Lifecycle & Focus](../platform/overlay-lifecycle-and-focus.md)
@@ -8,8 +8,9 @@
 
 ## Maintained records
 
+- Technical Design: [Wave 2: Unified AI & Subscription Agents Design](../../projects/ai-agents-and-wave2-design.md)
 - Implementation & TODOs: [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md) (`EXP07`)
-- Open Questions: [Needs Design & Open Decisions](../../maintainers/needs-design.md) (`OQ-AI-*`)
+- Open Questions: [Needs Design & Open Decisions](../../maintainers/needs-design.md) *(all `OQ-AI-*` resolved)*
 
 ---
 

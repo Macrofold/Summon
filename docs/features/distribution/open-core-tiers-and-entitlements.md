@@ -6,8 +6,9 @@
 
 ## Maintained records
 
+- Technical Design: [Wave 3: Workbench Cards, Spatial Zones & Billing Design](../../projects/workbench-cards-and-wave3-design.md)
 - Implementation & TODOs: [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md) (`OSS01`–`OSS05`, `EXP11`) · [Personal Cloud Sync Tracker](../../maintainers/personal-cloud-sync.md)
-- Open Questions: [Needs Design & Open Decisions](../../maintainers/needs-design.md) (`OQ-DIST-*`)
+- Open Questions: [Needs Design & Open Decisions](../../maintainers/needs-design.md) *(all `OQ-DIST-*` resolved)*
 
 ---
 
@@ -86,11 +87,11 @@ Because Summon's full monorepo (`Macrofold/Summon`) is open source under **Apach
 
 ---
 
-## 6. Resolved & Open Decisions
+## 6. Resolved Design Decisions
 
-| ID | Topic | Status | Decision / Notes |
+| ID | Topic | Status | Decision |
 | --- | --- | --- | --- |
-| `OQ-DIST-01` | Pro & Cloud Sync pricing structure | **Resolved** | **`$29` one-time perpetual unlock** for **Summon Pro** (all local Pro features unlocked permanently) + **`$3.99/month`** optional recurring subscription for cross-device **Personal Cloud Sync** & 90-day Cloud Version History. |
-| `OQ-DIST-02` | Exact behavior of local Pro feature gates in unsigned/self-compiled open-source builds | Open | Default local/unsigned open-source developer builds so contributors can develop, run, and test all local features freely (while official Release-signed Macrofold builds enforce the canonical Basic/Pro entitlement state cleanly, with a developer tier-preview toggle for testing both tiers). |
-| `OQ-DIST-03` | Official copyright holder entity string across license, notice, and app packaging metadata | Decision required | Confirm whether the canonical copyright string should read `Copyright © 2026 Macrofold` (cleanest for trademark/company alignment with `Macrofold/Summon`) or `Copyright © 2026 Summon Contributors`. |
-| `OQ-DIST-04` | Mac App Store distribution strategy vs. `Summon Direct`-first launch | Decision required | Apple App Review rejects Mac App Store apps that prompt users to download an outside Direct build. Decide whether to launch **`Summon Direct` only** for MVP (recommended—100% features + single Stripe billing stack) while keeping `./scripts/verify_app_store_ready.sh` healthy in CI, or also publish a separate sandboxed Mac App Store listing with Direct-only features silently hidden. |
+| `OQ-DIST-01` | Pro & Cloud Sync pricing structure | **Resolved** | **`$29` one-time perpetual unlock** for **Summon Pro** (`pro_unlocked_permanently`) + **`$3.99/month`** optional recurring subscription for cross-device **Personal Cloud Sync** & 90-day Cloud Version History ([Wave 3 Design §7.2](../../projects/workbench-cards-and-wave3-design.md#72-open-core-entitlements--stripe-wiring-exp11--resolves-oq-dist-02-oq-dist-03-oq-dist-04)). |
+| `OQ-DIST-02` | Exact behavior of local Pro feature gates in unsigned/self-compiled open-source builds | **Resolved** | Unsigned open-source developer builds unlock local features out of the box (overrideable via `SUMMON_SIMULATE_TIER=basic` for testing); official signed Macrofold builds enforce canonical entitlements once live Stripe checkout is enabled ([Wave 3 Design §7.2](../../projects/workbench-cards-and-wave3-design.md#72-open-core-entitlements--stripe-wiring-exp11--resolves-oq-dist-02-oq-dist-03-oq-dist-04)). |
+| `OQ-DIST-03` | Official copyright holder entity string across license, notice, and app packaging metadata | **Resolved** | **`Copyright © 2026 Macrofold`** across `LICENSE`, `NOTICE`, `Info.plist`, and `electron-builder.yml`, reserving **Summon** trademarks under Apache 2.0 Section 6 ([Wave 3 Design §7.2](../../projects/workbench-cards-and-wave3-design.md#72-open-core-entitlements--stripe-wiring-exp11--resolves-oq-dist-02-oq-dist-03-oq-dist-04)). |
+| `OQ-DIST-04` | Mac App Store distribution strategy vs. `Summon Direct`-first launch | **Resolved** | Launch **`Summon Direct`** (notarized `.dmg` + Homebrew Cask + Windows NSIS installer) for MVP so 100% of features and single-stack Stripe checkout work immediately, while keeping `./scripts/verify_app_store_ready.sh` passing in CI for optional future Mac App Store publication. |

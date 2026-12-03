@@ -48,18 +48,18 @@ Summon ships as **two macOS editions** (to accommodate Mac App Store sandbox rul
 | **Distribution Model** | App-Sandboxed (Mac App Store) | Unsandboxed (Direct Download) | Unsandboxed (Direct Installer) |
 | **Floating Overlay & Global Hotkey** | Full (`⌃Space` default) | Full (`⌃Space` default) | Full (`Ctrl+Space` default) |
 | **Snippet Cards (`@` References, Variables & Copy)** | Copy to clipboard (manual `⌘V`) + dynamic `{{variables}}` & token counts | Copy + optional Auto-Paste (`⌘V`) + dynamic `{{variables}}` & token counts | Copy + optional Auto-Paste (`Ctrl+V` + elevated fallback toast) + dynamic `{{variables}}` & token counts |
-| **Terminal Cards (Live Interactive PTY & `@` Output)** | Unavailable (explains Direct edition) | Full (login shell, interactive mini-terminal, `@` output composition) | Full (per-card Shell Selector: Default / PowerShell / WSL / Git Bash / CMD, `@` output composition) |
+| **Terminal Cards (Live Interactive PTY & `@` Output)** | Omitted in App Sandbox (`#if DIRECT_DISTRIBUTION`) | Full (login shell, interactive mini-terminal, `@` output composition) | Full (per-card Shell Selector: Default / PowerShell / WSL / Git Bash / CMD, `@` output composition) |
 | **Browser Cards (Persistent Cookies)** | Full | Full | Full |
-| **Checklist, Rich-Markdown Scratchpad, Reference & Focus Timer Cards** *(Target)* | Full | Full | Full |
-| **Launcher & Composable Macro Cards** *(Target)* | Full (URLs, deep links, Apple Shortcuts, Macros; CLI Terminal/Agent steps gracefully skipped) | Full (incl. Terminal & CLI Agent steps) | Full (URLs, launchers, Macros incl. Terminal & CLI Agent steps; Apple Shortcut cards support local Windows overrides) |
+| **Checklist & Rich-Markdown Scratchpad Cards** *(Target; `Reference` & `Focus Timer` Post-MVP)* | Full | Full | Full |
+| **Launcher & Composable Macro Cards** *(Target)* | Full (URLs, deep links, Apple Shortcuts, Macros) | Full (incl. Terminal & CLI Agent steps) | Full (URLs, launchers, Macros incl. Terminal & CLI Agent steps; Apple Shortcut cards support local Windows overrides) |
 | **File Board Cards (Cross-Space File, Screenshot & Brand Staging)** *(Target)* | Full (Managed Vault + security-scoped local shortcuts) | Full (Managed Vault + live local shortcuts) | Full (Managed Vault + live local shortcuts) |
-| **AI Task & AI Quick Chat Cards (`Settings → AI & Agents`)** *(Target)* | `AI Task` via Apple Intelligence (macOS 26+), local Ollama, or BYOK API keys *(CLI Agent subscriptions & `AI Quick Chat` explain Direct edition)* | **Full** (`Claude Code` / `Codex` CLI subscriptions + isolated Git worktrees, Apple Intelligence, Ollama, BYOK API keys, & floating `AI Quick Chat`) | **Full** (`Claude Code` / `Codex` CLI subscriptions native or WSL + isolated Git worktrees, Ollama, BYOK API keys, & floating `AI Quick Chat`) |
+| **AI Task & AI Quick Chat Cards (`Settings → AI & Agents`)** *(Target)* | `AI Task` via Apple Intelligence (macOS 26+), local Ollama, or BYOK API keys *(CLI Agent subscriptions & `AI Quick Chat` omitted in App Sandbox)* | **Full** (`Claude Code` / `Codex` CLI subscriptions + isolated Git worktrees, Apple Intelligence, Ollama, BYOK API keys, & floating `AI Quick Chat`) | **Full** (`Claude Code` / `Codex` CLI subscriptions native or WSL + isolated Git worktrees, Ollama, BYOK API keys, & floating `AI Quick Chat`) |
 | **`550 ms` Hold-to-Peek, Tear-Off Pinning, Dual-Shape Spatial Zones, Auto-Profile Switching & Quick-Jump** *(Target)* | Full | Full | Full |
 | **18 Themes, Theme Studio & Backdrop Blur** | Full (Basic: 4 themes; Pro: all 18 + Theme Studio) | Full (Basic: 4 themes; Pro: all 18 + Theme Studio + optical blur) | Full (Basic: 4 themes; Pro: all 18 + Theme Studio; phased rollout §4) |
 | **Same-Machine Unified Storage** | Shared macOS App Group with Direct | Shared macOS App Group with App Store | Single unified Windows local data directory |
 | **Portable JSON Export / Import (`.summon.json`) & Starter Boards** | Full | Full | Full |
 | **Personal Cloud Sync & Version History** | Opt-in ([`sync/`](./sync/README.md)) | Opt-in ([`sync/`](./sync/README.md)) | Opt-in ([`sync/`](./sync/README.md)) |
-| **Open-Core Tier Model & License** | Basic (Free) / Pro (StoreKit 2 IAP); Apache 2.0 source | Basic (Free) / Pro (Stripe via Account); Apache 2.0 source | Basic (Free) / Pro (Stripe via Account); Apache 2.0 source |
+| **Open-Core Tier Model & License** | Basic (`$0`) / Pro (`$29` one-time) / Cloud Sync (`$3.99/mo`); Apache 2.0 source *(optional post-MVP channel)* | **Primary MVP Channel:** Basic (`$0`) / Pro (`$29` one-time) / Cloud Sync (`$3.99/mo`) via Stripe; Apache 2.0 source | **Primary MVP Channel:** Basic (`$0`) / Pro (`$29` one-time) / Cloud Sync (`$3.99/mo`) via Stripe; Apache 2.0 source |
 
 ---
 
@@ -77,16 +77,15 @@ While every specification in `docs/features/` defines **full 1:1 target parity**
 
 ## 5. Related Documentation
 
-- **Maintainer TODOs & Delivery Trackers:** [`docs/maintainers/README.md`](../maintainers/README.md) & [`docs/maintainers/needs-design.md`](../maintainers/needs-design.md) — Active implementation status, verification gates, and consolidated open design questions.
-- **Active Technical Designs (`docs/projects/`):** [`unified-storage-app-group-plan.md`](../projects/unified-storage-app-group-plan.md) (macOS App Group storage), [`portable-storage-and-json-io-design.md`](../projects/portable-storage-and-json-io-design.md) (`local.json` split, `~/` normalization & `.summon.json` export/import), and [`windows-direct-parity-design.md`](../projects/windows-direct-parity-design.md) (Windows Direct Edition Phases W1–W3).
-- **Product Vision & Future Expansion:** [`PRODUCT_IDEAS.md`](../../PRODUCT_IDEAS.md) — Long-term roadmap (dynamic fill-in variables, checklists, tear-off pinning, hold-to-peek, cloud sync, multiplayer).
+- **Maintainer TODOs & Delivery Trackers:** [`docs/maintainers/README.md`](../maintainers/README.md), [`docs/maintainers/open-source-and-v2-expansion.md`](../maintainers/open-source-and-v2-expansion.md), & [`docs/maintainers/needs-design.md`](../maintainers/needs-design.md).
+- **MVP Rollout & Active Technical Designs (`docs/roadmap/` & `docs/projects/`):** [`mvp.md`](../roadmap/mvp.md) (3-wave MVP sequence), [`composable-foundation-and-wave1-design.md`](../projects/composable-foundation-and-wave1-design.md) (Wave 1), [`ai-agents-and-wave2-design.md`](../projects/ai-agents-and-wave2-design.md) (Wave 2), [`workbench-cards-and-wave3-design.md`](../projects/workbench-cards-and-wave3-design.md) (Wave 3), [`personal-cloud-sync-design.md`](../projects/personal-cloud-sync-design.md), and [`windows-direct-parity-design.md`](../projects/windows-direct-parity-design.md).
+- **Product Vision & Future Expansion:** [`PRODUCT_IDEAS.md`](../../PRODUCT_IDEAS.md) — Long-term roadmap & moonshots.
 - **Mac App Store Submission & Audit:** [`APP_STORE_SUBMISSION.md`](../../APP_STORE_SUBMISSION.md) — macOS App Store packaging, privacy, and verification checklist.
 - **Project Overview & Benchmarks:** [`README.md`](../../README.md) — Current macOS build summary and verified performance benchmarks.
-- **Personal Cloud Sync & Auth Research:** [`docs/features/sync/`](./sync/README.md) & [`docs/research/sync-auth-and-aws-hosting.md`](../research/sync-auth-and-aws-hosting.md) — Opt-in personal cloud sync, authentication (Email/Password, Google, Sign in with Apple), granular sync controls, and Notion/Google Docs-style version history (distinct from future Multiplayer team collaboration). All data contracts in [`storage/`](./storage/README.md) remain forward-compatible with both.
+- **Personal Cloud Sync & Auth Research:** [`docs/features/sync/`](./sync/README.md) & [`docs/research/sync-auth-and-aws-hosting.md`](../research/sync-auth-and-aws-hosting.md) — Opt-in personal cloud sync, authentication, granular sync controls, and version history.
 
 ---
 
 ## 6. Open Questions Status
 
-- **v1.0–v1.5 Foundation & Sync Specs (`platform/`, core `workspace/`, core `cards/`, `appearance/`, `storage/`, `sync/`):** All product and UX decisions are **resolved and incorporated directly into each specification**.
-- **Target Expansion & Open-Core Distribution Specs (`composition/`, `ai/`, expanded `cards/`, `workspace/` flow multipliers & onboarding, `distribution/`):** Open product decisions and technical-design follow-ups (`OQ-COMP-*`, `OQ-CARD-*`, `OQ-AI-*`, `OQ-FLOW-*`, `OQ-DIST-*`) are tracked in each owning spec and rolled up in [`docs/maintainers/needs-design.md`](../maintainers/needs-design.md) and [`docs/maintainers/open-source-and-v2-expansion.md`](../maintainers/open-source-and-v2-expansion.md).
+- **v1.0–v1.5 Foundation, Cloud Sync & MVP Waves 1–3 (`platform/`, `workspace/`, `composition/`, `ai/`, MVP `cards/`, `appearance/`, `storage/`, `sync/`, `distribution/`):** All MVP product and technical design decisions are **resolved and designed** across [`docs/projects/`](../projects/README.md) (0 open MVP blockers; only deferred post-MVP `Reference` / `Focus Timer` items remain parked in [`docs/maintainers/needs-design.md`](../maintainers/needs-design.md)).

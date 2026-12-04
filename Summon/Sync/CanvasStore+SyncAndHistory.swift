@@ -269,6 +269,8 @@ extension CanvasStore {
             || prev.imageAssetId != next.imageAssetId
             || prev.backgroundColorHex != next.backgroundColorHex
             || prev.foregroundColorHex != next.foregroundColorHex
+            || prev.darkBackgroundColorHex != next.darkBackgroundColorHex
+            || prev.darkForegroundColorHex != next.darkForegroundColorHex
             || prev.colorPresetId != next.colorPresetId {
             changed.append(.appearance)
         }

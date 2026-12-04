@@ -311,9 +311,8 @@ private struct MasterListRowView: View {
         let glowColor = ColorPalette.color(fromHex: store.settings.runningGlowColorHex)
 
         HStack(alignment: .center, spacing: 8) {
-            // Clicking a card in the Cards dropdown focuses it, flashes its glow, and closes the dropdown cleanly
+            // Clicking a card in the Cards dropdown focuses it and flashes its glow while keeping the list open
             Button {
-                store.isMasterListDropdownOpen = false
                 if card.isDedicatedVisible {
                     store.bringCardToFront(cardId: card.id)
                     store.flashCardGlow(cardId: card.id)

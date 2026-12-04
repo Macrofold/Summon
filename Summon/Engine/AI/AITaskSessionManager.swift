@@ -3,7 +3,7 @@ import AppKit
 import Observation
 import UserNotifications
 
-// MARK: - AI Task Live State Models (`EXP07`, `OQ-AI-03`, `OQ-AI-05`)
+// MARK: - AI Task & Chat Live State Models (`EXP07`, `OQ-AI-03`, `OQ-AI-05`)
 
 public enum AITaskExecutionStatus: String, Equatable, Sendable {
     case idle
@@ -76,7 +76,24 @@ public struct AITaskRunState: Equatable, Sendable {
     public var status: AITaskExecutionStatus = .idle
     public var sessionId: String? = nil
     public var messages: [AITaskMessage] = []
-    public var pendingApproval: PendingApprovalRequest? = nil
+    /// FIFO queue of pending tool-permission approval requests so parallel tool calls (e.g. multiple WebSearches)
+    /// NEVER overwrite earlier pending requests.
+    public var pendingApprovals: [PendingApprovalRequest] = []
+    /// Convenience view of the oldest pending approval request at the front of `pendingApprovals`.
+    public var pendingApproval: PendingApprovalRequest? {
+        get { pendingApprovals.first }
+        set {
+            if let req = newValue {
+                pendingApprovals = [req]
+            } else {
+                pendingApprovals.removeAll()
+            }
+        }
+    }
+    public var contextUsage: AIContextUsage = AIContextUsage()
+    public var currentGitBranch: String? = nil
+    public var sessionSlashCommands: [String] = []
+    public var resolvedModelName: String? = nil
     public var rawLines: [String] = []
     /// Monotonic index of `rawLines[0]` so SwiftUI log lists keep stable row IDs after ring-buffer trimming.
     public var rawLineBaseOffset: Int = 0
@@ -106,13 +123,77 @@ public enum AITaskAutoPasteGuard {
         guard let current = currentFrontmostPid, current > 0 else {
             return false
         }
-        // Only auto-paste if the user is STILL in the exact same originating external app!
         return current == origin
     }
 }
 
-/// Owns live execution, streaming output, permission stalls, OS notifications, Git worktree cleanup,
-/// and `@AITask` output snapshots for all `AI Task` cards (`EXP07`).
+/// Lock-protected FIFO mailbox bridging off-main-actor stream threads to `@MainActor` in exact arrival order.
+/// Coalesces high-frequency text/thinking/raw deltas at 60 Hz (`16 ms`) while immediately waking `@MainActor`
+/// for structural events (approvals, tool calls, usage updates, completion/failure) — eliminating Task storms
+/// and guaranteeing events never overtake one another.
+private final class AIStreamEventMailbox: @unchecked Sendable {
+    struct Envelope: Sendable {
+        let cardId: UUID
+        let runGeneration: UInt64
+        let cardTitle: String
+        let payload: AITaskPayload
+        let event: AIStreamEvent
+    }
+
+    private let lock = NSLock()
+    private var queue: [Envelope] = []
+    private var drainScheduled = false
+    private var urgentScheduled = false
+
+    enum ScheduleKind {
+        case none
+        case coalesced
+        case immediate
+    }
+
+    func push(_ envelope: Envelope, isUrgent: Bool) -> ScheduleKind {
+        lock.lock()
+        defer { lock.unlock() }
+        queue.append(envelope)
+        if isUrgent {
+            if urgentScheduled { return .none }
+            urgentScheduled = true
+            drainScheduled = true
+            return .immediate
+        }
+        if drainScheduled { return .none }
+        drainScheduled = true
+        return .coalesced
+    }
+
+    func drainAll() -> [Envelope] {
+        lock.lock()
+        defer { lock.unlock() }
+        drainScheduled = false
+        urgentScheduled = false
+        guard !queue.isEmpty else { return [] }
+        let drained = queue
+        queue.removeAll(keepingCapacity: true)
+        return drained
+    }
+
+    func removeAll(for cardId: UUID) {
+        lock.lock()
+        defer { lock.unlock() }
+        queue.removeAll { $0.cardId == cardId }
+    }
+
+    func removeAll() {
+        lock.lock()
+        defer { lock.unlock() }
+        queue.removeAll(keepingCapacity: false)
+        drainScheduled = false
+        urgentScheduled = false
+    }
+}
+
+/// Owns live execution, streaming output, FIFO parallel permission approvals, OS notifications,
+/// Git worktree/branch tracking, and `@AITask` output snapshots for ALL unified `AI Task` and `AI Chat` cards (`EXP07`).
 @MainActor
 @Observable
 public final class AITaskSessionManager {
@@ -124,11 +205,12 @@ public final class AITaskSessionManager {
     @ObservationIgnored private weak var runtimeRegistry: ActiveCardRuntimeRegistry?
     @ObservationIgnored private var activeHandlesByCardId: [UUID: ActiveAITaskHandle] = [:]
     @ObservationIgnored private var launchTasksByCardId: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var branchTasksByCardId: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var runGenerationByCardId: [UUID: UInt64] = [:]
     @ObservationIgnored private var needsParagraphBreakByCardId: Set<UUID> = []
     @ObservationIgnored private var thinkingStartedAtByCardId: [UUID: ContinuousClock.Instant] = [:]
-    @ObservationIgnored private var pendingDeltasByCardId: [UUID: (text: String, thinking: String, rawLines: [String], title: String, payload: AITaskPayload)] = [:]
-    @ObservationIgnored private var deltaFlushTask: Task<Void, Never>?
+    @ObservationIgnored private let eventMailbox = AIStreamEventMailbox()
+    @ObservationIgnored private var coalescedDrainTask: Task<Void, Never>?
     @ObservationIgnored public var onAutoCopyOrPasteResult: ((_ cardTitle: String, _ finalMarkdown: String, _ shouldAutoPaste: Bool) -> Void)?
     @ObservationIgnored public var onShowToast: ((_ message: String) -> Void)?
     @ObservationIgnored public var onNotificationOpenCard: ((_ cardId: UUID) -> Void)?
@@ -151,6 +233,17 @@ public final class AITaskSessionManager {
         statesByCardId[cardId] ?? AITaskRunState()
     }
 
+    /// Resolves either an `AI Task` or `AI Chat` card into one canonical `AITaskPayload`.
+    public static func unifiedPayload(for card: Card) -> AITaskPayload {
+        if let task = card.typePayload.aiTaskPayload {
+            return task
+        }
+        if let chat = card.typePayload.aiChatPayload {
+            return chat.asUnifiedTaskPayload()
+        }
+        return AITaskPayload()
+    }
+
     /// Snapshot of latest completed clean Markdown answers for downstream `@AITask` references (`EXP09`).
     public func snapshotCompletedOutputs() -> [UUID: String] {
         var out: [UUID: String] = [:]
@@ -169,8 +262,64 @@ public final class AITaskSessionManager {
         }
     }
 
+    /// Opens an interactive `AI Chat` (or ready-to-chat `AI Task`) card directly inside the unified Native AI Chat window.
+    public func openChatSession(for card: Card, workingDirectoryOverride: String? = nil) {
+        let payload = Self.unifiedPayload(for: card)
+        var st = statesByCardId[card.id] ?? AITaskRunState()
+        let baseDir = st.worktree?.worktreePath ?? (workingDirectoryOverride ?? payload.workingDirectory)
+        let expanded = baseDir.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? NSHomeDirectory()
+            : (baseDir as NSString).expandingTildeInPath
+        st.effectiveWorkingDirectory = expanded
+        st.hasUnreadResult = false
+        statesByCardId[card.id] = st
+        openResultWindowCardId = card.id
+        syncRuntimeBadge(for: card.id, state: st)
+        refreshGitBranch(for: card.id, directory: expanded)
+
+        // If this is a fresh AI Chat card with a configured initial prompt, start it automatically.
+        if card.cardType == .aiChat,
+           st.messages.isEmpty,
+           st.status == .idle,
+           let initial = card.typePayload.aiChatPayload?.initialPrompt.trimmingCharacters(in: .whitespacesAndNewlines),
+           !initial.isEmpty {
+            sendFollowUp(card: card, text: initial, workingDirectoryOverride: workingDirectoryOverride)
+        }
+    }
+
     public func closeResultWindow() {
         openResultWindowCardId = nil
+    }
+
+    /// Resets the conversation history and context usage for `cardId` while keeping the chat window open.
+    public func resetSession(for cardId: UUID, workingDirectory: String? = nil) {
+        stopRun(cardId: cardId)
+        var fresh = AITaskRunState()
+        if let dir = workingDirectory ?? statesByCardId[cardId]?.effectiveWorkingDirectory, !dir.isEmpty {
+            fresh.effectiveWorkingDirectory = (dir as NSString).expandingTildeInPath
+            fresh.currentGitBranch = statesByCardId[cardId]?.currentGitBranch
+        }
+        fresh.worktree = statesByCardId[cardId]?.worktree
+        statesByCardId[cardId] = fresh
+        syncRuntimeBadge(for: cardId, state: fresh)
+    }
+
+    public func refreshGitBranch(for cardId: UUID, directory: String) {
+        branchTasksByCardId[cardId]?.cancel()
+        let expanded = directory.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? NSHomeDirectory()
+            : (directory as NSString).expandingTildeInPath
+        branchTasksByCardId[cardId] = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let branch = await self.worktreeManager.currentBranch(in: expanded)
+            guard !Task.isCancelled else { return }
+            if var st = self.statesByCardId[cardId] {
+                if st.currentGitBranch != branch {
+                    st.currentGitBranch = branch
+                    self.statesByCardId[cardId] = st
+                }
+            }
+        }
     }
 
     /// Starts a fresh AI Task run with the fully resolved prompt (post `@` reference & `{{placeholder}}` resolution).
@@ -180,9 +329,8 @@ public final class AITaskSessionManager {
         workingDirectoryOverride: String? = nil,
         originatingExternalPid: pid_t? = nil
     ) {
-        let payload = card.typePayload.aiTaskPayload ?? AITaskPayload()
+        let payload = Self.unifiedPayload(for: card)
 
-        // Never accidentally spawn a duplicate concurrent run on the same card
         if let existing = statesByCardId[card.id], existing.status == .running || existing.status == .needsInput {
             openResultWindow(for: card.id)
             return
@@ -193,7 +341,7 @@ public final class AITaskSessionManager {
         runGenerationByCardId[card.id] = nextGen
         needsParagraphBreakByCardId.remove(card.id)
         thinkingStartedAtByCardId.removeValue(forKey: card.id)
-        pendingDeltasByCardId.removeValue(forKey: card.id)
+        eventMailbox.removeAll(for: card.id)
         if payload.worktreeMode == .direct {
             st.worktree = nil
         } else if let existingWT = st.worktree, !FileManager.default.fileExists(atPath: existingWT.worktreePath) {
@@ -204,7 +352,8 @@ public final class AITaskSessionManager {
             ? NSHomeDirectory()
             : (baseDir as NSString).expandingTildeInPath
         st.status = .running
-        st.pendingApproval = nil
+        st.pendingApprovals = []
+        st.contextUsage = AIContextUsage()
         st.errorMessage = nil
         st.hasUnreadResult = false
         st.statusSubtitle = payload.worktreeMode == .isolatedWorktree ? "Preparing worktree…" : "Running…"
@@ -220,6 +369,7 @@ public final class AITaskSessionManager {
         st.rawLineBaseOffset = 0
         statesByCardId[card.id] = st
         syncRuntimeBadge(for: card.id, state: st)
+        refreshGitBranch(for: card.id, directory: st.effectiveWorkingDirectory)
 
         if payload.deliveryMode == .openWindowLive {
             openResultWindowCardId = card.id
@@ -239,24 +389,51 @@ public final class AITaskSessionManager {
         )
     }
 
-    /// Sends a follow-up turn resuming the exact same live session / worktree!
+    /// Sends a follow-up (or initial chat) turn resuming the exact same live session / worktree!
     public func sendFollowUp(
         card: Card,
         text: String,
         attachedFilePaths: [String] = [],
-        workingDirectoryOverride: String? = nil
+        workingDirectoryOverride: String? = nil,
+        expandedSlashPrompt: String? = nil
     ) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || !attachedFilePaths.isEmpty else { return }
-        let payload = card.typePayload.aiTaskPayload ?? AITaskPayload()
+
+        // Handle universal instant client-side slash commands before launching a subprocess
+        let lowerTrimmed = trimmed.lowercased()
+        if lowerTrimmed == "/clear" || lowerTrimmed == "/new" {
+            resetSession(for: card.id, workingDirectory: workingDirectoryOverride)
+            onShowToast?("Started a fresh session")
+            return
+        }
+
+        let payload = Self.unifiedPayload(for: card)
         var st = statesByCardId[card.id] ?? AITaskRunState()
         guard st.status != .running && st.status != .needsInput else { return }
+
+        if lowerTrimmed == "/cost" || lowerTrimmed == "/context" {
+            let cap = AIProviderCapability.forProvider(payload.providerId, modelId: payload.modelId)
+            let usage = st.contextUsage
+            let maxWin = usage.effectiveContextWindow(defaultWindow: cap.defaultContextWindowTokens)
+            let pct = Int((usage.usageFraction(defaultWindow: maxWin) * 100).rounded())
+            let summary = """
+            **Context Window Usage**
+            - Input tokens: `\(usage.inputTokens)` (cached: `\(usage.cachedInputTokens)`)
+            - Output tokens: `\(usage.outputTokens)`
+            - Total: `\(AIContextUsage.formatCompactTokens(usage.totalTokens))` / `\(AIContextUsage.formatCompactTokens(maxWin))` (`\(pct)%`)
+            """
+            st.messages.append(AITaskMessage(role: "user", markdown: trimmed))
+            st.messages.append(AITaskMessage(role: "assistant", markdown: summary))
+            statesByCardId[card.id] = st
+            return
+        }
 
         let nextGen = (runGenerationByCardId[card.id] ?? 0) &+ 1
         runGenerationByCardId[card.id] = nextGen
         needsParagraphBreakByCardId.remove(card.id)
         thinkingStartedAtByCardId.removeValue(forKey: card.id)
-        pendingDeltasByCardId.removeValue(forKey: card.id)
+        eventMailbox.removeAll(for: card.id)
         if payload.worktreeMode == .direct {
             st.worktree = nil
         } else if let existingWT = st.worktree, !FileManager.default.fileExists(atPath: existingWT.worktreePath) {
@@ -266,46 +443,86 @@ public final class AITaskSessionManager {
         st.effectiveWorkingDirectory = baseDir.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? NSHomeDirectory()
             : (baseDir as NSString).expandingTildeInPath
+        let effectiveText = expandedSlashPrompt ?? trimmed
         let promptForModel: String = {
-            guard !attachedFilePaths.isEmpty else { return trimmed }
+            guard !attachedFilePaths.isEmpty else { return effectiveText }
             let fileSection = attachedFilePaths.map { "- \($0)" }.joined(separator: "\n")
-            if trimmed.isEmpty {
+            if effectiveText.isEmpty {
                 return "Attached files:\n\(fileSection)"
             }
-            return "\(trimmed)\n\nAttached files:\n\(fileSection)"
+            return "\(effectiveText)\n\nAttached files:\n\(fileSection)"
         }()
+        let hasPriorTurns = !st.messages.isEmpty
         st.status = .running
-        st.pendingApproval = nil
+        st.pendingApprovals = []
         st.errorMessage = nil
         st.hasUnreadResult = false
-        st.statusSubtitle = "Continuing…"
+        st.statusSubtitle = hasPriorTurns ? "Continuing…" : "Running…"
         st.messages.append(AITaskMessage(role: "user", markdown: trimmed, attachedFilePaths: attachedFilePaths))
         st.messages.append(AITaskMessage(role: "assistant", markdown: ""))
         statesByCardId[card.id] = st
         syncRuntimeBadge(for: card.id, state: st)
+        refreshGitBranch(for: card.id, directory: st.effectiveWorkingDirectory)
 
         launchExecution(
             card: card,
             payload: payload,
             promptText: promptForModel,
             workingDirectoryOverride: workingDirectoryOverride,
-            isFollowUp: true,
+            isFollowUp: hasPriorTurns,
             runGeneration: nextGen
         )
     }
 
+    /// Approves or denies one queued permission request while preserving all other parallel pending requests in FIFO order.
     public func respondToApproval(cardId: UUID, requestId: String, allow: Bool) {
         guard var st = statesByCardId[cardId] else { return }
-        let rawInputJSON = (st.pendingApproval?.id == requestId) ? st.pendingApproval?.rawInputJSON : nil
-        st.pendingApproval = nil
-        st.status = .running
-        st.statusSubtitle = allow ? "Approved — running…" : "Denied — continuing…"
+        guard let idx = st.pendingApprovals.firstIndex(where: { $0.id == requestId }) else { return }
+        let removed = st.pendingApprovals.remove(at: idx)
+
+        if st.pendingApprovals.isEmpty {
+            st.status = .running
+            st.statusSubtitle = allow ? "Approved — running…" : "Denied — continuing…"
+        } else {
+            st.status = .needsInput
+            let nextReq = st.pendingApprovals[0]
+            st.statusSubtitle = "Needs approval (\(st.pendingApprovals.count) pending): \(nextReq.toolName)"
+        }
         statesByCardId[cardId] = st
         syncRuntimeBadge(for: cardId, state: st)
 
         if let handle = activeHandlesByCardId[cardId] {
             Task {
-                await handle.sendApprovalResponse(requestId: requestId, allow: allow, rawInputJSON: rawInputJSON)
+                await handle.sendApprovalResponse(
+                    requestId: removed.id,
+                    allow: allow,
+                    rawInputJSON: removed.rawInputJSON
+                )
+            }
+        }
+    }
+
+    /// Approves or denies EVERY currently queued parallel permission request in exact FIFO order.
+    public func respondToAllApprovals(cardId: UUID, allow: Bool) {
+        guard var st = statesByCardId[cardId], !st.pendingApprovals.isEmpty else { return }
+        let queued = st.pendingApprovals
+        st.pendingApprovals = []
+        st.status = .running
+        st.statusSubtitle = allow
+            ? "Approved \(queued.count) \(queued.count == 1 ? "request" : "requests") — running…"
+            : "Denied \(queued.count) \(queued.count == 1 ? "request" : "requests") — continuing…"
+        statesByCardId[cardId] = st
+        syncRuntimeBadge(for: cardId, state: st)
+
+        if let handle = activeHandlesByCardId[cardId] {
+            Task {
+                for req in queued {
+                    await handle.sendApprovalResponse(
+                        requestId: req.id,
+                        allow: allow,
+                        rawInputJSON: req.rawInputJSON
+                    )
+                }
             }
         }
     }
@@ -314,13 +531,15 @@ public final class AITaskSessionManager {
         runGenerationByCardId[cardId] = (runGenerationByCardId[cardId] ?? 0) &+ 1
         needsParagraphBreakByCardId.remove(cardId)
         launchTasksByCardId.removeValue(forKey: cardId)?.cancel()
-        pendingDeltasByCardId.removeValue(forKey: cardId)
+        eventMailbox.removeAll(for: cardId)
         if let handle = activeHandlesByCardId.removeValue(forKey: cardId) {
             Task { await handle.cancel() }
         }
         if var st = statesByCardId[cardId] {
+            finalizeThinkingIfActive(for: cardId, state: &st)
+            reconcileUnfinishedToolCalls(in: &st, markAsError: false, defaultNote: "Stopped")
             st.status = .idle
-            st.pendingApproval = nil
+            st.pendingApprovals = []
             st.statusSubtitle = "Stopped"
             statesByCardId[cardId] = st
             syncRuntimeBadge(for: cardId, state: st)
@@ -335,6 +554,7 @@ public final class AITaskSessionManager {
 
     public func cleanUp(cardId: UUID, forceDeleteWorktree: Bool = false, keepBranch: Bool = false) async {
         stopRun(cardId: cardId)
+        branchTasksByCardId.removeValue(forKey: cardId)?.cancel()
         if let info = statesByCardId[cardId]?.worktree {
             do {
                 try await worktreeManager.removeWorktree(info, force: forceDeleteWorktree, keepBranch: keepBranch)
@@ -350,62 +570,97 @@ public final class AITaskSessionManager {
     }
 
     public func terminateAll() {
-        deltaFlushTask?.cancel()
-        deltaFlushTask = nil
-        pendingDeltasByCardId.removeAll()
+        coalescedDrainTask?.cancel()
+        coalescedDrainTask = nil
+        eventMailbox.removeAll()
         needsParagraphBreakByCardId.removeAll()
         for cardId in runGenerationByCardId.keys {
             runGenerationByCardId[cardId] = (runGenerationByCardId[cardId] ?? 0) &+ 1
         }
-        for task in launchTasksByCardId.values {
-            task.cancel()
-        }
+        for task in launchTasksByCardId.values { task.cancel() }
         launchTasksByCardId.removeAll()
-        // Synchronously tear down active CLI process groups so quitting Summon leaves zero orphaned agent trees.
+        for task in branchTasksByCardId.values { task.cancel() }
+        branchTasksByCardId.removeAll()
         for handle in activeHandlesByCardId.values {
             handle.terminateImmediately()
         }
         activeHandlesByCardId.removeAll()
     }
 
-    /// Buffers high-frequency streaming deltas (~40 ms) so `@Observable` and SwiftUI Markdown views never re-render O(N^2) per token.
-    private func enqueueCoalescedEvent(
+    // MARK: - Single-FIFO Lock-Protected Stream Dispatcher (60 Hz Coalescing + Zero Reordering)
+
+    nonisolated private func receiveBackgroundEvent(
         _ event: AIStreamEvent,
-        for cardId: UUID,
+        cardId: UUID,
+        runGeneration: UInt64,
         cardTitle: String,
         payload: AITaskPayload
     ) {
+        let isUrgent: Bool
         switch event {
-        case .assistantTextDelta(let delta):
-            var entry = pendingDeltasByCardId[cardId] ?? ("", "", [], cardTitle, payload)
-            entry.text += delta
-            pendingDeltasByCardId[cardId] = entry
-            scheduleDeltaFlushIfNeeded()
-        case .thinkingDelta(let delta):
-            var entry = pendingDeltasByCardId[cardId] ?? ("", "", [], cardTitle, payload)
-            entry.thinking += delta
-            pendingDeltasByCardId[cardId] = entry
-            scheduleDeltaFlushIfNeeded()
-        case .rawLine(let line):
-            var entry = pendingDeltasByCardId[cardId] ?? ("", "", [], cardTitle, payload)
-            entry.rawLines.append(line)
-            pendingDeltasByCardId[cardId] = entry
-            scheduleDeltaFlushIfNeeded()
+        case .assistantTextDelta, .thinkingDelta, .rawLine:
+            isUrgent = false
         default:
-            flushPendingDeltas(for: cardId)
-            applyStreamEvent(event, for: cardId, cardTitle: cardTitle, payload: payload)
+            isUrgent = true
+        }
+        let schedule = eventMailbox.push(
+            AIStreamEventMailbox.Envelope(
+                cardId: cardId,
+                runGeneration: runGeneration,
+                cardTitle: cardTitle,
+                payload: payload,
+                event: event
+            ),
+            isUrgent: isUrgent
+        )
+        switch schedule {
+        case .none:
+            return
+        case .immediate:
+            Task { @MainActor [weak self] in
+                self?.drainMailboxOnMainActor()
+            }
+        case .coalesced:
+            Task { @MainActor [weak self] in
+                self?.scheduleCoalescedMailboxDrain()
+            }
         }
     }
 
-    private func scheduleDeltaFlushIfNeeded() {
-        guard deltaFlushTask == nil else { return }
-        deltaFlushTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 25_000_000)
+    private func scheduleCoalescedMailboxDrain() {
+        guard coalescedDrainTask == nil else { return }
+        coalescedDrainTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 16_000_000) // ~60 Hz UI cadence
             guard let self, !Task.isCancelled else { return }
-            self.deltaFlushTask = nil
-            let cardIds = Array(self.pendingDeltasByCardId.keys)
-            for cid in cardIds {
-                self.flushPendingDeltas(for: cid)
+            self.coalescedDrainTask = nil
+            self.drainMailboxOnMainActor()
+        }
+    }
+
+    private func drainMailboxOnMainActor() {
+        coalescedDrainTask?.cancel()
+        coalescedDrainTask = nil
+        let batch = eventMailbox.drainAll()
+        guard !batch.isEmpty else { return }
+
+        // Apply in strict FIFO arrival order while coalescing adjacent runs of text/thinking/rawLines
+        // for the same card into ONE state mutation per batch!
+        var dirtyBadgeCardIds = Set<UUID>()
+        for env in batch {
+            guard runGenerationByCardId[env.cardId] == env.runGeneration else { continue }
+            let changedStatus = applyStreamEventInternal(
+                env.event,
+                for: env.cardId,
+                cardTitle: env.cardTitle,
+                payload: env.payload
+            )
+            if changedStatus {
+                dirtyBadgeCardIds.insert(env.cardId)
+            }
+        }
+        for cid in dirtyBadgeCardIds {
+            if let st = statesByCardId[cid] {
+                syncRuntimeBadge(for: cid, state: st)
             }
         }
     }
@@ -433,38 +688,18 @@ public final class AITaskSessionManager {
         }
     }
 
-    private func flushPendingDeltas(for cardId: UUID) {
-        guard let pending = pendingDeltasByCardId.removeValue(forKey: cardId),
-              var st = statesByCardId[cardId] else { return }
-        if !pending.rawLines.isEmpty {
-            st.rawLines.append(contentsOf: pending.rawLines)
-            if st.rawLines.count > AITaskRunState.maxRawLines {
-                let overflow = st.rawLines.count - AITaskRunState.maxRawLines
-                st.rawLines.removeFirst(overflow)
-                st.rawLineBaseOffset += overflow
+    private func reconcileUnfinishedToolCalls(in state: inout AITaskRunState, markAsError: Bool, defaultNote: String) {
+        for mIdx in state.messages.indices where state.messages[mIdx].role == "assistant" {
+            for tIdx in state.messages[mIdx].toolCalls.indices where !state.messages[mIdx].toolCalls[tIdx].isFinished {
+                state.messages[mIdx].toolCalls[tIdx].isFinished = true
+                if markAsError {
+                    state.messages[mIdx].toolCalls[tIdx].isError = true
+                }
+                if state.messages[mIdx].toolCalls[tIdx].outputPreview.isEmpty {
+                    state.messages[mIdx].toolCalls[tIdx].outputPreview = defaultNote
+                }
             }
         }
-        if !pending.thinking.isEmpty {
-            ensureAssistantMessageExists(&st)
-            markThinkingStartedIfNeeded(for: cardId)
-            st.messages[st.messages.count - 1].thinkingText += pending.thinking
-            st.messages[st.messages.count - 1].isThinkingComplete = false
-            st.statusSubtitle = "Thinking…"
-        }
-        if !pending.text.isEmpty {
-            ensureAssistantMessageExists(&st)
-            finalizeThinkingIfActive(for: cardId, state: &st)
-            let lastIdx = st.messages.count - 1
-            if needsParagraphBreakByCardId.remove(cardId) != nil,
-               !st.messages[lastIdx].markdown.isEmpty,
-               !st.messages[lastIdx].markdown.hasSuffix("\n"),
-               !pending.text.hasPrefix("\n") {
-                st.messages[lastIdx].markdown += "\n\n"
-            }
-            st.messages[lastIdx].markdown += pending.text
-            st.statusSubtitle = "Writing answer…"
-        }
-        statesByCardId[cardId] = st
     }
 
     /// Directly applies a normalized stream event (public for unit tests `EXP-AI-STREAM-ADAPTER`).
@@ -474,11 +709,45 @@ public final class AITaskSessionManager {
         cardTitle: String,
         payload: AITaskPayload
     ) {
-        guard var st = statesByCardId[cardId] else { return }
+        let changedStatus = applyStreamEventInternal(event, for: cardId, cardTitle: cardTitle, payload: payload)
+        if changedStatus, let st = statesByCardId[cardId] {
+            syncRuntimeBadge(for: cardId, state: st)
+        }
+    }
+
+    /// Returns `true` when runtime badge status may have changed.
+    private func applyStreamEventInternal(
+        _ event: AIStreamEvent,
+        for cardId: UUID,
+        cardTitle: String,
+        payload: AITaskPayload
+    ) -> Bool {
+        guard var st = statesByCardId[cardId] else { return false }
+        var badgeMayChange = false
 
         switch event {
         case .sessionStarted(let sid):
             st.sessionId = sid
+
+        case .sessionCapabilities(let slashCommands, let model):
+            if !slashCommands.isEmpty {
+                st.sessionSlashCommands = slashCommands
+            }
+            if let model, !model.isEmpty {
+                st.resolvedModelName = model
+            }
+
+        case .usageUpdated(let deltaUsage):
+            if deltaUsage.inputTokens > 0 || deltaUsage.cachedInputTokens > 0 {
+                st.contextUsage.inputTokens = deltaUsage.inputTokens
+                st.contextUsage.cachedInputTokens = deltaUsage.cachedInputTokens
+            }
+            if deltaUsage.outputTokens > 0 {
+                st.contextUsage.outputTokens = max(st.contextUsage.outputTokens, deltaUsage.outputTokens)
+            }
+            if deltaUsage.contextWindowTokens > 0 {
+                st.contextUsage.contextWindowTokens = deltaUsage.contextWindowTokens
+            }
 
         case .rawLine(let line):
             st.rawLines.append(line)
@@ -501,9 +770,11 @@ public final class AITaskSessionManager {
             if !st.messages[st.messages.count - 1].markdown.isEmpty {
                 needsParagraphBreakByCardId.insert(cardId)
             }
-            st.messages[st.messages.count - 1].toolCalls.append(
-                AIToolTraceItem(id: id, name: name, summary: summary)
-            )
+            if !st.messages[st.messages.count - 1].toolCalls.contains(where: { $0.id == id }) {
+                st.messages[st.messages.count - 1].toolCalls.append(
+                    AIToolTraceItem(id: id, name: name, summary: summary)
+                )
+            }
             st.statusSubtitle = "Using \(name)…"
 
         case .toolCallFinished(let id, let outputPreview, let isError):
@@ -532,14 +803,22 @@ public final class AITaskSessionManager {
             st.statusSubtitle = "Writing answer…"
 
         case .permissionRequested(let req):
+            // Append to FIFO queue (dedup by requestId) so simultaneous parallel tool calls NEVER overwrite one another!
+            if !st.pendingApprovals.contains(where: { $0.id == req.id }) {
+                st.pendingApprovals.append(req)
+            }
+            let wasAlreadyNeedsInput = (st.status == .needsInput)
             st.status = .needsInput
-            st.pendingApproval = req
-            st.statusSubtitle = "Needs approval: \(req.toolName)"
-            if payload.notifyMode == .finishedOrInput || payload.notifyMode == .inputOnly {
+            badgeMayChange = true
+            let pendingCount = st.pendingApprovals.count
+            st.statusSubtitle = pendingCount > 1
+                ? "Needs approval (\(pendingCount) pending): \(st.pendingApprovals[0].toolName)"
+                : "Needs approval: \(req.toolName)"
+            if !wasAlreadyNeedsInput && (payload.notifyMode == .finishedOrInput || payload.notifyMode == .inputOnly) {
                 postNotification(
                     cardId: cardId,
                     title: "“\(cardTitle)” needs your approval",
-                    body: "Tool: \(req.toolName) — \(String(req.details.prefix(120)))"
+                    body: "Tool: \(req.toolName) — \(req.formattedSummary)"
                 )
             }
 
@@ -549,16 +828,18 @@ public final class AITaskSessionManager {
             }
             ensureAssistantMessageExists(&st)
             finalizeThinkingIfActive(for: cardId, state: &st)
+            reconcileUnfinishedToolCalls(in: &st, markAsError: false, defaultNote: "Completed")
             if !finalMarkdown.isEmpty && st.messages[st.messages.count - 1].markdown.isEmpty {
                 st.messages[st.messages.count - 1].markdown = finalMarkdown
             }
             let answer = st.messages[st.messages.count - 1].markdown
             st.lastCompletedMarkdown = answer
             st.status = .completed
-            st.pendingApproval = nil
+            st.pendingApprovals = []
             st.completedAt = Date()
             st.statusSubtitle = "Ready"
             st.hasUnreadResult = (openResultWindowCardId != cardId)
+            badgeMayChange = true
 
             if payload.notifyMode == .finishedOrInput {
                 let firstLine = answer.split(whereSeparator: \.isNewline).first.map(String.init) ?? "Task completed."
@@ -584,12 +865,14 @@ public final class AITaskSessionManager {
             }
             needsParagraphBreakByCardId.remove(cardId)
             finalizeThinkingIfActive(for: cardId, state: &st)
+            reconcileUnfinishedToolCalls(in: &st, markAsError: true, defaultNote: "Interrupted")
             st.status = .failed
-            st.pendingApproval = nil
+            st.pendingApprovals = []
             st.errorMessage = err
             st.completedAt = Date()
             st.statusSubtitle = "Failed"
             st.hasUnreadResult = (openResultWindowCardId != cardId)
+            badgeMayChange = true
             if payload.notifyMode == .finishedOrInput {
                 postNotification(
                     cardId: cardId,
@@ -600,7 +883,7 @@ public final class AITaskSessionManager {
         }
 
         statesByCardId[cardId] = st
-        syncRuntimeBadge(for: cardId, state: st)
+        return badgeMayChange
     }
 
     // MARK: - Private Execution Pipeline
@@ -624,7 +907,6 @@ public final class AITaskSessionManager {
                 guard let self else { return }
                 defer { self.launchTasksByCardId.removeValue(forKey: cardId) }
 
-                // Verify CLI executable exists BEFORE creating a Git worktree so missing CLIs never leak worktrees.
                 if self.registry.detectedCLIAgents.isEmpty {
                     await self.registry.refreshAll()
                 }
@@ -644,7 +926,6 @@ public final class AITaskSessionManager {
                 let baseDir = workingDirectoryOverride ?? payload.workingDirectory
                 var effectiveDir = baseDir.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? NSHomeDirectory() : baseDir
 
-                // Create isolated Git worktree off-main-actor if configured and not already created for this session
                 if payload.worktreeMode == .isolatedWorktree && self.statesByCardId[cardId]?.worktree == nil {
                     do {
                         let wt = try await self.worktreeManager.createWorktree(
@@ -663,6 +944,7 @@ public final class AITaskSessionManager {
                         if var st = self.statesByCardId[cardId] {
                             st.worktree = wt
                             st.effectiveWorkingDirectory = wt.worktreePath
+                            st.currentGitBranch = wt.branchName
                             st.statusSubtitle = "Running in \(wt.branchName)…"
                             self.statesByCardId[cardId] = st
                         }
@@ -693,19 +975,23 @@ public final class AITaskSessionManager {
                         prompt: promptText,
                         systemInstructions: isFollowUp ? "" : payload.systemInstructions,
                         permissionMode: payload.permissionMode,
+                        reasoningEffort: payload.reasoningEffort,
                         resumeSessionId: resumeId,
                         pathEntries: pathEntries,
                         customProfile: customProfile,
                         onEvent: { [weak self] ev in
-                            Task { @MainActor [weak self] in
-                                guard let self, self.runGenerationByCardId[cardId] == runGeneration else { return }
-                                self.enqueueCoalescedEvent(ev, for: cardId, cardTitle: cardTitle, payload: payload)
-                            }
+                            self?.receiveBackgroundEvent(
+                                ev,
+                                cardId: cardId,
+                                runGeneration: runGeneration,
+                                cardTitle: cardTitle,
+                                payload: payload
+                            )
                         },
                         onExit: { [weak self] code, stderr in
                             Task { @MainActor [weak self] in
                                 guard let self, self.runGenerationByCardId[cardId] == runGeneration else { return }
-                                self.flushPendingDeltas(for: cardId)
+                                self.drainMailboxOnMainActor()
                                 guard let current = self.statesByCardId[cardId] else { return }
                                 if current.status == .running || current.status == .needsInput {
                                     if code == 0 {
@@ -753,14 +1039,18 @@ public final class AITaskSessionManager {
             modelId: payload.modelId,
             systemInstructions: payload.systemInstructions,
             history: historyTurns,
+            reasoningEffort: payload.reasoningEffort,
             apiKey: apiKey,
             ollamaBaseURL: registry.ollamaBaseURL,
             customOpenAIBaseURL: registry.customOpenAIBaseURL,
             onEvent: { [weak self] ev in
-                Task { @MainActor [weak self] in
-                    guard let self, self.runGenerationByCardId[cardId] == runGeneration else { return }
-                    self.enqueueCoalescedEvent(ev, for: cardId, cardTitle: cardTitle, payload: payload)
-                }
+                self?.receiveBackgroundEvent(
+                    ev,
+                    cardId: cardId,
+                    runGeneration: runGeneration,
+                    cardTitle: cardTitle,
+                    payload: payload
+                )
             }
         )
         activeHandlesByCardId[cardId] = handle

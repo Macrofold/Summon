@@ -698,6 +698,7 @@ public final class CanvasStorePersistence: @unchecked Sendable {
         snapshot.settings.autoSwitchProfiles = local.autoSwitchProfiles
         snapshot.settings.restorePinsOnLaunch = local.restorePinsOnLaunch
         snapshot.settings.hasCompletedOnboarding = local.hasCompletedOnboarding
+        snapshot.settings.developerMode = local.developerMode
 
         let candidateLastProfile = local.lastSelectedProfileId ?? snapshot.settings.lastSelectedProfileId
         if let lastId = candidateLastProfile, validProfileIds.contains(lastId) {

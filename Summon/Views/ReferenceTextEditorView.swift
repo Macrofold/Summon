@@ -165,12 +165,14 @@ struct EmbeddedReferenceInlineView: View {
     let store: CanvasStore
     let onEditChild: () -> Void
     @State private var isHovering = false
+    @Environment(\.resolvedTheme) private var theme
 
     var body: some View {
         let card = store.card(by: targetCardId)
-        let bgColor = card.map { ColorPalette.color(fromHex: $0.backgroundColorHex) } ?? Color(nsColor: .controlBackgroundColor)
-        let fgColor = card.map { ColorPalette.color(fromHex: $0.foregroundColorHex) } ?? Color.primary
-        let borderColor = card.map { ColorPalette.subtleBorderColor(forBackgroundHex: $0.backgroundColorHex, increasedContrast: false) } ?? Color.red.opacity(0.6)
+        let resolved = card?.resolvedColors(for: theme)
+        let bgColor = resolved.map { ColorPalette.color(fromHex: $0.backgroundHex) } ?? Color(nsColor: .controlBackgroundColor)
+        let fgColor = resolved.map { ColorPalette.color(fromHex: $0.foregroundHex) } ?? Color.primary
+        let borderColor = resolved.map { ColorPalette.subtleBorderColor(forBackgroundHex: $0.backgroundHex, increasedContrast: false) } ?? Color.red.opacity(0.6)
         let scale = store.settings.readingTextScale
 
         HStack(alignment: .center, spacing: 8) {

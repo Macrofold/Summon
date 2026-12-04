@@ -604,6 +604,12 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
       ctx.aiTaskManager?.respondToApproval(cardId, requestId, allow);
     }
   );
+  ipcMain.handle(
+    IPC_CHANNELS.AI_TASK_RESPOND_ALL_APPROVALS,
+    (_e, cardId: string, allow: boolean) => {
+      ctx.aiTaskManager?.respondToAllApprovals(cardId, allow);
+    }
+  );
   ipcMain.handle(IPC_CHANNELS.AI_TASK_STOP, (_e, cardId: string) => {
     ctx.aiTaskManager?.stopRun(cardId);
   });

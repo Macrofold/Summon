@@ -381,6 +381,8 @@ public struct CardRevisionSnapshot: Codable, Equatable, Hashable, Sendable {
     public var imageAssetId: String?
     public var backgroundColorHex: String
     public var foregroundColorHex: String
+    public var darkBackgroundColorHex: String?
+    public var darkForegroundColorHex: String?
     public var colorPresetId: String?
     public var terminalDirectory: String
     public var terminalCommand: String
@@ -401,6 +403,8 @@ public struct CardRevisionSnapshot: Codable, Equatable, Hashable, Sendable {
         self.imageAssetId = card.imageAssetId
         self.backgroundColorHex = card.backgroundColorHex
         self.foregroundColorHex = card.foregroundColorHex
+        self.darkBackgroundColorHex = card.darkBackgroundColorHex
+        self.darkForegroundColorHex = card.darkForegroundColorHex
         self.colorPresetId = card.colorPresetId
         self.terminalDirectory = card.terminalDirectory
         self.terminalCommand = card.terminalCommand
@@ -422,8 +426,10 @@ public struct CardRevisionSnapshot: Codable, Equatable, Hashable, Sendable {
         self.showTitleOnCard = try c.decodeIfPresent(Bool.self, forKey: .showTitleOnCard) ?? true
         self.symbolName = try c.decodeIfPresent(String.self, forKey: .symbolName)
         self.imageAssetId = try c.decodeIfPresent(String.self, forKey: .imageAssetId)
-        self.backgroundColorHex = try c.decodeIfPresent(String.self, forKey: .backgroundColorHex) ?? ColorPalette.porcelain.backgroundHex
-        self.foregroundColorHex = try c.decodeIfPresent(String.self, forKey: .foregroundColorHex) ?? ColorPalette.porcelain.foregroundHex
+        self.backgroundColorHex = try c.decodeIfPresent(String.self, forKey: .backgroundColorHex) ?? ColorPalette.themeDefault.backgroundHex
+        self.foregroundColorHex = try c.decodeIfPresent(String.self, forKey: .foregroundColorHex) ?? ColorPalette.themeDefault.foregroundHex
+        self.darkBackgroundColorHex = try c.decodeIfPresent(String.self, forKey: .darkBackgroundColorHex)
+        self.darkForegroundColorHex = try c.decodeIfPresent(String.self, forKey: .darkForegroundColorHex)
         self.colorPresetId = try c.decodeIfPresent(String.self, forKey: .colorPresetId)
         self.terminalDirectory = try c.decodeIfPresent(String.self, forKey: .terminalDirectory) ?? ""
         self.terminalCommand = try c.decodeIfPresent(String.self, forKey: .terminalCommand) ?? ""
@@ -446,6 +452,8 @@ public struct CardRevisionSnapshot: Codable, Equatable, Hashable, Sendable {
         updated.imageAssetId = imageAssetId
         updated.backgroundColorHex = backgroundColorHex
         updated.foregroundColorHex = foregroundColorHex
+        updated.darkBackgroundColorHex = darkBackgroundColorHex
+        updated.darkForegroundColorHex = darkForegroundColorHex
         updated.colorPresetId = colorPresetId
         updated.terminalDirectory = terminalDirectory
         updated.terminalCommand = terminalCommand

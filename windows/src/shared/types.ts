@@ -324,10 +324,10 @@ export const CARD_TYPE_META: Record<CardType, CardTypeMeta> = {
   scratchpad: {
     id: 'scratchpad',
     displayName: 'Scratchpad',
-    subtitle: 'Always-ready rich Markdown note with 1-click read-only cheat sheet lock',
+    subtitle: 'Always-ready rich Markdown note with 1-click Read-Only lock and Raw Markdown toggle',
     badgeIconName: 'note.text',
     defaultTitle: 'Scratchpad',
-    searchKeywords: 'scratchpad note markdown cheat sheet memo doc text',
+    searchKeywords: 'scratchpad note markdown memo doc text lock',
   },
   file_board: {
     id: 'file_board',
@@ -399,6 +399,8 @@ export interface Card {
 
   backgroundColorHex: string;
   foregroundColorHex: string;
+  darkBackgroundColorHex?: string | null;
+  darkForegroundColorHex?: string | null;
   colorPresetId: string | null;
 
   isDedicatedVisible: boolean;
@@ -562,6 +564,7 @@ export interface LocalDeviceSettings {
   restorePinsOnLaunch?: boolean;
   customCLIAgents?: CustomCLIAgentProfile[];
   hasCompletedOnboarding?: boolean;
+  developerMode?: boolean;
   cardLocalOverrides: Record<string, CardLocalOverride>;
   drafts: CardDraft[];
   _unknownFields?: Record<string, unknown>;

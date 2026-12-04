@@ -256,4 +256,72 @@ describe('Wave 2 AI Suite & Token Metrics (Windows)', () => {
     expect(report.breakdown.map((b) => b.label)).toEqual(['Own text', '@TestRunner', '@Reviewer']);
     expect(report.isOverBudget).toBe(true);
   });
+
+  it('queues simultaneous parallel tool permission requests FIFO without overwriting and supports Approve All', async () => {
+    const { WindowsAITaskManager } = await import('../../src/main/ai/aiTaskManager');
+    const { WindowsAIAgentRegistry } = await import('../../src/main/ai/aiAgentRegistry');
+    const { WindowsGitWorktreeManager } = await import('../../src/main/ai/gitWorktreeManager');
+
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'summon-win-fifo-'));
+    try {
+      const registry = new WindowsAIAgentRegistry(tmpRoot);
+      const wtMgr = new WindowsGitWorktreeManager(path.join(tmpRoot, 'wt'));
+      const taskMgr = new WindowsAITaskManager(registry, wtMgr, {
+        onStateChanged: () => {},
+        onAutoCopyOrPasteResult: () => {},
+        onNotificationOpenCard: () => {},
+        getCurrentForegroundHwnd: () => null,
+        getOwnOverlayHwnd: () => null,
+      });
+
+      const cardId = 'EEEEEEEE-EEEE-4EEE-8EEE-EEEEEEEEEEEE';
+      const payload = {
+        providerId: 'agent:claude-code',
+        modelId: 'sonnet',
+        promptSegments: [],
+        systemInstructions: '',
+        rememberLastUsedInputs: false,
+        notifyMode: 'off' as const,
+        deliveryMode: 'open_window_live' as const,
+        workingDirectory: '~',
+        worktreeMode: 'direct' as const,
+        baseBranch: 'main',
+        branchPattern: 'summon/{slug}-{ts}',
+        copyUntrackedEnv: true,
+        setupCommand: '',
+        permissionMode: 'interactive' as const,
+        expandedFrame: null,
+      };
+      // Seed state entry directly via private states map initialization through startRun/applyStreamEvent
+      (taskMgr as unknown as { states: Map<string, ReturnType<typeof taskMgr.getState>> }).states.set(cardId, {
+        ...taskMgr.getState(cardId),
+        status: 'running',
+        messages: [{ id: 'm1', role: 'assistant', markdown: '', thinkingText: '', toolCalls: [], timestampMs: Date.now() }],
+      });
+
+      taskMgr.applyStreamEvent({ type: 'tool_started', id: 't1', name: 'WebSearch', summary: 'q1' }, cardId, 'Research', payload);
+      taskMgr.applyStreamEvent({ type: 'tool_started', id: 't2', name: 'WebSearch', summary: 'q2' }, cardId, 'Research', payload);
+      taskMgr.applyStreamEvent({ type: 'permission_requested', request: { id: 'req_1', toolName: 'WebSearch', details: 'q1' } }, cardId, 'Research', payload);
+      taskMgr.applyStreamEvent({ type: 'permission_requested', request: { id: 'req_2', toolName: 'WebSearch', details: 'q2' } }, cardId, 'Research', payload);
+      taskMgr.applyStreamEvent({ type: 'permission_requested', request: { id: 'req_3', toolName: 'WebSearch', details: 'q3' } }, cardId, 'Research', payload);
+
+      expect(taskMgr.getState(cardId).pendingApprovals.map((r) => r.id)).toEqual(['req_1', 'req_2', 'req_3']);
+      expect(taskMgr.getState(cardId).status).toBe('needs_input');
+
+      taskMgr.respondToApproval(cardId, 'req_1', true);
+      expect(taskMgr.getState(cardId).pendingApprovals.map((r) => r.id)).toEqual(['req_2', 'req_3']);
+      expect(taskMgr.getState(cardId).status).toBe('needs_input');
+
+      taskMgr.respondToAllApprovals(cardId, true);
+      expect(taskMgr.getState(cardId).pendingApprovals).toEqual([]);
+      expect(taskMgr.getState(cardId).status).toBe('running');
+
+      taskMgr.applyStreamEvent({ type: 'turn_completed', finalMarkdown: 'Done' }, cardId, 'Research', payload);
+      const finalState = taskMgr.getState(cardId);
+      expect(finalState.status).toBe('completed');
+      expect(finalState.messages[0].toolCalls.every((t) => t.isFinished)).toBe(true);
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
 });

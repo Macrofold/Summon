@@ -15,6 +15,7 @@ struct CardEditorView: View {
     @State private var terminalCommandInput: String = ""
     @State private var browserURLInput: String = ""
     @State private var isAppearanceExpanded: Bool = true
+    @State private var editingColorMode: ColorScheme? = nil
     @State private var imageErrorBanner: String?
     @State private var isDropTargeted: Bool = false
 
@@ -815,11 +816,16 @@ struct CardEditorView: View {
 
     @ViewBuilder
     private func appearanceSection(scale: ReadingTextScale) -> some View {
-        let fgColor = ColorPalette.color(fromHex: card.foregroundColorHex)
-        let bgColor = ColorPalette.color(fromHex: card.backgroundColorHex)
+        let isEditingDark = (editingColorMode ?? (theme.isDark ? .dark : .light)) == .dark
+        let lightColors = card.effectiveLightColors(for: theme)
+        let darkColors = card.effectiveDarkColors(for: theme)
+        let activeBgHex = isEditingDark ? darkColors.backgroundHex : lightColors.backgroundHex
+        let activeFgHex = isEditingDark ? darkColors.foregroundHex : lightColors.foregroundHex
+        let fgColor = ColorPalette.color(fromHex: activeFgHex)
+        let bgColor = ColorPalette.color(fromHex: activeBgHex)
         let contrastRatio = ColorPalette.contrastRatio(
-            foregroundHex: card.foregroundColorHex,
-            backgroundHex: card.backgroundColorHex
+            foregroundHex: activeFgHex,
+            backgroundHex: activeBgHex
         )
 
         DisclosureGroup(isExpanded: $isAppearanceExpanded) {
@@ -861,38 +867,70 @@ struct CardEditorView: View {
 
                     Spacer()
 
-                    // Live label preview tile
-                    liveLabelPreview(bgColor: bgColor, fgColor: fgColor)
+                    // Live label preview tile (reflects whichever Light/Dark mode is currently selected below)
+                    liveLabelPreview(bgColor: bgColor, fgColor: fgColor, bgHex: activeBgHex)
                 }
 
                 // Mode-specific controls
                 if card.labelMode == .icon {
-                    iconControlsSection()
+                    iconControlsSection(bgHex: activeBgHex, fgHex: activeFgHex)
                 } else if card.labelMode == .image {
                     imageControlsSection()
                 }
 
                 Divider()
 
-                // Curated named color presets (§6.4)
+                // Curated named color presets (each preset pairs tuned Light + Dark colors) (§6.4)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Color Presets")
-                        .font(AppTypography.caption(scale))
-                        .foregroundStyle(.secondary)
+                    HStack {
+                        Text("Color Presets")
+                            .font(AppTypography.caption(scale))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Picker("Color Mode", selection: Binding(
+                            get: { editingColorMode ?? (theme.isDark ? .dark : .light) },
+                            set: { editingColorMode = $0 }
+                        )) {
+                            Label("Light", systemImage: "sun.max").tag(ColorScheme.light)
+                            Label("Dark", systemImage: "moon").tag(ColorScheme.dark)
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .frame(width: 146)
+                        .summonTooltip(
+                            "Customize Light & Dark colors",
+                            subtitle: "Presets set both modes automatically; toggle here to fine-tune each mode"
+                        )
+                    }
 
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 5), spacing: 6) {
-                        ForEach(ColorPalette.presets) { preset in
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
+                        ForEach(ColorPalette.allPresetsWithDefault) { preset in
                             let isSelected = (card.colorPresetId == preset.id)
+                            let chipBgHex: String = {
+                                if preset.id == ColorPalette.themeDefault.id {
+                                    return isEditingDark ? theme.defaultDarkCardBackgroundHex : theme.defaultLightCardBackgroundHex
+                                }
+                                return preset.backgroundHex(isDark: isEditingDark)
+                            }()
+                            let chipFgHex: String = {
+                                if preset.id == ColorPalette.themeDefault.id {
+                                    return isEditingDark ? theme.defaultDarkCardForegroundHex : theme.defaultLightCardForegroundHex
+                                }
+                                return preset.foregroundHex(isDark: isEditingDark)
+                            }()
+                            let chipBg = ColorPalette.color(fromHex: chipBgHex)
+                            let chipFg = ColorPalette.color(fromHex: chipFgHex)
+
                             Button {
                                 store.applyColorPreset(cardId: card.id, preset: preset)
                             } label: {
                                 HStack(spacing: 5) {
                                     Circle()
-                                        .fill(preset.foregroundColor)
-                                        .frame(width: 9, height: 9)
+                                        .fill(chipFg)
+                                        .frame(width: 8, height: 8)
                                     Text(preset.name)
                                         .font(.system(size: 11, weight: .medium))
-                                        .foregroundStyle(preset.foregroundColor)
+                                        .foregroundStyle(chipFg)
                                         .lineLimit(1)
                                 }
                                 .frame(maxWidth: .infinity)
@@ -900,7 +938,7 @@ struct CardEditorView: View {
                                 .padding(.vertical, 6)
                                 .background(
                                     RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                        .fill(preset.backgroundColor)
+                                        .fill(chipBg)
                                 )
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 7, style: .continuous)
@@ -926,16 +964,18 @@ struct CardEditorView: View {
                                 ForEach(theme.theme.cardPresets) { preset in
                                     let isSelected = ColorPalette.normalizeHex(card.backgroundColorHex) == ColorPalette.normalizeHex(preset.backgroundHex)
                                         && ColorPalette.normalizeHex(card.foregroundColorHex) == ColorPalette.normalizeHex(preset.foregroundHex)
+                                    let chipBg = preset.backgroundColor(isDark: isEditingDark)
+                                    let chipFg = preset.foregroundColor(isDark: isEditingDark)
                                     Button {
                                         store.applyColorPreset(cardId: card.id, preset: preset)
                                     } label: {
                                         HStack(spacing: 5) {
                                             Circle()
-                                                .fill(preset.foregroundColor)
+                                                .fill(chipFg)
                                                 .frame(width: 9, height: 9)
                                             Text(preset.name)
                                                 .font(.system(size: 11, weight: .medium))
-                                                .foregroundStyle(preset.foregroundColor)
+                                                .foregroundStyle(chipFg)
                                                 .lineLimit(1)
                                         }
                                         .frame(maxWidth: .infinity)
@@ -943,7 +983,7 @@ struct CardEditorView: View {
                                         .padding(.vertical, 6)
                                         .background(
                                             RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                                .fill(preset.backgroundColor)
+                                                .fill(chipBg)
                                         )
                                         .overlay(
                                             RoundedRectangle(cornerRadius: 7, style: .continuous)
@@ -962,26 +1002,38 @@ struct CardEditorView: View {
                     }
                 }
 
-                // Independent Background & Foreground swatches + native custom-color pickers (§6.4)
+                // Independent Background & Foreground swatches + native custom-color pickers for Light & Dark modes (§6.4)
                 VStack(alignment: .leading, spacing: 8) {
                     ColorSwatchRowView(
-                        label: "Background",
-                        swatches: ColorPalette.backgroundSwatches,
-                        selectedHex: card.backgroundColorHex,
-                        onSelectHex: { store.setCardBackgroundColor(cardId: card.id, hex: $0) }
+                        label: isEditingDark ? "Dark Background" : "Light Background",
+                        swatches: isEditingDark ? ColorPalette.darkBackgroundSwatches : ColorPalette.backgroundSwatches,
+                        selectedHex: activeBgHex,
+                        onSelectHex: { hex in
+                            if isEditingDark {
+                                store.setCardDarkBackgroundColor(cardId: card.id, hex: hex)
+                            } else {
+                                store.setCardBackgroundColor(cardId: card.id, hex: hex)
+                            }
+                        }
                     )
 
                     ColorSwatchRowView(
-                        label: "Foreground",
+                        label: isEditingDark ? "Dark Text" : "Light Text",
                         swatches: ColorPalette.foregroundSwatches,
-                        selectedHex: card.foregroundColorHex,
-                        onSelectHex: { store.setCardForegroundColor(cardId: card.id, hex: $0) }
+                        selectedHex: activeFgHex,
+                        onSelectHex: { hex in
+                            if isEditingDark {
+                                store.setCardDarkForegroundColor(cardId: card.id, hex: hex)
+                            } else {
+                                store.setCardForegroundColor(cardId: card.id, hex: hex)
+                            }
+                        }
                     )
 
                     // Subtle contrast indication without silently overriding (§6.4)
                     if contrastRatio < 4.5 {
                         Label(
-                            String(format: "Low contrast (%.1f:1) — text and monochrome icons may be harder to read", contrastRatio),
+                            String(format: "Low contrast in %@ mode (%.1f:1) — text and monochrome icons may be harder to read", isEditingDark ? "Dark" : "Light", contrastRatio),
                             systemImage: "circle.lefthalf.filled"
                         )
                         .font(.system(size: 11, weight: .medium))
@@ -1002,7 +1054,7 @@ struct CardEditorView: View {
     }
 
     @ViewBuilder
-    private func liveLabelPreview(bgColor: Color, fgColor: Color) -> some View {
+    private func liveLabelPreview(bgColor: Color, fgColor: Color, bgHex: String) -> some View {
         ZStack {
             switch card.labelMode {
             case .text:
@@ -1072,13 +1124,13 @@ struct CardEditorView: View {
         .background(bgColor, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(ColorPalette.subtleBorderColor(forBackgroundHex: card.backgroundColorHex, increasedContrast: false), lineWidth: 1)
+                .strokeBorder(ColorPalette.subtleBorderColor(forBackgroundHex: bgHex, increasedContrast: false), lineWidth: 1)
         )
         .accessibilityLabel("Live visual label preview")
     }
 
     @ViewBuilder
-    private func iconControlsSection() -> some View {
+    private func iconControlsSection(bgHex: String, fgHex: String) -> some View {
         let savedSymbol = card.symbolName
         let isUnavailable = savedSymbol != nil && !SymbolCatalog.isSymbolAvailable(savedSymbol!)
 
@@ -1096,8 +1148,8 @@ struct CardEditorView: View {
                 ), arrowEdge: .bottom) {
                     IconPickerPopoverView(
                         selectedSymbolName: card.symbolName,
-                        foregroundHex: card.foregroundColorHex,
-                        backgroundHex: card.backgroundColorHex,
+                        foregroundHex: fgHex,
+                        backgroundHex: bgHex,
                         onSelect: { symbolName in
                             store.setCardSymbol(cardId: card.id, symbolName: symbolName)
                             store.isIconPickerOpen = false

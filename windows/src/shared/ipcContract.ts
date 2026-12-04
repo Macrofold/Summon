@@ -404,6 +404,7 @@ export const IPC_CHANNELS = {
   AI_TASK_START: 'ai:taskStart',
   AI_TASK_FOLLOW_UP: 'ai:taskFollowUp',
   AI_TASK_RESPOND_APPROVAL: 'ai:taskRespondApproval',
+  AI_TASK_RESPOND_ALL_APPROVALS: 'ai:taskRespondAllApprovals',
   AI_TASK_STOP: 'ai:taskStop',
   AI_TASK_INSPECT_WORKTREE: 'ai:taskInspectWorktree',
   AI_TASK_CLEAN_UP: 'ai:taskCleanUp',
@@ -523,6 +524,7 @@ export interface AITaskRunStatePayload {
     timestampMs: number;
   }>;
   pendingApproval: { id: string; toolName: string; details: string } | null;
+  pendingApprovals?: Array<{ id: string; toolName: string; details: string }>;
   rawLines: string[];
   worktree: {
     repoRoot: string;
@@ -674,6 +676,7 @@ export interface SummonPreloadAPI {
   aiTaskStart(cardId: string, resolvedPrompt: string): Promise<AITaskRunStatePayload | null>;
   aiTaskFollowUp(cardId: string, text: string): Promise<AITaskRunStatePayload | null>;
   aiTaskRespondApproval(cardId: string, requestId: string, allow: boolean): Promise<void>;
+  aiTaskRespondAllApprovals(cardId: string, allow: boolean): Promise<void>;
   aiTaskStop(cardId: string): Promise<void>;
   aiTaskInspectWorktree(cardId: string): Promise<{
     info: { branchName: string; worktreePath: string };

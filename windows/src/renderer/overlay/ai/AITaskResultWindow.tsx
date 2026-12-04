@@ -244,6 +244,7 @@ export interface AITaskResultWindowProps {
 
 export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, onClose }) => {
   const runState = useCanvasStore((s) => s.aiTaskStatesByCardId[card.id]);
+  const developerMode = useCanvasStore((s) => Boolean(s.local?.developerMode));
   const activateCard = useCanvasStore((s) => s.activateCard);
   const showToast = useCanvasStore((s) => s.showToast);
 
@@ -263,7 +264,14 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
   const isBusy = status === 'running' || status === 'needs_input';
   const messages = runState?.messages ?? [];
   const rawLines = runState?.rawLines ?? [];
-  const pendingApproval = runState?.pendingApproval ?? null;
+  const pendingApprovals =
+    runState?.pendingApprovals && runState.pendingApprovals.length > 0
+      ? runState.pendingApprovals
+      : runState?.pendingApproval
+        ? [runState.pendingApproval]
+        : [];
+  const pendingApproval = pendingApprovals[0] ?? null;
+  const effectiveShowRawLog = developerMode && showRawLog;
 
   useEffect(() => {
     const el = scrollContainerRef.current;
@@ -393,24 +401,26 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: 4 }}>
-            <button
-              type="button"
-              className={`summon-btn${!showRawLog ? ' primary' : ''}`}
-              style={{ padding: '3px 8px', fontSize: 11.5 }}
-              onClick={() => setShowRawLog(false)}
-            >
-              Clean UI
-            </button>
-            <button
-              type="button"
-              className={`summon-btn${showRawLog ? ' primary' : ''}`}
-              style={{ padding: '3px 8px', fontSize: 11.5 }}
-              onClick={() => setShowRawLog(true)}
-            >
-              Raw Log
-            </button>
-          </div>
+          {developerMode && (
+            <div style={{ display: 'flex', gap: 4 }}>
+              <button
+                type="button"
+                className={`summon-btn${!effectiveShowRawLog ? ' primary' : ''}`}
+                style={{ padding: '3px 8px', fontSize: 11.5 }}
+                onClick={() => setShowRawLog(false)}
+              >
+                Clean UI
+              </button>
+              <button
+                type="button"
+                className={`summon-btn${effectiveShowRawLog ? ' primary' : ''}`}
+                style={{ padding: '3px 8px', fontSize: 11.5 }}
+                onClick={() => setShowRawLog(true)}
+              >
+                Raw Log
+              </button>
+            </div>
+          )}
 
           {status === 'running' || status === 'needs_input' ? (
             <button type="button" className="summon-btn" onClick={() => void window.summon.aiTaskStop(card.id)}>
@@ -430,45 +440,6 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
             <IconGlyph lucideName="Trash2" size={13} />
           </button>
         </div>
-
-        {/* Pending Approval Banner */}
-        {pendingApproval && (
-          <div
-            style={{
-              padding: '10px 14px',
-              background: 'rgba(245, 158, 11, 0.14)',
-              borderBottom: '1px solid rgba(245, 158, 11, 0.45)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 6,
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-              <strong style={{ fontSize: 12.5, color: '#f59e0b' }}>
-                Approval Required: {pendingApproval.toolName}
-              </strong>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <button
-                  type="button"
-                  className="summon-btn"
-                  onClick={() => void window.summon.aiTaskRespondApproval(card.id, pendingApproval.id, false)}
-                >
-                  Deny
-                </button>
-                <button
-                  type="button"
-                  className="summon-btn primary"
-                  onClick={() => void window.summon.aiTaskRespondApproval(card.id, pendingApproval.id, true)}
-                >
-                  Approve
-                </button>
-              </div>
-            </div>
-            <pre style={{ margin: 0, fontSize: 11, whiteSpace: 'pre-wrap', color: 'var(--text-secondary)' }}>
-              {pendingApproval.details}
-            </pre>
-          </div>
-        )}
 
         {/* Dirty Worktree Confirmation Bar */}
         {dirtyConfirm && (
@@ -522,7 +493,7 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
         )}
 
         {/* Body */}
-        {showRawLog ? (
+        {effectiveShowRawLog ? (
           <div
             ref={scrollContainerRef}
             style={{
@@ -720,6 +691,70 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {/* Bottom FIFO Pending Approval Dock (Directly Above Follow-Up Input) */}
+        {pendingApproval && (
+          <div
+            style={{
+              padding: '10px 14px',
+              background: 'rgba(245, 158, 11, 0.14)',
+              borderTop: '1px solid rgba(245, 158, 11, 0.45)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 6,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <strong style={{ fontSize: 12.5, color: '#f59e0b' }}>
+                  Approval Required: {pendingApproval.toolName}
+                </strong>
+                {pendingApprovals.length > 1 && (
+                  <span
+                    style={{
+                      fontSize: 10.5,
+                      fontWeight: 600,
+                      color: '#f59e0b',
+                      padding: '1px 7px',
+                      borderRadius: 99,
+                      background: 'rgba(245, 158, 11, 0.2)',
+                    }}
+                  >
+                    1 of {pendingApprovals.length} queued
+                  </span>
+                )}
+              </div>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  type="button"
+                  className="summon-btn"
+                  onClick={() => void window.summon.aiTaskRespondApproval(card.id, pendingApproval.id, false)}
+                >
+                  Deny
+                </button>
+                <button
+                  type="button"
+                  className="summon-btn primary"
+                  onClick={() => void window.summon.aiTaskRespondApproval(card.id, pendingApproval.id, true)}
+                >
+                  Approve
+                </button>
+                {pendingApprovals.length > 1 && (
+                  <button
+                    type="button"
+                    className="summon-btn primary"
+                    onClick={() => void window.summon.aiTaskRespondAllApprovals(card.id, true)}
+                  >
+                    Approve All ({pendingApprovals.length})
+                  </button>
+                )}
+              </div>
+            </div>
+            <pre style={{ margin: 0, fontSize: 11, whiteSpace: 'pre-wrap', color: 'var(--text-secondary)' }}>
+              {pendingApproval.details}
+            </pre>
           </div>
         )}
 

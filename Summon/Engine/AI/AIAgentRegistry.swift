@@ -104,6 +104,7 @@ public enum BYOKProviderKind: String, CaseIterable, Identifiable, Sendable {
     case anthropic = "byok:anthropic"
     case openai = "byok:openai"
     case gemini = "byok:gemini"
+    case grok = "byok:grok"
     case openrouter = "byok:openrouter"
 
     public var id: String { rawValue }
@@ -113,6 +114,7 @@ public enum BYOKProviderKind: String, CaseIterable, Identifiable, Sendable {
         case .anthropic: return "Anthropic (Claude)"
         case .openai: return "OpenAI"
         case .gemini: return "Google Gemini"
+        case .grok: return "xAI Grok"
         case .openrouter: return "OpenRouter / OpenAI-Compatible"
         }
     }
@@ -122,7 +124,129 @@ public enum BYOKProviderKind: String, CaseIterable, Identifiable, Sendable {
         case .anthropic: return ["claude-sonnet-4-5", "claude-opus-4-1", "claude-3-5-haiku-latest"]
         case .openai: return ["gpt-5", "gpt-5-mini", "o3"]
         case .gemini: return ["gemini-2.5-pro", "gemini-2.5-flash"]
+        case .grok: return ["grok-4", "grok-3", "grok-3-mini"]
         case .openrouter: return ["anthropic/claude-sonnet-4.5", "openai/gpt-5"]
+        }
+    }
+}
+
+/// Capabilities exposed per AI provider & model so the unified chat composer shows only real, supported options
+/// (permission modes, reasoning effort levels, context window ceiling, worktrees, and slash commands).
+public struct AIProviderCapability: Equatable, Sendable {
+    public let supportedPermissionModes: [AITaskPermissionMode]
+    public let supportedEffortLevels: [AIReasoningEffort]
+    public let defaultContextWindowTokens: Int
+    public let supportsWorktrees: Bool
+    public let supportsSlashCommands: Bool
+    public let isCLIAgent: Bool
+
+    public static func forProvider(_ providerId: String, modelId: String = "default") -> AIProviderCapability {
+        let canonical = canonicalizeAIProviderId(providerId).lowercased()
+        let lowModel = modelId.lowercased()
+        switch canonical {
+        case "agent:claude-code":
+            let ctx = lowModel.contains("1m") ? 1_000_000 : 200_000
+            return AIProviderCapability(
+                supportedPermissionModes: [.interactive, .autoEdit, .auto, .plan, .autonomousInWorktree],
+                supportedEffortLevels: [.default, .low, .medium, .high, .max],
+                defaultContextWindowTokens: ctx,
+                supportsWorktrees: true,
+                supportsSlashCommands: true,
+                isCLIAgent: true
+            )
+        case "agent:codex":
+            return AIProviderCapability(
+                supportedPermissionModes: [.interactive, .autoEdit, .autonomousInWorktree],
+                supportedEffortLevels: [.default, .low, .medium, .high],
+                defaultContextWindowTokens: 272_000,
+                supportsWorktrees: true,
+                supportsSlashCommands: true,
+                isCLIAgent: true
+            )
+        case "agent:grok":
+            let ctx = lowModel.contains("grok-4") ? 256_000 : 131_072
+            return AIProviderCapability(
+                supportedPermissionModes: [.interactive, .autoEdit, .auto, .plan, .autonomousInWorktree],
+                supportedEffortLevels: [.default, .low, .medium, .high],
+                defaultContextWindowTokens: ctx,
+                supportsWorktrees: true,
+                supportsSlashCommands: true,
+                isCLIAgent: true
+            )
+        case "agent:gemini":
+            return AIProviderCapability(
+                supportedPermissionModes: [.interactive, .autoEdit, .autonomousInWorktree],
+                supportedEffortLevels: [],
+                defaultContextWindowTokens: 1_000_000,
+                supportsWorktrees: true,
+                supportsSlashCommands: true,
+                isCLIAgent: true
+            )
+        case _ where canonical.hasPrefix("agent:"):
+            return AIProviderCapability(
+                supportedPermissionModes: [.interactive, .autoEdit, .autonomousInWorktree],
+                supportedEffortLevels: [],
+                defaultContextWindowTokens: 128_000,
+                supportsWorktrees: true,
+                supportsSlashCommands: true,
+                isCLIAgent: true
+            )
+        case "byok:anthropic":
+            return AIProviderCapability(
+                supportedPermissionModes: [],
+                supportedEffortLevels: [],
+                defaultContextWindowTokens: 200_000,
+                supportsWorktrees: false,
+                supportsSlashCommands: true,
+                isCLIAgent: false
+            )
+        case "byok:openai":
+            let supportsReasoning = lowModel.hasPrefix("o3") || lowModel.hasPrefix("o4") || lowModel.contains("gpt-5")
+            return AIProviderCapability(
+                supportedPermissionModes: [],
+                supportedEffortLevels: supportsReasoning ? [.default, .low, .medium, .high] : [],
+                defaultContextWindowTokens: 200_000,
+                supportsWorktrees: false,
+                supportsSlashCommands: true,
+                isCLIAgent: false
+            )
+        case "byok:grok":
+            let ctx = lowModel.contains("grok-4") ? 256_000 : 131_072
+            return AIProviderCapability(
+                supportedPermissionModes: [],
+                supportedEffortLevels: lowModel.contains("mini") ? [.default, .low, .high] : [],
+                defaultContextWindowTokens: ctx,
+                supportsWorktrees: false,
+                supportsSlashCommands: true,
+                isCLIAgent: false
+            )
+        case "byok:gemini":
+            return AIProviderCapability(
+                supportedPermissionModes: [],
+                supportedEffortLevels: [],
+                defaultContextWindowTokens: 1_000_000,
+                supportsWorktrees: false,
+                supportsSlashCommands: true,
+                isCLIAgent: false
+            )
+        case "apple:foundation":
+            return AIProviderCapability(
+                supportedPermissionModes: [],
+                supportedEffortLevels: [],
+                defaultContextWindowTokens: 4_096,
+                supportsWorktrees: false,
+                supportsSlashCommands: true,
+                isCLIAgent: false
+            )
+        default:
+            return AIProviderCapability(
+                supportedPermissionModes: [],
+                supportedEffortLevels: [],
+                defaultContextWindowTokens: 128_000,
+                supportsWorktrees: false,
+                supportsSlashCommands: true,
+                isCLIAgent: false
+            )
         }
     }
 }
@@ -363,10 +487,9 @@ public final class AIAgentRegistry {
             groups.append((.cliAgent, cliOptions))
         }
 
-        // `AI Quick Chat` strictly launches interactive CLI agent harnesses
-        if cardType == .aiChat {
-            return groups
-        }
+        // Both AI Task and AI Quick Chat share the unified Native AI Chat experience across CLI Agents,
+        // local/on-device models, and BYOK API keys.
+        _ = cardType
 
         // Group 2: On-Device & Local Models
         var localOptions: [AIProviderOption] = []
@@ -540,6 +663,12 @@ public final class AIAgentRegistry {
                     "npm install -g @google/gemini-cli", "gemini",
                     ["default", "gemini-2.5-pro", "gemini-2.5-flash"],
                     nil
+                ),
+                (
+                    "agent:grok", "Grok CLI", "grok",
+                    "npm install -g @xai/grok", "grok login",
+                    ["default", "grok-4", "grok-3", "grok-3-mini"],
+                    nil
                 )
             ]
 
@@ -626,6 +755,17 @@ public final class AIAgentRegistry {
                 installCommand: "npm install -g @google/gemini-cli",
                 loginCommand: "gemini",
                 modelAliases: ["default", "gemini-2.5-pro", "gemini-2.5-flash"]
+            ),
+            DetectedCLIAgent(
+                id: "agent:grok",
+                name: "Grok CLI",
+                executableName: "grok",
+                resolvedExecutablePath: nil,
+                availability: .directEditionRequired,
+                statusDetail: "Available in Summon Direct.",
+                installCommand: "npm install -g @xai/grok",
+                loginCommand: "grok login",
+                modelAliases: ["default", "grok-4", "grok-3", "grok-3-mini"]
             )
         ]
         return ([], noticeAgents)

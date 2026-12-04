@@ -84,9 +84,12 @@ struct CardTypePickerModalView: View {
     // Step 2 configuration state
     @State private var draftTitle: String = ""
     @State private var draftDescription: String = ""
-    @State private var draftBackgroundHex: String = "#F6F7FA"
-    @State private var draftForegroundHex: String = "#1D2433"
-    @State private var draftColorPresetId: String? = nil
+    @State private var draftBackgroundHex: String = ColorPalette.themeDefault.backgroundHex
+    @State private var draftForegroundHex: String = ColorPalette.themeDefault.foregroundHex
+    @State private var draftDarkBackgroundHex: String? = nil
+    @State private var draftDarkForegroundHex: String? = nil
+    @State private var draftColorPresetId: String? = ColorPalette.themeDefault.id
+    @State private var draftEditingColorMode: ColorScheme? = nil
 
     // Type-specific draft fields
     @State private var snippetBody: String = ""
@@ -773,7 +776,7 @@ struct CardTypePickerModalView: View {
                     .padding(6)
                     .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(theme.inputBackground))
                     .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(theme.border, lineWidth: 0.9))
-                Toggle("Read-Only Cheat Sheet Mode", isOn: $scratchpadLocked)
+                Toggle("Read-Only Lock", isOn: $scratchpadLocked)
                     .toggleStyle(.switch)
             }
             .padding(10)
@@ -861,53 +864,105 @@ struct CardTypePickerModalView: View {
 
     @ViewBuilder
     private func compactColorSection() -> some View {
+        let isEditingDark = (draftEditingColorMode ?? (theme.isDark ? .dark : .light)) == .dark
+        let effectiveDarkBg = draftDarkBackgroundHex
+            ?? (draftColorPresetId == ColorPalette.themeDefault.id
+                ? theme.defaultDarkCardBackgroundHex
+                : (ColorPalette.preset(id: draftColorPresetId)?.darkBackgroundHex
+                    ?? ColorPalette.derivedDarkBackground(fromLightHex: draftBackgroundHex)))
+        let effectiveDarkFg = draftDarkForegroundHex
+            ?? (draftColorPresetId == ColorPalette.themeDefault.id
+                ? theme.defaultDarkCardForegroundHex
+                : (ColorPalette.preset(id: draftColorPresetId)?.darkForegroundHex ?? "#ECEEF4"))
+        let effectiveLightBg = draftColorPresetId == ColorPalette.themeDefault.id
+            ? theme.defaultLightCardBackgroundHex
+            : draftBackgroundHex
+        let effectiveLightFg = draftColorPresetId == ColorPalette.themeDefault.id
+            ? theme.defaultLightCardForegroundHex
+            : draftForegroundHex
+
+        let activeBgHex = isEditingDark ? effectiveDarkBg : effectiveLightBg
+        let activeFgHex = isEditingDark ? effectiveDarkFg : effectiveLightFg
+
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
+            HStack(spacing: 8) {
                 Text("Card Color")
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(theme.textSecondary)
+
+                Picker("Color Mode", selection: Binding(
+                    get: { draftEditingColorMode ?? (theme.isDark ? .dark : .light) },
+                    set: { draftEditingColorMode = $0 }
+                )) {
+                    Label("Light", systemImage: "sun.max").tag(ColorScheme.light)
+                    Label("Dark", systemImage: "moon").tag(ColorScheme.dark)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 132)
+
                 Spacer()
                 // Live tiny swatch preview
                 HStack(spacing: 5) {
                     Circle()
-                        .fill(ColorPalette.color(fromHex: draftForegroundHex))
+                        .fill(ColorPalette.color(fromHex: activeFgHex))
                         .frame(width: 8, height: 8)
                     Text(draftTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                          ? (selectedStepType?.defaultTitle ?? "Preview")
                          : draftTitle)
                         .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(ColorPalette.color(fromHex: draftForegroundHex))
+                        .foregroundStyle(ColorPalette.color(fromHex: activeFgHex))
                         .lineLimit(1)
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3.5)
-                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(ColorPalette.color(fromHex: draftBackgroundHex)))
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(ColorPalette.color(fromHex: activeBgHex)))
                 .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.primary.opacity(0.16), lineWidth: 0.75))
             }
 
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 5), spacing: 5) {
-                ForEach(ColorPalette.presets) { preset in
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 4), spacing: 5) {
+                ForEach(ColorPalette.allPresetsWithDefault) { preset in
                     let isSelected = (draftColorPresetId == preset.id)
-                        || (ColorPalette.normalizeHex(draftBackgroundHex) == ColorPalette.normalizeHex(preset.backgroundHex)
+                        || (preset.id != ColorPalette.themeDefault.id
+                            && ColorPalette.normalizeHex(draftBackgroundHex) == ColorPalette.normalizeHex(preset.backgroundHex)
                             && ColorPalette.normalizeHex(draftForegroundHex) == ColorPalette.normalizeHex(preset.foregroundHex))
+                    let chipBgHex: String = {
+                        if preset.id == ColorPalette.themeDefault.id {
+                            return isEditingDark ? theme.defaultDarkCardBackgroundHex : theme.defaultLightCardBackgroundHex
+                        }
+                        return preset.backgroundHex(isDark: isEditingDark)
+                    }()
+                    let chipFgHex: String = {
+                        if preset.id == ColorPalette.themeDefault.id {
+                            return isEditingDark ? theme.defaultDarkCardForegroundHex : theme.defaultLightCardForegroundHex
+                        }
+                        return preset.foregroundHex(isDark: isEditingDark)
+                    }()
                     Button {
                         draftBackgroundHex = preset.backgroundHex
                         draftForegroundHex = preset.foregroundHex
+                        if preset.id == ColorPalette.themeDefault.id {
+                            draftDarkBackgroundHex = nil
+                            draftDarkForegroundHex = nil
+                        } else {
+                            draftDarkBackgroundHex = preset.darkBackgroundHex
+                            draftDarkForegroundHex = preset.darkForegroundHex
+                        }
                         draftColorPresetId = preset.id
                     } label: {
                         HStack(spacing: 4) {
                             Circle()
-                                .fill(preset.foregroundColor)
+                                .fill(ColorPalette.color(fromHex: chipFgHex))
                                 .frame(width: 8, height: 8)
                             Text(preset.name)
                                 .font(.system(size: 10.5, weight: .medium))
-                                .foregroundStyle(preset.foregroundColor)
+                                .foregroundStyle(ColorPalette.color(fromHex: chipFgHex))
                                 .lineLimit(1)
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 5)
-                        .background(RoundedRectangle(cornerRadius: 6.5, style: .continuous).fill(preset.backgroundColor))
+                        .background(RoundedRectangle(cornerRadius: 6.5, style: .continuous).fill(ColorPalette.color(fromHex: chipBgHex)))
                         .overlay(
                             RoundedRectangle(cornerRadius: 6.5, style: .continuous)
                                 .strokeBorder(isSelected ? theme.accent : Color.primary.opacity(0.14), lineWidth: isSelected ? 2 : 0.75)
@@ -918,21 +973,35 @@ struct CardTypePickerModalView: View {
             }
 
             ColorSwatchRowView(
-                label: "Background",
-                swatches: ColorPalette.backgroundSwatches,
-                selectedHex: draftBackgroundHex,
+                label: isEditingDark ? "Dark Background" : "Light Background",
+                swatches: isEditingDark ? ColorPalette.darkBackgroundSwatches : ColorPalette.backgroundSwatches,
+                selectedHex: activeBgHex,
                 onSelectHex: { hex in
-                    draftBackgroundHex = hex
+                    if isEditingDark {
+                        draftDarkBackgroundHex = hex
+                        if draftDarkForegroundHex == nil {
+                            draftDarkForegroundHex = ColorPalette.isDarkColor(hex) ? "#ECEEF4" : "#1D1D1F"
+                        }
+                    } else {
+                        draftBackgroundHex = hex
+                    }
                     draftColorPresetId = nil
                 }
             )
 
             ColorSwatchRowView(
-                label: "Foreground",
+                label: isEditingDark ? "Dark Text" : "Light Text",
                 swatches: ColorPalette.foregroundSwatches,
-                selectedHex: draftForegroundHex,
+                selectedHex: activeFgHex,
                 onSelectHex: { hex in
-                    draftForegroundHex = hex
+                    if isEditingDark {
+                        draftDarkForegroundHex = hex
+                        if draftDarkBackgroundHex == nil {
+                            draftDarkBackgroundHex = effectiveDarkBg
+                        }
+                    } else {
+                        draftForegroundHex = hex
+                    }
                     draftColorPresetId = nil
                 }
             )
@@ -949,7 +1018,39 @@ struct CardTypePickerModalView: View {
         draftDescription = ""
         draftBackgroundHex = preferredColor.backgroundHex
         draftForegroundHex = preferredColor.foregroundHex
+        draftDarkBackgroundHex = preferredColor.darkBackgroundHex
+        draftDarkForegroundHex = preferredColor.darkForegroundHex
         draftColorPresetId = preferredColor.colorPresetId
+        draftEditingColorMode = nil
+
+        // Scratchpad creates immediately in 1 click directly onto the canvas (no title or Step 2 needed!)
+        if type == .scratchpad {
+            let draft = CanvasStore.NewCardCreationDraft(
+                cardType: .scratchpad,
+                title: "",
+                cardDescription: "",
+                backgroundColorHex: preferredColor.backgroundHex,
+                foregroundColorHex: preferredColor.foregroundHex,
+                darkBackgroundColorHex: preferredColor.darkBackgroundHex,
+                darkForegroundColorHex: preferredColor.darkForegroundHex,
+                colorPresetId: preferredColor.colorPresetId,
+                segments: [],
+                terminalDirectory: "",
+                terminalCommand: "",
+                showMiniTerminalOnCard: false,
+                browserURL: "https://google.com",
+                typePayload: .scratchpad(ScratchpadPayload())
+            )
+            hoveredType = nil
+            switch store.tryCreateConfiguredCard(draft: draft) {
+            case .success(let created):
+                store.pendingScratchpadFocusCardId = created.id
+                onCreatedCard(created)
+            case .failure:
+                onDismiss()
+            }
+            return
+        }
 
         snippetBody = ""
         terminalDirectory = "~"
@@ -1062,6 +1163,8 @@ struct CardTypePickerModalView: View {
             cardDescription: draftDescription,
             backgroundColorHex: draftBackgroundHex,
             foregroundColorHex: draftForegroundHex,
+            darkBackgroundColorHex: draftDarkBackgroundHex,
+            darkForegroundColorHex: draftDarkForegroundHex,
             colorPresetId: draftColorPresetId,
             segments: segments,
             terminalDirectory: terminalDirectory,

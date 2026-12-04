@@ -43,6 +43,7 @@ export interface AITaskRunState {
   sessionId: string | null;
   messages: AITaskMessage[];
   pendingApproval: PendingApprovalRequest | null;
+  pendingApprovals: PendingApprovalRequest[];
   rawLines: string[];
   worktree: ManagedWorktreeInfo | null;
   errorMessage: string | null;
@@ -98,6 +99,7 @@ export class WindowsAITaskManager {
         sessionId: null,
         messages: [],
         pendingApproval: null,
+        pendingApprovals: [],
         rawLines: [],
         worktree: null,
         errorMessage: null,
@@ -164,6 +166,7 @@ export class WindowsAITaskManager {
     st.status = 'running';
     st.sessionId = null;
     st.pendingApproval = null;
+    st.pendingApprovals = [];
     st.errorMessage = null;
     st.hasUnreadResult = false;
     st.rawLines = [];
@@ -205,6 +208,7 @@ export class WindowsAITaskManager {
 
     st.status = 'running';
     st.pendingApproval = null;
+    st.pendingApprovals = [];
     st.errorMessage = null;
     st.hasUnreadResult = false;
     st.statusSubtitle = 'Continuing…';
@@ -223,12 +227,38 @@ export class WindowsAITaskManager {
   public respondToApproval(cardId: string, requestId: string, allow: boolean): void {
     const st = this.states.get(cardId);
     if (!st) return;
-    const rawInput = st.pendingApproval?.id === requestId ? st.pendingApproval.rawInput : undefined;
+    const idx = st.pendingApprovals.findIndex((r) => r.id === requestId);
+    const removed = idx >= 0 ? st.pendingApprovals.splice(idx, 1)[0] : st.pendingApproval;
+    if (!removed) return;
+    st.pendingApproval = st.pendingApprovals[0] ?? null;
+    if (st.pendingApprovals.length === 0) {
+      st.status = 'running';
+      st.statusSubtitle = allow ? 'Approved — running…' : 'Denied — continuing…';
+    } else {
+      st.status = 'needs_input';
+      st.statusSubtitle = `Needs approval (${st.pendingApprovals.length} queued): ${st.pendingApprovals[0].toolName}`;
+    }
+    this.emitState(st);
+    this.handles.get(cardId)?.sendApprovalResponse(removed.id, allow, removed.rawInput);
+  }
+
+  public respondToAllApprovals(cardId: string, allow: boolean): void {
+    const st = this.states.get(cardId);
+    if (!st || st.pendingApprovals.length === 0) return;
+    const queued = [...st.pendingApprovals];
+    st.pendingApprovals = [];
     st.pendingApproval = null;
     st.status = 'running';
-    st.statusSubtitle = allow ? 'Approved — running…' : 'Denied — continuing…';
+    st.statusSubtitle = allow
+      ? `Approved ${queued.length} ${queued.length === 1 ? 'request' : 'requests'} — running…`
+      : `Denied ${queued.length} ${queued.length === 1 ? 'request' : 'requests'} — continuing…`;
     this.emitState(st);
-    this.handles.get(cardId)?.sendApprovalResponse(requestId, allow, rawInput);
+    const handle = this.handles.get(cardId);
+    if (handle) {
+      for (const req of queued) {
+        handle.sendApprovalResponse(req.id, allow, req.rawInput);
+      }
+    }
   }
 
   public stopRun(cardId: string): void {
@@ -242,10 +272,25 @@ export class WindowsAITaskManager {
     }
     const st = this.states.get(cardId);
     if (st) {
+      this.reconcileOpenToolCalls(st, false, 'Stopped');
       st.status = 'idle';
       st.pendingApproval = null;
+      st.pendingApprovals = [];
       st.statusSubtitle = 'Stopped';
       this.emitState(st);
+    }
+  }
+
+  private reconcileOpenToolCalls(st: AITaskRunState, isError: boolean, note: string): void {
+    for (const msg of st.messages) {
+      if (msg.role !== 'assistant') continue;
+      for (const tc of msg.toolCalls) {
+        if (!tc.isFinished) {
+          tc.isFinished = true;
+          if (isError) tc.isError = true;
+          if (!tc.outputPreview) tc.outputPreview = note;
+        }
+      }
     }
   }
 
@@ -366,11 +411,18 @@ export class WindowsAITaskManager {
         st.statusSubtitle = 'Writing answer…';
         break;
       }
-      case 'permission_requested':
+      case 'permission_requested': {
+        const wasAlreadyNeedsInput = st.status === 'needs_input';
+        if (!st.pendingApprovals.some((r) => r.id === event.request.id)) {
+          st.pendingApprovals.push(event.request);
+        }
+        st.pendingApproval = st.pendingApprovals[0] ?? null;
         st.status = 'needs_input';
-        st.pendingApproval = event.request;
-        st.statusSubtitle = `Needs approval: ${event.request.toolName}`;
-        if (payload.notifyMode === 'finished_or_input' || payload.notifyMode === 'input_only') {
+        st.statusSubtitle =
+          st.pendingApprovals.length > 1
+            ? `Needs approval (${st.pendingApprovals.length} queued): ${st.pendingApprovals[0].toolName}`
+            : `Needs approval: ${event.request.toolName}`;
+        if (!wasAlreadyNeedsInput && (payload.notifyMode === 'finished_or_input' || payload.notifyMode === 'input_only')) {
           this.postNotification(
             cardId,
             `“${cardTitle}” needs your approval`,
@@ -378,14 +430,15 @@ export class WindowsAITaskManager {
           );
         }
         break;
+      }
       case 'turn_completed': {
-        // Close stdin & tear down persistent stream-json CLI processes (e.g. Claude Code) so worktree handles are released!
         const completedHandle = this.handles.get(cardId);
         if (completedHandle) {
           this.handles.delete(cardId);
           completedHandle.cancel();
         }
         this.needsParagraphBreak.delete(cardId);
+        this.reconcileOpenToolCalls(st, false, 'Completed');
         const msg = ensureAssistant();
         if (event.finalMarkdown && !msg.markdown) {
           msg.markdown = event.finalMarkdown;
@@ -393,6 +446,7 @@ export class WindowsAITaskManager {
         st.lastCompletedMarkdown = msg.markdown;
         st.status = 'completed';
         st.pendingApproval = null;
+        st.pendingApprovals = [];
         st.statusSubtitle = 'Ready';
         st.hasUnreadResult = this.openResultCardId !== cardId;
         if (payload.notifyMode === 'finished_or_input') {
@@ -417,8 +471,10 @@ export class WindowsAITaskManager {
           failedHandle.cancel();
         }
         this.needsParagraphBreak.delete(cardId);
+        this.reconcileOpenToolCalls(st, true, 'Interrupted');
         st.status = 'failed';
         st.pendingApproval = null;
+        st.pendingApprovals = [];
         st.errorMessage = event.errorMessage;
         st.statusSubtitle = 'Failed';
         st.hasUnreadResult = this.openResultCardId !== cardId;
@@ -593,7 +649,10 @@ export class WindowsAITaskManager {
             : st.status === 'completed'
               ? { kind: 'completed', unread: st.hasUnreadResult }
               : { kind: 'idle' };
-    this.callbacks.onStateChanged({ ...st, messages: [...st.messages], rawLines: [...st.rawLines] }, badge);
+    this.callbacks.onStateChanged(
+      { ...st, messages: [...st.messages], pendingApprovals: [...st.pendingApprovals], rawLines: [...st.rawLines] },
+      badge,
+    );
   }
 
   private postNotification(cardId: string, title: string, body: string): void {

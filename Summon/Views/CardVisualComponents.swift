@@ -12,10 +12,12 @@ struct CardVisualBadgeView: View {
     let card: Card
     let store: CanvasStore
     let style: Style
+    @Environment(\.resolvedTheme) private var theme
 
     var body: some View {
-        let bg = ColorPalette.color(fromHex: card.backgroundColorHex)
-        let fg = ColorPalette.color(fromHex: card.foregroundColorHex)
+        let resolved = card.resolvedColors(for: theme)
+        let bg = ColorPalette.color(fromHex: resolved.backgroundHex)
+        let fg = ColorPalette.color(fromHex: resolved.foregroundHex)
 
         switch style {
         case .listRow:
@@ -61,7 +63,7 @@ struct CardVisualBadgeView: View {
                         }
                     }
             } else {
-                fallbackView(textFallback, bg: ColorPalette.color(fromHex: card.backgroundColorHex))
+                fallbackView(textFallback, bg: ColorPalette.color(fromHex: card.resolvedColors(for: theme).backgroundHex))
             }
 
         case .image:
@@ -79,11 +81,11 @@ struct CardVisualBadgeView: View {
                         }
                     }
             } else {
-                fallbackView(textFallback, bg: ColorPalette.color(fromHex: card.backgroundColorHex))
+                fallbackView(textFallback, bg: ColorPalette.color(fromHex: card.resolvedColors(for: theme).backgroundHex))
             }
 
         case .text:
-            fallbackView(textFallback, bg: ColorPalette.color(fromHex: card.backgroundColorHex))
+            fallbackView(textFallback, bg: ColorPalette.color(fromHex: card.resolvedColors(for: theme).backgroundHex))
         }
     }
 
@@ -253,6 +255,142 @@ struct EdgeResizeOverlay: NSViewRepresentable {
                 case .topLeft, .bottomRight, .topRight, .bottomLeft:
                     return .crosshair
                 }
+            }
+        }
+    }
+}
+
+/// Hardware-120 Hz native AppKit drag-and-click surface for canvas cards.
+/// Tracks `NSEvent.mouseLocation` directly in screen space without SwiftUI `DragGesture` latency,
+/// cleanly distinguishes clicks (`< dragThreshold`) from drags, and leaves right-click context menus untouched.
+struct NativeCardDragHitView: NSViewRepresentable {
+    let activateOnClick: Bool
+    var hoverEdgeInset: CGFloat = 0
+    var onHoverInteriorChanged: ((Bool) -> Void)? = nil
+    let onDragStarted: () -> Void
+    let onDragChanged: (CGSize) -> Void
+    let onDragEnded: (Bool) -> Void
+    let onClick: () -> Void
+
+    func makeNSView(context: Context) -> CardDragHitNSView {
+        let view = CardDragHitNSView()
+        apply(to: view)
+        return view
+    }
+
+    func updateNSView(_ nsView: CardDragHitNSView, context: Context) {
+        apply(to: nsView)
+    }
+
+    private func apply(to view: CardDragHitNSView) {
+        view.activateOnClick = activateOnClick
+        view.hoverEdgeInset = hoverEdgeInset
+        view.onHoverInteriorChanged = onHoverInteriorChanged
+        view.onDragStarted = onDragStarted
+        view.onDragChanged = onDragChanged
+        view.onDragEnded = onDragEnded
+        view.onClick = onClick
+    }
+
+    final class CardDragHitNSView: NSView {
+        var activateOnClick: Bool = true
+        var hoverEdgeInset: CGFloat = 0
+        var onHoverInteriorChanged: ((Bool) -> Void)?
+        var onDragStarted: (() -> Void)?
+        var onDragChanged: ((CGSize) -> Void)?
+        var onDragEnded: ((Bool) -> Void)?
+        var onClick: (() -> Void)?
+
+        private var dragStartScreen: NSPoint = .zero
+        private var didDrag = false
+        private var isTracking = false
+        private var isHoveringInterior = false
+        private var trackingArea: NSTrackingArea?
+
+        override var isFlipped: Bool { true }
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            if let existing = trackingArea {
+                removeTrackingArea(existing)
+            }
+            let area = NSTrackingArea(
+                rect: bounds,
+                options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
+                owner: self,
+                userInfo: nil
+            )
+            addTrackingArea(area)
+            trackingArea = area
+        }
+
+        private func isPointInInterior(_ pt: NSPoint) -> Bool {
+            guard bounds.contains(pt) else { return false }
+            guard hoverEdgeInset > 0 else { return true }
+            return pt.x >= hoverEdgeInset
+                && pt.x <= bounds.width - hoverEdgeInset
+                && pt.y >= 1
+                && pt.y <= bounds.height - hoverEdgeInset
+        }
+
+        private func updateInteriorHover(with event: NSEvent) {
+            guard onHoverInteriorChanged != nil else { return }
+            let local = convert(event.locationInWindow, from: nil)
+            let inside = isPointInInterior(local)
+            if inside != isHoveringInterior {
+                isHoveringInterior = inside
+                onHoverInteriorChanged?(inside)
+            }
+        }
+
+        override func mouseEntered(with event: NSEvent) {
+            updateInteriorHover(with: event)
+        }
+
+        override func mouseMoved(with event: NSEvent) {
+            updateInteriorHover(with: event)
+        }
+
+        override func mouseExited(with event: NSEvent) {
+            if isHoveringInterior {
+                isHoveringInterior = false
+                onHoverInteriorChanged?(false)
+            }
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            dragStartScreen = NSEvent.mouseLocation
+            didDrag = false
+            isTracking = true
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard isTracking else { return }
+            let cur = NSEvent.mouseLocation
+            // AppKit screen Y grows upward; SwiftUI canvas Y grows downward.
+            let delta = CGSize(width: cur.x - dragStartScreen.x, height: dragStartScreen.y - cur.y)
+            if !didDrag {
+                if hypot(delta.width, delta.height) < GeometryAdapter.dragThreshold {
+                    return
+                }
+                didDrag = true
+                if isHoveringInterior {
+                    isHoveringInterior = false
+                    onHoverInteriorChanged?(false)
+                }
+                onDragStarted?()
+            }
+            onDragChanged?(delta)
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            guard isTracking else { return }
+            isTracking = false
+            if didDrag {
+                didDrag = false
+                onDragEnded?(true)
+            } else {
+                onClick?()
             }
         }
     }
@@ -482,6 +620,7 @@ struct PlatformBrandLogoView: View {
         case claude
         case openai
         case gemini
+        case grok
         case ollama
         case apple
         case openrouter
@@ -493,6 +632,7 @@ struct PlatformBrandLogoView: View {
         if low.contains("claude") || low.contains("anthropic") { return .claude }
         if low.contains("codex") || low.contains("openai") || low.contains("gpt") { return .openai }
         if low.contains("gemini") || low.contains("google") { return .gemini }
+        if low.contains("grok") || low.contains("xai") { return .grok }
         if low.contains("ollama") { return .ollama }
         if low.contains("apple") { return .apple }
         if low.contains("openrouter") { return .openrouter }
@@ -532,6 +672,16 @@ struct PlatformBrandLogoView: View {
                 GeminiFourPointStarMark()
                     .fill(Color.white)
                     .padding(size * 0.18)
+
+            case .grok:
+                RoundedRectangle(cornerRadius: corner, style: .continuous)
+                    .fill(Color(red: 0.08, green: 0.09, blue: 0.11))
+                Image(systemName: "line.diagonal")
+                    .font(.system(size: size * 0.58, weight: .black))
+                    .foregroundStyle(.white)
+                Circle()
+                    .strokeBorder(.white.opacity(0.82), lineWidth: max(1.1, size * 0.10))
+                    .padding(size * 0.20)
 
             case .ollama:
                 RoundedRectangle(cornerRadius: corner, style: .continuous)
@@ -835,7 +985,10 @@ struct FloatingOverlayWindow<Header: View, BodyContent: View>: View {
                         margin: margin
                     )
                     liveOrigin = positioned
-                    store.activeSnapPoint = shiftHeld ? positioned : nil
+                    let nextSnap: CGPoint? = shiftHeld ? positioned : nil
+                    if store.activeSnapPoint != nextSnap {
+                        store.activeSnapPoint = nextSnap
+                    }
                 }
             }
             .onEnded { _ in

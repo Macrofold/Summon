@@ -229,4 +229,53 @@ final class ThemeCatalogTests: XCTestCase {
         store.revertUnsavedThemeEdits()
         XCTAssertEqual(store.settings.runningGlowColorHex, ThemeCatalog.rosePine.defaultRunningGlowHex)
     }
+
+    func testAllCardPresetsAndThemeDefaultCardColorsMeetWCAGInBothLightAndDarkModes() {
+        // Every curated card preset (including adaptive themeDefault) must pass WCAG AA >= 4.5:1 in BOTH modes
+        for preset in ColorPalette.allPresetsWithDefault {
+            let lightRatio = ColorPalette.contrastRatio(foregroundHex: preset.foregroundHex, backgroundHex: preset.backgroundHex)
+            XCTAssertGreaterThanOrEqual(lightRatio, 4.5, "Preset '\(preset.name)' Light contrast \(lightRatio) < 4.5")
+            let darkRatio = ColorPalette.contrastRatio(foregroundHex: preset.darkForegroundHex, backgroundHex: preset.darkBackgroundHex)
+            XCTAssertGreaterThanOrEqual(darkRatio, 4.5, "Preset '\(preset.name)' Dark contrast \(darkRatio) < 4.5")
+        }
+
+        // Every built-in theme's default Light & Dark card colors must pass WCAG AA >= 4.5:1
+        for theme in ThemeCatalog.allThemes {
+            let lightResolved = theme.resolve(for: .light)
+            let darkResolved = theme.resolve(for: .dark)
+            let lRatio = ColorPalette.contrastRatio(
+                foregroundHex: lightResolved.defaultCardForegroundHex,
+                backgroundHex: lightResolved.defaultCardBackgroundHex
+            )
+            let dRatio = ColorPalette.contrastRatio(
+                foregroundHex: darkResolved.defaultCardForegroundHex,
+                backgroundHex: darkResolved.defaultCardBackgroundHex
+            )
+            XCTAssertGreaterThanOrEqual(lRatio, 4.5, "\(theme.name) Light default card contrast \(lRatio) < 4.5")
+            XCTAssertGreaterThanOrEqual(dRatio, 4.5, "\(theme.name) Dark default card contrast \(dRatio) < 4.5")
+        }
+
+        // Verify Card.resolvedColors adapts automatically between Light & Dark AND honors independent Dark overrides
+        let studioLight = ThemeCatalog.studio.resolve(for: .light)
+        let studioDark = ThemeCatalog.studio.resolve(for: .dark)
+
+        var card = Card(
+            profileId: UUID(),
+            cardType: .snippet,
+            title: "Adaptive",
+            backgroundColorHex: ColorPalette.themeDefault.backgroundHex,
+            foregroundColorHex: ColorPalette.themeDefault.foregroundHex,
+            colorPresetId: ColorPalette.themeDefault.id
+        )
+        XCTAssertEqual(card.resolvedColors(for: studioLight).backgroundHex, studioLight.defaultCardBackgroundHex)
+        XCTAssertEqual(card.resolvedColors(for: studioDark).backgroundHex, studioDark.defaultCardBackgroundHex)
+        XCTAssertNotEqual(studioLight.defaultCardBackgroundHex, studioDark.defaultCardBackgroundHex)
+
+        // Independent custom Dark mode override leaves Light color intact
+        card.darkBackgroundColorHex = "#1A2233"
+        card.darkForegroundColorHex = "#F4F6FB"
+        XCTAssertEqual(card.resolvedColors(for: studioLight).backgroundHex, studioLight.defaultCardBackgroundHex)
+        XCTAssertEqual(card.resolvedColors(for: studioDark).backgroundHex, "#1A2233")
+        XCTAssertEqual(card.resolvedColors(for: studioDark).foregroundHex, "#F4F6FB")
+    }
 }

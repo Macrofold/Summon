@@ -3,13 +3,18 @@ import AppKit
 
 /// Interactive on-canvas Checklist Card body (`EXP02`, `OQ-CARD-01`, `OQ-CARD-02`):
 /// Supports instant `< 16 ms` checkbox toggles, `LazyVStack` virtualization up to 200 items,
-/// inline quick-add, linked `@Card` indicators with ambient hover highlight, and 4-second undoable Reset (`↺`).
+/// hover-revealed blank checkbox row below the last item to add items cleanly, hover `×` delete
+/// per row, linked `@Card` indicators with ambient hover highlight, and 4-second undoable Reset (`↺`).
 struct ChecklistCardBodyView: View {
     let card: Card
     let store: CanvasStore
     var foregroundColor: Color = .primary
 
     @State private var quickAddText: String = ""
+    @State private var hoveredItemId: UUID? = nil
+    @State private var isHoveringAddZone: Bool = false
+    @State private var isEditingNewRow: Bool = false
+    @FocusState private var isQuickAddFocused: Bool
     @State private var undoResetSnapshot: [ChecklistItem]? = nil
     @State private var undoResetTask: Task<Void, Never>? = nil
     @Environment(\.resolvedTheme) private var theme
@@ -22,6 +27,8 @@ struct ChecklistCardBodyView: View {
         let items = payload.items
         let checkedCount = items.filter(\.isChecked).count
         let allComplete = !items.isEmpty && checkedCount == items.count
+        let showBlankAddRow = items.count < ChecklistPayload.maxItems
+            && (items.isEmpty || isHoveringAddZone || isEditingNewRow || isQuickAddFocused || !quickAddText.isEmpty)
 
         VStack(spacing: 0) {
             // Compact Progress & Reset Bar
@@ -74,10 +81,11 @@ struct ChecklistCardBodyView: View {
 
             // Virtualized Checklist Rows (`LazyVStack` handles up to 200 items effortlessly)
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 5) {
+                LazyVStack(alignment: .leading, spacing: 4) {
                     ForEach(items) { item in
                         let linkedCard = item.linkedCardId.flatMap { store.cardsById[$0] }
                         let displayText = item.text.isEmpty ? (linkedCard?.title ?? "Untitled item") : item.text
+                        let isRowHovered = hoveredItemId == item.id
 
                         HStack(alignment: .top, spacing: 6) {
                             Button {
@@ -124,28 +132,96 @@ struct ChecklistCardBodyView: View {
                                     }
                                 }
                             }
+
+                            if isRowHovered {
+                                Button {
+                                    deleteItem(item.id)
+                                } label: {
+                                    Image(systemName: "xmark")
+                                        .font(.system(size: 9.5, weight: .semibold))
+                                        .foregroundStyle(foregroundColor.opacity(0.58))
+                                        .frame(width: 16, height: 16)
+                                        .background(
+                                            Circle().fill(foregroundColor.opacity(0.10))
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                                .summonTooltip("Delete item")
+                                .accessibilityLabel("Delete \(displayText)")
+                            }
                         }
                         .padding(.horizontal, 8)
-                        .padding(.vertical, 2)
+                        .padding(.vertical, 2.5)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(isRowHovered ? foregroundColor.opacity(0.05) : Color.clear)
+                        )
+                        .contentShape(Rectangle())
+                        .onHover { hovering in
+                            if hovering {
+                                hoveredItemId = item.id
+                            } else if hoveredItemId == item.id {
+                                hoveredItemId = nil
+                            }
+                        }
+                    }
+
+                    // Hover-revealed inline blank checkbox row below the last item (no permanent "+ Add item…" bar)
+                    if items.count < ChecklistPayload.maxItems {
+                        ZStack(alignment: .topLeading) {
+                            if showBlankAddRow {
+                                HStack(alignment: .center, spacing: 6) {
+                                    Image(systemName: "square")
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(foregroundColor.opacity(0.42))
+
+                                    TextField("New item…", text: $quickAddText)
+                                        .textFieldStyle(.plain)
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(foregroundColor)
+                                        .focused($isQuickAddFocused)
+                                        .onSubmit {
+                                            appendQuickAddItem(keepFocus: true)
+                                        }
+                                        .onExitCommand {
+                                            quickAddText = ""
+                                            isQuickAddFocused = false
+                                            isEditingNewRow = false
+                                        }
+                                }
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .fill(foregroundColor.opacity(isQuickAddFocused ? 0.06 : 0.035))
+                                )
+                            } else {
+                                Color.clear
+                                    .frame(maxWidth: .infinity, minHeight: 34)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 34, alignment: .topLeading)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            isEditingNewRow = true
+                            DispatchQueue.main.async {
+                                isQuickAddFocused = true
+                            }
+                        }
+                        .onHover { hovering in
+                            isHoveringAddZone = hovering
+                        }
                     }
                 }
                 .padding(.vertical, 4)
             }
-
-            // Quick-Add Row (capped at 200 items per OQ-CARD-01)
-            if items.count < ChecklistPayload.maxItems {
-                HStack(spacing: 4) {
-                    TextField("+ Add item…", text: $quickAddText)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(foregroundColor)
-                        .onSubmit {
-                            appendQuickAddItem()
-                        }
+            .onChange(of: isQuickAddFocused) { _, focused in
+                if !focused {
+                    if !quickAddText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        appendQuickAddItem(keepFocus: false)
+                    }
+                    isEditingNewRow = false
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 5)
-                .background(foregroundColor.opacity(0.05))
             }
         }
     }
@@ -158,13 +234,27 @@ struct ChecklistCardBodyView: View {
         store.updateCardTypePayload(cardId: card.id, typePayload: .checklist(next))
     }
 
-    private func appendQuickAddItem() {
+    private func deleteItem(_ itemId: UUID) {
+        var next = payload
+        next.items.removeAll { $0.id == itemId }
+        if hoveredItemId == itemId {
+            hoveredItemId = nil
+        }
+        store.updateCardTypePayload(cardId: card.id, typePayload: .checklist(next))
+    }
+
+    private func appendQuickAddItem(keepFocus: Bool) {
         let trimmed = quickAddText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, payload.items.count < ChecklistPayload.maxItems else { return }
         var next = payload
         next.items.append(ChecklistItem(text: trimmed, isChecked: false, defaultChecked: false))
         quickAddText = ""
         store.updateCardTypePayload(cardId: card.id, typePayload: .checklist(next))
+        if keepFocus {
+            DispatchQueue.main.async {
+                isQuickAddFocused = true
+            }
+        }
     }
 
     private func resetToDefaultsWithUndo() {

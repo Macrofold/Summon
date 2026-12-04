@@ -452,16 +452,68 @@ public enum AITaskWorktreeMode: String, Codable, CaseIterable, Hashable, Sendabl
     }
 }
 
+public enum AIReasoningEffort: String, Codable, CaseIterable, Hashable, Sendable {
+    case `default` = "default"
+    case low
+    case medium
+    case high
+    case max
+
+    public var displayName: String {
+        switch self {
+        case .default: return "Default Effort"
+        case .low: return "Low"
+        case .medium: return "Medium"
+        case .high: return "High"
+        case .max: return "Max"
+        }
+    }
+
+    public var shortLabel: String {
+        switch self {
+        case .default: return "Auto"
+        case .low: return "Low"
+        case .medium: return "Med"
+        case .high: return "High"
+        case .max: return "Max"
+        }
+    }
+}
+
 public enum AITaskPermissionMode: String, Codable, CaseIterable, Hashable, Sendable {
     case interactive
     case autoEdit = "auto_edit"
+    case auto = "auto"
+    case plan = "plan"
     case autonomousInWorktree = "autonomous_in_worktree"
 
     public var displayName: String {
         switch self {
-        case .interactive: return "Interactive (Ask Before Commands)"
+        case .interactive: return "Ask Before Actions"
         case .autoEdit: return "Auto-Approve Edits"
-        case .autonomousInWorktree: return "Autonomous in Isolated Worktree"
+        case .auto: return "Auto (Safe Actions)"
+        case .plan: return "Plan Mode (Read-Only)"
+        case .autonomousInWorktree: return "Full Auto / Bypass"
+        }
+    }
+
+    public var shortLabel: String {
+        switch self {
+        case .interactive: return "Ask"
+        case .autoEdit: return "Auto-Edit"
+        case .auto: return "Auto"
+        case .plan: return "Plan"
+        case .autonomousInWorktree: return "Bypass"
+        }
+    }
+
+    public var iconName: String {
+        switch self {
+        case .interactive: return "hand.raised"
+        case .autoEdit: return "pencil.and.outline"
+        case .auto: return "bolt.shield"
+        case .plan: return "map"
+        case .autonomousInWorktree: return "bolt.fill"
         }
     }
 }
@@ -476,6 +528,8 @@ public func canonicalizeAIProviderId(_ raw: String) -> String {
         return "agent:codex"
     case "gemini":
         return "agent:gemini"
+    case "grok", "grok-cli", "xai":
+        return "agent:grok"
     case "opencode":
         return "agent:opencode"
     default:
@@ -484,7 +538,7 @@ public func canonicalizeAIProviderId(_ raw: String) -> String {
 }
 
 public struct AITaskPayload: Codable, Equatable, Hashable, Sendable {
-    public static let defaultExpandedSize = CGSize(width: 680, height: 540)
+    public static let defaultExpandedSize = CGSize(width: 720, height: 560)
 
     public var providerId: String
     public var modelId: String
@@ -502,6 +556,7 @@ public struct AITaskPayload: Codable, Equatable, Hashable, Sendable {
     public var copyUntrackedEnv: Bool
     public var setupCommand: String
     public var permissionMode: AITaskPermissionMode
+    public var reasoningEffort: AIReasoningEffort
     public var expandedFrame: StoredRect?
 
     public init(
@@ -521,6 +576,7 @@ public struct AITaskPayload: Codable, Equatable, Hashable, Sendable {
         copyUntrackedEnv: Bool = true,
         setupCommand: String = "",
         permissionMode: AITaskPermissionMode = .interactive,
+        reasoningEffort: AIReasoningEffort = .default,
         expandedFrame: StoredRect? = nil
     ) {
         self.providerId = canonicalizeAIProviderId(providerId)
@@ -539,6 +595,7 @@ public struct AITaskPayload: Codable, Equatable, Hashable, Sendable {
         self.copyUntrackedEnv = copyUntrackedEnv
         self.setupCommand = setupCommand
         self.permissionMode = permissionMode
+        self.reasoningEffort = reasoningEffort
         self.expandedFrame = expandedFrame
     }
 
@@ -562,6 +619,7 @@ public struct AITaskPayload: Codable, Equatable, Hashable, Sendable {
         self.copyUntrackedEnv = try c.decodeIfPresent(Bool.self, forKey: .copyUntrackedEnv) ?? true
         self.setupCommand = try c.decodeIfPresent(String.self, forKey: .setupCommand) ?? ""
         self.permissionMode = try c.decodeIfPresent(AITaskPermissionMode.self, forKey: .permissionMode) ?? .interactive
+        self.reasoningEffort = try c.decodeIfPresent(AIReasoningEffort.self, forKey: .reasoningEffort) ?? .default
         self.expandedFrame = try c.decodeIfPresent(StoredRect.self, forKey: .expandedFrame)
     }
 }
@@ -572,7 +630,7 @@ public enum AIChatWorktreeMode: String, Codable, CaseIterable, Hashable, Sendabl
 }
 
 public struct AIChatPayload: Codable, Equatable, Hashable, Sendable {
-    public static let defaultExpandedSize = CGSize(width: 780, height: 560)
+    public static let defaultExpandedSize = CGSize(width: 760, height: 580)
     public static let minimumExpandedSize = CGSize(width: 460, height: 340)
 
     public var providerId: String
@@ -582,6 +640,9 @@ public struct AIChatPayload: Codable, Equatable, Hashable, Sendable {
     public var baseBranch: String
     public var copyUntrackedEnv: Bool
     public var initialPrompt: String
+    public var systemInstructions: String
+    public var permissionMode: AITaskPermissionMode
+    public var reasoningEffort: AIReasoningEffort
     public var notifyOnIdlePrompt: Bool
     public var expandedFrame: StoredRect?
 
@@ -593,6 +654,9 @@ public struct AIChatPayload: Codable, Equatable, Hashable, Sendable {
         baseBranch: String = "main",
         copyUntrackedEnv: Bool = true,
         initialPrompt: String = "",
+        systemInstructions: String = "",
+        permissionMode: AITaskPermissionMode = .interactive,
+        reasoningEffort: AIReasoningEffort = .default,
         notifyOnIdlePrompt: Bool = true,
         expandedFrame: StoredRect? = nil
     ) {
@@ -603,6 +667,9 @@ public struct AIChatPayload: Codable, Equatable, Hashable, Sendable {
         self.baseBranch = baseBranch
         self.copyUntrackedEnv = copyUntrackedEnv
         self.initialPrompt = initialPrompt
+        self.systemInstructions = systemInstructions
+        self.permissionMode = permissionMode
+        self.reasoningEffort = reasoningEffort
         self.notifyOnIdlePrompt = notifyOnIdlePrompt
         self.expandedFrame = expandedFrame
     }
@@ -616,8 +683,30 @@ public struct AIChatPayload: Codable, Equatable, Hashable, Sendable {
         self.baseBranch = try c.decodeIfPresent(String.self, forKey: .baseBranch) ?? "main"
         self.copyUntrackedEnv = try c.decodeIfPresent(Bool.self, forKey: .copyUntrackedEnv) ?? true
         self.initialPrompt = try c.decodeIfPresent(String.self, forKey: .initialPrompt) ?? ""
+        self.systemInstructions = try c.decodeIfPresent(String.self, forKey: .systemInstructions) ?? ""
+        self.permissionMode = try c.decodeIfPresent(AITaskPermissionMode.self, forKey: .permissionMode) ?? .interactive
+        self.reasoningEffort = try c.decodeIfPresent(AIReasoningEffort.self, forKey: .reasoningEffort) ?? .default
         self.notifyOnIdlePrompt = try c.decodeIfPresent(Bool.self, forKey: .notifyOnIdlePrompt) ?? true
         self.expandedFrame = try c.decodeIfPresent(StoredRect.self, forKey: .expandedFrame)
+    }
+
+    /// Converts an `AIChatPayload` into an equivalent `AITaskPayload` so both card types share one unified Native AI Chat engine.
+    public func asUnifiedTaskPayload() -> AITaskPayload {
+        AITaskPayload(
+            providerId: providerId,
+            modelId: modelId,
+            promptSegments: initialPrompt.isEmpty ? [] : [.text(initialPrompt)],
+            systemInstructions: systemInstructions,
+            notifyMode: notifyOnIdlePrompt ? .finishedOrInput : .off,
+            deliveryMode: .openWindowLive,
+            workingDirectory: workingDirectory,
+            worktreeMode: worktreeMode == .isolatedWorktree ? .isolatedWorktree : .direct,
+            baseBranch: baseBranch,
+            copyUntrackedEnv: copyUntrackedEnv,
+            permissionMode: permissionMode,
+            reasoningEffort: reasoningEffort,
+            expandedFrame: expandedFrame
+        )
     }
 }
 

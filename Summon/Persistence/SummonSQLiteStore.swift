@@ -170,6 +170,8 @@ public final class SummonSQLiteStore {
                 type_payload_json           TEXT NOT NULL DEFAULT '{}',
                 background_color_hex        TEXT NOT NULL,
                 foreground_color_hex        TEXT NOT NULL,
+                dark_background_color_hex   TEXT,
+                dark_foreground_color_hex   TEXT,
                 color_preset_id             TEXT,
                 is_dedicated_visible        INTEGER NOT NULL DEFAULT 1,
                 has_been_displayed          INTEGER NOT NULL DEFAULT 1,
@@ -223,6 +225,7 @@ public final class SummonSQLiteStore {
                 restore_pins_on_launch            INTEGER NOT NULL DEFAULT 1,
                 custom_cli_agents_json            TEXT NOT NULL DEFAULT '[]',
                 has_completed_onboarding          INTEGER NOT NULL DEFAULT 0,
+                developer_mode                    INTEGER NOT NULL DEFAULT 0,
                 sync_cursor                       INTEGER NOT NULL DEFAULT 0,
                 last_synced_at_ms                 INTEGER,
                 cached_plan                       TEXT NOT NULL DEFAULT 'basic',
@@ -343,6 +346,8 @@ public final class SummonSQLiteStore {
         try ensureColumnExists(table: "zones", column: "minimized_card_ids_json", definition: "TEXT NOT NULL DEFAULT '[]'")
         try ensureColumnExists(table: "cards", column: "presets_json", definition: "TEXT NOT NULL DEFAULT '[]'")
         try ensureColumnExists(table: "cards", column: "type_payload_json", definition: "TEXT NOT NULL DEFAULT '{}'")
+        try ensureColumnExists(table: "cards", column: "dark_background_color_hex", definition: "TEXT")
+        try ensureColumnExists(table: "cards", column: "dark_foreground_color_hex", definition: "TEXT")
         try ensureColumnExists(table: "local_device_state", column: "hold_to_peek_enabled", definition: "INTEGER NOT NULL DEFAULT 1")
         try ensureColumnExists(table: "local_device_state", column: "hold_to_peek_ms", definition: "INTEGER NOT NULL DEFAULT 550")
         try ensureColumnExists(table: "local_device_state", column: "peek_shortcuts_by_os_json", definition: "TEXT NOT NULL DEFAULT '{}'")
@@ -350,6 +355,7 @@ public final class SummonSQLiteStore {
         try ensureColumnExists(table: "local_device_state", column: "restore_pins_on_launch", definition: "INTEGER NOT NULL DEFAULT 1")
         try ensureColumnExists(table: "local_device_state", column: "custom_cli_agents_json", definition: "TEXT NOT NULL DEFAULT '[]'")
         try ensureColumnExists(table: "local_device_state", column: "has_completed_onboarding", definition: "INTEGER NOT NULL DEFAULT 0")
+        try ensureColumnExists(table: "local_device_state", column: "developer_mode", definition: "INTEGER NOT NULL DEFAULT 0")
         try ensureColumnExists(table: "local_device_state", column: "cached_pro_unlocked", definition: "INTEGER NOT NULL DEFAULT 0")
         try ensureColumnExists(table: "card_local_overrides", column: "bookmarks_by_key_json", definition: "TEXT NOT NULL DEFAULT '{}'")
         try ensureColumnExists(table: "card_local_overrides", column: "last_placeholder_values_json", definition: "TEXT NOT NULL DEFAULT '{}'")
@@ -469,7 +475,8 @@ public final class SummonSQLiteStore {
                    browser_url, browser_expanded_frame_json, presets_json, type_payload_json,
                    background_color_hex, foreground_color_hex, color_preset_id,
                    is_dedicated_visible, has_been_displayed, frame_json, z_index,
-                   sync_mode, server_rev, field_timestamps_json, created_at_ms, updated_at_ms
+                   sync_mode, server_rev, field_timestamps_json, created_at_ms, updated_at_ms,
+                   dark_background_color_hex, dark_foreground_color_hex
             FROM cards;
             """) { stmt in
             let id = UUID(uuidString: SQLiteDatabase.columnString(stmt, index: 0) ?? "") ?? UUID()
@@ -516,6 +523,8 @@ public final class SummonSQLiteStore {
                 : (rawFieldTs.flatMap { try? decodeJSON([String: Int64].self, from: $0) } ?? [:])
             let createdMs = SQLiteDatabase.columnInt64(stmt, index: 28) ?? Self.nowMs()
             let updatedMs = SQLiteDatabase.columnInt64(stmt, index: 29) ?? createdMs
+            let darkBgHex = SQLiteDatabase.columnString(stmt, index: 30)
+            let darkFgHex = SQLiteDatabase.columnString(stmt, index: 31)
 
             cardSyncMeta[id] = SyncEntityMeta(
                 syncEnabled: syncModeStr != CardSyncMode.localOnly.rawValue,
@@ -542,6 +551,8 @@ public final class SummonSQLiteStore {
                 browserExpandedFrame: browserFrame,
                 backgroundColorHex: bgHex,
                 foregroundColorHex: fgHex,
+                darkBackgroundColorHex: darkBgHex,
+                darkForegroundColorHex: darkFgHex,
                 colorPresetId: colorPreset,
                 isDedicatedVisible: isDedicated,
                 hasBeenDisplayedOnCanvas: hasDisplayed,
@@ -652,7 +663,8 @@ public final class SummonSQLiteStore {
                    hold_to_peek_enabled, hold_to_peek_ms, peek_shortcuts_by_os_json,
                    auto_switch_profiles, restore_pins_on_launch, custom_cli_agents_json, has_completed_onboarding,
                    sync_cursor, last_synced_at_ms, cached_plan, cached_pro_unlocked, cached_trial_ends_at_ms,
-                   cached_entitlement_status, cached_entitlement_source, cached_period_end_ms, cached_archive_until_ms
+                   cached_entitlement_status, cached_entitlement_source, cached_period_end_ms, cached_archive_until_ms,
+                   developer_mode
             FROM local_device_state WHERE singleton_id = 1;
             """) { stmt in
             let deviceId = SQLiteDatabase.columnString(stmt, index: 0) ?? UUID().uuidString
@@ -686,6 +698,7 @@ public final class SummonSQLiteStore {
             let entSource = EntitlementSource(rawValue: SQLiteDatabase.columnString(stmt, index: 23) ?? "none") ?? .none
             let periodEndMs = SQLiteDatabase.columnInt64(stmt, index: 24)
             let archiveUntilMs = SQLiteDatabase.columnInt64(stmt, index: 25)
+            let developerMode = SQLiteDatabase.columnBool(stmt, index: 26)
 
             let local = LocalDeviceSettings(
                 schemaVersion: LocalDeviceSettings.currentSchemaVersion,
@@ -703,6 +716,7 @@ public final class SummonSQLiteStore {
                 restorePinsOnLaunch: restorePinsOnLaunch,
                 customCLIAgents: customCLIs,
                 hasCompletedOnboarding: hasCompletedOnboarding,
+                developerMode: developerMode,
                 cardLocalOverrides: overridesMap,
                 drafts: drafts
             )
@@ -742,6 +756,7 @@ public final class SummonSQLiteStore {
         appSettings.autoSwitchProfiles = localSettings.autoSwitchProfiles
         appSettings.restorePinsOnLaunch = localSettings.restorePinsOnLaunch
         appSettings.hasCompletedOnboarding = localSettings.hasCompletedOnboarding
+        appSettings.developerMode = localSettings.developerMode
 
         let snapshot = CanvasStoreSnapshot(
             schemaVersion: CanvasStoreSnapshot.currentSchemaVersion,
@@ -1356,8 +1371,9 @@ public final class SummonSQLiteStore {
                 browser_url, browser_expanded_frame_json, presets_json, type_payload_json,
                 background_color_hex, foreground_color_hex, color_preset_id,
                 is_dedicated_visible, has_been_displayed, frame_json, z_index,
-                sync_mode, server_rev, field_timestamps_json, created_at_ms, updated_at_ms
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                sync_mode, server_rev, field_timestamps_json, created_at_ms, updated_at_ms,
+                dark_background_color_hex, dark_foreground_color_hex
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 profile_id = excluded.profile_id,
                 card_type = excluded.card_type,
@@ -1378,6 +1394,8 @@ public final class SummonSQLiteStore {
                 type_payload_json = excluded.type_payload_json,
                 background_color_hex = excluded.background_color_hex,
                 foreground_color_hex = excluded.foreground_color_hex,
+                dark_background_color_hex = excluded.dark_background_color_hex,
+                dark_foreground_color_hex = excluded.dark_foreground_color_hex,
                 color_preset_id = excluded.color_preset_id,
                 is_dedicated_visible = excluded.is_dedicated_visible,
                 has_been_displayed = excluded.has_been_displayed,
@@ -1417,7 +1435,9 @@ public final class SummonSQLiteStore {
             .integer(meta.serverRev),
             .text(try encodeJSONString(meta.fieldTimestampsMs)),
             .integer(Self.ms(from: card.createdAt)),
-            .integer(Self.ms(from: card.updatedAt))
+            .integer(Self.ms(from: card.updatedAt)),
+            card.darkBackgroundColorHex.map(SQLiteValue.text) ?? .null,
+            card.darkForegroundColorHex.map(SQLiteValue.text) ?? .null
         ])
     }
 
@@ -1478,8 +1498,9 @@ public final class SummonSQLiteStore {
                     hold_to_peek_enabled, hold_to_peek_ms, peek_shortcuts_by_os_json,
                     auto_switch_profiles, restore_pins_on_launch, custom_cli_agents_json, has_completed_onboarding,
                     sync_cursor, last_synced_at_ms, cached_plan, cached_pro_unlocked, cached_trial_ends_at_ms,
-                    cached_entitlement_status, cached_entitlement_source, cached_period_end_ms, cached_archive_until_ms
-                ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    cached_entitlement_status, cached_entitlement_source, cached_period_end_ms, cached_archive_until_ms,
+                    developer_mode
+                ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(singleton_id) DO UPDATE SET
                     device_id = excluded.device_id,
                     owner_user_id = excluded.owner_user_id,
@@ -1506,7 +1527,8 @@ public final class SummonSQLiteStore {
                     cached_entitlement_status = excluded.cached_entitlement_status,
                     cached_entitlement_source = excluded.cached_entitlement_source,
                     cached_period_end_ms = excluded.cached_period_end_ms,
-                    cached_archive_until_ms = excluded.cached_archive_until_ms;
+                    cached_archive_until_ms = excluded.cached_archive_until_ms,
+                    developer_mode = excluded.developer_mode;
                 """, bindings: [
                 .text(resolvedDeviceId),
                 meta.ownerUserId.map(SQLiteValue.text) ?? .null,
@@ -1533,7 +1555,8 @@ public final class SummonSQLiteStore {
                 .text(meta.entitlement.status.rawValue),
                 .text(meta.entitlement.source.rawValue),
                 meta.entitlement.currentPeriodEnd.map { .integer(Self.ms(from: $0)) } ?? .null,
-                meta.entitlement.cloudArchiveUntil.map { .integer(Self.ms(from: $0)) } ?? .null
+                meta.entitlement.cloudArchiveUntil.map { .integer(Self.ms(from: $0)) } ?? .null,
+                .integer(local.developerMode ? 1 : 0)
             ])
         } else {
             // Caller updated LocalDeviceSettings only: preserve existing sync_cursor / owner_user_id / entitlement columns.
@@ -1544,8 +1567,9 @@ public final class SummonSQLiteStore {
                     launch_at_login, show_in_dock_or_taskbar, auto_paste_enabled,
                     default_terminal_shell, terminal_ctrl_c_copies_selected, last_selected_profile_id,
                     hold_to_peek_enabled, hold_to_peek_ms, peek_shortcuts_by_os_json,
-                    auto_switch_profiles, restore_pins_on_launch, custom_cli_agents_json, has_completed_onboarding
-                ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    auto_switch_profiles, restore_pins_on_launch, custom_cli_agents_json, has_completed_onboarding,
+                    developer_mode
+                ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(singleton_id) DO UPDATE SET
                     shortcuts_by_os_json = excluded.shortcuts_by_os_json,
                     launch_at_login = excluded.launch_at_login,
@@ -1560,7 +1584,8 @@ public final class SummonSQLiteStore {
                     auto_switch_profiles = excluded.auto_switch_profiles,
                     restore_pins_on_launch = excluded.restore_pins_on_launch,
                     custom_cli_agents_json = excluded.custom_cli_agents_json,
-                    has_completed_onboarding = excluded.has_completed_onboarding;
+                    has_completed_onboarding = excluded.has_completed_onboarding,
+                    developer_mode = excluded.developer_mode;
                 """, bindings: [
                 .text(resolvedDeviceId),
                 .text(try encodeJSONString(local.shortcutsByOS)),
@@ -1576,7 +1601,8 @@ public final class SummonSQLiteStore {
                 .integer(local.autoSwitchProfiles ? 1 : 0),
                 .integer(local.restorePinsOnLaunch ? 1 : 0),
                 .text(try encodeJSONString(local.customCLIAgents)),
-                .integer(local.hasCompletedOnboarding ? 1 : 0)
+                .integer(local.hasCompletedOnboarding ? 1 : 0),
+                .integer(local.developerMode ? 1 : 0)
             ])
         }
     }

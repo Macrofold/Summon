@@ -270,6 +270,7 @@ public final class CanvasStore {
 
     // Transient Picker & Dropdown States (for innermost Escape dismissal §4.2)
     public var isNewCardTypePickerOpen: Bool = false
+    public var pendingScratchpadFocusCardId: UUID? = nil
     public var isMasterListDropdownOpen: Bool = false
     public var isAtPickerOpen: Bool = false
     public var isIconPickerOpen: Bool = false
@@ -1279,11 +1280,21 @@ public final class CanvasStore {
     public struct SavedCardColorChoice: Equatable, Sendable {
         public let backgroundHex: String
         public let foregroundHex: String
+        public let darkBackgroundHex: String?
+        public let darkForegroundHex: String?
         public let colorPresetId: String?
 
-        public init(backgroundHex: String, foregroundHex: String, colorPresetId: String?) {
+        public init(
+            backgroundHex: String,
+            foregroundHex: String,
+            darkBackgroundHex: String? = nil,
+            darkForegroundHex: String? = nil,
+            colorPresetId: String?
+        ) {
             self.backgroundHex = backgroundHex
             self.foregroundHex = foregroundHex
+            self.darkBackgroundHex = darkBackgroundHex
+            self.darkForegroundHex = darkForegroundHex
             self.colorPresetId = colorPresetId
         }
     }
@@ -1294,6 +1305,8 @@ public final class CanvasStore {
         public var cardDescription: String
         public var backgroundColorHex: String
         public var foregroundColorHex: String
+        public var darkBackgroundColorHex: String?
+        public var darkForegroundColorHex: String?
         public var colorPresetId: String?
         public var segments: [ContentSegment]
         public var terminalDirectory: String
@@ -1308,6 +1321,8 @@ public final class CanvasStore {
             cardDescription: String = "",
             backgroundColorHex: String,
             foregroundColorHex: String,
+            darkBackgroundColorHex: String? = nil,
+            darkForegroundColorHex: String? = nil,
             colorPresetId: String? = nil,
             segments: [ContentSegment] = [],
             terminalDirectory: String = "~",
@@ -1321,6 +1336,8 @@ public final class CanvasStore {
             self.cardDescription = cardDescription
             self.backgroundColorHex = backgroundColorHex
             self.foregroundColorHex = foregroundColorHex
+            self.darkBackgroundColorHex = darkBackgroundColorHex
+            self.darkForegroundColorHex = darkForegroundColorHex
             self.colorPresetId = colorPresetId
             self.segments = segments
             self.terminalDirectory = terminalDirectory
@@ -1333,6 +1350,8 @@ public final class CanvasStore {
 
     private static let lastCreatedBgHexKey = "summon.lastCreatedCard.bgHex"
     private static let lastCreatedFgHexKey = "summon.lastCreatedCard.fgHex"
+    private static let lastCreatedDarkBgHexKey = "summon.lastCreatedCard.darkBgHex"
+    private static let lastCreatedDarkFgHexKey = "summon.lastCreatedCard.darkFgHex"
     private static let lastCreatedPresetIdKey = "summon.lastCreatedCard.presetId"
     private static let recentCardTypeTimestampsKey = "summon.recentCardTypeTimestamps"
 
@@ -1348,6 +1367,8 @@ public final class CanvasStore {
         return SavedCardColorChoice(
             backgroundHex: bg,
             foregroundHex: fg,
+            darkBackgroundHex: d.string(forKey: CanvasStore.lastCreatedDarkBgHexKey),
+            darkForegroundHex: d.string(forKey: CanvasStore.lastCreatedDarkFgHexKey),
             colorPresetId: d.string(forKey: CanvasStore.lastCreatedPresetIdKey)
         )
     }()
@@ -1367,16 +1388,28 @@ public final class CanvasStore {
         return SavedCardColorChoice(
             backgroundHex: preset.backgroundHex,
             foregroundHex: preset.foregroundHex,
+            darkBackgroundHex: preset.darkBackgroundHex,
+            darkForegroundHex: preset.darkForegroundHex,
             colorPresetId: preset.id
         )
     }
 
-    public func recordLastCreatedCardColor(backgroundHex: String, foregroundHex: String, colorPresetId: String?) {
+    public func recordLastCreatedCardColor(
+        backgroundHex: String,
+        foregroundHex: String,
+        darkBackgroundHex: String? = nil,
+        darkForegroundHex: String? = nil,
+        colorPresetId: String?
+    ) {
         let normalizedBg = ColorPalette.normalizeHex(backgroundHex)
         let normalizedFg = ColorPalette.normalizeHex(foregroundHex)
+        let normalizedDarkBg = darkBackgroundHex.map(ColorPalette.normalizeHex)
+        let normalizedDarkFg = darkForegroundHex.map(ColorPalette.normalizeHex)
         let choice = SavedCardColorChoice(
             backgroundHex: normalizedBg,
             foregroundHex: normalizedFg,
+            darkBackgroundHex: normalizedDarkBg,
+            darkForegroundHex: normalizedDarkFg,
             colorPresetId: colorPresetId
         )
         lastCreatedCardColor = choice
@@ -1384,6 +1417,16 @@ public final class CanvasStore {
         let d = UserDefaults.standard
         d.set(normalizedBg, forKey: Self.lastCreatedBgHexKey)
         d.set(normalizedFg, forKey: Self.lastCreatedFgHexKey)
+        if let normalizedDarkBg {
+            d.set(normalizedDarkBg, forKey: Self.lastCreatedDarkBgHexKey)
+        } else {
+            d.removeObject(forKey: Self.lastCreatedDarkBgHexKey)
+        }
+        if let normalizedDarkFg {
+            d.set(normalizedDarkFg, forKey: Self.lastCreatedDarkFgHexKey)
+        } else {
+            d.removeObject(forKey: Self.lastCreatedDarkFgHexKey)
+        }
         if let presetId = colorPresetId {
             d.set(presetId, forKey: Self.lastCreatedPresetIdKey)
         } else {
@@ -1426,6 +1469,8 @@ public final class CanvasStore {
             cardDescription: "",
             backgroundColorHex: preferredColor.backgroundHex,
             foregroundColorHex: preferredColor.foregroundHex,
+            darkBackgroundColorHex: preferredColor.darkBackgroundHex,
+            darkForegroundColorHex: preferredColor.darkForegroundHex,
             colorPresetId: preferredColor.colorPresetId,
             segments: [],
             terminalDirectory: cardType == .terminal ? "~" : "",
@@ -1465,14 +1510,19 @@ public final class CanvasStore {
         activeMaxZIndex += 1
 
         let trimmedTitle = draft.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let finalTitle = trimmedTitle.isEmpty ? cardType.defaultTitle : trimmedTitle
+        // Scratchpad cards never require a title; other types fall back to their default title if left blank.
+        let finalTitle = (cardType == .scratchpad) ? trimmedTitle : (trimmedTitle.isEmpty ? cardType.defaultTitle : trimmedTitle)
         let normalizedBg = ColorPalette.normalizeHex(draft.backgroundColorHex)
         let normalizedFg = ColorPalette.normalizeHex(draft.foregroundColorHex)
+        let normalizedDarkBg = draft.darkBackgroundColorHex.map(ColorPalette.normalizeHex)
+        let normalizedDarkFg = draft.darkForegroundColorHex.map(ColorPalette.normalizeHex)
 
         // Remember this color so the next newly created card defaults to it automatically.
         recordLastCreatedCardColor(
             backgroundHex: normalizedBg,
             foregroundHex: normalizedFg,
+            darkBackgroundHex: normalizedDarkBg,
+            darkForegroundHex: normalizedDarkFg,
             colorPresetId: draft.colorPresetId
         )
 
@@ -1494,6 +1544,8 @@ public final class CanvasStore {
             browserExpandedFrame: nil,
             backgroundColorHex: normalizedBg,
             foregroundColorHex: normalizedFg,
+            darkBackgroundColorHex: normalizedDarkBg,
+            darkForegroundColorHex: normalizedDarkFg,
             colorPresetId: draft.colorPresetId,
             isDedicatedVisible: true,
             hasBeenDisplayedOnCanvas: true,
@@ -1819,8 +1871,9 @@ public final class CanvasStore {
             }
         case .aiChat:
             let dirOverride = localCardOverrides[cardId]?.terminalDirectoryOverride
-            aiQuickChatManager.expandOrLaunch(card: card, workingDirectoryOverride: dirOverride)
-            _ = focusSurface(.aiChatWindow(cardId))
+            aiTaskManager.openChatSession(for: card, workingDirectoryOverride: dirOverride)
+            _ = focusSurface(.aiTaskWindow(cardId))
+            onRequestShowOverlayInteractive?()
         case .launcher:
             let lp = card.typePayload.launcherPayload ?? LauncherPayload()
             if lp.confirmBeforeLaunch {
@@ -2701,6 +2754,44 @@ public final class CanvasStore {
         markDirtyAndCommitAsync(portable: false, local: true)
     }
 
+    public func updateDeveloperMode(_ enabled: Bool) {
+        guard settings.developerMode != enabled else { return }
+        settings.developerMode = enabled
+        markDirtyAndCommitAsync(portable: false, local: true)
+    }
+
+    /// Updates live AI chat / task session configuration directly from the unified chat window bar.
+    public func updateCardAIOptions(
+        cardId: UUID,
+        providerId: String? = nil,
+        modelId: String? = nil,
+        permissionMode: AITaskPermissionMode? = nil,
+        reasoningEffort: AIReasoningEffort? = nil,
+        workingDirectory: String? = nil
+    ) {
+        guard let existing = cardsById[cardId] else { return }
+        switch existing.cardType {
+        case .aiTask:
+            var payload = existing.typePayload.aiTaskPayload ?? AITaskPayload()
+            if let providerId { payload.providerId = canonicalizeAIProviderId(providerId) }
+            if let modelId { payload.modelId = modelId }
+            if let permissionMode { payload.permissionMode = permissionMode }
+            if let reasoningEffort { payload.reasoningEffort = reasoningEffort }
+            if let workingDirectory { payload.workingDirectory = TerminalPathNormalizer.normalizeForStorage(workingDirectory) }
+            updateCardTypePayload(cardId: cardId, typePayload: .aiTask(payload))
+        case .aiChat:
+            var payload = existing.typePayload.aiChatPayload ?? AIChatPayload()
+            if let providerId { payload.providerId = canonicalizeAIProviderId(providerId) }
+            if let modelId { payload.modelId = modelId }
+            if let permissionMode { payload.permissionMode = permissionMode }
+            if let reasoningEffort { payload.reasoningEffort = reasoningEffort }
+            if let workingDirectory { payload.workingDirectory = TerminalPathNormalizer.normalizeForStorage(workingDirectory) }
+            updateCardTypePayload(cardId: cardId, typePayload: .aiChat(payload))
+        default:
+            break
+        }
+    }
+
     /// Creates or updates a Spatial Zone on the canvas (`EXP08b`).
     public func upsertZone(_ zone: SpatialZone, changedFields: [String] = ["title", "tint", "frame", "minimized"]) {
         guard profiles.contains(where: { $0.id == zone.profileId }) else { return }
@@ -2808,6 +2899,13 @@ public final class CanvasStore {
         mutateCard(cardId) { card in
             card.backgroundColorHex = preset.backgroundHex
             card.foregroundColorHex = preset.foregroundHex
+            if preset.id == ColorPalette.themeDefault.id {
+                card.darkBackgroundColorHex = nil
+                card.darkForegroundColorHex = nil
+            } else {
+                card.darkBackgroundColorHex = preset.darkBackgroundHex
+                card.darkForegroundColorHex = preset.darkForegroundHex
+            }
             card.colorPresetId = preset.id
         }
     }
@@ -2816,10 +2914,14 @@ public final class CanvasStore {
         let normalized = ColorPalette.normalizeHex(hex)
         mutateCard(cardId) { card in
             card.backgroundColorHex = normalized
-            card.colorPresetId = ColorPalette.matchingPreset(
-                backgroundHex: normalized,
-                foregroundHex: card.foregroundColorHex
-            )?.id
+            if card.colorPresetId == ColorPalette.themeDefault.id {
+                card.colorPresetId = nil
+            } else {
+                card.colorPresetId = ColorPalette.matchingPreset(
+                    backgroundHex: normalized,
+                    foregroundHex: card.foregroundColorHex
+                )?.id
+            }
         }
     }
 
@@ -2827,10 +2929,40 @@ public final class CanvasStore {
         let normalized = ColorPalette.normalizeHex(hex)
         mutateCard(cardId) { card in
             card.foregroundColorHex = normalized
-            card.colorPresetId = ColorPalette.matchingPreset(
-                backgroundHex: card.backgroundColorHex,
-                foregroundHex: normalized
-            )?.id
+            if card.colorPresetId == ColorPalette.themeDefault.id {
+                card.colorPresetId = nil
+            } else {
+                card.colorPresetId = ColorPalette.matchingPreset(
+                    backgroundHex: card.backgroundColorHex,
+                    foregroundHex: normalized
+                )?.id
+            }
+        }
+    }
+
+    public func setCardDarkBackgroundColor(cardId: UUID, hex: String) {
+        let normalized = ColorPalette.normalizeHex(hex)
+        mutateCard(cardId) { card in
+            card.darkBackgroundColorHex = normalized
+            if card.darkForegroundColorHex == nil {
+                card.darkForegroundColorHex = ColorPalette.isDarkColor(normalized) ? "#ECEEF4" : "#1D1D1F"
+            }
+            if card.colorPresetId == ColorPalette.themeDefault.id {
+                card.colorPresetId = nil
+            }
+        }
+    }
+
+    public func setCardDarkForegroundColor(cardId: UUID, hex: String) {
+        let normalized = ColorPalette.normalizeHex(hex)
+        mutateCard(cardId) { card in
+            card.darkForegroundColorHex = normalized
+            if card.darkBackgroundColorHex == nil {
+                card.darkBackgroundColorHex = ColorPalette.themeDefault.darkBackgroundHex
+            }
+            if card.colorPresetId == ColorPalette.themeDefault.id {
+                card.colorPresetId = nil
+            }
         }
     }
 
@@ -3918,6 +4050,7 @@ public final class CanvasStore {
             restorePinsOnLaunch: settings.restorePinsOnLaunch,
             customCLIAgents: customCLIAgents,
             hasCompletedOnboarding: settings.hasCompletedOnboarding,
+            developerMode: settings.developerMode,
             cardLocalOverrides: LocalDeviceSettings.encodedCardOverrides(localCardOverrides),
             drafts: Array(draftsByCardId.values)
         )

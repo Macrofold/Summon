@@ -89,20 +89,22 @@ When the selected provider is a **Subscription CLI Agent** (`Claude Code`, `Code
 
 ---
 
-## 4. Cleaned-Up Result UI, Thinking Disclosure, Follow-Up Chat & Cleanup
+## 4. Unified Native AI Chat & Task Result UI, Approvals & Cleanup
 
-Clicking a running, waiting, or finished `AI Task` card opens its movable, 8-edge-resizable **Task Result & Chat Window** (`default 680 × 540` pt, remembered per card, and **Tear-Off Pinnable** via `📌`!):
+Clicking an `AI Task` or `AI Quick Chat` card opens Summon's unified, movable, 8-edge-resizable **Native AI Chat & Task Window** (`default 720 × 560` pt for tasks / `760 × 580` pt for chats, remembered per card, and **Tear-Off Pinnable** via `📌`!):
 
-### 4.1 Clean UI-fied Output (Zero Terminal Noise by Default)
-- **Structured Conversation Timeline:** Parses the agent or model's output into clean, high-contrast, theme-matched **Markdown message bubbles/blocks**—complete with syntax-highlighted code blocks (each with a 1-click **Copy** button), clickable file/web links, tables, and bullet lists.
-- **Collapsible Thinking & Tool Activity (`▾ Thought for 6s · Read 4 files · Ran pytest`):**
-  - Intermediate reasoning traces, file reads, shell commands executed, and file diffs stay **neatly collapsed by default** above the clean final answer so non-technical workflows (*"Check unread emails"*) look like a clean assistant card, while one click expands the full step-by-step trace and edited file summary!
-- **1-Click `Raw Terminal` Toggle (CLI Agent Runs):**
-  - Header toggle switches instantaneously between the **Clean UI View** and the **Live Underlying Terminal View**—so developers always have 100% transparency and direct terminal control whenever needed.
+### 4.1 Clean UI-fied Output (Zero Raw Log Noise by Default)
+- **Structured Conversation Timeline:** Renders clean, theme-matched GitHub-Flavored Markdown (`MarkdownUI` on macOS) with copyable code blocks, tables, blockquotes, clickable links, inline images, and file chips.
+- **Collapsible Thinking & Tool Activity (`▾ Thought for 6s · Used 4 tools`):** Intermediate reasoning traces and tool calls stay neatly collapsed or grouped above the clean final answer; any unclosed tool spinners reconcile automatically on turn completion, error, or Stop.
+- **Developer Mode–Gated `Raw Log` Toggle:** Raw JSON/CLI logs stay hidden by default for a clean everyday experience. Anyone can toggle **Developer Mode** in **Settings → General** to reveal the `Clean UI | Raw Log` toggle and raw approval request payloads.
+- **Bottom FIFO Pending Approval Dock:** Tool-permission approval prompts (`control_request`) dock directly **above the chat input box** (never at the top of the window). Simultaneous parallel tool calls (such as multiple `WebSearch` requests) queue in strict **FIFO** order with a `"1 of N queued"` badge plus **Deny**, **Approve**, and **Approve All (N)** actions so earlier requests are never overwritten or stalled.
 
-### 4.2 Continuing the Conversation
-- At the bottom of the Task Result & Chat Window sits an interactive **Reply / Follow-Up Input Bar** (`Enter` to send, `Shift+Enter` for newline, supports `@` snippet insertion!).
-- Sending a follow-up message **resumes the exact same live agent/model conversation** (inside the exact same folder or isolated Git worktree!), appending the new turn cleanly to the timeline.
+### 4.2 Native Composer, Provider Controls, Slash Commands, `@files` & Dictation
+- **Full-Window Drag & Drop + Paperclip Attachments:** Drop files or screenshots anywhere on the window (or click the paperclip) to attach them to the next message.
+- **Live Provider Controls Bar:** Switch **Agent / Model** (`Claude Code`, `OpenAI Codex`, `Gemini CLI`, `Grok CLI`, `Ollama`, `Apple Intelligence`, and BYOK API keys including `xAI Grok`), **Permission Mode** (`Ask`, `Auto-Edit`, `Auto`, `Plan`, `Bypass`), **Reasoning Effort** (`Auto`, `Low`, `Med`, `High`, `Max`), and **Working Folder** directly inside the window.
+- **`/` Slash Commands & `@` Project Files:** Typing `/` discovers project-local and user-global commands/skills (`.claude/commands`, `.claude/skills`, `.agents/skills`, `.codex/skills`, `~/.grok/commands`), live session commands, and built-in commands (`/clear`, `/cost`, `/compact`, `/review`, `/plan`). Typing `@` fuzzy-searches workspace files off-main-actor.
+- **Header Context & Voice Input:** Header displays the live **Git branch / worktree pill** and **Context Window usage meter** (tokens + percentage). A strictly user-initiated **Mic button** supports on-device Apple Speech dictation into the composer.
+- Sending a follow-up message **resumes the exact same live agent/model conversation** inside the same folder or isolated Git worktree.
 
 ### 4.3 Worktree Inspection & One-Click Clean Up / Reset
 - When an `AI Task` created an isolated Git worktree, the window header displays a subtle **Worktree Pill** (`⎇ summon/fix-418 · 3 files changed`) with 1-click actions:

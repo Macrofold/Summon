@@ -11,6 +11,9 @@ packages:
   SwiftTerm:
     url: https://github.com/migueldeicaza/SwiftTerm.git
     exactVersion: "1.15.0"
+  MarkdownUI:
+    url: https://github.com/gonzalezreal/swift-markdown-ui.git
+    exactVersion: "2.4.1"
 
 settings:
   base:
@@ -67,6 +70,7 @@ targets:
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks"
         ENABLE_USER_SCRIPT_SANDBOXING: YES
     dependencies:
+      - package: MarkdownUI
       - sdk: AppKit.framework
       - sdk: SwiftUI.framework
       - sdk: WebKit.framework
@@ -80,6 +84,9 @@ targets:
       - sdk: Security.framework
       - sdk: Network.framework
       - sdk: QuickLookUI.framework
+      - sdk: Speech.framework
+      - sdk: AVFAudio.framework
+      - sdk: AVFoundation.framework
       - sdk: libsqlite3.tbd
 
   SummonDirect:
@@ -113,6 +120,7 @@ targets:
         ENABLE_USER_SCRIPT_SANDBOXING: YES
     dependencies:
       - package: SwiftTerm
+      - package: MarkdownUI
       - sdk: AppKit.framework
       - sdk: SwiftUI.framework
       - sdk: WebKit.framework
@@ -126,6 +134,9 @@ targets:
       - sdk: Security.framework
       - sdk: Network.framework
       - sdk: QuickLookUI.framework
+      - sdk: Speech.framework
+      - sdk: AVFAudio.framework
+      - sdk: AVFoundation.framework
       - sdk: libsqlite3.tbd
 
   SummonTests:

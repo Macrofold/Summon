@@ -58,7 +58,7 @@ private struct ScratchpadEditorSection: View {
                 }
             )) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Read-Only Cheat Sheet Mode")
+                    Text("Read-Only Lock")
                         .font(.system(size: 12.5, weight: .medium))
                     Text("Renders formatted Markdown cleanly and prevents accidental edits on the card.")
                         .font(.system(size: 11))
@@ -67,20 +67,9 @@ private struct ScratchpadEditorSection: View {
             }
             .toggleStyle(.switch)
 
-            HStack(spacing: 8) {
-                Text("Edit notes directly on the canvas card.")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                if !payload.markdown.isEmpty && !payload.isLocked {
-                    Button("Clear Note", role: .destructive) {
-                        var next = payload
-                        next.markdown = ""
-                        store.updateCardTypePayload(cardId: card.id, typePayload: .scratchpad(next))
-                    }
-                    .controlSize(.small)
-                }
-            }
+            Text("Edit notes directly on the canvas card — toggle Raw Markdown anytime from the card bar.")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
 
             DisclosureGroup("Raw Markdown Source", isExpanded: $showRawSource) {
                 TextEditor(text: Binding(

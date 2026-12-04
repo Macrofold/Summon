@@ -170,12 +170,12 @@ public enum CardType: String, Codable, CaseIterable, Identifiable, Hashable, Sen
         case .terminal: return "Embedded interactive shell & 1-click command runner (servers, Claude, CLIs)"
         case .browser: return "Expandable persistent-cookie web browser card with saved home URL"
         case .checklist: return "Resettable on-canvas checklist & conditional @ clause builder"
-        case .scratchpad: return "Rich-Markdown inline notes with 1-click Read-Only Cheat Sheet Lock"
+        case .scratchpad: return "Rich-Markdown inline notes with 1-click Read-Only lock and Raw Markdown toggle"
         case .fileBoard: return "Cross-Space staging board for files, screenshots, logos, and PDFs"
         case .launcher: return "1-click URL, deep link, Apple Shortcut, app/folder, or workspace action"
         case .macro: return "Multi-step automation chaining cards, delays, pins, and AI Tasks"
         case .aiTask: return "1-click or inline-input AI/Agent workflow with worktrees & live Markdown results"
-        case .aiChat: return "Resizable floating interactive CLI agent terminal (Claude Code, Codex, Gemini)"
+        case .aiChat: return "Floating AI chat with Claude Code, Codex, Gemini, Grok, and API models"
         }
     }
 
@@ -215,7 +215,7 @@ public enum CardType: String, Codable, CaseIterable, Identifiable, Hashable, Sen
         case .terminal: return "terminal shell command cli bash zsh server npm python claude script run"
         case .browser: return "browser web url chrome safari site page localhost docs"
         case .checklist: return "checklist todo toggle task preflight checkbox clause"
-        case .scratchpad: return "scratchpad note markdown cheat sheet memo lock"
+        case .scratchpad: return "scratchpad note markdown memo lock"
         case .fileBoard: return "file board drop screenshot brand logo pdf asset vault drag"
         case .launcher: return "launcher shortcut link url deep open app folder workflow"
         case .macro: return "macro sequence chain workflow automation stream deck multi step"
@@ -271,6 +271,8 @@ public struct Card: Identifiable, Codable, Equatable, Hashable, Sendable {
 
     public var backgroundColorHex: String
     public var foregroundColorHex: String
+    public var darkBackgroundColorHex: String?
+    public var darkForegroundColorHex: String?
     public var colorPresetId: String?
 
     public var isDedicatedVisible: Bool
@@ -302,9 +304,11 @@ public struct Card: Identifiable, Codable, Equatable, Hashable, Sendable {
         showMiniTerminalOnCard: Bool = false,
         browserURL: String = "https://google.com",
         browserExpandedFrame: StoredRect? = nil,
-        backgroundColorHex: String = ColorPalette.porcelain.backgroundHex,
-        foregroundColorHex: String = ColorPalette.porcelain.foregroundHex,
-        colorPresetId: String? = ColorPalette.porcelain.id,
+        backgroundColorHex: String = ColorPalette.themeDefault.backgroundHex,
+        foregroundColorHex: String = ColorPalette.themeDefault.foregroundHex,
+        darkBackgroundColorHex: String? = nil,
+        darkForegroundColorHex: String? = nil,
+        colorPresetId: String? = ColorPalette.themeDefault.id,
         isDedicatedVisible: Bool = true,
         hasBeenDisplayedOnCanvas: Bool = true,
         frame: StoredRect = StoredRect(x: 48, y: 48, width: 240, height: 144),
@@ -332,6 +336,8 @@ public struct Card: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.browserExpandedFrame = browserExpandedFrame
         self.backgroundColorHex = backgroundColorHex
         self.foregroundColorHex = foregroundColorHex
+        self.darkBackgroundColorHex = darkBackgroundColorHex
+        self.darkForegroundColorHex = darkForegroundColorHex
         self.colorPresetId = colorPresetId
         self.isDedicatedVisible = isDedicatedVisible
         self.hasBeenDisplayedOnCanvas = hasBeenDisplayedOnCanvas
@@ -348,7 +354,7 @@ public struct Card: Identifiable, Codable, Equatable, Hashable, Sendable {
         case labelMode, showTitleOnCard, symbolName, imageAssetId
         case terminalDirectory, terminalCommand, terminalShell, showMiniTerminalOnCard
         case browserURL, browserExpandedFrame
-        case backgroundColorHex, foregroundColorHex, colorPresetId
+        case backgroundColorHex, foregroundColorHex, darkBackgroundColorHex, darkForegroundColorHex, colorPresetId
         case isDedicatedVisible, hasBeenDisplayedOnCanvas, frame, zIndex
         case presets, typePayload
         case createdAt, updatedAt
@@ -373,8 +379,10 @@ public struct Card: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.showMiniTerminalOnCard = try c.decodeIfPresent(Bool.self, forKey: .showMiniTerminalOnCard) ?? false
         self.browserURL = try c.decodeIfPresent(String.self, forKey: .browserURL) ?? "https://google.com"
         self.browserExpandedFrame = try c.decodeIfPresent(StoredRect.self, forKey: .browserExpandedFrame)
-        self.backgroundColorHex = try c.decodeIfPresent(String.self, forKey: .backgroundColorHex) ?? ColorPalette.porcelain.backgroundHex
-        self.foregroundColorHex = try c.decodeIfPresent(String.self, forKey: .foregroundColorHex) ?? ColorPalette.porcelain.foregroundHex
+        self.backgroundColorHex = try c.decodeIfPresent(String.self, forKey: .backgroundColorHex) ?? ColorPalette.themeDefault.backgroundHex
+        self.foregroundColorHex = try c.decodeIfPresent(String.self, forKey: .foregroundColorHex) ?? ColorPalette.themeDefault.foregroundHex
+        self.darkBackgroundColorHex = try c.decodeIfPresent(String.self, forKey: .darkBackgroundColorHex)
+        self.darkForegroundColorHex = try c.decodeIfPresent(String.self, forKey: .darkForegroundColorHex)
         self.colorPresetId = try c.decodeIfPresent(String.self, forKey: .colorPresetId)
         self.isDedicatedVisible = try c.decodeIfPresent(Bool.self, forKey: .isDedicatedVisible) ?? true
         self.hasBeenDisplayedOnCanvas = try c.decodeIfPresent(Bool.self, forKey: .hasBeenDisplayedOnCanvas) ?? true
@@ -438,6 +446,49 @@ public struct Card: Identifiable, Codable, Equatable, Hashable, Sendable {
 
     public var hasDescription: Bool {
         !cardDescription.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Resolves the active Light or Dark background/foreground hex pair for this card under the active `ResolvedTheme`.
+    /// - `"theme_default"` dynamically follows the active theme's Light/Dark default card colors (off-white in Light, dark charcoal in Dark).
+    /// - Explicit dark overrides (`darkBackgroundColorHex` / `darkForegroundColorHex`) take precedence in Dark mode.
+    /// - Paired presets automatically switch between their Light and Dark palettes when OS appearance changes.
+    public func resolvedColors(for theme: ResolvedTheme) -> (backgroundHex: String, foregroundHex: String) {
+        theme.isDark ? effectiveDarkColors(for: theme) : effectiveLightColors(for: theme)
+    }
+
+    public func effectiveDarkColors(for theme: ResolvedTheme) -> (backgroundHex: String, foregroundHex: String) {
+        if let darkBg = darkBackgroundColorHex, let darkFg = darkForegroundColorHex {
+            return (darkBg, darkFg)
+        }
+        if colorPresetId == ColorPalette.themeDefault.id {
+            return (
+                darkBackgroundColorHex ?? theme.defaultDarkCardBackgroundHex,
+                darkForegroundColorHex ?? theme.defaultDarkCardForegroundHex
+            )
+        }
+        if let preset = ColorPalette.preset(id: colorPresetId) {
+            return (
+                darkBackgroundColorHex ?? preset.darkBackgroundHex,
+                darkForegroundColorHex ?? preset.darkForegroundHex
+            )
+        }
+        if let darkBg = darkBackgroundColorHex {
+            return (darkBg, darkForegroundColorHex ?? (ColorPalette.isDarkColor(darkBg) ? "#ECEEF4" : "#1D1D1F"))
+        }
+        if ColorPalette.isDarkColor(backgroundColorHex) {
+            return (darkBackgroundColorHex ?? backgroundColorHex, darkForegroundColorHex ?? foregroundColorHex)
+        }
+        return (
+            darkBackgroundColorHex ?? ColorPalette.derivedDarkBackground(fromLightHex: backgroundColorHex),
+            darkForegroundColorHex ?? "#ECEEF4"
+        )
+    }
+
+    public func effectiveLightColors(for theme: ResolvedTheme) -> (backgroundHex: String, foregroundHex: String) {
+        if colorPresetId == ColorPalette.themeDefault.id {
+            return (theme.defaultLightCardBackgroundHex, theme.defaultLightCardForegroundHex)
+        }
+        return (backgroundColorHex, foregroundColorHex)
     }
 
     /// Short display title truncated to 32 grapheme clusters without altering canonical title.
@@ -769,6 +820,7 @@ public struct AppSettings: Codable, Equatable, Hashable, Sendable {
     public var restorePinsOnLaunch: Bool
     public var customCLIAgents: [CustomCLIAgentProfile]
     public var hasCompletedOnboarding: Bool
+    public var developerMode: Bool
 
     public static let defaultBackdropTintLight: Double = 0.20
     public static let defaultBackdropTintDark: Double = 0.25
@@ -801,7 +853,8 @@ public struct AppSettings: Codable, Equatable, Hashable, Sendable {
         autoSwitchProfiles: Bool = true,
         restorePinsOnLaunch: Bool = true,
         customCLIAgents: [CustomCLIAgentProfile] = [],
-        hasCompletedOnboarding: Bool = false
+        hasCompletedOnboarding: Bool = false,
+        developerMode: Bool = false
     ) {
         self.lastSelectedProfileId = lastSelectedProfileId
         self.shortcut = shortcut
@@ -829,6 +882,7 @@ public struct AppSettings: Codable, Equatable, Hashable, Sendable {
         self.restorePinsOnLaunch = restorePinsOnLaunch
         self.customCLIAgents = customCLIAgents
         self.hasCompletedOnboarding = hasCompletedOnboarding
+        self.developerMode = developerMode
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -838,7 +892,7 @@ public struct AppSettings: Codable, Equatable, Hashable, Sendable {
         case runningGlowColorHex, themeOverrides, customThemes, hasUnsavedThemeEdits
         case recentCardTypes, readingTextScale, editorFrame
         case holdToPeekEnabled, holdToPeekMs, peekShortcut, autoSwitchProfiles, restorePinsOnLaunch
-        case customCLIAgents, hasCompletedOnboarding
+        case customCLIAgents, hasCompletedOnboarding, developerMode
     }
 
     public init(from decoder: Decoder) throws {
@@ -875,6 +929,7 @@ public struct AppSettings: Codable, Equatable, Hashable, Sendable {
         self.restorePinsOnLaunch = try c.decodeIfPresent(Bool.self, forKey: .restorePinsOnLaunch) ?? true
         self.customCLIAgents = try c.decodeIfPresent([CustomCLIAgentProfile].self, forKey: .customCLIAgents) ?? []
         self.hasCompletedOnboarding = try c.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding) ?? false
+        self.developerMode = try c.decodeIfPresent(Bool.self, forKey: .developerMode) ?? false
     }
 }
 
@@ -1120,6 +1175,7 @@ public struct LocalDeviceSettings: Codable, Equatable, Sendable {
     public var cachedProUnlocked: Bool
     public var customCLIAgents: [CustomCLIAgentProfile]
     public var hasCompletedOnboarding: Bool
+    public var developerMode: Bool
     /// Keyed by canonical uppercase `Card.id.uuidString` for 1:1 Swift ↔ TypeScript JSON compatibility.
     public var cardLocalOverrides: [String: CardLocalOverride]
     public var drafts: [CardDraft]
@@ -1141,6 +1197,7 @@ public struct LocalDeviceSettings: Codable, Equatable, Sendable {
         cachedProUnlocked: Bool = false,
         customCLIAgents: [CustomCLIAgentProfile] = [],
         hasCompletedOnboarding: Bool = false,
+        developerMode: Bool = false,
         cardLocalOverrides: [String: CardLocalOverride] = [:],
         drafts: [CardDraft] = []
     ) {
@@ -1160,6 +1217,7 @@ public struct LocalDeviceSettings: Codable, Equatable, Sendable {
         self.cachedProUnlocked = cachedProUnlocked
         self.customCLIAgents = customCLIAgents
         self.hasCompletedOnboarding = hasCompletedOnboarding
+        self.developerMode = developerMode
         self.cardLocalOverrides = cardLocalOverrides
         self.drafts = drafts
     }
@@ -1182,6 +1240,7 @@ public struct LocalDeviceSettings: Codable, Equatable, Sendable {
         self.cachedProUnlocked = try c.decodeIfPresent(Bool.self, forKey: .cachedProUnlocked) ?? false
         self.customCLIAgents = try c.decodeIfPresent([CustomCLIAgentProfile].self, forKey: .customCLIAgents) ?? []
         self.hasCompletedOnboarding = try c.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding) ?? false
+        self.developerMode = try c.decodeIfPresent(Bool.self, forKey: .developerMode) ?? false
         self.cardLocalOverrides = try c.decodeIfPresent([String: CardLocalOverride].self, forKey: .cardLocalOverrides) ?? [:]
         self.drafts = try c.decodeIfPresent([CardDraft].self, forKey: .drafts) ?? []
     }
@@ -1205,6 +1264,7 @@ public struct LocalDeviceSettings: Codable, Equatable, Sendable {
             cachedProUnlocked: false,
             customCLIAgents: legacy.settings.customCLIAgents,
             hasCompletedOnboarding: legacy.settings.hasCompletedOnboarding,
+            developerMode: legacy.settings.developerMode,
             cardLocalOverrides: [:],
             drafts: legacy.drafts
         )

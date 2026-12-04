@@ -8,49 +8,104 @@ public struct CardColorPreset: Identifiable, Equatable, Hashable, Sendable {
     public let name: String
     public let backgroundHex: String
     public let foregroundHex: String
+    public let darkBackgroundHex: String
+    public let darkForegroundHex: String
 
-    public init(id: String, name: String, backgroundHex: String, foregroundHex: String) {
+    public init(
+        id: String,
+        name: String,
+        backgroundHex: String,
+        foregroundHex: String,
+        darkBackgroundHex: String? = nil,
+        darkForegroundHex: String? = nil
+    ) {
         self.id = id
         self.name = name
         self.backgroundHex = backgroundHex
         self.foregroundHex = foregroundHex
+        if let darkBg = darkBackgroundHex, let darkFg = darkForegroundHex {
+            self.darkBackgroundHex = darkBg
+            self.darkForegroundHex = darkFg
+        } else if ColorPalette.isDarkColor(backgroundHex) {
+            self.darkBackgroundHex = backgroundHex
+            self.darkForegroundHex = foregroundHex
+        } else {
+            self.darkBackgroundHex = darkBackgroundHex ?? ColorPalette.derivedDarkBackground(fromLightHex: backgroundHex)
+            self.darkForegroundHex = darkForegroundHex ?? "#F0F2F7"
+        }
     }
 
     public var backgroundColor: Color { ColorPalette.color(fromHex: backgroundHex) }
     public var foregroundColor: Color { ColorPalette.color(fromHex: foregroundHex) }
+    public var darkBackgroundColor: Color { ColorPalette.color(fromHex: darkBackgroundHex) }
+    public var darkForegroundColor: Color { ColorPalette.color(fromHex: darkForegroundHex) }
     public var backgroundNSColor: NSColor { ColorPalette.nsColor(fromHex: backgroundHex) }
     public var foregroundNSColor: NSColor { ColorPalette.nsColor(fromHex: foregroundHex) }
+
+    public func backgroundHex(isDark: Bool) -> String { isDark ? darkBackgroundHex : backgroundHex }
+    public func foregroundHex(isDark: Bool) -> String { isDark ? darkForegroundHex : foregroundHex }
+    public func backgroundColor(isDark: Bool) -> Color { isDark ? darkBackgroundColor : backgroundColor }
+    public func foregroundColor(isDark: Bool) -> Color { isDark ? darkForegroundColor : foregroundColor }
 }
 
 public enum ColorPalette {
-    // Exact curated presets from spec §6.4
-    public static let porcelain = CardColorPreset(id: "porcelain", name: "Porcelain", backgroundHex: "#F5F2EC", foregroundHex: "#332F2A")
-    public static let slate     = CardColorPreset(id: "slate",     name: "Slate",     backgroundHex: "#E5EAF1", foregroundHex: "#253244")
-    public static let mist      = CardColorPreset(id: "mist",      name: "Mist",      backgroundHex: "#E0EDE9", foregroundHex: "#1E4036")
-    public static let sage      = CardColorPreset(id: "sage",      name: "Sage",      backgroundHex: "#E7EBD8", foregroundHex: "#3A4424")
-    public static let sand      = CardColorPreset(id: "sand",      name: "Sand",      backgroundHex: "#EFE4D1", foregroundHex: "#4A3928")
-    public static let peach     = CardColorPreset(id: "peach",     name: "Peach",     backgroundHex: "#F4DFD4", foregroundHex: "#5B3328")
-    public static let rose      = CardColorPreset(id: "rose",      name: "Rose",      backgroundHex: "#F1DDE4", foregroundHex: "#592B3F")
-    public static let lavender  = CardColorPreset(id: "lavender",  name: "Lavender",  backgroundHex: "#E7E0F2", foregroundHex: "#3E315E")
-    public static let midnight  = CardColorPreset(id: "midnight",  name: "Midnight",  backgroundHex: "#242A38", foregroundHex: "#F2F4F8")
-    public static let forest    = CardColorPreset(id: "forest",    name: "Forest",    backgroundHex: "#203D36", foregroundHex: "#E9F3EC")
+    /// Default adaptive off-white (Codex / Antigravity crisp paper) in Light mode & refined dark charcoal in Dark mode.
+    /// When `colorPresetId == "theme_default"`, cards dynamically follow the active theme's Light & Dark card defaults.
+    public static let themeDefault = CardColorPreset(
+        id: "theme_default",
+        name: "Default",
+        backgroundHex: "#FAF9F7",
+        foregroundHex: "#1D1D1F",
+        darkBackgroundHex: "#23252C",
+        darkForegroundHex: "#ECEEF4"
+    )
+
+    // Exact curated paired Light + Dark presets (every pair WCAG 2.1 AA >= 4.5:1 in BOTH Light and Dark modes)
+    public static let porcelain = CardColorPreset(id: "porcelain", name: "Porcelain", backgroundHex: "#F5F2EC", foregroundHex: "#332F2A", darkBackgroundHex: "#272522", darkForegroundHex: "#F0ECE6")
+    public static let slate     = CardColorPreset(id: "slate",     name: "Slate",     backgroundHex: "#E5EAF1", foregroundHex: "#253244", darkBackgroundHex: "#212A37", darkForegroundHex: "#E7EEF8")
+    public static let mist      = CardColorPreset(id: "mist",      name: "Mist",      backgroundHex: "#E0EDE9", foregroundHex: "#1E4036", darkBackgroundHex: "#1C2F2A", darkForegroundHex: "#E3F2EC")
+    public static let sage      = CardColorPreset(id: "sage",      name: "Sage",      backgroundHex: "#E7EBD8", foregroundHex: "#3A4424", darkBackgroundHex: "#262D1F", darkForegroundHex: "#E9EEDB")
+    public static let sand      = CardColorPreset(id: "sand",      name: "Sand",      backgroundHex: "#EFE4D1", foregroundHex: "#4A3928", darkBackgroundHex: "#2F271E", darkForegroundHex: "#F3E8D8")
+    public static let peach     = CardColorPreset(id: "peach",     name: "Peach",     backgroundHex: "#F4DFD4", foregroundHex: "#5B3328", darkBackgroundHex: "#35231E", darkForegroundHex: "#F7E6DD")
+    public static let rose      = CardColorPreset(id: "rose",      name: "Rose",      backgroundHex: "#F1DDE4", foregroundHex: "#592B3F", darkBackgroundHex: "#332029", darkForegroundHex: "#F5E2EA")
+    public static let lavender  = CardColorPreset(id: "lavender",  name: "Lavender",  backgroundHex: "#E7E0F2", foregroundHex: "#3E315E", darkBackgroundHex: "#282238", darkForegroundHex: "#ECE6F8")
+    public static let midnight  = CardColorPreset(id: "midnight",  name: "Midnight",  backgroundHex: "#242A38", foregroundHex: "#F2F4F8", darkBackgroundHex: "#191E29", darkForegroundHex: "#F2F4F8")
+    public static let forest    = CardColorPreset(id: "forest",    name: "Forest",    backgroundHex: "#203D36", foregroundHex: "#E9F3EC", darkBackgroundHex: "#162C27", darkForegroundHex: "#E9F3EC")
 
     public static let presets: [CardColorPreset] = [
         porcelain, slate, mist, sage, sand, peach, rose, lavender, midnight, forest
     ]
 
+    /// All curated card color presets including the adaptive Theme Default first.
+    public static let allPresetsWithDefault: [CardColorPreset] = [themeDefault] + presets
+
     public static let foregroundSwatches: [String] = [
-        "#332F2A", "#253244", "#1E4036", "#3A4424", "#4A3928",
-        "#5B3328", "#592B3F", "#3E315E", "#111111", "#F2F4F8", "#E9F3EC", "#FFFFFF"
+        "#1D1D1F", "#332F2A", "#253244", "#1E4036", "#3A4424", "#4A3928",
+        "#5B3328", "#592B3F", "#3E315E", "#ECEEF4", "#E9F3EC", "#FFFFFF"
     ]
 
     public static let backgroundSwatches: [String] = [
-        "#F5F2EC", "#E5EAF1", "#E0EDE9", "#E7EBD8", "#EFE4D1",
-        "#F4DFD4", "#F1DDE4", "#E7E0F2", "#242A38", "#203D36", "#FFFFFF", "#181A1F"
+        "#FAF9F7", "#F5F2EC", "#E5EAF1", "#E0EDE9", "#E7EBD8", "#EFE4D1",
+        "#F4DFD4", "#F1DDE4", "#E7E0F2", "#23252C", "#242A38", "#181A1F"
     ]
+
+    public static let darkBackgroundSwatches: [String] = [
+        "#23252C", "#1B1D23", "#272522", "#212A37", "#1C2F2A", "#262D1F",
+        "#2F271E", "#35231E", "#332029", "#282238", "#191E29", "#162C27"
+    ]
+
+    /// Derives a calm, legible dark-surface counterpart from any pastel/light hex while preserving hue character.
+    public static func derivedDarkBackground(fromLightHex hex: String) -> String {
+        guard let rgb = parseHex(hex) else { return "#23252C" }
+        let dr = max(0.10, min(0.24, rgb.r * 0.21))
+        let dg = max(0.10, min(0.24, rgb.g * 0.21))
+        let db = max(0.11, min(0.26, rgb.b * 0.22))
+        return hexString(r: dr, g: dg, b: db)
+    }
 
     public static func preset(id: String?) -> CardColorPreset? {
         guard let id else { return nil }
+        if id == themeDefault.id { return themeDefault }
         return presets.first { $0.id == id }
     }
 

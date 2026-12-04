@@ -372,4 +372,212 @@ final class Wave2AIAgentsTests: XCTestCase {
         XCTAssertTrue(parsed.links.contains { $0.urlString == "https://example.com/guide" })
         XCTAssertTrue(parsed.files.contains { $0.resolvedPath == "/repo/Summon/Engine/AI/AgentHarnessAdapter.swift" && $0.lineNumber == 412 })
     }
+
+    @MainActor
+    func testParallelPendingApprovalFIFOQueueApproveAllAndSpinnerReconciliation() {
+        let mgr = AITaskSessionManager(registry: AIAgentRegistry())
+        let payload = AITaskPayload(providerId: "agent:claude-code", modelId: "sonnet")
+        let card = Card(
+            id: UUID(),
+            profileId: UUID(),
+            cardType: .aiTask,
+            title: "Stock Research",
+            typePayload: .aiTask(payload)
+        )
+
+        // Seed an active run via openChatSession + stream events (no real subprocess spawned)
+        mgr.openChatSession(for: card)
+        mgr.applyStreamEvent(.toolCallStarted(id: "t1", name: "WebSearch", summary: "PLTR price"), for: card.id, cardTitle: card.title, payload: payload)
+        mgr.applyStreamEvent(.toolCallStarted(id: "t2", name: "WebSearch", summary: "PLTR earnings"), for: card.id, cardTitle: card.title, payload: payload)
+        mgr.applyStreamEvent(.toolCallStarted(id: "t3", name: "WebSearch", summary: "PLTR news"), for: card.id, cardTitle: card.title, payload: payload)
+
+        // Three parallel control_request frames arrive before the user approves the first one!
+        let r1 = PendingApprovalRequest(id: "req_1", toolName: "WebSearch", details: #"{"query":"PLTR price"}"#, rawInputJSON: #"{"query":"PLTR price"}"#)
+        let r2 = PendingApprovalRequest(id: "req_2", toolName: "WebSearch", details: #"{"query":"PLTR earnings"}"#, rawInputJSON: #"{"query":"PLTR earnings"}"#)
+        let r3 = PendingApprovalRequest(id: "req_3", toolName: "WebSearch", details: #"{"query":"PLTR news"}"#, rawInputJSON: #"{"query":"PLTR news"}"#)
+        mgr.applyStreamEvent(.permissionRequested(r1), for: card.id, cardTitle: card.title, payload: payload)
+        mgr.applyStreamEvent(.permissionRequested(r2), for: card.id, cardTitle: card.title, payload: payload)
+        mgr.applyStreamEvent(.permissionRequested(r3), for: card.id, cardTitle: card.title, payload: payload)
+
+        let stAll = mgr.state(for: card.id)
+        XCTAssertEqual(stAll.status, .needsInput)
+        XCTAssertEqual(stAll.pendingApprovals.map(\.id), ["req_1", "req_2", "req_3"], "All parallel requests must queue in FIFO order without overwriting")
+        XCTAssertEqual(stAll.pendingApproval?.id, "req_1")
+        XCTAssertTrue(r1.formattedSummary.contains("PLTR price"))
+
+        // Approving req_1 leaves req_2 and req_3 queued and stays .needsInput
+        mgr.respondToApproval(cardId: card.id, requestId: "req_1", allow: true)
+        let stAfterOne = mgr.state(for: card.id)
+        XCTAssertEqual(stAfterOne.status, .needsInput)
+        XCTAssertEqual(stAfterOne.pendingApprovals.map(\.id), ["req_2", "req_3"])
+
+        // Approve All drains remaining requests and returns to .running
+        mgr.respondToAllApprovals(cardId: card.id, allow: true)
+        let stAfterAll = mgr.state(for: card.id)
+        XCTAssertEqual(stAfterAll.status, .running)
+        XCTAssertTrue(stAfterAll.pendingApprovals.isEmpty)
+
+        // Completing the turn reconciles any unfinished tool spinners cleanly
+        mgr.applyStreamEvent(.turnCompleted(finalMarkdown: "PLTR summary ready."), for: card.id, cardTitle: card.title, payload: payload)
+        let stDone = mgr.state(for: card.id)
+        XCTAssertEqual(stDone.status, .completed)
+        let allToolsFinished = stDone.messages.last?.toolCalls.allSatisfy(\.isFinished) ?? false
+        XCTAssertTrue(allToolsFinished, "No tool spinner may remain unfinished after turnCompleted")
+    }
+
+    func testCLIAgentCommandBuilderCoversClaudeCodexGeminiAndGrok() {
+        let claude = CLIAgentCommandBuilder.buildPlan(
+            providerId: "agent:claude-code",
+            modelId: "opus",
+            workingDirectory: "/tmp/repo",
+            prompt: "Audit auth",
+            systemInstructions: "",
+            permissionMode: .plan,
+            reasoningEffort: .high,
+            resumeSessionId: "sess_1"
+        )
+        XCTAssertTrue(claude.arguments.contains("--model"))
+        XCTAssertTrue(claude.arguments.contains("opus"))
+        XCTAssertTrue(claude.arguments.contains("--effort"))
+        XCTAssertTrue(claude.arguments.contains("high"))
+        XCTAssertTrue(claude.arguments.contains("plan"))
+        XCTAssertTrue(claude.arguments.contains("--resume"))
+        XCTAssertTrue(claude.keepStdinOpen)
+
+        let codex = CLIAgentCommandBuilder.buildPlan(
+            providerId: "agent:codex",
+            modelId: "gpt-5-codex",
+            workingDirectory: "/tmp/repo",
+            prompt: "Fix bug",
+            systemInstructions: "",
+            permissionMode: .autoEdit,
+            reasoningEffort: .medium
+        )
+        XCTAssertTrue(codex.arguments.contains("workspace-write"))
+        XCTAssertTrue(codex.arguments.contains("model_reasoning_effort=medium"))
+        XCTAssertTrue(codex.usesCodexStreamProtocol)
+
+        let grok = CLIAgentCommandBuilder.buildPlan(
+            providerId: "grok",
+            modelId: "grok-4",
+            workingDirectory: "/tmp/repo",
+            prompt: "Explain diff",
+            systemInstructions: "",
+            permissionMode: .autoEdit,
+            reasoningEffort: .high,
+            resumeSessionId: "g_sess"
+        )
+        XCTAssertTrue(grok.arguments.contains("--output-format"))
+        XCTAssertTrue(grok.arguments.contains("stream-json"))
+        XCTAssertTrue(grok.arguments.contains("--reasoning-effort"))
+        XCTAssertTrue(grok.arguments.contains("high"))
+        XCTAssertTrue(grok.arguments.contains("acceptEdits"))
+        XCTAssertTrue(grok.arguments.contains("-r"))
+        XCTAssertTrue(grok.usesClaudeStreamProtocol)
+
+        let gemini = CLIAgentCommandBuilder.buildPlan(
+            providerId: "agent:gemini",
+            modelId: "gemini-2.5-pro",
+            workingDirectory: "/tmp/repo",
+            prompt: "Summarize",
+            systemInstructions: "",
+            permissionMode: .autoEdit
+        )
+        XCTAssertTrue(gemini.arguments.contains("--yolo"))
+        XCTAssertTrue(gemini.arguments.contains("gemini-2.5-pro"))
+    }
+
+    func testAIWorkspaceCommandDiscoveryParsesProjectGlobalCommandsAndSkills() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Summon_CmdDiscovery_\(UUID().uuidString)", isDirectory: true)
+        let projectDir = root.appendingPathComponent("project", isDirectory: true)
+        let homeDir = root.appendingPathComponent("home", isDirectory: true)
+        try FileManager.default.createDirectory(at: projectDir.appendingPathComponent(".claude/commands"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: projectDir.appendingPathComponent(".agents/skills/ship-it"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: homeDir.appendingPathComponent(".claude/commands"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: homeDir.appendingPathComponent(".grok/commands"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        try """
+        ---
+        description: Deploy staging build
+        ---
+        Run staging deploy checks.
+        """.write(to: projectDir.appendingPathComponent(".claude/commands/deploy.md"), atomically: true, encoding: .utf8)
+
+        try """
+        ---
+        name: ship-it
+        description: Run release checklist
+        ---
+        Verify tests and build.
+        """.write(to: projectDir.appendingPathComponent(".agents/skills/ship-it/SKILL.md"), atomically: true, encoding: .utf8)
+
+        try "# Global daily note\nSummarize today.".write(
+            to: homeDir.appendingPathComponent(".claude/commands/daily.md"),
+            atomically: true,
+            encoding: .utf8
+        )
+        try "Check Grok status.".write(
+            to: homeDir.appendingPathComponent(".grok/commands/grok-ping.md"),
+            atomically: true,
+            encoding: .utf8
+        )
+
+        let discovered = AIWorkspaceCommandDiscovery.discoverSlashCommandsSync(
+            workingDirectory: projectDir.path,
+            sessionCommands: ["custom-agent-cmd"],
+            homeDirectory: homeDir.path
+        )
+        XCTAssertTrue(discovered.contains { $0.name == "deploy" && $0.source == .project && $0.description == "Deploy staging build" })
+        XCTAssertTrue(discovered.contains { $0.name == "ship-it" && $0.source == .project && $0.description == "Run release checklist" })
+        XCTAssertTrue(discovered.contains { $0.name == "daily" && $0.source == .global })
+        XCTAssertTrue(discovered.contains { $0.name == "grok-ping" && $0.source == .global })
+        XCTAssertTrue(discovered.contains { $0.name == "custom-agent-cmd" && $0.source == .session })
+        XCTAssertTrue(discovered.contains { $0.name == "clear" && $0.source == .builtIn })
+
+        let rankedFiles = AIWorkspaceCommandDiscovery.filterFiles(
+            ["docs/README.md", "Summon/Views/CardEditorView.swift", "Summon/Models/Card.swift"],
+            query: "card"
+        )
+        XCTAssertEqual(rankedFiles.first, "Summon/Views/CardEditorView.swift")
+    }
+
+    @MainActor
+    func testDeveloperModeDefaultsOffPersistsLocallyAndScratchpadAllowsEmptyTitle() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Summon_DevModeTests_\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let persistence = CanvasStorePersistence(baseDirectory: tempDir)
+        let store = CanvasStore(persistence: persistence, clipboard: MockClipboard())
+        store.autosaveDebounceNanoseconds = 0
+
+        XCTAssertFalse(store.settings.developerMode, "Developer Mode must default OFF for clean everyday UX")
+        store.updateDeveloperMode(true)
+        store.flushPendingSave()
+
+        let relaunched = CanvasStore(persistence: persistence, clipboard: MockClipboard())
+        XCTAssertTrue(relaunched.settings.developerMode, "Developer Mode toggle must persist across relaunch")
+
+        // 1-click untitled Scratchpad preserves empty title cleanly
+        let draft = CanvasStore.NewCardCreationDraft(
+            cardType: .scratchpad,
+            title: "",
+            cardDescription: "",
+            backgroundColorHex: ColorPalette.themeDefault.backgroundHex,
+            foregroundColorHex: ColorPalette.themeDefault.foregroundHex,
+            colorPresetId: ColorPalette.themeDefault.id,
+            segments: [],
+            terminalDirectory: "",
+            terminalCommand: "",
+            showMiniTerminalOnCard: false,
+            browserURL: "https://google.com",
+            typePayload: .scratchpad(ScratchpadPayload())
+        )
+        let scratch = relaunched.createConfiguredCard(draft: draft, openInEditor: false)
+        XCTAssertEqual(scratch.title, "")
+        XCTAssertEqual(scratch.colorPresetId, ColorPalette.themeDefault.id)
+    }
 }

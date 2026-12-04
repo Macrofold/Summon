@@ -793,22 +793,18 @@ struct ThemedCardSurfaceModifier: ViewModifier {
         }()
 
         content
+            .clipShape(shape)
             .background(
                 ZStack {
                     shape
                         .fill(bgColor.opacity(fillOpacity))
-                        // Subtle macOS-style contact + elevation shadow depth reflecting focus & drag state
+                        // Hardware path shadows: single crisp lift shadow during active drag for 120 Hz smoothness,
+                        // subtle contact + macOS elevation shadow depth at rest reflecting focus & hover state.
                         .shadow(
-                            color: Color.black.opacity(isDragging ? 0.24 : (isFocused ? 0.18 : 0.06)),
-                            radius: isDragging ? 4 : (isFocused ? 2.5 : 1),
+                            color: Color.black.opacity(isDragging ? 0.28 : (isFocused ? 0.26 : (isHovered ? 0.18 : 0.10))),
+                            radius: isDragging ? 18 : (isFocused ? 15 : (isHovered ? 10 : 5.5)),
                             x: 0,
-                            y: isDragging ? 2 : (isFocused ? 1 : 0.5)
-                        )
-                        .shadow(
-                            color: Color.black.opacity(isDragging ? 0.34 : (isFocused ? 0.28 : (isHovered ? 0.19 : 0.11))),
-                            radius: isDragging ? 22 : (isFocused ? 16 : (isHovered ? 11 : 6)),
-                            x: 0,
-                            y: isDragging ? 11 : (isFocused ? 7 : (isHovered ? 4.5 : 2))
+                            y: isDragging ? 9 : (isFocused ? 6.5 : (isHovered ? 4 : 2))
                         )
                     ThemeMaterialTextureLayer(materialStyle: material, isDark: isCardDark)
                         .clipShape(shape)

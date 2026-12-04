@@ -710,8 +710,12 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
             let shiftDown = event.modifierFlags.contains(.shift)
             MainActor.assumeIsolated {
                 guard let self, self.isOverlayShown else { return }
-                if self.store.isShiftSnappingActive != shiftDown {
-                    self.store.isShiftSnappingActive = shiftDown
+                let showGrid = shiftDown && !self.isTextOrEmbeddedSurfaceFocused()
+                if self.store.isShiftSnappingActive != showGrid {
+                    self.store.isShiftSnappingActive = showGrid
+                    if !showGrid && self.store.activeSnapPoint != nil {
+                        self.store.activeSnapPoint = nil
+                    }
                 }
             }
             return event

@@ -305,6 +305,16 @@ private struct SettingsThemedContent: View {
                     .foregroundStyle(resolvedTheme.textSecondary)
             }
 
+            Section("Developer") {
+                Toggle("Developer Mode", isOn: Binding(
+                    get: { store.settings.developerMode },
+                    set: { store.updateDeveloperMode($0) }
+                ))
+                Text("Reveals Raw AI Logs and diagnostic controls inside AI Chat and Task windows. Off by default for a clean experience.")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(resolvedTheme.textSecondary)
+            }
+
             #if DIRECT_DISTRIBUTION
             Section("Updates (Summon Direct)") {
                 let updater = SummonDirectUpdateService.shared

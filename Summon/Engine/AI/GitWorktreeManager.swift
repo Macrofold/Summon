@@ -243,6 +243,29 @@ public actor GitWorktreeManager {
         return urls.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
     }
 
+    /// Reads the current Git branch name for `directory` strictly off `@MainActor`.
+    /// Returns `nil` outside a Git repository or in Mac App Store builds.
+    public func currentBranch(in directory: String) async -> String? {
+        #if DIRECT_DISTRIBUTION
+        let expanded = (directory as NSString).expandingTildeInPath
+        guard !expanded.isEmpty, FileManager.default.fileExists(atPath: expanded) else { return nil }
+        guard let raw = try? await runGit(in: expanded, args: ["rev-parse", "--abbrev-ref", "HEAD"]) else {
+            return nil
+        }
+        let branch = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !branch.isEmpty else { return nil }
+        if branch == "HEAD",
+           let shortSha = try? await runGit(in: expanded, args: ["rev-parse", "--short", "HEAD"])
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+           !shortSha.isEmpty {
+            return "detached@\(shortSha)"
+        }
+        return branch
+        #else
+        return nil
+        #endif
+    }
+
     /// Removes a managed worktree directory discovered from Settings (pruning Git worktree metadata if its repo is known).
     public func removeManagedWorktreeDirectory(_ url: URL) async throws {
         #if DIRECT_DISTRIBUTION

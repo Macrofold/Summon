@@ -521,6 +521,39 @@ public struct ResolvedTheme: Equatable, Sendable {
     public var accentNSColor: NSColor { ColorPalette.nsColor(fromHex: palette.accentHex) }
     public var inputBackgroundNSColor: NSColor { ColorPalette.nsColor(fromHex: palette.inputBackgroundHex) }
 
+    /// Theme-tailored default card background & foreground colors for the active Light/Dark mode.
+    /// Default Studio Light uses crisp Codex/Antigravity warm off-white (`#FAF9F7`); Studio Dark uses refined charcoal (`#23252C`).
+    /// Every built-in theme supplies its own harmonized Light & Dark defaults verified >= 4.5:1 WCAG AA.
+    public var defaultCardBackgroundHex: String {
+        if theme.id == ThemeCatalog.defaultThemeId {
+            return isDark ? ColorPalette.themeDefault.darkBackgroundHex : ColorPalette.themeDefault.backgroundHex
+        }
+        return palette.panelSurfaceHex
+    }
+
+    public var defaultCardForegroundHex: String {
+        if theme.id == ThemeCatalog.defaultThemeId {
+            return isDark ? ColorPalette.themeDefault.darkForegroundHex : ColorPalette.themeDefault.foregroundHex
+        }
+        return palette.textPrimaryHex
+    }
+
+    public var defaultLightCardBackgroundHex: String {
+        theme.id == ThemeCatalog.defaultThemeId ? ColorPalette.themeDefault.backgroundHex : theme.light.panelSurfaceHex
+    }
+
+    public var defaultLightCardForegroundHex: String {
+        theme.id == ThemeCatalog.defaultThemeId ? ColorPalette.themeDefault.foregroundHex : theme.light.textPrimaryHex
+    }
+
+    public var defaultDarkCardBackgroundHex: String {
+        theme.id == ThemeCatalog.defaultThemeId ? ColorPalette.themeDefault.darkBackgroundHex : theme.dark.panelSurfaceHex
+    }
+
+    public var defaultDarkCardForegroundHex: String {
+        theme.id == ThemeCatalog.defaultThemeId ? ColorPalette.themeDefault.darkForegroundHex : theme.dark.textPrimaryHex
+    }
+
     public func borderColor(increasedContrast: Bool) -> Color {
         increasedContrast ? strongBorder : border
     }

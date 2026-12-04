@@ -3,6 +3,49 @@ import Darwin
 
 // MARK: - Canonical Normalized Stream Events (`EXP07`, `OQ-AI-03`)
 
+/// Live token & context-window usage reported by CLI harnesses and direct APIs.
+public struct AIContextUsage: Equatable, Sendable {
+    public var inputTokens: Int
+    public var cachedInputTokens: Int
+    public var outputTokens: Int
+    public var contextWindowTokens: Int
+
+    public init(
+        inputTokens: Int = 0,
+        cachedInputTokens: Int = 0,
+        outputTokens: Int = 0,
+        contextWindowTokens: Int = 0
+    ) {
+        self.inputTokens = max(0, inputTokens)
+        self.cachedInputTokens = max(0, cachedInputTokens)
+        self.outputTokens = max(0, outputTokens)
+        self.contextWindowTokens = max(0, contextWindowTokens)
+    }
+
+    public var totalTokens: Int {
+        inputTokens + cachedInputTokens + outputTokens
+    }
+
+    public func effectiveContextWindow(defaultWindow: Int) -> Int {
+        contextWindowTokens > 0 ? contextWindowTokens : max(1, defaultWindow)
+    }
+
+    public func usageFraction(defaultWindow: Int) -> Double {
+        let denom = Double(effectiveContextWindow(defaultWindow: defaultWindow))
+        return min(1.0, max(0.0, Double(totalTokens) / denom))
+    }
+
+    public static func formatCompactTokens(_ count: Int) -> String {
+        if count >= 1_000_000 {
+            return String(format: "%.1fM", Double(count) / 1_000_000.0)
+        }
+        if count >= 1_000 {
+            return String(format: "%.1fk", Double(count) / 1_000.0)
+        }
+        return "\(count)"
+    }
+}
+
 public struct PendingApprovalRequest: Identifiable, Equatable, Sendable {
     public let id: String // request_id
     public let toolName: String
@@ -16,10 +59,39 @@ public struct PendingApprovalRequest: Identifiable, Equatable, Sendable {
         self.details = details
         self.rawInputJSON = rawInputJSON
     }
+
+    /// Clean, human-readable one-line summary for the bottom approval dock (avoids raw JSON noise).
+    public var formattedSummary: String {
+        if let rawInputJSON,
+           let data = rawInputJSON.data(using: .utf8),
+           let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            if let cmd = dict["command"] as? String, !cmd.isEmpty {
+                return String(cmd.prefix(160))
+            }
+            if let query = dict["query"] as? String, !query.isEmpty {
+                return "“\(String(query.prefix(150)))”"
+            }
+            if let url = dict["url"] as? String, !url.isEmpty {
+                return String(url.prefix(160))
+            }
+            if let path = (dict["file_path"] as? String) ?? (dict["path"] as? String), !path.isEmpty {
+                return path
+            }
+            if let pattern = dict["pattern"] as? String, !pattern.isEmpty {
+                return pattern
+            }
+            if let desc = dict["description"] as? String, !desc.isEmpty {
+                return String(desc.prefix(160))
+            }
+        }
+        return String(details.prefix(160))
+    }
 }
 
 public enum AIStreamEvent: Equatable, Sendable {
     case sessionStarted(sessionId: String)
+    case sessionCapabilities(slashCommands: [String], model: String?)
+    case usageUpdated(AIContextUsage)
     case thinkingDelta(String)
     case toolCallStarted(id: String, name: String, summary: String)
     case toolCallFinished(id: String, outputPreview: String, isError: Bool)
@@ -30,9 +102,184 @@ public enum AIStreamEvent: Equatable, Sendable {
     case turnFailed(errorMessage: String)
 }
 
+// MARK: - Pure Testable CLI Argument Builder (Compiled in BOTH App Store & Direct)
+
+public struct CLIAgentLaunchPlan: Equatable, Sendable {
+    public let arguments: [String]
+    public let keepStdinOpen: Bool
+    public let initialStdinPayload: String?
+    public let usesClaudeStreamProtocol: Bool
+    public let usesCodexStreamProtocol: Bool
+
+    public init(
+        arguments: [String],
+        keepStdinOpen: Bool,
+        initialStdinPayload: String?,
+        usesClaudeStreamProtocol: Bool = false,
+        usesCodexStreamProtocol: Bool = false
+    ) {
+        self.arguments = arguments
+        self.keepStdinOpen = keepStdinOpen
+        self.initialStdinPayload = initialStdinPayload
+        self.usesClaudeStreamProtocol = usesClaudeStreamProtocol
+        self.usesCodexStreamProtocol = usesCodexStreamProtocol
+    }
+}
+
+public enum CLIAgentCommandBuilder {
+    public static func buildPlan(
+        providerId: String,
+        modelId: String,
+        workingDirectory: String,
+        prompt: String,
+        systemInstructions: String,
+        permissionMode: AITaskPermissionMode,
+        reasoningEffort: AIReasoningEffort = .default,
+        resumeSessionId: String? = nil,
+        customProfile: CustomCLIAgentProfile? = nil
+    ) -> CLIAgentLaunchPlan {
+        let fullPrompt = systemInstructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? prompt
+            : "\(systemInstructions)\n\n\(prompt)"
+        let canonicalProvider = canonicalizeAIProviderId(providerId)
+        let expandedDir = (workingDirectory as NSString).expandingTildeInPath
+
+        if canonicalProvider == "agent:claude-code" {
+            var args = [
+                "-p",
+                "--input-format", "stream-json",
+                "--output-format", "stream-json",
+                "--verbose",
+                "--include-partial-messages"
+            ]
+            if modelId != "default" && !modelId.isEmpty {
+                args += ["--model", modelId]
+            }
+            if reasoningEffort != .default {
+                args += ["--effort", reasoningEffort.rawValue]
+            }
+            let permFlag: String = switch permissionMode {
+            case .interactive: "default"
+            case .autoEdit: "acceptEdits"
+            case .auto: "auto"
+            case .plan: "plan"
+            case .autonomousInWorktree: "bypassPermissions"
+            }
+            args += ["--permission-mode", permFlag]
+            if permissionMode == .interactive || permissionMode == .autoEdit || permissionMode == .auto {
+                args += ["--permission-prompt-tool", "stdio"]
+            }
+            if let resumeSessionId, !resumeSessionId.isEmpty {
+                args += ["--resume", resumeSessionId]
+            }
+            let initialFrame = ClaudeCodeStreamParser.buildUserMessageFrame(text: fullPrompt)
+            return CLIAgentLaunchPlan(
+                arguments: args,
+                keepStdinOpen: true,
+                initialStdinPayload: initialFrame,
+                usesClaudeStreamProtocol: true
+            )
+        }
+
+        if canonicalProvider == "agent:codex" {
+            var args: [String]
+            if let resumeSessionId, !resumeSessionId.isEmpty {
+                args = ["exec", "resume", resumeSessionId, "--json"]
+            } else {
+                args = ["exec", "--json", "-C", expandedDir]
+            }
+            switch permissionMode {
+            case .interactive, .plan:
+                args += ["--sandbox", "read-only"]
+            case .autoEdit, .auto:
+                args += ["--sandbox", "workspace-write"]
+            case .autonomousInWorktree:
+                args += ["--full-auto"]
+            }
+            if modelId != "default" && !modelId.isEmpty {
+                args += ["-m", modelId]
+            }
+            if reasoningEffort != .default {
+                let mappedEffort = reasoningEffort == .max ? "high" : reasoningEffort.rawValue
+                args += ["-c", "model_reasoning_effort=\(mappedEffort)"]
+            }
+            args += ["--", fullPrompt]
+            return CLIAgentLaunchPlan(
+                arguments: args,
+                keepStdinOpen: false,
+                initialStdinPayload: nil,
+                usesCodexStreamProtocol: true
+            )
+        }
+
+        if canonicalProvider == "agent:grok" {
+            var args = [
+                "-p",
+                "--output-format", "stream-json",
+                "--include-partial-messages",
+                "--cwd", expandedDir
+            ]
+            if modelId != "default" && !modelId.isEmpty {
+                args += ["-m", modelId]
+            }
+            if reasoningEffort != .default {
+                let mappedEffort = reasoningEffort == .max ? "high" : reasoningEffort.rawValue
+                args += ["--reasoning-effort", mappedEffort]
+            }
+            let permFlag: String = switch permissionMode {
+            case .interactive: "default"
+            case .autoEdit: "acceptEdits"
+            case .auto: "auto"
+            case .plan: "plan"
+            case .autonomousInWorktree: "bypassPermissions"
+            }
+            args += ["--permission-mode", permFlag]
+            if let resumeSessionId, !resumeSessionId.isEmpty {
+                args += ["-r", resumeSessionId]
+            }
+            args += ["--", fullPrompt]
+            return CLIAgentLaunchPlan(
+                arguments: args,
+                keepStdinOpen: false,
+                initialStdinPayload: nil,
+                usesClaudeStreamProtocol: true
+            )
+        }
+
+        if canonicalProvider == "agent:gemini" {
+            var args: [String] = []
+            if modelId != "default" && !modelId.isEmpty {
+                args += ["-m", modelId]
+            }
+            if permissionMode == .autonomousInWorktree || permissionMode == .autoEdit || permissionMode == .auto {
+                args += ["--yolo"]
+            }
+            args += ["-p", fullPrompt]
+            return CLIAgentLaunchPlan(
+                arguments: args,
+                keepStdinOpen: false,
+                initialStdinPayload: nil
+            )
+        }
+
+        let templateArgs = customProfile?.headlessTemplateArgs ?? ["-p", "{prompt}"]
+        let resolvedArgs = templateArgs.map { arg in
+            arg
+                .replacingOccurrences(of: "{prompt}", with: fullPrompt)
+                .replacingOccurrences(of: "{cwd}", with: expandedDir)
+        }
+        return CLIAgentLaunchPlan(
+            arguments: resolvedArgs,
+            keepStdinOpen: false,
+            initialStdinPayload: nil
+        )
+    }
+}
+
 // MARK: - Pure Testable CLI Stream Parsers (Compiled in BOTH App Store & Direct for `EXP-AI-STREAM-ADAPTER`)
 
-/// Parses newline-delimited JSON emitted by `claude --input-format stream-json --output-format stream-json --verbose`.
+/// Parses newline-delimited JSON emitted by `claude --input-format stream-json --output-format stream-json --verbose`
+/// and compatible `grok --output-format stream-json` streams.
 public enum ClaudeCodeStreamParser {
     public static func parse(line: String) -> [AIStreamEvent] {
         let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -49,6 +296,13 @@ public enum ClaudeCodeStreamParser {
         }
 
         switch type {
+        case "system":
+            let slashCmds = (json["slash_commands"] as? [String]) ?? []
+            let model = json["model"] as? String
+            if !slashCmds.isEmpty || (model != nil && !(model?.isEmpty ?? true)) {
+                events.append(.sessionCapabilities(slashCommands: slashCmds, model: model))
+            }
+
         case "control_request":
             let reqId = (json["request_id"] as? String) ?? UUID().uuidString
             let request = json["request"] as? [String: Any] ?? [:]
@@ -72,20 +326,24 @@ public enum ClaudeCodeStreamParser {
             )))
 
         case "assistant":
-            if let message = json["message"] as? [String: Any],
-               let content = message["content"] as? [[String: Any]] {
-                for block in content {
-                    let bType = block["type"] as? String ?? ""
-                    if bType == "thinking", let text = block["thinking"] as? String {
-                        events.append(.thinkingDelta(text))
-                    } else if bType == "text", let text = block["text"] as? String {
-                        events.append(.assistantTextDelta(text))
-                    } else if bType == "tool_use" {
-                        let id = (block["id"] as? String) ?? UUID().uuidString
-                        let name = (block["name"] as? String) ?? "Tool"
-                        let summary = Self.summarizeInput(block["input"])
-                        events.append(.toolCallStarted(id: id, name: name, summary: summary))
+            if let message = json["message"] as? [String: Any] {
+                if let content = message["content"] as? [[String: Any]] {
+                    for block in content {
+                        let bType = block["type"] as? String ?? ""
+                        if bType == "thinking", let text = block["thinking"] as? String {
+                            events.append(.thinkingDelta(text))
+                        } else if bType == "text", let text = block["text"] as? String {
+                            events.append(.assistantTextDelta(text))
+                        } else if bType == "tool_use" {
+                            let id = (block["id"] as? String) ?? UUID().uuidString
+                            let name = (block["name"] as? String) ?? "Tool"
+                            let summary = Self.summarizeInput(block["input"])
+                            events.append(.toolCallStarted(id: id, name: name, summary: summary))
+                        }
                     }
+                }
+                if let usage = extractUsage(from: message["usage"] as? [String: Any], modelUsage: nil) {
+                    events.append(.usageUpdated(usage))
                 }
             }
 
@@ -101,21 +359,34 @@ public enum ClaudeCodeStreamParser {
             }
 
         case "result":
+            if let usage = extractUsage(
+                from: json["usage"] as? [String: Any],
+                modelUsage: json["modelUsage"] as? [String: Any]
+            ) {
+                events.append(.usageUpdated(usage))
+            }
             let isError = (json["is_error"] as? Bool) ?? false
             let resultText = (json["result"] as? String) ?? ""
             if isError {
-                events.append(.turnFailed(errorMessage: resultText.isEmpty ? "Claude Code reported an error." : resultText))
+                events.append(.turnFailed(errorMessage: resultText.isEmpty ? "Agent reported an error." : resultText))
             } else {
                 events.append(.turnCompleted(finalMarkdown: resultText))
             }
 
         case "stream_event":
-            if let ev = json["event"] as? [String: Any],
-               let delta = ev["delta"] as? [String: Any] {
-                if let text = delta["text"] as? String {
-                    events.append(.assistantTextDelta(text))
-                } else if let thinking = delta["thinking"] as? String {
-                    events.append(.thinkingDelta(thinking))
+            if let ev = json["event"] as? [String: Any] {
+                if let delta = ev["delta"] as? [String: Any] {
+                    if let text = delta["text"] as? String {
+                        events.append(.assistantTextDelta(text))
+                    } else if let thinking = delta["thinking"] as? String {
+                        events.append(.thinkingDelta(thinking))
+                    }
+                }
+                if let msg = ev["message"] as? [String: Any],
+                   let usage = extractUsage(from: msg["usage"] as? [String: Any], modelUsage: nil) {
+                    events.append(.usageUpdated(usage))
+                } else if let usage = extractUsage(from: ev["usage"] as? [String: Any], modelUsage: nil) {
+                    events.append(.usageUpdated(usage))
                 }
             }
 
@@ -124,6 +395,32 @@ public enum ClaudeCodeStreamParser {
         }
 
         return events
+    }
+
+    private static func extractUsage(from usage: [String: Any]?, modelUsage: [String: Any]?) -> AIContextUsage? {
+        var contextWindow = 0
+        if let modelUsage {
+            for value in modelUsage.values {
+                if let entry = value as? [String: Any],
+                   let cw = entry["contextWindow"] as? Int, cw > contextWindow {
+                    contextWindow = cw
+                }
+            }
+        }
+        guard let usage else {
+            return contextWindow > 0 ? AIContextUsage(contextWindowTokens: contextWindow) : nil
+        }
+        let input = (usage["input_tokens"] as? Int) ?? 0
+        let cacheRead = (usage["cache_read_input_tokens"] as? Int) ?? 0
+        let cacheCreate = (usage["cache_creation_input_tokens"] as? Int) ?? 0
+        let output = (usage["output_tokens"] as? Int) ?? 0
+        guard input + cacheRead + cacheCreate + output > 0 || contextWindow > 0 else { return nil }
+        return AIContextUsage(
+            inputTokens: input + cacheCreate,
+            cachedInputTokens: cacheRead,
+            outputTokens: output,
+            contextWindowTokens: contextWindow
+        )
     }
 
     private static func extractToolResultPreview(_ content: Any?, isError: Bool) -> String {
@@ -196,6 +493,7 @@ public enum ClaudeCodeStreamParser {
         if let cmd = dict["command"] as? String { return String(cmd.prefix(120)) }
         if let path = dict["file_path"] as? String ?? dict["path"] as? String { return path }
         if let query = dict["pattern"] as? String ?? dict["query"] as? String { return query }
+        if let url = dict["url"] as? String { return String(url.prefix(120)) }
         if let raw = try? JSONSerialization.data(withJSONObject: dict),
            let str = String(data: raw, encoding: .utf8) {
             return String(str.prefix(120))
@@ -204,7 +502,7 @@ public enum ClaudeCodeStreamParser {
     }
 }
 
-/// Stateful per-run Claude Code stream-json parser that pairs `--include-partial-messages` live deltas
+/// Stateful per-run Claude Code / Grok stream-json parser that pairs `--include-partial-messages` live deltas
 /// with full `assistant` frames without duplicating already-streamed text, thinking, or tool calls.
 public final class ClaudeCodeStreamSessionParser: @unchecked Sendable {
     private let lock = NSLock()
@@ -265,7 +563,6 @@ public final class ClaudeCodeStreamSessionParser: @unchecked Sendable {
                     filtered.append(event)
                 }
             }
-            // Reset per-message flags once the finalized assistant frame arrives.
             streamedTextInCurrentMessage = false
             streamedThinkingInCurrentMessage = false
             return filtered
@@ -336,7 +633,21 @@ public enum CodexStreamParser {
             return []
 
         case "turn.completed":
-            return [.turnCompleted(finalMarkdown: "")]
+            var events: [AIStreamEvent] = []
+            if let usage = json["usage"] as? [String: Any] {
+                let input = (usage["input_tokens"] as? Int) ?? 0
+                let cached = (usage["cached_input_tokens"] as? Int) ?? 0
+                let output = (usage["output_tokens"] as? Int) ?? 0
+                if input + cached + output > 0 {
+                    events.append(.usageUpdated(AIContextUsage(
+                        inputTokens: input,
+                        cachedInputTokens: cached,
+                        outputTokens: output
+                    )))
+                }
+            }
+            events.append(.turnCompleted(finalMarkdown: ""))
+            return events
 
         case "turn.failed", "error":
             let msg = (json["message"] as? String) ?? ((json["error"] as? [String: Any])?["message"] as? String) ?? "Codex turn failed."
@@ -360,14 +671,17 @@ public protocol ActiveAITaskHandle: AnyObject, Sendable {
 #if DIRECT_DISTRIBUTION
 /// Executes a CLI agent subprocess inside its own kernel-assigned process group (`POSIX_SPAWN_SETPGROUP`)
 /// so `cancel()` / `terminateImmediately()` kills the entire process tree (`kill(-pgid, SIGTERM)` -> `SIGKILL`)
-/// leaving zero orphaned child tools/servers, and drains stdout/stderr completely to EOF before `onExit`.
+/// leaving zero orphaned child tools/servers, drains stdout/stderr completely to EOF before `onExit`,
+/// and serializes all stdin control frames over a dedicated non-blocking POSIX writer queue.
 public final class ProcessGroupCLIRunner: ActiveAITaskHandle, @unchecked Sendable {
     private let stdinPipe: Pipe?
+    private let stdinQueue: DispatchQueue
     private let lock = NSLock()
     private let pid: pid_t
     private let pgid: pid_t
     private var isCancelled = false
     private var hasExited = false
+    private var stdinClosed = false
 
     public init(
         executablePath: String,
@@ -442,9 +756,15 @@ public final class ProcessGroupCLIRunner: ActiveAITaskHandle, @unchecked Sendabl
 
         self.pid = spawnedPid
         self.pgid = spawnedPid
+        self.stdinQueue = DispatchQueue(label: "com.summon.ai.cli.stdin.\(spawnedPid)", qos: .userInitiated)
 
-        if let stdinPipe, let initialStdinPayload, let data = initialStdinPayload.data(using: .utf8) {
-            try? stdinPipe.fileHandleForWriting.write(contentsOf: data)
+        if let stdinPipe {
+            // Prevent SIGPIPE termination if child closes stdin early before a control_response finishes writing.
+            _ = fcntl(stdinPipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+        }
+
+        if let initialStdinPayload {
+            writeStdin(initialStdinPayload)
         }
 
         let stderrBuffer = LockedByteBuffer()
@@ -540,7 +860,6 @@ public final class ProcessGroupCLIRunner: ActiveAITaskHandle, @unchecked Sendabl
                 break
             }
             self?.markExited()
-            // Wait until both stdout and stderr reach EOF and finish draining through `eventQueue` before calling `onExit`.
             pipeGroup.wait()
             let exitCode: Int32
             if (rawStatus & 0x7f) == 0 {
@@ -557,9 +876,32 @@ public final class ProcessGroupCLIRunner: ActiveAITaskHandle, @unchecked Sendabl
         }
     }
 
+    /// Serializes UTF-8 control frames to stdin off `@MainActor` via raw POSIX `write()` (retrying EINTR/partial writes).
     public func writeStdin(_ text: String) {
-        guard let stdinPipe, let data = text.data(using: .utf8) else { return }
-        try? stdinPipe.fileHandleForWriting.write(contentsOf: data)
+        guard let stdinPipe, let data = text.data(using: .utf8), !data.isEmpty else { return }
+        stdinQueue.async { [weak self] in
+            guard let self else { return }
+            self.lock.lock()
+            let closed = self.stdinClosed || self.hasExited || self.isCancelled
+            self.lock.unlock()
+            guard !closed else { return }
+
+            let fd = stdinPipe.fileHandleForWriting.fileDescriptor
+            guard fd >= 0 else { return }
+            data.withUnsafeBytes { rawBuf in
+                guard let base = rawBuf.baseAddress else { return }
+                var written = 0
+                while written < rawBuf.count {
+                    let n = Darwin.write(fd, base.advanced(by: written), rawBuf.count - written)
+                    if n < 0 {
+                        if errno == EINTR { continue }
+                        break
+                    }
+                    if n == 0 { break }
+                    written += n
+                }
+            }
+        }
     }
 
     public func sendApprovalResponse(requestId: String, allow: Bool, rawInputJSON: String?) async {
@@ -569,6 +911,19 @@ public final class ProcessGroupCLIRunner: ActiveAITaskHandle, @unchecked Sendabl
             updatedInputJSON: rawInputJSON
         )
         writeStdin(frame)
+    }
+
+    private func closeStdinSafely() {
+        stdinQueue.async { [weak self] in
+            guard let self else { return }
+            self.lock.lock()
+            let alreadyClosed = self.stdinClosed
+            self.stdinClosed = true
+            self.lock.unlock()
+            if !alreadyClosed {
+                try? self.stdinPipe?.fileHandleForWriting.close()
+            }
+        }
     }
 
     private func markCancelledAndSnapshot() -> (group: pid_t, pid: pid_t, exited: Bool) {
@@ -582,6 +937,7 @@ public final class ProcessGroupCLIRunner: ActiveAITaskHandle, @unchecked Sendabl
         lock.lock()
         hasExited = true
         lock.unlock()
+        closeStdinSafely()
     }
 
     private func isStillAlive() -> Bool {
@@ -594,7 +950,7 @@ public final class ProcessGroupCLIRunner: ActiveAITaskHandle, @unchecked Sendabl
 
     public func cancel() async {
         let (group, pid, exited) = markCancelledAndSnapshot()
-        try? stdinPipe?.fileHandleForWriting.close()
+        closeStdinSafely()
         guard !exited else { return }
 
         if group > 0 { kill(-group, SIGTERM) }
@@ -608,7 +964,13 @@ public final class ProcessGroupCLIRunner: ActiveAITaskHandle, @unchecked Sendabl
 
     public func terminateImmediately() {
         let (group, pid, exited) = markCancelledAndSnapshot()
-        try? stdinPipe?.fileHandleForWriting.close()
+        lock.lock()
+        let shouldClose = !stdinClosed
+        stdinClosed = true
+        lock.unlock()
+        if shouldClose {
+            try? stdinPipe?.fileHandleForWriting.close()
+        }
         guard !exited else { return }
 
         if group > 0 { kill(-group, SIGTERM) }
@@ -689,124 +1051,43 @@ public enum AgentHarnessLauncher {
         prompt: String,
         systemInstructions: String,
         permissionMode: AITaskPermissionMode,
+        reasoningEffort: AIReasoningEffort = .default,
         resumeSessionId: String?,
         pathEntries: [String],
         customProfile: CustomCLIAgentProfile?,
         onEvent: @escaping @Sendable (AIStreamEvent) -> Void,
         onExit: @escaping @Sendable (Int32, String) -> Void
     ) throws -> ActiveAITaskHandle {
-        let fullPrompt = systemInstructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? prompt
-            : "\(systemInstructions)\n\n\(prompt)"
-        let canonicalProvider = canonicalizeAIProviderId(providerId)
+        let plan = CLIAgentCommandBuilder.buildPlan(
+            providerId: providerId,
+            modelId: modelId,
+            workingDirectory: workingDirectory,
+            prompt: prompt,
+            systemInstructions: systemInstructions,
+            permissionMode: permissionMode,
+            reasoningEffort: reasoningEffort,
+            resumeSessionId: resumeSessionId,
+            customProfile: customProfile
+        )
 
-        if canonicalProvider == "agent:claude-code" {
-            var args = [
-                "-p",
-                "--input-format", "stream-json",
-                "--output-format", "stream-json",
-                "--verbose",
-                "--include-partial-messages"
-            ]
-            if modelId != "default" && !modelId.isEmpty {
-                args += ["--model", modelId]
-            }
-            let permFlag: String = switch permissionMode {
-            case .interactive: "default"
-            case .autoEdit: "acceptEdits"
-            case .autonomousInWorktree: "bypassPermissions"
-            }
-            args += ["--permission-mode", permFlag]
-            if permissionMode == .interactive || permissionMode == .autoEdit {
-                args += ["--permission-prompt-tool", "stdio"]
-            }
-            if let resumeSessionId, !resumeSessionId.isEmpty {
-                args += ["--resume", resumeSessionId]
-            }
-            let initialFrame = ClaudeCodeStreamParser.buildUserMessageFrame(text: fullPrompt)
+        let parser: @Sendable (String) -> [AIStreamEvent]
+        if plan.usesClaudeStreamProtocol {
             let sessionParser = ClaudeCodeStreamSessionParser()
-            return try ProcessGroupCLIRunner(
-                executablePath: executablePath,
-                arguments: args,
-                workingDirectory: workingDirectory,
-                pathEntries: pathEntries,
-                keepStdinOpen: true,
-                initialStdinPayload: initialFrame,
-                lineParser: { sessionParser.parse(line: $0) },
-                onEvent: onEvent,
-                onExit: onExit
-            )
+            parser = { sessionParser.parse(line: $0) }
+        } else if plan.usesCodexStreamProtocol {
+            parser = { CodexStreamParser.parse(line: $0) }
+        } else {
+            parser = { line in [.assistantTextDelta(line + "\n")] }
         }
 
-        if canonicalProvider == "agent:codex" {
-            var args: [String]
-            if let resumeSessionId, !resumeSessionId.isEmpty {
-                args = ["exec", "resume", resumeSessionId, "--json"]
-            } else {
-                args = ["exec", "--json", "-C", (workingDirectory as NSString).expandingTildeInPath]
-            }
-            switch permissionMode {
-            case .interactive:
-                args += ["--sandbox", "read-only"]
-            case .autoEdit:
-                args += ["--sandbox", "workspace-write"]
-            case .autonomousInWorktree:
-                args += ["--full-auto"]
-            }
-            if modelId != "default" && !modelId.isEmpty {
-                args += ["-m", modelId]
-            }
-            args += ["--", fullPrompt]
-            return try ProcessGroupCLIRunner(
-                executablePath: executablePath,
-                arguments: args,
-                workingDirectory: workingDirectory,
-                pathEntries: pathEntries,
-                keepStdinOpen: false,
-                initialStdinPayload: nil,
-                lineParser: { CodexStreamParser.parse(line: $0) },
-                onEvent: onEvent,
-                onExit: onExit
-            )
-        }
-
-        if canonicalProvider == "agent:gemini" {
-            var args: [String] = []
-            if modelId != "default" && !modelId.isEmpty {
-                args += ["-m", modelId]
-            }
-            if permissionMode == .autonomousInWorktree || permissionMode == .autoEdit {
-                args += ["--yolo"]
-            }
-            args += ["-p", fullPrompt]
-            return try ProcessGroupCLIRunner(
-                executablePath: executablePath,
-                arguments: args,
-                workingDirectory: workingDirectory,
-                pathEntries: pathEntries,
-                keepStdinOpen: false,
-                initialStdinPayload: nil,
-                lineParser: { line in [.assistantTextDelta(line + "\n")] },
-                onEvent: onEvent,
-                onExit: onExit
-            )
-        }
-
-        // Custom CLI adapter
-        let templateArgs = customProfile?.headlessTemplateArgs ?? ["-p", "{prompt}"]
-        let resolvedArgs = templateArgs.map { arg in
-            arg
-                .replacingOccurrences(of: "{prompt}", with: fullPrompt)
-                .replacingOccurrences(of: "{cwd}", with: (workingDirectory as NSString).expandingTildeInPath)
-        }
         return try ProcessGroupCLIRunner(
             executablePath: executablePath,
-            arguments: resolvedArgs,
+            arguments: plan.arguments,
             workingDirectory: workingDirectory,
             pathEntries: pathEntries,
-            keepStdinOpen: false,
-            initialStdinPayload: nil,
-            lineParser: { line in [.assistantTextDelta(line + "\n")] },
+            keepStdinOpen: plan.keepStdinOpen,
+            initialStdinPayload: plan.initialStdinPayload,
+            lineParser: parser,
             onEvent: onEvent,
             onExit: onExit
         )

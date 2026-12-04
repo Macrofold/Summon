@@ -150,6 +150,8 @@ const api: SummonPreloadAPI = {
   aiTaskFollowUp: (cardId, text) => ipcRenderer.invoke(IPC_CHANNELS.AI_TASK_FOLLOW_UP, cardId, text),
   aiTaskRespondApproval: (cardId, requestId, allow) =>
     ipcRenderer.invoke(IPC_CHANNELS.AI_TASK_RESPOND_APPROVAL, cardId, requestId, allow),
+  aiTaskRespondAllApprovals: (cardId, allow) =>
+    ipcRenderer.invoke(IPC_CHANNELS.AI_TASK_RESPOND_ALL_APPROVALS, cardId, allow),
   aiTaskStop: (cardId) => ipcRenderer.invoke(IPC_CHANNELS.AI_TASK_STOP, cardId),
   aiTaskInspectWorktree: (cardId) => ipcRenderer.invoke(IPC_CHANNELS.AI_TASK_INSPECT_WORKTREE, cardId),
   aiTaskCleanUp: (cardId, opts) => ipcRenderer.invoke(IPC_CHANNELS.AI_TASK_CLEAN_UP, cardId, opts),

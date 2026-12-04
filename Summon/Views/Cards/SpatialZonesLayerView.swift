@@ -125,20 +125,20 @@ private struct SpatialZoneItemView: View {
         let isFocused = isFocusedSurface
 
         ZStack(alignment: .topLeading) {
-            // 1. Uniform high-opacity frosted blurred Zone Surface (NO separate header bar — one cohesive surface
-            //    with genuine behind-window frosted blur + high surface opacity so underlying desktop text never clashes,
-            //    and a crisp dotted focus border when focused).
+            // 1. Uniform translucent frosted blurred Zone Surface (NO separate header bar — one cohesive surface
+            //    with genuine behind-window frosted blur + lower fill opacity so it feels airy and translucent
+            //    while blurring desktop text underneath, and a crisp dotted focus border when focused).
             ZStack {
                 if !reduceTransparency {
                     VisualEffectView(
-                        material: theme.isDark ? .fullScreenUI : .sidebar,
+                        material: theme.isDark ? .hudWindow : .popover,
                         blendingMode: .behindWindow,
                         state: .active,
                         maskAlpha: 1.0
                     )
                 }
-                theme.panelSurface.opacity(reduceTransparency ? 0.97 : (theme.isDark ? 0.78 : 0.85))
-                tintColor.opacity(zone.isMinimized ? (theme.isDark ? 0.16 : 0.12) : (theme.isDark ? 0.12 : 0.08))
+                theme.panelSurface.opacity(reduceTransparency ? 0.94 : (theme.isDark ? 0.36 : 0.42))
+                tintColor.opacity(zone.isMinimized ? (theme.isDark ? 0.16 : 0.12) : (theme.isDark ? 0.11 : 0.08))
             }
             .clipShape(shape)
             .overlay {

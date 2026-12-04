@@ -56,7 +56,7 @@ export const WorkbenchCardEditorPanel: React.FC<WorkbenchCardEditorPanelProps> =
                 })
               }
             />
-            Read-Only Cheat Sheet Lock
+            Read-Only Lock
           </label>
         </div>
         <textarea

@@ -37,6 +37,7 @@ public enum DirectLLMStreamClient {
         modelId: String,
         systemInstructions: String,
         history: [DirectChatTurn],
+        reasoningEffort: AIReasoningEffort = .default,
         apiKey: String?,
         ollamaBaseURL: String,
         customOpenAIBaseURL: String,
@@ -86,6 +87,17 @@ public enum DirectLLMStreamClient {
                         modelId: modelId,
                         systemInstructions: systemInstructions,
                         history: history,
+                        reasoningEffort: reasoningEffort,
+                        onEvent: onEvent
+                    )
+                case "byok:grok":
+                    try await streamOpenAICompatible(
+                        endpointURL: "https://api.x.ai/v1/chat/completions",
+                        apiKey: key,
+                        modelId: modelId,
+                        systemInstructions: systemInstructions,
+                        history: history,
+                        reasoningEffort: reasoningEffort,
                         onEvent: onEvent
                     )
                 case "byok:openrouter":
@@ -96,6 +108,7 @@ public enum DirectLLMStreamClient {
                         modelId: modelId,
                         systemInstructions: systemInstructions,
                         history: history,
+                        reasoningEffort: reasoningEffort,
                         onEvent: onEvent
                     )
                 case "byok:gemini":
@@ -128,6 +141,21 @@ public enum DirectLLMStreamClient {
             if let text = delta["text"] as? String { return [.assistantTextDelta(text)] }
             if let thinking = delta["thinking"] as? String { return [.thinkingDelta(thinking)] }
         }
+        if type == "message_start",
+           let msg = obj["message"] as? [String: Any],
+           let usage = msg["usage"] as? [String: Any] {
+            let input = (usage["input_tokens"] as? Int) ?? 0
+            let cached = (usage["cache_read_input_tokens"] as? Int) ?? 0
+            let output = (usage["output_tokens"] as? Int) ?? 0
+            if input + cached + output > 0 {
+                return [.usageUpdated(AIContextUsage(inputTokens: input, cachedInputTokens: cached, outputTokens: output))]
+            }
+        }
+        if type == "message_delta",
+           let usage = obj["usage"] as? [String: Any],
+           let output = usage["output_tokens"] as? Int, output > 0 {
+            return [.usageUpdated(AIContextUsage(inputTokens: 0, cachedInputTokens: 0, outputTokens: output))]
+        }
         if type == "error", let err = obj["error"] as? [String: Any], let msg = err["message"] as? String {
             return [.turnFailed(errorMessage: msg)]
         }
@@ -142,19 +170,30 @@ public enum DirectLLMStreamClient {
         if let err = obj["error"] as? [String: Any], let msg = err["message"] as? String {
             return [.turnFailed(errorMessage: msg)]
         }
+        var events: [AIStreamEvent] = []
         if let choices = obj["choices"] as? [[String: Any]],
            let first = choices.first,
            let delta = first["delta"] as? [String: Any] {
-            var events: [AIStreamEvent] = []
             if let reasoning = delta["reasoning_content"] as? String, !reasoning.isEmpty {
                 events.append(.thinkingDelta(reasoning))
             }
             if let content = delta["content"] as? String, !content.isEmpty {
                 events.append(.assistantTextDelta(content))
             }
-            return events
         }
-        return []
+        if let usage = obj["usage"] as? [String: Any] {
+            let promptTokens = (usage["prompt_tokens"] as? Int) ?? 0
+            let completionTokens = (usage["completion_tokens"] as? Int) ?? 0
+            let cached = ((usage["prompt_tokens_details"] as? [String: Any])?["cached_tokens"] as? Int) ?? 0
+            if promptTokens + completionTokens > 0 {
+                events.append(.usageUpdated(AIContextUsage(
+                    inputTokens: max(0, promptTokens - cached),
+                    cachedInputTokens: cached,
+                    outputTokens: completionTokens
+                )))
+            }
+        }
+        return events
     }
 
     public static func parseGeminiSSEData(_ jsonLine: String) -> [AIStreamEvent] {
@@ -164,18 +203,29 @@ public enum DirectLLMStreamClient {
            let message = errObj["message"] as? String {
             return [.turnFailed(errorMessage: message)]
         }
+        var events: [AIStreamEvent] = []
         if let candidates = obj["candidates"] as? [[String: Any]],
            let content = candidates.first?["content"] as? [String: Any],
            let parts = content["parts"] as? [[String: Any]] {
-            var events: [AIStreamEvent] = []
             for part in parts {
                 if let text = part["text"] as? String, !text.isEmpty {
                     events.append(.assistantTextDelta(text))
                 }
             }
-            return events
         }
-        return []
+        if let usage = obj["usageMetadata"] as? [String: Any] {
+            let prompt = (usage["promptTokenCount"] as? Int) ?? 0
+            let cached = (usage["cachedContentTokenCount"] as? Int) ?? 0
+            let output = (usage["candidatesTokenCount"] as? Int) ?? 0
+            if prompt + output > 0 {
+                events.append(.usageUpdated(AIContextUsage(
+                    inputTokens: max(0, prompt - cached),
+                    cachedInputTokens: cached,
+                    outputTokens: output
+                )))
+            }
+        }
+        return events
     }
 
     public static func parseOllamaNDJSONLine(_ jsonLine: String) -> (events: [AIStreamEvent], done: Bool) {
@@ -187,11 +237,19 @@ public enum DirectLLMStreamClient {
         if let err = obj["error"] as? String {
             return ([.turnFailed(errorMessage: err)], true)
         }
+        var events: [AIStreamEvent] = []
         if let msg = obj["message"] as? [String: Any],
            let content = msg["content"] as? String, !content.isEmpty {
-            return ([.assistantTextDelta(content)], done)
+            events.append(.assistantTextDelta(content))
         }
-        return ([], done)
+        if done {
+            let prompt = (obj["prompt_eval_count"] as? Int) ?? 0
+            let output = (obj["eval_count"] as? Int) ?? 0
+            if prompt + output > 0 {
+                events.append(.usageUpdated(AIContextUsage(inputTokens: prompt, cachedInputTokens: 0, outputTokens: output)))
+            }
+        }
+        return (events, done)
     }
 
     // MARK: - Provider Streaming Implementations
@@ -277,6 +335,7 @@ public enum DirectLLMStreamClient {
         modelId: String,
         systemInstructions: String,
         history: [DirectChatTurn],
+        reasoningEffort: AIReasoningEffort = .default,
         onEvent: @escaping @Sendable (AIStreamEvent) -> Void
     ) async throws {
         guard let url = URL(string: endpointURL), let scheme = url.scheme?.lowercased(), let host = url.host?.lowercased() else {
@@ -300,11 +359,18 @@ public enum DirectLLMStreamClient {
         }
         messages.append(contentsOf: history.map { ["role": $0.role, "content": $0.content] })
 
-        let body: [String: Any] = [
+        var body: [String: Any] = [
             "model": modelId,
             "stream": true,
+            "stream_options": ["include_usage": true],
             "messages": messages
         ]
+        if reasoningEffort != .default {
+            let lowModel = modelId.lowercased()
+            if lowModel.hasPrefix("o3") || lowModel.hasPrefix("o4") || lowModel.contains("gpt-5") || lowModel.contains("grok-3-mini") {
+                body["reasoning_effort"] = (reasoningEffort == .max ? "high" : reasoningEffort.rawValue)
+            }
+        }
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         let (bytes, response) = try await URLSession.shared.bytes(for: req)

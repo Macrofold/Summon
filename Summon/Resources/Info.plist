@@ -94,6 +94,10 @@
 			</array>
 		</dict>
 	</array>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Summon uses the microphone only when you click the voice dictation button in AI Chat to transcribe your spoken prompt.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Summon uses Apple Speech Recognition only when you click the voice dictation button in AI Chat to turn speech into prompt text.</string>
 	<key>SummonAppGroupIdentifier</key>
 	<string>$(TeamIdentifierPrefix)com.summon.shared</string>
 </dict>

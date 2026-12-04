@@ -745,13 +745,19 @@ struct AIChatMessageRowView: View {
                 )
             }
 
-            // 3. Structured Markdown Answer (headings, code blocks w/ copy, tables, lists, blockquotes, inline images)
+            // 3. Rich GitHub-Flavored Markdown Answer (`MarkdownUI`) + local inline images
             if !message.markdown.isEmpty {
-                AIRichMarkdownBodyView(
-                    blocks: parsed.blocks,
-                    workingDirectory: workingDirectory,
-                    onCopyText: onCopyText
+                SummonMarkdownView(
+                    markdown: message.markdown,
+                    foregroundColor: theme.textPrimary,
+                    accentColor: theme.accent,
+                    fontSize: 12.8,
+                    showCodeBlockHeaders: true
                 )
+                let localImages = parsed.inlineImages.filter { !$0.isRemoteURL }
+                if !localImages.isEmpty {
+                    inlineImagesStrip(localImages)
+                }
             } else if isActivelyStreaming && message.thinkingText.isEmpty && message.toolCalls.isEmpty {
                 HStack(spacing: 7) {
                     ProgressView()

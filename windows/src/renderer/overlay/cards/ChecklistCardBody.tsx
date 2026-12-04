@@ -1,6 +1,6 @@
 // Interactive Checklist Card Body (`EXP02`, `docs/features/cards/checklist-cards.md`):
-// Inline checkbox toggle, quick-add row, optional `@Card` linked pill with hover highlight,
-// and 4-second undoable Reset (`↺`) back to each item's `defaultChecked` state.
+// Inline checkbox toggle, hover-revealed blank checkbox row below the last item, hover `×` delete,
+// optional `@Card` linked pill with hover highlight, and 4-second undoable Reset (`↺`).
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Card, ChecklistItem, ChecklistPayload, newUpperUUID } from '../../../shared/types';
@@ -23,8 +23,12 @@ export const ChecklistCardBody: React.FC<ChecklistCardBodyProps> = ({ card }) =>
       : { items: [], outputSeparator: 'double_newline' };
 
   const [newItemText, setNewItemText] = useState('');
+  const [hoveredItemId, setHoveredItemId] = useState<string | null>(null);
+  const [hoveringAddZone, setHoveringAddZone] = useState(false);
+  const [addInputFocused, setAddInputFocused] = useState(false);
   const [undoBeforeReset, setUndoBeforeReset] = useState<ChecklistItem[] | null>(null);
   const undoTimerRef = useRef<number | null>(null);
+  const addInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     return () => {
@@ -52,6 +56,11 @@ export const ChecklistCardBody: React.FC<ChecklistCardBodyProps> = ({ card }) =>
         item.id === itemId ? { ...item, isChecked: !item.isChecked, updatedAtMs: now } : item
       )
     );
+  };
+
+  const deleteItem = (itemId: string) => {
+    if (hoveredItemId === itemId) setHoveredItemId(null);
+    saveItems(payload.items.filter((item) => item.id !== itemId));
   };
 
   const addItem = () => {
@@ -86,6 +95,9 @@ export const ChecklistCardBody: React.FC<ChecklistCardBodyProps> = ({ card }) =>
   };
 
   const checkedCount = payload.items.filter((i) => i.isChecked).length;
+  const showBlankAddRow =
+    payload.items.length < 200 &&
+    (payload.items.length === 0 || hoveringAddZone || addInputFocused || newItemText.length > 0);
 
   return (
     <div
@@ -146,16 +158,21 @@ export const ChecklistCardBody: React.FC<ChecklistCardBodyProps> = ({ card }) =>
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 3 }}>
         {payload.items.map((item) => {
           const linked = item.linkedCardId ? cardsById[item.linkedCardId] : undefined;
+          const isHovered = hoveredItemId === item.id;
           return (
             <div
               key={item.id}
+              onMouseEnter={() => setHoveredItemId(item.id)}
+              onMouseLeave={() => setHoveredItemId((cur) => (cur === item.id ? null : cur))}
               style={{
                 display: 'flex',
                 alignItems: 'flex-start',
                 gap: 6,
                 fontSize: 12,
                 lineHeight: 1.35,
-                padding: '2px 2px',
+                padding: '2px 4px',
+                borderRadius: 5,
+                background: isHovered ? 'rgba(128,128,128,0.08)' : 'transparent',
               }}
             >
               <input
@@ -166,10 +183,12 @@ export const ChecklistCardBody: React.FC<ChecklistCardBodyProps> = ({ card }) =>
               />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <span
+                  onClick={() => toggleItem(item.id)}
                   style={{
                     textDecoration: item.isChecked ? 'line-through' : 'none',
                     opacity: item.isChecked ? 0.6 : 1,
                     wordBreak: 'break-word',
+                    cursor: 'pointer',
                   }}
                 >
                   {item.text}
@@ -196,39 +215,95 @@ export const ChecklistCardBody: React.FC<ChecklistCardBodyProps> = ({ card }) =>
                   </button>
                 )}
               </div>
+              {isHovered && (
+                <button
+                  type="button"
+                  title="Delete item"
+                  aria-label={`Delete ${item.text}`}
+                  onClick={() => deleteItem(item.id)}
+                  style={{
+                    border: 'none',
+                    background: 'rgba(128,128,128,0.16)',
+                    color: 'inherit',
+                    width: 16,
+                    height: 16,
+                    borderRadius: 999,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    cursor: 'pointer',
+                    fontSize: 10,
+                    flexShrink: 0,
+                    padding: 0,
+                    opacity: 0.72,
+                  }}
+                >
+                  ×
+                </button>
+              )}
             </div>
           );
         })}
-      </div>
 
-      <div style={{ display: 'flex', gap: 4, paddingTop: 2 }}>
-        <input
-          type="text"
-          value={newItemText}
-          onChange={(e) => setNewItemText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              addItem();
-            } else if (e.key === 'Escape') {
-              e.preventDefault();
-              e.stopPropagation();
-              if (newItemText) setNewItemText('');
-              else e.currentTarget.blur();
-            }
-          }}
-          placeholder="+ Add item…"
-          style={{
-            flex: 1,
-            fontSize: 11.5,
-            padding: '3px 6px',
-            borderRadius: 6,
-            border: '1px solid var(--border-subtle)',
-            background: 'rgba(128,128,128,0.10)',
-            color: 'inherit',
-            outline: 'none',
-          }}
-        />
+        {payload.items.length < 200 && (
+          <div
+            onMouseEnter={() => setHoveringAddZone(true)}
+            onMouseLeave={() => setHoveringAddZone(false)}
+            onClick={() => addInputRef.current?.focus()}
+            style={{
+              minHeight: 30,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: '2px 4px',
+              borderRadius: 5,
+              background: showBlankAddRow ? 'rgba(128,128,128,0.06)' : 'transparent',
+            }}
+          >
+            {showBlankAddRow && (
+              <>
+                <input
+                  type="checkbox"
+                  checked={false}
+                  readOnly
+                  tabIndex={-1}
+                  style={{ opacity: 0.45, pointerEvents: 'none', flexShrink: 0 }}
+                />
+                <input
+                  ref={addInputRef}
+                  type="text"
+                  value={newItemText}
+                  onFocus={() => setAddInputFocused(true)}
+                  onBlur={() => {
+                    if (newItemText.trim()) addItem();
+                    setAddInputFocused(false);
+                  }}
+                  onChange={(e) => setNewItemText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      addItem();
+                    } else if (e.key === 'Escape') {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setNewItemText('');
+                      e.currentTarget.blur();
+                    }
+                  }}
+                  placeholder="New item…"
+                  style={{
+                    flex: 1,
+                    fontSize: 12,
+                    border: 'none',
+                    background: 'transparent',
+                    color: 'inherit',
+                    outline: 'none',
+                  }}
+                />
+              </>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

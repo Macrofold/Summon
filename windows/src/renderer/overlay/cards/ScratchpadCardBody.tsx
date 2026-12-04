@@ -307,16 +307,6 @@ export const ScratchpadCardBody: React.FC<ScratchpadCardBodyProps> = ({ card }) 
     commitMarkdown(next);
   };
 
-  const handleClear = () => {
-    if (!draft.trim()) return;
-    const prev = draft;
-    void window.summon.syncSaveNamedRevision(card.id, 'Before Clear').catch(() => {});
-    commitMarkdown('', payload.isLocked, true);
-    setUndoPreviousMd(prev);
-    if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
-    undoTimerRef.current = window.setTimeout(() => setUndoPreviousMd(null), 5000);
-  };
-
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Escape') {
       e.preventDefault();
@@ -382,26 +372,15 @@ export const ScratchpadCardBody: React.FC<ScratchpadCardBodyProps> = ({ card }) 
         <button
           type="button"
           className="summon-icon-btn"
-          title={payload.isLocked ? 'Unlock Scratchpad for editing' : 'Lock as Read-Only Cheat Sheet'}
+          title={payload.isLocked ? 'Unlock note for editing' : 'Lock note (Read-Only)'}
           onClick={() => {
             commitMarkdown(draft, !payload.isLocked, true);
-            showToast(payload.isLocked ? 'Scratchpad unlocked' : 'Locked as Read-Only Cheat Sheet', 'info');
+            showToast(payload.isLocked ? 'Note unlocked' : 'Locked as Read-Only', 'info');
           }}
           style={{ padding: '2px 5px', fontSize: 10.5, opacity: payload.isLocked ? 1 : 0.72 }}
         >
           <IconGlyph lucideName={payload.isLocked ? 'Lock' : 'LockOpen'} size={12} />
         </button>
-        {!payload.isLocked && draft.trim().length > 0 && (
-          <button
-            type="button"
-            className="summon-icon-btn"
-            title="Clear Scratchpad (5s undo)"
-            onClick={handleClear}
-            style={{ padding: '2px 5px', fontSize: 10.5, opacity: 0.72 }}
-          >
-            <IconGlyph lucideName="Eraser" size={12} />
-          </button>
-        )}
       </div>
 
       {linkPopoverOpen && (
@@ -490,7 +469,7 @@ export const ScratchpadCardBody: React.FC<ScratchpadCardBodyProps> = ({ card }) 
           {draft.trim() ? (
             renderLockedMarkdown(draft)
           ) : (
-            <span style={{ opacity: 0.55 }}>Empty cheat sheet — click lock to edit.</span>
+            <span style={{ opacity: 0.55 }}>Locked empty note — click lock to edit.</span>
           )}
         </div>
       ) : (
@@ -504,7 +483,7 @@ export const ScratchpadCardBody: React.FC<ScratchpadCardBodyProps> = ({ card }) 
           }}
           onChange={(e) => commitMarkdown(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Write Markdown notes, commands, or cheat sheets…"
+          placeholder="Start typing…"
           style={{
             flex: 1,
             minHeight: 0,

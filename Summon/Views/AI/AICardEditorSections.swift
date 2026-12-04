@@ -14,6 +14,8 @@ func formatAIProviderDisplayName(providerId: String, modelId: String, registry: 
         providerName = "OpenAI Codex"
     } else if canonical == "agent:gemini" {
         providerName = "Gemini CLI"
+    } else if canonical == "agent:grok" {
+        providerName = "Grok CLI"
     } else if canonical == "apple:foundation" {
         providerName = "Apple Intelligence"
     } else if canonical.hasPrefix("ollama:") {
@@ -461,6 +463,18 @@ struct AITaskEditorSectionView: View {
                     }
                 }
             }
+
+            let cap = AIProviderCapability.forProvider(payload.providerId, modelId: payload.modelId)
+            if !cap.supportedEffortLevels.isEmpty {
+                Picker("Reasoning Effort", selection: Binding(
+                    get: { payload.reasoningEffort },
+                    set: { val in mutatePayload { $0.reasoningEffort = val } }
+                )) {
+                    ForEach(cap.supportedEffortLevels, id: \.self) { level in
+                        Text(level.displayName).tag(level)
+                    }
+                }
+            }
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.035)))
@@ -535,7 +549,7 @@ struct AIChatEditorSectionView: View {
             }
 
             HStack(spacing: 8) {
-                Text("CLI Agent")
+                Text("Agent / Model")
                     .font(.system(size: 12, weight: .medium))
                     .frame(width: 96, alignment: .leading)
                 PlatformBrandLogoView(providerId: payload.providerId, size: 18)
@@ -556,13 +570,37 @@ struct AIChatEditorSectionView: View {
                         Text("\(payload.providerId) · \(payload.modelId)").tag(currentKey)
                     }
                     ForEach(groups, id: \.category) { group in
-                        ForEach(group.options) { opt in
-                            Text(opt.isReady ? opt.displayName : "\(opt.displayName) (Setup needed)")
-                                .tag(opt.id)
+                        Section(group.category.displayTitle) {
+                            ForEach(group.options) { opt in
+                                Text(opt.isReady ? opt.displayName : "\(opt.displayName) (Setup needed)")
+                                    .tag(opt.id)
+                            }
                         }
                     }
                 }
                 .labelsHidden()
+            }
+
+            let chatCap = AIProviderCapability.forProvider(payload.providerId, modelId: payload.modelId)
+            if !chatCap.supportedPermissionModes.isEmpty {
+                Picker("Permission Mode", selection: Binding(
+                    get: { payload.permissionMode },
+                    set: { val in mutatePayload { $0.permissionMode = val } }
+                )) {
+                    ForEach(chatCap.supportedPermissionModes, id: \.self) { m in
+                        Text(m.displayName).tag(m)
+                    }
+                }
+            }
+            if !chatCap.supportedEffortLevels.isEmpty {
+                Picker("Reasoning Effort", selection: Binding(
+                    get: { payload.reasoningEffort },
+                    set: { val in mutatePayload { $0.reasoningEffort = val } }
+                )) {
+                    ForEach(chatCap.supportedEffortLevels, id: \.self) { level in
+                        Text(level.displayName).tag(level)
+                    }
+                }
             }
 
             if let banner {

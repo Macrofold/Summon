@@ -31,7 +31,7 @@ public enum CardBehaviorRegistry {
                 isProseReferenceTarget: true,
                 supportsRunningGlow: false,
                 pickerCategory: .composeAndVisuals,
-                defaultColorPresetId: ColorPalette.porcelain.id
+                defaultColorPresetId: ColorPalette.themeDefault.id
             )
         case .terminal:
             return CardTypeDescriptor(
@@ -41,7 +41,7 @@ public enum CardBehaviorRegistry {
                 isProseReferenceTarget: true,
                 supportsRunningGlow: true,
                 pickerCategory: .runAndStage,
-                defaultColorPresetId: ColorPalette.midnight.id
+                defaultColorPresetId: ColorPalette.themeDefault.id
             )
         case .browser:
             return CardTypeDescriptor(
@@ -51,7 +51,7 @@ public enum CardBehaviorRegistry {
                 isProseReferenceTarget: false,
                 supportsRunningGlow: true,
                 pickerCategory: .runAndStage,
-                defaultColorPresetId: ColorPalette.slate.id
+                defaultColorPresetId: ColorPalette.themeDefault.id
             )
         case .checklist:
             return CardTypeDescriptor(
@@ -61,7 +61,7 @@ public enum CardBehaviorRegistry {
                 isProseReferenceTarget: true,
                 supportsRunningGlow: false,
                 pickerCategory: .composeAndVisuals,
-                defaultColorPresetId: ColorPalette.sage.id
+                defaultColorPresetId: ColorPalette.themeDefault.id
             )
         case .scratchpad:
             return CardTypeDescriptor(
@@ -71,7 +71,7 @@ public enum CardBehaviorRegistry {
                 isProseReferenceTarget: true,
                 supportsRunningGlow: false,
                 pickerCategory: .composeAndVisuals,
-                defaultColorPresetId: ColorPalette.sand.id
+                defaultColorPresetId: ColorPalette.themeDefault.id
             )
         case .fileBoard:
             return CardTypeDescriptor(
@@ -81,7 +81,7 @@ public enum CardBehaviorRegistry {
                 isProseReferenceTarget: false,
                 supportsRunningGlow: false,
                 pickerCategory: .runAndStage,
-                defaultColorPresetId: ColorPalette.mist.id
+                defaultColorPresetId: ColorPalette.themeDefault.id
             )
         case .launcher:
             return CardTypeDescriptor(
@@ -91,7 +91,7 @@ public enum CardBehaviorRegistry {
                 isProseReferenceTarget: false,
                 supportsRunningGlow: false,
                 pickerCategory: .runAndStage,
-                defaultColorPresetId: ColorPalette.peach.id
+                defaultColorPresetId: ColorPalette.themeDefault.id
             )
         case .macro:
             return CardTypeDescriptor(
@@ -101,7 +101,7 @@ public enum CardBehaviorRegistry {
                 isProseReferenceTarget: false,
                 supportsRunningGlow: true,
                 pickerCategory: .runAndStage,
-                defaultColorPresetId: ColorPalette.lavender.id
+                defaultColorPresetId: ColorPalette.themeDefault.id
             )
         case .aiTask:
             return CardTypeDescriptor(
@@ -111,7 +111,7 @@ public enum CardBehaviorRegistry {
                 isProseReferenceTarget: true,
                 supportsRunningGlow: true,
                 pickerCategory: .aiAndAgents,
-                defaultColorPresetId: ColorPalette.lavender.id
+                defaultColorPresetId: ColorPalette.themeDefault.id
             )
         case .aiChat:
             return CardTypeDescriptor(
@@ -121,7 +121,7 @@ public enum CardBehaviorRegistry {
                 isProseReferenceTarget: false,
                 supportsRunningGlow: true,
                 pickerCategory: .aiAndAgents,
-                defaultColorPresetId: ColorPalette.midnight.id
+                defaultColorPresetId: ColorPalette.themeDefault.id
             )
         }
     }
@@ -132,7 +132,7 @@ public enum CardBehaviorRegistry {
 
     public static func defaultColorPreset(for cardType: CardType) -> CardColorPreset {
         let presetId = descriptor(for: cardType).defaultColorPresetId
-        return ColorPalette.presets.first(where: { $0.id == presetId }) ?? ColorPalette.porcelain
+        return ColorPalette.preset(id: presetId) ?? ColorPalette.themeDefault
     }
 
     /// Returns all outgoing referenced card IDs (with duplicates preserved for occurrence counts)
@@ -392,7 +392,7 @@ public enum CardBehaviorRegistry {
             return "URL: \(snapshot.browserURL)"
         case .scratchpad:
             let p = snapshot.typePayload.scratchpadPayload ?? ScratchpadPayload()
-            return (p.isLocked ? "[Locked Cheat Sheet]\n" : "") + p.markdown
+            return (p.isLocked ? "[Read-Only Note]\n" : "") + p.markdown
         case .checklist:
             let p = snapshot.typePayload.checklistPayload ?? ChecklistPayload()
             return p.items.map { item in

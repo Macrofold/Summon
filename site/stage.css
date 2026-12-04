@@ -1,0 +1,158 @@
+/* The desktop composition uses its original 1240px artboard. Small screens get
+   full-size cards in a scrollable strip rather than an unreadable scaled image. */
+.sm .summon-stage {
+  width: min(1240px, 100%);
+  margin-inline: auto;
+  border: 1px solid var(--line, #e1e3e8);
+  border-radius: 16px;
+  overflow: hidden;
+  isolation: isolate;
+  text-align: left;
+}
+.summon-stage .stage-viewport {
+  position: relative;
+  height: var(--stage-height, 800px);
+  overflow: hidden;
+}
+.summon-stage .stage-scene {
+  width: 1240px;
+  height: 800px;
+  position: absolute;
+  transform: scale(var(--stage-scale, 1));
+  transform-origin: top left;
+  background: var(--wall, #e6e9f0);
+}
+.sm .summon-stage .sm-wallpaper { object-fit: cover; }
+.sm .summon-stage .sm-window { box-shadow: 0 10px 40px #17203320; }
+.sm .summon-stage .sm-veil {
+  /* A constant translucent surface is cheaper than a full-stage live backdrop
+     filter; skeleton apps already have the quiet detail level of blurred work. */
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  transition: opacity 150ms ease-out;
+  animation: none;
+}
+.sm .summon-stage .sm-placed {
+  animation-duration: 240ms;
+  animation-timing-function: cubic-bezier(.2,.8,.2,1);
+  outline: none;
+}
+.sm .summon-stage .sm-card { transition: transform 150ms ease-out; }
+.sm .summon-stage .sm-placed:focus-visible .sm-card {
+  outline: 2px solid var(--icon, #4b55c8);
+  outline-offset: 3px;
+}
+.sm .summon-stage .sm-placed:focus-visible .sm-caption {
+  opacity: 1;
+  transform: none;
+}
+.sm .summon-stage .sm-placed:focus-within { z-index: 4; }
+.sm .summon-stage .sm-caption { z-index: 5; }
+.sm .summon-stage .sm-hud { pointer-events: none; }
+.summon-stage.is-dismissed .sm-veil { opacity: 0; pointer-events: none; }
+.summon-stage.is-dismissed .sm-placed { animation: none; }
+.stage-controls {
+  min-height: 70px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 24px;
+  color: var(--ink, #0e0f12);
+  background: var(--card, #fff);
+  border-top: 1px solid var(--line, #e1e3e8);
+  font: 400 13px/1.5 var(--font-geist, sans-serif);
+}
+.stage-note { color: var(--muted, #5b6070); }
+.stage-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.stage-toggle, .stage-step, .stage-status button {
+  min-height: 44px;
+  border: 1px solid var(--line, #e1e3e8);
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: var(--card, #fff);
+  color: var(--ink, #0e0f12);
+  font: inherit;
+  cursor: pointer;
+}
+.stage-toggle:hover, .stage-step:hover { background: var(--tint, #f5f6f8); }
+.stage-toggle:focus-visible, .stage-step:focus-visible, .stage-status button:focus-visible {
+  outline: 2px solid var(--icon, #4b55c8);
+  outline-offset: 3px;
+}
+.stage-toggle kbd {
+  margin-left: 10px;
+  padding: 3px 5px;
+  border: 1px solid var(--line, #e1e3e8);
+  border-radius: 4px;
+  color: var(--muted, #5b6070);
+  font: 11px var(--font-mono, monospace);
+}
+.stage-step { display: none; min-width: 44px; font-size: 22px; line-height: 1; }
+.stage-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.stage-status:has(button) {
+  position: relative;
+  width: auto;
+  height: auto;
+  clip-path: none;
+  padding: 12px 24px;
+  margin: 0;
+  background: var(--card, #fff);
+  color: var(--ink, #0e0f12);
+  font-size: 14px;
+}
+@media (max-width: 900px) {
+  .summon-stage .stage-viewport { height: 520px; }
+  .summon-stage .stage-scene { width: 100%; height: 100%; transform: none; }
+  .sm .summon-stage .sm-window { left: 24px !important; top: 48px !important; width: calc(100% - 48px) !important; height: 400px !important; }
+  .sm .summon-stage .sm-menubar { gap: 12px; font-size: 11px; }
+  .sm .summon-stage .sm-menubar > span:nth-last-child(-n+2) { display: none; }
+  .sm .summon-stage .sm-veil {
+    display: flex;
+    gap: 20px;
+    align-items: flex-start;
+    overflow-x: auto;
+    overflow-y: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    scroll-padding: 24px;
+    padding: 100px 24px 30px;
+    scrollbar-width: thin;
+  }
+  .sm .summon-stage .sm-placed {
+    position: relative;
+    flex: 0 0 min(74vw, 300px);
+    width: min(74vw, 300px) !important;
+    top: auto !important;
+    left: auto !important;
+    scroll-snap-align: start;
+  }
+  .sm .summon-stage .sm-placed:nth-of-type(even) { margin-top: 14px; }
+  .sm .summon-stage .sm-hud { position: absolute; top: 42px; left: 24px; transform: none; }
+  .sm .summon-stage .sm-card { font-size: 13px; }
+  .sm .summon-stage .sm-placed .sm-caption {
+    position: static;
+    opacity: 1;
+    transform: none;
+    margin-top: 3px;
+    padding: 8px 10px;
+    font-size: 12px;
+  }
+  .sm .summon-stage .sm-placed:hover .sm-card { transform: none; }
+  .stage-step { display: inline-flex; align-items: center; justify-content: center; }
+  .stage-controls { padding: 12px 16px; flex-wrap: wrap; }
+  .stage-note { width: 100%; }
+  .stage-actions { justify-content: space-between; width: 100%; }
+  .stage-toggle { margin-left: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sm .summon-stage *, .sm .summon-stage *::before, .sm .summon-stage *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+  .sm .summon-stage .sm-placed:hover .sm-card { transform: none; }
+}
+@media (prefers-contrast: more) {
+  .sm .summon-stage .sm-card, .stage-toggle, .stage-step { border-color: currentColor; }
+}

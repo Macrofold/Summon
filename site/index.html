@@ -1,0 +1,750 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#ffffff" />
+    <meta
+      name="description"
+      content="A workspace that appears above your work. Explore Summon: reusable snippets, live terminals, browsers, and a more composable way to get things done."
+    />
+    <meta property="og:title" content="Summon — Your work, within reach" />
+    <meta
+      property="og:description"
+      content="One shortcut. Your tools, your context, your space. Meet the desktop workbench taking shape."
+    />
+    <meta property="og:type" content="website" />
+    <title>Summon — Your work, within reach</title>
+    <link rel="icon" type="image/svg+xml" href="assets/brand/favicon.svg" />
+    <link
+      rel="preload"
+      href="assets/fonts/geist-latin.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link
+      rel="preload"
+      as="image"
+      href="assets/wallpapers/dawn-1280.webp"
+      imagesrcset="assets/wallpapers/dawn-768.webp 768w, assets/wallpapers/dawn-1280.webp 1280w"
+      imagesizes="(max-width: 900px) 100vw, 1240px"
+      fetchpriority="high"
+    />
+    <link rel="stylesheet" href="fonts.css" />
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="components.css" />
+    <link rel="stylesheet" href="site.css" />
+    <link rel="stylesheet" href="stage.css" />
+    <link rel="stylesheet" href="effects.css" />
+    <script type="module" src="main.js"></script>
+  </head>
+  <body class="sm sm-page" data-role="lumen">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="site-nav">
+      <a class="brand sm-brand" href="#" aria-label="Summon home"
+        ><span class="sm-key sm-foil logo-key" data-fx
+          ><span class="sm-keycap"
+            ><svg
+              class="sm-i"
+              viewBox="0 0 24 24"
+              width="18"
+              height="18"
+              aria-hidden="true"
+            >
+              <path
+                d="M7.5 10.5L12 6l4.5 4.5M5 14v4h14v-4"
+              /></svg></span></span
+        >summon</a
+      >
+      <nav aria-label="Main navigation">
+        <a href="#how-it-works">How it works</a><a href="#cards">Cards</a
+        ><a href="#themes">Themes</a
+        ><a class="sm-btn" href="#get-summon">Get Summon</a>
+      </nav>
+    </header>
+    <main id="main">
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="hero-intro">
+          <button
+            class="shortcut"
+            type="button"
+            data-summon
+            aria-label="Show or hide the Summon preview"
+          >
+            <span class="sm-key sm-foil control-key" data-fx
+              ><span class="sm-keycap" aria-hidden="true">⌃</span></span
+            ><span class="sm-key sm-foil space-key" data-fx
+              ><span class="sm-keycap" aria-hidden="true"
+                ><svg class="sm-i" viewBox="0 0 60 24" width="50" height="20">
+                  <path d="M6 9v7h48V9" /></svg></span
+            ></span></button
+          ><span>A workspace that appears above your work</span>
+        </div>
+        <h1 class="sm-headline" id="hero-title">
+          Summon your<br /><span class="sm-word sm-foiltext" data-word data-fx
+            >productivity.</span
+          >
+        </h1>
+        <p class="hero-pitch" data-pitch>
+          One board, every kind of card. Each of these comes from a different
+          way of working. Pick yours to see the whole set.
+        </p>
+        <div role="group" aria-label="Who is summoning" class="role-tabs">
+          <button
+            type="button"
+            class="sm-tab sm-tab-lumen sm-on"
+            data-pick="lumen"
+            aria-pressed="true"
+            data-fx="1"
+          >
+            <span class="sm-fx"></span><span>Everything</span>
+          </button>
+          <button
+            type="button"
+            class="sm-tab sm-tab-life"
+            data-pick="life"
+            aria-pressed="false"
+          >
+            <span class="sm-fx"><span class="sm-sun"></span></span
+            ><span>Life</span>
+          </button>
+          <button
+            type="button"
+            class="sm-tab sm-tab-builder"
+            data-pick="builder"
+            aria-pressed="false"
+          >
+            <span class="sm-fx"><span class="sm-gol"></span></span
+            ><span>Builder</span>
+          </button>
+          <button
+            type="button"
+            class="sm-tab sm-tab-marketer"
+            data-pick="marketer"
+            aria-pressed="false"
+          >
+            <span class="sm-fx"><span class="sm-rays"></span></span
+            ><span>Marketer</span>
+          </button>
+          <button
+            type="button"
+            class="sm-tab sm-tab-designer"
+            data-pick="designer"
+            aria-pressed="false"
+          >
+            <span class="sm-fx"
+              ><svg viewBox="0 0 89 55" aria-hidden="true">
+                <path
+                  class="sm-fib"
+                  d="M0 0H89V55H0zM55 0V55M55 34H89M68 34V55M55 42H68M63 34V42"
+                ></path>
+                <path
+                  class="sm-spiral"
+                  d="M0 55A55 55 0 0 1 55 0A34 34 0 0 1 89 34A21 21 0 0 1 68 55A13 13 0 0 1 55 42A8 8 0 0 1 63 34A5 5 0 0 1 68 39A3 3 0 0 1 65 42"
+                ></path></svg></span
+            ><span>Designer</span>
+          </button>
+          <button
+            type="button"
+            class="sm-tab sm-tab-seller"
+            data-pick="seller"
+            aria-pressed="false"
+          >
+            <span class="sm-fx"></span
+            ><span class="sm-deco sm-shake" aria-hidden="true">🤝</span
+            ><span>Seller</span>
+          </button>
+          <button
+            type="button"
+            class="sm-tab sm-tab-writer"
+            data-pick="writer"
+            aria-pressed="false"
+          >
+            <span class="sm-fx"></span
+            ><span aria-hidden="true"
+              ><span class="sm-tw">W</span><span class="sm-tw">r</span
+              ><span class="sm-tw">i</span><span class="sm-tw">t</span
+              ><span class="sm-tw">e</span><span class="sm-tw">r</span></span
+            ><span class="sm-caret" aria-hidden="true"></span
+            ><span
+              style="
+                position: absolute;
+                width: 1px;
+                height: 1px;
+                overflow: hidden;
+                clip-path: inset(50%);
+              "
+              >Writer</span
+            >
+          </button>
+          <button
+            type="button"
+            class="sm-tab sm-tab-leader"
+            data-pick="leader"
+            aria-pressed="false"
+            data-fx="1"
+          >
+            <span class="sm-fx"></span><span>Leader</span>
+          </button>
+          <button
+            type="button"
+            class="sm-tab sm-tab-gamer"
+            data-pick="gamer"
+            aria-pressed="false"
+          >
+            <span class="sm-fx"
+              ><span class="sm-glow"></span><span class="sm-star sm-s1"></span
+              ><span class="sm-star sm-s2"></span
+              ><span class="sm-star sm-s3"></span></span
+            ><span class="sm-deco sm-camp" aria-hidden="true"
+              ><span class="sm-flame"
+                ><i class="sm-p sm-p1"></i><i class="sm-p sm-p2"></i
+                ><i class="sm-p sm-p3"></i><i class="sm-p sm-p4"></i
+                ><i class="sm-p sm-p5"></i><i class="sm-p sm-p6"></i
+                ><i class="sm-p sm-p7"></i><i class="sm-p sm-p8"></i></span
+              ><span class="sm-log sm-a"></span><span class="sm-log sm-b"></span
+              ><i class="sm-spk sm-k1"></i><i class="sm-spk sm-k2"></i></span
+            ><span>Gamer</span>
+          </button>
+        </div>
+
+        <div
+          id="stage"
+          class="sm-stage"
+          aria-label="Interactive Summon product preview"
+        ></div>
+        <noscript
+          ><p class="no-script">
+            Summon brings a board of cards above your current app. Enable
+            JavaScript to explore the nine role previews.
+          </p></noscript
+        >
+        <div class="preview-note">
+          <span class="eyebrow">An early look at Summon</span>
+          <p>
+            Explore the vision. Some cards and workflows shown are still in
+            development.
+          </p>
+          <a href="#availability">What’s built, what’s next</a>
+        </div>
+      </section>
+
+      <section
+        class="section flow-section"
+        id="how-it-works"
+        aria-labelledby="flow-title"
+      >
+        <div class="section-heading">
+          <span class="eyebrow">Stay with the thought</span>
+          <h2 id="flow-title">
+            Your train of thought.<br /><span class="quiet"
+              >No change of station.</span
+            >
+          </h2>
+          <p>
+            The thing you need is usually in another window. Give it a place
+            above the one you’re already in.
+          </p>
+        </div>
+        <div class="flow-layout">
+          <div class="flow-copy">
+            <article>
+              <span class="step-symbol" aria-hidden="true">⌃</span>
+              <div>
+                <h3>Summon your space.</h3>
+                <p>
+                  Press Control + Space. Your board appears over the app you’re
+                  using, with your cards right where you left them.
+                </p>
+              </div>
+            </article>
+            <article>
+              <span class="step-symbol" aria-hidden="true">⌘</span>
+              <div>
+                <h3>Do the little thing.</h3>
+                <p>
+                  Copy the reply. Check the page. Run the command. The tools you
+                  reach for belong within reach.
+                </p>
+              </div>
+            </article>
+            <article>
+              <span class="step-symbol" aria-hidden="true">esc</span>
+              <div>
+                <h3>Carry on.</h3>
+                <p>
+                  Dismiss the board and return to your work. Same window. Same
+                  thought.
+                </p>
+              </div>
+            </article>
+            <button class="text-button" id="try-summon" type="button">
+              Try it in the preview <span class="key-label">⌃ Space</span>
+            </button>
+          </div>
+          <div class="flow-visual" data-role="lumen">
+            <div class="mini-window">
+              <div class="mini-chrome">
+                <i></i><i></i><i></i><span>The work you were doing</span>
+              </div>
+              <div class="document-lines">
+                <span class="eyebrow">A good place to start</span>
+                <h4>A little less switching.<br />A little more doing.</h4>
+                <i></i><i></i><i></i><i></i>
+              </div>
+            </div>
+            <div class="floating-note">
+              <span class="sm-type"
+                ><svg
+                  class="sm-i"
+                  viewBox="0 0 24 24"
+                  width="16"
+                  height="16"
+                  aria-hidden="true"
+                >
+                  <path d="M6 3h9l4 4v14H6zM15 3v5h4M9 12h7M9 16h5" /></svg
+                >Snippet</span
+              >
+              <h4>The useful bit</h4>
+              <p>That explanation you always end up writing again.</p>
+              <span class="note-foot">Already here. Ready to copy.</span>
+            </div>
+            <div class="small-key sm-key sm-foil" data-fx>
+              <span class="sm-keycap">⌃ Space</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section
+        class="section cards-section"
+        id="cards"
+        aria-labelledby="cards-title"
+      >
+        <div class="section-heading heading-row">
+          <div>
+            <span class="eyebrow">Small tools. A bigger possibility.</span>
+            <h2 id="cards-title">
+              A place for every<br /><span class="quiet"
+                >“I’ll need that.”</span
+              >
+            </h2>
+          </div>
+          <p>
+            A command, a useful phrase, a page you check all day. Start with the
+            cards you need. Let your workspace grow with you.
+          </p>
+        </div>
+        <div class="card-explorer" data-role="lumen">
+          <div class="card-picker" role="group" aria-label="Explore card types">
+            <button type="button" data-card="snippet" aria-pressed="true">
+              Snippet <span>Text</span></button
+            ><button type="button" data-card="terminal" aria-pressed="false">
+              Terminal <span>Commands</span></button
+            ><button type="button" data-card="browser" aria-pressed="false">
+              Browser <span>Web</span></button
+            ><button type="button" data-card="ai" aria-pressed="false">
+              AI & agents <span>Preview</span></button
+            ><button type="button" data-card="workbench" aria-pressed="false">
+              The workbench <span>Preview</span>
+            </button>
+          </div>
+          <div class="card-detail" aria-live="polite">
+            <div>
+              <span class="eyebrow" id="card-status">In the foundation</span>
+              <h3 id="card-title">Good words deserve a second use.</h3>
+              <p id="card-description">
+                Keep your prompts, replies, and recurring instructions in
+                Snippet cards. Reference another snippet with @, and update the
+                shared words in one place.
+              </p>
+            </div>
+            <div id="card-example" class="card-example">
+              <div class="sm-card">
+                <span class="sm-type">Snippet</span>
+                <h4 class="sm-title">A thoughtful review</h4>
+                <div class="example-well">
+                  Review this change using
+                  <span class="reference-pill">@Our standards</span
+                  >.<br /><br />Be specific. Explain the tradeoffs. Start with
+                  the most useful finding.
+                </div>
+                <span class="sm-type"
+                  >One source. Every reference stays current.</span
+                >
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="section-footnote">
+          Terminal execution is available in the Direct editions. AI and
+          additional workbench cards are planned.
+        </p>
+      </section>
+
+      <section
+        class="section composition-section"
+        aria-labelledby="composition-title"
+      >
+        <div class="composition-demo" data-role="lumen">
+          <div class="composition-source">
+            <span class="sm-type">Snippet · shared source</span>
+            <h3>Our voice</h3>
+            <div
+              class="voice-options"
+              role="group"
+              aria-label="Choose sample writing voice"
+            >
+              <button type="button" data-voice="clear" aria-pressed="true">
+                Clear & direct</button
+              ><button type="button" data-voice="warm" aria-pressed="false">
+                Warm & human
+              </button>
+            </div>
+            <p id="voice-source">
+              Keep it simple. Use short sentences. Get to the useful part.
+            </p>
+          </div>
+          <div class="connection" aria-hidden="true"><span>@</span></div>
+          <div class="composition-target">
+            <span class="sm-type">Snippet · composed output</span>
+            <h3>Write the introduction</h3>
+            <p>
+              Use <span class="reference-pill">@Our voice</span> to introduce
+              the project.
+            </p>
+            <div class="resolved-text" id="voice-output">
+              Keep it simple. Use short sentences. Get to the useful part.
+            </div>
+            <span class="demo-label">Try changing the voice above.</span>
+          </div>
+        </div>
+        <div class="section-heading">
+          <span class="eyebrow">Better together</span>
+          <h2 id="composition-title">
+            Build once.<br /><span class="quiet">Use everywhere.</span>
+          </h2>
+          <p>
+            Your brand voice. Your coding standards. That paragraph you finally
+            got right. Put it in one card and reference it in another.
+          </p>
+          <p>
+            Change the original, and the words stay in sync. Less copying. Fewer
+            almost-identical versions.
+          </p>
+          <span class="inline-label">Live snippet composition</span>
+        </div>
+      </section>
+
+      <section
+        class="section themes-section"
+        id="themes"
+        aria-labelledby="themes-title"
+      >
+        <div class="section-heading">
+          <span class="eyebrow">Make yourself at home</span>
+          <h2 id="themes-title">
+            Your space.<br /><span class="quiet">Your kind of calm.</span>
+          </h2>
+          <p>
+            Arrange your board by instinct. Give every project its own
+            workspace. Pick a look that feels like you.
+          </p>
+        </div>
+        <div class="theme-gallery" role="group" aria-label="Try a page theme">
+          <button
+            class="theme-preview theme-lumen"
+            data-theme-pick="lumen"
+            aria-pressed="true"
+          >
+            <span class="theme-mini"><i></i><i></i><i></i></span
+            ><span>Lumen <small>Clean slate</small></span>
+          </button>
+          <button
+            class="theme-preview theme-life"
+            data-theme-pick="life"
+            aria-pressed="false"
+          >
+            <span class="theme-mini"><i></i><i></i><i></i></span
+            ><span>Golden Hour <small>A little warmth</small></span>
+          </button>
+          <button
+            class="theme-preview theme-builder"
+            data-theme-pick="builder"
+            aria-pressed="false"
+          >
+            <span class="theme-mini"><i></i><i></i><i></i></span
+            ><span>Gridline <small>Quiet precision</small></span>
+          </button>
+          <button
+            class="theme-preview theme-writer"
+            data-theme-pick="writer"
+            aria-pressed="false"
+          >
+            <span class="theme-mini"><i></i><i></i><i></i></span
+            ><span>Quiet Page <small>Room to think</small></span>
+          </button>
+          <button
+            class="theme-preview theme-gamer"
+            data-theme-pick="gamer"
+            aria-pressed="false"
+          >
+            <span class="theme-mini"><i></i><i></i><i></i></span
+            ><span>Elemental <small>After hours</small></span>
+          </button>
+        </div>
+        <p class="section-footnote">
+          Try a colourway above. These website themes preview the design
+          direction; the app has 18 built-in themes and Theme Studio.
+        </p>
+      </section>
+
+      <section
+        class="section ownership-section"
+        aria-labelledby="ownership-title"
+      >
+        <div class="section-heading">
+          <span class="eyebrow">Your work belongs to you</span>
+          <h2 id="ownership-title">
+            At home on your desktop.<br /><span class="quiet"
+              >Not someone else’s server.</span
+            >
+          </h2>
+        </div>
+        <div class="principles">
+          <article>
+            <span class="principle-icon" aria-hidden="true">⌂</span>
+            <h3>Local comes first.</h3>
+            <p>
+              Your workspace lives on your machine. Core local tools work
+              without an account. No hidden telemetry.
+            </p>
+          </article>
+          <article>
+            <span class="principle-icon" aria-hidden="true">⇄</span>
+            <h3>Take it with you.</h3>
+            <p>
+              Export your workspace as a portable
+              <code>.summon.json</code> file. Your cards, layout, and themes
+              stay yours.
+            </p>
+          </article>
+          <article>
+            <span class="principle-icon" aria-hidden="true">&lt;/&gt;</span>
+            <h3>Open by design.</h3>
+            <p>
+              Summon’s source is licensed under Apache 2.0. Optional cloud
+              services are a choice, never a condition for local work.
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section
+        class="section availability-section"
+        id="availability"
+        aria-labelledby="availability-title"
+      >
+        <div class="section-heading heading-row">
+          <div>
+            <span class="eyebrow">The work in progress</span>
+            <h2 id="availability-title">
+              A foundation.<br /><span class="quiet"
+                >And a bigger horizon.</span
+              >
+            </h2>
+          </div>
+          <p>
+            The previews show where Summon is going. Here’s what that means for
+            the product today.
+          </p>
+        </div>
+        <div class="availability-grid">
+          <article>
+            <span class="status-label">Built in the codebase</span>
+            <h3>The everyday essentials</h3>
+            <p>
+              Floating workspaces. Snippets with live references. Interactive
+              terminals and persistent browsers. Themes, local storage, and
+              portable exports.
+            </p>
+            <span class="small-copy">macOS and Windows foundations</span>
+          </article>
+          <article>
+            <span class="status-label">In the product plan</span>
+            <h3>A composable workbench</h3>
+            <p>
+              AI tasks and chats. Notes and checklists. File boards, launchers,
+              and macros. Pinning, quick-jump, and workspaces that follow your
+              context.
+            </p>
+            <span class="small-copy"
+              >Timers and Reference cards come later</span
+            >
+          </article>
+        </div>
+      </section>
+
+      <section
+        class="section pricing-section"
+        id="pricing"
+        aria-labelledby="pricing-title"
+      >
+        <div class="section-heading">
+          <span class="eyebrow">Planned launch pricing</span>
+          <h2 id="pricing-title">
+            Keep your tools.<br /><span class="quiet"
+              >Skip the forever rent.</span
+            >
+          </h2>
+          <p>
+            A free starting point. A one-time unlock for your local workbench.
+            Sync only if you want it.
+          </p>
+        </div>
+        <div class="pricing-grid">
+          <article class="price-card">
+            <span class="eyebrow">Basic</span>
+            <h3>Free</h3>
+            <p>A useful place to start.</p>
+            <ul>
+              <li>3 workspaces, up to 50 cards</li>
+              <li>Core cards and live snippet references</li>
+              <li>4 themes and portable exports</li>
+              <li>No account for local work</li>
+            </ul>
+          </article>
+          <article class="price-card price-featured">
+            <span class="eyebrow">Pro · one-time purchase</span>
+            <h3>$29<span> / once</span></h3>
+            <p>Make the whole space yours.</p>
+            <ul>
+              <li>Unlimited workspaces and cards</li>
+              <li>AI tools, power cards, and macros</li>
+              <li>All themes and Theme Studio</li>
+              <li>14-day trial planned at launch</li>
+            </ul>
+          </article>
+          <article class="price-card">
+            <span class="eyebrow">Optional Cloud Sync</span>
+            <h3>$3.99<span> / month</span></h3>
+            <p>Your workspace, on your other computer.</p>
+            <ul>
+              <li>Sync across your devices</li>
+              <li>90-day cloud version history</li>
+              <li>Synced 30-day Trash</li>
+              <li>Local work keeps working without it</li>
+            </ul>
+          </article>
+        </div>
+        <p class="section-footnote">
+          These are the planned launch tiers. Paid checkout and official
+          downloads are not yet available here. AI providers may have their own
+          costs.
+        </p>
+      </section>
+
+      <section class="section faq-section" aria-labelledby="faq-title">
+        <div class="section-heading">
+          <span class="eyebrow">A few useful answers</span>
+          <h2 id="faq-title">Before you summon.</h2>
+        </div>
+        <div class="faq-list">
+          <details>
+            <summary>
+              Is Summon another app I have to keep switching to?
+            </summary>
+            <p>
+              Summon appears above the app you’re already using. You open the
+              board with a shortcut, use a card, and dismiss it to return to the
+              same window.
+            </p>
+          </details>
+          <details>
+            <summary>Can I use it without AI or a cloud account?</summary>
+            <p>
+              Yes. The local foundation stands on its own: reusable snippets,
+              terminals, browser cards, and workspaces. AI tools and Personal
+              Cloud Sync are optional parts of the product plan.
+            </p>
+          </details>
+          <details>
+            <summary>Which platforms is it built for?</summary>
+            <p>
+              Summon has macOS and Windows codebases. The Direct editions
+              support live terminal execution; the sandboxed Mac App Store
+              edition has different capabilities. Signed public releases and
+              platform verification are still part of launch preparation.
+            </p>
+          </details>
+          <details>
+            <summary>Are all the cards in the preview available now?</summary>
+            <p>
+              No. Snippet, Terminal, and Browser cards are in the foundation. AI
+              cards, notes, checklists, file boards, launchers, and macros are
+              planned expansions. Reference and Timer cards are later ideas. The
+              preview illustrates the complete direction.
+            </p>
+          </details>
+          <details>
+            <summary>What happens if I stop paying for sync?</summary>
+            <p>
+              The product is designed to keep your local cards, boards, and
+              exports accessible. Cloud Sync is an optional service; Pro is
+              planned as a permanent local unlock.
+            </p>
+          </details>
+        </div>
+      </section>
+
+      <section
+        class="closing section"
+        id="get-summon"
+        aria-labelledby="closing-title"
+      >
+        <span class="sm-key sm-foil closing-key" data-fx
+          ><span class="sm-keycap"
+            ><svg
+              class="sm-i"
+              viewBox="0 0 24 24"
+              width="32"
+              height="32"
+              aria-hidden="true"
+            >
+              <path
+                d="M7.5 10.5L12 6l4.5 4.5M5 14v4h14v-4"
+              /></svg></span></span
+        ><span class="eyebrow">Less hunting. More doing.</span>
+        <h2 id="closing-title">
+          Make room for<br /><span class="quiet">your next good idea.</span>
+        </h2>
+        <p>
+          Summon is taking shape. Explore the project and follow the work toward
+          the first public release.
+        </p>
+        <a class="sm-btn" href="https://github.com/Macrofold/Summon"
+          >Explore the project</a
+        ><span class="small-copy"
+          >Built for macOS and Windows. Official downloads are being
+          prepared.</span
+        >
+      </section>
+    </main>
+    <footer class="site-footer">
+      <a class="brand sm-brand" href="#">summon</a
+      ><span>Your work, within reach.</span>
+      <nav aria-label="Footer navigation">
+        <a href="#availability">Product status</a><a href="#pricing">Pricing</a
+        ><a href="https://github.com/Macrofold/Summon">GitHub</a>
+      </nav>
+      <small>© 2026 Macrofold</small>
+    </footer>
+    <div
+      class="sr-only"
+      id="site-announcement"
+      role="status"
+      aria-live="polite"
+    ></div>
+  </body>
+</html>

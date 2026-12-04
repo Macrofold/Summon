@@ -1,0 +1,32 @@
+[
+  {
+    "name": "dawn",
+    "tool": "Built-in image_gen",
+    "prompt": "Use case: stylized-concept. Asset type: desktop wallpaper behind an app window on Summon's marketing website. Generate one premium calming ABSTRACT landscape wallpaper, approximately 2480 x 1560, wide landscape. Palette: ivory, pale peach, muted apricot, dusty lilac and just a hint of sage. Material: soft sculptural silk ribbons and diffused translucent glass folds, warm morning light. Composition is crucial: all attractive sculptural details confined to the outermost 12 percent left and right edges and outer 8 percent top and bottom edges; the entire central 75 percent is quiet, almost solid low-contrast negative space, because an opaque desktop window will cover it. Large smooth organic curved forms emerge gently from the side edges. Subtle tactile depth, sophisticated restraint, no noise or fine texture, clean gradients that compress efficiently for the web. No literal landscape, objects, trees, buildings, horizon, text, logos, UI, frame, border, collage or watermark. This is a single full bleed wallpaper, not a mockup.",
+    "files": [
+      "assets/wallpapers/dawn-768.webp",
+      "assets/wallpapers/dawn-1280.webp"
+    ],
+    "optimization": "Sharp: resize to 768/1280 pixels wide; WebP quality 74, effort 6. No manual redrawing."
+  },
+  {
+    "name": "mist",
+    "tool": "Built-in image_gen",
+    "prompt": "Use case: stylized-concept. Asset type: desktop wallpaper behind an app window on Summon's marketing website. Generate one premium calming ABSTRACT landscape wallpaper, approximately 2480 x 1560, wide landscape. Palette: very pale mist grey, cool sea glass sage, muted blue, pearl and subtle lavender. Material: soft sculptural mist and translucent glass folds, quiet diffused northern daylight. Composition is crucial: all attractive sculptural details confined to the outermost 12 percent left and right edges and outer 8 percent top and bottom edges; the entire central 75 percent is quiet, almost solid low-contrast negative space, because an opaque desktop window will cover it. Large smooth organic curved forms emerge gently from the side edges. Subtle tactile depth, sophisticated restraint, no noise or fine texture, clean gradients that compress efficiently for the web. No literal landscape, objects, trees, buildings, horizon, text, logos, UI, frame, border, collage or watermark. This is a single full bleed wallpaper, not a mockup.",
+    "files": [
+      "assets/wallpapers/mist-768.webp",
+      "assets/wallpapers/mist-1280.webp"
+    ],
+    "optimization": "Sharp: resize to 768/1280 pixels wide; WebP quality 74, effort 6. No manual redrawing."
+  },
+  {
+    "name": "ember",
+    "tool": "Built-in image_gen",
+    "prompt": "Use case: stylized-concept. Asset type: desktop wallpaper behind an app window on Summon's marketing website. Generate one premium calming ABSTRACT landscape wallpaper, approximately 2480 x 1560, wide landscape. Palette: deep desaturated evergreen and charcoal, muted amber and copper rim light. Material: soft sculptural flowing smoke and satin folds, quiet twilight, very subtle warm illumination. Composition is crucial: all attractive sculptural details confined to the outermost 12 percent left and right edges and outer 8 percent top and bottom edges; the entire central 75 percent is quiet, almost solid low-contrast negative space, because an opaque desktop window will cover it. Large smooth organic curved forms emerge gently from the side edges. Subtle tactile depth, sophisticated restraint, no noise or fine texture, clean gradients that compress efficiently for the web. No literal landscape, objects, trees, buildings, horizon, text, logos, UI, frame, border, collage or watermark. This is a single full bleed wallpaper, not a mockup.",
+    "files": [
+      "assets/wallpapers/ember-768.webp",
+      "assets/wallpapers/ember-1280.webp"
+    ],
+    "optimization": "Sharp: resize to 768/1280 pixels wide; WebP quality 74, effort 6. No manual redrawing."
+  }
+]

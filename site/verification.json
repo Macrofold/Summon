@@ -1,0 +1,46 @@
+{
+  "date": "2026-12-04",
+  "tool": "Lighthouse 13.7.0",
+  "browser": "Chrome 158",
+  "target": "Local production build served with Brotli",
+  "mode": "Simulated mobile; 4× CPU slowdown, 150ms RTT, 1638.4 Kbps throughput",
+  "scores": {
+    "performance": 99,
+    "accessibility": 100,
+    "best-practices": 100,
+    "seo": 100
+  },
+  "metrics": {
+    "first-contentful-paint": {
+      "value": 906.837,
+      "unit": "millisecond",
+      "display": "0.9 s"
+    },
+    "largest-contentful-paint": {
+      "value": 1960.2555,
+      "unit": "millisecond",
+      "display": "2.0 s"
+    },
+    "total-blocking-time": {
+      "value": 0,
+      "unit": "millisecond",
+      "display": "0 ms"
+    },
+    "cumulative-layout-shift": {
+      "value": 0,
+      "unit": "unitless",
+      "display": "0"
+    },
+    "speed-index": {
+      "value": 999.6924192258249,
+      "unit": "millisecond",
+      "display": "1.0 s"
+    },
+    "total-byte-weight": {
+      "value": 320511,
+      "unit": "byte",
+      "display": "Total size was 313 KiB"
+    }
+  },
+  "limits": "Lab measurement on this machine, not field data or a guarantee for public hosting. Accessibility score covers initial Everything page; all nine roles also passed automated axe WCAG A/AA checks."
+}

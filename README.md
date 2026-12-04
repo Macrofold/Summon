@@ -6,6 +6,8 @@ Ships as two targets from the same codebase (`project.yml`):
 - **`Summon` (`com.summon.app`)** — 100% App-Sandboxed Mac App Store edition (public Apple frameworks only, zero Accessibility/`CGEvent`/PTY symbols).
 - **`SummonDirect` (`com.summon.direct`)** — Unsandboxed Direct edition (`DIRECT_DISTRIBUTION`), enabling native Auto-Paste (`⌘V`), interactive embedded `SwiftTerm` PTY terminals, and hardware optical `CABackdropLayer` frosted-glass blur.
 
+**Marketing website:** [Lumen site, preview commands & verification](site/README.md)
+
 **Documentation & Guidelines:** [AGENTS.md](AGENTS.md) · [Documentation Index](docs/README.md) · [Feature Specs](docs/features/README.md) · [Maintainer TODOs & Trackers](docs/maintainers/README.md) · [Decision History](docs/documentation-changelog.md)
 
 ## Implemented Capabilities (macOS v1.0)

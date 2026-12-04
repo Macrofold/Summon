@@ -51,9 +51,18 @@ struct SpatialZonesLayerView: View {
 
     var body: some View {
         let usableSize = store.usableCanvasSize
+        let focusedZoneId: UUID? = {
+            if case .zone(let id) = store.focusedSurface { return id }
+            return nil
+        }()
         ZStack(alignment: .topLeading) {
             ForEach(store.activeZonesOrdered) { zone in
-                SpatialZoneItemView(zone: zone, usableSize: usableSize, store: store)
+                SpatialZoneItemView(
+                    zone: zone,
+                    usableSize: usableSize,
+                    isFocusedSurface: focusedZoneId == zone.id,
+                    store: store
+                )
             }
         }
         .frame(width: usableSize.width, height: usableSize.height, alignment: .topLeading)
@@ -63,6 +72,7 @@ struct SpatialZonesLayerView: View {
 private struct SpatialZoneItemView: View {
     let zone: SpatialZone
     let usableSize: CGSize
+    let isFocusedSurface: Bool
     let store: CanvasStore
 
     @State private var isEditingTitle: Bool = false
@@ -112,7 +122,7 @@ private struct SpatialZoneItemView: View {
 
         let cornerRadius: CGFloat = zone.isMinimized ? 14 : 16
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        let isFocused = (store.focusedSurface == .zone(zone.id))
+        let isFocused = isFocusedSurface
 
         ZStack(alignment: .topLeading) {
             // 1. Uniform high-opacity frosted blurred Zone Surface (NO separate header bar — one cohesive surface

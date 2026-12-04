@@ -413,7 +413,7 @@ struct CardTypePickerModalView: View {
                 radius: 6,
                 y: 2
             )
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.08), value: active)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.045), value: active)
             .contentShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
         }
         .buttonStyle(.plain)

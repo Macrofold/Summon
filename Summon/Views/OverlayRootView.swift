@@ -117,15 +117,21 @@ private struct OverlayThemedCanvasView: View {
             hoverCloseTask?.cancel()
             hoverDelayTask?.cancel()
 
-            guard let card = store.card(by: cardId), shouldShowHoverTooltip(for: card) else {
+            // Immediately dismiss any previous card's hover description so it never overlaps or slides onto this card.
+            if let existing = store.activeDescriptionCardId, existing != cardId {
                 store.activeDescriptionCardId = nil
+            }
+
+            guard let card = store.card(by: cardId), shouldShowHoverTooltip(for: card) else {
                 return
             }
 
             hoverDelayTask = Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 180_000_000)
+                try? await Task.sleep(nanoseconds: 45_000_000)
                 guard !Task.isCancelled else { return }
-                store.activeDescriptionCardId = cardId
+                if store.activeDescriptionCardId != cardId {
+                    store.activeDescriptionCardId = cardId
+                }
             }
         } else {
             hoverDelayTask?.cancel()
@@ -137,7 +143,9 @@ private struct OverlayThemedCanvasView: View {
         if focused, let card = store.card(by: cardId), shouldShowHoverTooltip(for: card) {
             hoverDelayTask?.cancel()
             hoverCloseTask?.cancel()
-            store.activeDescriptionCardId = cardId
+            if store.activeDescriptionCardId != cardId {
+                store.activeDescriptionCardId = cardId
+            }
         } else if !focused && store.activeDescriptionCardId == cardId && !isPointerInsideDescription {
             store.activeDescriptionCardId = nil
         }
@@ -154,8 +162,16 @@ private struct OverlayThemedCanvasView: View {
 
     private func scheduleDescriptionDismiss(for cardId: UUID) {
         hoverCloseTask?.cancel()
+        // For compact non-scrollable descriptions, dismiss immediately on exit so no stale popover lingers over neighbor cards.
+        let isScrollable = (store.card(by: cardId)?.cardDescription.count ?? 0) > 220
+        if !isScrollable {
+            if !isPointerInsideDescription && store.activeDescriptionCardId == cardId {
+                store.activeDescriptionCardId = nil
+            }
+            return
+        }
         hoverCloseTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 100_000_000)
+            try? await Task.sleep(nanoseconds: 60_000_000)
             guard !Task.isCancelled else { return }
             if !isPointerInsideDescription && store.activeDescriptionCardId == cardId {
                 store.activeDescriptionCardId = nil
@@ -215,6 +231,10 @@ private struct DedicatedCardsLayer: View {
         let activeDrag = store.activeZoneDrag
         let copiedCardId = store.copiedToast?.cardId
         let pinnedIds = store.pinnedCardIds
+        let focusedCardId: UUID? = {
+            if case .card(let id) = store.focusedSurface { return id }
+            return nil
+        }()
         ForEach(store.activeDedicatedCardsOrdered.filter { !pinnedIds.contains($0.id) }) { card in
             let displayFrame = GeometryAdapter.adaptedCardFrame(
                 stored: card.frame.cgRect,
@@ -228,6 +248,7 @@ private struct DedicatedCardsLayer: View {
                 displayFrame: displayFrame,
                 zoneDragOffset: zoneDelta,
                 isJustCopied: copiedCardId == card.id,
+                isFocusedSurface: focusedCardId == card.id,
                 store: store,
                 onHoverCardChanged: onHoverCardChanged,
                 onFocusCardChanged: onFocusCardChanged
@@ -242,12 +263,22 @@ private struct HoverDescriptionLayer: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Group {
-            if let descCardId = store.activeDescriptionCardId,
-               let descCard = store.card(by: descCardId),
-               descCard.isDedicatedVisible,
-               (descCard.hasDescription || (!descCard.showTitleOnCard && descCard.labelMode != .text)),
-               store.editingCardId == nil {
+        // Key by card.id inside ForEach so switching hover between adjacent cards fades out & appears
+        // cleanly in place — NEVER sliding one shared popover across the card below it!
+        let activeCards: [Card] = {
+            guard let descCardId = store.activeDescriptionCardId,
+                  let descCard = store.card(by: descCardId),
+                  descCard.isDedicatedVisible,
+                  !store.pinnedCardIds.contains(descCard.id),
+                  (descCard.hasDescription || (!descCard.showTitleOnCard && descCard.labelMode != .text)),
+                  store.editingCardId == nil else {
+                return []
+            }
+            return [descCard]
+        }()
+
+        ZStack(alignment: .topLeading) {
+            ForEach(activeCards) { descCard in
                 let cardFrame = GeometryAdapter.adaptedCardFrame(
                     stored: descCard.frame.cgRect,
                     usableSize: store.usableCanvasSize
@@ -258,10 +289,10 @@ private struct HoverDescriptionLayer: View {
                     store: store,
                     onHoverPopoverChanged: onHoverPopoverChanged
                 )
-                .transition(.opacity.combined(with: .offset(y: -4)))
+                .transition(.opacity)
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: store.activeDescriptionCardId)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.055), value: store.activeDescriptionCardId)
     }
 }
 
@@ -370,7 +401,7 @@ private struct TargetHighlightLayer: View {
                 .transition(.opacity)
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: activeHighlightId)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.065), value: activeHighlightId)
     }
 }
 

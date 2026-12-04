@@ -446,6 +446,22 @@ private final class InlineTagAttachmentViewProvider: NSTextAttachmentViewProvide
             let measured: CGSize
             if let pillField = provider.view as? InlinePillTextField {
                 measured = pillField.intrinsicContentSize
+            } else if let popup = provider.view as? NSPopUpButton {
+                let title = popup.titleOfSelectedItem ?? popup.itemTitles.first ?? ""
+                let font = popup.font ?? NSFont.systemFont(ofSize: 12.5, weight: .medium)
+                let textW = (title as NSString).size(withAttributes: [.font: font]).width
+                let fitting = popup.fittingSize
+                let frameW = popup.frame.size.width
+                let width = max(72, ceil(textW) + 42, fitting.width, frameW)
+                let height = max(24, fitting.height, popup.frame.size.height)
+                measured = CGSize(width: width, height: height)
+            } else if let button = provider.view as? NSButton {
+                let fitting = button.fittingSize
+                let frameSize = button.frame.size
+                measured = CGSize(
+                    width: max(56, fitting.width, frameSize.width) + 6,
+                    height: max(23, fitting.height, frameSize.height)
+                )
             } else {
                 measured = provider.view?.fittingSize ?? CGSize(width: 84, height: 24)
             }
@@ -845,6 +861,9 @@ private struct InlineMergeTagTextSurface: NSViewRepresentable {
                 popup.target = self
                 popup.action = #selector(selectChanged(_:))
                 popup.sizeToFit()
+                let titleW = ((popup.titleOfSelectedItem ?? chosen) as NSString)
+                    .size(withAttributes: [.font: popup.font ?? NSFont.systemFont(ofSize: 12.5, weight: .medium)]).width
+                popup.setFrameSize(NSSize(width: max(72, ceil(titleW) + 42, popup.frame.width), height: max(24, popup.frame.height)))
 
                 popupsByKey[spec.canonicalKey, default: []].append(popup)
                 if isFirstForKey { tabOrderControls.append((spec.canonicalKey, popup)) }
@@ -885,9 +904,16 @@ private struct InlineMergeTagTextSurface: NSViewRepresentable {
             guard let key = sender.identifier?.rawValue,
                   let title = sender.selectedItem?.title else { return }
             session.updateValue(title, for: key)
-            for other in popupsByKey[key] ?? [] where other !== sender {
-                other.selectItem(withTitle: title)
+            let font = sender.font ?? NSFont.systemFont(ofSize: 12.5, weight: .medium)
+            let textW = (title as NSString).size(withAttributes: [.font: font]).width
+            for popup in popupsByKey[key] ?? [] {
+                if popup !== sender {
+                    popup.selectItem(withTitle: title)
+                }
+                popup.sizeToFit()
+                popup.setFrameSize(NSSize(width: max(72, ceil(textW) + 42, popup.frame.width), height: max(24, popup.frame.height)))
             }
+            invalidateFlowLayout()
         }
 
         @objc private func togglePillClicked(_ sender: NSButton) {

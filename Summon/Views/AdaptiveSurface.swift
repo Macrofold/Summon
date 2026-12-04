@@ -1205,6 +1205,13 @@ private struct OverlayFocusRegionBridge: NSViewRepresentable {
         }
 
         func updateRegistration(surface: OverlayFocusedSurface, layerPriority: Int, subOrder: Int) {
+            let panel = window as? OverlayPanel
+            if currentSurface == surface,
+               currentLayerPriority == layerPriority,
+               currentSubOrder == subOrder,
+               registeredPanel === panel {
+                return
+            }
             currentSurface = surface
             currentLayerPriority = layerPriority
             currentSubOrder = subOrder

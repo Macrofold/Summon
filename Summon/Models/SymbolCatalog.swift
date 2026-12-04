@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import os
 
 public enum SymbolCategory: String, CaseIterable, Identifiable, Sendable {
     case all = "All"
@@ -45,10 +46,21 @@ public struct SymbolItem: Identifiable, Equatable, Hashable, Sendable {
 public enum SymbolCatalog {
     public static let defaultSymbolName = "doc.text"
 
+    private static let availabilityCache = OSAllocatedUnfairLock<[String: Bool]>(initialState: [:])
+
     /// Checks whether an SF Symbol exists on the currently running macOS version (§6.3).
+    /// Memoized in an O(1) cache so SwiftUI card renders never allocate `NSImage` per hover/frame.
     public static func isSymbolAvailable(_ name: String) -> Bool {
         guard !name.isEmpty else { return false }
-        return NSImage(systemSymbolName: name, accessibilityDescription: nil) != nil
+        if let cached = availabilityCache.withLock({ $0[name] }) {
+            return cached
+        }
+        let exists = NSImage(systemSymbolName: name, accessibilityDescription: nil) != nil
+        availabilityCache.withLock { dict in
+            if dict.count > 1024 { dict.removeAll(keepingCapacity: true) }
+            dict[name] = exists
+        }
+        return exists
     }
 
     /// Cached list of all curated symbols filtered to those supported on the running OS.

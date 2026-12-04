@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import AppKit
+import os
 
 public struct CardColorPreset: Identifiable, Equatable, Hashable, Sendable {
     public let id: String
@@ -67,7 +68,17 @@ public enum ColorPalette {
         public let b: Double
     }
 
-    public static func parseHex(_ hex: String) -> RGBComponents? {
+    private struct CachedColorMetrics: Sendable {
+        let rgb: RGBComponents
+        let luminance: Double
+    }
+
+    private static let hexMetricsCache = OSAllocatedUnfairLock<[String: CachedColorMetrics]>(initialState: [:])
+
+    private static func cachedMetrics(for hex: String) -> CachedColorMetrics? {
+        if let hit = hexMetricsCache.withLock({ $0[hex] }) {
+            return hit
+        }
         let cleaned = hex.trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: "#", with: "")
         guard cleaned.count == 6, let value = UInt32(cleaned, radix: 16) else {
@@ -76,7 +87,21 @@ public enum ColorPalette {
         let r = Double((value >> 16) & 0xFF) / 255.0
         let g = Double((value >> 8) & 0xFF) / 255.0
         let b = Double(value & 0xFF) / 255.0
-        return RGBComponents(r: r, g: g, b: b)
+        let rgb = RGBComponents(r: r, g: g, b: b)
+        @inline(__always) func linearize(_ c: Double) -> Double {
+            c <= 0.03928 ? (c / 12.92) : pow((c + 0.055) / 1.055, 2.4)
+        }
+        let lum = 0.2126 * linearize(r) + 0.7152 * linearize(g) + 0.0722 * linearize(b)
+        let metrics = CachedColorMetrics(rgb: rgb, luminance: lum)
+        hexMetricsCache.withLock { dict in
+            if dict.count > 512 { dict.removeAll(keepingCapacity: true) }
+            dict[hex] = metrics
+        }
+        return metrics
+    }
+
+    public static func parseHex(_ hex: String) -> RGBComponents? {
+        cachedMetrics(for: hex)?.rgb
     }
 
     public static func normalizeHex(_ hex: String) -> String {
@@ -116,13 +141,9 @@ public enum ColorPalette {
         return Color(.sRGB, red: rgb.r, green: rgb.g, blue: rgb.b, opacity: 1.0)
     }
 
-    /// WCAG 2.1 relative luminance in sRGB.
+    /// WCAG 2.1 relative luminance in sRGB (memoized per hex string for O(1) UI hot-path lookups).
     public static func relativeLuminance(ofHex hex: String) -> Double {
-        guard let rgb = parseHex(hex) else { return 0.5 }
-        func linearize(_ c: Double) -> Double {
-            c <= 0.03928 ? (c / 12.92) : pow((c + 0.055) / 1.055, 2.4)
-        }
-        return 0.2126 * linearize(rgb.r) + 0.7152 * linearize(rgb.g) + 0.0722 * linearize(rgb.b)
+        cachedMetrics(for: hex)?.luminance ?? 0.5
     }
 
     /// WCAG 2.1 contrast ratio between 1.0 and 21.0.

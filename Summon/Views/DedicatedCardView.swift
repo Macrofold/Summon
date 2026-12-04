@@ -10,6 +10,7 @@ struct DedicatedCardView: View {
     let displayFrame: CGRect
     var zoneDragOffset: CGSize = .zero
     var isJustCopied: Bool = false
+    var isFocusedSurface: Bool = false
     let store: CanvasStore
     let onHoverCardChanged: (UUID, Bool) -> Void
     let onFocusCardChanged: (UUID, Bool) -> Void
@@ -29,7 +30,6 @@ struct DedicatedCardView: View {
 
     @FocusState private var isCardFocused: Bool
     @Environment(\.resolvedTheme) private var theme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var currentFrame: CGRect {
         let base: CGRect
@@ -120,7 +120,7 @@ struct DedicatedCardView: View {
                 cornerRadius: cornerRadius,
                 isHovered: isHovering,
                 isDragging: isDragging,
-                isFocused: isCardFocused || store.focusedSurface == .card(card.id),
+                isFocused: isCardFocused || isFocusedSurface,
                 isJustCopied: isJustCopied
             )
 
@@ -243,10 +243,9 @@ struct DedicatedCardView: View {
             }
         }
         // Strictly bound size, focus, and hover BEFORE offsetting so hit-testing & focus NEVER leak onto the canvas!
-        // Keep scale at 1.0 during hover and drag (shadow elevation communicates lift) so card edges stay exact on the 16-pt grid.
+        // Keep scale at 1.0 and hover response instant (0 ms) — no card-wide 140 ms animation dragging behind the cursor.
         .frame(width: frame.width, height: frame.height)
         .trackOverlayFocusSurface(.card(card.id), layerPriority: 10, subOrder: card.zIndex)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isHovering)
         .onHover { hovering in
             isHovering = hovering
             if !isDragging && !isResizing {
@@ -868,6 +867,7 @@ struct FloatingCardDescriptionView: View {
             gap: 10
         )
 
+        let corner = max(10, theme.traits.controlCornerRadius + 2)
         VStack(alignment: .leading, spacing: 4) {
             if showTitleHeader {
                 Text(card.title)
@@ -888,7 +888,17 @@ struct FloatingCardDescriptionView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
         .frame(width: popoverRect.width, height: popoverRect.height, alignment: .topLeading)
-        .contentPanelSurface(cornerRadius: max(10, theme.traits.controlCornerRadius + 2), elevation: 14)
+        // Lightweight GPU surface + path shadow (avoids allocating a fresh NSVisualEffectView blur layer on every card hover!)
+        .background(
+            RoundedRectangle(cornerRadius: corner, style: .continuous)
+                .fill(theme.panelSurface.opacity(0.96))
+                .shadow(color: Color.black.opacity(theme.isDark ? 0.38 : 0.14), radius: 12, y: 5)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: corner, style: .continuous)
+                .strokeBorder(theme.border.opacity(0.85), lineWidth: 1)
+                .allowsHitTesting(false)
+        )
         .allowsHitTesting(isLongScrollable)
         .onHover { hovering in
             if isLongScrollable {

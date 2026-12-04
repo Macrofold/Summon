@@ -62,7 +62,8 @@ All budgets apply to the **reference large-workspace benchmark**: **3,000 cards*
 
 | Operation | Target Budget | Behavioral Requirement |
 | --- | --- | --- |
-| **Overlay Summon to Interactive** | `< 150 ms` | Smooth transition; heavy widgets (embedded browser views, inactive terminal shells) initialize lazily and NEVER block summon frame 1. |
+| **Overlay Summon & Dismiss** | `< 150 ms` (symmetric `100–110 ms` ease-out) | Smooth transition; heavy widgets (embedded browser views, inactive terminal shells) initialize lazily and NEVER block frame 1. Repeat opens on the same screen avoid redundant full-tree redraws, and dismiss cleanup runs after `orderOut`. |
+| **Card Hover, Action Overlay & Tooltips** | Instant (`0–60 ms`) | Hover action overlays and instant UI tooltips respond immediately (`0 ms`); card description popovers appear quickly (`≤ 60 ms`), dismiss immediately on exit when non-scrollable, and are strictly keyed by card ID so they never slide across neighbor cards. |
 | **Warm `@` Search Keystroke (3,000 cards)** | `< 100 ms` (stretch: `< 15 ms`) | Zero visible typing lag while filtering 3,000 cards by Title, Description, and Literal Content. |
 | **Cold `@` Search (incl. index build, 3,000 cards)** | `< 150 ms` | First search after switching into a 3,000-card profile remains snappy. |
 | **Profile Switch** | `< 200 ms` | Never blocks UI interaction on disk I/O; persistence flushes asynchronously in the background. |
@@ -70,6 +71,12 @@ All budgets apply to the **reference large-workspace benchmark**: **3,000 cards*
 | **Nested Reference Resolution (`> 1 MB` output)** | Non-blocking + cancellable | Runs without freezing the UI; protected by a **50 MB** expanded UTF-8 safety ceiling against exponential DAG explosions. |
 | **Master List Scrolling (3,000 rows)** | Virtualized, smooth scrolling | Only visible rows are rendered; per-profile scroll position is restored accurately across profile switches. |
 | **Image Thumbnail Memory** | Bounded cache | Imported label images are downsampled on import (`≤ 1024 px` max side) and served from a bounded in-memory thumbnail cache (`≤ 48 MB` / `≤ 256` entries) so 3,000 cards with images never exhaust RAM. |
+
+### 3.1 UI-Thread Isolation & Anti-Regression Principles
+The user-facing UI experience is Summon's #1 non-negotiable priority. As new card types, sync features, and agent capabilities grow, all implementations MUST uphold these invariants:
+- **Background work stays strictly off the UI thread:** Disk/SQLite persistence, Cloud Sync HTTP/serialization, image decoding/sanitization, Git worktree subprocesses, AI provider streaming, and PTY I/O run on dedicated background queues, actors, or worker processes—never stalling `@MainActor` (macOS) or the Electron renderer thread (Windows).
+- **Bounded GPU & native view cost per card:** Repeated canvas cards and hover popovers MUST NOT allocate per-item live behind-window blur layers (`NSVisualEffectView`) or multiple per-edge native subviews; use hardware path shadows on simple background shapes and one unified perimeter resize view per resizable surface.
+- **Zero-allocation UI hot paths:** Memoize repeated UI lookups (such as SF Symbol availability and hex color/luminance parsing) in bounded O(1) caches, pass per-item focus/copy booleans down from layer containers, and guard `@Observable` resets with equality checks so unchanged state never triggers redundant card re-evaluations.
 
 ---
 

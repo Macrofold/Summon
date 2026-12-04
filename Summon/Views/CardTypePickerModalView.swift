@@ -17,25 +17,6 @@ private struct CardPickerHoverBubbleSizeKey: PreferenceKey {
     }
 }
 
-private struct HoverPopoverCaretShape: Shape {
-    let pointsDown: Bool
-
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        if pointsDown {
-            path.move(to: CGPoint(x: rect.minX, y: rect.minY))
-            path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
-            path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
-        } else {
-            path.move(to: CGPoint(x: rect.midX, y: rect.minY))
-            path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-            path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
-        }
-        path.closeSubpath()
-        return path
-    }
-}
-
 /// Pure deterministic card-type ordering helper for the Create New Card modal.
 /// Card types NEVER shift position based on recency — preserving spatial muscle memory.
 /// Recently created types instead receive a subtle in-place `"Recent"` pill.
@@ -447,9 +428,9 @@ struct CardTypePickerModalView: View {
 
             ScrollView(.vertical, showsIndicators: true) {
                 VStack(alignment: .leading, spacing: 12) {
-                    // Title
+                    // Title (optional — defaults cleanly or stays blank on inline cards; rename anytime via hover pen)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Title")
+                        Text("Title (optional)")
                             .font(.system(size: 11.5, weight: .medium))
                             .foregroundStyle(theme.textSecondary)
                         TextField(type.defaultTitle, text: $draftTitle)
@@ -692,10 +673,10 @@ struct CardTypePickerModalView: View {
             let groups = store.aiAgentRegistry.groupedOptions(for: .aiChat)
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
-                    Text("CLI Agent")
+                    Text("Agent / Model")
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(theme.textSecondary)
-                        .frame(width: 82, alignment: .leading)
+                        .frame(width: 96, alignment: .leading)
                     PlatformBrandLogoView(providerId: aiProviderId, size: 17)
                     Picker("", selection: Binding(
                         get: { "\(aiProviderId)|\(aiModelId)" },
@@ -923,7 +904,8 @@ struct CardTypePickerModalView: View {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 4), spacing: 5) {
                 ForEach(ColorPalette.allPresetsWithDefault) { preset in
                     let isSelected = (draftColorPresetId == preset.id)
-                        || (preset.id != ColorPalette.themeDefault.id
+                        || (draftColorPresetId == nil
+                            && preset.id != ColorPalette.themeDefault.id
                             && ColorPalette.normalizeHex(draftBackgroundHex) == ColorPalette.normalizeHex(preset.backgroundHex)
                             && ColorPalette.normalizeHex(draftForegroundHex) == ColorPalette.normalizeHex(preset.foregroundHex))
                     let chipBgHex: String = {
@@ -1023,10 +1005,11 @@ struct CardTypePickerModalView: View {
         draftColorPresetId = preferredColor.colorPresetId
         draftEditingColorMode = nil
 
-        // Scratchpad creates immediately in 1 click directly onto the canvas (no title or Step 2 needed!)
-        if type == .scratchpad {
+        // Cards with no required setup (Scratchpad, Checklist, File Board) create immediately in 1 click directly onto the canvas!
+        // Titles are optional and can be edited inline via the hover pen anytime.
+        if type == .scratchpad || type == .checklist || type == .fileBoard {
             let draft = CanvasStore.NewCardCreationDraft(
-                cardType: .scratchpad,
+                cardType: type,
                 title: "",
                 cardDescription: "",
                 backgroundColorHex: preferredColor.backgroundHex,
@@ -1039,12 +1022,14 @@ struct CardTypePickerModalView: View {
                 terminalCommand: "",
                 showMiniTerminalOnCard: false,
                 browserURL: "https://google.com",
-                typePayload: .scratchpad(ScratchpadPayload())
+                typePayload: CardPayload.defaultPayload(for: type)
             )
             hoveredType = nil
             switch store.tryCreateConfiguredCard(draft: draft) {
             case .success(let created):
-                store.pendingScratchpadFocusCardId = created.id
+                if type == .scratchpad {
+                    store.pendingScratchpadFocusCardId = created.id
+                }
                 onCreatedCard(created)
             case .failure:
                 onDismiss()
@@ -1305,10 +1290,10 @@ struct CardTypePickerModalView: View {
 
         VStack(alignment: .leading, spacing: 0) {
             if placeBelow {
-                HoverPopoverCaretShape(pointsDown: false)
+                SummonTooltipCaretShape(pointsDown: false)
                     .fill(theme.panelSurface)
                     .overlay(
-                        HoverPopoverCaretShape(pointsDown: false)
+                        SummonTooltipCaretShape(pointsDown: false)
                             .stroke(theme.accent.opacity(0.42), lineWidth: 1)
                     )
                     .frame(width: caretWidth, height: caretHeight)
@@ -1363,10 +1348,10 @@ struct CardTypePickerModalView: View {
             .shadow(color: theme.accent.opacity(theme.isDark ? 0.14 : 0.08), radius: 6, y: 2)
 
             if !placeBelow {
-                HoverPopoverCaretShape(pointsDown: true)
+                SummonTooltipCaretShape(pointsDown: true)
                     .fill(theme.panelSurface)
                     .overlay(
-                        HoverPopoverCaretShape(pointsDown: true)
+                        SummonTooltipCaretShape(pointsDown: true)
                             .stroke(theme.accent.opacity(0.42), lineWidth: 1)
                     )
                     .frame(width: caretWidth, height: caretHeight)

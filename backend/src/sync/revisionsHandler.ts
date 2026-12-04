@@ -67,6 +67,9 @@ export async function handleGetRevision(params: {
   const now = params.now ?? new Date();
   await assertActiveSyncEntitlement(params.db, params.ctx.userId, now);
 
+  if (!isValidUuid(params.revisionId)) {
+    throw Errors.badRequest('INVALID_UUID', 'revisionId must be a valid UUID.');
+  }
   const revId = normalizeUuid(params.revisionId);
   const res = await params.db.query<CardRevisionRow>(
     `/* query:card_revisions.findByIdAndOwner */

@@ -84,7 +84,7 @@ struct NewProfileModalView: View {
         }
         .padding(18)
         .frame(width: 360)
-        .contentPanelSurface(cornerRadius: 16, elevation: 22)
+        .contentPanelSurface(cornerRadius: 16, elevation: 22, isFocused: true)
         .onAppear {
             DispatchQueue.main.async {
                 isFieldFocused = true
@@ -258,7 +258,7 @@ struct ManageProfilesModalView: View {
         }
         .padding(18)
         .frame(width: 440)
-        .contentPanelSurface(cornerRadius: 16, elevation: 22)
+        .contentPanelSurface(cornerRadius: 16, elevation: 22, isFocused: true)
         .sheet(item: $exportingProfile) { profile in
             ExportWorkspaceSheet(
                 store: store,

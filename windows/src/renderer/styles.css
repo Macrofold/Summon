@@ -199,7 +199,6 @@ button {
   font-size: 12.5px;
   font-weight: 500;
   line-height: 1.2;
-  transition: background-color 110ms ease, border-color 110ms ease, opacity 110ms ease;
 }
 
 .summon-btn:hover:not(:disabled) {
@@ -225,7 +224,6 @@ button {
   font-size: 12.5px;
   font-weight: 600;
   line-height: 1.2;
-  transition: background-color 110ms ease, border-color 110ms ease, opacity 110ms ease;
 }
 
 .summon-btn-primary:disabled {
@@ -251,7 +249,6 @@ button {
   background: transparent;
   color: inherit;
   opacity: 0.82;
-  transition: background-color 110ms ease, opacity 110ms ease;
 }
 
 .summon-icon-btn:hover:not(:disabled) {
@@ -279,26 +276,47 @@ button {
   border-color: var(--accent, #20b890);
 }
 
-/* Dedicated card (never use hover scale() so 8-edge resize cursors never flicker) */
+/* Dedicated card (never use hover scale() so 8-edge resize cursors never flicker; 0 ms instant state swaps) */
 .dedicated-card {
   position: absolute;
   left: 0;
   top: 0;
   border-radius: var(--radius-card, 14px);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.1);
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  transition: box-shadow 140ms ease;
+  will-change: transform;
+}
+
+.dedicated-card.focused {
+  box-shadow: 0 22px 52px rgba(0, 0, 0, 0.48), 0 6px 16px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
 .dedicated-card.highlighted {
-  box-shadow: 0 0 0 2.5px var(--accent, #20b890), 0 14px 34px rgba(0, 0, 0, 0.34);
+  box-shadow: 0 0 0 2.5px var(--accent, #20b890), 0 18px 42px rgba(0, 0, 0, 0.38);
 }
 
 .dedicated-card.running-glow {
   box-shadow: 0 0 0 2px var(--glow-color, #3b82f6), 0 0 20px var(--glow-color-soft, rgba(59, 130, 246, 0.4)),
     0 10px 28px rgba(0, 0, 0, 0.28);
+}
+
+.dedicated-card.focused.running-glow {
+  box-shadow: 0 0 0 2px var(--glow-color, #3b82f6), 0 0 24px var(--glow-color-soft, rgba(59, 130, 246, 0.44)),
+    0 22px 52px rgba(0, 0, 0, 0.48), 0 6px 16px rgba(0, 0, 0, 0.28);
+}
+
+/* GPU-tiled architectural 16-pt Shift alignment grid (replaces 32k-dot canvas loop) */
+.shift-grid-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 50;
+  background-image: linear-gradient(to right, rgba(148, 163, 184, 0.16) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.16) 1px, transparent 1px);
+  background-size: 16px 16px;
 }
 
 @keyframes summonPulseDot {

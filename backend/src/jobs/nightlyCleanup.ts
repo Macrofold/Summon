@@ -110,7 +110,16 @@ export async function runNightlyCleanup(params: {
     [trashCutoff.toISOString()]
   );
   for (const zone of purgedZones.rows) {
-    addFreedBytes(String(zone.owner_user_id), Buffer.byteLength(JSON.stringify(zone), 'utf8'));
+    const ownerId = String(zone.owner_user_id);
+    const zoneId = String(zone.id);
+    addFreedBytes(ownerId, Buffer.byteLength(JSON.stringify(zone), 'utf8'));
+    await params.db.query(
+      `/* query:sync_changes.insert */
+       INSERT INTO sync_changes (owner_user_id, entity_type, entity_id, server_rev, created_at)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING seq`,
+      [ownerId, 'trash', zoneId, 1, now.toISOString()]
+    );
   }
 
   const purgedWorkspaces = await params.db.query<Record<string, unknown>>(

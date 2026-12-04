@@ -633,6 +633,12 @@ private struct ShortcutRecorderControl: View {
         .onDisappear {
             stopRecording()
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { _ in
+            if isRecording { stopRecording() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
+            if isRecording { stopRecording() }
+        }
     }
 
     private func startRecording() {

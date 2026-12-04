@@ -46,6 +46,7 @@ export class OverlayWindowController {
   private lastScaleFactor = 1;
   private lastWorkArea: StoredRect = { x: 0, y: 0, width: 1280, height: 800 };
   private auxiliaryModalCount = 0;
+  private readonly auxiliaryModalKeys = new Set<string>();
   private displayChangeHandler: (() => void) | null = null;
 
   constructor(opts: OverlayWindowOptions) {
@@ -132,7 +133,7 @@ export class OverlayWindowController {
 
     this.win.on('blur', () => {
       if (!this.visible || this.interactionState !== 'interactive') return;
-      if (this.auxiliaryModalCount > 0) return;
+      if (this.auxiliaryModalCount > 0 || this.auxiliaryModalKeys.size > 0) return;
       if (performance.now() - this.lastShownAt < BLUR_GRACE_MS) return;
       // Deliberate app-switch dismissal: do NOT steal focus back!
       this.hide({ restoreFocus: false, fastFade: false });
@@ -182,7 +183,15 @@ export class OverlayWindowController {
     win.setSkipTaskbar(!show);
   }
 
-  public setAuxiliaryModalOpen(open: boolean): void {
+  public setAuxiliaryModalOpen(open: boolean, sourceKey?: string): void {
+    if (sourceKey) {
+      if (open) {
+        this.auxiliaryModalKeys.add(sourceKey);
+      } else {
+        this.auxiliaryModalKeys.delete(sourceKey);
+      }
+      return;
+    }
     this.auxiliaryModalCount = Math.max(0, this.auxiliaryModalCount + (open ? 1 : -1));
   }
 

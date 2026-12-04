@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BrowserWindow, app, clipboard, dialog, ipcMain, nativeImage, shell } from 'electron';
 import {
+  MANAGED_VAULT_MAX_BOARD_BYTES,
   MANAGED_VAULT_MAX_FILE_BYTES,
   validateLauncherUrlTarget,
 } from '../shared/launcherAndMacro';
@@ -87,12 +88,14 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
     return parent ? dialog.showSaveDialog(parent, opts) : dialog.showSaveDialog(opts);
   };
 
+  let auxDialogSeq = 0;
   const withAuxiliaryModal = async <T>(fn: () => Promise<T>): Promise<T> => {
-    ctx.overlay.setAuxiliaryModalOpen(true);
+    const key = `dialog:${++auxDialogSeq}`;
+    ctx.overlay.setAuxiliaryModalOpen(true, key);
     try {
       return await fn();
     } finally {
-      ctx.overlay.setAuxiliaryModalOpen(false);
+      ctx.overlay.setAuxiliaryModalOpen(false, key);
     }
   };
 
@@ -122,7 +125,7 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
   });
 
   ipcMain.handle(IPC_CHANNELS.OVERLAY_SET_AUXILIARY_MODAL, (_e, open: boolean) => {
-    ctx.overlay.setAuxiliaryModalOpen(Boolean(open));
+    ctx.overlay.setAuxiliaryModalOpen(Boolean(open), 'renderer');
   });
 
   ipcMain.handle(IPC_CHANNELS.OVERLAY_SET_PROFILE_LOCKED, (_e, locked: boolean) => {
@@ -669,6 +672,15 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
             },
           };
         }
+        const safeRemaining = Math.max(
+          0,
+          Math.min(
+            MANAGED_VAULT_MAX_BOARD_BYTES,
+            typeof req.remainingBoardVaultBytes === 'number' && Number.isFinite(req.remainingBoardVaultBytes)
+              ? req.remainingBoardVaultBytes
+              : 0
+          )
+        );
         if (stat.size > MANAGED_VAULT_MAX_FILE_BYTES) {
           return {
             ok: false,
@@ -676,7 +688,7 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
             error: `“${name}” exceeds the 25 MB Managed Vault limit.`,
           };
         }
-        if (stat.size > req.remainingBoardVaultBytes) {
+        if (stat.size > safeRemaining) {
           return {
             ok: false,
             oversized: true,
@@ -684,6 +696,13 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
           };
         }
         const bytes = await fs.promises.readFile(req.filePath);
+        if (bytes.byteLength > MANAGED_VAULT_MAX_FILE_BYTES || bytes.byteLength > safeRemaining) {
+          return {
+            ok: false,
+            oversized: true,
+            error: `“${name}” exceeds the Managed Vault size limit.`,
+          };
+        }
         const sha = ctx.workspace.imageStore.importVaultBuffer(bytes, ext);
         return {
           ok: true,
@@ -711,11 +730,20 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
       req: { mode: 'managed' | 'shortcut'; remainingBoardVaultBytes: number }
     ): Promise<{ ok: boolean; items?: FileBoardItem[]; oversizedPath?: string; error?: string }> => {
       try {
+        const safeRemainingBoardBytes = Math.max(
+          0,
+          Math.min(
+            MANAGED_VAULT_MAX_BOARD_BYTES,
+            typeof req.remainingBoardVaultBytes === 'number' && Number.isFinite(req.remainingBoardVaultBytes)
+              ? req.remainingBoardVaultBytes
+              : 0
+          )
+        );
         // 1. Check clipboard bitmap image first (e.g. Snipping Tool screenshot)
         const img = clipboard.readImage();
         if (!img.isEmpty()) {
           const png = img.toPNG();
-          if (png.byteLength > 0 && png.byteLength <= MANAGED_VAULT_MAX_FILE_BYTES && png.byteLength <= req.remainingBoardVaultBytes) {
+          if (png.byteLength > 0 && png.byteLength <= MANAGED_VAULT_MAX_FILE_BYTES && png.byteLength <= safeRemainingBoardBytes) {
             const sha = ctx.workspace.imageStore.importVaultBuffer(png, 'png');
             const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
             return {
@@ -734,7 +762,7 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
               ],
             };
           }
-          if (png.byteLength > MANAGED_VAULT_MAX_FILE_BYTES || png.byteLength > req.remainingBoardVaultBytes) {
+          if (png.byteLength > MANAGED_VAULT_MAX_FILE_BYTES || png.byteLength > safeRemainingBoardBytes) {
             return { ok: false, error: 'Clipboard image exceeds this File Board vault limit.' };
           }
         }
@@ -743,7 +771,7 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
         const copiedPaths = readClipboardFilePaths();
         if (copiedPaths.length > 0) {
           const stagedItems: FileBoardItem[] = [];
-          let remaining = req.remainingBoardVaultBytes;
+          let remaining = safeRemainingBoardBytes;
           for (const candidatePath of copiedPaths) {
             if (!fs.existsSync(candidatePath)) continue;
             const stat = await fs.promises.stat(candidatePath);
@@ -774,6 +802,16 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
               };
             }
             const bytes = await fs.promises.readFile(candidatePath);
+            if (bytes.byteLength > MANAGED_VAULT_MAX_FILE_BYTES || bytes.byteLength > remaining) {
+              if (stagedItems.length > 0) {
+                return { ok: true, items: stagedItems };
+              }
+              return {
+                ok: false,
+                oversizedPath: candidatePath,
+                error: `“${name}” exceeds the Managed Vault limit.`,
+              };
+            }
             const sha = ctx.workspace.imageStore.importVaultBuffer(bytes, ext);
             remaining -= bytes.byteLength;
             stagedItems.push({
@@ -840,7 +878,7 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
                 ],
               };
             }
-            if (stat.size > MANAGED_VAULT_MAX_FILE_BYTES || stat.size > req.remainingBoardVaultBytes) {
+            if (stat.size > MANAGED_VAULT_MAX_FILE_BYTES || stat.size > safeRemainingBoardBytes) {
               return {
                 ok: false,
                 oversizedPath: unquoted,
@@ -848,6 +886,13 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
               };
             }
             const bytes = await fs.promises.readFile(unquoted);
+            if (bytes.byteLength > MANAGED_VAULT_MAX_FILE_BYTES || bytes.byteLength > safeRemainingBoardBytes) {
+              return {
+                ok: false,
+                oversizedPath: unquoted,
+                error: `“${name}” exceeds the Managed Vault limit.`,
+              };
+            }
             const sha = ctx.workspace.imageStore.importVaultBuffer(bytes, ext);
             return {
               ok: true,

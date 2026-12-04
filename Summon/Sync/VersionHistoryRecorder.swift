@@ -152,6 +152,9 @@ public enum VersionHistoryRecorder {
             || prev.imageAssetId != current.imageAssetId
             || prev.backgroundColorHex != current.backgroundColorHex
             || prev.foregroundColorHex != current.foregroundColorHex
+            || prev.darkBackgroundColorHex != current.darkBackgroundColorHex
+            || prev.darkForegroundColorHex != current.darkForegroundColorHex
+            || prev.colorPresetId != current.colorPresetId
             || prev.showTitleOnCard != current.showTitleOnCard
         if appearanceChanged && parts.isEmpty {
             parts.append("Updated appearance")

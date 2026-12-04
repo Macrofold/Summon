@@ -37,6 +37,7 @@ import {
   decodeLocalDeviceSettings,
   decodePortableSettings,
   decodeProfile,
+  decodeSpatialZone,
   decodeCard,
   isCardLocalOverrideEmpty,
   isValidAssetId,
@@ -133,6 +134,8 @@ CREATE TABLE IF NOT EXISTS cards (
   type_payload_json           TEXT NOT NULL DEFAULT '{}',
   background_color_hex        TEXT NOT NULL,
   foreground_color_hex        TEXT NOT NULL,
+  dark_background_color_hex   TEXT,
+  dark_foreground_color_hex   TEXT,
   color_preset_id             TEXT,
   is_dedicated_visible        INTEGER NOT NULL DEFAULT 1,
   has_been_displayed          INTEGER NOT NULL DEFAULT 1,
@@ -186,6 +189,7 @@ CREATE TABLE IF NOT EXISTS local_device_state (
   restore_pins_on_launch          INTEGER NOT NULL DEFAULT 1,
   custom_cli_agents_json          TEXT NOT NULL DEFAULT '[]',
   has_completed_onboarding        INTEGER NOT NULL DEFAULT 0,
+  developer_mode                  INTEGER NOT NULL DEFAULT 0,
   sync_cursor                     INTEGER NOT NULL DEFAULT 0,
   last_synced_at_ms               INTEGER,
   cached_plan                     TEXT NOT NULL DEFAULT 'basic',
@@ -427,10 +431,18 @@ export class SummonSqliteStore {
       );
       CREATE INDEX IF NOT EXISTS idx_zones_profile ON zones(profile_id);
     `);
+    const colsByTable = new Map<string, Set<string>>();
     const ensureCol = (table: string, col: string, def: string) => {
-      const cols = (db.prepare(`PRAGMA table_info(${table});`).all() as Array<{ name: string }>).map((r) => r.name);
-      if (!cols.includes(col)) {
+      let cols = colsByTable.get(table);
+      if (!cols) {
+        cols = new Set(
+          (db.prepare(`PRAGMA table_info(${table});`).all() as Array<{ name: string }>).map((r) => r.name)
+        );
+        colsByTable.set(table, cols);
+      }
+      if (!cols.has(col)) {
         db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def};`);
+        cols.add(col);
       }
     };
     ensureCol('profiles', 'app_bindings_json', "TEXT NOT NULL DEFAULT '[]'");
@@ -439,6 +451,8 @@ export class SummonSqliteStore {
     ensureCol('zones', 'minimized_card_ids_json', "TEXT NOT NULL DEFAULT '[]'");
     ensureCol('cards', 'presets_json', "TEXT NOT NULL DEFAULT '[]'");
     ensureCol('cards', 'type_payload_json', "TEXT NOT NULL DEFAULT '{}'");
+    ensureCol('cards', 'dark_background_color_hex', 'TEXT');
+    ensureCol('cards', 'dark_foreground_color_hex', 'TEXT');
     ensureCol('local_device_state', 'hold_to_peek_enabled', 'INTEGER NOT NULL DEFAULT 1');
     ensureCol('local_device_state', 'hold_to_peek_ms', 'INTEGER NOT NULL DEFAULT 550');
     ensureCol('local_device_state', 'peek_shortcuts_by_os_json', "TEXT NOT NULL DEFAULT '{}'");
@@ -446,6 +460,7 @@ export class SummonSqliteStore {
     ensureCol('local_device_state', 'restore_pins_on_launch', 'INTEGER NOT NULL DEFAULT 1');
     ensureCol('local_device_state', 'custom_cli_agents_json', "TEXT NOT NULL DEFAULT '[]'");
     ensureCol('local_device_state', 'has_completed_onboarding', 'INTEGER NOT NULL DEFAULT 0');
+    ensureCol('local_device_state', 'developer_mode', 'INTEGER NOT NULL DEFAULT 0');
     ensureCol('local_device_state', 'cached_pro_unlocked', 'INTEGER NOT NULL DEFAULT 0');
     ensureCol('local_device_state', 'cached_period_end_ms', 'INTEGER');
     ensureCol('card_local_overrides', 'bookmarks_by_key_json', "TEXT NOT NULL DEFAULT '{}'");
@@ -496,6 +511,9 @@ export class SummonSqliteStore {
       if (profiles.length === 0) return false;
 
       const profileIds = new Set(profiles.map((p) => p.id));
+      const zones = (Array.isArray(rawStore.zones) ? rawStore.zones : [])
+        .map(decodeSpatialZone)
+        .filter((z): z is SpatialZone => z !== null && profileIds.has(z.profileId));
       const cards = (Array.isArray(rawStore.cards) ? rawStore.cards : [])
         .map(decodeCard)
         .filter((c): c is Card => c !== null && profileIds.has(c.profileId));
@@ -511,7 +529,7 @@ export class SummonSqliteStore {
       }
 
       this.replaceWorkspaceAtomic(
-        { schemaVersion: CURRENT_SCHEMA_VERSION, profiles, cards, settings },
+        { schemaVersion: CURRENT_SCHEMA_VERSION, profiles, zones, cards, settings },
         local,
         this.getSyncMetadata()
       );
@@ -531,15 +549,16 @@ export class SummonSqliteStore {
       // Upsert surviving rows before pruning removed IDs so ON DELETE CASCADE never wipes
       // machine-local card_local_overrides or card_drafts for cards that still exist.
       const upsertProfile = this.stmt(`
-        INSERT INTO profiles (id, name, created_at_ms, updated_at_ms, creation_order, master_list_frame_json, master_list_scroll_offset, app_bindings_json, sync_enabled, server_rev, field_timestamps_json)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 0, '{}')
+        INSERT INTO profiles (id, name, created_at_ms, updated_at_ms, creation_order, master_list_frame_json, master_list_scroll_offset, app_bindings_json, sync_enabled, server_rev, field_timestamps_json, extra_fields_json)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 0, '{}', ?)
         ON CONFLICT(id) DO UPDATE SET
           name = excluded.name,
           updated_at_ms = excluded.updated_at_ms,
           creation_order = excluded.creation_order,
           master_list_frame_json = excluded.master_list_frame_json,
           master_list_scroll_offset = excluded.master_list_scroll_offset,
-          app_bindings_json = excluded.app_bindings_json;
+          app_bindings_json = excluded.app_bindings_json,
+          extra_fields_json = excluded.extra_fields_json;
       `);
       const survivingProfileIds = new Set<string>();
       for (const p of portable.profiles) {
@@ -552,7 +571,8 @@ export class SummonSqliteStore {
           p.creationOrder,
           JSON.stringify(p.masterListFrame),
           p.masterListScrollOffset,
-          JSON.stringify(p.appBindings ?? [])
+          JSON.stringify(p.appBindings ?? []),
+          JSON.stringify(p._unknownFields ?? {})
         );
       }
 
@@ -597,10 +617,10 @@ export class SummonSqliteStore {
           label_mode, show_title_on_card, symbol_name, image_asset_id,
           terminal_directory, terminal_command, terminal_shell, show_mini_terminal,
           browser_url, browser_expanded_frame_json, presets_json, type_payload_json,
-          background_color_hex, foreground_color_hex, color_preset_id,
+          background_color_hex, foreground_color_hex, dark_background_color_hex, dark_foreground_color_hex, color_preset_id,
           is_dedicated_visible, has_been_displayed, frame_json, z_index,
-          sync_mode, server_rev, field_timestamps_json, created_at_ms, updated_at_ms
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced', 0, '{}', ?, ?)
+          sync_mode, server_rev, field_timestamps_json, extra_fields_json, created_at_ms, updated_at_ms
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced', 0, '{}', ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           profile_id = excluded.profile_id,
           card_type = excluded.card_type,
@@ -621,11 +641,14 @@ export class SummonSqliteStore {
           type_payload_json = excluded.type_payload_json,
           background_color_hex = excluded.background_color_hex,
           foreground_color_hex = excluded.foreground_color_hex,
+          dark_background_color_hex = excluded.dark_background_color_hex,
+          dark_foreground_color_hex = excluded.dark_foreground_color_hex,
           color_preset_id = excluded.color_preset_id,
           is_dedicated_visible = excluded.is_dedicated_visible,
           has_been_displayed = excluded.has_been_displayed,
           frame_json = excluded.frame_json,
           z_index = excluded.z_index,
+          extra_fields_json = excluded.extra_fields_json,
           updated_at_ms = excluded.updated_at_ms;
       `);
       const survivingCardIds = new Set<string>();
@@ -652,11 +675,14 @@ export class SummonSqliteStore {
           JSON.stringify(c.typePayload ?? {}),
           c.backgroundColorHex,
           c.foregroundColorHex,
+          c.darkBackgroundColorHex ?? null,
+          c.darkForegroundColorHex ?? null,
           c.colorPresetId ?? null,
           c.isDedicatedVisible ? 1 : 0,
           c.hasBeenDisplayedOnCanvas ? 1 : 0,
           JSON.stringify(c.frame),
           c.zIndex,
+          JSON.stringify(c._unknownFields ?? {}),
           Date.parse(c.createdAt) || nowMs,
           Date.parse(c.updatedAt) || nowMs
         );
@@ -824,8 +850,8 @@ export class SummonSqliteStore {
       INSERT INTO profiles (
         id, name, created_at_ms, updated_at_ms, creation_order,
         master_list_frame_json, master_list_scroll_offset, app_bindings_json,
-        sync_enabled, server_rev, field_timestamps_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+        sync_enabled, server_rev, field_timestamps_json, extra_fields_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         name = excluded.name,
         updated_at_ms = excluded.updated_at_ms,
@@ -835,7 +861,8 @@ export class SummonSqliteStore {
         app_bindings_json = excluded.app_bindings_json,
         sync_enabled = 1,
         server_rev = excluded.server_rev,
-        field_timestamps_json = excluded.field_timestamps_json;
+        field_timestamps_json = excluded.field_timestamps_json,
+        extra_fields_json = excluded.extra_fields_json;
     `).run(
       profile.id,
       profile.name,
@@ -846,7 +873,8 @@ export class SummonSqliteStore {
       profile.masterListScrollOffset,
       JSON.stringify(profile.appBindings ?? []),
       meta.serverRev,
-      JSON.stringify(meta.fieldTimestamps)
+      JSON.stringify(meta.fieldTimestamps),
+      JSON.stringify(profile._unknownFields ?? {})
     );
   }
 
@@ -914,10 +942,10 @@ export class SummonSqliteStore {
         label_mode, show_title_on_card, symbol_name, image_asset_id,
         terminal_directory, terminal_command, terminal_shell, show_mini_terminal,
         browser_url, browser_expanded_frame_json, presets_json, type_payload_json,
-        background_color_hex, foreground_color_hex, color_preset_id,
+        background_color_hex, foreground_color_hex, dark_background_color_hex, dark_foreground_color_hex, color_preset_id,
         is_dedicated_visible, has_been_displayed, frame_json, z_index,
-        sync_mode, server_rev, field_timestamps_json, created_at_ms, updated_at_ms
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced', ?, ?, ?, ?)
+        sync_mode, server_rev, field_timestamps_json, extra_fields_json, created_at_ms, updated_at_ms
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced', ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         profile_id = excluded.profile_id,
         card_type = excluded.card_type,
@@ -938,6 +966,8 @@ export class SummonSqliteStore {
         type_payload_json = excluded.type_payload_json,
         background_color_hex = excluded.background_color_hex,
         foreground_color_hex = excluded.foreground_color_hex,
+        dark_background_color_hex = excluded.dark_background_color_hex,
+        dark_foreground_color_hex = excluded.dark_foreground_color_hex,
         color_preset_id = excluded.color_preset_id,
         is_dedicated_visible = excluded.is_dedicated_visible,
         has_been_displayed = excluded.has_been_displayed,
@@ -946,6 +976,7 @@ export class SummonSqliteStore {
         sync_mode = 'synced',
         server_rev = excluded.server_rev,
         field_timestamps_json = excluded.field_timestamps_json,
+        extra_fields_json = excluded.extra_fields_json,
         updated_at_ms = excluded.updated_at_ms;
     `).run(
       card.id,
@@ -968,6 +999,8 @@ export class SummonSqliteStore {
       JSON.stringify(card.typePayload ?? {}),
       card.backgroundColorHex,
       card.foregroundColorHex,
+      card.darkBackgroundColorHex ?? null,
+      card.darkForegroundColorHex ?? null,
       card.colorPresetId ?? null,
       card.isDedicatedVisible ? 1 : 0,
       card.hasBeenDisplayedOnCanvas ? 1 : 0,
@@ -975,6 +1008,7 @@ export class SummonSqliteStore {
       card.zIndex,
       meta.serverRev,
       JSON.stringify(meta.fieldTimestamps),
+      JSON.stringify(card._unknownFields ?? {}),
       Date.parse(card.createdAt) || nowMs,
       Date.parse(card.updatedAt) || nowMs
     );
@@ -1109,15 +1143,32 @@ export class SummonSqliteStore {
       return { portable: fresh.portable, local: fresh.local, syncMetadata: meta };
     }
 
-    const profiles: Profile[] = profileRows.map((r) => ({
-      id: String(r.id),
-      name: String(r.name),
-      createdAt: new Date(Number(r.created_at_ms)).toISOString(),
-      creationOrder: Number(r.creation_order),
-      masterListFrame: JSON.parse(String(r.master_list_frame_json)),
-      masterListScrollOffset: Number(r.master_list_scroll_offset),
-      appBindings: JSON.parse(String(r.app_bindings_json ?? '[]')),
-    }));
+    const parseUnknownFields = (raw: unknown): Record<string, unknown> | undefined => {
+      if (typeof raw !== 'string' || !raw || raw === '{}') return undefined;
+      try {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Object.keys(parsed).length > 0) {
+          return parsed as Record<string, unknown>;
+        }
+      } catch {
+        // Ignore malformed extra fields
+      }
+      return undefined;
+    };
+
+    const profiles: Profile[] = profileRows.map((r) => {
+      const extras = parseUnknownFields(r.extra_fields_json);
+      return {
+        id: String(r.id),
+        name: String(r.name),
+        createdAt: new Date(Number(r.created_at_ms)).toISOString(),
+        creationOrder: Number(r.creation_order),
+        masterListFrame: JSON.parse(String(r.master_list_frame_json)),
+        masterListScrollOffset: Number(r.master_list_scroll_offset),
+        appBindings: JSON.parse(String(r.app_bindings_json ?? '[]')),
+        ...(extras ? { _unknownFields: extras } : {}),
+      };
+    });
 
     const zoneRows = this.db
       .prepare('SELECT * FROM zones ORDER BY z_index ASC, created_at_ms ASC;')
@@ -1173,6 +1224,8 @@ export class SummonSqliteStore {
         typePayload: parsedPayload,
         backgroundColorHex: String(r.background_color_hex),
         foregroundColorHex: String(r.foreground_color_hex),
+        darkBackgroundColorHex: r.dark_background_color_hex ? String(r.dark_background_color_hex) : null,
+        darkForegroundColorHex: r.dark_foreground_color_hex ? String(r.dark_foreground_color_hex) : null,
         colorPresetId: r.color_preset_id ? String(r.color_preset_id) : null,
         isDedicatedVisible: Number(r.is_dedicated_visible) !== 0,
         hasBeenDisplayedOnCanvas: Number(r.has_been_displayed) !== 0,
@@ -1180,6 +1233,7 @@ export class SummonSqliteStore {
         zIndex: Number(r.z_index ?? 0),
         createdAt: new Date(Number(r.created_at_ms)).toISOString(),
         updatedAt: new Date(Number(r.updated_at_ms)).toISOString(),
+        ...(parseUnknownFields(r.extra_fields_json) ? { _unknownFields: parseUnknownFields(r.extra_fields_json) } : {}),
       };
     });
 
@@ -1251,6 +1305,7 @@ export class SummonSqliteStore {
           restorePinsOnLaunch: localRow.restore_pins_on_launch !== undefined ? Number(localRow.restore_pins_on_launch) !== 0 : true,
           customCLIAgents: JSON.parse(String(localRow.custom_cli_agents_json ?? '[]')),
           hasCompletedOnboarding: Number(localRow.has_completed_onboarding ?? 0) !== 0,
+          developerMode: Number(localRow.developer_mode ?? 0) !== 0,
           cardLocalOverrides,
           drafts,
         }
@@ -1461,15 +1516,16 @@ export class SummonSqliteStore {
         INSERT INTO profiles (
           id, name, created_at_ms, updated_at_ms, creation_order,
           master_list_frame_json, master_list_scroll_offset, app_bindings_json,
-          sync_enabled, server_rev, field_timestamps_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 0, '{}')
+          sync_enabled, server_rev, field_timestamps_json, extra_fields_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 0, '{}', ?)
         ON CONFLICT(id) DO UPDATE SET
           name = excluded.name,
           updated_at_ms = excluded.updated_at_ms,
           creation_order = excluded.creation_order,
           master_list_frame_json = excluded.master_list_frame_json,
           master_list_scroll_offset = excluded.master_list_scroll_offset,
-          app_bindings_json = excluded.app_bindings_json;
+          app_bindings_json = excluded.app_bindings_json,
+          extra_fields_json = excluded.extra_fields_json;
       `).run(
       profile.id,
       profile.name,
@@ -1478,7 +1534,8 @@ export class SummonSqliteStore {
       profile.creationOrder,
       JSON.stringify(profile.masterListFrame),
       profile.masterListScrollOffset,
-      JSON.stringify(profile.appBindings ?? [])
+      JSON.stringify(profile.appBindings ?? []),
+      JSON.stringify(profile._unknownFields ?? {})
     );
   }
 
@@ -1530,10 +1587,10 @@ export class SummonSqliteStore {
           label_mode, show_title_on_card, symbol_name, image_asset_id,
           terminal_directory, terminal_command, terminal_shell, show_mini_terminal,
           browser_url, browser_expanded_frame_json, presets_json, type_payload_json,
-          background_color_hex, foreground_color_hex, color_preset_id,
+          background_color_hex, foreground_color_hex, dark_background_color_hex, dark_foreground_color_hex, color_preset_id,
           is_dedicated_visible, has_been_displayed, frame_json, z_index,
-          sync_mode, server_rev, field_timestamps_json, created_at_ms, updated_at_ms
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced', 0, '{}', ?, ?)
+          sync_mode, server_rev, field_timestamps_json, extra_fields_json, created_at_ms, updated_at_ms
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced', 0, '{}', ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           profile_id = excluded.profile_id,
           card_type = excluded.card_type,
@@ -1554,11 +1611,14 @@ export class SummonSqliteStore {
           type_payload_json = excluded.type_payload_json,
           background_color_hex = excluded.background_color_hex,
           foreground_color_hex = excluded.foreground_color_hex,
+          dark_background_color_hex = excluded.dark_background_color_hex,
+          dark_foreground_color_hex = excluded.dark_foreground_color_hex,
           color_preset_id = excluded.color_preset_id,
           is_dedicated_visible = excluded.is_dedicated_visible,
           has_been_displayed = excluded.has_been_displayed,
           frame_json = excluded.frame_json,
           z_index = excluded.z_index,
+          extra_fields_json = excluded.extra_fields_json,
           updated_at_ms = excluded.updated_at_ms;
       `).run(
       card.id,
@@ -1581,11 +1641,14 @@ export class SummonSqliteStore {
       JSON.stringify(card.typePayload ?? {}),
       card.backgroundColorHex,
       card.foregroundColorHex,
+      card.darkBackgroundColorHex ?? null,
+      card.darkForegroundColorHex ?? null,
       card.colorPresetId ?? null,
       card.isDedicatedVisible ? 1 : 0,
       card.hasBeenDisplayedOnCanvas ? 1 : 0,
       JSON.stringify(card.frame),
       card.zIndex,
+      JSON.stringify(card._unknownFields ?? {}),
       Date.parse(card.createdAt) || nowMs,
       Date.parse(card.updatedAt) || nowMs
     );
@@ -2189,10 +2252,10 @@ export class SummonSqliteStore {
         launch_at_login, show_in_dock_or_taskbar, auto_paste_enabled, default_terminal_shell,
         terminal_ctrl_c_copies_selected, last_selected_profile_id,
         hold_to_peek_enabled, hold_to_peek_ms, peek_shortcuts_by_os_json,
-        auto_switch_profiles, restore_pins_on_launch, custom_cli_agents_json, has_completed_onboarding,
+        auto_switch_profiles, restore_pins_on_launch, custom_cli_agents_json, has_completed_onboarding, developer_mode,
         sync_cursor, last_synced_at_ms,
         cached_plan, cached_pro_unlocked, cached_trial_ends_at_ms, cached_entitlement_status, cached_entitlement_source, cached_period_end_ms, cached_archive_until_ms
-      ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(singleton_id) DO UPDATE SET
         device_id = excluded.device_id,
         owner_user_id = excluded.owner_user_id,
@@ -2211,6 +2274,7 @@ export class SummonSqliteStore {
         restore_pins_on_launch = excluded.restore_pins_on_launch,
         custom_cli_agents_json = excluded.custom_cli_agents_json,
         has_completed_onboarding = excluded.has_completed_onboarding,
+        developer_mode = excluded.developer_mode,
         sync_cursor = excluded.sync_cursor,
         last_synced_at_ms = excluded.last_synced_at_ms,
         cached_plan = excluded.cached_plan,
@@ -2238,6 +2302,7 @@ export class SummonSqliteStore {
       (local.restorePinsOnLaunch ?? true) ? 1 : 0,
       JSON.stringify(local.customCLIAgents ?? []),
       local.hasCompletedOnboarding ? 1 : 0,
+      local.developerMode ? 1 : 0,
       meta.syncCursor,
       meta.lastSyncedAtMs,
       meta.cachedPlan,

@@ -3,6 +3,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
+import { resolveCardColors } from '../../shared/colorPalette';
 import {
   adaptedMasterListFrame,
   clampedSnappedOrigin,
@@ -10,7 +11,9 @@ import {
 import { SEARCH_TIER_LABEL, searchIndexedCards } from '../../shared/searchEngine';
 import { CARD_TYPE_META, MIN_MASTER_LIST_SIZE, StoredRect } from '../../shared/types';
 import { IconGlyph } from '../components/IconGlyph';
+import { PlatformBrandBadge } from '../components/InstantTooltip';
 import { useCanvasStore } from '../store/useCanvasStore';
+import { useResolvedTheme } from '../theme/ThemeProvider';
 import { EdgeResizeOverlay } from './EdgeResizeOverlay';
 
 export const MasterListPanel: React.FC = () => {
@@ -25,6 +28,7 @@ export const MasterListPanel: React.FC = () => {
   const cardOverrides = useCanvasStore((s) => s.local.cardLocalOverrides);
   const syncStatus = useCanvasStore((s) => s.syncStatus);
   const themePopoverOpen = useCanvasStore((s) => s.themePopoverOpen);
+  const resolvedTheme = useResolvedTheme();
 
   const isFocusedSurface = useCanvasStore((s) => s.focusedSurface.kind === 'masterList');
   const focusSurface = useCanvasStore((s) => s.focusSurface);
@@ -425,8 +429,8 @@ export const MasterListPanel: React.FC = () => {
                         width: 22,
                         height: 22,
                         borderRadius: 6,
-                        background: card.backgroundColorHex,
-                        color: card.foregroundColorHex,
+                        background: resolveCardColors(card, resolvedTheme.isDark).backgroundHex,
+                        color: resolveCardColors(card, resolvedTheme.isDark).foregroundHex,
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
@@ -435,6 +439,11 @@ export const MasterListPanel: React.FC = () => {
                     >
                       {isLive ? (
                         <span className="live-status-dot" />
+                      ) : card.cardType === 'ai_task' || card.cardType === 'ai_chat' ? (
+                        <PlatformBrandBadge
+                          providerId={(card.typePayload as { providerId?: string } | null)?.providerId}
+                          size={14}
+                        />
                       ) : (
                         <IconGlyph
                           symbolName={card.labelMode === 'icon' ? card.symbolName : CARD_TYPE_META[card.cardType].badgeIconName}
@@ -455,7 +464,7 @@ export const MasterListPanel: React.FC = () => {
                         }}
                       >
                         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {card.title}
+                          {card.title || CARD_TYPE_META[card.cardType].displayName}
                         </span>
                         {aiBadge === 'running' && (
                           <span style={{ fontSize: 10, color: 'var(--accent)', flexShrink: 0 }}>Running</span>

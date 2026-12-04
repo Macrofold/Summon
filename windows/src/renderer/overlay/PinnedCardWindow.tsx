@@ -2,9 +2,12 @@
 // Rendered when `overlay.html?pinnedCardId=<id>` is opened by `PinnedWindowManager`.
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { resolveCardColors, subtleBorderCss } from '../../shared/colorPalette';
 import { AIChatPayload, AITaskPayload, CARD_TYPE_META, LauncherPayload, MacroPayload } from '../../shared/types';
 import { IconGlyph } from '../components/IconGlyph';
+import { InstantTooltip, PlatformBrandBadge } from '../components/InstantTooltip';
 import { useCanvasStore } from '../store/useCanvasStore';
+import { useResolvedTheme } from '../theme/ThemeProvider';
 import { EmbeddedTerminal } from './EmbeddedTerminal';
 import { InlineMergeTagFillerModal } from './InlineMergeTagFillerModal';
 import { buildSafeQuickChatCommand, expandHomeDirectory } from './ai/AIQuickChatWindow';
@@ -29,9 +32,9 @@ export const PinnedCardWindow: React.FC<PinnedCardWindowProps> = ({ cardId }) =>
   const showToast = useCanvasStore((s) => s.showToast);
   const toast = useCanvasStore((s) => s.bannerToast);
   const [showControls, setShowControls] = useState(false);
+  const resolvedTheme = useResolvedTheme();
 
   const opacity = pinOverride?.opacity ?? 0.96;
-  const clickThrough = Boolean(pinOverride?.clickThrough);
   const hideFromCapture = Boolean(pinOverride?.hideFromCapture);
 
   const launchPinnedQuickChat = useCallback(
@@ -349,10 +352,15 @@ export const PinnedCardWindow: React.FC<PinnedCardWindowProps> = ({ cardId }) =>
   }
 
   const chatPayload = card.cardType === 'ai_chat' ? (card.typePayload as AIChatPayload | null) : null;
+  const aiProviderId =
+    card.cardType === 'ai_chat' || card.cardType === 'ai_task'
+      ? ((card.typePayload as { providerId?: string } | null)?.providerId ?? null)
+      : null;
+  const resolvedColors = resolveCardColors(card, resolvedTheme.isDark);
+  const borderCss = subtleBorderCss(resolvedColors.backgroundHex, false);
 
   return (
     <div
-      className="summon-panel"
       style={{
         width: '100vw',
         height: '100vh',
@@ -360,16 +368,17 @@ export const PinnedCardWindow: React.FC<PinnedCardWindowProps> = ({ cardId }) =>
         flexDirection: 'column',
         overflow: 'hidden',
         boxSizing: 'border-box',
-        borderRadius: 12,
-        border: clickThrough ? '1.5px dashed var(--accent)' : '1px solid var(--border)',
+        borderRadius: 'var(--radius-card, 14px)',
+        background: resolvedColors.backgroundHex,
+        color: resolvedColors.foregroundHex,
+        border: `1px solid ${borderCss}`,
       }}
     >
-      {/* Draggable Floating Pin Header */}
+      {/* Draggable Floating Pin Header matching DedicatedCard visual parity */}
       <div
         style={{
-          padding: '6px 8px',
-          background: 'var(--bg-header)',
-          borderBottom: '1px solid var(--border)',
+          padding: '6px 8px 4px',
+          background: 'transparent',
           display: 'flex',
           alignItems: 'center',
           gap: 6,
@@ -378,12 +387,16 @@ export const PinnedCardWindow: React.FC<PinnedCardWindowProps> = ({ cardId }) =>
           userSelect: 'none',
         }}
       >
-        <IconGlyph
-          symbolName={CARD_TYPE_META[card.cardType].badgeIconName}
-          fallbackCardType={card.cardType}
-          size={13}
-          style={{ flexShrink: 0, opacity: 0.85 }}
-        />
+        {aiProviderId ? (
+          <PlatformBrandBadge providerId={aiProviderId} size={15} />
+        ) : (
+          <IconGlyph
+            symbolName={CARD_TYPE_META[card.cardType].badgeIconName}
+            fallbackCardType={card.cardType}
+            size={13}
+            style={{ flexShrink: 0, opacity: 0.78 }}
+          />
+        )}
         <strong
           style={{
             fontSize: 12,
@@ -396,7 +409,7 @@ export const PinnedCardWindow: React.FC<PinnedCardWindowProps> = ({ cardId }) =>
           {card.title}
         </strong>
         {chatPayload && (
-          <span style={{ fontSize: 10, color: 'var(--text-secondary)' }}>{chatPayload.modelId}</span>
+          <span style={{ fontSize: 10, opacity: 0.7 }}>{chatPayload.modelId}</span>
         )}
         <div
           style={{
@@ -407,42 +420,36 @@ export const PinnedCardWindow: React.FC<PinnedCardWindowProps> = ({ cardId }) =>
             WebkitAppRegion: 'no-drag',
           }}
         >
-          <button
-            type="button"
-            className="summon-icon-btn"
-            title={clickThrough ? 'Click-Through ON (hold Alt to interact) — click to disable' : 'Enable Click-Through'}
-            onClick={() => void window.summon.pinSetClickThrough(card.id, !clickThrough)}
-            style={{ padding: '2px 4px', color: clickThrough ? 'var(--accent)' : undefined }}
-          >
-            <IconGlyph lucideName="MousePointerClick" size={12} />
-          </button>
-          <button
-            type="button"
-            className="summon-icon-btn"
-            title={hideFromCapture ? 'Hidden from Screen Share — click to show' : 'Hide from Screen Share'}
-            onClick={() => void window.summon.pinSetHideCapture(card.id, !hideFromCapture)}
-            style={{ padding: '2px 4px', color: hideFromCapture ? 'var(--accent)' : undefined }}
-          >
-            <IconGlyph lucideName={hideFromCapture ? 'EyeOff' : 'Eye'} size={12} />
-          </button>
-          <button
-            type="button"
-            className="summon-icon-btn"
-            title="Opacity controls"
-            onClick={() => setShowControls((v) => !v)}
-            style={{ padding: '2px 4px' }}
-          >
-            <IconGlyph lucideName="SlidersHorizontal" size={12} />
-          </button>
-          <button
-            type="button"
-            className="summon-icon-btn"
-            title="Unpin card"
-            onClick={() => void window.summon.pinToggle(card.id)}
-            style={{ padding: '2px 4px' }}
-          >
-            <IconGlyph lucideName="PinOff" size={12} />
-          </button>
+          <InstantTooltip label={hideFromCapture ? 'Hidden from Screen Share — click to show' : 'Hide from Screen Share'}>
+            <button
+              type="button"
+              className="summon-icon-btn"
+              onClick={() => void window.summon.pinSetHideCapture(card.id, !hideFromCapture)}
+              style={{ padding: '2px 4px', color: hideFromCapture ? 'var(--accent)' : resolvedColors.foregroundHex }}
+            >
+              <IconGlyph lucideName={hideFromCapture ? 'EyeOff' : 'Eye'} size={12} />
+            </button>
+          </InstantTooltip>
+          <InstantTooltip label="Opacity controls">
+            <button
+              type="button"
+              className="summon-icon-btn"
+              onClick={() => setShowControls((v) => !v)}
+              style={{ padding: '2px 4px', color: resolvedColors.foregroundHex }}
+            >
+              <IconGlyph lucideName="SlidersHorizontal" size={12} />
+            </button>
+          </InstantTooltip>
+          <InstantTooltip label="Unpin card">
+            <button
+              type="button"
+              className="summon-icon-btn"
+              onClick={() => void window.summon.pinToggle(card.id)}
+              style={{ padding: '2px 4px', color: resolvedColors.foregroundHex }}
+            >
+              <IconGlyph lucideName="PinOff" size={12} />
+            </button>
+          </InstantTooltip>
         </div>
       </div>
 
@@ -471,20 +478,6 @@ export const PinnedCardWindow: React.FC<PinnedCardWindowProps> = ({ cardId }) =>
           <span style={{ width: 32, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
             {Math.round(opacity * 100)}%
           </span>
-        </div>
-      )}
-
-      {clickThrough && (
-        <div
-          style={{
-            padding: '2px 8px',
-            fontSize: 10,
-            background: 'color-mix(in srgb, var(--accent) 14%, transparent)',
-            color: 'var(--text-secondary)',
-            borderBottom: '1px solid var(--border)',
-          }}
-        >
-          Click-Through ON — hold Alt while hovering to interact
         </div>
       )}
 

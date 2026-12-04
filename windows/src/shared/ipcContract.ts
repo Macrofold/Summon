@@ -90,6 +90,8 @@ export type WorkspaceMutation =
           | 'typePayload'
           | 'backgroundColorHex'
           | 'foregroundColorHex'
+          | 'darkBackgroundColorHex'
+          | 'darkForegroundColorHex'
           | 'colorPresetId'
           | 'isDedicatedVisible'
           | 'hasBeenDisplayedOnCanvas'

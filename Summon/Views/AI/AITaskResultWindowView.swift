@@ -789,21 +789,36 @@ struct AITaskResultWindowView: View {
                     HStack(spacing: 6) {
                         ForEach(pendingAttachmentPaths, id: \.self) { path in
                             HStack(spacing: 4) {
-                                Image(systemName: AIMessageContentParser.isImagePath(path) ? "photo" : "paperclip")
-                                    .font(.system(size: 10, weight: .semibold))
-                                    .foregroundStyle(theme.accent)
-                                Text(URL(fileURLWithPath: path).lastPathComponent)
-                                    .font(.system(size: 10.5, weight: .medium))
-                                    .foregroundStyle(theme.textPrimary)
-                                    .lineLimit(1)
+                                Button {
+                                    let url = URL(fileURLWithPath: path)
+                                    if FileManager.default.fileExists(atPath: path) {
+                                        NSWorkspace.shared.activateFileViewerSelecting([url])
+                                    }
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: AIMessageContentParser.isImagePath(path) ? "photo" : "paperclip")
+                                            .font(.system(size: 10, weight: .semibold))
+                                            .foregroundStyle(theme.accent)
+                                        Text(URL(fileURLWithPath: path).lastPathComponent)
+                                            .font(.system(size: 10.5, weight: .medium))
+                                            .foregroundStyle(theme.textPrimary)
+                                            .lineLimit(1)
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                                .summonTooltip("Reveal in Finder", subtitle: path)
                                 Button {
                                     pendingAttachmentPaths.removeAll { $0 == path }
+                                    if URL(fileURLWithPath: path).lastPathComponent.hasPrefix("summon-drop-") {
+                                        try? FileManager.default.removeItem(atPath: path)
+                                    }
                                 } label: {
                                     Image(systemName: "xmark")
                                         .font(.system(size: 8.5, weight: .bold))
                                         .foregroundStyle(theme.textTertiary)
                                 }
                                 .buttonStyle(.plain)
+                                .summonTooltip("Remove attachment")
                             }
                             .padding(.horizontal, 7)
                             .padding(.vertical, 3.5)

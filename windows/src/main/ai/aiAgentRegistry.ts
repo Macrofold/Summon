@@ -433,7 +433,7 @@ export class WindowsAIAgentRegistry {
     try {
       const { stdout } = await execFileAsync(
         'wsl.exe',
-        ['-d', distro, '--', 'bash', '-lc', `command -v ${exe}`],
+        ['-d', distro, '--', 'bash', '-lc', 'command -v -- "$1"', '_', exe],
         { timeout: 4500 },
       );
       const first = stdout.trim();

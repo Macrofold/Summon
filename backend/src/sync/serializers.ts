@@ -72,6 +72,8 @@ export function serializeCardWire(row: CardRow): Record<string, unknown> {
     browserExpandedFrame: row.browser_expanded_frame,
     backgroundColorHex: row.background_color_hex,
     foregroundColorHex: row.foreground_color_hex,
+    darkBackgroundColorHex: row.dark_background_color_hex ?? null,
+    darkForegroundColorHex: row.dark_foreground_color_hex ?? null,
     colorPresetId: row.color_preset_id,
     isDedicatedVisible: row.is_dedicated_visible,
     hasBeenDisplayedOnCanvas: row.has_been_displayed,

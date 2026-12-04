@@ -11,7 +11,7 @@ import Carbon
 /// - In the **Mac App Store** target (`Summon`, App-Sandboxed), `DIRECT_DISTRIBUTION` is NOT defined,
 ///   so zero Accessibility or CGEvent injection code is compiled into the App Store binary.
 /// - In the **Direct / Local** target (`SummonDirect`, non-sandboxed), `DIRECT_DISTRIBUTION` enables
-///   native Accessibility-backed `⌘V` synthesis via `.cgSessionEventTap` after restoring focus to the target application.
+///   native Accessibility-backed `⌘V` synthesis via `.cghidEventTap` after restoring focus to the target application.
 @MainActor
 public enum AutoPasteService {
     public static var isSupportedInBuild: Bool {
@@ -54,17 +54,24 @@ public enum AutoPasteService {
         let targetPid = targetApp?.processIdentifier
 
         Task { @MainActor in
-            // Wait up to 260 ms for the previous app to be frontmost
+            // Wait up to 260 ms for the previous app to be frontmost; abort safely if another app took focus.
             if let targetPid {
                 let deadline = ContinuousClock.now + .milliseconds(260)
                 while NSWorkspace.shared.frontmostApplication?.processIdentifier != targetPid,
                       ContinuousClock.now < deadline {
                     try? await Task.sleep(nanoseconds: 15_000_000)
                 }
+                guard NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPid else {
+                    return
+                }
             }
             // Wait for WindowServer to transfer key-window focus back from our non-activating NSPanel
             // into the underlying AppKit / Electron / Chromium text input before synthesizing ⌘V.
             try? await Task.sleep(nanoseconds: 120_000_000)
+            if let targetPid,
+               NSWorkspace.shared.frontmostApplication?.processIdentifier != targetPid {
+                return
+            }
             await postCommandV()
         }
         #endif

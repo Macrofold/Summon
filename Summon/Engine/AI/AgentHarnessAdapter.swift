@@ -842,7 +842,7 @@ public final class ProcessGroupCLIRunner: ActiveAITaskHandle, @unchecked Sendabl
                     }
                 }
             }
-            let errTail = stderrBuffer.drainRemaining()
+            let errTail = stderrBuffer.drainRemaining(keepSnapshot: true)
             if !errTail.isEmpty {
                 eventQueue.sync {
                     onEvent(.rawLine("[stderr] \(errTail)"))
@@ -964,12 +964,15 @@ public final class ProcessGroupCLIRunner: ActiveAITaskHandle, @unchecked Sendabl
 
     public func terminateImmediately() {
         let (group, pid, exited) = markCancelledAndSnapshot()
-        lock.lock()
-        let shouldClose = !stdinClosed
-        stdinClosed = true
-        lock.unlock()
-        if shouldClose {
-            try? stdinPipe?.fileHandleForWriting.close()
+        // Serialize stdinPipe close onto stdinQueue so concurrent Darwin.write calls never race on a closed FD.
+        stdinQueue.sync {
+            lock.lock()
+            let shouldClose = !stdinClosed
+            stdinClosed = true
+            lock.unlock()
+            if shouldClose {
+                try? stdinPipe?.fileHandleForWriting.close()
+            }
         }
         guard !exited else { return }
 
@@ -1019,12 +1022,15 @@ private final class LockedByteBuffer: @unchecked Sendable {
         return lines
     }
 
-    func drainRemaining() -> String {
+    func drainRemaining(keepSnapshot: Bool = false) -> String {
         lock.lock()
         defer { lock.unlock() }
         guard !lineBuffer.isEmpty else { return "" }
         let rem = String(decoding: lineBuffer, as: UTF8.self)
         lineBuffer.removeAll(keepingCapacity: false)
+        if keepSnapshot {
+            appendSnapshotLocked(rem + "\n")
+        }
         return rem
     }
 

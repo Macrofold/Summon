@@ -1,9 +1,8 @@
 // 10-layer Floating Spatial HUD Overlay Root with isolated Shift-snap <canvas>, hover description popover,
 // live Escape & Shift tracking, Expanded Browser chrome, modals, and deletion/clear-data confirmations.
 
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import {
-  GRID_SPACING,
   adaptedCardFrame,
   floatingDescriptionFrame,
 } from '../../shared/geometryAdapter';
@@ -30,64 +29,43 @@ import { AITaskResultWindow } from './ai/AITaskResultWindow';
 import { AIQuickChatWindow } from './ai/AIQuickChatWindow';
 import { SpatialZonesLayer } from './cards/SpatialZonesLayer';
 
-/** Isolated HTML5 <canvas> layer for 16-pt Shift grid dots & crosshair (zero React card re-renders!). */
+/** GPU-tiled 16-pt Shift alignment grid & snap crosshair (zero canvas redraws or card re-renders!). */
 const ShiftGridCanvasLayer: React.FC = () => {
   const shiftHeld = useCanvasStore((s) => s.shiftHeld);
   const activeSnapGuide = useCanvasStore((s) => s.activeSnapGuide);
-  const usableSize = useCanvasStore((s) => s.usableSize);
-  const resolved = useResolvedTheme();
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const visible = shiftHeld || activeSnapGuide !== null;
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas || !visible) return;
-    const dpr = window.devicePixelRatio || 1;
-    canvas.width = Math.max(1, Math.round(usableSize.width * dpr));
-    canvas.height = Math.max(1, Math.round(usableSize.height * dpr));
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, usableSize.width, usableSize.height);
-
-    // Subtle 16-pt grid dots
-    ctx.fillStyle = resolved.palette.gridDotHex;
-    ctx.globalAlpha = 0.28;
-    for (let x = GRID_SPACING; x < usableSize.width; x += GRID_SPACING) {
-      for (let y = GRID_SPACING; y < usableSize.height; y += GRID_SPACING) {
-        ctx.fillRect(x - 0.75, y - 0.75, 1.5, 1.5);
-      }
-    }
-
-    // Active crosshair on snapped edge/corner
-    if (activeSnapGuide) {
-      ctx.strokeStyle = resolved.palette.accentHex;
-      ctx.globalAlpha = 0.65;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(activeSnapGuide.x + 0.5, 0);
-      ctx.lineTo(activeSnapGuide.x + 0.5, usableSize.height);
-      ctx.moveTo(0, activeSnapGuide.y + 0.5);
-      ctx.lineTo(usableSize.width, activeSnapGuide.y + 0.5);
-      ctx.stroke();
-    }
-  }, [visible, activeSnapGuide, usableSize.width, usableSize.height, resolved.palette]);
-
   if (!visible) return null;
+
   return (
-    <canvas
-      ref={canvasRef}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        width: '100%',
-        height: '100%',
-        pointerEvents: 'none',
-        zIndex: 50,
-      }}
-    />
+    <div className="shift-grid-layer" aria-hidden="true">
+      {activeSnapGuide && (
+        <>
+          <div
+            style={{
+              position: 'fixed',
+              left: activeSnapGuide.x,
+              top: 0,
+              bottom: 0,
+              width: 1,
+              background: 'var(--accent)',
+              opacity: 0.65,
+            }}
+          />
+          <div
+            style={{
+              position: 'fixed',
+              top: activeSnapGuide.y,
+              left: 0,
+              right: 0,
+              height: 1,
+              background: 'var(--accent)',
+              opacity: 0.65,
+            }}
+          />
+        </>
+      )}
+    </div>
   );
 };
 
@@ -320,11 +298,11 @@ const ExchangeAndConfirmModalsLayer: React.FC = () => {
               display: 'flex',
               flexDirection: 'column',
               gap: 12,
-              border: '1.5px solid rgba(239, 68, 68, 0.55)',
+              boxShadow: '0 22px 54px rgba(0, 0, 0, 0.56), 0 4px 14px rgba(0, 0, 0, 0.32)',
             }}
           >
             <div style={{ fontWeight: 700, fontSize: 14.5 }}>
-              Delete “{deleteConfirmCard.title}”?
+              {deleteConfirmCard.title.trim() ? `Delete “${deleteConfirmCard.title}”?` : 'Delete this card?'}
             </div>
             <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
               {deleteBacklinks.length > 0 ? (
@@ -548,7 +526,9 @@ export const OverlayRoot: React.FC = () => {
         void window.summon.promotePeek?.();
       }
       if (e.key === 'Shift') {
-        setShiftHeld(true);
+        if (!isInputFocused()) {
+          setShiftHeld(true);
+        }
         return;
       }
       if (e.key === 'Escape' && !e.defaultPrevented) {
@@ -575,6 +555,11 @@ export const OverlayRoot: React.FC = () => {
         if (st.focusedSurface.kind === 'card' && !st.deleteConfirmCardId && !st.editingCardId) {
           e.preventDefault();
           st.setDeleteConfirmCardId(st.focusedSurface.cardId);
+          return;
+        }
+        if (st.focusedSurface.kind === 'zone' && !st.deleteConfirmCardId && !st.editingCardId) {
+          e.preventDefault();
+          void st.mutate({ type: 'deleteZone', zoneId: st.focusedSurface.zoneId, deleteContainedCards: false });
           return;
         }
       }

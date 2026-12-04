@@ -133,6 +133,8 @@ function buildCardSnapshot(card: {
   browser_url: string;
   background_color_hex: string;
   foreground_color_hex: string;
+  dark_background_color_hex?: string | null;
+  dark_foreground_color_hex?: string | null;
   color_preset_id: string | null;
   presets?: Record<string, unknown>[];
   type_payload?: Record<string, unknown>;
@@ -153,6 +155,8 @@ function buildCardSnapshot(card: {
     browserURL: card.browser_url,
     backgroundColorHex: card.background_color_hex,
     foregroundColorHex: card.foreground_color_hex,
+    darkBackgroundColorHex: card.dark_background_color_hex ?? null,
+    darkForegroundColorHex: card.dark_foreground_color_hex ?? null,
     colorPresetId: card.color_preset_id,
     presets: card.presets ?? [],
     typePayload: card.type_payload ?? {}
@@ -528,6 +532,8 @@ interface CardMergeShape {
   image_asset_id: string | null;
   background_color_hex: string;
   foreground_color_hex: string;
+  dark_background_color_hex: string | null;
+  dark_foreground_color_hex: string | null;
   color_preset_id: string | null;
   frame: StoredRect;
   z_index: number;
@@ -554,6 +560,8 @@ const CARD_FIELD_EXTRACTORS: Record<string, (c: CardMergeShape) => unknown> = {
     image_asset_id: c.image_asset_id,
     background_color_hex: c.background_color_hex,
     foreground_color_hex: c.foreground_color_hex,
+    dark_background_color_hex: c.dark_background_color_hex,
+    dark_foreground_color_hex: c.dark_foreground_color_hex,
     color_preset_id: c.color_preset_id
   }),
   frame: (c) => ({
@@ -596,6 +604,8 @@ const CARD_FIELD_APPLIERS: Record<
     if (s.image_asset_id !== undefined) t.image_asset_id = s.image_asset_id;
     if (s.background_color_hex !== undefined) t.background_color_hex = s.background_color_hex;
     if (s.foreground_color_hex !== undefined) t.foreground_color_hex = s.foreground_color_hex;
+    if (s.dark_background_color_hex !== undefined) t.dark_background_color_hex = s.dark_background_color_hex;
+    if (s.dark_foreground_color_hex !== undefined) t.dark_foreground_color_hex = s.dark_foreground_color_hex;
     if (s.color_preset_id !== undefined) t.color_preset_id = s.color_preset_id;
   },
   frame: (t, s) => {
@@ -700,6 +710,18 @@ function parseIncomingCardPatch(
       typeof p.foregroundColorHex === 'string'
         ? p.foregroundColorHex
         : fallback?.foreground_color_hex ?? '#FFFFFF',
+    dark_background_color_hex:
+      p.darkBackgroundColorHex === null
+        ? null
+        : typeof p.darkBackgroundColorHex === 'string'
+          ? p.darkBackgroundColorHex
+          : fallback?.dark_background_color_hex ?? null,
+    dark_foreground_color_hex:
+      p.darkForegroundColorHex === null
+        ? null
+        : typeof p.darkForegroundColorHex === 'string'
+          ? p.darkForegroundColorHex
+          : fallback?.dark_foreground_color_hex ?? null,
     color_preset_id:
       p.colorPresetId === null
         ? null
@@ -867,7 +889,8 @@ async function applyCardMutation(
          browser_url, browser_expanded_frame,
          background_color_hex, foreground_color_hex, color_preset_id,
          is_dedicated_visible, has_been_displayed, frame, z_index,
-         presets, type_payload, extra_fields, server_rev, field_timestamps, deleted_at, deleted_by_device_id, created_at, updated_at
+         presets, type_payload, extra_fields, server_rev, field_timestamps, deleted_at, deleted_by_device_id, created_at, updated_at,
+         dark_background_color_hex, dark_foreground_color_hex
        )
        VALUES (
          $1, $2, $3, $4, $5, $6, $7,
@@ -876,7 +899,8 @@ async function applyCardMutation(
          $16, $17,
          $18, $19, $20,
          $21, $22, $23, $24,
-         $25, $26, $27, 1, $28, NULL, NULL, $29, $30
+         $25, $26, $27, 1, $28, NULL, NULL, $29, $30,
+         $31, $32
        )`,
       [
         cardId,
@@ -908,7 +932,9 @@ async function applyCardMutation(
         incoming.extra_fields,
         packedMeta,
         createdAtIso,
-        now.toISOString()
+        now.toISOString(),
+        incoming.dark_background_color_hex,
+        incoming.dark_foreground_color_hex
       ]
     );
 
@@ -949,6 +975,8 @@ async function applyCardMutation(
       image_asset_id: existing.image_asset_id,
       background_color_hex: existing.background_color_hex,
       foreground_color_hex: existing.foreground_color_hex,
+      dark_background_color_hex: existing.dark_background_color_hex ?? null,
+      dark_foreground_color_hex: existing.dark_foreground_color_hex ?? null,
       color_preset_id: existing.color_preset_id,
       frame: existing.frame,
       z_index: existing.z_index,
@@ -1071,7 +1099,9 @@ async function applyCardMutation(
          deleted_at = NULL,
          deleted_by_device_id = NULL,
          updated_at = $28,
-         workspace_id = $29
+         workspace_id = $29,
+         dark_background_color_hex = $30,
+         dark_foreground_color_hex = $31
      WHERE id = $1 AND owner_user_id = $2`,
     [
       cardId,
@@ -1102,7 +1132,9 @@ async function applyCardMutation(
       outcome.nextServerRev,
       packedMeta,
       now.toISOString(),
-      targetWorkspaceId
+      targetWorkspaceId,
+      m.dark_background_color_hex,
+      m.dark_foreground_color_hex
     ]
   );
 

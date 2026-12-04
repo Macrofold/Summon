@@ -972,6 +972,7 @@ private struct InlineMergeTagTextSurface: NSViewRepresentable {
             isSynchronizing = true
             defer { isSynchronizing = false }
 
+            var resizedAny = false
             for (key, fields) in textFieldsByKey {
                 let val = session.values[key] ?? ""
                 let isWarn = session.emptyWarningKey == key
@@ -979,10 +980,15 @@ private struct InlineMergeTagTextSurface: NSViewRepresentable {
                     if tf.stringValue != val {
                         tf.stringValue = val
                         tf.invalidateIntrinsicContentSize()
+                        tf.setFrameSize(tf.intrinsicContentSize)
+                        resizedAny = true
                     }
                     tf.layer?.borderWidth = isWarn ? 1.5 : 1.0
                     tf.layer?.borderColor = (isWarn ? NSColor.systemOrange : accentColor.withAlphaComponent(0.45)).cgColor
                 }
+            }
+            if resizedAny {
+                invalidateFlowLayout()
             }
             for (key, views) in multilineViewsByKey {
                 let val = session.values[key] ?? ""

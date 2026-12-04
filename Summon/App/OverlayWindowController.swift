@@ -93,6 +93,14 @@ public struct OverlayPeekStateMachine: Sendable {
     }
 }
 
+/// Passive zero-hit-test first-responder sink mounted inside `OverlayPanel`.
+/// Prevents AppKit / SwiftUI from auto-focusing the first `.focusable` card whenever the panel becomes key,
+/// eliminating the brief auto-selection & hover-description flash on Summon open.
+private final class CanvasFocusSinkNSView: NSView {
+    override var acceptsFirstResponder: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
 /// Borderless non-activating floating NSPanel configured to appear over full-screen Spaces and Stage Manager
 /// without switching Spaces or stealing activation from the underlying app (§4.1, §4.3).
 final class OverlayPanel: NSPanel {
@@ -109,9 +117,31 @@ final class OverlayPanel: NSPanel {
     var onMouseDownSurfaceDetected: ((OverlayFocusedSurface) -> Bool)?
 
     private var focusRegions: [UUID: FocusRegionEntry] = [:]
+    private weak var focusSinkView: CanvasFocusSinkNSView?
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    func installCanvasFocusSink() {
+        guard let host = contentView else { return }
+        if let existing = focusSinkView, existing.superview === host {
+            initialFirstResponder = existing
+            return
+        }
+        let sink = CanvasFocusSinkNSView(frame: .zero)
+        host.addSubview(sink)
+        focusSinkView = sink
+        autorecalculatesKeyViewLoop = false
+        initialFirstResponder = sink
+    }
+
+    func resetFocusToCanvasSink() {
+        if let sink = focusSinkView, sink.window === self {
+            makeFirstResponder(sink)
+        } else {
+            makeFirstResponder(nil)
+        }
+    }
 
     func registerFocusRegion(
         id: UUID,
@@ -172,8 +202,8 @@ final class OverlayPanel: NSPanel {
             let hitSurface = resolveTopmostSurface(atWindowPoint: event.locationInWindow)
             if onMouseDownSurfaceDetected?(hitSurface) == true {
                 // Resign embedded first responder (e.g. WKWebView / NSTextField / SwiftTerm) from the
-                // previous surface; if the click targets a control in the new surface, super.sendEvent promotes it.
-                makeFirstResponder(nil)
+                // previous surface onto the passive canvas sink; if the click targets a control in the new surface, super.sendEvent promotes it.
+                resetFocusToCanvasSink()
             }
         }
         super.sendEvent(event)
@@ -200,6 +230,7 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
     private var previousFrontmostApp: NSRunningApplication?
     nonisolated(unsafe) private var workspaceObserver: NSObjectProtocol?
     nonisolated(unsafe) private var flagsMonitor: Any?
+    nonisolated(unsafe) private var globalFlagsMonitor: Any?
     nonisolated(unsafe) private var keyMonitor: Any?
     private var isAnimatingOut = false
     private var isOutwardFileDragActive = false
@@ -305,6 +336,9 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
         if let flagsMonitor {
             NSEvent.removeMonitor(flagsMonitor)
         }
+        if let globalFlagsMonitor {
+            NSEvent.removeMonitor(globalFlagsMonitor)
+        }
         if let keyMonitor {
             NSEvent.removeMonitor(keyMonitor)
         }
@@ -368,8 +402,9 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
             holdTimerTask?.cancel()
             holdTimerTask = nil
             store.isPeekingOverlay = false
+            panel?.resetFocusToCanvasSink()
             panel?.makeKey()
-            panel?.makeFirstResponder(nil)
+            panel?.resetFocusToCanvasSink()
         case .hideOverlay(let restorePreviousApp, let fastPeekFade):
             holdTimerTask?.cancel()
             holdTimerTask = nil
@@ -459,26 +494,17 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
 
         // 4. Instant (0 ms) reveal (§4.3) — zero lingering blur fade frames.
         // CRITICAL: In Hold-to-Peek (makeKeyImmediately == false), NEVER call panel.makeKey() so underlying app keeps focus!
+        // Resetting focus to the passive CanvasFocusSinkNSView BEFORE & AFTER makeKey() guarantees AppKit/SwiftUI
+        // never auto-selects the first card or flashes its hover description on open.
+        if !preserveActiveModal {
+            panel.resetFocusToCanvasSink()
+        }
         panel.alphaValue = 1.0
         panel.orderFrontRegardless()
         if makeKeyImmediately {
             panel.makeKey()
             if !preserveActiveModal {
-                panel.makeFirstResponder(nil)
-            }
-            DispatchQueue.main.async { [weak panel, weak store] in
-                guard let panel,
-                      let store,
-                      store.editingCardId == nil,
-                      !store.isQuickJumpOpen,
-                      store.activeFillerSession == nil,
-                      store.pendingLauncherConfirmCardId == nil,
-                      store.aiTaskManager.openResultWindowCardId == nil,
-                      store.aiQuickChatManager.expandedCardId == nil else { return }
-                panel.makeFirstResponder(nil)
-                if store.activeDescriptionCardId != nil {
-                    store.activeDescriptionCardId = nil
-                }
+                panel.resetFocusToCanvasSink()
             }
         }
     }
@@ -546,8 +572,9 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
             return
         }
 
-        // Instant (0 ms) dismiss: resign key and order out immediately so WindowServer skips
+        // Instant (0 ms) dismiss: resign key onto passive sink and order out immediately so WindowServer skips
         // 12+ full-screen backdrop-blur fade frames and returns focus to the target app cleanly.
+        panel.resetFocusToCanvasSink()
         panel.resignKey()
         panel.alphaValue = 0.0
         panel.orderOut(nil)
@@ -626,6 +653,7 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
         hostingView.frame = NSRect(origin: .zero, size: frame.size)
         hostingView.autoresizingMask = [.width, .height]
         newPanel.contentView = hostingView
+        newPanel.installCanvasFocusSink()
 
         self.panel = newPanel
         return newPanel
@@ -703,22 +731,39 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
         return false
     }
 
+    private func updateShiftGridState(shiftDown: Bool) {
+        guard isOverlayShown else { return }
+        let showGrid = shiftDown && !isTextOrEmbeddedSurfaceFocused()
+        if store.isShiftSnappingActive != showGrid {
+            store.isShiftSnappingActive = showGrid
+            if !showGrid && store.activeSnapPoint != nil {
+                store.activeSnapPoint = nil
+            }
+        }
+    }
+
     private func installLocalEventMonitors() {
         removeLocalEventMonitors()
+
+        // Sync initial Shift state right away in case Shift is already held when Summon opens.
+        updateShiftGridState(shiftDown: NSEvent.modifierFlags.contains(.shift))
 
         flagsMonitor = NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged]) { [weak self] event in
             let shiftDown = event.modifierFlags.contains(.shift)
             MainActor.assumeIsolated {
-                guard let self, self.isOverlayShown else { return }
-                let showGrid = shiftDown && !self.isTextOrEmbeddedSurfaceFocused()
-                if self.store.isShiftSnappingActive != showGrid {
-                    self.store.isShiftSnappingActive = showGrid
-                    if !showGrid && self.store.activeSnapPoint != nil {
-                        self.store.activeSnapPoint = nil
-                    }
-                }
+                self?.updateShiftGridState(shiftDown: shiftDown)
             }
             return event
+        }
+
+        // Because Summon runs as an `.accessory` app with a `.nonactivatingPanel`, `NSApp.isActive` is often false
+        // and standalone modifier presses (like holding Shift on the canvas) arrive on the global event stream.
+        // Passive `.flagsChanged` global monitoring is 100% App Store Sandbox-safe and uses zero Accessibility APIs.
+        globalFlagsMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged]) { [weak self] event in
+            let shiftDown = event.modifierFlags.contains(.shift)
+            Task { @MainActor [weak self] in
+                self?.updateShiftGridState(shiftDown: shiftDown)
+            }
         }
 
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
@@ -762,15 +807,24 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
                 return event
             }
 
-            // Delete / Forward-Delete deletes the currently focused canvas card (with prominent confirmation modal)
+            // Delete / Forward-Delete deletes the currently focused canvas card (with confirmation) or focused zone (keeping cards)
             if (event.keyCode == 51 || event.keyCode == 117),
                mods.intersection([.command, .option, .control]).isEmpty,
                !self.isTextOrEmbeddedSurfaceFocused(),
-               !self.store.hasActiveModalOrPopover,
-               case .card(let focusedCardId) = self.store.focusedSurface {
-                self.promotePeekToInteractiveIfNeeded()
-                self.store.requestDeleteCard(cardId: focusedCardId)
-                return nil
+               !self.store.hasActiveModalOrPopover {
+                switch self.store.focusedSurface {
+                case .card(let focusedCardId):
+                    self.promotePeekToInteractiveIfNeeded()
+                    self.store.requestDeleteCard(cardId: focusedCardId)
+                    return nil
+                case .zone(let focusedZoneId):
+                    self.promotePeekToInteractiveIfNeeded()
+                    self.store.deleteZone(zoneId: focusedZoneId, deleteContainedCards: false)
+                    self.store.clearFocusedSurface()
+                    return nil
+                default:
+                    break
+                }
             }
 
             // KeyCode 53 = Escape
@@ -784,6 +838,10 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
                     }
                     // Innermost-first Escape for inline Scratchpad editor: let it release focus / dismiss link bar first
                     if textView is MarkdownNSTextView {
+                        return event
+                    }
+                    // Innermost-first Escape for inline card/zone title editing on the canvas (when no modal/editor is open)
+                    if textView.isFieldEditor && !self.store.hasActiveModalOrPopover && self.store.editingCardId == nil {
                         return event
                     }
                 }
@@ -823,6 +881,10 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
         if let flagsMonitor {
             NSEvent.removeMonitor(flagsMonitor)
             self.flagsMonitor = nil
+        }
+        if let globalFlagsMonitor {
+            NSEvent.removeMonitor(globalFlagsMonitor)
+            self.globalFlagsMonitor = nil
         }
         if let keyMonitor {
             NSEvent.removeMonitor(keyMonitor)

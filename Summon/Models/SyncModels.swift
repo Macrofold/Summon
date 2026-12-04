@@ -89,6 +89,9 @@ public struct EntitlementState: Codable, Equatable, Hashable, Sendable {
 
     /// True whenever Personal Cloud Sync ($3.99/mo subscription or active 14-day trial) is active.
     public var hasCloudSync: Bool {
+        if source == .trial && !isTrialActive {
+            return false
+        }
         if let serverHasCloudSync {
             return serverHasCloudSync
         }
@@ -98,6 +101,9 @@ public struct EntitlementState: Codable, Equatable, Hashable, Sendable {
 
     /// True whenever local Pro features ($29 one-time unlock, active trial, or active Cloud Sync) are unlocked.
     public var hasLocalPro: Bool {
+        if source == .trial && !isTrialActive {
+            return proUnlockedPermanently
+        }
         if let serverHasLocalPro {
             return serverHasLocalPro || proUnlockedPermanently
         }
@@ -588,7 +594,8 @@ public struct TrashItemRecord: Codable, Equatable, Identifiable, Sendable {
     }
 
     public var daysRemaining: Int {
-        let remainingMs = max(0, expiresAtMs - Int64(Date().timeIntervalSince1970 * 1000))
+        let remainingMs = expiresAtMs - Int64(Date().timeIntervalSince1970 * 1000)
+        guard remainingMs > 0 else { return 0 }
         return max(1, Int(ceil(Double(remainingMs) / 86_400_000.0)))
     }
 }

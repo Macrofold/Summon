@@ -1,33 +1,8 @@
 import SwiftUI
 import AppKit
 
-/// Isolated GPU-only drag coordinate box so 120 Hz pointer movement ONLY updates the outer `.offset(x:y:)`
-/// without re-evaluating `DedicatedCardView.body` or calling `updateNSView` on child AppKit views!
-@MainActor
-@Observable
-private final class CardLiveDragState {
-    var liveOrigin: CGPoint? = nil
-    var isDragging: Bool = false
-}
-
-private struct CardPositionOffsetShell<Content: View>: View {
-    let baseOrigin: CGPoint
-    let zoneDragOffset: CGSize
-    let dragState: CardLiveDragState
-    let liveResizeOrigin: CGPoint?
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        let base = liveResizeOrigin ?? dragState.liveOrigin ?? baseOrigin
-        content()
-            .offset(x: base.x + zoneDragOffset.width, y: base.y + zoneDragOffset.height)
-    }
-}
-
-/// Freeform movable, 8-edge Shift-snappable dedicated canvas card supporting Snippet, Terminal, and Browser card types.
-/// Displays a clean header (Title + optional Icon/Image, with hero-scaled Icon/Image when title is hidden),
-/// top-left Card Type badge (with pulsating running glow for active Terminal / Browser cards),
-/// optional live mini terminal window on Terminal cards, and Open-in-Browser (↗) on Browser cards.
+/// Freeform movable, 8-edge Shift-snappable dedicated canvas card supporting Snippet, Terminal, Browser,
+/// Scratchpad, Checklist, File Board, Launcher, Macro, AI Task, and AI Chat card types.
 struct DedicatedCardView: View {
     let card: Card
     let displayFrame: CGRect
@@ -41,7 +16,8 @@ struct DedicatedCardView: View {
     @State private var isHovering = false
     @State private var isHoveringActionBody = false
     @State private var isHoveringFocusBar = false
-    @State private var dragState = CardLiveDragState()
+    @State private var isEditingTitle = false
+    @State private var dragState = LivePositionDragState()
     @State private var dragStartOrigin: CGPoint?
     @State private var rawDragOrigin: CGPoint?
 
@@ -65,12 +41,16 @@ struct DedicatedCardView: View {
     private var fgColor: Color { ColorPalette.color(fromHex: resolvedCardColors.foregroundHex) }
     private var bgColor: Color { ColorPalette.color(fromHex: resolvedCardColors.backgroundHex) }
 
+    private var allowsBlankTitle: Bool {
+        card.cardType == .scratchpad || card.cardType == .checklist || card.cardType == .fileBoard
+    }
+
     var body: some View {
         let size = activeSize
         let isDragging = dragState.isDragging
         let cornerRadius = min(theme.traits.cardCornerRadius, min(size.width, size.height) * 0.28)
         let isCompact = size.width < 118 || size.height < 78
-        let showEditControl = (isHovering || isCardFocused) && !isDragging && !isResizing
+        let showEditControl = (isHovering || isCardFocused) && !isDragging && !isResizing && !isEditingTitle
         let isRunning = store.isCardRunning(card)
         let terminalState = card.cardType == .terminal ? store.terminalViewState(for: card) : .hidden
         let showMiniTerm = card.cardType == .terminal && terminalState == .mini && size.height >= 100 && size.width >= 150
@@ -78,16 +58,16 @@ struct DedicatedCardView: View {
         let showInlineChecklist = card.cardType == .checklist && size.width >= 170 && size.height >= 110
         let showInlineFileBoard = card.cardType == .fileBoard && size.width >= 170 && size.height >= 110
         let isActionableHeaderCard = !showMiniTerm && !showInlineScratchpad && !showInlineChecklist && !showInlineFileBoard
-        // Only show hover action pill when hovering the interior body (below top focus bar & inside 6 pt resize rim)
-        // so moving the cursor across edges toward the top handlebar never flashes the overlay.
-        let showHoverActionOverlay = isActionableHeaderCard && isHoveringActionBody && !isHoveringFocusBar && !isDragging && !isResizing && !isJustCopied
+        // Only show hover action pill when hovering the interior body (below top focus bar & inside 7 pt resize rim)
+        // so moving the cursor across edges toward the top handlebar or editing the title inline never flashes the overlay.
+        let showHoverActionOverlay = isActionableHeaderCard && isHoveringActionBody && !isHoveringFocusBar && !isEditingTitle && !isDragging && !isResizing && !isJustCopied
         let isFocused = isCardFocused || isFocusedSurface
         let topFocusBarHeight: CGFloat = isCompact ? 18 : 24
         let currentBaseFrame = CGRect(origin: liveFrame?.origin ?? displayFrame.origin, size: size)
 
-        CardPositionOffsetShell(
+        PositionOffsetShell(
             baseOrigin: displayFrame.origin,
-            zoneDragOffset: zoneDragOffset,
+            extraOffset: zoneDragOffset,
             dragState: dragState,
             liveResizeOrigin: liveFrame?.origin
         ) {
@@ -99,25 +79,31 @@ struct DedicatedCardView: View {
                             size: size,
                             displayFrame: currentBaseFrame,
                             isCompact: isCompact,
-                            isRunning: isRunning
+                            isRunning: isRunning,
+                            isFocused: isFocused
                         )
                     } else if showInlineScratchpad || showInlineChecklist || showInlineFileBoard {
                         VStack(spacing: 0) {
-                            // Centered title header with generous clearance so top-left icon & top-right buttons never overlap.
-                            // Empty-title Scratchpad stays cleanly uncluttered.
+                            // Centered inline-editable title header (hover reveals pen icon; empty optional titles stay uncluttered until hovered).
                             ZStack {
                                 cardDragHitOverlay(activateOnClick: false)
 
-                                let trimmedTitle = card.title.trimmingCharacters(in: .whitespacesAndNewlines)
-                                if !(showInlineScratchpad && trimmedTitle.isEmpty) {
-                                    Text(trimmedTitle)
-                                        .font(.system(size: 12.5, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
-                                        .foregroundStyle(fgColor)
-                                        .lineLimit(1)
-                                        .truncationMode(.tail)
-                                        .padding(.horizontal, 42)
-                                        .allowsHitTesting(false)
-                                }
+                                InlineEditableCardTitleView(
+                                    title: card.title,
+                                    placeholder: "Add title…",
+                                    foregroundColor: fgColor,
+                                    font: .system(size: 12.5, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign),
+                                    alignment: .center,
+                                    lineLimit: 1,
+                                    maxFieldWidth: max(80, size.width - 104),
+                                    isParentHeaderHovered: isHoveringFocusBar,
+                                    showEmptyHintOnHover: true,
+                                    allowEmptyCommit: allowsBlankTitle,
+                                    opacityWhenIdle: isFocused ? 1.0 : 0.78,
+                                    isEditing: $isEditingTitle,
+                                    onCommit: { store.updateCardTitle(cardId: card.id, rawInput: $0) }
+                                )
+                                .padding(.horizontal, 42)
                             }
                             .frame(height: isCompact ? 30 : 34)
                             .contentShape(Rectangle())
@@ -135,31 +121,91 @@ struct DedicatedCardView: View {
                         }
                     } else {
                         ZStack(alignment: .top) {
-                            cardHeaderSurface(size: size, isCompact: isCompact)
+                            if isEditingTitle {
+                                VStack {
+                                    Spacer()
+                                    InlineEditableCardTitleView(
+                                        title: card.title,
+                                        placeholder: "Card title…",
+                                        foregroundColor: fgColor,
+                                        font: .system(size: isCompact ? 12.5 : 14.5, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign),
+                                        alignment: .center,
+                                        lineLimit: 1,
+                                        maxFieldWidth: max(80, size.width - 32),
+                                        isParentHeaderHovered: true,
+                                        showEmptyHintOnHover: false,
+                                        allowEmptyCommit: allowsBlankTitle,
+                                        isEditing: $isEditingTitle,
+                                        onCommit: { store.updateCardTitle(cardId: card.id, rawInput: $0) }
+                                    )
+                                    Spacer()
+                                }
+                                .frame(width: size.width, height: size.height)
+                            } else {
+                                CardHeaderOnlyContentView(
+                                    card: card,
+                                    size: size,
+                                    fgColor: fgColor,
+                                    isCompact: isCompact,
+                                    store: store
+                                )
                                 .allowsHitTesting(false)
 
-                            // Clickable/draggable body below the top focus bar with interior-only hover tracking
-                            // (insets 7 pt from left/right/bottom resize edges so edge hover never flashes the overlay!)
-                            cardDragHitOverlay(
-                                activateOnClick: true,
-                                hoverEdgeInset: 7,
-                                onHoverInteriorChanged: { inside in
-                                    isHoveringActionBody = inside
-                                }
-                            )
-                            .padding(.top, topFocusBarHeight)
-
-                            if showHoverActionOverlay {
-                                cardHoverActionOverlay(
-                                    isCompact: isCompact,
-                                    isRunning: isRunning,
-                                    cornerRadius: cornerRadius
+                                // Clickable/draggable body below the top focus bar with interior-only hover tracking
+                                // (insets 7 pt from left/right/bottom resize edges so edge hover never flashes the overlay!)
+                                cardDragHitOverlay(
+                                    activateOnClick: true,
+                                    hoverEdgeInset: 7,
+                                    onHoverInteriorChanged: { inside in
+                                        isHoveringActionBody = inside
+                                    }
                                 )
+                                .padding(.top, topFocusBarHeight)
+
+                                if showHoverActionOverlay {
+                                    let meta = hoverActionMeta(isRunning: isRunning)
+                                    CardHoverActionVeil(
+                                        symbol: meta.symbol,
+                                        label: meta.label,
+                                        foregroundColor: fgColor,
+                                        backgroundColor: bgColor,
+                                        cornerRadius: cornerRadius,
+                                        isCompact: isCompact
+                                    )
+                                }
                             }
                         }
                         // Full-width top focus/drag bar: clicking focuses/selects WITHOUT activating/copying; dragging moves card.
+                        // Hovering reveals a quick inline rename pen right in the top bar for instant 1-click title editing.
                         .overlay(alignment: .top) {
-                            cardDragHitOverlay(activateOnClick: false)
+                            if !isEditingTitle {
+                                ZStack {
+                                    cardDragHitOverlay(activateOnClick: false)
+
+                                    if isHoveringFocusBar && !isDragging && !isResizing && !isCompact {
+                                        Button {
+                                            isHoveringActionBody = false
+                                            isEditingTitle = true
+                                        } label: {
+                                            HStack(spacing: 3) {
+                                                Image(systemName: "pencil")
+                                                    .font(.system(size: 8.5, weight: .semibold))
+                                                Text("Rename")
+                                                    .font(.system(size: 9.5, weight: .semibold))
+                                            }
+                                            .foregroundStyle(fgColor.opacity(0.84))
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(Capsule().fill(fgColor.opacity(0.10)))
+                                        }
+                                        .buttonStyle(.plain)
+                                        .highPriorityGesture(TapGesture().onEnded {
+                                            isHoveringActionBody = false
+                                            isEditingTitle = true
+                                        })
+                                        .summonTooltip("Rename title inline")
+                                    }
+                                }
                                 .frame(width: size.width, height: topFocusBarHeight)
                                 .onHover { hovering in
                                     isHoveringFocusBar = hovering
@@ -167,6 +213,7 @@ struct DedicatedCardView: View {
                                         isHoveringActionBody = false
                                     }
                                 }
+                            }
                         }
                     }
                 }
@@ -183,28 +230,12 @@ struct DedicatedCardView: View {
                 // 1.5 Hover-revealed subtle short fading 1px gray top focus-bar hairline
                 //     ONLY on header-only cards (never on Mini-Terminal, Scratchpad, Checklist, or File Board;
                 //     automatically reappears on Terminal cards when the mini-terminal is hidden/closed).
-                if isActionableHeaderCard && isHovering && !isDragging && !isResizing {
-                    let lineWidth = min(54, max(28, size.width * 0.28))
-                    let peakOpacity = isHoveringFocusBar ? 0.36 : 0.22
-                    let midOpacity = isHoveringFocusBar ? 0.16 : 0.09
-                    Rectangle()
-                        .fill(
-                            LinearGradient(
-                                stops: [
-                                    .init(color: .clear, location: 0.0),
-                                    .init(color: Color.gray.opacity(midOpacity), location: 0.28),
-                                    .init(color: Color.gray.opacity(peakOpacity), location: 0.50),
-                                    .init(color: Color.gray.opacity(midOpacity), location: 0.72),
-                                    .init(color: .clear, location: 1.0)
-                                ],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                        )
-                        .frame(width: lineWidth, height: 1)
-                        .frame(width: size.width, alignment: .center)
-                        .offset(y: topFocusBarHeight)
-                        .allowsHitTesting(false)
+                if isActionableHeaderCard && isHovering && !isDragging && !isResizing && !isEditingTitle {
+                    CardTopFocusHairline(
+                        cardWidth: size.width,
+                        topFocusBarHeight: topFocusBarHeight,
+                        isHoveringFocusBar: isHoveringFocusBar
+                    )
                 }
 
                 // 2. Native macOS 8-edge & corner invisible resize perimeter (disabled while dragging for 120 Hz smoothness)
@@ -395,6 +426,13 @@ struct DedicatedCardView: View {
             .onChange(of: isCardFocused) { _, focused in
                 onFocusCardChanged(card.id, focused)
             }
+            .onChange(of: store.currentInvocationToken) { _, _ in
+                isHovering = false
+                isHoveringActionBody = false
+                isHoveringFocusBar = false
+                isEditingTitle = false
+                isCardFocused = false
+            }
             .onDisappear {
                 removeShiftMonitor()
             }
@@ -459,39 +497,6 @@ struct DedicatedCardView: View {
         case .scratchpad, .checklist, .fileBoard:
             return ("arrow.up.left.and.arrow.down.right", "Open")
         }
-    }
-
-    @ViewBuilder
-    private func cardHoverActionOverlay(isCompact: Bool, isRunning: Bool, cornerRadius: CGFloat) -> some View {
-        let meta = hoverActionMeta(isRunning: isRunning)
-        ZStack {
-            // Subtle translucent veil clipped cleanly to card cornerRadius so corners never show square artifacts!
-            bgColor.opacity(0.62)
-
-            HStack(spacing: 6) {
-                Image(systemName: meta.symbol)
-                    .font(.system(size: isCompact ? 13 : 15, weight: .semibold))
-                if !isCompact {
-                    Text(meta.label)
-                        .font(.system(size: 12, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
-                        .lineLimit(1)
-                }
-            }
-            .foregroundStyle(fgColor)
-            .padding(.horizontal, isCompact ? 9 : 13)
-            .padding(.vertical, isCompact ? 6 : 7)
-            .background(
-                Capsule()
-                    .fill(bgColor.opacity(0.92))
-                    .shadow(color: Color.black.opacity(0.18), radius: 8, y: 2)
-            )
-            .overlay(
-                Capsule()
-                    .strokeBorder(fgColor.opacity(0.28), lineWidth: 1)
-            )
-        }
-        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-        .allowsHitTesting(false)
     }
 
     @ViewBuilder
@@ -596,23 +601,34 @@ struct DedicatedCardView: View {
         size: CGSize,
         displayFrame: CGRect,
         isCompact: Bool,
-        isRunning: Bool
+        isRunning: Bool,
+        isFocused: Bool
     ) -> some View {
         let effectiveDir = store.effectiveTerminalConfig(for: card).effectiveDirectory
         let session = store.terminalManager.getOrCreateSession(for: card, workingDirectoryOverride: effectiveDir)
         let glowColor = ColorPalette.color(fromHex: store.settings.runningGlowColorHex)
 
         VStack(alignment: .leading, spacing: 6) {
-            // Draggable & clickable top header strip (centered title with safe clearance from corner badge & right buttons)
+            // Draggable & clickable top header strip (centered inline-editable title with safe clearance from corner badge & right buttons)
             ZStack {
                 cardDragHitOverlay(activateOnClick: false)
 
                 HStack(spacing: 6) {
-                    Text(card.displayShortTitle)
-                        .font(.system(size: 12.5, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
-                        .foregroundStyle(fgColor)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+                    InlineEditableCardTitleView(
+                        title: card.title,
+                        placeholder: card.cardType.defaultTitle,
+                        foregroundColor: fgColor,
+                        font: .system(size: 12.5, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign),
+                        alignment: .center,
+                        lineLimit: 1,
+                        maxFieldWidth: max(70, size.width - (isCompact ? 116 : 168)),
+                        isParentHeaderHovered: isHoveringFocusBar,
+                        showEmptyHintOnHover: false,
+                        allowEmptyCommit: false,
+                        opacityWhenIdle: isFocused ? 1.0 : 0.78,
+                        isEditing: $isEditingTitle,
+                        onCommit: { store.updateCardTitle(cardId: card.id, rawInput: $0) }
+                    )
 
                     if isRunning, let proc = session.runningProcessName {
                         Text(proc)
@@ -622,11 +638,11 @@ struct DedicatedCardView: View {
                             .padding(.vertical, 1.5)
                             .background(Capsule().fill(glowColor.opacity(0.16)))
                             .lineLimit(1)
+                            .allowsHitTesting(false)
                     }
                 }
                 .padding(.leading, isCompact ? 30 : 38)
                 .padding(.trailing, isCompact ? 74 : 112)
-                .allowsHitTesting(false)
             }
             .frame(height: isCompact ? 28 : 32)
             .contentShape(Rectangle())
@@ -661,137 +677,6 @@ struct DedicatedCardView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-    }
-
-    // MARK: - Pure Header-Only Card Layout (Title + Optional Icon/Image; Hero Icon/Image When Title Hidden)
-
-    @ViewBuilder
-    private func cardHeaderSurface(size: CGSize, isCompact: Bool) -> some View {
-        let padding: CGFloat = isCompact ? 10 : 18
-        let innerW = max(24, size.width - padding * 2)
-        let innerH = max(24, size.height - padding * 2)
-        let isWideStrip = size.width > size.height * 1.65 || size.height < 86
-        let hasValidSymbol = card.labelMode == .icon && card.symbolName.map(SymbolCatalog.isSymbolAvailable) == true
-        let resolvedImage: NSImage? = {
-            guard card.labelMode == .image else { return nil }
-            return card.imageAssetId.flatMap { store.cachedThumbnailOrLoadAsync(for: $0, maxPixelSize: 512) }
-        }()
-        let showTitle = card.showTitleOnCard || (!hasValidSymbol && resolvedImage == nil)
-
-        Group {
-            if hasValidSymbol, let sym = card.symbolName {
-                if showTitle {
-                    if isWideStrip {
-                        HStack(spacing: isCompact ? 7 : 11) {
-                            iconGlyph(sym, size: min(26, max(16, innerH * 0.48)), withBadge: !isCompact)
-                            titleText(innerW: innerW - 36, innerH: innerH, isCompact: isCompact, alignment: .leading)
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-                    } else {
-                        let iconSize = min(36, max(20, innerH * 0.30))
-                        VStack(spacing: isCompact ? 5 : 9) {
-                            iconGlyph(sym, size: iconSize, withBadge: innerH >= 100)
-                            titleText(innerW: innerW, innerH: innerH * 0.45, isCompact: isCompact, alignment: .center)
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-                    }
-                } else {
-                    let heroSize = min(78, max(26, min(innerW, innerH) * 0.56))
-                    Image(systemName: sym)
-                        .font(.system(size: heroSize, weight: .regular))
-                        .symbolRenderingMode(.hierarchical)
-                        .foregroundStyle(fgColor)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-                }
-            } else if let nsImg = resolvedImage {
-                if showTitle {
-                    if isWideStrip {
-                        let thumbSide = min(48, max(22, innerH * 0.78))
-                        HStack(spacing: 10) {
-                            Image(nsImage: nsImg)
-                                .resizable()
-                                .aspectRatio(contentMode: .fit)
-                                .frame(width: thumbSide, height: thumbSide)
-                                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                            titleText(innerW: innerW - thumbSide - 10, innerH: innerH, isCompact: isCompact, alignment: .leading)
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-                    } else {
-                        let maxImgH = max(28, innerH * 0.56)
-                        VStack(spacing: isCompact ? 5 : 8) {
-                            Image(nsImage: nsImg)
-                                .resizable()
-                                .aspectRatio(contentMode: .fit)
-                                .frame(maxWidth: innerW * 0.85, maxHeight: maxImgH)
-                                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                            titleText(innerW: innerW, innerH: innerH * 0.36, isCompact: isCompact, alignment: .center)
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-                    }
-                } else {
-                    Image(nsImage: nsImg)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .frame(maxWidth: innerW * 0.90, maxHeight: innerH * 0.88)
-                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-                }
-            } else {
-                titleText(
-                    innerW: innerW,
-                    innerH: innerH,
-                    isCompact: isCompact,
-                    alignment: .center,
-                    emphasized: true
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-            }
-        }
-        .padding(padding)
-    }
-
-    @ViewBuilder
-    private func iconGlyph(_ symbolName: String, size: CGFloat, withBadge: Bool) -> some View {
-        if withBadge {
-            let boxSize = size + 16
-            Image(systemName: symbolName)
-                .font(.system(size: size, weight: .medium))
-                .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(fgColor)
-                .frame(width: boxSize, height: boxSize)
-                .background(
-                    RoundedRectangle(cornerRadius: min(12, boxSize * 0.28), style: .continuous)
-                        .fill(fgColor.opacity(0.09))
-                )
-        } else {
-            Image(systemName: symbolName)
-                .font(.system(size: size, weight: .medium))
-                .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(fgColor)
-        }
-    }
-
-    @ViewBuilder
-    private func titleText(
-        innerW: CGFloat,
-        innerH: CGFloat,
-        isCompact: Bool,
-        alignment: TextAlignment,
-        emphasized: Bool = false
-    ) -> some View {
-        let baseSize: CGFloat = {
-            if isCompact { return 12.5 }
-            if emphasized { return min(18, max(14.5, innerW * 0.072)) }
-            return min(15.5, max(13, innerW * 0.065))
-        }()
-
-        Text(card.displayShortTitle)
-            .font(.system(size: baseSize, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
-            .foregroundStyle(fgColor)
-            .multilineTextAlignment(alignment)
-            .lineLimit(innerH < 44 ? 1 : (emphasized ? 3 : 2))
-            .truncationMode(.tail)
-            .minimumScaleFactor(0.85)
     }
 
     // MARK: - Shift-Snap Resize & Drag/Click Gestures

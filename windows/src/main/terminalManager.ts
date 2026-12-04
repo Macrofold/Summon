@@ -266,7 +266,7 @@ function buildWindowsShellList(wslExe: string | null, wslDistros: readonly strin
     });
   }
 
-  // 2. Windows PowerShell 5.1
+  // 2. Windows PowerShell 5.1 (avoid pushing duplicate entries when PowerShell 7 is absent)
   if (fs.existsSync(winPsExe)) {
     shells.push({
       id: foundPwsh ? 'windows-powershell' : 'powershell',
@@ -275,15 +275,6 @@ function buildWindowsShellList(wslExe: string | null, wslDistros: readonly strin
       executable: winPsExe,
       args: ['-NoLogo'],
     });
-    if (!foundPwsh) {
-      shells.push({
-        id: 'windows-powershell',
-        label: 'Windows PowerShell 5.1',
-        kind: 'windows-powershell',
-        executable: winPsExe,
-        args: ['-NoLogo'],
-      });
-    }
   }
 
   // 3. WSL + Dynamic installed distros

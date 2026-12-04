@@ -37,6 +37,8 @@ function extractSelectionSegments(editor: Editor): ContentSegment[] {
       node.content.forEach((child) => {
         if (child.isText && child.text) {
           out.push({ type: 'text', text: child.text });
+        } else if (child.type.name === 'hardBreak') {
+          out.push({ type: 'text', text: '\n' });
         } else if (child.type.name === 'cardReference') {
           out.push({
             type: 'reference',

@@ -138,6 +138,13 @@ export class WorkspaceController {
     suggestedAlternates: ['Alt+Space', 'Control+Shift+Space', 'Control+Alt+S'],
   };
   private pendingExternalImport: ValidatedImportPayload | null = null;
+  private lastUsedCardColor: {
+    backgroundColorHex: string;
+    foregroundColorHex: string;
+    darkBackgroundColorHex: string | null;
+    darkForegroundColorHex: string | null;
+    colorPresetId: string | null;
+  } | null = null;
 
   constructor(
     persistence: StorePersistence,
@@ -817,17 +824,35 @@ export class WorkspaceController {
     const maxZ = this.maxZByProfile.get(activeProfile.id) ?? 0;
     const frame = nextNewCardFrame(profileCardCount, usableSize, activeProfile.masterListFrame);
 
-    // Choose crisp visual defaults matching macOS CardBehaviorRegistry conventions
+    // Choose crisp visual defaults matching macOS CardBehaviorRegistry conventions;
+    // reuse last edited card color when present so repeated card creation matches user taste.
     const descriptor = getCardTypeDescriptor(cardType);
     const preset =
       CARD_COLOR_PRESETS.find((p) => p.id === descriptor.defaultColorPresetId) ?? PRESET_PORCELAIN;
+    const defaultColors = this.lastUsedCardColor ?? {
+      backgroundColorHex: preset.backgroundHex,
+      foregroundColorHex: preset.foregroundHex,
+      darkBackgroundColorHex: preset.darkBackgroundHex ?? null,
+      darkForegroundColorHex: preset.darkForegroundHex ?? null,
+      colorPresetId: preset.id,
+    };
+
+    const optionalTitle = cardType === 'scratchpad' || cardType === 'checklist' || cardType === 'file_board';
+    const resolvedTitle =
+      initialTitle !== undefined
+        ? optionalTitle
+          ? initialTitle.trim()
+          : initialTitle.trim() || CARD_TYPE_META[cardType].defaultTitle
+        : optionalTitle
+          ? ''
+          : CARD_TYPE_META[cardType].defaultTitle;
 
     const now = formatIso8601UtcSeconds();
     const card: Card = {
       id: newUpperUUID(),
       profileId: activeProfile.id,
       cardType,
-      title: initialTitle?.trim() || CARD_TYPE_META[cardType].defaultTitle,
+      title: resolvedTitle,
       cardDescription: '',
       segments: [],
       labelMode: 'text',
@@ -842,9 +867,11 @@ export class WorkspaceController {
       browserExpandedFrame: null,
       presets: [],
       typePayload: defaultPayloadForCardType(cardType),
-      backgroundColorHex: preset.backgroundHex,
-      foregroundColorHex: preset.foregroundHex,
-      colorPresetId: preset.id,
+      backgroundColorHex: defaultColors.backgroundColorHex,
+      foregroundColorHex: defaultColors.foregroundColorHex,
+      darkBackgroundColorHex: defaultColors.darkBackgroundColorHex,
+      darkForegroundColorHex: defaultColors.darkForegroundColorHex,
+      colorPresetId: defaultColors.colorPresetId,
       isDedicatedVisible: true,
       hasBeenDisplayedOnCanvas: true,
       frame,
@@ -890,7 +917,11 @@ export class WorkspaceController {
     const existing = this.cardsById[cardId];
     if (!existing) return { ok: false, error: 'Card not found.' };
 
-    if (patch.title !== undefined && patch.title.trim().length === 0) {
+    const optionalTitle =
+      existing.cardType === 'scratchpad' ||
+      existing.cardType === 'checklist' ||
+      existing.cardType === 'file_board';
+    if (patch.title !== undefined && !optionalTitle && patch.title.trim().length === 0) {
       return { ok: false, error: 'Card title cannot be empty.' };
     }
 
@@ -909,9 +940,23 @@ export class WorkspaceController {
         ? normalizeForStorage(patch.terminalDirectory, os.homedir())
         : existing.terminalDirectory;
 
+    const nextDarkBg =
+      patch.darkBackgroundColorHex === undefined
+        ? (existing.darkBackgroundColorHex ?? null)
+        : patch.darkBackgroundColorHex
+          ? normalizeHex(patch.darkBackgroundColorHex)
+          : null;
+    const nextDarkFg =
+      patch.darkForegroundColorHex === undefined
+        ? (existing.darkForegroundColorHex ?? null)
+        : patch.darkForegroundColorHex
+          ? normalizeHex(patch.darkForegroundColorHex)
+          : null;
+
     const updated: Card = {
       ...existing,
       ...patch,
+      title: patch.title !== undefined && optionalTitle ? patch.title.trim() : (patch.title ?? existing.title),
       terminalDirectory: normalizedTerminalDirectory,
       segments: nextSegments,
       backgroundColorHex: patch.backgroundColorHex
@@ -920,8 +965,26 @@ export class WorkspaceController {
       foregroundColorHex: patch.foregroundColorHex
         ? normalizeHex(patch.foregroundColorHex)
         : existing.foregroundColorHex,
+      darkBackgroundColorHex: nextDarkBg,
+      darkForegroundColorHex: nextDarkFg,
       updatedAt: formatIso8601UtcSeconds(),
     };
+
+    if (
+      patch.backgroundColorHex !== undefined ||
+      patch.foregroundColorHex !== undefined ||
+      patch.darkBackgroundColorHex !== undefined ||
+      patch.darkForegroundColorHex !== undefined ||
+      patch.colorPresetId !== undefined
+    ) {
+      this.lastUsedCardColor = {
+        backgroundColorHex: updated.backgroundColorHex,
+        foregroundColorHex: updated.foregroundColorHex,
+        darkBackgroundColorHex: updated.darkBackgroundColorHex ?? null,
+        darkForegroundColorHex: updated.darkForegroundColorHex ?? null,
+        colorPresetId: updated.colorPresetId ?? null,
+      };
+    }
 
     if (patch.typePayload !== undefined) {
       const requireProse = updated.cardType === 'ai_task' || updated.cardType === 'launcher';
@@ -1521,6 +1584,12 @@ export class WorkspaceController {
       typePayload: rev.snapshot.typePayload !== undefined ? rev.snapshot.typePayload : existing.typePayload,
       backgroundColorHex: normalizeHex(rev.snapshot.backgroundColorHex),
       foregroundColorHex: normalizeHex(rev.snapshot.foregroundColorHex),
+      darkBackgroundColorHex: rev.snapshot.darkBackgroundColorHex
+        ? normalizeHex(rev.snapshot.darkBackgroundColorHex)
+        : null,
+      darkForegroundColorHex: rev.snapshot.darkForegroundColorHex
+        ? normalizeHex(rev.snapshot.darkForegroundColorHex)
+        : null,
       colorPresetId: rev.snapshot.colorPresetId,
       updatedAt: formatIso8601UtcSeconds(),
     };
@@ -2551,6 +2620,8 @@ function detectChangedCardFieldGroups(
     patch.imageAssetId !== undefined ||
     patch.backgroundColorHex !== undefined ||
     patch.foregroundColorHex !== undefined ||
+    patch.darkBackgroundColorHex !== undefined ||
+    patch.darkForegroundColorHex !== undefined ||
     patch.colorPresetId !== undefined
   ) {
     groups.add('appearance');

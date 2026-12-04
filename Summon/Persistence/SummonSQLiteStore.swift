@@ -340,35 +340,44 @@ public final class SummonSQLiteStore {
             );
             CREATE INDEX IF NOT EXISTS idx_zones_profile ON zones(profile_id);
             """)
-        try ensureColumnExists(table: "profiles", column: "app_bindings_json", definition: "TEXT NOT NULL DEFAULT '[]'")
-        try ensureColumnExists(table: "zones", column: "tint", definition: "TEXT NOT NULL DEFAULT 'neutral'")
-        try ensureColumnExists(table: "zones", column: "is_minimized", definition: "INTEGER NOT NULL DEFAULT 0")
-        try ensureColumnExists(table: "zones", column: "minimized_card_ids_json", definition: "TEXT NOT NULL DEFAULT '[]'")
-        try ensureColumnExists(table: "cards", column: "presets_json", definition: "TEXT NOT NULL DEFAULT '[]'")
-        try ensureColumnExists(table: "cards", column: "type_payload_json", definition: "TEXT NOT NULL DEFAULT '{}'")
-        try ensureColumnExists(table: "cards", column: "dark_background_color_hex", definition: "TEXT")
-        try ensureColumnExists(table: "cards", column: "dark_foreground_color_hex", definition: "TEXT")
-        try ensureColumnExists(table: "local_device_state", column: "hold_to_peek_enabled", definition: "INTEGER NOT NULL DEFAULT 1")
-        try ensureColumnExists(table: "local_device_state", column: "hold_to_peek_ms", definition: "INTEGER NOT NULL DEFAULT 550")
-        try ensureColumnExists(table: "local_device_state", column: "peek_shortcuts_by_os_json", definition: "TEXT NOT NULL DEFAULT '{}'")
-        try ensureColumnExists(table: "local_device_state", column: "auto_switch_profiles", definition: "INTEGER NOT NULL DEFAULT 1")
-        try ensureColumnExists(table: "local_device_state", column: "restore_pins_on_launch", definition: "INTEGER NOT NULL DEFAULT 1")
-        try ensureColumnExists(table: "local_device_state", column: "custom_cli_agents_json", definition: "TEXT NOT NULL DEFAULT '[]'")
-        try ensureColumnExists(table: "local_device_state", column: "has_completed_onboarding", definition: "INTEGER NOT NULL DEFAULT 0")
-        try ensureColumnExists(table: "local_device_state", column: "developer_mode", definition: "INTEGER NOT NULL DEFAULT 0")
-        try ensureColumnExists(table: "local_device_state", column: "cached_pro_unlocked", definition: "INTEGER NOT NULL DEFAULT 0")
-        try ensureColumnExists(table: "card_local_overrides", column: "bookmarks_by_key_json", definition: "TEXT NOT NULL DEFAULT '{}'")
-        try ensureColumnExists(table: "card_local_overrides", column: "last_placeholder_values_json", definition: "TEXT NOT NULL DEFAULT '{}'")
-        try ensureColumnExists(table: "card_local_overrides", column: "recent_placeholder_values_json", definition: "TEXT NOT NULL DEFAULT '{}'")
-        try ensureColumnExists(table: "card_local_overrides", column: "pinned_state_json", definition: "TEXT")
-    }
-
-    private func ensureColumnExists(table: String, column: String, definition: String) throws {
-        let existingColumns: [String] = try db.query("PRAGMA table_info(\(table));", cacheStatement: false) { stmt in
-            SQLiteDatabase.columnString(stmt, index: 1) ?? ""
+        var cachedColumnsByTable: [String: Set<String>] = [:]
+        func ensureColumn(_ table: String, _ column: String, _ definition: String) throws {
+            let cols: Set<String>
+            if let hit = cachedColumnsByTable[table] {
+                cols = hit
+            } else {
+                let queried: [String] = try db.query("PRAGMA table_info(\(table));", cacheStatement: false) { stmt in
+                    SQLiteDatabase.columnString(stmt, index: 1) ?? ""
+                }
+                cols = Set(queried)
+                cachedColumnsByTable[table] = cols
+            }
+            guard !cols.contains(column) else { return }
+            try db.executeRaw("ALTER TABLE \(table) ADD COLUMN \(column) \(definition);")
+            cachedColumnsByTable[table]?.insert(column)
         }
-        guard !existingColumns.contains(column) else { return }
-        try db.executeRaw("ALTER TABLE \(table) ADD COLUMN \(column) \(definition);")
+
+        try ensureColumn("profiles", "app_bindings_json", "TEXT NOT NULL DEFAULT '[]'")
+        try ensureColumn("zones", "tint", "TEXT NOT NULL DEFAULT 'neutral'")
+        try ensureColumn("zones", "is_minimized", "INTEGER NOT NULL DEFAULT 0")
+        try ensureColumn("zones", "minimized_card_ids_json", "TEXT NOT NULL DEFAULT '[]'")
+        try ensureColumn("cards", "presets_json", "TEXT NOT NULL DEFAULT '[]'")
+        try ensureColumn("cards", "type_payload_json", "TEXT NOT NULL DEFAULT '{}'")
+        try ensureColumn("cards", "dark_background_color_hex", "TEXT")
+        try ensureColumn("cards", "dark_foreground_color_hex", "TEXT")
+        try ensureColumn("local_device_state", "hold_to_peek_enabled", "INTEGER NOT NULL DEFAULT 1")
+        try ensureColumn("local_device_state", "hold_to_peek_ms", "INTEGER NOT NULL DEFAULT 550")
+        try ensureColumn("local_device_state", "peek_shortcuts_by_os_json", "TEXT NOT NULL DEFAULT '{}'")
+        try ensureColumn("local_device_state", "auto_switch_profiles", "INTEGER NOT NULL DEFAULT 1")
+        try ensureColumn("local_device_state", "restore_pins_on_launch", "INTEGER NOT NULL DEFAULT 1")
+        try ensureColumn("local_device_state", "custom_cli_agents_json", "TEXT NOT NULL DEFAULT '[]'")
+        try ensureColumn("local_device_state", "has_completed_onboarding", "INTEGER NOT NULL DEFAULT 0")
+        try ensureColumn("local_device_state", "developer_mode", "INTEGER NOT NULL DEFAULT 0")
+        try ensureColumn("local_device_state", "cached_pro_unlocked", "INTEGER NOT NULL DEFAULT 0")
+        try ensureColumn("card_local_overrides", "bookmarks_by_key_json", "TEXT NOT NULL DEFAULT '{}'")
+        try ensureColumn("card_local_overrides", "last_placeholder_values_json", "TEXT NOT NULL DEFAULT '{}'")
+        try ensureColumn("card_local_overrides", "recent_placeholder_values_json", "TEXT NOT NULL DEFAULT '{}'")
+        try ensureColumn("card_local_overrides", "pinned_state_json", "TEXT")
     }
 
     // MARK: - Boot Load (Hot Tables Only — Never Loads Revisions or Trash into RAM!)

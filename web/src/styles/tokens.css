@@ -13,6 +13,7 @@
   --action-primary-fg: #FFFFFF;
   --action-primary-hover: #26262B;
   --danger: #DC2626;
+  --danger-fill: #DC2626;
   --danger-bg: rgba(220, 38, 38, 0.08);
   --danger-border: rgba(220, 38, 38, 0.24);
   --amber: #B45309;
@@ -44,6 +45,7 @@
     --action-primary-fg: #111113;
     --action-primary-hover: #E2E2E6;
     --danger: #F87171;
+    --danger-fill: #B91C1C;
     --danger-bg: rgba(248, 113, 113, 0.12);
     --danger-border: rgba(248, 113, 113, 0.30);
     --amber: #FBBF24;

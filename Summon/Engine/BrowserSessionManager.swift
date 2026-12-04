@@ -453,18 +453,32 @@ public final class BrowserSession: NSObject, WKNavigationDelegate, WKUIDelegate,
         if trimmed.isEmpty {
             return URL(string: "https://google.com")!
         }
-        if let direct = URL(string: trimmed), let scheme = direct.scheme, !scheme.isEmpty {
+        // Only treat explicit `http://` or `https://` as direct scheme URLs so `localhost:3000`
+        // isn't misparsed as scheme "localhost" and unsafe schemes (`file://`, `javascript:`, `data:`) are rejected.
+        if trimmed.contains("://"),
+           let direct = URL(string: trimmed),
+           let scheme = direct.scheme?.lowercased(),
+           (scheme == "http" || scheme == "https") {
             return direct
         }
-        // Treat host-like strings (contains '.' or localhost without spaces) as URLs; otherwise search Google
-        let looksLikeHost = !trimmed.contains(" ") && (
-            trimmed.contains(".") ||
-            trimmed.hasPrefix("localhost") ||
-            trimmed.hasPrefix("127.0.0.1")
-        )
+        // Treat host-like strings (contains '.' or localhost without spaces) as URLs; otherwise search Google.
+        // Reject scheme-like prefixes (e.g. `javascript:document.cookie`, `data:text/html,a.b`) before host fallback.
+        let hasSafeHostSyntax: Bool = {
+            if trimmed.hasPrefix("localhost") || trimmed.hasPrefix("127.0.0.1") || trimmed.hasPrefix("[::1]") {
+                return true
+            }
+            if let colonIdx = trimmed.firstIndex(of: ":") {
+                let hostPart = trimmed[..<colonIdx]
+                return hostPart.contains(".")
+            }
+            return trimmed.contains(".")
+        }()
+        let looksLikeHost = !trimmed.contains(" ") && !trimmed.contains("://") && hasSafeHostSyntax
         if looksLikeHost {
             let candidate = normalizedURLString(trimmed)
-            if let url = URL(string: candidate) {
+            if let url = URL(string: candidate),
+               let scheme = url.scheme?.lowercased(),
+               (scheme == "http" || scheme == "https") {
                 return url
             }
         }
@@ -512,7 +526,7 @@ public final class BrowserSessionManager {
     }
 
     public func close(cardId: UUID) {
-        sessionsByCardId[cardId]?.close()
+        sessionsByCardId.removeValue(forKey: cardId)?.close()
     }
 
     public func openInSystemBrowser(card: Card) {

@@ -349,9 +349,19 @@ enum LiveMarkdownStyler {
         rawMonospace: Bool,
         foregroundColor: NSColor,
         accentColor: NSColor,
-        fontSize: CGFloat
+        fontSize: CGFloat,
+        targetRange: NSRange? = nil
     ) {
-        let fullRange = NSRange(location: 0, length: textStorage.length)
+        let totalLength = textStorage.length
+        let fullRange = NSRange(location: 0, length: totalLength)
+        let activeRange: NSRange
+        if let targetRange,
+           targetRange.location >= 0,
+           targetRange.location + targetRange.length <= totalLength {
+            activeRange = targetRange
+        } else {
+            activeRange = fullRange
+        }
         let baseFont = rawMonospace
             ? NSFont.monospacedSystemFont(ofSize: max(11, fontSize - 0.5), weight: .regular)
             : NSFont.systemFont(ofSize: fontSize, weight: .regular)
@@ -362,9 +372,9 @@ enum LiveMarkdownStyler {
         textStorage.setAttributes([
             .font: baseFont,
             .foregroundColor: foregroundColor
-        ], range: fullRange)
+        ], range: activeRange)
 
-        guard !rawMonospace, fullRange.length > 0, fullRange.length <= 24_000 else { return }
+        guard !rawMonospace, activeRange.length > 0, totalLength <= 24_000 else { return }
 
         let text = textStorage.string
         let syntaxDimColor = foregroundColor.withAlphaComponent(0.32)
@@ -374,7 +384,7 @@ enum LiveMarkdownStyler {
         let codeBg = foregroundColor.withAlphaComponent(0.09)
 
         // Headings
-        for match in headingRegex.matches(in: text, range: fullRange) {
+        for match in headingRegex.matches(in: text, range: activeRange) {
             let level = match.range(at: 1).length
             let scale: CGFloat = level == 1 ? 1.35 : (level == 2 ? 1.18 : 1.06)
             let hFont = NSFont.systemFont(ofSize: fontSize * scale, weight: .bold)
@@ -383,7 +393,7 @@ enum LiveMarkdownStyler {
         }
 
         // Blockquotes
-        for match in blockquoteRegex.matches(in: text, range: fullRange) {
+        for match in blockquoteRegex.matches(in: text, range: activeRange) {
             textStorage.addAttribute(.foregroundColor, value: syntaxDimColor, range: match.range(at: 1))
             textStorage.addAttributes([
                 .foregroundColor: foregroundColor.withAlphaComponent(0.72),
@@ -392,7 +402,7 @@ enum LiveMarkdownStyler {
         }
 
         // Bold
-        for match in boldRegex.matches(in: text, range: fullRange) {
+        for match in boldRegex.matches(in: text, range: activeRange) {
             textStorage.addAttribute(.font, value: boldFont, range: match.range(at: 2))
             let openRange = NSRange(location: match.range.location, length: match.range(at: 1).length)
             let closeRange = NSRange(location: match.range.location + match.range.length - match.range(at: 1).length, length: match.range(at: 1).length)
@@ -401,7 +411,7 @@ enum LiveMarkdownStyler {
         }
 
         // Italic
-        for match in italicRegex.matches(in: text, range: fullRange) {
+        for match in italicRegex.matches(in: text, range: activeRange) {
             textStorage.addAttribute(.font, value: italicFont, range: match.range(at: 2))
             let openRange = NSRange(location: match.range.location, length: 1)
             let closeRange = NSRange(location: match.range.location + match.range.length - 1, length: 1)
@@ -410,7 +420,7 @@ enum LiveMarkdownStyler {
         }
 
         // Strikethrough
-        for match in strikeRegex.matches(in: text, range: fullRange) {
+        for match in strikeRegex.matches(in: text, range: activeRange) {
             textStorage.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: match.range(at: 2))
             textStorage.addAttribute(.foregroundColor, value: foregroundColor.withAlphaComponent(0.55), range: match.range(at: 2))
             let openRange = NSRange(location: match.range.location, length: 2)
@@ -420,7 +430,7 @@ enum LiveMarkdownStyler {
         }
 
         // Inline code
-        for match in inlineCodeRegex.matches(in: text, range: fullRange) {
+        for match in inlineCodeRegex.matches(in: text, range: activeRange) {
             textStorage.addAttributes([
                 .font: codeFont,
                 .backgroundColor: codeBg
@@ -430,7 +440,7 @@ enum LiveMarkdownStyler {
         }
 
         // Links
-        for match in linkRegex.matches(in: text, range: fullRange) {
+        for match in linkRegex.matches(in: text, range: activeRange) {
             textStorage.addAttributes([
                 .foregroundColor: accentColor,
                 .underlineStyle: NSUnderlineStyle.single.rawValue
@@ -598,12 +608,18 @@ struct MarkdownTextView: NSViewRepresentable {
             isUpdatingFromTyping = true
             let currentText = tv.string
             if let storage = tv.textStorage {
+                // Scope live regex highlighting strictly to the edited paragraph for O(paragraph) keystroke latency.
+                let nsText = currentText as NSString
+                let sel = tv.selectedRange()
+                let safeLoc = min(max(0, sel.location), nsText.length)
+                let paraRange = nsText.paragraphRange(for: NSRange(location: safeLoc, length: 0))
                 LiveMarkdownStyler.apply(
                     to: storage,
                     rawMonospace: parent.rawMonospace,
                     foregroundColor: parent.foregroundColor,
                     accentColor: parent.accentColor,
-                    fontSize: parent.fontSize
+                    fontSize: parent.fontSize,
+                    targetRange: nsText.length > 500 ? paraRange : nil
                 )
             }
             parent.markdown = currentText
@@ -880,6 +896,10 @@ struct ScratchpadCardBodyView: View {
                     tv.window?.makeFirstResponder(tv)
                 }
             }
+        }
+        .onDisappear {
+            copyResetTask?.cancel()
+            copyResetTask = nil
         }
     }
 

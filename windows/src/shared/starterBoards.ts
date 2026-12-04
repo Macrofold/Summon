@@ -28,7 +28,7 @@ export const STARTER_BOARDS: readonly StarterBoardDescriptor[] = [
     title: 'Visual Focus & Daily Desk',
     audience: 'Visual Thinkers & Knowledge Workers',
     summary:
-      "Pin-ready Today's Top 3 checklist, Quick Brain Dump scratchpad, composable End-of-Day Summary, smart date follow-ups & keyboard cheat sheet.",
+      "Pin-ready Today's Top 3 checklist, Quick Brain Dump scratchpad, composable End-of-Day Summary, smart date follow-ups & keyboard reference.",
     iconName: 'Sun',
     accentHex: '#F59E0B',
   },

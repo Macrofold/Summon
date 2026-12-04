@@ -45,6 +45,7 @@ public final class PinnedCardsWindowManager: NSObject, NSWindowDelegate {
     private var pinnedFromExpandedWindow: Set<UUID> = []
     public private(set) var statesByCardId: [UUID: PinnedCardLocalState] = [:]
     public private(set) var temporarilyUnlockedCardIds: Set<UUID> = []
+    public private(set) var focusedPinnedCardId: UUID? = nil
 
     @ObservationIgnored nonisolated(unsafe) private var globalFlagsMonitor: Any?
     @ObservationIgnored nonisolated(unsafe) private var localFlagsMonitor: Any?
@@ -279,7 +280,23 @@ public final class PinnedCardsWindowManager: NSObject, NSWindowDelegate {
         saveFrame(for: cardId, frame: panel.frame)
     }
 
-    // MARK: - NSWindowDelegate (Persist Move & Resize)
+    // MARK: - NSWindowDelegate (Persist Move, Resize & Focus State)
+
+    public func windowDidBecomeKey(_ notification: Notification) {
+        guard let panel = notification.object as? PinnedCardPanel,
+              let cardId = cardId(for: panel) else { return }
+        if focusedPinnedCardId != cardId {
+            focusedPinnedCardId = cardId
+        }
+    }
+
+    public func windowDidResignKey(_ notification: Notification) {
+        guard let panel = notification.object as? PinnedCardPanel,
+              let cardId = cardId(for: panel) else { return }
+        if focusedPinnedCardId == cardId {
+            focusedPinnedCardId = nil
+        }
+    }
 
     public func windowDidMove(_ notification: Notification) {
         guard let panel = notification.object as? PinnedCardPanel,
@@ -364,7 +381,7 @@ public final class PinnedCardsWindowManager: NSObject, NSWindowDelegate {
             )
             wasExpandedWindow = true
         } else if card.cardType == .aiChat,
-                  store.aiQuickChatManager.expandedCardId == card.id {
+                  (store.aiTaskManager.openResultWindowCardId == card.id || store.aiQuickChatManager.expandedCardId == card.id) {
             let stored = card.typePayload.aiChatPayload?.expandedFrame?.cgRect
             let def = AIChatPayload.defaultExpandedSize
             canvasFrame = stored ?? CGRect(
@@ -408,18 +425,7 @@ public final class PinnedCardsWindowManager: NSObject, NSWindowDelegate {
     private func persistPinnedState(cardId: UUID, state: PinnedCardLocalState?, debounced: Bool = false) {
         let applyNow: @MainActor () -> Void = { [weak self] in
             guard let self else { return }
-            var override = self.store.localCardOverrides[cardId] ?? CardLocalOverride()
-            override.pinnedState = state
-            if override.isEmpty {
-                self.store.localCardOverrides.removeValue(forKey: cardId)
-                self.store.dirtyOverrideCardIds.remove(cardId)
-                self.store.deletedOverrideCardIds.insert(cardId)
-            } else {
-                self.store.localCardOverrides[cardId] = override
-                self.store.deletedOverrideCardIds.remove(cardId)
-                self.store.dirtyOverrideCardIds.insert(cardId)
-            }
-            self.store.markDirtyAndScheduleSave(portable: false, local: true)
+            self.store.setPinnedCardLocalState(cardId: cardId, state: state)
         }
         debouncedPersistTasks.removeValue(forKey: cardId)?.cancel()
         if debounced {
@@ -541,6 +547,7 @@ public final class PinnedCardsWindowManager: NSObject, NSWindowDelegate {
 @MainActor
 private final class PinnedFloatingTooltipPanelController {
     private var panel: NSPanel?
+    private var hostingView: NSHostingView<AnyView>?
     private weak var hostWindow: NSWindow?
 
     func attach(to window: NSWindow?) {
@@ -563,32 +570,25 @@ private final class PinnedFloatingTooltipPanelController {
         )
         let anchorOnScreen = hostWindow.convertToScreen(anchorInWindow)
 
-        let tipView = VStack(alignment: .leading, spacing: 2.5) {
-            Text(payload.title)
-                .font(.system(size: 11.5, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
-                .foregroundStyle(theme.textPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-            if let subtitle = payload.subtitle, !subtitle.isEmpty {
-                Text(subtitle)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .frame(maxWidth: 260, alignment: .leading)
-        .fixedSize(horizontal: true, vertical: true)
-        .background(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(theme.panelSurface)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .strokeBorder(theme.accent.opacity(0.45), lineWidth: 1)
+        let tipRoot = AnyView(
+            SummonTooltipBubbleContent(
+                title: payload.title,
+                subtitle: payload.subtitle,
+                maxWidth: 260,
+                includeShadow: false
+            )
+            .environment(\.resolvedTheme, theme)
         )
 
-        let hosting = NSHostingView(rootView: tipView)
+        let hosting: NSHostingView<AnyView>
+        if let existingHosting = hostingView {
+            existingHosting.rootView = tipRoot
+            hosting = existingHosting
+        } else {
+            let createdHosting = NSHostingView(rootView: tipRoot)
+            hostingView = createdHosting
+            hosting = createdHosting
+        }
         let fitting = hosting.fittingSize
         let size = NSSize(width: min(270, max(64, ceil(fitting.width))), height: max(28, ceil(fitting.height)))
         let screenFrame = hostWindow.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
@@ -620,12 +620,12 @@ private final class PinnedFloatingTooltipPanelController {
             created.backgroundColor = .clear
             created.hasShadow = true
             created.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+            created.contentView = hosting
             panel = created
             tipPanel = created
         }
 
         hosting.frame = NSRect(origin: .zero, size: size)
-        tipPanel.contentView = hosting
         tipPanel.setFrame(targetFrame, display: true)
         tipPanel.invalidateShadow()
         tipPanel.orderFrontRegardless()
@@ -671,6 +671,7 @@ private struct PinnedCardContentView: View {
     let manager: PinnedCardsWindowManager
     @State private var isHovering = false
     @State private var isHoveringFocusBar = false
+    @State private var isEditingTitle = false
     @State private var tooltipManager = SummonTooltipManager()
     @State private var tooltipWindow = PinnedFloatingTooltipPanelController()
     @Environment(\.resolvedTheme) private var theme
@@ -681,6 +682,17 @@ private struct PinnedCardContentView: View {
             isPinned: true,
             frame: StoredRect(x: 120, y: 120, width: 340, height: 240)
         )
+    }
+
+    private func cardAIProviderId(for card: Card) -> String? {
+        switch card.cardType {
+        case .aiTask:
+            return card.typePayload.aiTaskPayload?.providerId ?? "agent:claude-code"
+        case .aiChat:
+            return card.typePayload.aiChatPayload?.providerId ?? "agent:claude-code"
+        default:
+            return nil
+        }
     }
 
     var body: some View {
@@ -694,6 +706,8 @@ private struct PinnedCardContentView: View {
                 let isHeaderOnlyCard = card.cardType == .snippet || card.cardType == .launcher || card.cardType == .macro
                 let topFocusBarHeight: CGFloat = isCompact ? 18 : 24
                 let isRunning = store.isCardRunning(card)
+                let isPanelFocused = (manager.focusedPinnedCardId == card.id)
+                let allowsBlankTitle = (card.cardType == .scratchpad || card.cardType == .checklist || card.cardType == .fileBoard)
 
                 ZStack(alignment: .topLeading) {
                     // 1. Exact 1:1 visual body matching DedicatedCardView inside Summon
@@ -710,21 +724,29 @@ private struct PinnedCardContentView: View {
                             )
                         } else {
                             VStack(spacing: 0) {
-                                // Identical centered title header matching Summon canvas cards
+                                // Identical centered inline-editable title header matching Summon canvas cards
                                 ZStack {
                                     PinnedWindowDragHeaderView()
-                                    let trimmedTitle = card.title.trimmingCharacters(in: .whitespacesAndNewlines)
-                                    if !(card.cardType == .scratchpad && trimmedTitle.isEmpty) {
-                                        Text(trimmedTitle)
-                                            .font(.system(size: 12.5, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
-                                            .foregroundStyle(fgColor)
-                                            .lineLimit(1)
-                                            .truncationMode(.tail)
-                                            .padding(.horizontal, 42)
-                                            .allowsHitTesting(false)
-                                    }
+                                    InlineEditableCardTitleView(
+                                        title: card.title,
+                                        placeholder: "Add title…",
+                                        foregroundColor: fgColor,
+                                        font: .system(size: 12.5, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign),
+                                        alignment: .center,
+                                        lineLimit: 1,
+                                        maxFieldWidth: max(80, geo.size.width - 104),
+                                        isParentHeaderHovered: isHoveringFocusBar,
+                                        showEmptyHintOnHover: true,
+                                        allowEmptyCommit: allowsBlankTitle,
+                                        opacityWhenIdle: isPanelFocused ? 1.0 : 0.78,
+                                        isEditing: $isEditingTitle,
+                                        onCommit: { store.updateCardTitle(cardId: card.id, rawInput: $0) }
+                                    )
+                                    .padding(.horizontal, 42)
                                 }
                                 .frame(height: isCompact ? 30 : 34)
+                                .contentShape(Rectangle())
+                                .onHover { isHoveringFocusBar = $0 }
 
                                 Divider().opacity(0.22)
 
@@ -734,58 +756,66 @@ private struct PinnedCardContentView: View {
                         }
                     }
                     .frame(width: geo.size.width, height: geo.size.height)
+                    // NSPanel provides the native WindowServer drop shadow; disable inner SwiftUI shadow so it never clips!
                     .themedCardSurface(
                         backgroundHex: resolvedColors.backgroundHex,
                         cornerRadius: cornerRadius,
                         isHovered: isHovering,
                         isDragging: false,
-                        isFocused: false,
-                        isJustCopied: false
+                        isFocused: isPanelFocused,
+                        isJustCopied: false,
+                        includeShadow: false
                     )
 
                     // 1.5 Subtle short fading 1px gray top hairline ONLY on header-only pinned cards
-                    if isHeaderOnlyCard && isHovering {
-                        let lineWidth = min(54, max(28, geo.size.width * 0.28))
-                        let peakOpacity = isHoveringFocusBar ? 0.36 : 0.22
-                        let midOpacity = isHoveringFocusBar ? 0.16 : 0.09
-                        Rectangle()
-                            .fill(
-                                LinearGradient(
-                                    stops: [
-                                        .init(color: .clear, location: 0.0),
-                                        .init(color: Color.gray.opacity(midOpacity), location: 0.28),
-                                        .init(color: Color.gray.opacity(peakOpacity), location: 0.50),
-                                        .init(color: Color.gray.opacity(midOpacity), location: 0.72),
-                                        .init(color: .clear, location: 1.0)
-                                    ],
-                                    startPoint: .leading,
-                                    endPoint: .trailing
-                                )
-                            )
-                            .frame(width: lineWidth, height: 1)
-                            .frame(width: geo.size.width, alignment: .center)
-                            .offset(y: topFocusBarHeight)
-                            .allowsHitTesting(false)
+                    if isHeaderOnlyCard && isHovering && !isEditingTitle {
+                        CardTopFocusHairline(
+                            cardWidth: geo.size.width,
+                            topFocusBarHeight: topFocusBarHeight,
+                            isHoveringFocusBar: isHoveringFocusBar
+                        )
                     }
 
-                    // 2. Top-left Card Type corner badge (exact same position & styling as Summon!)
+                    // 2. Top-left Card Type corner badge + AI platform brand mark (exact same position & styling as Summon!)
                     HStack(spacing: 4) {
                         CardTypeCornerBadgeView(
                             cardType: card.cardType,
                             foregroundColor: fgColor,
                             isRunning: isRunning,
                             runningGlowHex: store.settings.runningGlowColorHex,
-                            isFocused: true,
+                            isFocused: isPanelFocused || isHovering,
                             compact: isCompact
                         )
+                        if let aiProviderId = cardAIProviderId(for: card) {
+                            PlatformBrandLogoView(providerId: aiProviderId, size: isCompact ? 15 : 18)
+                                .opacity((isPanelFocused || isHovering) ? 1.0 : 0.72)
+                        }
                     }
                     .padding(isCompact ? 5 : 8)
 
-                    // 3. Top-right hover-only buttons matching Summon's Pin/Edit layout (Unpin + Edit)
-                    if isHovering {
+                    // 3. Top-right hover-only buttons matching Summon's Browser ↗ / Pin / Edit layout
+                    if (isHovering || card.cardType == .browser) && !isEditingTitle {
                         HStack(spacing: 5) {
                             Spacer()
-                            pinnedHeaderControls(card: card, fgColor: fgColor, bgColor: bgColor, isCompact: isCompact)
+                            if card.cardType == .browser {
+                                let size: CGFloat = isCompact ? 21 : 25
+                                Button {
+                                    store.browserManager.openInSystemBrowser(card: card)
+                                } label: {
+                                    Image(systemName: "arrow.up.right")
+                                        .font(.system(size: isCompact ? 9.5 : 11, weight: .semibold))
+                                        .foregroundStyle(fgColor.opacity(0.85))
+                                        .frame(width: size, height: size)
+                                        .background(Circle().fill(bgColor.opacity(0.86)))
+                                        .overlay(Circle().strokeBorder(fgColor.opacity(0.20), lineWidth: 0.9))
+                                        .contentShape(Circle())
+                                }
+                                .buttonStyle(.plain)
+                                .summonTooltip("Open in default system browser")
+                            }
+                            if isHovering {
+                                pinnedHeaderControls(card: card, fgColor: fgColor, bgColor: bgColor, isCompact: isCompact)
+                            }
                         }
                         .padding(isCompact ? 5 : 8)
                     }
@@ -839,6 +869,16 @@ private struct PinnedCardContentView: View {
                             pinState.hideFromCapture ? "Show in Screen Sharing" : "Hide from Screen Sharing",
                             systemImage: pinState.hideFromCapture ? "eye" : "eye.slash"
                         )
+                    }
+
+                    Divider()
+
+                    Button(role: .destructive) {
+                        manager.unpinCard(cardId: cardId)
+                        store.onRequestShowOverlayInteractive?()
+                        store.requestDeleteCard(cardId: card.id)
+                    } label: {
+                        Label("Delete Card", systemImage: "trash")
                     }
                 }
             }
@@ -909,54 +949,78 @@ private struct PinnedCardContentView: View {
         }()
 
         ZStack(alignment: .top) {
-            // Clickable/draggable body below top bar
-            PinnedWindowDragHeaderView {
-                store.activateCard(cardId: card.id, allowInactiveProfile: true)
-            }
-            .padding(.top, topFocusBarHeight)
+            if isEditingTitle {
+                VStack {
+                    Spacer()
+                    InlineEditableCardTitleView(
+                        title: card.title,
+                        placeholder: "Card title…",
+                        foregroundColor: fgColor,
+                        font: .system(size: isCompact ? 12.5 : 14.5, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign),
+                        alignment: .center,
+                        lineLimit: 1,
+                        maxFieldWidth: max(80, size.width - 32),
+                        isParentHeaderHovered: true,
+                        showEmptyHintOnHover: false,
+                        allowEmptyCommit: false,
+                        isEditing: $isEditingTitle,
+                        onCommit: { store.updateCardTitle(cardId: card.id, rawInput: $0) }
+                    )
+                    Spacer()
+                }
+                .frame(width: size.width, height: size.height)
+            } else {
+                // Clickable/draggable body below top bar
+                PinnedWindowDragHeaderView {
+                    store.activateCard(cardId: card.id, allowInactiveProfile: true)
+                }
+                .padding(.top, topFocusBarHeight)
 
-            // Drag-only top focus bar (no accidental copy/paste when grabbing top bar to move!)
-            PinnedWindowDragHeaderView()
+                // Drag-only top focus bar with hover-revealed inline rename pen
+                ZStack {
+                    PinnedWindowDragHeaderView()
+                    if isHoveringFocusBar && !isCompact {
+                        Button {
+                            isEditingTitle = true
+                        } label: {
+                            HStack(spacing: 3) {
+                                Image(systemName: "pencil")
+                                    .font(.system(size: 8.5, weight: .semibold))
+                                Text("Rename")
+                                    .font(.system(size: 9.5, weight: .semibold))
+                            }
+                            .foregroundStyle(fgColor.opacity(0.84))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(fgColor.opacity(0.10)))
+                        }
+                        .buttonStyle(.plain)
+                        .summonTooltip("Rename title inline")
+                    }
+                }
                 .frame(width: size.width, height: topFocusBarHeight)
                 .onHover { isHoveringFocusBar = $0 }
 
-            VStack(spacing: 6) {
-                if card.labelMode == .icon, let sym = card.symbolName, SymbolCatalog.isSymbolAvailable(sym) {
-                    Image(systemName: sym)
-                        .font(.system(size: isCompact ? 18 : 24, weight: .medium))
-                        .foregroundStyle(fgColor)
-                }
-                if card.showTitleOnCard || card.labelMode == .text {
-                    Text(card.displayShortTitle)
-                        .font(.system(size: isCompact ? 12.5 : 15, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
-                        .foregroundStyle(fgColor)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(2)
-                }
-            }
-            .padding(isCompact ? 10 : 16)
-            .frame(width: size.width, height: size.height, alignment: .center)
-            .allowsHitTesting(false)
-
-            if isHovering && !isHoveringFocusBar {
-                ZStack {
-                    bgColor.opacity(0.62)
-                    HStack(spacing: 6) {
-                        Image(systemName: actionIcon)
-                            .font(.system(size: isCompact ? 12 : 14, weight: .semibold))
-                        if !isCompact {
-                            Text(actionLabel)
-                                .font(.system(size: 12, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
-                        }
-                    }
-                    .foregroundStyle(fgColor)
-                    .padding(.horizontal, isCompact ? 9 : 13)
-                    .padding(.vertical, 6)
-                    .background(Capsule().fill(bgColor.opacity(0.92)))
-                    .overlay(Capsule().strokeBorder(fgColor.opacity(0.28), lineWidth: 1))
-                }
-                .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                CardHeaderOnlyContentView(
+                    card: card,
+                    size: size,
+                    fgColor: fgColor,
+                    isCompact: isCompact,
+                    store: store
+                )
+                .frame(width: size.width, height: size.height, alignment: .center)
                 .allowsHitTesting(false)
+
+                if isHovering && !isHoveringFocusBar {
+                    CardHoverActionVeil(
+                        symbol: actionIcon,
+                        label: actionLabel,
+                        foregroundColor: fgColor,
+                        backgroundColor: bgColor,
+                        cornerRadius: cornerRadius,
+                        isCompact: isCompact
+                    )
+                }
             }
         }
     }
@@ -1032,16 +1096,13 @@ private struct PinnedCardContentView: View {
             }
 
         case .scratchpad:
-            ScratchpadCardBodyView(card: card, store: store, foregroundColor: fgColor)
-                .padding(6)
+            ScratchpadCardBodyView(card: card, store: store, foregroundColor: fgColor, showPermanentToolbar: false)
 
         case .checklist:
             ChecklistCardBodyView(card: card, store: store, foregroundColor: fgColor)
-                .padding(6)
 
         case .fileBoard:
             FileBoardCardBodyView(card: card, store: store, foregroundColor: fgColor, isHostedInPinnedPanel: true)
-                .padding(6)
 
         case .aiTask, .aiChat:
             PinnedAIChatCardBodyView(card: card, store: store, foregroundColor: fgColor)

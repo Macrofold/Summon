@@ -179,19 +179,46 @@ private struct OverlayThemedCanvasView: View {
 private enum ShiftGridTileCache {
     private static var tiles: [String: NSImage] = [:]
 
-    static func dotTile(spacing: CGFloat, isDark: Bool) -> NSImage {
+    /// Crisp 2× Retina architectural alignment grid tile (delicate 0.5 pt hairlines + subtle intersection dot)
+    /// rendered once per spacing/scheme and GPU-tiled at 0.01 ms whenever Shift is held.
+    static func gridTile(spacing: CGFloat, isDark: Bool) -> NSImage {
         let key = "\(Int(spacing))_\(isDark ? "d" : "l")"
         if let hit = tiles[key] { return hit }
-        let size = NSSize(width: spacing, height: spacing)
-        let img = NSImage(size: size)
-        img.lockFocus()
-        let color = isDark
-            ? NSColor.white.withAlphaComponent(0.11)
-            : NSColor.black.withAlphaComponent(0.09)
-        color.setFill()
-        let dotRect = NSRect(x: spacing - 1.5, y: 0, width: 1.5, height: 1.5)
-        NSBezierPath(ovalIn: dotRect).fill()
-        img.unlockFocus()
+        let scale: CGFloat = 2.0
+        let pxSize = Int(spacing * scale)
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue
+        guard let ctx = CGContext(
+            data: nil,
+            width: pxSize,
+            height: pxSize,
+            bitsPerComponent: 8,
+            bytesPerRow: pxSize * 4,
+            space: colorSpace,
+            bitmapInfo: bitmapInfo
+        ) else {
+            return NSImage(size: NSSize(width: spacing, height: spacing))
+        }
+
+        ctx.scaleBy(x: scale, y: scale)
+        ctx.clear(CGRect(x: 0, y: 0, width: spacing, height: spacing))
+
+        // Subtle 0.5 pt grid hairlines along x=0 and y=0 (tiles cleanly across the whole screen)
+        let lineAlpha: CGFloat = isDark ? 0.095 : 0.075
+        let rgb: CGFloat = isDark ? 1.0 : 0.0
+        ctx.setFillColor(red: rgb, green: rgb, blue: rgb, alpha: lineAlpha)
+        ctx.fill(CGRect(x: 0, y: 0, width: spacing, height: 0.5))
+        ctx.fill(CGRect(x: 0, y: 0, width: 0.5, height: spacing))
+
+        // Crisp 2.0 pt intersection dot at (0, 0) for effortless visual alignment
+        let dotAlpha: CGFloat = isDark ? 0.24 : 0.20
+        ctx.setFillColor(red: rgb, green: rgb, blue: rgb, alpha: dotAlpha)
+        ctx.fillEllipse(in: CGRect(x: 0, y: 0, width: 2.0, height: 2.0))
+
+        guard let cg = ctx.makeImage() else {
+            return NSImage(size: NSSize(width: spacing, height: spacing))
+        }
+        let img = NSImage(cgImage: cg, size: NSSize(width: spacing, height: spacing))
         tiles[key] = img
         return img
     }
@@ -205,8 +232,8 @@ private struct ShiftGridOverlayLayer: View {
         if store.isShiftSnappingActive {
             let usableSize = store.usableCanvasSize
             ZStack(alignment: .topLeading) {
-                // Ultra-fast GPU-tiled 16-pt alignment dot grid shown immediately whenever Shift is held (0.01 ms vs 5,000 Canvas fills!)
-                Image(nsImage: ShiftGridTileCache.dotTile(spacing: GeometryAdapter.gridSpacing, isDark: theme.isDark))
+                // Ultra-fast GPU-tiled 16-pt alignment grid shown immediately whenever Shift is held (0.01 ms vs 5,000 Canvas fills)
+                Image(nsImage: ShiftGridTileCache.gridTile(spacing: GeometryAdapter.gridSpacing, isDark: theme.isDark))
                     .resizable(resizingMode: .tile)
                     .frame(width: usableSize.width, height: usableSize.height)
 
@@ -346,17 +373,6 @@ private struct FloatingCardWindowsLayer: View {
                 )
                 .zIndex(Double(store.floatingWindowZOrderIndex(for: .aiTaskWindow(aiTaskCard.id))))
             }
-
-            if let aiChatId = store.aiQuickChatManager.expandedCardId,
-               !pinnedIds.contains(aiChatId),
-               let aiChatCard = store.card(by: aiChatId) {
-                AIQuickChatWindowView(
-                    card: aiChatCard,
-                    store: store,
-                    onPinCard: { id in store.onTogglePinCard?(id) }
-                )
-                .zIndex(Double(store.floatingWindowZOrderIndex(for: .aiChatWindow(aiChatCard.id))))
-            }
         }
     }
 }
@@ -404,6 +420,7 @@ private struct TargetHighlightOverlayView: View {
     let isFlashing: Bool
     let flashPulseVersion: Int
     @State private var pulseBoost: Bool = false
+    @State private var pulseTask: Task<Void, Never>? = nil
     @Environment(\.resolvedTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -453,12 +470,18 @@ private struct TargetHighlightOverlayView: View {
                 triggerPulse()
             }
         }
+        .onDisappear {
+            pulseTask?.cancel()
+            pulseTask = nil
+        }
     }
 
     private func triggerPulse() {
+        pulseTask?.cancel()
         pulseBoost = true
-        Task { @MainActor in
+        pulseTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 220_000_000)
+            guard !Task.isCancelled else { return }
             pulseBoost = false
         }
     }
@@ -485,68 +508,72 @@ private func resolvedHudBarFrame(store: CanvasStore, usableSize: CGSize) -> CGRe
 private struct OverlayTopChromeLayer: View {
     let store: CanvasStore
     let onOpenSettings: () -> Void
-    @State private var isDraggingBar = false
+    @State private var dragState = LivePositionDragState()
     @State private var dragStartOrigin: CGPoint?
-    @State private var liveBarOrigin: CGPoint?
     @Environment(\.resolvedTheme) private var theme
 
     var body: some View {
         let usableSize = store.usableCanvasSize
         let baseBarFrame = resolvedHudBarFrame(store: store, usableSize: usableSize)
-        let activeBarOrigin = liveBarOrigin ?? baseBarFrame.origin
 
         ZStack(alignment: .topLeading) {
-            // 1. Centered by default, freely draggable, persistent Control Bar
-            HStack(spacing: 10) {
-                // Native AppKit drag grip handle: WindowServer `.pointingHand` cursor + pixel-1 instant drag + double-click center
-                ZStack {
-                    Image(systemName: "line.3.horizontal")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(theme.textTertiary)
-                        .allowsHitTesting(false)
+            // 1. Centered by default, freely draggable at 120 Hz via GPU-isolated PositionOffsetShell, persistent Control Bar
+            PositionOffsetShell(baseOrigin: baseBarFrame.origin, dragState: dragState) {
+                HStack(spacing: 10) {
+                    // Native AppKit drag grip handle: WindowServer `.pointingHand` cursor + pixel-1 instant drag + double-click center
+                    ZStack {
+                        Image(systemName: "line.3.horizontal")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(theme.textTertiary)
+                            .allowsHitTesting(false)
 
-                    ControlBarDragHandleView(
-                        onDragStarted: {
-                            isDraggingBar = true
-                            dragStartOrigin = baseBarFrame.origin
-                            if store.isProfileSwitcherOpen { store.isProfileSwitcherOpen = false }
-                            if store.isThemePickerOpen { store.isThemePickerOpen = false }
-                            if store.isMasterListDropdownOpen { store.isMasterListDropdownOpen = false }
-                        },
-                        onDragChanged: { delta in
-                            guard let start = dragStartOrigin else { return }
-                            let raw = CGPoint(x: start.x + delta.width, y: start.y + delta.height)
-                            let shiftHeld = NSEvent.modifierFlags.contains(.shift)
-                            if store.isShiftSnappingActive != shiftHeld {
-                                store.isShiftSnappingActive = shiftHeld
+                        ControlBarDragHandleView(
+                            onDragStarted: {
+                                dragState.isDragging = true
+                                dragStartOrigin = baseBarFrame.origin
+                                if store.isProfileSwitcherOpen { store.isProfileSwitcherOpen = false }
+                                if store.isThemePickerOpen { store.isThemePickerOpen = false }
+                                if store.isMasterListDropdownOpen { store.isMasterListDropdownOpen = false }
+                            },
+                            onDragChanged: { delta in
+                                guard let start = dragStartOrigin else { return }
+                                let raw = CGPoint(x: start.x + delta.width, y: start.y + delta.height)
+                                let shiftHeld = NSEvent.modifierFlags.contains(.shift)
+                                if store.isShiftSnappingActive != shiftHeld {
+                                    store.isShiftSnappingActive = shiftHeld
+                                }
+                                let clamped = GeometryAdapter.clampedSnappedOrigin(
+                                    raw,
+                                    size: baseBarFrame.size,
+                                    usableSize: usableSize,
+                                    snapToGrid: shiftHeld
+                                )
+                                dragState.liveOrigin = clamped
+                                let nextSnap: CGPoint? = shiftHeld ? clamped : nil
+                                if store.activeSnapPoint != nextSnap {
+                                    store.activeSnapPoint = nextSnap
+                                }
+                            },
+                            onDragEnded: { moved in
+                                if moved, let finalOrigin = dragState.liveOrigin {
+                                    store.commitHudBarOrigin(finalOrigin)
+                                }
+                                dragState.isDragging = false
+                                dragState.liveOrigin = nil
+                                dragStartOrigin = nil
+                                if store.activeSnapPoint != nil { store.activeSnapPoint = nil }
+                                if !NSEvent.modifierFlags.contains(.shift), store.isShiftSnappingActive {
+                                    store.isShiftSnappingActive = false
+                                }
+                            },
+                            onDoubleClick: {
+                                store.commitHudBarOrigin(nil)
                             }
-                            let clamped = GeometryAdapter.clampedSnappedOrigin(
-                                raw,
-                                size: baseBarFrame.size,
-                                usableSize: usableSize,
-                                snapToGrid: shiftHeld
-                            )
-                            liveBarOrigin = clamped
-                            store.activeSnapPoint = shiftHeld ? clamped : nil
-                        },
-                        onDragEnded: { moved in
-                            if moved, let finalOrigin = liveBarOrigin {
-                                store.commitHudBarOrigin(finalOrigin)
-                            }
-                            isDraggingBar = false
-                            dragStartOrigin = nil
-                            liveBarOrigin = nil
-                            if store.activeSnapPoint != nil { store.activeSnapPoint = nil }
-                            if store.isShiftSnappingActive { store.isShiftSnappingActive = false }
-                        },
-                        onDoubleClick: {
-                            store.commitHudBarOrigin(nil)
-                        }
-                    )
-                }
-                .frame(width: 22, height: 22)
-                .summonTooltip("Drag to move control bar", subtitle: "Double-click to center · Hold Shift to snap")
-                .accessibilityLabel("Move control bar")
+                        )
+                    }
+                    .frame(width: 22, height: 22)
+                    .summonTooltip("Drag to move control bar", subtitle: "Double-click to center · Hold Shift to snap")
+                    .accessibilityLabel("Move control bar")
 
                 Button {
                     store.toggleProfileSwitcher(from: .topHudPill)
@@ -756,7 +783,7 @@ private struct OverlayTopChromeLayer: View {
                         }
                 }
             )
-            .offset(x: activeBarOrigin.x, y: activeBarOrigin.y)
+            } // PositionOffsetShell
 
             // 2. Centered Status Pills, Auto-Profile Badge, Toasts & Error Banners
             VStack(spacing: 8) {
@@ -1091,7 +1118,7 @@ private struct ThemePickerOverlayLayer: View {
                 OverlayThemeQuickPopoverView(store: store, onOpenSettings: onOpenSettings)
                     .frame(width: popoverWidth)
                     .frame(maxHeight: maxHeight)
-                    .contentPanelSurface(cornerRadius: 16, elevation: 24)
+                    .contentPanelSurface(cornerRadius: 16, elevation: 24, isFocused: true)
                     .trackOverlayFocusSurface(.modal, layerPriority: 54)
                     .offset(x: x, y: y)
             }
@@ -1145,24 +1172,36 @@ private struct OverlayModalsLayer: View {
             }
 
             if let blockedParents = store.deleteBlockedParents {
+                let blockedId = store.deleteBlockedCardId ?? store.editingCardId
+                let blockedTitle: String = {
+                    if let blockedId, let card = store.card(by: blockedId) {
+                        let trimmed = card.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                        return trimmed.isEmpty ? card.cardType.displayName : trimmed
+                    }
+                    return "this card"
+                }()
                 modalScrim(scrimOpacity: 0.58) {
                     store.deleteBlockedParents = nil
+                    store.deleteBlockedCardId = nil
                 } content: {
                     DeleteBlockedModalView(
-                        cardTitle: store.editingCard?.title ?? "this card",
+                        cardTitle: blockedTitle,
                         parents: blockedParents,
                         onOpenParent: { parentId in
                             store.deleteBlockedParents = nil
+                            store.deleteBlockedCardId = nil
                             store.openEditor(for: parentId, pushCurrentToBackStack: true)
                         },
                         onHideInstead: {
-                            if let cardId = store.editingCardId {
-                                store.setDedicatedVisibility(cardId: cardId, isVisible: false)
+                            if let blockedId {
+                                store.setDedicatedVisibility(cardId: blockedId, isVisible: false)
                             }
                             store.deleteBlockedParents = nil
+                            store.deleteBlockedCardId = nil
                         },
                         onDismiss: {
                             store.deleteBlockedParents = nil
+                            store.deleteBlockedCardId = nil
                         }
                     )
                 }
@@ -1368,6 +1407,8 @@ private struct DeleteCardConfirmationModalView: View {
     let onCancel: () -> Void
 
     var body: some View {
+        let trimmed = card.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let headline = trimmed.isEmpty ? "Delete this \(card.cardType.displayName)?" : "Delete “\(trimmed)”?"
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
                 Image(systemName: "trash.fill")
@@ -1375,7 +1416,7 @@ private struct DeleteCardConfirmationModalView: View {
                     .foregroundStyle(.white)
                     .frame(width: 28, height: 28)
                     .background(Circle().fill(Color.red))
-                Text("Delete “\(card.title)”?")
+                Text(headline)
                     .font(.system(size: 15, weight: .semibold))
                     .lineLimit(2)
             }
@@ -1394,7 +1435,7 @@ private struct DeleteCardConfirmationModalView: View {
         }
         .padding(18)
         .frame(width: 376)
-        .contentPanelSurface(cornerRadius: 16, elevation: 26)
+        .contentPanelSurface(cornerRadius: 16, elevation: 26, isFocused: true)
     }
 }
 

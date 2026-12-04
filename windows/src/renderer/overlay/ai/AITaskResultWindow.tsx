@@ -4,7 +4,62 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AITaskPayload, Card } from '../../../shared/types';
 import { IconGlyph } from '../../components/IconGlyph';
+import { InstantTooltip, PlatformBrandBadge } from '../../components/InstantTooltip';
 import { useCanvasStore } from '../../store/useCanvasStore';
+
+const INLINE_MD_RE = /(\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|`([^`]+)`|\*\*([^*]+)\*\*|~~([^~]+)~~|\*([^*]+)\*)/g;
+
+function renderInlineAssistantText(text: string, prefix: string): React.ReactNode[] {
+  const nodes: React.ReactNode[] = [];
+  INLINE_MD_RE.lastIndex = 0;
+  let lastIdx = 0;
+  let match: RegExpExecArray | null;
+  let part = 0;
+  while ((match = INLINE_MD_RE.exec(text)) !== null) {
+    if (match.index > lastIdx) nodes.push(text.slice(lastIdx, match.index));
+    const key = `${prefix}-${part++}`;
+    if (match[2] && match[3]) {
+      const href = match[3];
+      nodes.push(
+        <a
+          key={key}
+          href={href}
+          onClick={(e) => {
+            e.preventDefault();
+            void window.summon.browserOpenExternal(href);
+          }}
+          style={{ color: 'var(--accent)', textDecoration: 'underline' }}
+        >
+          {match[2]}
+        </a>
+      );
+    } else if (match[4] !== undefined) {
+      nodes.push(
+        <code
+          key={key}
+          style={{
+            fontFamily: 'monospace',
+            fontSize: '0.92em',
+            padding: '0 4px',
+            borderRadius: 4,
+            background: 'rgba(128,128,128,0.18)',
+          }}
+        >
+          {match[4]}
+        </code>
+      );
+    } else if (match[5] !== undefined) {
+      nodes.push(<strong key={key}>{match[5]}</strong>);
+    } else if (match[6] !== undefined) {
+      nodes.push(<del key={key}>{match[6]}</del>);
+    } else if (match[7] !== undefined) {
+      nodes.push(<em key={key}>{match[7]}</em>);
+    }
+    lastIdx = INLINE_MD_RE.lastIndex;
+  }
+  if (lastIdx < text.length) nodes.push(text.slice(lastIdx));
+  return nodes;
+}
 
 type MarkdownBlock =
   | { kind: 'code'; language: string; code: string }
@@ -162,7 +217,7 @@ const RichAssistantMarkdown: React.FC<{
           const sizes = [15.5, 14.5, 13.5, 13];
           return (
             <div key={idx} style={{ fontWeight: 700, fontSize: sizes[block.level - 1] ?? 13, marginTop: 2 }}>
-              {block.text}
+              {renderInlineAssistantText(block.text, `h-${idx}`)}
             </div>
           );
         }
@@ -177,7 +232,7 @@ const RichAssistantMarkdown: React.FC<{
                 whiteSpace: 'pre-wrap',
               }}
             >
-              {block.text}
+              {renderInlineAssistantText(block.text, `q-${idx}`)}
             </div>
           );
         }
@@ -185,14 +240,14 @@ const RichAssistantMarkdown: React.FC<{
           return (
             <ul key={idx} style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 3 }}>
               {block.items.map((item, j) => (
-                <li key={j}>{item}</li>
+                <li key={j}>{renderInlineAssistantText(item, `li-${idx}-${j}`)}</li>
               ))}
             </ul>
           );
         }
         return (
           <div key={idx} style={{ whiteSpace: 'pre-wrap' }}>
-            {block.text}
+            {renderInlineAssistantText(block.text, `p-${idx}`)}
           </div>
         );
       })}
@@ -258,6 +313,13 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
     unmergedCount: number;
   } | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const windowElRef = useRef<HTMLDivElement | null>(null);
+  const isNearBottomRef = useRef(true);
+
+  const handleTranscriptScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    isNearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+  };
 
   const payload = (card.typePayload as AITaskPayload | null) ?? null;
   const status = runState?.status ?? 'idle';
@@ -275,7 +337,7 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
 
   useEffect(() => {
     const el = scrollContainerRef.current;
-    if (el) {
+    if (el && isNearBottomRef.current) {
       el.scrollTop = el.scrollHeight;
     }
   }, [messages.length, messages[messages.length - 1]?.markdown.length, rawLines.length, showRawLog]);
@@ -318,6 +380,7 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
 
   return (
       <div
+        ref={windowElRef}
         className="summon-panel"
         style={{
           position: 'fixed',
@@ -365,14 +428,16 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
             const nx = Math.min(Math.max(12, d.ox + (e.clientX - d.startX)), Math.max(12, usableSize.width - width - 12));
             const ny = Math.min(Math.max(12, d.oy + (e.clientY - d.startY)), Math.max(12, usableSize.height - height - 12));
             d.latest = { x: nx, y: ny };
-            setLivePos(d.latest);
+            if (windowElRef.current) {
+              windowElRef.current.style.transform = `translate3d(${nx}px, ${ny}px, 0)`;
+            }
           }}
           onPointerUp={(e) => {
             const d = dragRef.current;
             if (!d) return;
             dragRef.current = null;
             try { e.currentTarget.releasePointerCapture(e.pointerId); } catch {}
-            setLivePos(null);
+            setLivePos(d.latest);
             if (payload) {
               void mutate({
                 type: 'updateCard',
@@ -382,9 +447,13 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
             }
           }}
         >
-          <button type="button" className="summon-icon-btn" title="Close window" onClick={onClose}>
-            <IconGlyph lucideName="X" size={14} />
-          </button>
+          <InstantTooltip label="Close window">
+            <button type="button" className="summon-icon-btn" onClick={onClose}>
+              <IconGlyph lucideName="X" size={14} />
+            </button>
+          </InstantTooltip>
+
+          <PlatformBrandBadge providerId={payload?.providerId} size={20} />
 
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontWeight: 700, fontSize: 13.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -496,6 +565,7 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
         {effectiveShowRawLog ? (
           <div
             ref={scrollContainerRef}
+            onScroll={handleTranscriptScroll}
             style={{
               flex: 1,
               overflowY: 'auto',
@@ -510,7 +580,11 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
             {rawLines.length === 0 ? 'No raw output lines yet.' : rawLines.join('\n')}
           </div>
         ) : (
-          <div ref={scrollContainerRef} style={{ flex: 1, overflowY: 'auto', padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div
+            ref={scrollContainerRef}
+            onScroll={handleTranscriptScroll}
+            style={{ flex: 1, overflowY: 'auto', padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}
+          >
             {runState?.errorMessage && (
               <div
                 style={{

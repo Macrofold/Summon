@@ -51,7 +51,7 @@ struct ChecklistCardBodyView: View {
                             .foregroundStyle(foregroundColor.opacity(0.75))
                     }
                     .buttonStyle(.plain)
-                    .summonTooltip("Reset checklist to defaults", subtitle: "4-second undo")
+                    .summonTooltip("Reset checklist to defaults")
                 }
             }
             .padding(.horizontal, 8)
@@ -223,6 +223,10 @@ struct ChecklistCardBodyView: View {
                     isEditingNewRow = false
                 }
             }
+        }
+        .onDisappear {
+            undoResetTask?.cancel()
+            undoResetTask = nil
         }
     }
 

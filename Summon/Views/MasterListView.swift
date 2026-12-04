@@ -110,6 +110,11 @@ struct MasterListDropdownView: View {
         .frame(width: 356)
         .fixedSize(horizontal: false, vertical: true)
         .contentPanelSurface(cornerRadius: 15, elevation: 26, isFocused: true)
+        .onDisappear {
+            if store.highlightedCardId != nil {
+                store.highlightedCardId = nil
+            }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Cards list for profile \(store.activeProfile.name)")
     }
@@ -307,8 +312,19 @@ private struct MasterListRowView: View {
         let isJustCopied = (store.copiedToast?.cardId == card.id)
         let runtimeBadge = store.runtimeBadgeState(for: card)
         let isRunning = (runtimeBadge == .running)
-        let isPinned = (store.localCardOverrides[card.id]?.pinnedState?.isPinned == true)
+        let isPinned = store.pinnedCardIds.contains(card.id)
         let glowColor = ColorPalette.color(fromHex: store.settings.runningGlowColorHex)
+        let displayTitle: String = {
+            let trimmed = card.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? "Untitled \(card.cardType.displayName)" : trimmed
+        }()
+        let aiProviderId: String? = {
+            switch card.cardType {
+            case .aiTask: return card.typePayload.aiTaskPayload?.providerId ?? "agent:claude-code"
+            case .aiChat: return card.typePayload.aiChatPayload?.providerId ?? "agent:claude-code"
+            default: return nil
+            }
+        }()
 
         HStack(alignment: .center, spacing: 8) {
             // Clicking a card in the Cards dropdown focuses it and flashes its glow while keeping the list open
@@ -316,8 +332,8 @@ private struct MasterListRowView: View {
                 if card.isDedicatedVisible {
                     store.bringCardToFront(cardId: card.id)
                     store.flashCardGlow(cardId: card.id)
+                    _ = store.focusSurface(.card(card.id))
                 }
-                _ = store.focusSurface(.card(card.id))
             } label: {
                 HStack(alignment: .top, spacing: 8) {
                     CardVisualBadgeView(card: card, store: store, style: .listRow)
@@ -329,9 +345,13 @@ private struct MasterListRowView: View {
                                 .font(.system(size: 10, weight: .semibold))
                                 .foregroundStyle(isRunning ? glowColor : theme.textTertiary)
 
-                            Text(card.title)
+                            if let aiProviderId {
+                                PlatformBrandLogoView(providerId: aiProviderId, size: 13)
+                            }
+
+                            Text(displayTitle)
                                 .font(AppTypography.bodyMedium(scale, traits: theme.traits))
-                                .foregroundStyle(theme.textPrimary)
+                                .foregroundStyle(card.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? theme.textSecondary : theme.textPrimary)
                                 .lineLimit(1)
 
                             switch runtimeBadge {

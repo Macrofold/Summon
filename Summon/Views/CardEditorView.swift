@@ -18,6 +18,7 @@ struct CardEditorView: View {
     @State private var editingColorMode: ColorScheme? = nil
     @State private var imageErrorBanner: String?
     @State private var isDropTargeted: Bool = false
+    @State private var isHydrating: Bool = false
 
     @Environment(\.resolvedTheme) private var theme
 
@@ -392,9 +393,10 @@ struct CardEditorView: View {
 
     @ViewBuilder
     private func titleFieldSection(scale: ReadingTextScale) -> some View {
+        let allowsBlank = (card.cardType == .scratchpad || card.cardType == .checklist || card.cardType == .fileBoard)
         VStack(alignment: .leading, spacing: 5) {
             HStack {
-                Text("Title")
+                Text(allowsBlank ? "Title (optional)" : "Title")
                     .font(AppTypography.caption(scale))
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -405,7 +407,7 @@ struct CardEditorView: View {
                 }
             }
 
-            TextField("Card title", text: $titleInput)
+            TextField(allowsBlank ? "Optional card title" : "Card title", text: $titleInput)
                 .textFieldStyle(.plain)
                 .font(AppTypography.title(scale, traits: theme.traits))
                 .foregroundStyle(theme.textPrimary)
@@ -418,17 +420,18 @@ struct CardEditorView: View {
                 .overlay(
                     RoundedRectangle(cornerRadius: theme.traits.controlCornerRadius, style: .continuous)
                         .strokeBorder(
-                            store.hasUnfinishedTitleDraft(for: card.id)
+                            (!allowsBlank && store.hasUnfinishedTitleDraft(for: card.id))
                                 ? Color.orange.opacity(0.75)
                                 : theme.border,
                             lineWidth: 1
                         )
                 )
                 .onChange(of: titleInput) { _, newValue in
+                    guard !isHydrating else { return }
                     store.updateCardTitle(cardId: card.id, rawInput: newValue)
                 }
 
-            if store.hasUnfinishedTitleDraft(for: card.id) {
+            if !allowsBlank && store.hasUnfinishedTitleDraft(for: card.id) {
                 Label(
                     "Title is currently blank. Keeping “\(card.title)” until you enter a nonblank title.",
                     systemImage: "info.circle"
@@ -462,6 +465,7 @@ struct CardEditorView: View {
                         .strokeBorder(theme.border, lineWidth: 1)
                 )
                 .onChange(of: descriptionInput) { _, newValue in
+                    guard !isHydrating else { return }
                     store.updateCardDescription(cardId: card.id, description: newValue)
                 }
         }
@@ -582,6 +586,7 @@ struct CardEditorView: View {
                                 .strokeBorder(theme.border, lineWidth: 1)
                         )
                         .onChange(of: terminalDirectoryInput) { _, newValue in
+                            guard !isHydrating else { return }
                             store.updateTerminalDirectory(cardId: card.id, directory: newValue)
                         }
 
@@ -690,6 +695,7 @@ struct CardEditorView: View {
                             .strokeBorder(theme.border, lineWidth: 1)
                     )
                     .onChange(of: terminalCommandInput) { _, newValue in
+                        guard !isHydrating else { return }
                         store.updateTerminalCommand(cardId: card.id, command: newValue)
                     }
             }
@@ -752,6 +758,7 @@ struct CardEditorView: View {
                             .strokeBorder(theme.border, lineWidth: 1)
                     )
                     .onChange(of: browserURLInput) { _, newValue in
+                        guard !isHydrating else { return }
                         store.updateBrowserURL(cardId: card.id, url: newValue)
                     }
             }
@@ -1428,11 +1435,15 @@ struct CardEditorView: View {
     }
 
     private func syncLocalFieldsFromStore() {
+        isHydrating = true
         titleInput = store.editorTitleInput(for: card.id)
         descriptionInput = card.cardDescription
         terminalDirectoryInput = card.terminalDirectory
         terminalCommandInput = card.terminalCommand
         browserURLInput = card.browserURL
+        DispatchQueue.main.async {
+            isHydrating = false
+        }
     }
 
     private func insertPlaceholderSyntax(_ token: String) {

@@ -372,7 +372,7 @@ app.whenReady().then(() => {
     preloadPath: paths.preloadPath,
     rendererUrl: paths.devServerUrl,
     rendererHtmlPath: paths.settingsHtmlPath,
-    onVisibilityChanged: (open) => overlay?.setAuxiliaryModalOpen(open),
+    onVisibilityChanged: (open) => overlay?.setAuxiliaryModalOpen(open, 'settings'),
   });
 
   const clipboardService = new ClipboardService(

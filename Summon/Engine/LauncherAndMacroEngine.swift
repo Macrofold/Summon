@@ -638,7 +638,9 @@ public final class MacroExecutionEngine {
 
             case .aiChat:
                 let dirOverride = store.localCardOverrides[card.id]?.terminalDirectoryOverride
-                store.aiQuickChatManager.expandOrLaunch(card: card, workingDirectoryOverride: dirOverride)
+                store.aiTaskManager.openChatSession(for: card, workingDirectoryOverride: dirOverride)
+                _ = store.focusSurface(.aiTaskWindow(card.id))
+                store.onRequestShowOverlayInteractive?()
                 return nil
 
             default:

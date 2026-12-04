@@ -125,6 +125,8 @@ CREATE TABLE cards (
     browser_expanded_frame    JSONB,
     background_color_hex      TEXT NOT NULL,
     foreground_color_hex      TEXT NOT NULL,
+    dark_background_color_hex TEXT,
+    dark_foreground_color_hex TEXT,
     color_preset_id           TEXT,
     is_dedicated_visible      BOOLEAN NOT NULL DEFAULT TRUE,
     has_been_displayed        BOOLEAN NOT NULL DEFAULT TRUE,

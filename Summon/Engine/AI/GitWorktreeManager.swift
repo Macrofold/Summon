@@ -269,7 +269,8 @@ public actor GitWorktreeManager {
     /// Removes a managed worktree directory discovered from Settings (pruning Git worktree metadata if its repo is known).
     public func removeManagedWorktreeDirectory(_ url: URL) async throws {
         #if DIRECT_DISTRIBUTION
-        guard url.standardizedFileURL.path.hasPrefix(worktreesRootURL.standardizedFileURL.path + "/") else {
+        guard url.resolvingSymlinksInPath().standardizedFileURL.path
+            .hasPrefix(worktreesRootURL.resolvingSymlinksInPath().standardizedFileURL.path + "/") else {
             throw GitWorktreeError.gitCommandFailed("Refusing to remove directory outside Summon managed worktrees.")
         }
         let path = url.path
@@ -325,18 +326,24 @@ public actor GitWorktreeManager {
         return copied.sorted()
     }
 
-    /// Runs a Git subprocess strictly off Swift's cooperative thread pool with concurrent pipe draining.
-    private func runGit(in directory: String, args: [String]) async throws -> String {
+    /// Runs a Git subprocess strictly off Swift's cooperative thread pool with concurrent pipe draining,
+    /// `GIT_TERMINAL_PROMPT=0` (never hangs waiting for credentials), and a 30 s timeout.
+    private func runGit(in directory: String, args: [String], timeoutSeconds: TimeInterval = 30) async throws -> String {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<String, Error>) in
             DispatchQueue.global(qos: .userInitiated).async {
                 let proc = Process()
                 proc.executableURL = URL(fileURLWithPath: "/usr/bin/git")
                 proc.arguments = ["-C", directory] + args
+                var env = ProcessInfo.processInfo.environment
+                env["GIT_TERMINAL_PROMPT"] = "0"
+                proc.environment = env
                 proc.standardInput = FileHandle.nullDevice
                 let stdout = Pipe()
                 let stderr = Pipe()
                 proc.standardOutput = stdout
                 proc.standardError = stderr
+                let sem = DispatchSemaphore(value: 0)
+                proc.terminationHandler = { _ in sem.signal() }
                 do {
                     try proc.run()
                 } catch {
@@ -357,8 +364,14 @@ public actor GitWorktreeManager {
                     errBox.set(stderr.fileHandleForReading.readDataToEndOfFile())
                     group.leave()
                 }
-                proc.waitUntilExit()
-                group.wait()
+                if sem.wait(timeout: .now() + timeoutSeconds) == .timedOut {
+                    proc.terminate()
+                    _ = sem.wait(timeout: .now() + 1.0)
+                    if proc.isRunning { kill(proc.processIdentifier, SIGKILL) }
+                    continuation.resume(throwing: GitWorktreeError.gitCommandFailed("Git command timed out after \(Int(timeoutSeconds))s."))
+                    return
+                }
+                _ = group.wait(timeout: .now() + 2.0)
 
                 let outStr = String(data: outBox.get(), encoding: .utf8) ?? ""
                 let errStr = String(data: errBox.get(), encoding: .utf8) ?? ""
@@ -383,8 +396,12 @@ public actor GitWorktreeManager {
                 proc.standardOutput = FileHandle.nullDevice
                 let stderr = Pipe()
                 proc.standardError = stderr
+                let sem = DispatchSemaphore(value: 0)
+                proc.terminationHandler = { _ in sem.signal() }
                 do {
                     try proc.run()
+                    // Put setup shell in its own process group so timeout kills nested npm/cargo children cleanly.
+                    _ = setpgid(proc.processIdentifier, proc.processIdentifier)
                 } catch {
                     continuation.resume(throwing: error)
                     return
@@ -398,21 +415,22 @@ public actor GitWorktreeManager {
                     drainGroup.leave()
                 }
 
-                let sem = DispatchSemaphore(value: 0)
-                proc.terminationHandler = { _ in sem.signal() }
                 let timedOut = sem.wait(timeout: .now() + timeoutSeconds) == .timedOut
                 if timedOut {
+                    let pid = proc.processIdentifier
+                    kill(-pid, SIGTERM)
                     proc.terminate()
                     _ = sem.wait(timeout: .now() + 2.0)
                     if proc.isRunning {
-                        kill(proc.processIdentifier, SIGKILL)
+                        kill(-pid, SIGKILL)
+                        kill(pid, SIGKILL)
                     }
-                    drainGroup.wait()
+                    _ = drainGroup.wait(timeout: .now() + 2.0)
                     continuation.resume(throwing: GitWorktreeError.gitCommandFailed("Setup command timed out after \(Int(timeoutSeconds))s."))
                     return
                 }
 
-                drainGroup.wait()
+                _ = drainGroup.wait(timeout: .now() + 2.0)
                 if proc.terminationStatus == 0 {
                     continuation.resume(returning: ())
                 } else {

@@ -98,7 +98,11 @@ public enum SnippetDiffEngine {
         if older.labelMode != newer.labelMode {
             appearanceChanges.append("Label Mode (\(newer.labelMode.displayName))")
         }
-        if older.backgroundColorHex != newer.backgroundColorHex || older.foregroundColorHex != newer.foregroundColorHex {
+        if older.backgroundColorHex != newer.backgroundColorHex
+            || older.foregroundColorHex != newer.foregroundColorHex
+            || older.darkBackgroundColorHex != newer.darkBackgroundColorHex
+            || older.darkForegroundColorHex != newer.darkForegroundColorHex
+            || older.colorPresetId != newer.colorPresetId {
             appearanceChanges.append("Color")
         }
         if older.symbolName != newer.symbolName {

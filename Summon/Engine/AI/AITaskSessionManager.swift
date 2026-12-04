@@ -643,19 +643,38 @@ public final class AITaskSessionManager {
         let batch = eventMailbox.drainAll()
         guard !batch.isEmpty else { return }
 
-        // Apply in strict FIFO arrival order while coalescing adjacent runs of text/thinking/rawLines
-        // for the same card into ONE state mutation per batch!
+        // Apply in strict FIFO arrival order while coalescing ALL events per card into ONE
+        // `statesByCardId[cardId]` write per 60 Hz tick (preventing O(events) `@Observable` copies).
+        var workingStates: [UUID: AITaskRunState] = [:]
+        var touchedCardIds: [UUID] = []
+        var touchedSet = Set<UUID>()
         var dirtyBadgeCardIds = Set<UUID>()
+
         for env in batch {
             guard runGenerationByCardId[env.cardId] == env.runGeneration else { continue }
-            let changedStatus = applyStreamEventInternal(
+            if workingStates[env.cardId] == nil {
+                guard let existing = statesByCardId[env.cardId] else { continue }
+                workingStates[env.cardId] = existing
+                if touchedSet.insert(env.cardId).inserted {
+                    touchedCardIds.append(env.cardId)
+                }
+            }
+            guard var st = workingStates[env.cardId] else { continue }
+            let changedStatus = applyStreamEventMutating(
                 env.event,
+                state: &st,
                 for: env.cardId,
                 cardTitle: env.cardTitle,
                 payload: env.payload
             )
+            workingStates[env.cardId] = st
             if changedStatus {
                 dirtyBadgeCardIds.insert(env.cardId)
+            }
+        }
+        for cid in touchedCardIds {
+            if let finalState = workingStates[cid] {
+                statesByCardId[cid] = finalState
             }
         }
         for cid in dirtyBadgeCardIds {
@@ -709,20 +728,23 @@ public final class AITaskSessionManager {
         cardTitle: String,
         payload: AITaskPayload
     ) {
-        let changedStatus = applyStreamEventInternal(event, for: cardId, cardTitle: cardTitle, payload: payload)
-        if changedStatus, let st = statesByCardId[cardId] {
+        guard var st = statesByCardId[cardId] else { return }
+        let changedStatus = applyStreamEventMutating(event, state: &st, for: cardId, cardTitle: cardTitle, payload: payload)
+        statesByCardId[cardId] = st
+        if changedStatus {
             syncRuntimeBadge(for: cardId, state: st)
         }
     }
 
+    /// Mutates a local `AITaskRunState` copy in place so batch drains only publish to `@Observable` once per card.
     /// Returns `true` when runtime badge status may have changed.
-    private func applyStreamEventInternal(
+    private func applyStreamEventMutating(
         _ event: AIStreamEvent,
+        state st: inout AITaskRunState,
         for cardId: UUID,
         cardTitle: String,
         payload: AITaskPayload
     ) -> Bool {
-        guard var st = statesByCardId[cardId] else { return false }
         var badgeMayChange = false
 
         switch event {
@@ -882,7 +904,6 @@ public final class AITaskSessionManager {
             }
         }
 
-        statesByCardId[cardId] = st
         return badgeMayChange
     }
 
@@ -1029,9 +1050,18 @@ public final class AITaskSessionManager {
         }
 
         // Direct API BYOK / Local Ollama / On-Device Apple Intelligence (works in BOTH Mac App Store & Direct!)
-        let historyTurns: [DirectChatTurn] = (statesByCardId[cardId]?.messages ?? [])
+        var historyTurns: [DirectChatTurn] = (statesByCardId[cardId]?.messages ?? [])
             .dropLast() // exclude trailing empty assistant placeholder
             .map { DirectChatTurn(role: $0.role, content: $0.markdown) }
+        // Ensure expanded slash-command prompts and attached file paths reach Direct API / Ollama / Apple models
+        // instead of only the raw user display text stored in `st.messages`.
+        if !promptText.isEmpty {
+            if let lastUserIdx = historyTurns.lastIndex(where: { $0.role == "user" }) {
+                historyTurns[lastUserIdx] = DirectChatTurn(role: "user", content: promptText)
+            } else {
+                historyTurns.append(DirectChatTurn(role: "user", content: promptText))
+            }
+        }
 
         let apiKey = registry.apiKey(for: providerId)
         let handle = DirectLLMStreamClient.startStream(

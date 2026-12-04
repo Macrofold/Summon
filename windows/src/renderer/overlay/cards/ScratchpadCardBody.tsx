@@ -6,6 +6,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Card, ScratchpadPayload } from '../../../shared/types';
 import { IconGlyph } from '../../components/IconGlyph';
+import { InstantTooltip } from '../../components/InstantTooltip';
 import { useCanvasStore } from '../../store/useCanvasStore';
 
 interface ScratchpadCardBodyProps {
@@ -224,12 +225,13 @@ export const ScratchpadCardBody: React.FC<ScratchpadCardBodyProps> = ({ card }) 
 
   const [draft, setDraft] = useState(payload.markdown);
   const [focused, setFocused] = useState(false);
+  const [showRawMarkdown, setShowRawMarkdown] = useState(false);
+  const [copiedJustNow, setCopiedJustNow] = useState(false);
   const [linkPopoverOpen, setLinkPopoverOpen] = useState(false);
   const [linkUrl, setLinkUrl] = useState('');
-  const [undoPreviousMd, setUndoPreviousMd] = useState<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const saveTimerRef = useRef<number | null>(null);
-  const undoTimerRef = useRef<number | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
   const pendingWriteRef = useRef<{ markdown: string; isLocked: boolean } | null>(null);
   const payloadRef = useRef(payload);
   payloadRef.current = payload;
@@ -258,7 +260,7 @@ export const ScratchpadCardBody: React.FC<ScratchpadCardBodyProps> = ({ card }) 
           patch: { typePayload: { ...payloadRef.current, markdown: pending.markdown, isLocked: pending.isLocked } },
         });
       }
-      if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
     };
   }, [mutate]);
 
@@ -369,18 +371,52 @@ export const ScratchpadCardBody: React.FC<ScratchpadCardBodyProps> = ({ card }) 
           </>
         )}
         <div style={{ flex: 1 }} />
-        <button
-          type="button"
-          className="summon-icon-btn"
-          title={payload.isLocked ? 'Unlock note for editing' : 'Lock note (Read-Only)'}
-          onClick={() => {
-            commitMarkdown(draft, !payload.isLocked, true);
-            showToast(payload.isLocked ? 'Note unlocked' : 'Locked as Read-Only', 'info');
-          }}
-          style={{ padding: '2px 5px', fontSize: 10.5, opacity: payload.isLocked ? 1 : 0.72 }}
-        >
-          <IconGlyph lucideName={payload.isLocked ? 'Lock' : 'LockOpen'} size={12} />
-        </button>
+        <InstantTooltip label={copiedJustNow ? 'Copied' : 'Copy all text'}>
+          <button
+            type="button"
+            className="summon-icon-btn"
+            onClick={() => {
+              void window.summon.writePlainClipboard(draft);
+              setCopiedJustNow(true);
+              if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+              copyTimerRef.current = window.setTimeout(() => setCopiedJustNow(false), 1500);
+            }}
+            style={{ padding: '2px 5px', fontSize: 10.5, opacity: copiedJustNow ? 1 : 0.72 }}
+          >
+            <IconGlyph lucideName={copiedJustNow ? 'Check' : 'Copy'} size={12} />
+          </button>
+        </InstantTooltip>
+        {!payload.isLocked && (
+          <InstantTooltip label={showRawMarkdown ? 'Switch to preview' : 'Show raw Markdown'}>
+            <button
+              type="button"
+              className="summon-icon-btn"
+              onClick={() => setShowRawMarkdown((v) => !v)}
+              style={{
+                padding: '1px 5px',
+                fontSize: 10,
+                fontWeight: 700,
+                fontFamily: 'monospace',
+                opacity: showRawMarkdown ? 1 : 0.72,
+              }}
+            >
+              {showRawMarkdown ? 'MD' : 'Aa'}
+            </button>
+          </InstantTooltip>
+        )}
+        <InstantTooltip label={payload.isLocked ? 'Unlock note for editing' : 'Lock note (Read-Only)'}>
+          <button
+            type="button"
+            className="summon-icon-btn"
+            onClick={() => {
+              commitMarkdown(draft, !payload.isLocked, true);
+              showToast(payload.isLocked ? 'Note unlocked' : 'Locked as Read-Only', 'info');
+            }}
+            style={{ padding: '2px 5px', fontSize: 10.5, opacity: payload.isLocked ? 1 : 0.72 }}
+          >
+            <IconGlyph lucideName={payload.isLocked ? 'Lock' : 'LockOpen'} size={12} />
+          </button>
+        </InstantTooltip>
       </div>
 
       {linkPopoverOpen && (
@@ -421,33 +457,6 @@ export const ScratchpadCardBody: React.FC<ScratchpadCardBodyProps> = ({ card }) 
             }}
           >
             Insert
-          </button>
-        </div>
-      )}
-
-      {undoPreviousMd !== null && (
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            fontSize: 11,
-            padding: '3px 7px',
-            borderRadius: 6,
-            background: 'rgba(245, 158, 11, 0.16)',
-          }}
-        >
-          <span>Cleared scratchpad</span>
-          <button
-            type="button"
-            className="summon-btn"
-            style={{ fontSize: 10.5, padding: '1px 6px' }}
-            onClick={() => {
-              commitMarkdown(undoPreviousMd, payload.isLocked, true);
-              setUndoPreviousMd(null);
-            }}
-          >
-            Undo
           </button>
         </div>
       )}
@@ -493,8 +502,8 @@ export const ScratchpadCardBody: React.FC<ScratchpadCardBodyProps> = ({ card }) 
             outline: 'none',
             background: 'transparent',
             color: 'inherit',
-            fontFamily: 'inherit',
-            fontSize: 12,
+            fontFamily: showRawMarkdown ? 'monospace' : 'inherit',
+            fontSize: showRawMarkdown ? 11.5 : 12,
             lineHeight: 1.45,
           }}
         />

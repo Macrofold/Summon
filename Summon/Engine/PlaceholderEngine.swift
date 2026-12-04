@@ -714,11 +714,12 @@ public enum PlaceholderEngine {
         if incoming.control.richnessRank > existing.control.richnessRank {
             chosenControl = incoming.control
         } else if incoming.control.richnessRank == existing.control.richnessRank {
-            if !existing.control.hasNonEmptyDefault && incoming.control.hasNonEmptyDefault {
+            if case .text(let exOpt, let exDef) = existing.control,
+               case .text(let inOpt, let inDef) = incoming.control {
+                let mergedDefault = existing.control.hasNonEmptyDefault ? exDef : (incoming.control.hasNonEmptyDefault ? inDef : exDef)
+                chosenControl = .text(isOptional: exOpt && inOpt, defaultValueRaw: mergedDefault)
+            } else if !existing.control.hasNonEmptyDefault && incoming.control.hasNonEmptyDefault {
                 chosenControl = incoming.control
-            } else if case .text(let exOpt, let exDef) = existing.control,
-                      case .text(let inOpt, _) = incoming.control {
-                chosenControl = .text(isOptional: exOpt && inOpt, defaultValueRaw: exDef)
             } else {
                 chosenControl = existing.control
             }

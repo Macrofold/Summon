@@ -135,7 +135,7 @@ public final class CanvasStore {
     public internal(set) var zonesById: [UUID: SpatialZone] = [:]
     public internal(set) var cardsById: [UUID: Card] = [:]
     public internal(set) var draftsByCardId: [UUID: CardDraft] = [:]
-    public var settings: AppSettings = AppSettings()
+    public internal(set) var settings: AppSettings = AppSettings()
 
     // MARK: - Sync, Entitlement, History & Trash State (`SYN03`/`SYN05`)
 
@@ -280,6 +280,7 @@ public final class CanvasStore {
     public var isProfileManagementOpen: Bool = false
     public var isNewProfilePromptOpen: Bool = false
     public var deleteBlockedParents: [BacklinkEntry]?
+    public var deleteBlockedCardId: UUID?
     public var deleteConfirmationCardId: UUID?
     public var activeFillerSession: InlineFillerSession?
     public var isQuickJumpOpen: Bool = false
@@ -588,6 +589,7 @@ public final class CanvasStore {
     }
 
     /// High-throughput search operating on a lazily cached per-profile folded index (§8.2, §14.2).
+    /// Reuses incremental `backlinksByTarget` to compute cycle ancestors in O(visited) instead of scanning all cards.
     public func searchActiveProfile(query: String, sourceCardId: UUID?) -> [CardSearchResult] {
         let index: [IndexedCardSearchEntry]
         if let cached = searchIndexByProfile[activeProfileId] {
@@ -597,12 +599,28 @@ public final class CanvasStore {
             searchIndexByProfile[activeProfileId] = built
             index = built
         }
+        let ancestors: Set<UUID>? = sourceCardId.map { computeAncestorsFromBacklinks(of: $0) }
         return SearchEngine.search(
             query: query,
             in: activeProfileId,
             indexedEntries: index,
-            sourceCardId: sourceCardId
+            sourceCardId: sourceCardId,
+            precomputedAncestors: ancestors
         )
+    }
+
+    private func computeAncestorsFromBacklinks(of cardId: UUID) -> Set<UUID> {
+        var ancestors = Set<UUID>()
+        var queue = Array((backlinksByTarget[cardId] ?? [:]).keys)
+        var head = 0
+        while head < queue.count {
+            let current = queue[head]
+            head += 1
+            if ancestors.insert(current).inserted, let parents = backlinksByTarget[current] {
+                queue.append(contentsOf: parents.keys)
+            }
+        }
+        return ancestors
     }
 
     /// Returns the draft title text to display in the editor Title field (preserving unfinished empty/whitespace drafts §7.2).
@@ -719,6 +737,7 @@ public final class CanvasStore {
         if focusedSurface != .none { focusedSurface = .none }
         tooltipManager.hideAll()
         if deleteBlockedParents != nil { deleteBlockedParents = nil }
+        if deleteBlockedCardId != nil { deleteBlockedCardId = nil }
         if deleteConfirmationCardId != nil { deleteConfirmationCardId = nil }
         if activeFillerSession != nil { activeFillerSession = nil }
         if isQuickJumpOpen { isQuickJumpOpen = false }
@@ -748,16 +767,24 @@ public final class CanvasStore {
     @discardableResult
     public func focusSurface(_ surface: OverlayFocusedSurface) -> Bool {
         let changed = (focusedSurface != surface)
-        focusedSurface = surface
+        if changed {
+            focusedSurface = surface
+        }
         switch surface {
         case .expandedBrowser(let cardId):
-            browserZOrder.removeAll { $0 == cardId }
-            browserZOrder.append(cardId)
-            floatingWindowZOrder.removeAll { $0 == surface }
-            floatingWindowZOrder.append(surface)
+            if browserZOrder.last != cardId {
+                browserZOrder.removeAll { $0 == cardId }
+                browserZOrder.append(cardId)
+            }
+            if floatingWindowZOrder.last != surface {
+                floatingWindowZOrder.removeAll { $0 == surface }
+                floatingWindowZOrder.append(surface)
+            }
         case .expandedTerminal, .aiTaskWindow, .aiChatWindow, .cardEditor, .masterList:
-            floatingWindowZOrder.removeAll { $0 == surface }
-            floatingWindowZOrder.append(surface)
+            if floatingWindowZOrder.last != surface {
+                floatingWindowZOrder.removeAll { $0 == surface }
+                floatingWindowZOrder.append(surface)
+            }
         default:
             break
         }
@@ -765,6 +792,7 @@ public final class CanvasStore {
     }
 
     public func clearFocusedSurface() {
+        guard focusedSurface != .none else { return }
         focusedSurface = .none
     }
 
@@ -998,7 +1026,11 @@ public final class CanvasStore {
             if pendingFirstSignIn != nil { pendingFirstSignIn = nil; return true }
             if historyModalCardId != nil { historyModalCardId = nil; return true }
             if isWorkspaceTrashOpen { isWorkspaceTrashOpen = false; return true }
-            if deleteBlockedParents != nil { deleteBlockedParents = nil; return true }
+            if deleteBlockedParents != nil {
+                deleteBlockedParents = nil
+                deleteBlockedCardId = nil
+                return true
+            }
             if deleteConfirmationCardId != nil { deleteConfirmationCardId = nil; return true }
             if isNewProfilePromptOpen { isNewProfilePromptOpen = false; return true }
             if isProfileManagementOpen { isProfileManagementOpen = false; return true }
@@ -1510,8 +1542,9 @@ public final class CanvasStore {
         activeMaxZIndex += 1
 
         let trimmedTitle = draft.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        // Scratchpad cards never require a title; other types fall back to their default title if left blank.
-        let finalTitle = (cardType == .scratchpad) ? trimmedTitle : (trimmedTitle.isEmpty ? cardType.defaultTitle : trimmedTitle)
+        // Scratchpad, Checklist, and File Board cards never require a title; other types fall back to their default title if left blank.
+        let allowsBlankTitle = (cardType == .scratchpad || cardType == .checklist || cardType == .fileBoard)
+        let finalTitle = allowsBlankTitle ? trimmedTitle : (trimmedTitle.isEmpty ? cardType.defaultTitle : trimmedTitle)
         let normalizedBg = ColorPalette.normalizeHex(draft.backgroundColorHex)
         let normalizedFg = ColorPalette.normalizeHex(draft.foregroundColorHex)
         let normalizedDarkBg = draft.darkBackgroundColorHex.map(ColorPalette.normalizeHex)
@@ -1557,6 +1590,8 @@ public final class CanvasStore {
 
         cardsById[card.id] = card
         cardIdsByProfile[card.profileId, default: []].insert(card.id)
+        addBacklinks(from: card)
+        backlinkVersion += 1
         let profileSynced = profileSyncMeta[card.profileId]?.syncEnabled ?? true
         cardSyncMeta[card.id] = SyncEntityMeta(syncEnabled: profileSynced, serverRev: 0)
         dirtyCardIds.insert(card.id)
@@ -2045,6 +2080,22 @@ public final class CanvasStore {
         markDirtyAndCommitAsync(portable: false, local: true)
     }
 
+    /// Semantic mutation owner for per-device Tear-Off Pinned Card state (`local_card_overrides`).
+    public func setPinnedCardLocalState(cardId: UUID, state: PinnedCardLocalState?) {
+        var override = localCardOverrides[cardId] ?? CardLocalOverride()
+        override.pinnedState = state
+        if override.isEmpty {
+            localCardOverrides.removeValue(forKey: cardId)
+            dirtyOverrideCardIds.remove(cardId)
+            deletedOverrideCardIds.insert(cardId)
+        } else {
+            localCardOverrides[cardId] = override
+            deletedOverrideCardIds.remove(cardId)
+            dirtyOverrideCardIds.insert(cardId)
+        }
+        markDirtyAndScheduleSave(portable: false, local: true)
+    }
+
     @discardableResult
     public func createSpatialZone(title: String = "New Zone", tint: SpatialZoneTint = .slate) -> SpatialZone {
         let nextZ = (activeZonesOrdered.map(\.zIndex).max() ?? 0) + 1
@@ -2489,6 +2540,7 @@ public final class CanvasStore {
         isAtPickerOpen = false
         isIconPickerOpen = false
         deleteBlockedParents = nil
+        deleteBlockedCardId = nil
         deleteConfirmationCardId = nil
 
         if pushCurrentToBackStack, let currentId = previousEditingId, currentId != cardId {
@@ -2572,6 +2624,7 @@ public final class CanvasStore {
         isAtPickerOpen = false
         isIconPickerOpen = false
         deleteBlockedParents = nil
+        deleteBlockedCardId = nil
         deleteConfirmationCardId = nil
         highlightedCardId = nil
         if case .cardEditor = focusedSurface {
@@ -2582,12 +2635,15 @@ public final class CanvasStore {
         }
     }
 
-    /// Updates card title; an empty/blank input is stored as a recoverable draft without corrupting canonical `Card.title` (§7.2, A30, A36).
+    /// Updates card title; for cards requiring a title (e.g. Snippet), an empty/blank input is stored as a
+    /// recoverable draft without corrupting canonical `Card.title` (§7.2, A30, A36). Optional-title canvas cards
+    /// (Scratchpad, Checklist, File Board) allow clearing the title directly.
     public func updateCardTitle(cardId: UUID, rawInput: String) {
         guard let existing = cardsById[cardId] else { return }
         let trimmed = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        let allowsBlankTitle = (existing.cardType == .scratchpad || existing.cardType == .checklist || existing.cardType == .fileBoard)
 
-        if trimmed.isEmpty {
+        if trimmed.isEmpty && !allowsBlankTitle {
             if draftsByCardId[cardId]?.unfinishedTitle == rawInput { return }
             draftsByCardId[cardId] = CardDraft(
                 cardId: cardId,
@@ -2607,14 +2663,15 @@ public final class CanvasStore {
             deletedDraftCardIds.insert(cardId)
             markLocalDirtyOnly()
         }
-        if existing.title == rawInput {
+        let targetTitle = trimmed.isEmpty ? "" : rawInput
+        if existing.title == targetTitle {
             if hadDraft {
                 markDirtyAndScheduleSave(portable: false, local: true)
             }
             return
         }
         mutateCard(cardId) { card in
-            card.title = rawInput
+            card.title = targetTitle
         }
     }
 
@@ -2655,8 +2712,29 @@ public final class CanvasStore {
     }
 
     /// Updates the typed card payload (Checklist, Scratchpad, File Board, Launcher, Macro, AI Task, AI Chat) (`EXP00`).
+    /// Validates any newly added outgoing `@`-references / linked cards against self-references, cycles, and cross-profile links.
     public func updateCardTypePayload(cardId: UUID, typePayload: CardPayload) {
         guard let existing = cardsById[cardId], existing.typePayload != typePayload else { return }
+
+        var probeCard = existing
+        probeCard.typePayload = typePayload
+        let oldRefs = Set(CardBehaviorRegistry.outgoingReferencedCardIds(in: existing))
+        let newRefs = CardBehaviorRegistry.outgoingReferencedCardIds(in: probeCard)
+        let addedRefs = newRefs.filter { !oldRefs.contains($0) }
+        if !addedRefs.isEmpty {
+            let requireProse = (existing.cardType == .aiTask || existing.cardType == .launcher)
+            if let rejection = ReferenceGraph.validateOutgoingReferences(
+                addedRefs,
+                for: cardId,
+                in: existing.profileId,
+                cardsById: cardsById,
+                requireProseReferenceTarget: requireProse
+            ) {
+                errorBanner = rejection.detailedMessage
+                return
+            }
+        }
+
         let hadFileBoard = existing.cardType == .fileBoard
         mutateCard(cardId) { card in
             card.typePayload = typePayload
@@ -2827,8 +2905,21 @@ public final class CanvasStore {
                 cards: profileCards
             )
             affectedIds.formUnion(ownedIds)
-            for cid in affectedIds {
-                _ = deleteCard(cardId: cid)
+            // Delete in fixed-point topological passes so deleting referencing parent cards unblocks their children inside the same zone.
+            var remaining = affectedIds
+            while !remaining.isEmpty {
+                var deletedInPass: [UUID] = []
+                for cid in remaining {
+                    if case .success = deleteCard(cardId: cid) {
+                        deletedInPass.append(cid)
+                    }
+                }
+                if deletedInPass.isEmpty {
+                    break
+                }
+                for cid in deletedInPass {
+                    remaining.remove(cid)
+                }
             }
         } else if existing.isMinimized {
             for cid in affectedIds {
@@ -2895,6 +2986,17 @@ public final class CanvasStore {
         pruneUnreferencedImageAssets()
     }
 
+    private func rememberEditedCardColor(cardId: UUID) {
+        guard let updated = cardsById[cardId] else { return }
+        recordLastCreatedCardColor(
+            backgroundHex: updated.backgroundColorHex,
+            foregroundHex: updated.foregroundColorHex,
+            darkBackgroundHex: updated.darkBackgroundColorHex,
+            darkForegroundHex: updated.darkForegroundColorHex,
+            colorPresetId: updated.colorPresetId
+        )
+    }
+
     public func applyColorPreset(cardId: UUID, preset: CardColorPreset) {
         mutateCard(cardId) { card in
             card.backgroundColorHex = preset.backgroundHex
@@ -2908,6 +3010,7 @@ public final class CanvasStore {
             }
             card.colorPresetId = preset.id
         }
+        rememberEditedCardColor(cardId: cardId)
     }
 
     public func setCardBackgroundColor(cardId: UUID, hex: String) {
@@ -2923,6 +3026,7 @@ public final class CanvasStore {
                 )?.id
             }
         }
+        rememberEditedCardColor(cardId: cardId)
     }
 
     public func setCardForegroundColor(cardId: UUID, hex: String) {
@@ -2938,6 +3042,7 @@ public final class CanvasStore {
                 )?.id
             }
         }
+        rememberEditedCardColor(cardId: cardId)
     }
 
     public func setCardDarkBackgroundColor(cardId: UUID, hex: String) {
@@ -2951,6 +3056,7 @@ public final class CanvasStore {
                 card.colorPresetId = nil
             }
         }
+        rememberEditedCardColor(cardId: cardId)
     }
 
     public func setCardDarkForegroundColor(cardId: UUID, hex: String) {
@@ -2964,6 +3070,7 @@ public final class CanvasStore {
                 card.colorPresetId = nil
             }
         }
+        rememberEditedCardColor(cardId: cardId)
     }
 
     /// Directly toggles dedicated canvas visibility without copying, deleting, or opening Edit (§11, A25).
@@ -3053,9 +3160,11 @@ public final class CanvasStore {
         let parents = directParents(of: cardId)
         if !parents.isEmpty {
             deleteBlockedParents = parents
+            deleteBlockedCardId = cardId
             deleteConfirmationCardId = nil
         } else {
             deleteBlockedParents = nil
+            deleteBlockedCardId = nil
             deleteConfirmationCardId = cardId
         }
     }
@@ -3073,6 +3182,26 @@ public final class CanvasStore {
             macroEngine.stop(macroCardId: cardId)
             runtimeRegistry.clearState(for: cardId)
             onUnpinCard?(cardId)
+            if activeDescriptionCardId == cardId { activeDescriptionCardId = nil }
+            if highlightedCardId == cardId { highlightedCardId = nil }
+            if flashedCardId == cardId { flashedCardId = nil }
+            if deleteConfirmationCardId == cardId { deleteConfirmationCardId = nil }
+            if deleteBlockedCardId == cardId {
+                deleteBlockedCardId = nil
+                deleteBlockedParents = nil
+            }
+            if pendingLauncherConfirmCardId == cardId { pendingLauncherConfirmCardId = nil }
+            if editingCardId == cardId { editingCardId = nil }
+            if activeFillerSession?.cardId == cardId { activeFillerSession = nil }
+            browserZOrder.removeAll { $0 == cardId }
+            floatingWindowZOrder.removeAll { surface in
+                switch surface {
+                case .card(cardId), .expandedBrowser(cardId), .expandedTerminal(cardId), .cardEditor(cardId), .aiTaskWindow(cardId), .aiChatWindow(cardId):
+                    return true
+                default:
+                    return false
+                }
+            }
             switch focusedSurface {
             case .card(cardId), .expandedBrowser(cardId), .expandedTerminal(cardId), .cardEditor(cardId), .aiTaskWindow(cardId), .aiChatWindow(cardId):
                 focusedSurface = .none
@@ -3100,6 +3229,7 @@ public final class CanvasStore {
         let parents = directParents(of: cardId)
         if !parents.isEmpty {
             deleteBlockedParents = parents
+            deleteBlockedCardId = cardId
             return .failure(CardDeletionBlockedError(blockingParents: parents))
         }
 
@@ -3137,6 +3267,7 @@ public final class CanvasStore {
         if activeDescriptionCardId == cardId { activeDescriptionCardId = nil }
         deleteConfirmationCardId = nil
         deleteBlockedParents = nil
+        deleteBlockedCardId = nil
 
         if target.profileId == activeProfileId {
             rebuildActiveProfileCaches()
@@ -3268,8 +3399,9 @@ public final class CanvasStore {
                     primaryActionLabel: primaryLabel,
                     skipAutoPaste: skipAutoPaste
                 ) { [weak self] finalRendered, finalSkip in
-                    self?.publishResolvedTextAndDismiss(
-                        originatingInvocation: originatingInvocation,
+                    guard let self else { return }
+                    self.publishResolvedTextAndDismiss(
+                        originatingInvocation: self.currentInvocationToken,
                         originatingProfileId: originatingProfileId,
                         cardId: cardId,
                         cardTitle: cardTitle,
@@ -3315,6 +3447,16 @@ public final class CanvasStore {
 
         let dismissCallback = onCopyConfirmedShouldDismiss
         let willAutoPaste = !skipAutoPaste && AutoPasteService.isSupportedInBuild && settings.autoPasteEnabled
+
+        // When triggered directly from a desktop Pinned Card while the overlay is hidden,
+        // run Auto-Paste immediately without waiting for an overlay dismiss cycle.
+        if !isOverlayVisible {
+            if willAutoPaste {
+                onDismissAndAutoPaste?()
+            }
+            return
+        }
+
         let dismissDelayNs: UInt64 = willAutoPaste ? 55_000_000 : 120_000_000
         toastDismissTask?.cancel()
         toastDismissTask = Task { @MainActor [weak self] in
@@ -4088,6 +4230,8 @@ public final class CanvasStore {
                     }
                     let allCaughtUp = self.persistedPortableGeneration >= self.latestPortableGeneration
                         && self.persistedLocalGeneration >= self.latestLocalGeneration
+                        && !self.needsFullPortableReplace
+                        && !self.needsFullLocalReplace
                     if allCaughtUp {
                         self.hasUnsavedChanges = false
                         self.persistenceError = nil
@@ -4102,10 +4246,13 @@ public final class CanvasStore {
                         self.syncCoordinator.scheduleDebouncedPush()
                     }
                 case .failure(let error):
-                    // Preserve full-replace fallback AND failed cold/outbox queues so retries never drop data!
+                    // Preserve full-replace fallback AND failed cold/outbox queues so retries never drop data,
+                    // and bump generations so any already-in-flight subsequent batch cannot erroneously clear `hasUnsavedChanges`.
                     self.requeueFailedBatchQueues(batch)
                     self.needsFullPortableReplace = true
                     self.needsFullLocalReplace = true
+                    self.latestPortableGeneration &+= 1
+                    self.latestLocalGeneration &+= 1
                     self.isSaving = false
                     self.hasUnsavedChanges = true
                     self.persistenceError = error.localizedDescription
@@ -4307,18 +4454,12 @@ public final class CanvasStore {
             hiddenByMinimizedZones.formUnion(zone.minimizedCardIds)
         }
 
-        // Precompute zone membership once per active-profile rebuild so SwiftUI zone/card `body`
-        // lookups are O(1) instead of O(Z^2 * C) on every frame.
-        var membersByZone: [UUID: [UUID]] = [:]
-        membersByZone.reserveCapacity(activeZonesOrdered.count)
-        for zone in activeZonesOrdered {
-            membersByZone[zone.id] = SpatialZoneContainment.memberCardIds(
-                for: zone,
-                allZones: activeZonesOrdered,
-                cards: activeProfileCardsSorted
-            )
-        }
-        activeZoneMemberCardIdsByZoneId = membersByZone
+        // Precompute zone membership once per active-profile rebuild in O(Z log Z + C·Z)
+        // so SwiftUI zone/card `body` lookups are O(1) on every frame.
+        activeZoneMemberCardIdsByZoneId = SpatialZoneContainment.membershipMap(
+            zones: activeZonesOrdered,
+            cards: activeProfileCardsSorted
+        )
 
         activeDedicatedCardsOrdered = profileCards
             .filter { $0.isDedicatedVisible && !hiddenByMinimizedZones.contains($0.id) }

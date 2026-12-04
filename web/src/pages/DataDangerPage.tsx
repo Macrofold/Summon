@@ -37,7 +37,7 @@ export function DataDangerPage({ profile }: DataDangerPageProps) {
   async function handleDelete(e: FormEvent) {
     e.preventDefault();
     if (confirmText !== 'DELETE') return;
-    if (!freshAuth) {
+    if (isAuthConfigured() && !isFreshAuthActive()) {
       await startFreshReauth('/data');
       return;
     }

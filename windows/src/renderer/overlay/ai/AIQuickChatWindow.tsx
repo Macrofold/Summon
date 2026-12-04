@@ -4,6 +4,7 @@
 import React, { useCallback, useEffect } from 'react';
 import { AIChatPayload, Card, canonicalizeAIProviderId } from '../../../shared/types';
 import { IconGlyph } from '../../components/IconGlyph';
+import { PlatformBrandBadge } from '../../components/InstantTooltip';
 import { useCanvasStore } from '../../store/useCanvasStore';
 import { EmbeddedTerminal } from '../EmbeddedTerminal';
 
@@ -188,6 +189,7 @@ export const AIQuickChatWindow: React.FC<AIQuickChatWindowProps> = ({
           >
             <IconGlyph lucideName="X" size={14} />
           </button>
+          <PlatformBrandBadge providerId={payload?.providerId} size={18} />
           <button type="button" className="summon-icon-btn" title="Minimize (keeps session running)" onClick={onMinimize}>
             <IconGlyph lucideName="Minus" size={14} />
           </button>

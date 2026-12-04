@@ -561,6 +561,96 @@ final class Wave3WorkbenchTests: XCTestCase {
         XCTAssertEqual(Set(remappedIds), Set([dup.cardIdMap[snippet.id]!, dup.cardIdMap[browser.id]!]))
     }
 
+    func testBrowserNavigationURLHandlesLocalhostAndBlocksUnsafeSchemes() {
+        XCTAssertEqual(
+            BrowserSession.resolvedNavigationURL(from: "localhost:3000").absoluteString,
+            "http://localhost:3000"
+        )
+        XCTAssertEqual(
+            BrowserSession.resolvedNavigationURL(from: "127.0.0.1:8080/health").absoluteString,
+            "http://127.0.0.1:8080/health"
+        )
+        XCTAssertEqual(
+            BrowserSession.resolvedNavigationURL(from: "example.com:8443/docs").absoluteString,
+            "https://example.com:8443/docs"
+        )
+        for unsafe in ["javascript:alert(1)", "javascript:document.cookie", "file:///etc/passwd", "data:text/html,<h1>x</h1>"] {
+            let resolved = BrowserSession.resolvedNavigationURL(from: unsafe)
+            XCTAssertEqual(resolved.scheme, "https", "Unsafe input \(unsafe) must fall back to https search")
+            XCTAssertEqual(resolved.host, "www.google.com", "Unsafe input \(unsafe) must fall back to search, got \(resolved)")
+        }
+    }
+
+    func testSpatialZoneMembershipMapMatchesMemberCardIds() {
+        let profileId = UUID()
+        let zLow = SpatialZone(
+            profileId: profileId,
+            title: "Low",
+            expandedFrame: StoredRect(x: 0, y: 0, width: 300, height: 300),
+            zIndex: 1
+        )
+        let zHigh = SpatialZone(
+            profileId: profileId,
+            title: "High",
+            expandedFrame: StoredRect(x: 100, y: 0, width: 300, height: 300),
+            zIndex: 5
+        )
+        let cLowOnly = Card(profileId: profileId, title: "Low Only", isDedicatedVisible: true, frame: StoredRect(x: 10, y: 10, width: 60, height: 60))
+        let cOverlap = Card(profileId: profileId, title: "Overlap", isDedicatedVisible: true, frame: StoredRect(x: 150, y: 100, width: 60, height: 60))
+        let cHidden = Card(profileId: profileId, title: "Hidden", isDedicatedVisible: false, frame: StoredRect(x: 150, y: 100, width: 60, height: 60))
+
+        let zones = [zLow, zHigh]
+        let cards = [cLowOnly, cOverlap, cHidden]
+        let batch = SpatialZoneContainment.membershipMap(zones: zones, cards: cards)
+
+        XCTAssertEqual(batch[zLow.id], SpatialZoneContainment.memberCardIds(for: zLow, allZones: zones, cards: cards))
+        XCTAssertEqual(batch[zHigh.id], SpatialZoneContainment.memberCardIds(for: zHigh, allZones: zones, cards: cards))
+        XCTAssertEqual(batch[zLow.id], [cLowOnly.id])
+        XCTAssertEqual(batch[zHigh.id], [cOverlap.id])
+    }
+
+    @MainActor
+    func testOptionalBlankTitlesAllowedForScratchpadChecklistFileBoardAndRejectedForSnippet() {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("summon-blank-title-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = CanvasStore(persistence: CanvasStorePersistence(baseDirectory: dir))
+
+        for cardType in [CardType.scratchpad, .checklist, .fileBoard] {
+            let created = store.createCard(ofType: cardType, openInEditor: false)
+            store.updateCardTitle(cardId: created.id, rawInput: "   ")
+            XCTAssertEqual(store.card(by: created.id)?.title, "", "\(cardType.rawValue) should allow clearing title to blank")
+            XCTAssertNil(store.draftsByCardId[created.id])
+        }
+
+        let snippet = store.createCard(ofType: .snippet, openInEditor: false)
+        store.updateCardTitle(cardId: snippet.id, rawInput: "My Prompt")
+        store.updateCardTitle(cardId: snippet.id, rawInput: "   ")
+        XCTAssertEqual(store.card(by: snippet.id)?.title, "My Prompt", "Snippet must retain canonical title on blank input")
+        XCTAssertEqual(store.draftsByCardId[snippet.id]?.unfinishedTitle, "   ")
+    }
+
+    func testOfflineTrialExpirationRevokesCloudSyncAndLocalPro() {
+        let expired = EntitlementState(
+            plan: .pro,
+            source: .trial,
+            status: .active,
+            proUnlockedPermanently: false,
+            serverHasLocalPro: true,
+            serverHasCloudSync: true,
+            trialEndsAt: Date(timeIntervalSinceNow: -3600)
+        )
+        XCTAssertFalse(expired.isTrialActive)
+        XCTAssertFalse(expired.hasCloudSync)
+        XCTAssertFalse(expired.hasLocalPro)
+        XCTAssertNil(expired.remainingTrialDays)
+
+        // Expired trial still honors permanent $29 Pro unlock for local Pro while disabling Cloud Sync
+        var expiredWithPermanent = expired
+        expiredWithPermanent.proUnlockedPermanently = true
+        XCTAssertFalse(expiredWithPermanent.hasCloudSync)
+        XCTAssertTrue(expiredWithPermanent.hasLocalPro)
+    }
+
     private func trySuccess<T, E>(_ result: Result<T, E>) -> Bool {
         if case .success = result { return true }
         return false

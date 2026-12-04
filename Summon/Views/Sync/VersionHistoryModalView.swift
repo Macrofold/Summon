@@ -72,7 +72,7 @@ struct VersionHistoryModalView: View {
             footerActionBar
         }
         .frame(minWidth: 680, idealWidth: 760, maxWidth: 960, minHeight: 460, idealHeight: 520, maxHeight: 680)
-        .contentPanelSurface(cornerRadius: 14, elevation: 24)
+        .contentPanelSurface(cornerRadius: 14, elevation: 24, isFocused: true)
         .onAppear {
             store.sealActiveEditingRevisionIfNeeded()
             reloadRevisions()
@@ -157,6 +157,7 @@ struct VersionHistoryModalView: View {
                 Text("Clean Preview").tag(false)
             }
             .pickerStyle(.segmented)
+            .labelsHidden()
             .frame(width: 210)
 
             Button(action: onDismiss) {
@@ -182,6 +183,7 @@ struct VersionHistoryModalView: View {
                 Text("Named Only").tag(true)
             }
             .pickerStyle(.segmented)
+            .labelsHidden()
             .padding(10)
 
             Divider().opacity(0.4)
@@ -386,10 +388,14 @@ struct VersionHistoryModalView: View {
             case .unchanged:
                 attr.foregroundColor = runIsRef ? theme.accent : theme.textPrimary
             case .added:
-                attr.foregroundColor = Color(red: 0.06, green: 0.55, blue: 0.36)
+                attr.foregroundColor = theme.isDark
+                    ? Color(red: 0.32, green: 0.88, blue: 0.60)
+                    : Color(red: 0.06, green: 0.55, blue: 0.36)
                 attr.underlineStyle = .single
             case .removed:
-                attr.foregroundColor = Color(red: 0.85, green: 0.22, blue: 0.22)
+                attr.foregroundColor = theme.isDark
+                    ? Color(red: 0.98, green: 0.45, blue: 0.45)
+                    : Color(red: 0.85, green: 0.22, blue: 0.22)
                 attr.strikethroughStyle = .single
             }
             result.append(attr)

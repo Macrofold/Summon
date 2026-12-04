@@ -79,19 +79,10 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             let pinnedRoot = NSMenuItem(title: "Pinned Cards (\(pinnedCount))", action: nil, keyEquivalent: "")
             let sub = NSMenu(title: "Pinned Cards")
             for cardId in pinnedManager.pinnedCardIds {
-                let title = store.cardsById[cardId]?.title ?? "Card"
-                let cardSubItem = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-                let cardSub = NSMenu(title: title)
-                let isLocked = pinnedManager.statesByCardId[cardId]?.clickThrough ?? false
-
-                let lockItem = NSMenuItem(
-                    title: isLocked ? "Unlock Click-Through" : "Enable Click-Through",
-                    action: #selector(handleTogglePinnedClickThrough(_:)),
-                    keyEquivalent: ""
-                )
-                lockItem.target = self
-                lockItem.representedObject = cardId
-                cardSub.addItem(lockItem)
+                let title = store.cardsById[cardId]?.title.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let displayTitle = title.isEmpty ? (store.cardsById[cardId]?.cardType.displayName ?? "Card") : title
+                let cardSubItem = NSMenuItem(title: displayTitle, action: nil, keyEquivalent: "")
+                let cardSub = NSMenu(title: displayTitle)
 
                 let centerItem = NSMenuItem(
                     title: "Bring to Center",
@@ -164,12 +155,6 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         let quitItem = NSMenuItem(title: "Quit Summon", action: #selector(handleQuit), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
-    }
-
-    @objc private func handleTogglePinnedClickThrough(_ sender: NSMenuItem) {
-        guard let cardId = sender.representedObject as? UUID, let pinnedManager else { return }
-        let current = pinnedManager.statesByCardId[cardId]?.clickThrough ?? false
-        pinnedManager.setClickThrough(cardId: cardId, enabled: !current)
     }
 
     @objc private func handleBringPinnedToCenter(_ sender: NSMenuItem) {

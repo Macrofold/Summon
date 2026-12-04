@@ -404,3 +404,81 @@ public enum GeometryAdapter {
         return CGRect(x: x, y: y, width: width, height: height)
     }
 }
+
+/// Transient GPU drag state for 120 Hz Spatial Zone group movement (`EXP08b`, `EXP-W3-ZONE-DRAG`).
+/// Zero SQLite writes or array re-sorts occur during pointer move; frames commit once on `mouseUp`.
+public struct ActiveZoneDragState: Equatable, Sendable {
+    public let zoneId: UUID
+    public let memberCardIds: Set<UUID>
+    public var delta: CGSize
+
+    public init(zoneId: UUID, memberCardIds: Set<UUID>, delta: CGSize = .zero) {
+        self.zoneId = zoneId
+        self.memberCardIds = memberCardIds
+        self.delta = delta
+    }
+}
+
+/// Pure testable spatial containment & dual-shape helper (`OQ-FLOW-04`):
+/// When multiple expanded zones overlap, the zone with the highest `zIndex` owns cards whose centers fall inside it.
+public enum SpatialZoneContainment {
+    /// Computes exact member card lists for all zones in `zones` in O(Z log Z + C·Z) time (single sort, single pass over cards).
+    public static func membershipMap(
+        zones: [SpatialZone],
+        cards: [Card]
+    ) -> [UUID: [UUID]] {
+        var result: [UUID: [UUID]] = [:]
+        result.reserveCapacity(zones.count)
+
+        var expandedByProfile: [UUID: [SpatialZone]] = [:]
+        for zone in zones {
+            if zone.isMinimized {
+                result[zone.id] = zone.minimizedCardIds
+            } else {
+                result[zone.id] = []
+                expandedByProfile[zone.profileId, default: []].append(zone)
+            }
+        }
+
+        for profileId in expandedByProfile.keys {
+            expandedByProfile[profileId]?.sort { a, b in
+                if a.zIndex != b.zIndex { return a.zIndex > b.zIndex }
+                return a.id.uuidString > b.id.uuidString
+            }
+        }
+
+        for card in cards where card.isDedicatedVisible {
+            guard let candidates = expandedByProfile[card.profileId], !candidates.isEmpty else { continue }
+            let center = CGPoint(x: card.frame.x + card.frame.width / 2, y: card.frame.y + card.frame.height / 2)
+            if let winner = candidates.first(where: { $0.expandedFrame.cgRect.contains(center) }) {
+                result[winner.id, default: []].append(card.id)
+            }
+        }
+
+        return result
+    }
+
+    public static func memberCardIds(
+        for zone: SpatialZone,
+        allZones: [SpatialZone],
+        cards: [Card]
+    ) -> [UUID] {
+        guard !zone.isMinimized else { return zone.minimizedCardIds }
+        let expandedZonesDesc = allZones
+            .filter { !$0.isMinimized && $0.profileId == zone.profileId }
+            .sorted { a, b in
+                if a.zIndex != b.zIndex { return a.zIndex > b.zIndex }
+                return a.id.uuidString > b.id.uuidString
+            }
+
+        var owned: [UUID] = []
+        for card in cards where card.profileId == zone.profileId && card.isDedicatedVisible {
+            let center = CGPoint(x: card.frame.x + card.frame.width / 2, y: card.frame.y + card.frame.height / 2)
+            if let winner = expandedZonesDesc.first(where: { $0.expandedFrame.cgRect.contains(center) }),
+               winner.id == zone.id {
+                owned.append(card.id)
+            }
+        }
+        return owned
+    }
+}

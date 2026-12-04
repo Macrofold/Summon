@@ -904,7 +904,7 @@ const CARD_KNOWN_KEYS = new Set([
   'labelMode', 'showTitleOnCard', 'symbolName', 'imageAssetId',
   'terminalDirectory', 'terminalCommand', 'terminalShell', 'showMiniTerminalOnCard',
   'browserURL', 'browserExpandedFrame', 'presets', 'typePayload',
-  'backgroundColorHex', 'foregroundColorHex', 'colorPresetId',
+  'backgroundColorHex', 'foregroundColorHex', 'darkBackgroundColorHex', 'darkForegroundColorHex', 'colorPresetId',
   'isDedicatedVisible', 'hasBeenDisplayedOnCanvas', 'frame', 'zIndex',
   'createdAt', 'updatedAt',
 ]);
@@ -977,6 +977,7 @@ export function createDefaultLocalDeviceSettings(lastSelectedProfileId: string |
     restorePinsOnLaunch: true,
     customCLIAgents: [],
     hasCompletedOnboarding: false,
+    developerMode: false,
     cardLocalOverrides: {},
     drafts: [],
   };
@@ -1242,6 +1243,8 @@ export function decodeCard(raw: unknown): Card | null {
       : null,
     backgroundColorHex: typeof raw.backgroundColorHex === 'string' ? raw.backgroundColorHex : '#F5F2EC',
     foregroundColorHex: typeof raw.foregroundColorHex === 'string' ? raw.foregroundColorHex : '#332F2A',
+    darkBackgroundColorHex: typeof raw.darkBackgroundColorHex === 'string' ? raw.darkBackgroundColorHex : null,
+    darkForegroundColorHex: typeof raw.darkForegroundColorHex === 'string' ? raw.darkForegroundColorHex : null,
     colorPresetId: typeof raw.colorPresetId === 'string' ? raw.colorPresetId : null,
     isDedicatedVisible: typeof raw.isDedicatedVisible === 'boolean' ? raw.isDedicatedVisible : true,
     hasBeenDisplayedOnCanvas: typeof raw.hasBeenDisplayedOnCanvas === 'boolean' ? raw.hasBeenDisplayedOnCanvas : true,
@@ -1316,7 +1319,7 @@ export function decodeLocalDeviceSettings(raw: unknown): LocalDeviceSettings {
     'autoPasteEnabled', 'defaultTerminalShell', 'terminalCtrlCCopiesWhenSelected',
     'lastSelectedProfileId', 'holdToPeekEnabled', 'holdToPeekThresholdMs',
     'peekShortcutsByOS', 'autoSwitchProfiles', 'restorePinsOnLaunch',
-    'customCLIAgents', 'hasCompletedOnboarding', 'cardLocalOverrides', 'drafts',
+    'customCLIAgents', 'hasCompletedOnboarding', 'developerMode', 'cardLocalOverrides', 'drafts',
   ]);
 
   const result: LocalDeviceSettings = {
@@ -1348,6 +1351,7 @@ export function decodeLocalDeviceSettings(raw: unknown): LocalDeviceSettings {
     restorePinsOnLaunch: typeof raw.restorePinsOnLaunch === 'boolean' ? raw.restorePinsOnLaunch : true,
     customCLIAgents: Array.isArray(raw.customCLIAgents) ? (raw.customCLIAgents as CustomCLIAgentProfile[]) : [],
     hasCompletedOnboarding: typeof raw.hasCompletedOnboarding === 'boolean' ? raw.hasCompletedOnboarding : false,
+    developerMode: typeof raw.developerMode === 'boolean' ? raw.developerMode : false,
     cardLocalOverrides: overrides,
     drafts,
   };

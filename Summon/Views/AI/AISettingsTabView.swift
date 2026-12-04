@@ -176,6 +176,7 @@ struct AISettingsTabView: View {
                         }
 
                         HStack(spacing: 8) {
+                            PlatformBrandLogoView(providerId: "openrouter", size: 16)
                             Text("OpenRouter / Custom Base URL:")
                                 .font(.system(size: 12))
                                 .foregroundStyle(.secondary)

@@ -295,8 +295,28 @@ public enum AIWorkspaceCommandDiscovery {
         proc.terminationHandler = { _ in sem.signal() }
         do {
             try proc.run()
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            _ = sem.wait(timeout: .now() + 2.0)
+            final class Box: @unchecked Sendable {
+                let lock = NSLock()
+                var data = Data()
+            }
+            let box = Box()
+            let readGroup = DispatchGroup()
+            readGroup.enter()
+            DispatchQueue.global(qos: .utility).async {
+                let read = pipe.fileHandleForReading.readDataToEndOfFile()
+                box.lock.lock()
+                box.data = read
+                box.lock.unlock()
+                readGroup.leave()
+            }
+            if sem.wait(timeout: .now() + 2.0) == .timedOut {
+                proc.terminate()
+                return nil
+            }
+            _ = readGroup.wait(timeout: .now() + 0.5)
+            box.lock.lock()
+            let data = box.data
+            box.lock.unlock()
             guard proc.terminationStatus == 0, let out = String(data: data, encoding: .utf8) else { return nil }
             return out.split(whereSeparator: \.isNewline).map(String.init).filter { !$0.isEmpty }
         } catch {

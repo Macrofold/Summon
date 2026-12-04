@@ -22,6 +22,7 @@ import {
 import { ImageAssetStore } from '../../src/main/persistence/imageAssetStore';
 import { StorePersistence } from '../../src/main/persistence/storePersistence';
 import { inspectImportBytes } from '../../src/main/persistence/workspaceExchange';
+import { ClipboardService } from '../../src/main/clipboardService';
 import { SummonSqliteStore } from '../../src/main/sync/sqliteStore';
 import { WorkspaceController } from '../../src/main/workspaceController';
 
@@ -334,6 +335,193 @@ describe('Review regression guards (Windows)', () => {
     expect(imageStore.storeVerifiedVaultAsset(sha, 'pdf', blob)).toBe(true);
     expect(imageStore.storeVerifiedVaultAsset(sha, 'pdf', Buffer.from('tampered'))).toBe(false);
     expect(imageStore.readVaultAssetBytes(sha, 'pdf')?.bytes.equals(blob)).toBe(true);
+
+    sqlite.closeAndCheckpoint();
+  });
+
+  it('round-trips developerMode, dark card colors, zones, and _unknownFields through SQLite WAL and store.json', () => {
+    const dir = makeTempDir('summon-win-schema-rt-');
+    const persistence = new StorePersistence(dir);
+    const sqlite = new SummonSqliteStore(dir);
+
+    const loaded = sqlite.loadWorkspace();
+    const profileId = loaded.portable.profiles[0].id;
+    const now = '2026-12-04T00:56:00Z';
+    const card: Card = {
+      id: newUpperUUID(),
+      profileId,
+      cardType: 'scratchpad',
+      title: '',
+      cardDescription: '',
+      labelMode: 'text',
+      showTitleOnCard: true,
+      symbolName: null,
+      imageAssetId: null,
+      segments: [],
+      terminalDirectory: '~',
+      terminalCommand: '',
+      terminalShell: null,
+      showMiniTerminalOnCard: true,
+      browserURL: 'https://example.com',
+      browserExpandedFrame: null,
+      presets: [],
+      typePayload: { markdown: '# Hello', isLocked: false },
+      backgroundColorHex: '#FFFDF7',
+      foregroundColorHex: '#18181B',
+      darkBackgroundColorHex: '#23202E',
+      darkForegroundColorHex: '#F2EEFF',
+      colorPresetId: 'lavender',
+      isDedicatedVisible: true,
+      hasBeenDisplayedOnCanvas: true,
+      frame: { x: 80, y: 120, width: 260, height: 180 },
+      zIndex: 2,
+      createdAt: now,
+      updatedAt: now,
+      _unknownFields: { futureFlag: 'preserve-me' },
+    };
+    const zone: SpatialZone = {
+      id: newUpperUUID(),
+      profileId,
+      title: 'Deep Focus',
+      tint: 'violet',
+      expandedFrame: { x: 40, y: 60, width: 420, height: 320 },
+      collapsedFrame: { x: 40, y: 60, width: 210, height: 52 },
+      isMinimized: false,
+      minimizedCardIds: [],
+      zIndex: 1,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    const portableToSave = {
+      ...loaded.portable,
+      cards: [card],
+      zones: [zone],
+    };
+    const localToSave = {
+      ...loaded.local,
+      developerMode: true,
+    };
+
+    sqlite.replaceWorkspaceAtomic(portableToSave, localToSave, loaded.syncMetadata);
+    sqlite.closeAndCheckpoint();
+
+    const reopened = new SummonSqliteStore(dir);
+    const afterSql = reopened.loadWorkspace();
+    expect(afterSql.local.developerMode).toBe(true);
+    expect(afterSql.portable.zones?.length).toBe(1);
+    expect(afterSql.portable.zones?.[0].title).toBe('Deep Focus');
+    expect(afterSql.portable.cards[0].darkBackgroundColorHex).toBe('#23202E');
+    expect(afterSql.portable.cards[0].darkForegroundColorHex).toBe('#F2EEFF');
+    expect(afterSql.portable.cards[0]._unknownFields).toEqual({ futureFlag: 'preserve-me' });
+    reopened.closeAndCheckpoint();
+
+    // Legacy store.json round-trip also preserves zones and dark card colors
+    const jsonDir = makeTempDir('summon-win-json-rt-');
+    const jsonPersistence = new StorePersistence(jsonDir);
+    jsonPersistence.savePortableSync(portableToSave);
+    const reloadedJson = jsonPersistence.loadAll();
+    expect(reloadedJson.portable.zones?.length).toBe(1);
+    expect(reloadedJson.portable.zones?.[0].id).toBe(zone.id);
+    expect(reloadedJson.portable.cards[0].darkBackgroundColorHex).toBe('#23202E');
+    expect(reloadedJson.portable.cards[0]._unknownFields).toEqual({ futureFlag: 'preserve-me' });
+    void persistence;
+  });
+
+  it('allows blank titles on canvas capture cards, remembers lastUsedCardColor, and preserves CardReference.options on clipboard paste', () => {
+    const dir = makeTempDir('summon-win-ux-rt-');
+    const persistence = new StorePersistence(dir);
+    const imageStore = new ImageAssetStore(dir);
+    const sqlite = new SummonSqliteStore(dir);
+    const ctrl = new WorkspaceController(persistence, imageStore, { sqliteStore: sqlite });
+
+    for (const cardType of ['scratchpad', 'checklist', 'file_board'] as const) {
+      const created = ctrl.applyMutation({
+        type: 'createCard',
+        cardType,
+        usableSize: { width: 1280, height: 800 },
+        initialTitle: '',
+      });
+      expect(created.ok).toBe(true);
+      expect(ctrl.getCard(created.createdCardId!)?.title).toBe('');
+    }
+
+    // Updating card color remembers lastUsedCardColor for subsequently created cards
+    const firstSnippet = ctrl.applyMutation({
+      type: 'createCard',
+      cardType: 'snippet',
+      usableSize: { width: 1280, height: 800 },
+      initialTitle: 'Prompt A',
+    });
+    expect(firstSnippet.ok).toBe(true);
+    const colorUpdate = ctrl.applyMutation({
+      type: 'updateCard',
+      cardId: firstSnippet.createdCardId!,
+      patch: {
+        backgroundColorHex: '#FDF2F8',
+        foregroundColorHex: '#4A044E',
+        darkBackgroundColorHex: '#2E1426',
+        darkForegroundColorHex: '#FCE7F3',
+        colorPresetId: 'rose',
+      },
+    });
+    expect(colorUpdate.ok).toBe(true);
+
+    const secondSnippet = ctrl.applyMutation({
+      type: 'createCard',
+      cardType: 'snippet',
+      usableSize: { width: 1280, height: 800 },
+      initialTitle: 'Prompt B',
+    });
+    expect(secondSnippet.ok).toBe(true);
+    const secondCard = ctrl.getCard(secondSnippet.createdCardId!)!;
+    expect(secondCard.colorPresetId).toBe('rose');
+    expect(secondCard.darkBackgroundColorHex).toBe('#2E1426');
+
+    // Snippet refuses blank title update
+    const blankRes = ctrl.applyMutation({
+      type: 'updateCard',
+      cardId: secondCard.id,
+      patch: { title: '   ' },
+    });
+    expect(blankRes.ok).toBe(false);
+    expect(ctrl.getCard(secondCard.id)?.title).toBe('Prompt B');
+
+    // ClipboardService preserves CardReference.options across internal copy/paste
+    let clipboardText = '';
+    const clip = new ClipboardService(
+      { readText: () => clipboardText, writeText: (t) => { clipboardText = t; } },
+      { getClipboardSequenceNumber: () => 42 } as unknown as ConstructorParameters<typeof ClipboardService>[1]
+    );
+    const profileId = ctrl.getActiveProfileId();
+    const targetCardId = firstSnippet.createdCardId!;
+    clip.writeEditorSelection({
+      profileId,
+      plainText: 'Hello Ref',
+      segments: [
+        { type: 'text', text: 'Hello ' },
+        {
+          type: 'reference',
+          reference: {
+            occurrenceId: newUpperUUID(),
+            targetCardId,
+            options: { terminalLineCount: 40, wrapInCodeFence: true },
+          },
+        },
+      ],
+    });
+    const cardsById: Record<string, Card> = {
+      [targetCardId]: ctrl.getCard(targetCardId)!,
+      [secondCard.id]: secondCard,
+    };
+    const pasted = clip.readPastePayload(profileId, secondCard.id, cardsById);
+    expect(pasted.mode).toBe('segments');
+    if (pasted.mode === 'segments' && pasted.segments) {
+      expect(pasted.segments[1].type).toBe('reference');
+      if (pasted.segments[1].type === 'reference') {
+        expect(pasted.segments[1].reference.options).toEqual({ terminalLineCount: 40, wrapInCodeFence: true });
+      }
+    }
 
     sqlite.closeAndCheckpoint();
   });

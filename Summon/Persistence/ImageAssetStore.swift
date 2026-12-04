@@ -57,7 +57,7 @@ public final class ImageAssetStore: @unchecked Sendable {
     private let lock = NSLock()
     /// Dedicated off-main-actor concurrent queue for ImageIO thumbnail decoding so SwiftUI `body` never blocks on disk I/O.
     private let decodeQueue = DispatchQueue(label: "com.summon.image.decode", qos: .userInitiated, attributes: .concurrent)
-    private var inFlightDecodeKeys: Set<String> = []
+    private var inFlightDecodeCallbacks: [String: [@Sendable () -> Void]] = [:]
     private var failedDecodeKeys: Set<String> = []
 
     public init(baseDirectory: URL) {
@@ -142,16 +142,17 @@ public final class ImageAssetStore: @unchecked Sendable {
             throw ImageImportError.decodingFailed
         }
 
-        // Pixel-bomb protection: validate dimensions BEFORE allocating pixel buffers
-        if let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] {
-            let w = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? 0
-            let h = (props[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? 0
-            if w <= 0 || h <= 0 {
-                throw ImageImportError.decodingFailed
-            }
-            if w > Self.maxSourceDimension || h > Self.maxSourceDimension || Int64(w) * Int64(h) > Int64(Self.maxSourcePixels) {
-                throw ImageImportError.imageDimensionsTooLarge(width: w, height: h)
-            }
+        // Pixel-bomb protection: fail closed if image dimensions cannot be read before allocating pixel buffers
+        guard let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else {
+            throw ImageImportError.decodingFailed
+        }
+        let w = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? 0
+        let h = (props[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? 0
+        if w <= 0 || h <= 0 {
+            throw ImageImportError.decodingFailed
+        }
+        if w > Self.maxSourceDimension || h > Self.maxSourceDimension || Int64(w) * Int64(h) > Int64(Self.maxSourcePixels) {
+            throw ImageImportError.imageDimensionsTooLarge(width: w, height: h)
         }
 
         // Decode bounded thumbnail with orientation applied and float decoding disabled
@@ -210,7 +211,10 @@ public final class ImageAssetStore: @unchecked Sendable {
         guard Self.isValidAssetId(normalizedId) else {
             throw ImageImportError.persistenceFailed("Invalid asset identifier.")
         }
-        guard !data.isEmpty, data.count <= 5 * 1024 * 1024 else {
+        guard !data.isEmpty else {
+            throw ImageImportError.unreadableFile
+        }
+        guard data.count <= 5 * 1024 * 1024 else {
             throw ImageImportError.fileTooLarge(maxMegabytes: 5)
         }
 
@@ -231,15 +235,16 @@ public final class ImageAssetStore: @unchecked Sendable {
             throw ImageImportError.unsupportedFormat
         }
 
-        if let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] {
-            let w = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? 0
-            let h = (props[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? 0
-            if w <= 0 || h <= 0 {
-                throw ImageImportError.decodingFailed
-            }
-            if w > Self.maxSourceDimension || h > Self.maxSourceDimension || Int64(w) * Int64(h) > Int64(Self.maxSourcePixels) {
-                throw ImageImportError.imageDimensionsTooLarge(width: w, height: h)
-            }
+        guard let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else {
+            throw ImageImportError.decodingFailed
+        }
+        let w = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? 0
+        let h = (props[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? 0
+        if w <= 0 || h <= 0 {
+            throw ImageImportError.decodingFailed
+        }
+        if w > Self.maxSourceDimension || h > Self.maxSourceDimension || Int64(w) * Int64(h) > Int64(Self.maxSourcePixels) {
+            throw ImageImportError.imageDimensionsTooLarge(width: w, height: h)
         }
 
         guard let destURL = assetURL(for: normalizedId) else {
@@ -320,7 +325,15 @@ public final class ImageAssetStore: @unchecked Sendable {
             lock.unlock()
             return nil
         }
-        let shouldDispatch = inFlightDecodeKeys.insert(keyString).inserted
+        let shouldDispatch: Bool
+        if var existing = inFlightDecodeCallbacks[keyString] {
+            existing.append(onLoaded)
+            inFlightDecodeCallbacks[keyString] = existing
+            shouldDispatch = false
+        } else {
+            inFlightDecodeCallbacks[keyString] = [onLoaded]
+            shouldDispatch = true
+        }
         lock.unlock()
 
         if shouldDispatch {
@@ -334,9 +347,11 @@ public final class ImageAssetStore: @unchecked Sendable {
                 } else {
                     self.failedDecodeKeys.insert(keyString)
                 }
-                self.inFlightDecodeKeys.remove(keyString)
+                let callbacks = self.inFlightDecodeCallbacks.removeValue(forKey: keyString) ?? []
                 self.lock.unlock()
-                onLoaded()
+                for cb in callbacks {
+                    cb()
+                }
             }
         }
         return nil

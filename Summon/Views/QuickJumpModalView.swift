@@ -134,10 +134,18 @@ struct QuickJumpModalView: View {
                                             .foregroundStyle(selected ? theme.accent : .secondary)
                                             .frame(width: 20)
 
+                                        if entry.card.cardType == .aiTask || entry.card.cardType == .aiChat {
+                                            let pid = entry.card.typePayload.aiTaskPayload?.providerId
+                                                ?? entry.card.typePayload.aiChatPayload?.providerId
+                                                ?? "agent:claude-code"
+                                            PlatformBrandLogoView(providerId: pid, size: 15)
+                                        }
+
                                         VStack(alignment: .leading, spacing: 1) {
-                                            Text(entry.card.title)
+                                            let trimmedTitle = entry.card.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                                            Text(trimmedTitle.isEmpty ? "Untitled \(entry.card.cardType.displayName)" : trimmedTitle)
                                                 .font(.system(size: 13, weight: .semibold))
-                                                .foregroundStyle(.primary)
+                                                .foregroundStyle(trimmedTitle.isEmpty ? .secondary : .primary)
                                                 .lineLimit(1)
                                             if !entry.card.cardDescription.isEmpty {
                                                 Text(entry.card.cardDescription)
@@ -201,7 +209,7 @@ struct QuickJumpModalView: View {
             .padding(.vertical, 7)
         }
         .frame(width: 540)
-        .contentPanelSurface(cornerRadius: 15, elevation: 26)
+        .contentPanelSurface(cornerRadius: 15, elevation: 26, isFocused: true)
         .onAppear {
             selectedIndex = 0
             cachedResults = recomputeResults()

@@ -507,16 +507,16 @@ struct CardTypeCornerBadgeView: View {
 
             Image(systemName: cardType.badgeIconName)
                 .font(.system(size: iconSize, weight: isFocused ? .bold : .medium))
-                .foregroundStyle(isRunning ? glowColor : foregroundColor.opacity(iconOpacity))
+                .foregroundStyle(isRunning ? glowColor.opacity(isFocused ? 1.0 : 0.72) : foregroundColor.opacity(iconOpacity))
                 .frame(width: boxSize, height: boxSize)
                 .background(
                     Circle()
-                        .fill(isRunning ? glowColor.opacity(0.16) : foregroundColor.opacity(fillOpacity))
+                        .fill(isRunning ? glowColor.opacity(isFocused ? 0.18 : 0.10) : foregroundColor.opacity(fillOpacity))
                 )
                 .overlay(
                     Circle()
                         .strokeBorder(
-                            isRunning ? glowColor.opacity(pulsePhase ? 0.78 : 0.42) : foregroundColor.opacity(borderOpacity),
+                            isRunning ? glowColor.opacity((pulsePhase ? 0.78 : 0.42) * (isFocused ? 1.0 : 0.65)) : foregroundColor.opacity(borderOpacity),
                             lineWidth: isRunning ? 1.2 : (isFocused ? 1.0 : 0.7)
                         )
                 )
@@ -827,11 +827,365 @@ struct ProviderBrandLabelView: View {
     }
 }
 
-// MARK: - Unified Floating Overlay Window Container (Consistent Drag, 8-Edge Resize, Focus & Shift-Snap)
+// MARK: - Universal 120 Hz GPU Drag Offset Shell & Shared Card Chrome
 
-/// Single reusable window management wrapper shared by Master List, Card Editor, Expanded Browser,
-/// Expanded Terminal, AI Quick Chat, and AI Task Result windows so EVERY floating window in Summon
-/// shares identical full-bar top dragging, 8-edge universal 16-pt grid snapping, click-to-focus, and surface styling.
+/// Isolated GPU-only drag coordinate box shared by Canvas Cards, Floating Windows, Spatial Zones,
+/// and the Top Control Bar so 120 Hz pointer movement ONLY updates the outer `.offset(x:y:)`
+/// without re-evaluating inner SwiftUI bodies or calling `updateNSView` on child AppKit views.
+@MainActor
+@Observable
+final class LivePositionDragState {
+    var liveOrigin: CGPoint? = nil
+    var isDragging: Bool = false
+}
+
+struct PositionOffsetShell<Content: View>: View {
+    let baseOrigin: CGPoint
+    var extraOffset: CGSize = .zero
+    let dragState: LivePositionDragState
+    var liveResizeOrigin: CGPoint? = nil
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        let base = liveResizeOrigin ?? dragState.liveOrigin ?? baseOrigin
+        content()
+            .offset(x: base.x + extraOffset.width, y: base.y + extraOffset.height)
+    }
+}
+
+/// Hover-revealed subtle short fading 1 px gray top focus-bar hairline shared by header-only canvas & pinned cards.
+struct CardTopFocusHairline: View {
+    let cardWidth: CGFloat
+    let topFocusBarHeight: CGFloat
+    let isHoveringFocusBar: Bool
+
+    var body: some View {
+        let lineWidth = min(54, max(28, cardWidth * 0.28))
+        let peakOpacity = isHoveringFocusBar ? 0.36 : 0.22
+        let midOpacity = isHoveringFocusBar ? 0.16 : 0.09
+        Rectangle()
+            .fill(
+                LinearGradient(
+                    stops: [
+                        .init(color: .clear, location: 0.0),
+                        .init(color: Color.gray.opacity(midOpacity), location: 0.28),
+                        .init(color: Color.gray.opacity(peakOpacity), location: 0.50),
+                        .init(color: Color.gray.opacity(midOpacity), location: 0.72),
+                        .init(color: .clear, location: 1.0)
+                    ],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+            )
+            .frame(width: lineWidth, height: 1)
+            .frame(width: cardWidth, alignment: .center)
+            .offset(y: topFocusBarHeight)
+            .allowsHitTesting(false)
+    }
+}
+
+/// Shared instant hover action veil (`Copy & Paste`, `Open`, `Run`, `Chat`, `Launch`) for header-only canvas & pinned cards.
+struct CardHoverActionVeil: View {
+    let symbol: String
+    let label: String
+    let foregroundColor: Color
+    let backgroundColor: Color
+    let cornerRadius: CGFloat
+    let isCompact: Bool
+    @Environment(\.resolvedTheme) private var theme
+
+    var body: some View {
+        ZStack {
+            backgroundColor.opacity(0.62)
+
+            HStack(spacing: 6) {
+                Image(systemName: symbol)
+                    .font(.system(size: isCompact ? 13 : 15, weight: .semibold))
+                if !isCompact {
+                    Text(label)
+                        .font(.system(size: 12, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
+                        .lineLimit(1)
+                }
+            }
+            .foregroundStyle(foregroundColor)
+            .padding(.horizontal, isCompact ? 9 : 13)
+            .padding(.vertical, isCompact ? 6 : 7)
+            .background(
+                Capsule()
+                    .fill(backgroundColor.opacity(0.92))
+                    .shadow(color: Color.black.opacity(0.18), radius: 8, y: 2)
+            )
+            .overlay(
+                Capsule()
+                    .strokeBorder(foregroundColor.opacity(0.28), lineWidth: 1)
+            )
+        }
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .allowsHitTesting(false)
+    }
+}
+
+/// Universal inline hover-pen title editor used on Canvas Cards, Pinned Cards, and Spatial Zones.
+/// Hovering the title area (or the top header bar on an untitled card) reveals a compact pen button;
+/// clicking edits inline (`Return` / focus loss commits; `Esc` cancels cleanly without dismissing Summon).
+struct InlineEditableCardTitleView: View {
+    let title: String
+    var placeholder: String = "Add title…"
+    let foregroundColor: Color
+    let font: Font
+    var alignment: TextAlignment = .center
+    var lineLimit: Int = 1
+    var minimumScaleFactor: CGFloat = 1.0
+    var maxFieldWidth: CGFloat = 200
+    var isParentHeaderHovered: Bool = false
+    var showEmptyHintOnHover: Bool = false
+    var allowEmptyCommit: Bool = true
+    var opacityWhenIdle: Double = 1.0
+    @Binding var isEditing: Bool
+    let onCommit: (String) -> Void
+
+    @State private var draftText: String = ""
+    @State private var isHoveringTitle: Bool = false
+    @FocusState private var isFieldFocused: Bool
+    @Environment(\.resolvedTheme) private var theme
+
+    private var trimmedTitle: String {
+        title.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var body: some View {
+        if isEditing {
+            TextField(placeholder, text: $draftText)
+                .textFieldStyle(.plain)
+                .font(font)
+                .foregroundStyle(foregroundColor)
+                .multilineTextAlignment(alignment)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2.5)
+                .frame(minWidth: 68, maxWidth: maxFieldWidth)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(foregroundColor.opacity(0.10))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(theme.accent.opacity(0.75), lineWidth: 1.2)
+                )
+                .focused($isFieldFocused)
+                .onSubmit {
+                    commitAndExit()
+                }
+                .onChange(of: isFieldFocused) { _, focused in
+                    if !focused && isEditing {
+                        commitAndExit()
+                    }
+                }
+                .onExitCommand {
+                    isEditing = false
+                }
+                .onAppear {
+                    draftText = title
+                    DispatchQueue.main.async {
+                        isFieldFocused = true
+                    }
+                }
+        } else {
+            let showPen = isHoveringTitle || (trimmedTitle.isEmpty && isParentHeaderHovered)
+            HStack(spacing: 4) {
+                if !trimmedTitle.isEmpty {
+                    Text(trimmedTitle)
+                        .font(font)
+                        .foregroundStyle(foregroundColor.opacity(opacityWhenIdle))
+                        .multilineTextAlignment(alignment)
+                        .lineLimit(lineLimit)
+                        .truncationMode(.tail)
+                        .minimumScaleFactor(minimumScaleFactor)
+                } else if showEmptyHintOnHover && isParentHeaderHovered {
+                    Text(placeholder)
+                        .font(font)
+                        .foregroundStyle(foregroundColor.opacity(0.45))
+                        .lineLimit(1)
+                }
+
+                if showPen {
+                    Button {
+                        beginEditing()
+                    } label: {
+                        Image(systemName: "pencil")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(foregroundColor.opacity(0.85))
+                            .frame(width: 18, height: 18)
+                            .background(Circle().fill(foregroundColor.opacity(0.12)))
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .highPriorityGesture(TapGesture().onEnded { beginEditing() })
+                    .summonTooltip(trimmedTitle.isEmpty ? "Add title" : "Rename title")
+                }
+            }
+            .padding(.horizontal, 4)
+            .padding(.vertical, 2)
+            .contentShape(Rectangle())
+            .onHover { hovering in
+                isHoveringTitle = hovering
+            }
+            .onTapGesture(count: 2) {
+                beginEditing()
+            }
+        }
+    }
+
+    private func beginEditing() {
+        draftText = title
+        isEditing = true
+    }
+
+    private func commitAndExit() {
+        let trimmed = draftText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if allowEmptyCommit || !trimmed.isEmpty {
+            onCommit(trimmed)
+        }
+        isEditing = false
+    }
+}
+
+/// Shared Header-Only card face layout (Text / Icon / Image, wide strip vs. centered vertical, hero Icon/Image
+/// when title is hidden) reused identically by both `DedicatedCardView` and `PinnedCardContentView`.
+struct CardHeaderOnlyContentView: View {
+    let card: Card
+    let size: CGSize
+    let fgColor: Color
+    let isCompact: Bool
+    let store: CanvasStore
+    @Environment(\.resolvedTheme) private var theme
+
+    var body: some View {
+        let padding: CGFloat = isCompact ? 10 : 18
+        let innerW = max(24, size.width - padding * 2)
+        let innerH = max(24, size.height - padding * 2)
+        let isWideStrip = size.width > size.height * 1.65 || size.height < 86
+        let hasValidSymbol = card.labelMode == .icon && card.symbolName.map(SymbolCatalog.isSymbolAvailable) == true
+        let resolvedImage: NSImage? = {
+            guard card.labelMode == .image else { return nil }
+            return card.imageAssetId.flatMap { store.cachedThumbnailOrLoadAsync(for: $0, maxPixelSize: 512) }
+        }()
+        let showTitle = card.showTitleOnCard || (!hasValidSymbol && resolvedImage == nil)
+
+        Group {
+            if hasValidSymbol, let sym = card.symbolName {
+                if showTitle {
+                    if isWideStrip {
+                        HStack(spacing: isCompact ? 7 : 11) {
+                            iconGlyph(sym, size: min(26, max(16, innerH * 0.48)), withBadge: !isCompact)
+                            titleText(innerW: innerW - 36, innerH: innerH, alignment: .leading)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                    } else {
+                        let iconSize = min(36, max(20, innerH * 0.30))
+                        VStack(spacing: isCompact ? 5 : 9) {
+                            iconGlyph(sym, size: iconSize, withBadge: innerH >= 100)
+                            titleText(innerW: innerW, innerH: innerH * 0.45, alignment: .center)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                    }
+                } else {
+                    let heroSize = min(78, max(26, min(innerW, innerH) * 0.56))
+                    Image(systemName: sym)
+                        .font(.system(size: heroSize, weight: .regular))
+                        .symbolRenderingMode(.hierarchical)
+                        .foregroundStyle(fgColor)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                }
+            } else if let nsImg = resolvedImage {
+                if showTitle {
+                    if isWideStrip {
+                        let thumbSide = min(48, max(22, innerH * 0.78))
+                        HStack(spacing: 10) {
+                            Image(nsImage: nsImg)
+                                .resizable()
+                                .aspectRatio(contentMode: .fit)
+                                .frame(width: thumbSide, height: thumbSide)
+                                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            titleText(innerW: innerW - thumbSide - 10, innerH: innerH, alignment: .leading)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                    } else {
+                        let maxImgH = max(28, innerH * 0.56)
+                        VStack(spacing: isCompact ? 5 : 8) {
+                            Image(nsImage: nsImg)
+                                .resizable()
+                                .aspectRatio(contentMode: .fit)
+                                .frame(maxWidth: innerW * 0.85, maxHeight: maxImgH)
+                                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            titleText(innerW: innerW, innerH: innerH * 0.36, alignment: .center)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                    }
+                } else {
+                    Image(nsImage: nsImg)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .frame(maxWidth: innerW * 0.90, maxHeight: innerH * 0.88)
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                }
+            } else {
+                titleText(innerW: innerW, innerH: innerH, alignment: .center, emphasized: true)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+            }
+        }
+        .padding(padding)
+    }
+
+    @ViewBuilder
+    private func iconGlyph(_ symbolName: String, size: CGFloat, withBadge: Bool) -> some View {
+        if withBadge {
+            let boxSize = size + 16
+            Image(systemName: symbolName)
+                .font(.system(size: size, weight: .medium))
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(fgColor)
+                .frame(width: boxSize, height: boxSize)
+                .background(
+                    RoundedRectangle(cornerRadius: min(12, boxSize * 0.28), style: .continuous)
+                        .fill(fgColor.opacity(0.09))
+                )
+        } else {
+            Image(systemName: symbolName)
+                .font(.system(size: size, weight: .medium))
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(fgColor)
+        }
+    }
+
+    @ViewBuilder
+    private func titleText(
+        innerW: CGFloat,
+        innerH: CGFloat,
+        alignment: TextAlignment,
+        emphasized: Bool = false
+    ) -> some View {
+        let baseSize: CGFloat = {
+            if isCompact { return 12.5 }
+            if emphasized { return min(18, max(14.5, innerW * 0.072)) }
+            return min(15.5, max(13, innerW * 0.065))
+        }()
+
+        Text(card.displayShortTitle)
+            .font(.system(size: baseSize, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
+            .foregroundStyle(fgColor)
+            .multilineTextAlignment(alignment)
+            .lineLimit(innerH < 44 ? 1 : (emphasized ? 3 : 2))
+            .truncationMode(.tail)
+            .minimumScaleFactor(0.85)
+    }
+}
+
+// MARK: - Unified Floating Overlay Window Container (Consistent 120 Hz GPU Drag, 8-Edge Resize, Focus & Shift-Snap)
+
+/// Single reusable window management wrapper shared by Card Editor, Expanded Browser,
+/// Expanded Terminal, and AI Task/Chat Result windows so EVERY floating window in Summon
+/// shares identical 120 Hz GPU-isolated dragging, 8-edge universal 16-pt grid snapping, click-to-focus, and surface styling.
 struct FloatingOverlayWindow<Header: View, BodyContent: View>: View {
     let store: CanvasStore
     let surface: OverlayFocusedSurface
@@ -846,10 +1200,9 @@ struct FloatingOverlayWindow<Header: View, BodyContent: View>: View {
     @ViewBuilder let header: () -> Header
     @ViewBuilder let content: () -> BodyContent
 
-    @State private var isDragging = false
+    @State private var dragState = LivePositionDragState()
     @State private var dragStartOrigin: CGPoint?
     @State private var rawDragOrigin: CGPoint?
-    @State private var liveOrigin: CGPoint?
 
     @State private var isResizing = false
     @State private var resizeStartFrame: CGRect?
@@ -859,83 +1212,93 @@ struct FloatingOverlayWindow<Header: View, BodyContent: View>: View {
 
     @Environment(\.resolvedTheme) private var theme
 
-    private var currentFrame: CGRect {
-        if let liveFrame { return liveFrame }
-        return CGRect(origin: liveOrigin ?? baseFrame.origin, size: baseFrame.size)
+    private var activeSize: CGSize {
+        liveFrame?.size ?? baseFrame.size
     }
 
     var body: some View {
-        let frame = currentFrame
+        let size = activeSize
         let isFocused = (store.focusedSurface == surface)
         let usesFrosted = theme.effectiveMaterialStyle.usesFrostedBackdrop
         let headerFillOpacity: Double = isFocused
             ? (usesFrosted ? 0.70 : 1.0)
             : (usesFrosted ? 0.28 : 0.84)
+        let currentBaseFrame = CGRect(origin: liveFrame?.origin ?? baseFrame.origin, size: size)
 
-        ZStack(alignment: .topLeading) {
-            VStack(spacing: 0) {
-                // Full top-bar draggable header styled with native macOS active vs. inactive titlebar depth:
-                // focused windows render bright, vivid controls; unfocused windows gently dim & desaturate the top bar.
-                header()
-                    .opacity(isFocused ? 1.0 : 0.58)
-                    .saturation(isFocused ? 1.0 : 0.35)
-                    .frame(maxWidth: .infinity)
-                    .background(theme.panelHeader.opacity(headerFillOpacity))
-                    .contentShape(Rectangle())
-                    .gesture(windowDragGesture(baseFrame: frame))
+        PositionOffsetShell(
+            baseOrigin: baseFrame.origin,
+            dragState: dragState,
+            liveResizeOrigin: liveFrame?.origin
+        ) {
+            ZStack(alignment: .topLeading) {
+                VStack(spacing: 0) {
+                    // Full top-bar draggable header styled with native macOS active vs. inactive titlebar depth:
+                    // focused windows render bright, vivid controls; unfocused windows gently dim & desaturate the top bar.
+                    header()
+                        .opacity(isFocused ? 1.0 : 0.58)
+                        .saturation(isFocused ? 1.0 : 0.35)
+                        .frame(maxWidth: .infinity)
+                        .background(theme.panelHeader.opacity(headerFillOpacity))
+                        .contentShape(Rectangle())
+                        .gesture(windowDragGesture(startFrame: currentBaseFrame))
 
-                content()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .frame(width: frame.width, height: frame.height)
-            .contentPanelSurface(
-                cornerRadius: cornerRadius ?? max(14, theme.traits.panelCornerRadius),
-                elevation: elevation,
-                isFocused: isFocused
-            )
-
-            // Consistent 8-edge resize perimeter with slim 4 pt top rim so top bar dragging always feels natural
-            EdgeResizeOverlay(
-                onResizeChanged: { edge, delta in
-                    if !isResizing {
-                        isResizing = true
-                        resizeStartFrame = frame
-                        activeResizeEdge = edge
-                    }
-                    lastResizeDelta = delta
-                    applyResize(edge: edge, delta: delta, shiftHeld: NSEvent.modifierFlags.contains(.shift))
-                },
-                onResizeEnded: { _ in
-                    if let finalFrame = liveFrame {
-                        onCommitFrame(finalFrame)
-                    }
-                    isResizing = false
-                    resizeStartFrame = nil
-                    activeResizeEdge = nil
-                    liveFrame = nil
-                    store.activeSnapPoint = nil
-                    store.isShiftSnappingActive = false
+                    content()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-            )
-        }
-        .frame(width: frame.width, height: frame.height)
-        .trackOverlayFocusSurface(surface, layerPriority: layerPriority, subOrder: subOrder)
-        .onChange(of: store.isShiftSnappingActive) { _, shiftHeld in
-            if isDragging, let raw = rawDragOrigin {
-                let snapped = GeometryAdapter.clampedSnappedOrigin(
-                    raw,
-                    size: currentFrame.size,
-                    usableSize: store.usableCanvasSize,
-                    snapToGrid: shiftHeld,
-                    margin: margin
+                .frame(width: size.width, height: size.height)
+                .contentPanelSurface(
+                    cornerRadius: cornerRadius ?? max(14, theme.traits.panelCornerRadius),
+                    elevation: elevation,
+                    isFocused: isFocused
                 )
-                liveOrigin = snapped
-                store.activeSnapPoint = shiftHeld ? snapped : nil
-            } else if isResizing, let edge = activeResizeEdge {
-                applyResize(edge: edge, delta: lastResizeDelta, shiftHeld: shiftHeld)
+
+                // Consistent 8-edge resize perimeter with slim 4 pt top rim so top bar dragging always feels natural
+                EdgeResizeOverlay(
+                    onResizeChanged: { edge, delta in
+                        if !isResizing {
+                            isResizing = true
+                            resizeStartFrame = currentBaseFrame
+                            activeResizeEdge = edge
+                        }
+                        lastResizeDelta = delta
+                        applyResize(edge: edge, delta: delta, shiftHeld: NSEvent.modifierFlags.contains(.shift))
+                    },
+                    onResizeEnded: { _ in
+                        if let finalFrame = liveFrame {
+                            onCommitFrame(finalFrame)
+                        }
+                        isResizing = false
+                        resizeStartFrame = nil
+                        activeResizeEdge = nil
+                        liveFrame = nil
+                        store.activeSnapPoint = nil
+                        if !NSEvent.modifierFlags.contains(.shift) {
+                            store.isShiftSnappingActive = false
+                        }
+                    }
+                )
+            }
+            .frame(width: size.width, height: size.height)
+            .trackOverlayFocusSurface(surface, layerPriority: layerPriority, subOrder: subOrder)
+            .onChange(of: store.isShiftSnappingActive) { _, shiftHeld in
+                if dragState.isDragging, let raw = rawDragOrigin {
+                    let snapped = GeometryAdapter.clampedSnappedOrigin(
+                        raw,
+                        size: size,
+                        usableSize: store.usableCanvasSize,
+                        snapToGrid: shiftHeld,
+                        margin: margin
+                    )
+                    dragState.liveOrigin = snapped
+                    let nextSnap: CGPoint? = shiftHeld ? snapped : nil
+                    if store.activeSnapPoint != nextSnap {
+                        store.activeSnapPoint = nextSnap
+                    }
+                } else if isResizing, let edge = activeResizeEdge {
+                    applyResize(edge: edge, delta: lastResizeDelta, shiftHeld: shiftHeld)
+                }
             }
         }
-        .offset(x: frame.minX, y: frame.minY)
     }
 
     private func applyResize(edge: ResizeEdge, delta: CGSize, shiftHeld: Bool) {
@@ -960,12 +1323,12 @@ struct FloatingOverlayWindow<Header: View, BodyContent: View>: View {
         store.activeSnapPoint = shiftHeld ? GeometryAdapter.activeSnapGuidePoint(for: resized, edge: edge) : nil
     }
 
-    private func windowDragGesture(baseFrame: CGRect) -> some Gesture {
+    private func windowDragGesture(startFrame: CGRect) -> some Gesture {
         DragGesture(minimumDistance: 3, coordinateSpace: .named("canvasSpace"))
             .onChanged { value in
-                if !isDragging {
-                    isDragging = true
-                    dragStartOrigin = baseFrame.origin
+                if !dragState.isDragging {
+                    dragState.isDragging = true
+                    dragStartOrigin = startFrame.origin
                 }
                 if let start = dragStartOrigin {
                     let raw = CGPoint(
@@ -979,12 +1342,12 @@ struct FloatingOverlayWindow<Header: View, BodyContent: View>: View {
                     }
                     let positioned = GeometryAdapter.clampedSnappedOrigin(
                         raw,
-                        size: baseFrame.size,
+                        size: startFrame.size,
                         usableSize: store.usableCanvasSize,
                         snapToGrid: shiftHeld,
                         margin: margin
                     )
-                    liveOrigin = positioned
+                    dragState.liveOrigin = positioned
                     let nextSnap: CGPoint? = shiftHeld ? positioned : nil
                     if store.activeSnapPoint != nextSnap {
                         store.activeSnapPoint = nextSnap
@@ -992,15 +1355,17 @@ struct FloatingOverlayWindow<Header: View, BodyContent: View>: View {
                 }
             }
             .onEnded { _ in
-                if let finalOrigin = liveOrigin {
-                    onCommitFrame(CGRect(origin: finalOrigin, size: baseFrame.size))
+                if let finalOrigin = dragState.liveOrigin {
+                    onCommitFrame(CGRect(origin: finalOrigin, size: startFrame.size))
                 }
-                isDragging = false
+                dragState.isDragging = false
+                dragState.liveOrigin = nil
                 dragStartOrigin = nil
                 rawDragOrigin = nil
-                liveOrigin = nil
                 store.activeSnapPoint = nil
-                store.isShiftSnappingActive = false
+                if !NSEvent.modifierFlags.contains(.shift) {
+                    store.isShiftSnappingActive = false
+                }
             }
     }
 }

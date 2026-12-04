@@ -207,10 +207,21 @@ public enum StorageLocationResolver {
                     sourceDB.checkpointTruncate()
                     try sourceDB.vacuumInto(destinationURL: tempDB)
                     sourceDB.close()
+                    _ = try fm.replaceItemAt(destSQLite, withItemAt: tempDB, backupItemName: nil, options: .usingNewMetadataOnly)
                 } else {
                     try fm.copyItem(at: legacySQLite, to: tempDB)
+                    _ = try fm.replaceItemAt(destSQLite, withItemAt: tempDB, backupItemName: nil, options: .usingNewMetadataOnly)
+                    // Preserve any uncheckpointed WAL/SHM sidecars when raw-copying a busy/unopenable legacy DB.
+                    for suffix in ["-wal", "-shm"] {
+                        let legacySidecar = URL(fileURLWithPath: legacySQLite.path + suffix)
+                        let destSidecar = URL(fileURLWithPath: destSQLite.path + suffix)
+                        if fm.fileExists(atPath: legacySidecar.path) {
+                            try? fm.removeItem(at: destSidecar)
+                            try? fm.copyItem(at: legacySidecar, to: destSidecar)
+                            try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: destSidecar.path)
+                        }
+                    }
                 }
-                _ = try fm.replaceItemAt(destSQLite, withItemAt: tempDB, backupItemName: nil, options: .usingNewMetadataOnly)
                 try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: destSQLite.path)
             } else if hasLegacyJSON {
                 guard let storeData = try? Data(contentsOf: legacyStore), !storeData.isEmpty else {

@@ -1,48 +1,6 @@
 import SwiftUI
 import AppKit
 
-/// Transient GPU drag state for 120 Hz Spatial Zone group movement (`EXP08b`, `EXP-W3-ZONE-DRAG`).
-/// Zero SQLite writes or array re-sorts occur during pointer move; frames commit once on `mouseUp`!
-public struct ActiveZoneDragState: Equatable, Sendable {
-    public let zoneId: UUID
-    public let memberCardIds: Set<UUID>
-    public var delta: CGSize
-
-    public init(zoneId: UUID, memberCardIds: Set<UUID>, delta: CGSize = .zero) {
-        self.zoneId = zoneId
-        self.memberCardIds = memberCardIds
-        self.delta = delta
-    }
-}
-
-/// Pure testable spatial containment & dual-shape helper (`OQ-FLOW-04`):
-/// When multiple expanded zones overlap, the zone with the highest `zIndex` owns cards whose centers fall inside it.
-public enum SpatialZoneContainment {
-    public static func memberCardIds(
-        for zone: SpatialZone,
-        allZones: [SpatialZone],
-        cards: [Card]
-    ) -> [UUID] {
-        guard !zone.isMinimized else { return zone.minimizedCardIds }
-        let expandedZonesDesc = allZones
-            .filter { !$0.isMinimized && $0.profileId == zone.profileId }
-            .sorted { a, b in
-                if a.zIndex != b.zIndex { return a.zIndex > b.zIndex }
-                return a.id.uuidString > b.id.uuidString
-            }
-
-        var owned: [UUID] = []
-        for card in cards where card.profileId == zone.profileId && card.isDedicatedVisible {
-            let center = CGPoint(x: card.frame.x + card.frame.width / 2, y: card.frame.y + card.frame.height / 2)
-            if let winner = expandedZonesDesc.first(where: { $0.expandedFrame.cgRect.contains(center) }),
-               winner.id == zone.id {
-                owned.append(card.id)
-            }
-        }
-        return owned
-    }
-}
-
 /// Layer 2.5 Dual-Shape Minimizable Spatial Zones Layer (`EXP08b`, `OQ-FLOW-03`, `OQ-FLOW-04`).
 /// Isolated inside its own `ZStack` strictly ABOVE `ShiftGridOverlayLayer` (Layer 2) and BELOW `DedicatedCardsLayer` (Layer 3),
 /// so per-zone `.zIndex` ordering NEVER escapes above cards, Master List, Card Editor, or Modals.
@@ -76,13 +34,12 @@ private struct SpatialZoneItemView: View {
     let store: CanvasStore
 
     @State private var isEditingTitle: Bool = false
-    @State private var draftTitle: String = ""
+    @State private var isHoveringHeader: Bool = false
     @State private var liveResizeFrame: CGRect? = nil
     @State private var resizeStartFrame: CGRect? = nil
     @State private var isDragging: Bool = false
     @State private var dragStartOrigin: CGPoint? = nil
     @State private var dragStartMembers: Set<UUID> = []
-    @FocusState private var isTitleFieldFocused: Bool
     @Environment(\.resolvedTheme) private var theme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -125,20 +82,39 @@ private struct SpatialZoneItemView: View {
         let isFocused = isFocusedSurface
 
         ZStack(alignment: .topLeading) {
-            // 1. Uniform translucent frosted blurred Zone Surface (NO separate header bar — one cohesive surface
-            //    with genuine behind-window frosted blur + lower fill opacity so it feels airy and translucent
-            //    while blurring desktop text underneath, and a crisp dotted focus border when focused).
+            // 1. Uniform translucent frosted blurred Zone Surface (NO separate header bar — one cohesive surface).
+            //    Direct edition strips Apple's opaque ~65% gray fill/tone sublayers via OpticalBackdropBlurRepresentable
+            //    so behind-window desktop content is genuinely blurred through a light translucent frosted glass sheet.
             ZStack {
                 if !reduceTransparency {
+                    #if DIRECT_DISTRIBUTION
+                    OpticalBackdropBlurRepresentable(
+                        style: .clearFrost,
+                        intensity: 0.45,
+                        isDark: theme.isDark,
+                        cornerRadius: cornerRadius
+                    )
+                    #else
                     VisualEffectView(
-                        material: theme.isDark ? .hudWindow : .popover,
+                        material: .fullScreenUI,
                         blendingMode: .behindWindow,
                         state: .active,
-                        maskAlpha: 1.0
+                        maskAlpha: 0.45
                     )
+                    #endif
                 }
-                theme.panelSurface.opacity(reduceTransparency ? 0.94 : (theme.isDark ? 0.36 : 0.42))
-                tintColor.opacity(zone.isMinimized ? (theme.isDark ? 0.16 : 0.12) : (theme.isDark ? 0.11 : 0.08))
+                theme.panelSurface.opacity(reduceTransparency ? 0.94 : (theme.isDark ? 0.14 : 0.18))
+                tintColor.opacity(zone.isMinimized ? (theme.isDark ? 0.18 : 0.12) : (theme.isDark ? 0.12 : 0.08))
+                // Delicate top specular frosted-glass catchlight
+                LinearGradient(
+                    colors: [
+                        Color.white.opacity(theme.isDark ? 0.09 : 0.28),
+                        Color.clear
+                    ],
+                    startPoint: .top,
+                    endPoint: .center
+                )
+                .allowsHitTesting(false)
             }
             .clipShape(shape)
             .overlay {
@@ -153,16 +129,16 @@ private struct SpatialZoneItemView: View {
                 } else {
                     shape
                         .strokeBorder(
-                            tintColor.opacity(zone.isMinimized ? 0.44 : 0.32),
-                            lineWidth: 1.2
+                            tintColor.opacity(zone.isMinimized ? 0.44 : 0.30),
+                            lineWidth: 1.1
                         )
                         .allowsHitTesting(false)
                 }
             }
             .shadow(
-                color: Color.black.opacity(isFocused ? (theme.isDark ? 0.34 : 0.15) : (theme.isDark ? 0.16 : 0.05)),
-                radius: isFocused ? 18 : 7,
-                y: isFocused ? 7 : 3
+                color: Color.black.opacity(isFocused ? (theme.isDark ? 0.46 : 0.22) : (theme.isDark ? 0.14 : 0.05)),
+                radius: isFocused ? 24 : 6,
+                y: isFocused ? 10 : 2.5
             )
             .contentShape(shape)
             .onTapGesture {
@@ -185,6 +161,7 @@ private struct SpatialZoneItemView: View {
                 expandedHeaderStrip(memberCount: memberIds.count, badge: aggregateBadge)
                     .frame(width: frame.width, height: 32, alignment: .leading)
                     .contentShape(Rectangle())
+                    .onHover { isHoveringHeader = $0 }
                     .gesture(zoneDragGesture(currentFrame: frame, memberIds: memberIds))
                     .contextMenu { zoneContextMenu }
             }
@@ -220,7 +197,9 @@ private struct SpatialZoneItemView: View {
                     liveResizeFrame = nil
                     resizeStartFrame = nil
                     store.activeSnapPoint = nil
-                    store.isShiftSnappingActive = false
+                    if !NSEvent.modifierFlags.contains(.shift) {
+                        store.isShiftSnappingActive = false
+                    }
                 }
             )
             .frame(width: frame.width, height: frame.height)
@@ -291,30 +270,26 @@ private struct SpatialZoneItemView: View {
                     .fill(badge == .needsInput ? Color.orange : ColorPalette.color(fromHex: store.settings.runningGlowColorHex))
                     .frame(width: 7, height: 7)
             }
-            if isEditingTitle {
-                TextField("Zone title", text: $draftTitle)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .frame(maxWidth: 180)
-                    .focused($isTitleFieldFocused)
-                    .onSubmit { commitZoneTitle() }
-                    .onChange(of: isTitleFieldFocused) { _, focused in
-                        if !focused && isEditingTitle { commitZoneTitle() }
-                    }
-                    .onExitCommand {
-                        isEditingTitle = false
-                    }
-                    .onAppear { isTitleFieldFocused = true }
-            } else {
-                Text(zone.title)
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(theme.textPrimary.opacity(isFocusedSurface ? 0.98 : 0.62))
-                    .lineLimit(1)
-                    .onTapGesture(count: 2) {
-                        draftTitle = zone.title
-                        isEditingTitle = true
-                    }
-            }
+
+            InlineEditableCardTitleView(
+                title: zone.title,
+                placeholder: "Zone title",
+                foregroundColor: theme.textPrimary,
+                font: .system(size: 11.5, weight: .semibold),
+                alignment: .leading,
+                lineLimit: 1,
+                maxFieldWidth: 180,
+                isParentHeaderHovered: isHoveringHeader,
+                showEmptyHintOnHover: true,
+                allowEmptyCommit: false,
+                opacityWhenIdle: isFocusedSurface ? 0.98 : 0.62,
+                isEditing: $isEditingTitle,
+                onCommit: { newTitle in
+                    var updated = zone
+                    updated.title = newTitle
+                    store.upsertZone(updated, changedFields: ["title"])
+                }
+            )
 
             Text("· \(memberCount)")
                 .font(.system(size: 10.5))
@@ -351,13 +326,6 @@ private struct SpatialZoneItemView: View {
         }
         .padding(.top, 18)
         .padding([.horizontal, .bottom], 8)
-    }
-
-    private func commitZoneTitle() {
-        var updated = zone
-        updated.title = draftTitle
-        store.upsertZone(updated, changedFields: ["title"])
-        isEditingTitle = false
     }
 
     private func zoneDragGesture(currentFrame: CGRect, memberIds: [UUID]) -> some Gesture {
@@ -405,7 +373,9 @@ private struct SpatialZoneItemView: View {
                 }
                 store.activeZoneDrag = nil
                 store.activeSnapPoint = nil
-                store.isShiftSnappingActive = false
+                if !NSEvent.modifierFlags.contains(.shift) {
+                    store.isShiftSnappingActive = false
+                }
                 isDragging = false
                 dragStartOrigin = nil
                 dragStartMembers = []

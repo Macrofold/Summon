@@ -394,43 +394,6 @@ public struct Card: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()
     }
 
-    public var disablePlaceholders: Bool {
-        get { typePayload.baseOptionsPayload.disablePlaceholders }
-        set {
-            guard cardType == .snippet || cardType == .terminal || cardType == .browser else { return }
-            var opts = typePayload.baseOptionsPayload
-            opts.disablePlaceholders = newValue
-            typePayload = opts.isDefault ? .none : .baseOptions(opts)
-        }
-    }
-
-    public var rememberLastUsedInputs: Bool {
-        get {
-            if case .aiTask(let p) = typePayload { return p.rememberLastUsedInputs }
-            return typePayload.baseOptionsPayload.rememberLastUsedInputs
-        }
-        set {
-            if case .aiTask(var p) = typePayload {
-                p.rememberLastUsedInputs = newValue
-                typePayload = .aiTask(p)
-            } else if cardType == .snippet || cardType == .terminal || cardType == .browser {
-                var opts = typePayload.baseOptionsPayload
-                opts.rememberLastUsedInputs = newValue
-                typePayload = opts.isDefault ? .none : .baseOptions(opts)
-            }
-        }
-    }
-
-    public var tokenBudgetWarning: Int? {
-        get { typePayload.baseOptionsPayload.tokenBudgetWarning }
-        set {
-            guard cardType == .snippet || cardType == .terminal || cardType == .browser else { return }
-            var opts = typePayload.baseOptionsPayload
-            opts.tokenBudgetWarning = newValue
-            typePayload = opts.isDefault ? .none : .baseOptions(opts)
-        }
-    }
-
     public var literalTextRuns: [String] {
         CardBehaviorRegistry.searchableLiteralRuns(in: self)
     }
@@ -1017,7 +980,8 @@ public struct PortableSettings: Codable, Equatable, Hashable, Sendable {
         let themeOverrides = try c.decodeIfPresent(ThemeOverrides.self, forKey: .themeOverrides) ?? ThemeOverrides()
         let customThemes = try c.decodeIfPresent([CustomTheme].self, forKey: .customThemes) ?? []
         let hasUnsavedThemeEdits = try c.decodeIfPresent(Bool.self, forKey: .hasUnsavedThemeEdits) ?? false
-        let recentCardTypes = try c.decodeIfPresent([CardType].self, forKey: .recentCardTypes) ?? CardType.allCases
+        let decodedRecents = (try? c.decodeIfPresent([CardType].self, forKey: .recentCardTypes)) ?? CardType.allCases
+        let recentCardTypes = decodedRecents.isEmpty ? CardType.allCases : decodedRecents
         let readingTextScale = try c.decodeIfPresent(ReadingTextScale.self, forKey: .readingTextScale) ?? .standard
         let editorFrame = try c.decodeIfPresent(StoredRect.self, forKey: .editorFrame)
         self.init(

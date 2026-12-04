@@ -12,16 +12,25 @@ public final class SpeechDictationController {
     public private(set) var isListening: Bool = false
     public private(set) var errorMessage: String? = nil
 
-    @ObservationIgnored private var audioEngine: AVAudioEngine?
+    @ObservationIgnored nonisolated(unsafe) private var audioEngine: AVAudioEngine?
     @ObservationIgnored private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     @ObservationIgnored private var recognitionTask: SFSpeechRecognitionTask?
+    @ObservationIgnored private var startTask: Task<Void, Never>?
+    @ObservationIgnored private var isStarting: Bool = false
     @ObservationIgnored private var prefixTextBeforeDictation: String = ""
     @ObservationIgnored private var onTranscriptUpdate: ((String) -> Void)?
 
     public init() {}
 
+    deinit {
+        if let engine = audioEngine {
+            engine.inputNode.removeTap(onBus: 0)
+            engine.stop()
+        }
+    }
+
     public func toggle(currentText: String, onTranscript: @escaping @MainActor (String) -> Void) {
-        if isListening {
+        if isListening || isStarting {
             stop()
         } else {
             start(existingText: currentText, onTranscript: onTranscript)
@@ -29,6 +38,9 @@ public final class SpeechDictationController {
     }
 
     public func stop() {
+        startTask?.cancel()
+        startTask = nil
+        isStarting = false
         isListening = false
         recognitionRequest?.endAudio()
         recognitionTask?.cancel()
@@ -43,22 +55,32 @@ public final class SpeechDictationController {
     }
 
     private func start(existingText: String, onTranscript: @escaping @MainActor (String) -> Void) {
+        guard !isListening, !isStarting else { return }
+        isStarting = true
         errorMessage = nil
         prefixTextBeforeDictation = existingText
         onTranscriptUpdate = onTranscript
 
-        Task { @MainActor [weak self] in
+        startTask = Task { @MainActor [weak self] in
             guard let self else { return }
             let speechAuthorized = await Self.requestSpeechPermission()
+            guard !Task.isCancelled, self.isStarting else { return }
             guard speechAuthorized else {
+                self.isStarting = false
+                self.startTask = nil
                 self.errorMessage = "Enable Speech Recognition for Summon in System Settings → Privacy & Security."
                 return
             }
             let micAuthorized = await Self.requestMicrophonePermission()
+            guard !Task.isCancelled, self.isStarting else { return }
             guard micAuthorized else {
+                self.isStarting = false
+                self.startTask = nil
                 self.errorMessage = "Enable Microphone access for Summon in System Settings → Privacy & Security."
                 return
             }
+            self.isStarting = false
+            self.startTask = nil
             self.beginRecognitionSession()
         }
     }

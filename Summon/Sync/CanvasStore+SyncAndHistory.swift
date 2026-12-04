@@ -437,6 +437,10 @@ extension CanvasStore {
             ? ((label?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false) ? label?.trimmingCharacters(in: .whitespacesAndNewlines) : "Named Version")
             : nil
         persistence.updateRevisionPin(revisionId: revision.id, isPinned: isPinned, label: finalLabel)
+        if let pendingIdx = pendingRevisions.lastIndex(where: { $0.id == revision.id }) {
+            pendingRevisions[pendingIdx].isPinned = isPinned
+            pendingRevisions[pendingIdx].label = finalLabel
+        }
         if var cached = latestRevisionCacheByCardId[revision.cardId], cached.id == revision.id {
             cached.isPinned = isPinned
             cached.label = finalLabel
@@ -770,11 +774,6 @@ extension CanvasStore {
         if item.snapshotJSON.contains("imageAssetId") || item.snapshotJSON.contains("assetSha256") {
             pruneUnreferencedImageAssets()
         }
-    }
-
-    public func emptyWorkspaceTrash(profileId: UUID?) {
-        persistence.emptyTrash(for: profileId)
-        pruneUnreferencedImageAssets()
     }
 
     /// Permanently removes the displayed Trash items locally, enqueues cloud Trash purges when signed in,
@@ -1261,6 +1260,11 @@ extension CanvasStore {
         cancelPendingCopy()
         terminalManager.terminateAllSessions()
         browserManager.closeAllSessions()
+        aiTaskManager.terminateAll()
+        aiQuickChatManager.terminateAll()
+        macroEngine.stopAll()
+        runtimeRegistry.clearAll()
+        onUnpinAllCards?()
         editingRevisionIdleTask?.cancel()
         editingRevisionIdleTask = nil
         editingCardDirtySinceMs.removeAll()

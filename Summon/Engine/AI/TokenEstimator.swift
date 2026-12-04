@@ -240,8 +240,9 @@ public enum TokenEstimator {
                 fullResolvedParts.insert(systemInstructions + "\n\n", at: 0)
             }
 
+            let placeholdersDisabled = card.typePayload.disablePlaceholders
             let combined = fullResolvedParts.joined()
-            let hasPlaceholders = PlaceholderEngine.parse(combined).hasInteractiveFields
+            let hasPlaceholders = PlaceholderEngine.parse(combined, disabled: placeholdersDisabled).hasInteractiveFields
             let totalMetrics = estimate(combined, hasApproximatePlaceholders: hasPlaceholders)
 
             var breakdown: [TokenBreakdownEntry] = []
@@ -259,7 +260,7 @@ public enum TokenEstimator {
                     id: "own",
                     label: "Own text",
                     cardType: card.cardType,
-                    metrics: estimate(ownText, hasApproximatePlaceholders: PlaceholderEngine.parse(ownText).hasInteractiveFields)
+                    metrics: estimate(ownText, hasApproximatePlaceholders: PlaceholderEngine.parse(ownText, disabled: placeholdersDisabled).hasInteractiveFields)
                 ))
             }
             for childId in childOrder {
@@ -268,7 +269,7 @@ public enum TokenEstimator {
                         id: childId.uuidString,
                         label: "@\(entry.title)",
                         cardType: entry.type,
-                        metrics: estimate(entry.text, hasApproximatePlaceholders: PlaceholderEngine.parse(entry.text).hasInteractiveFields)
+                        metrics: estimate(entry.text, hasApproximatePlaceholders: PlaceholderEngine.parse(entry.text, disabled: placeholdersDisabled).hasInteractiveFields)
                     ))
                 }
             }

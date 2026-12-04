@@ -608,7 +608,7 @@ export class BrowserManager {
 
   private attachView(managed: ManagedBrowserSession): void {
     const overlay = this.callbacks.getOverlayWindow();
-    if (!overlay || overlay.isDestroyed()) return;
+    if (!overlay || overlay.isDestroyed() || !overlay.isVisible()) return;
     if (!this.isCardVisibleInActiveProfile(managed.cardId)) return;
     // Re-adding an already attached WebContentsView promotes it to the top of Electron's native child-view z-order
     overlay.contentView.addChildView(managed.view);

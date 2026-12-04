@@ -2,7 +2,7 @@
 // Terminal (dynamic shell selector, missing-path amber local override, live ConPTY embed), and Browser cards.
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CARD_COLOR_PRESETS, isLowContrast } from '../../shared/colorPalette';
+import { CARD_COLOR_PRESETS, isLowContrast, resolveCardColors } from '../../shared/colorPalette';
 import { adaptedEditorFrame, clampedDragOrigin } from '../../shared/geometryAdapter';
 import { ResolvedTerminalConfigResponse } from '../../shared/ipcContract';
 import { AvailableShellInfo, normalizeForStorage } from '../../shared/terminalPathNormalizer';
@@ -10,6 +10,7 @@ import { CARD_TYPE_META, LabelMode, StoredRect } from '../../shared/types';
 import { IconGlyph, SymbolPicker } from '../components/IconGlyph';
 import { CardVersionHistoryList } from '../components/SyncAndHistoryViews';
 import { getSortedBacklinksForCard, useCanvasStore } from '../store/useCanvasStore';
+import { useResolvedTheme } from '../theme/ThemeProvider';
 import { EdgeResizeOverlay } from './EdgeResizeOverlay';
 import { SnippetEditor } from './SnippetEditor';
 import { WorkbenchCardEditorPanel } from './cards/WorkbenchCardEditorPanel';
@@ -37,7 +38,9 @@ export const CardEditorModal: React.FC = () => {
   const setHighlightedCardId = useCanvasStore((s) => s.setHighlightedCardId);
   const setDeleteConfirmCardId = useCanvasStore((s) => s.setDeleteConfirmCardId);
   const showToast = useCanvasStore((s) => s.showToast);
+  const resolvedTheme = useResolvedTheme();
 
+  const panelElRef = useRef<HTMLDivElement | null>(null);
   const [liveFrame, setLiveFrame] = useState<StoredRect | null>(null);
   const pendingCommitFrameRef = useRef<StoredRect | null>(null);
   const snippetInsertTextRef = useRef<((text: string) => void) | null>(null);
@@ -146,12 +149,15 @@ export const CardEditorModal: React.FC = () => {
   if (!editingCardId || !card) return null;
 
   const activeFrame = liveFrame ?? adapted;
-  const lowContrast = isLowContrast(card.foregroundColorHex, card.backgroundColorHex);
-  const titleInvalid = titleInput.trim().length === 0;
+  const resolvedColors = resolveCardColors(card, resolvedTheme.isDark);
+  const lowContrast = isLowContrast(resolvedColors.foregroundHex, resolvedColors.backgroundHex);
+  const optionalTitle =
+    card.cardType === 'scratchpad' || card.cardType === 'checklist' || card.cardType === 'file_board';
+  const titleInvalid = !optionalTitle && titleInput.trim().length === 0;
 
   const handleTitleChange = (val: string) => {
     setTitleInput(val);
-    if (val.trim().length === 0) {
+    if (!optionalTitle && val.trim().length === 0) {
       void mutate({
         type: 'setDraft',
         draft: {
@@ -235,7 +241,10 @@ export const CardEditorModal: React.FC = () => {
     );
     const next: StoredRect = { x: clamped.x, y: clamped.y, width: drag.width, height: drag.height };
     drag.latest = next;
-    setLiveFrame(next);
+    // GPU-only DOM transform during drag (0 React reconciliations per pixel!)
+    if (panelElRef.current) {
+      panelElRef.current.style.transform = `translate3d(${next.x}px, ${next.y}px, 0)`;
+    }
   };
 
   const endDrag = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -259,6 +268,9 @@ export const CardEditorModal: React.FC = () => {
   const cancelDrag = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragRef.current) return;
     dragRef.current = null;
+    if (panelElRef.current) {
+      panelElRef.current.style.transform = `translate3d(${adapted.x}px, ${adapted.y}px, 0)`;
+    }
     setLiveFrame(null);
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
@@ -269,6 +281,7 @@ export const CardEditorModal: React.FC = () => {
 
   return (
     <div
+      ref={panelElRef}
       className="summon-panel"
       style={{
         position: 'absolute',
@@ -281,6 +294,7 @@ export const CardEditorModal: React.FC = () => {
         display: 'flex',
         flexDirection: 'column',
         overflow: 'hidden',
+        boxShadow: '0 22px 54px rgba(0, 0, 0, 0.56), 0 4px 14px rgba(0, 0, 0, 0.32)',
       }}
       onPointerDown={(e) => {
         e.stopPropagation();
@@ -353,12 +367,14 @@ export const CardEditorModal: React.FC = () => {
         {/* Title & Description */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)' }}>Title</span>
+            <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
+              {optionalTitle ? 'Title (optional)' : 'Title'}
+            </span>
             <input
               className="summon-input"
               value={titleInput}
               onChange={(e) => handleTitleChange(e.target.value)}
-              placeholder="Required card title…"
+              placeholder={optionalTitle ? 'Optional card title…' : 'Required card title…'}
               style={{ borderColor: titleInvalid ? '#ef4444' : undefined }}
             />
             {titleInvalid && (
@@ -793,10 +809,16 @@ export const CardEditorModal: React.FC = () => {
             </div>
           )}
 
-          {/* 10 Curated Card Color Presets */}
+          {/* Curated Adaptive Light/Dark Card Color Presets */}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
             {CARD_COLOR_PRESETS.map((preset) => {
               const selected = card.colorPresetId === preset.id;
+              const swatchBg = resolvedTheme.isDark
+                ? (preset.darkBackgroundHex ?? preset.backgroundHex)
+                : preset.backgroundHex;
+              const swatchFg = resolvedTheme.isDark
+                ? (preset.darkForegroundHex ?? preset.foregroundHex)
+                : preset.foregroundHex;
               return (
                 <button
                   key={preset.id}
@@ -809,6 +831,8 @@ export const CardEditorModal: React.FC = () => {
                       patch: {
                         backgroundColorHex: preset.backgroundHex,
                         foregroundColorHex: preset.foregroundHex,
+                        darkBackgroundColorHex: preset.darkBackgroundHex,
+                        darkForegroundColorHex: preset.darkForegroundHex,
                         colorPresetId: preset.id,
                       },
                     })
@@ -817,12 +841,12 @@ export const CardEditorModal: React.FC = () => {
                     width: 24,
                     height: 24,
                     borderRadius: 7,
-                    background: preset.backgroundHex,
+                    background: swatchBg,
                     border: selected ? '2px solid var(--accent)' : '1px solid var(--border-strong)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    color: preset.foregroundHex,
+                    color: swatchFg,
                     fontSize: 10,
                     fontWeight: 700,
                   }}
@@ -833,30 +857,34 @@ export const CardEditorModal: React.FC = () => {
             })}
 
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, marginLeft: 4 }}>
-              BG
+              {resolvedTheme.isDark ? 'Dark BG' : 'Light BG'}
               <input
                 type="color"
-                value={card.backgroundColorHex}
+                value={resolvedColors.backgroundHex}
                 onChange={(e) =>
                   void mutate({
                     type: 'updateCard',
                     cardId: card.id,
-                    patch: { backgroundColorHex: e.target.value, colorPresetId: null },
+                    patch: resolvedTheme.isDark
+                      ? { darkBackgroundColorHex: e.target.value, colorPresetId: null }
+                      : { backgroundColorHex: e.target.value, colorPresetId: null },
                   })
                 }
                 style={{ width: 22, height: 22, border: 'none', background: 'transparent', padding: 0 }}
               />
             </label>
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11 }}>
-              Text
+              {resolvedTheme.isDark ? 'Dark Text' : 'Light Text'}
               <input
                 type="color"
-                value={card.foregroundColorHex}
+                value={resolvedColors.foregroundHex}
                 onChange={(e) =>
                   void mutate({
                     type: 'updateCard',
                     cardId: card.id,
-                    patch: { foregroundColorHex: e.target.value, colorPresetId: null },
+                    patch: resolvedTheme.isDark
+                      ? { darkForegroundColorHex: e.target.value, colorPresetId: null }
+                      : { foregroundColorHex: e.target.value, colorPresetId: null },
                   })
                 }
                 style={{ width: 22, height: 22, border: 'none', background: 'transparent', padding: 0 }}

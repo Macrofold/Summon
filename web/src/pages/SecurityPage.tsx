@@ -24,7 +24,7 @@ export function SecurityPage({ profile, onProfileChange, onNavigate }: SecurityP
 
   async function handleUnlink(provider: string, providerSub: string) {
     if (isSoleMethod) return;
-    if (!freshAuth) {
+    if (isAuthConfigured() && !isFreshAuthActive()) {
       await startFreshReauth('/security');
       return;
     }
@@ -52,12 +52,13 @@ export function SecurityPage({ profile, onProfileChange, onNavigate }: SecurityP
       setNotice('Connect Auth0 credentials to test live multi-provider linking.');
       return;
     }
-    if (!freshAuth) {
+    if (!isFreshAuthActive()) {
       await startFreshReauth('/security');
       return;
     }
     await startAuthorize({
       connection,
+      screenHint: connection === 'Username-Password-Authentication' ? 'signup' : undefined,
       prompt: 'login',
       maxAge: 0,
       mode: 'link',

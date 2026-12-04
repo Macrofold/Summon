@@ -39,6 +39,9 @@ export function BillingPage({ profile }: BillingPageProps) {
     setError(null);
     try {
       const { url } = await portalApi.createStripeCheckout(sku);
+      if (!url.startsWith('https://')) {
+        throw new Error('Unexpected checkout redirect URL.');
+      }
       window.location.assign(url);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to start checkout.');
@@ -51,6 +54,9 @@ export function BillingPage({ profile }: BillingPageProps) {
     setError(null);
     try {
       const { url } = await portalApi.createStripePortal();
+      if (!url.startsWith('https://')) {
+        throw new Error('Unexpected billing portal redirect URL.');
+      }
       window.location.assign(url);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to open billing portal.');

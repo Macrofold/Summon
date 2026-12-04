@@ -209,7 +209,11 @@ public enum DirectLLMStreamClient {
            let parts = content["parts"] as? [[String: Any]] {
             for part in parts {
                 if let text = part["text"] as? String, !text.isEmpty {
-                    events.append(.assistantTextDelta(text))
+                    if (part["thought"] as? Bool) == true {
+                        events.append(.thinkingDelta(text))
+                    } else {
+                        events.append(.assistantTextDelta(text))
+                    }
                 }
             }
         }
@@ -302,7 +306,7 @@ public enum DirectLLMStreamClient {
 
         var body: [String: Any] = [
             "model": modelId,
-            "max_tokens": 4096,
+            "max_tokens": 8192,
             "stream": true,
             "messages": history.map { ["role": $0.role, "content": $0.content] }
         ]
@@ -362,9 +366,11 @@ public enum DirectLLMStreamClient {
         var body: [String: Any] = [
             "model": modelId,
             "stream": true,
-            "stream_options": ["include_usage": true],
             "messages": messages
         ]
+        if host.contains("openai.com") || host.contains("openrouter.ai") || host.contains("x.ai") {
+            body["stream_options"] = ["include_usage": true]
+        }
         if reasoningEffort != .default {
             let lowModel = modelId.lowercased()
             if lowModel.hasPrefix("o3") || lowModel.hasPrefix("o4") || lowModel.contains("gpt-5") || lowModel.contains("grok-3-mini") {

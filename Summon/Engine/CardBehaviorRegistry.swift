@@ -117,7 +117,7 @@ public enum CardBehaviorRegistry {
             return CardTypeDescriptor(
                 cardType: .aiChat,
                 tier: .pro,
-                requiresDirectRuntime: true,
+                requiresDirectRuntime: false,
                 isProseReferenceTarget: false,
                 supportsRunningGlow: true,
                 pickerCategory: .aiAndAgents,

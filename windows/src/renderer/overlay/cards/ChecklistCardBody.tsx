@@ -5,6 +5,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Card, ChecklistItem, ChecklistPayload, newUpperUUID } from '../../../shared/types';
 import { IconGlyph } from '../../components/IconGlyph';
+import { InstantTooltip } from '../../components/InstantTooltip';
 import { useCanvasStore } from '../../store/useCanvasStore';
 
 interface ChecklistCardBodyProps {
@@ -116,15 +117,16 @@ export const ChecklistCardBody: React.FC<ChecklistCardBodyProps> = ({ card }) =>
           {checkedCount}/{payload.items.length} checked
         </span>
         {payload.items.length > 0 && (
-          <button
-            type="button"
-            className="summon-icon-btn"
-            title="Reset checkboxes to defaults (4s undo)"
-            onClick={resetChecklist}
-            style={{ padding: '1px 4px', fontSize: 10.5 }}
-          >
-            <IconGlyph lucideName="RotateCcw" size={11} />
-          </button>
+          <InstantTooltip label="Reset checkboxes to defaults">
+            <button
+              type="button"
+              className="summon-icon-btn"
+              onClick={resetChecklist}
+              style={{ padding: '1px 4px', fontSize: 10.5 }}
+            >
+              <IconGlyph lucideName="RotateCcw" size={11} />
+            </button>
+          </InstantTooltip>
         )}
       </div>
 

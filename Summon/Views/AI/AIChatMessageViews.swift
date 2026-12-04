@@ -351,6 +351,14 @@ public enum AIMessageContentParser {
         return blocks
     }
 
+    // MARK: - Pre-compiled Entity Extractor Regexes (Zero Per-Render Compilation)
+
+    private static let markdownLinkRegex = try! NSRegularExpression(pattern: #"(?<!!)\[([^\]]+)\]\((https?://[^\s\)]+)\)"#)
+    private static let bareURLRegex = try! NSRegularExpression(pattern: #"https?://[^\s\)\]\}\>\"'`]+"#)
+    private static let fileLinkRegex = try! NSRegularExpression(pattern: #"file:///[^\s\)\]\>\"'`]+"#)
+    private static let inlineBacktickPathRegex = try! NSRegularExpression(pattern: #"`([^`\n]{3,240})`"#)
+    private static let absoluteMacPathRegex = try! NSRegularExpression(pattern: #"(?:(?<=^)|(?<=[\s(\[]))((?:/(?:Users|Applications|tmp|var|opt|Library)|~)/[^\s\)\]\}\>\"'`,;]+)"#)
+
     // MARK: - Entity Extractors (Hyperlinks, Local Files, Inline Images)
 
     public static func extractLinks(from markdown: String) -> [AIChatExtractedLink] {
@@ -359,27 +367,21 @@ public enum AIMessageContentParser {
         var results: [AIChatExtractedLink] = []
 
         // 1. Markdown links: [label](https://...) (skip image syntax ![alt](...))
-        if let mdRegex = try? NSRegularExpression(pattern: #"(?<!!)\[([^\]]+)\]\((https?://[^\s\)]+)\)"#) {
-            let ns = markdown as NSString
-            let matches = mdRegex.matches(in: markdown, range: NSRange(location: 0, length: ns.length))
-            for m in matches where m.numberOfRanges >= 3 {
-                let label = ns.substring(with: m.range(at: 1)).trimmingCharacters(in: .whitespacesAndNewlines)
-                let url = cleanTrailingURLPunctuation(ns.substring(with: m.range(at: 2)))
-                if !url.isEmpty && seen.insert(url).inserted {
-                    results.append(AIChatExtractedLink(label: label.isEmpty ? friendlyHostLabel(url) : label, urlString: url))
-                }
+        let ns = markdown as NSString
+        let fullRange = NSRange(location: 0, length: ns.length)
+        for m in markdownLinkRegex.matches(in: markdown, range: fullRange) where m.numberOfRanges >= 3 {
+            let label = ns.substring(with: m.range(at: 1)).trimmingCharacters(in: .whitespacesAndNewlines)
+            let url = cleanTrailingURLPunctuation(ns.substring(with: m.range(at: 2)))
+            if !url.isEmpty && seen.insert(url).inserted {
+                results.append(AIChatExtractedLink(label: label.isEmpty ? friendlyHostLabel(url) : label, urlString: url))
             }
         }
 
         // 2. Bare http(s) URLs
-        if let urlRegex = try? NSRegularExpression(pattern: #"https?://[^\s\)\]\}\>\"'`]+"#) {
-            let ns = markdown as NSString
-            let matches = urlRegex.matches(in: markdown, range: NSRange(location: 0, length: ns.length))
-            for m in matches {
-                let url = cleanTrailingURLPunctuation(ns.substring(with: m.range))
-                if !url.isEmpty && seen.insert(url).inserted {
-                    results.append(AIChatExtractedLink(label: friendlyHostLabel(url), urlString: url))
-                }
+        for m in bareURLRegex.matches(in: markdown, range: fullRange) {
+            let url = cleanTrailingURLPunctuation(ns.substring(with: m.range))
+            if !url.isEmpty && seen.insert(url).inserted {
+                results.append(AIChatExtractedLink(label: friendlyHostLabel(url), urlString: url))
             }
         }
 
@@ -455,31 +457,25 @@ public enum AIMessageContentParser {
             }
         }
 
+        let ns = markdown as NSString
+        let fullRange = NSRange(location: 0, length: ns.length)
+
         // 3. Markdown `file://` links: [label](file:///...)
-        if let fileLinkRegex = try? NSRegularExpression(pattern: #"file:///[^\s\)\]\>\"'`]+"#) {
-            let ns = markdown as NSString
-            for m in fileLinkRegex.matches(in: markdown, range: NSRange(location: 0, length: ns.length)) {
-                addCandidate(ns.substring(with: m.range), requireSlashOrKnownExt: false)
-            }
+        for m in fileLinkRegex.matches(in: markdown, range: fullRange) {
+            addCandidate(ns.substring(with: m.range), requireSlashOrKnownExt: false)
         }
 
         // 4. Inline backtick file paths (`Summon/Views/OverlayRootView.swift:42` or `/Users/.../file.png`)
-        if let codeRegex = try? NSRegularExpression(pattern: #"`([^`\n]{3,240})`"#) {
-            let ns = markdown as NSString
-            for m in codeRegex.matches(in: markdown, range: NSRange(location: 0, length: ns.length)) where m.numberOfRanges >= 2 {
-                let token = ns.substring(with: m.range(at: 1))
-                if !token.contains(" ") {
-                    addCandidate(token, requireSlashOrKnownExt: true)
-                }
+        for m in inlineBacktickPathRegex.matches(in: markdown, range: fullRange) where m.numberOfRanges >= 2 {
+            let token = ns.substring(with: m.range(at: 1))
+            if !token.contains(" ") {
+                addCandidate(token, requireSlashOrKnownExt: true)
             }
         }
 
         // 5. Explicit absolute macOS paths in prose (/Users/..., /Applications/..., /tmp/..., ~/...)
-        if let absRegex = try? NSRegularExpression(pattern: #"(?:(?<=^)|(?<=[\s(\[]))((?:/(?:Users|Applications|tmp|var|opt|Library)|~)/[^\s\)\]\}\>\"'`,;]+)"#) {
-            let ns = markdown as NSString
-            for m in absRegex.matches(in: markdown, range: NSRange(location: 0, length: ns.length)) where m.numberOfRanges >= 2 {
-                addCandidate(ns.substring(with: m.range(at: 1)), requireSlashOrKnownExt: false)
-            }
+        for m in absoluteMacPathRegex.matches(in: markdown, range: fullRange) where m.numberOfRanges >= 2 {
+            addCandidate(ns.substring(with: m.range(at: 1)), requireSlashOrKnownExt: false)
         }
 
         return Array(results.prefix(16))

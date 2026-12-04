@@ -295,25 +295,27 @@ struct BackdropBlurLayer: View {
 /// True optical behind-window Gaussian blur view backed by `NSVisualEffectView`'s WindowServer-registered
 /// `backdrop` layer—stripping the opaque milky/dark `fill` & `tone` sublayers so blur strength smoothly adjusts
 /// the real Gaussian blur pixel radius (`inputRadius`) and vibrancy saturation (`colorSaturate`).
-private struct OpticalBackdropBlurRepresentable: NSViewRepresentable {
+struct OpticalBackdropBlurRepresentable: NSViewRepresentable {
     let style: BackdropBlurStyle
     let intensity: Double
     let isDark: Bool
+    var cornerRadius: CGFloat = 0
 
     func makeNSView(context: Context) -> OpticalBackdropBlurNSView {
         let view = OpticalBackdropBlurNSView()
-        view.configure(style: style, intensity: intensity, isDark: isDark)
+        view.configure(style: style, intensity: intensity, isDark: isDark, cornerRadius: cornerRadius)
         return view
     }
 
     func updateNSView(_ nsView: OpticalBackdropBlurNSView, context: Context) {
-        nsView.configure(style: style, intensity: intensity, isDark: isDark)
+        nsView.configure(style: style, intensity: intensity, isDark: isDark, cornerRadius: cornerRadius)
     }
 
     final class OpticalBackdropBlurNSView: NSVisualEffectView {
         private var blurStyle: BackdropBlurStyle = .clearFrost
         private var blurIntensity: Double = 0.50
         private var isDarkAppearance: Bool = false
+        private var appliedCornerRadius: CGFloat = 0
 
         override init(frame frameRect: NSRect) {
             super.init(frame: frameRect)
@@ -334,13 +336,19 @@ private struct OpticalBackdropBlurRepresentable: NSViewRepresentable {
             maskImage = nil
         }
 
-        func configure(style: BackdropBlurStyle, intensity: Double, isDark: Bool) {
+        func configure(style: BackdropBlurStyle, intensity: Double, isDark: Bool, cornerRadius: CGFloat) {
             self.blurStyle = style
             self.blurIntensity = max(0.0, min(1.0, intensity))
             self.isDarkAppearance = isDark
+            self.appliedCornerRadius = cornerRadius
             if self.blendingMode != .behindWindow { self.blendingMode = .behindWindow }
             if self.state != .active { self.state = .active }
             if self.material != .hudWindow { self.material = .hudWindow }
+            if let rootLayer = self.layer {
+                rootLayer.cornerRadius = cornerRadius
+                rootLayer.cornerCurve = .continuous
+                rootLayer.masksToBounds = cornerRadius > 0
+            }
             applyOpticalParameters()
         }
 
@@ -387,6 +395,11 @@ private struct OpticalBackdropBlurRepresentable: NSViewRepresentable {
         }
 
         private func applyOpticalParameters() {
+            if let rootLayer = layer {
+                rootLayer.cornerRadius = appliedCornerRadius
+                rootLayer.cornerCurve = .continuous
+                rootLayer.masksToBounds = appliedCornerRadius > 0
+            }
             guard let rootSublayers = layer?.sublayers else { return }
             let recipe = opticalRecipe()
 
@@ -733,23 +746,23 @@ struct ContentPanelSurfaceModifier: ViewModifier {
             )
             .clipShape(shape)
             .overlay(ThemeMaterialRimOverlay(cornerRadius: radius, theme: theme, increasedContrast: contrast == .increased))
-            // Native macOS focus hierarchy: active windows cast a deeper, richer elevation shadow;
-            // inactive windows settle with a flatter, softer shadow (no heavy full-border accent outline).
+            // Native macOS focus hierarchy: active windows cast a noticeably deeper, unmistakable drop shadow;
+            // inactive windows settle with a flatter, lighter elevation so focus is immediately obvious at a glance.
             .shadow(
-                color: Color.black.opacity(isFocused ? (theme.isDark ? 0.44 : 0.14) : (theme.isDark ? 0.20 : 0.05)),
-                radius: isFocused ? 3 : 1.5,
+                color: Color.black.opacity(isFocused ? (theme.isDark ? 0.56 : 0.22) : (theme.isDark ? 0.18 : 0.05)),
+                radius: isFocused ? 5 : 1.5,
                 x: 0,
-                y: isFocused ? 1.5 : 0.5
+                y: isFocused ? 2.5 : 0.5
             )
             .shadow(
-                color: Color.black.opacity(theme.palette.shadowOpacity * (isFocused ? 1.05 : 0.48)),
-                radius: isFocused ? elevation * 1.28 : elevation * 0.55,
+                color: Color.black.opacity(theme.palette.shadowOpacity * (isFocused ? 1.45 : 0.42)),
+                radius: isFocused ? elevation * 1.55 : elevation * 0.48,
                 x: 0,
-                y: isFocused ? elevation * 0.48 : elevation * 0.22
+                y: isFocused ? elevation * 0.62 : elevation * 0.18
             )
             .shadow(
-                color: glowColor.opacity(hasGlow ? (isFocused ? (theme.isDark ? 0.24 : 0.10) : (theme.isDark ? 0.10 : 0.04)) : 0),
-                radius: hasGlow ? (isFocused ? elevation * 0.95 : elevation * 0.50) : 0,
+                color: glowColor.opacity(hasGlow ? (isFocused ? (theme.isDark ? 0.28 : 0.12) : (theme.isDark ? 0.08 : 0.03)) : 0),
+                radius: hasGlow ? (isFocused ? elevation * 1.05 : elevation * 0.45) : 0,
                 x: 0,
                 y: 0
             )
@@ -766,6 +779,7 @@ struct ThemedCardSurfaceModifier: ViewModifier {
     let isDragging: Bool
     let isFocused: Bool
     let isJustCopied: Bool
+    var includeShadow: Bool = true
 
     @Environment(\.resolvedTheme) private var theme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -796,16 +810,45 @@ struct ThemedCardSurfaceModifier: ViewModifier {
             .clipShape(shape)
             .background(
                 ZStack {
-                    shape
-                        .fill(bgColor.opacity(fillOpacity))
-                        // Hardware path shadows: single crisp lift shadow during active drag for 120 Hz smoothness,
-                        // subtle contact + macOS elevation shadow depth at rest reflecting focus & hover state.
-                        .shadow(
-                            color: Color.black.opacity(isDragging ? 0.28 : (isFocused ? 0.26 : (isHovered ? 0.18 : 0.10))),
-                            radius: isDragging ? 18 : (isFocused ? 15 : (isHovered ? 10 : 5.5)),
-                            x: 0,
-                            y: isDragging ? 9 : (isFocused ? 6.5 : (isHovered ? 4 : 2))
-                        )
+                    if !includeShadow {
+                        shape.fill(bgColor.opacity(fillOpacity))
+                    } else if isDragging {
+                        // Single hardware path lift shadow during active drag for 120 Hz smoothness.
+                        shape
+                            .fill(bgColor.opacity(fillOpacity))
+                            .shadow(
+                                color: Color.black.opacity(theme.isDark ? 0.44 : 0.28),
+                                radius: 22,
+                                x: 0,
+                                y: 10
+                            )
+                    } else if isFocused {
+                        // Unmistakable deep dual-layer macOS focus elevation shadow on the focused card.
+                        shape
+                            .fill(bgColor.opacity(fillOpacity))
+                            .shadow(
+                                color: Color.black.opacity(theme.isDark ? 0.42 : 0.18),
+                                radius: 6,
+                                x: 0,
+                                y: 3
+                            )
+                            .shadow(
+                                color: Color.black.opacity(theme.isDark ? 0.62 : 0.34),
+                                radius: 28,
+                                x: 0,
+                                y: 13
+                            )
+                    } else {
+                        // Subtle flat resting elevation on unfocused cards so the focused card pops immediately.
+                        shape
+                            .fill(bgColor.opacity(fillOpacity))
+                            .shadow(
+                                color: Color.black.opacity(isHovered ? (theme.isDark ? 0.30 : 0.16) : (theme.isDark ? 0.18 : 0.08)),
+                                radius: isHovered ? 11 : 4.5,
+                                x: 0,
+                                y: isHovered ? 4.5 : 1.5
+                            )
+                    }
                     ThemeMaterialTextureLayer(materialStyle: material, isDark: isCardDark)
                         .clipShape(shape)
                 }
@@ -938,7 +981,8 @@ extension View {
         isHovered: Bool,
         isDragging: Bool,
         isFocused: Bool,
-        isJustCopied: Bool
+        isJustCopied: Bool,
+        includeShadow: Bool = true
     ) -> some View {
         modifier(ThemedCardSurfaceModifier(
             backgroundHex: backgroundHex,
@@ -946,7 +990,8 @@ extension View {
             isHovered: isHovered,
             isDragging: isDragging,
             isFocused: isFocused,
-            isJustCopied: isJustCopied
+            isJustCopied: isJustCopied,
+            includeShadow: includeShadow
         ))
     }
 
@@ -1014,6 +1059,19 @@ private final class TooltipAnchorViewBox {
         guard let view, let window = view.window, let contentView = window.contentView else {
             return .zero
         }
+        // When the hovered control lives inside an NSPopover attached to the overlay/settings window,
+        // convert through screen coordinates into the parent window's top-left coordinate space so the
+        // tooltip aligns precisely over the popover button instead of clamping to (0, 0).
+        if let parentWindow = window.parent, let parentContent = parentWindow.contentView {
+            let rectInWindow = view.convert(view.bounds, to: nil)
+            let rectOnScreen = window.convertToScreen(rectInWindow)
+            let rectInParent = parentWindow.convertFromScreen(rectOnScreen)
+            let rectInParentContent = parentContent.convert(rectInParent, from: nil)
+            let topY = parentContent.isFlipped
+                ? rectInParentContent.minY
+                : (parentContent.bounds.height - rectInParentContent.maxY)
+            return CGRect(x: rectInParentContent.minX, y: topY, width: rectInParentContent.width, height: rectInParentContent.height)
+        }
         let rectInContent = view.convert(view.bounds, to: contentView)
         let topY = contentView.isFlipped
             ? rectInContent.minY
@@ -1066,7 +1124,7 @@ private struct SummonInstantTooltipModifier: ViewModifier {
     }
 }
 
-private struct SummonTooltipCaretShape: Shape {
+struct SummonTooltipCaretShape: Shape {
     let pointsDown: Bool
 
     func path(in rect: CGRect) -> Path {
@@ -1085,6 +1143,48 @@ private struct SummonTooltipCaretShape: Shape {
     }
 }
 
+/// Shared styled tooltip bubble card reused by both `SummonTooltipOverlayHost` and desktop pinned-card tooltips.
+struct SummonTooltipBubbleContent: View {
+    let title: String
+    let subtitle: String?
+    let maxWidth: CGFloat
+    var includeShadow: Bool = true
+    @Environment(\.resolvedTheme) private var theme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title)
+                .font(.system(size: 11.5, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
+                .foregroundStyle(theme.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let subtitle, !subtitle.isEmpty {
+                Text(subtitle)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(theme.textSecondary)
+                    .lineSpacing(1.5)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .frame(maxWidth: maxWidth, alignment: .leading)
+        .fixedSize(horizontal: true, vertical: true)
+        .background(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(theme.panelSurface)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .strokeBorder(theme.accent.opacity(0.45), lineWidth: 1)
+        )
+        .shadow(
+            color: includeShadow ? Color.black.opacity(theme.isDark ? 0.44 : 0.16) : .clear,
+            radius: includeShadow ? 12 : 0,
+            y: includeShadow ? 5 : 0
+        )
+    }
+}
+
 private struct SummonTooltipMeasuredSizeKey: PreferenceKey {
     static var defaultValue: CGSize { CGSize(width: 180, height: 36) }
     static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
@@ -1097,6 +1197,7 @@ struct SummonTooltipOverlayHost: View {
     let containerSize: CGSize
 
     @State private var bubbleSize: CGSize = CGSize(width: 180, height: 36)
+    @State private var measuredTipId: UUID? = nil
     @Environment(\.resolvedTheme) private var theme
 
     var body: some View {
@@ -1105,8 +1206,12 @@ struct SummonTooltipOverlayHost: View {
             let caretW: CGFloat = 10
             let caretH: CGFloat = 5
             let maxW = min(280, max(160, containerSize.width - 24))
-            let measuredW = min(maxW, max(72, bubbleSize.width))
-            let measuredH = max(28, bubbleSize.height)
+            // Use fresh size once measured for this tip ID; estimate cleanly on frame 1 so switching tooltips never flashes stale widths.
+            let estimatedW = min(maxW, max(76, CGFloat(max(tip.title.count, tip.subtitle?.count ?? 0)) * 6.8 + 24))
+            let estimatedH: CGFloat = (tip.subtitle != nil) ? 46 : 30
+            let activeSize = (measuredTipId == tip.id) ? bubbleSize : CGSize(width: estimatedW, height: estimatedH)
+            let measuredW = min(maxW, max(72, activeSize.width))
+            let measuredH = max(28, activeSize.height)
 
             // Prefer showing above the control; flip cleanly below if near the top edge.
             let placeBelow = (tip.anchorRect.minY - measuredH - gap) < 10
@@ -1127,32 +1232,7 @@ struct SummonTooltipOverlayHost: View {
                         .zIndex(1)
                 }
 
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(tip.title)
-                        .font(.system(size: 11.5, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
-                        .foregroundStyle(theme.textPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let subtitle = tip.subtitle {
-                        Text(subtitle)
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(theme.textSecondary)
-                            .lineSpacing(1.5)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .frame(maxWidth: maxW, alignment: .leading)
-                .fixedSize(horizontal: true, vertical: true)
-                .background(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(theme.panelSurface)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .strokeBorder(theme.accent.opacity(0.45), lineWidth: 1)
-                )
-                .shadow(color: Color.black.opacity(theme.isDark ? 0.44 : 0.16), radius: 12, y: 5)
+                SummonTooltipBubbleContent(title: tip.title, subtitle: tip.subtitle, maxWidth: maxW, includeShadow: true)
 
                 if !placeBelow {
                     SummonTooltipCaretShape(pointsDown: true)
@@ -1169,6 +1249,7 @@ struct SummonTooltipOverlayHost: View {
                 }
             )
             .onPreferenceChange(SummonTooltipMeasuredSizeKey.self) { size in
+                measuredTipId = tip.id
                 bubbleSize = size
             }
             .offset(x: clampedX, y: yPos)

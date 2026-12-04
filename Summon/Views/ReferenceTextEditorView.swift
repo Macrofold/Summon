@@ -131,6 +131,8 @@ final class EmbeddedCardAttachmentViewProvider: NSTextAttachmentViewProvider {
                     attachment?.onEditChild?(targetId)
                 }
             )
+            .applyAppTheme(store: store)
+            .environment(\.summonTooltipManager, store.tooltipManager)
             let hosting = NSHostingView(rootView: chip)
             hosting.translatesAutoresizingMaskIntoConstraints = true
             provider.view = hosting
@@ -619,7 +621,7 @@ final class ReferenceNSTextView: NSTextView {
         let attachAttr = NSMutableAttributedString(attachment: attachment)
         attachAttr.addAttributes([
             .font: font,
-            .foregroundColor: NSColor.labelColor
+            .foregroundColor: activeTextColor
         ], range: NSRange(location: 0, length: attachAttr.length))
 
         if shouldChangeText(in: replaceRange, replacementString: "\u{FFFC}") {
@@ -791,7 +793,7 @@ final class ReferenceNSTextView: NSTextView {
         let font = AppTypography.nsBodyFont(store?.settings.readingTextScale ?? .standard)
         let attr = NSAttributedString(string: plainText, attributes: [
             .font: font,
-            .foregroundColor: NSColor.labelColor
+            .foregroundColor: activeTextColor
         ])
 
         if shouldChangeText(in: range, replacementString: plainText) {
@@ -811,7 +813,7 @@ final class ReferenceNSTextView: NSTextView {
         let font = AppTypography.nsBodyFont(store.settings.readingTextScale)
         let baseAttrs: [NSAttributedString.Key: Any] = [
             .font: font,
-            .foregroundColor: NSColor.labelColor
+            .foregroundColor: activeTextColor
         ]
 
         let built = NSMutableAttributedString()

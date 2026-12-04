@@ -59,6 +59,7 @@ export type OverlayFocusedSurface =
   | { kind: 'none' }
   | { kind: 'masterList' }
   | { kind: 'card'; cardId: string }
+  | { kind: 'zone'; zoneId: string }
   | { kind: 'expandedBrowser'; cardId: string }
   | { kind: 'cardEditor'; cardId: string }
   | { kind: 'aiTaskWindow'; cardId: string }
@@ -726,11 +727,41 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
           const visibleCardIds = s.visibleCardIds.includes(delta.cardId)
             ? s.visibleCardIds.filter((id) => id !== delta.cardId)
             : s.visibleCardIds;
+          const termStates = { ...s.terminalStatesByCardId };
+          delete termStates[delta.cardId];
+          const browserStates = { ...s.browserStatesByCardId };
+          delete browserStates[delta.cardId];
+          const aiBadges = { ...s.aiBadgeByCardId };
+          delete aiBadges[delta.cardId];
+          const clearFocused =
+            (s.focusedSurface.kind === 'card' ||
+              s.focusedSurface.kind === 'expandedBrowser' ||
+              s.focusedSurface.kind === 'cardEditor' ||
+              s.focusedSurface.kind === 'aiTaskWindow' ||
+              s.focusedSurface.kind === 'aiChatWindow') &&
+            s.focusedSurface.cardId === delta.cardId;
           return {
             cardsById,
             cardCount: prevCard ? Math.max(0, s.cardCount - 1) : s.cardCount,
             visibleCardIds,
             editingCardId,
+            hoveredCardId: s.hoveredCardId === delta.cardId ? null : s.hoveredCardId,
+            highlightedCardId: s.highlightedCardId === delta.cardId ? null : s.highlightedCardId,
+            deleteConfirmCardId: s.deleteConfirmCardId === delta.cardId ? null : s.deleteConfirmCardId,
+            pendingLauncherConfirmCardId:
+              s.pendingLauncherConfirmCardId === delta.cardId ? null : s.pendingLauncherConfirmCardId,
+            browserClearConfirmCardId:
+              s.browserClearConfirmCardId === delta.cardId ? null : s.browserClearConfirmCardId,
+            openAITaskCardId: s.openAITaskCardId === delta.cardId ? null : s.openAITaskCardId,
+            openAIChatCardId: s.openAIChatCardId === delta.cardId ? null : s.openAIChatCardId,
+            activeExpandedBrowserCardId:
+              s.activeExpandedBrowserCardId === delta.cardId ? null : s.activeExpandedBrowserCardId,
+            activeFillerSession: s.activeFillerSession?.cardId === delta.cardId ? null : s.activeFillerSession,
+            browserZOrder: s.browserZOrder.filter((id) => id !== delta.cardId),
+            focusedSurface: clearFocused ? { kind: 'none' } : s.focusedSurface,
+            terminalStatesByCardId: termStates,
+            browserStatesByCardId: browserStates,
+            aiBadgeByCardId: aiBadges,
             editorBackStack: s.editorBackStack.filter((e) => e.cardId !== delta.cardId),
             searchIndex:
               prevCard?.profileId === s.activeProfileId
@@ -772,6 +803,11 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
           delete zonesById[delta.zoneId];
           return {
             zonesById,
+            activeZoneDrag: s.activeZoneDrag?.zoneId === delta.zoneId ? null : s.activeZoneDrag,
+            focusedSurface:
+              s.focusedSurface.kind === 'zone' && s.focusedSurface.zoneId === delta.zoneId
+                ? { kind: 'none' }
+                : s.focusedSurface,
             visibleCardIds: buildVisibleCardIds(s.activeProfileId, s.cardsById, zonesById),
           };
         }
@@ -1193,9 +1229,12 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
               const shellLower = (cfg.effectiveShell ?? '').toLowerCase();
               const dialect: PlaceholderShellDialect = shellLower.includes('cmd')
                 ? 'cmd'
-                : shellLower.includes('pwsh') || shellLower.includes('powershell')
-                  ? 'powershell'
-                  : 'posix';
+                : shellLower.includes('bash') ||
+                    shellLower.includes('zsh') ||
+                    shellLower.includes('wsl') ||
+                    shellLower.endsWith('/sh')
+                  ? 'posix'
+                  : 'powershell';
               const r = await window.summon.termRunIfIdle({
                 cardId: target.id,
                 effectiveDirectory: cfg.effectiveDirectory,
@@ -1603,11 +1642,22 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
   },
 
   createCardAndEdit: async (cardType) => {
-    const { usableSize, mutate, setCardTypePickerOpen, openCardEditor } = get();
+    const { usableSize, mutate, setCardTypePickerOpen, openCardEditor, focusSurface } = get();
     setCardTypePickerOpen(false);
-    const res = await mutate({ type: 'createCard', cardType, usableSize });
+    const instantZeroConfig =
+      cardType === 'scratchpad' || cardType === 'checklist' || cardType === 'file_board';
+    const res = await mutate({
+      type: 'createCard',
+      cardType,
+      usableSize,
+      ...(instantZeroConfig ? { initialTitle: '' } : {}),
+    });
     if (res.ok && res.createdCardId) {
-      openCardEditor(res.createdCardId);
+      if (instantZeroConfig) {
+        focusSurface({ kind: 'card', cardId: res.createdCardId });
+      } else {
+        openCardEditor(res.createdCardId);
+      }
     }
   },
 
@@ -1711,9 +1761,12 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
       const shellLower = (cfg.effectiveShell ?? '').toLowerCase();
       const dialect: PlaceholderShellDialect = shellLower.includes('cmd')
         ? 'cmd'
-        : shellLower.includes('pwsh') || shellLower.includes('powershell')
-          ? 'powershell'
-          : 'posix';
+        : shellLower.includes('bash') ||
+            shellLower.includes('zsh') ||
+            shellLower.includes('wsl') ||
+            shellLower.endsWith('/sh')
+          ? 'posix'
+          : 'powershell';
       return await runWithPlaceholders(card.terminalCommand, 'Run Command ↵', dialect, async (renderedCmd) => {
         const res = await window.summon.termRunIfIdle({
           cardId: card.id,

@@ -206,6 +206,8 @@ export interface CardRow {
   browser_expanded_frame: StoredRect | null;
   background_color_hex: string;
   foreground_color_hex: string;
+  dark_background_color_hex?: string | null;
+  dark_foreground_color_hex?: string | null;
   color_preset_id: string | null;
   is_dedicated_visible: boolean;
   has_been_displayed: boolean;

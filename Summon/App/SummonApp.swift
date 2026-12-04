@@ -327,7 +327,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         guard let store else { return }
         let enabled = SMAppService.mainApp.status == .enabled
         if store.settings.launchAtLogin != enabled {
-            store.settings.launchAtLogin = enabled
+            store.updateLaunchAtLogin(enabled)
         }
     }
 

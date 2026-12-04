@@ -18,6 +18,7 @@ import {
 } from '../sync/serializers';
 import {
   SYNC_QUOTAS,
+  isValidUuid,
   normalizeUuid,
   toIsoWholeSecond,
   type AssetRow,
@@ -189,6 +190,9 @@ export async function handleRegisterDevice(params: {
   if (!deviceIdRaw) {
     throw Errors.badRequest('MISSING_DEVICE_ID', 'deviceId is required.');
   }
+  if (!isValidUuid(deviceIdRaw)) {
+    throw Errors.badRequest('INVALID_UUID', 'deviceId must be a valid UUID.');
+  }
 
   const deviceId = normalizeUuid(deviceIdRaw);
   const existingRes = await params.db.query<DeviceRow>(
@@ -272,6 +276,9 @@ export async function handleRenameDevice(params: {
     throw Errors.badRequest('INVALID_DEVICE_NAME', 'deviceName must be between 1 and 100 characters.');
   }
 
+  if (!isValidUuid(params.deviceId)) {
+    throw Errors.badRequest('INVALID_UUID', 'deviceId must be a valid UUID.');
+  }
   const res = await params.db.query<DeviceRow>(
     `/* query:devices.rename */
      UPDATE devices SET device_name = $3
@@ -292,6 +299,9 @@ export async function handleRevokeDevice(params: {
   now?: Date;
 }): Promise<{ revoked: true; deviceId: string }> {
   const now = params.now ?? new Date();
+  if (!isValidUuid(params.deviceId)) {
+    throw Errors.badRequest('INVALID_UUID', 'deviceId must be a valid UUID.');
+  }
   const targetId = normalizeUuid(params.deviceId);
   const res = await params.db.query<DeviceRow>(
     `/* query:devices.revokeOne */
@@ -315,11 +325,11 @@ export async function handleRevokeOtherDevices(params: {
   now?: Date;
 }): Promise<{ revokedCount: number }> {
   const now = params.now ?? new Date();
-  const keepId = params.keepDeviceId
-    ? normalizeUuid(params.keepDeviceId)
-    : params.ctx.deviceId
-      ? normalizeUuid(params.ctx.deviceId)
-      : null;
+  const rawKeep = params.keepDeviceId ?? params.ctx.deviceId ?? null;
+  if (rawKeep && !isValidUuid(rawKeep)) {
+    throw Errors.badRequest('INVALID_UUID', 'keepDeviceId must be a valid UUID.');
+  }
+  const keepId = rawKeep ? normalizeUuid(rawKeep) : null;
 
   const res = await params.db.query<DeviceRow>(
     `/* query:devices.revokeOthers */

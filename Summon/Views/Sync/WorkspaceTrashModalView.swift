@@ -39,6 +39,7 @@ struct WorkspaceTrashModalView: View {
                     Text("Activity Log").tag(Tab.activity)
                 }
                 .pickerStyle(.segmented)
+                .labelsHidden()
                 .frame(width: 240)
 
                 Button(action: onDismiss) {
@@ -62,7 +63,7 @@ struct WorkspaceTrashModalView: View {
             }
         }
         .frame(width: 560, height: 440)
-        .contentPanelSurface(cornerRadius: 14, elevation: 22)
+        .contentPanelSurface(cornerRadius: 14, elevation: 22, isFocused: true)
         .onAppear { reload() }
         .onDisappear { reloadTask?.cancel() }
         .alert("Empty Recently Deleted?", isPresented: $isConfirmingEmptyTrash) {

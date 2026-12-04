@@ -323,7 +323,7 @@ input {
 }
 
 .btn-danger {
-  background: var(--danger);
+  background: var(--danger-fill);
   color: #FFFFFF;
   border-color: transparent;
 }

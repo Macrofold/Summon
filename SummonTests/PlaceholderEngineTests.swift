@@ -116,4 +116,15 @@ final class PlaceholderEngineTests: XCTestCase {
         print("[EXP-COMP-INLINE-PERF macOS] avgKeystrokeRenderMs=\(String(format: "%.4f", avgMs))ms total200=\(String(format: "%.2f", elapsedMs))ms")
         XCTAssertLessThan(avgMs, 2.0, "EXP-COMP-INLINE-PERF exceeded 2 ms budget: \(avgMs) ms")
     }
+
+    func testRequiredAndOptionalMergePrecedence() {
+        let reqFirst = PlaceholderEngine.parse("Primary {{Client}} and optional {{optional: Client}}")
+        XCTAssertEqual(reqFirst.fieldsByKey["client"]?.control.isOptional, false)
+
+        let optFirst = PlaceholderEngine.parse("Optional {{optional: Client}} and required {{Client}}")
+        XCTAssertEqual(optFirst.fieldsByKey["client"]?.control.isOptional, false)
+
+        let bothOpt = PlaceholderEngine.parse("Optional {{optional: Client}} and also {{optional: Client}}")
+        XCTAssertEqual(bothOpt.fieldsByKey["client"]?.control.isOptional, true)
+    }
 }

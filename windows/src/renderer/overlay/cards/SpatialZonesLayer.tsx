@@ -10,7 +10,9 @@ import { clampedSnappedOrigin } from '../../../shared/geometryAdapter';
 import { getSpatialZoneMemberCardIds } from '../../../shared/launcherAndMacro';
 import { SpatialZone, SpatialZoneTint, StoredRect } from '../../../shared/types';
 import { IconGlyph } from '../../components/IconGlyph';
+import { InstantTooltip } from '../../components/InstantTooltip';
 import { useCanvasStore } from '../../store/useCanvasStore';
+import { useResolvedTheme } from '../../theme/ThemeProvider';
 import { EdgeResizeOverlay } from '../EdgeResizeOverlay';
 
 const ZONE_TINT_RGB: Record<SpatialZoneTint, string> = {
@@ -201,7 +203,12 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
     setActiveZoneDrag(null);
   };
 
-  const [isZoneFocused, setIsZoneFocused] = useState(false);
+  const isZoneFocused = useCanvasStore(
+    (s) => s.focusedSurface.kind === 'zone' && s.focusedSurface.zoneId === zone.id
+  );
+  const focusSurface = useCanvasStore((s) => s.focusSurface);
+  const resolvedTheme = useResolvedTheme();
+  const [titleHovered, setTitleHovered] = useState(false);
 
   return (
     <div
@@ -214,33 +221,34 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
         width: frame.width,
         height: frame.height,
         zIndex: Math.max(0, zone.zIndex),
-        pointerEvents: 'auto', // Real focusable card — clicking interior focuses zone instead of dismissing Summon
+        pointerEvents: 'auto',
         outline: 'none',
       }}
-      onFocus={() => setIsZoneFocused(true)}
-      onBlur={() => setIsZoneFocused(false)}
       onPointerDown={(e) => {
         e.stopPropagation();
         e.currentTarget.focus();
-        useCanvasStore.getState().focusSurface({ kind: 'none' });
+        focusSurface({ kind: 'zone', zoneId: zone.id });
       }}
     >
-      {/* Seamless uniform high-opacity frosted blurred surface (no separate header bar!) */}
+      {/* Translucent frosted blurred surface (no opaque panel gray; keeps underlying window diffused & readable) */}
       <div
         style={{
           position: 'absolute',
           inset: 0,
           borderRadius: zone.isMinimized ? 14 : 16,
-          background: `color-mix(in srgb, var(--bg-panel) 84%, rgba(${rgb}, 0.22))`,
-          backdropFilter: 'blur(22px)',
-          WebkitBackdropFilter: 'blur(22px)',
+          background: resolvedTheme.isDark
+            ? `linear-gradient(180deg, rgba(255,255,255,0.06) 0%, transparent 28%), rgba(${rgb}, 0.16)`
+            : `linear-gradient(180deg, rgba(255,255,255,0.28) 0%, transparent 28%), rgba(${rgb}, 0.14)`,
+          backdropFilter: 'blur(22px) saturate(1.25)',
+          WebkitBackdropFilter: 'blur(22px) saturate(1.25)',
           border: isZoneFocused
             ? '1.8px dotted var(--accent)'
-            : `1.2px solid rgba(${rgb}, 0.36)`,
-          boxShadow:
-            aggregateStatus !== 'idle'
+            : `1px solid rgba(${rgb}, ${resolvedTheme.isDark ? 0.42 : 0.34})`,
+          boxShadow: isZoneFocused
+            ? '0 20px 46px rgba(0,0,0,0.42), 0 4px 12px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.2)'
+            : aggregateStatus !== 'idle'
               ? `0 0 0 1.5px ${aggregateStatus === 'needsInput' ? '#f59e0b' : glowHex}`
-              : '0 6px 20px rgba(0,0,0,0.14)',
+              : '0 6px 20px rgba(0,0,0,0.16), inset 0 1px 0 rgba(255,255,255,0.14)',
           pointerEvents: 'none',
         }}
       />
@@ -310,21 +318,48 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
             }}
           />
         ) : (
-          <span
+          <div
+            onMouseEnter={() => setTitleHovered(true)}
+            onMouseLeave={() => setTitleHovered(false)}
             onDoubleClick={() => {
               setDraftTitle(zone.title);
               setEditingTitle(true);
             }}
             style={{
-              fontSize: 11.5,
-              fontWeight: 600,
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+              minWidth: 0,
             }}
           >
-            {zone.title}
-          </span>
+            <span
+              style={{
+                fontSize: 11.5,
+                fontWeight: 600,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {zone.title}
+            </span>
+            {titleHovered && (
+              <InstantTooltip label="Rename zone">
+                <button
+                  type="button"
+                  className="summon-icon-btn"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setDraftTitle(zone.title);
+                    setEditingTitle(true);
+                  }}
+                  style={{ width: 18, height: 18, padding: 0 }}
+                >
+                  <IconGlyph lucideName="Pencil" size={10} />
+                </button>
+              </InstantTooltip>
+            )}
+          </div>
         )}
 
         <span style={{ fontSize: 10.5, opacity: 0.7 }}>· {memberIds.length}</span>

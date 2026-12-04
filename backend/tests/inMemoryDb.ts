@@ -769,6 +769,8 @@ export class InMemoryDbPool implements DbPool {
           browser_expanded_frame: p[16] as CardRow['browser_expanded_frame'],
           background_color_hex: String(p[17]),
           foreground_color_hex: String(p[18]),
+          dark_background_color_hex: p[30] === undefined || p[30] === null ? null : String(p[30]),
+          dark_foreground_color_hex: p[31] === undefined || p[31] === null ? null : String(p[31]),
           color_preset_id: p[19] === null ? null : String(p[19]),
           is_dedicated_visible: Boolean(p[20]),
           has_been_displayed: Boolean(p[21]),
@@ -823,6 +825,12 @@ export class InMemoryDbPool implements DbPool {
         c.updated_at = String(p[27]);
         if (typeof p[28] === 'string' && p[28]) {
           c.workspace_id = String(p[28]);
+        }
+        if (p.length > 29) {
+          c.dark_background_color_hex = p[29] === null ? null : String(p[29]);
+        }
+        if (p.length > 30) {
+          c.dark_foreground_color_hex = p[30] === null ? null : String(p[30]);
         }
         return [c];
       }

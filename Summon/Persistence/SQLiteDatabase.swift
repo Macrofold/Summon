@@ -265,6 +265,13 @@ public final class SQLiteDatabase {
         guard rc == SQLITE_OK, let prepared = stmt else {
             throw SQLiteError.prepareFailed(code: rc, sql: sql, message: currentErrorMessage())
         }
+        // Cap cached statement count to bound SQLite memory if callers pass varied SQL strings.
+        if statementCache.count >= 256 {
+            for (_, cached) in statementCache {
+                sqlite3_finalize(cached)
+            }
+            statementCache.removeAll(keepingCapacity: true)
+        }
         statementCache[sql] = prepared
         return prepared
     }
@@ -281,8 +288,11 @@ public final class SQLiteDatabase {
             case .real(let v):
                 rc = sqlite3_bind_double(stmt, idx, v)
             case .text(let s):
-                rc = s.withCString { cStr in
-                    sqlite3_bind_text(stmt, idx, cStr, -1, Self.sqliteTransient)
+                // Pass explicit UTF-8 byte length so embedded NUL bytes never silently truncate text.
+                let utf8 = Array(s.utf8)
+                rc = utf8.withUnsafeBytes { rawBuf in
+                    let ptr = rawBuf.baseAddress?.assumingMemoryBound(to: CChar.self)
+                    return sqlite3_bind_text(stmt, idx, ptr, Int32(utf8.count), Self.sqliteTransient)
                 }
             case .blob(let data):
                 rc = data.withUnsafeBytes { rawBuf in

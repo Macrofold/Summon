@@ -55,6 +55,8 @@ export interface CardRevisionSnapshot {
   imageAssetId: string | null;
   backgroundColorHex: string;
   foregroundColorHex: string;
+  darkBackgroundColorHex?: string | null;
+  darkForegroundColorHex?: string | null;
   colorPresetId: string | null;
   terminalDirectory: string;
   terminalCommand: string;
@@ -164,6 +166,8 @@ export function makeCardRevisionSnapshot(card: Card): CardRevisionSnapshot {
     imageAssetId: card.imageAssetId ?? null,
     backgroundColorHex: card.backgroundColorHex,
     foregroundColorHex: card.foregroundColorHex,
+    darkBackgroundColorHex: card.darkBackgroundColorHex ?? null,
+    darkForegroundColorHex: card.darkForegroundColorHex ?? null,
     colorPresetId: card.colorPresetId ?? null,
     terminalDirectory: card.terminalDirectory,
     terminalCommand: card.terminalCommand,
@@ -223,6 +227,8 @@ function applyField(field: CardFieldGroup, src: Card, dst: Card): void {
       dst.imageAssetId = src.imageAssetId;
       dst.backgroundColorHex = src.backgroundColorHex;
       dst.foregroundColorHex = src.foregroundColorHex;
+      dst.darkBackgroundColorHex = src.darkBackgroundColorHex ?? null;
+      dst.darkForegroundColorHex = src.darkForegroundColorHex ?? null;
       dst.colorPresetId = src.colorPresetId;
       break;
     case 'frame':
@@ -266,6 +272,8 @@ function fieldDiffers(field: CardFieldGroup, a: Card, b: Card): boolean {
         a.imageAssetId !== b.imageAssetId ||
         a.backgroundColorHex !== b.backgroundColorHex ||
         a.foregroundColorHex !== b.foregroundColorHex ||
+        (a.darkBackgroundColorHex ?? null) !== (b.darkBackgroundColorHex ?? null) ||
+        (a.darkForegroundColorHex ?? null) !== (b.darkForegroundColorHex ?? null) ||
         a.colorPresetId !== b.colorPresetId
       );
     case 'frame':

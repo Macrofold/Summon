@@ -12,7 +12,15 @@ import {
   upsertBillingEntitlement,
   type ResolvedEntitlement
 } from './entitlements';
-import type { AuthenticatedContext, EntitlementRow, EntitlementStatus, PlanTier } from '../types';
+import {
+  isValidUuid,
+  normalizeUuid,
+  type AuthenticatedContext,
+  type EntitlementRow,
+  type EntitlementStatus,
+  type PlanTier,
+  type UserRow
+} from '../types';
 
 export interface AppleBillingVerifier {
   verifyTransaction(signedTransactionInfo: string): Promise<JWSTransactionDecodedPayload>;
@@ -244,7 +252,10 @@ export async function handleAppleWebhook(params: {
   }
 
   const originalTransactionId = tx.originalTransactionId;
-  let userId: string | null = tx.appAccountToken ? tx.appAccountToken.toUpperCase() : null;
+  let userId: string | null =
+    tx.appAccountToken && isValidUuid(tx.appAccountToken)
+      ? normalizeUuid(tx.appAccountToken)
+      : null;
 
   if (!userId && originalTransactionId) {
     const existing = await params.db.query<EntitlementRow>(
@@ -260,18 +271,29 @@ export async function handleAppleWebhook(params: {
     return { received: true, updatedUserId: null };
   }
 
+  // Verify the account still exists (e.g., deleted accounts ignore stale Apple webhooks cleanly with 200 OK).
+  const userCheck = await params.db.query<UserRow>(
+    `/* query:users.findById */
+     SELECT * FROM users WHERE id = $1`,
+    [userId]
+  );
+  if (!userCheck.rows[0]) {
+    return { received: true, updatedUserId: null };
+  }
+
   const now = params.now ?? new Date();
   const productKind = classifyAppleProductId(tx.productId);
   const notificationType = notification.notificationType ? String(notification.notificationType) : undefined;
   const state = deriveAppleEntitlementState(tx, notificationType, now);
 
+  const existingRes = await params.db.query<EntitlementRow>(
+    `/* query:entitlements.findByUserId */
+     SELECT * FROM entitlements WHERE user_id = $1`,
+    [userId]
+  );
+  const existing = existingRes.rows[0];
+
   if (productKind === 'pro_lifetime') {
-    const existingRes = await params.db.query<EntitlementRow>(
-      `/* query:entitlements.findByUserId */
-       SELECT * FROM entitlements WHERE user_id = $1`,
-      [userId]
-    );
-    const existing = existingRes.rows[0];
     const isRevoked =
       typeof tx.revocationDate === 'number' ||
       notificationType === 'REVOKE' ||
@@ -288,6 +310,14 @@ export async function handleAppleWebhook(params: {
       now
     });
   } else {
+    // Do not let a delayed/lapsed Apple webhook clobber an active Stripe Cloud Sync subscription.
+    if (
+      state.status !== 'active' &&
+      existing?.source === 'stripe' &&
+      (existing.status === 'active' || existing.status === 'grace_period')
+    ) {
+      return { received: true, updatedUserId: null };
+    }
     await upsertBillingEntitlement(params.db, {
       userId,
       plan: state.plan,

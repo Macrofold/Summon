@@ -357,6 +357,7 @@ public final class AIAgentRegistry {
 
     @ObservationIgnored public let keychainStore: BYOKKeychainStore
     @ObservationIgnored private var customCLIAgents: [CustomCLIAgentProfile] = []
+    @ObservationIgnored private var byokStateVersion: UInt64 = 0
 
     public static var isDirectEdition: Bool {
         #if DIRECT_DISTRIBUTION
@@ -380,7 +381,13 @@ public final class AIAgentRegistry {
             self.customOpenAIBaseURL = savedCustom
         }
         self.appleIntelligenceStatus = Self.probeAppleIntelligenceStatus()
-        refreshBYOKFlags()
+        // Avoid blocking `@MainActor` launch with 5 synchronous Keychain IPC lookups;
+        // populate asynchronously off-main-actor with a monotonic version guard.
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
+            refreshBYOKFlags()
+        } else {
+            refreshBYOKFlagsAsync()
+        }
     }
 
     public func syncCustomCLIAgents(_ profiles: [CustomCLIAgentProfile]) {
@@ -388,6 +395,7 @@ public final class AIAgentRegistry {
     }
 
     public func refreshBYOKFlags() {
+        byokStateVersion &+= 1
         var configured = Set<String>()
         for kind in BYOKProviderKind.allCases {
             if let key = keychainStore.readKey(for: kind.rawValue), !key.isEmpty {
@@ -395,6 +403,25 @@ public final class AIAgentRegistry {
             }
         }
         configuredBYOKProviders = configured
+    }
+
+    public func refreshBYOKFlagsAsync() {
+        let version = byokStateVersion
+        let store = keychainStore
+        Task.detached(priority: .utility) {
+            var configured = Set<String>()
+            for kind in BYOKProviderKind.allCases {
+                if let key = store.readKey(for: kind.rawValue), !key.isEmpty {
+                    configured.insert(kind.rawValue)
+                }
+            }
+            await MainActor.run { [weak self] in
+                guard let self, self.byokStateVersion == version else { return }
+                if self.configuredBYOKProviders != configured {
+                    self.configuredBYOKProviders = configured
+                }
+            }
+        }
     }
 
     public func saveAPIKey(_ key: String, for kind: BYOKProviderKind) -> Bool {
@@ -705,8 +732,9 @@ public final class AIAgentRegistry {
 
             for custom in customProfiles {
                 let foundPath = findExecutable(named: custom.executable, in: pathEntries)
+                let customAgentId = custom.id.hasPrefix("agent:") ? custom.id : "agent:custom:\(custom.id)"
                 results.append(DetectedCLIAgent(
-                    id: "agent:custom:\(custom.id)",
+                    id: customAgentId,
                     name: custom.name,
                     executableName: custom.executable,
                     resolvedExecutablePath: foundPath,
@@ -790,10 +818,19 @@ public final class AIAgentRegistry {
         proc.terminationHandler = { _ in sem.signal() }
         do {
             try proc.run()
+            // Drain stdout concurrently on a background thread so >64 KB login-shell output never deadlocks before exit.
+            let outputBox = LockedDataBox()
+            let readGroup = DispatchGroup()
+            readGroup.enter()
+            DispatchQueue.global(qos: .utility).async {
+                outputBox.set(pipe.fileHandleForReading.readDataToEndOfFile())
+                readGroup.leave()
+            }
             if sem.wait(timeout: .now() + 2.0) == .timedOut {
                 proc.terminate()
             } else {
-                let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                _ = readGroup.wait(timeout: .now() + 0.5)
+                let data = outputBox.get()
                 if let str = String(data: data, encoding: .utf8),
                    let startRange = str.range(of: startMarker),
                    let endRange = str.range(of: endMarker, range: startRange.upperBound..<str.endIndex) {
@@ -850,13 +887,21 @@ public final class AIAgentRegistry {
         proc.terminationHandler = { _ in sem.signal() }
         do {
             try proc.run()
+            let outputBox = LockedDataBox()
+            let readGroup = DispatchGroup()
+            readGroup.enter()
+            DispatchQueue.global(qos: .utility).async {
+                outputBox.set(outPipe.fileHandleForReading.readDataToEndOfFile())
+                readGroup.leave()
+            }
             if sem.wait(timeout: .now() + 1.5) == .timedOut {
                 proc.terminate()
                 // Treat timeout optimistically as ready if binary exists (avoid false negative offline)
                 return true
             }
+            _ = readGroup.wait(timeout: .now() + 0.5)
             if proc.terminationStatus == 0 {
-                let output = String(data: outPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?.lowercased() ?? ""
+                let output = String(data: outputBox.get(), encoding: .utf8)?.lowercased() ?? ""
                 if output.contains("not logged in") || output.contains("unauthenticated") || output.contains("\"loggedin\":false") {
                     return false
                 }
@@ -866,6 +911,13 @@ public final class AIAgentRegistry {
         } catch {
             return false
         }
+    }
+
+    private final class LockedDataBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var data = Data()
+        func set(_ d: Data) { lock.lock(); data = d; lock.unlock() }
+        func get() -> Data { lock.lock(); defer { lock.unlock() }; return data }
     }
     #endif
 }

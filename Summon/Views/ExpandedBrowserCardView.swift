@@ -433,7 +433,7 @@ struct ExpandedBrowserCardView: View {
                     .foregroundStyle(theme.textTertiary)
                     .padding(.horizontal, 10)
                     .padding(.top, 2)
-                ForEach(session.historyBackItems.prefix(4), id: \.url) { item in
+                ForEach(Array(session.historyBackItems.prefix(4).enumerated()), id: \.offset) { _, item in
                     menuRow(item.title?.isEmpty == false ? item.title! : item.url.absoluteString, icon: "clock") {
                         isMenuPopoverOpen = false
                         session.navigateToHistoryItem(item)

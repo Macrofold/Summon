@@ -188,6 +188,9 @@ export async function handleListTrash(params: {
     [params.ctx.userId]
   );
 
+  if (params.workspaceId && !isValidUuid(params.workspaceId)) {
+    throw Errors.badRequest('INVALID_UUID', 'workspaceId must be a valid UUID.');
+  }
   const filterWsId = params.workspaceId ? normalizeUuid(params.workspaceId) : null;
   const cards = cardsRes.rows
     .filter((c) => !filterWsId || c.workspace_id.toUpperCase() === filterWsId)
@@ -524,6 +527,9 @@ export async function handleListWorkspaceActivity(params: {
   const now = params.now ?? new Date();
   await assertActiveSyncEntitlement(params.db, params.ctx.userId, now);
 
+  if (!isValidUuid(params.workspaceId)) {
+    throw Errors.badRequest('INVALID_UUID', 'workspaceId must be a valid UUID.');
+  }
   const safeLimit = Math.min(200, Math.max(1, params.limit || 50));
   const res = await params.db.query<WorkspaceActivityRow>(
     `/* query:workspace_activity.listByWorkspace */

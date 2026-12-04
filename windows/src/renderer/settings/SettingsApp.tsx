@@ -458,6 +458,26 @@ export const SettingsApp: React.FC = () => {
                   </div>
                 </div>
               </label>
+
+              <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={Boolean(local.developerMode)}
+                  onChange={(e) =>
+                    void mutate({
+                      type: 'updateLocalSettings',
+                      patch: { developerMode: e.target.checked },
+                    })
+                  }
+                  style={{ marginTop: 3 }}
+                />
+                <div>
+                  <div style={{ fontWeight: 600 }}>Developer Mode</div>
+                  <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                    Shows advanced diagnostics such as Raw Log view toggles inside AI chat and task windows.
+                  </div>
+                </div>
+              </label>
             </div>
 
             <div style={{ borderTop: '1px solid var(--border)', paddingTop: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>

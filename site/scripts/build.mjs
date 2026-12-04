@@ -53,15 +53,22 @@ for (const file of files) {
   await writeFile(join(output, `${file}.br`), brotliCompressSync(source));
 }
 let wallpaperBytes = 0;
-for (const name of ["dawn", "mist", "ember"])
+const scenicWallpapers = ["life-field", "writer-forest", "designer-house", "gamer-rpg"];
+for (const name of ["dawn", "mist", "ember", ...scenicWallpapers])
   for (const width of [768, 1280]) {
     await stat(join(output, "assets/wallpapers", `${name}-${width}.webp`));
+    if (scenicWallpapers.includes(name))
+      await stat(join(output, "assets/wallpapers", `${name}-${width}.avif`));
   }
 for (const file of await readdir(join(output, "assets/wallpapers"))) {
-  if (!file.endsWith(".webp")) continue;
+  if (!/\.(webp|avif)$/.test(file)) continue;
   const { size } = await stat(join(output, "assets/wallpapers", file));
-  if (size > 55_000)
-    throw new Error(`Wallpaper exceeds 55 KB budget: ${file} (${size} bytes)`);
+  // Only scenic desktop WebP fallbacks get the larger cap. AVIF primaries,
+  // mobile variants, and the original abstracts retain the 55 KB budget.
+  const budget = scenicWallpapers.some((name) => file === `${name}-1280.webp`)
+    ? 110_000 : 55_000;
+  if (size > budget)
+    throw new Error(`Wallpaper exceeds ${budget / 1000} KB budget: ${file} (${size} bytes)`);
   wallpaperBytes += size;
 }
 if (initialCompressed > 65_000)

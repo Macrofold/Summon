@@ -10,12 +10,32 @@ const roles = [
   "leader",
   "gamer",
 ];
+const wallpapers = {
+  lumen: "dawn",
+  life: "life-field",
+  builder: "ember",
+  marketer: "dawn",
+  designer: "designer-house",
+  seller: "mist",
+  writer: "writer-forest",
+  leader: "mist",
+  gamer: "gamer-rpg",
+};
+const scenicRoles = ["life", "writer", "designer", "gamer"];
 
 for (const width of [1440, 768, 390, 320]) {
   test(`all role previews stay usable at ${width}px`, async ({ page }) => {
+    // One test visits all nine roles; individual assertions keep their normal timeout.
+    test.setTimeout(60_000);
     await page.setViewportSize({ width, height: 900 });
     const errors = [];
+    const requests = [];
+    const responseTypes = new Map();
     page.on("pageerror", (error) => errors.push(error.message));
+    page.on("request", (request) => requests.push(request.url()));
+    page.on("response", (response) => {
+      responseTypes.set(response.url(), response.headers()["content-type"]);
+    });
     await page.goto("/");
     for (const role of roles) {
       await page.locator(`[data-pick="${role}"]`).click();
@@ -27,13 +47,61 @@ for (const width of [1440, 768, 390, 320]) {
         "aria-pressed",
         "true",
       );
-      await expect(page.locator("#stage .sm-window")).toHaveCount(1);
+      await expect(page.locator("#stage .sm-window")).toHaveCount(
+        role === "gamer" ? 0 : 1,
+      );
+      await expect(page.locator("#stage .sm-menubar")).toHaveCount(
+        role === "gamer" ? 0 : 1,
+      );
       const image = page.locator("#stage .sm-wallpaper");
+      await expect(image).toHaveAttribute(
+        "src",
+        `assets/wallpapers/${wallpapers[role]}-1280.webp`,
+      );
+      await expect(image).toHaveAttribute(
+        "srcset",
+        `assets/wallpapers/${wallpapers[role]}-768.webp 768w, assets/wallpapers/${wallpapers[role]}-1280.webp 1280w`,
+      );
+      const avifSource = page.locator('#stage picture source[type="image/avif"]');
+      const usesAvif = scenicRoles.includes(role);
+      await expect(avifSource).toHaveCount(usesAvif ? 1 : 0);
+      if (usesAvif) {
+        await expect(avifSource).toHaveAttribute(
+          "srcset",
+          `assets/wallpapers/${wallpapers[role]}-768.avif 768w, assets/wallpapers/${wallpapers[role]}-1280.avif 1280w`,
+        );
+        await expect(avifSource).toHaveAttribute(
+          "sizes",
+          await image.getAttribute("sizes"),
+        );
+      }
       await expect
         .poll(() =>
           image.evaluate((image) => image.complete && image.naturalWidth > 0),
         )
         .toBe(true);
+      const currentSource = await image.evaluate((image) => image.currentSrc);
+      const extension = usesAvif ? "avif" : "webp";
+      expect([
+        `/assets/wallpapers/${wallpapers[role]}-768.${extension}`,
+        `/assets/wallpapers/${wallpapers[role]}-1280.${extension}`,
+      ]).toContain(new URL(currentSource).pathname);
+      if (usesAvif) {
+        expect(responseTypes.get(currentSource)).toBe("image/avif");
+        const roleRequests = requests.filter((url) =>
+          url.includes(`/assets/wallpapers/${wallpapers[role]}-`),
+        );
+        expect(roleRequests).toContain(currentSource);
+        expect(roleRequests.filter((url) => url.endsWith(".webp"))).toEqual([]);
+      }
+      if (role === "gamer") {
+        const imageBounds = await image.boundingBox();
+        const viewportBounds = await page.locator("#stage .stage-viewport").boundingBox();
+        expect(Math.abs(imageBounds.x - viewportBounds.x)).toBeLessThan(1);
+        expect(Math.abs(imageBounds.y - viewportBounds.y)).toBeLessThan(1);
+        expect(Math.abs(imageBounds.width - viewportBounds.width)).toBeLessThan(1);
+        expect(Math.abs(imageBounds.height - viewportBounds.height)).toBeLessThan(1);
+      }
       expect(
         await page.evaluate(
           () => document.documentElement.scrollWidth <= innerWidth,

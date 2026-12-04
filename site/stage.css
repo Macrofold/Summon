@@ -104,6 +104,7 @@
 @media (max-width: 900px) {
   .summon-stage .stage-viewport { height: 520px; }
   .summon-stage .stage-scene { width: 100%; height: 100%; transform: none; }
+  .sm .summon-stage [data-stage="gamer"] .sm-wallpaper { object-position: 80% center; }
   .sm .summon-stage .sm-window { left: 24px !important; top: 48px !important; width: calc(100% - 48px) !important; height: 400px !important; }
   .sm .summon-stage .sm-menubar { gap: 12px; font-size: 11px; }
   .sm .summon-stage .sm-menubar > span:nth-last-child(-n+2) { display: none; }

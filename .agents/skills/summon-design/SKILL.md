@@ -26,9 +26,9 @@ Follow [Feature documentation](../../../docs/feature-documentation.md) for requi
 
 Before finalizing a design, check:
 
-1. **Dual macOS editions:** Does it respect `Summon` (100% App-Sandboxed, Apple public frameworks only, zero Accessibility/`CGEvent`/PTY) vs. `SummonDirect` (`#if DIRECT_DISTRIBUTION`)?
-2. **Portable vs. machine-local data:** Does any new field belong in portable `store.json` (travels across macOS/Windows and future Cloud Sync) or strictly machine-local `local.json` / OS-local state?
-3. **Backward compatibility & durability:** Will existing `store.json` files decode cleanly without losing user cards, profiles, custom themes or label images?
+1. **Dual macOS editions:** Does it respect `Summon` (100% App-Sandboxed, Apple public frameworks + approved static SwiftUI packages, zero Accessibility/`CGEvent`/PTY/CLI) vs. `SummonDirect` (`#if DIRECT_DISTRIBUTION`)?
+2. **Portable vs. machine-local data & cross-platform lockstep:** Does any new field belong in portable workspace data (SQLite + Cloud Sync + `.summon.json` across macOS, Windows, and Backend) or strictly machine-local device state?
+3. **Backward compatibility & durability:** Will existing `summon.sqlite` and legacy `store.json` files migrate and decode cleanly without losing user cards, zones, profiles, custom themes, or assets?
 4. **Performance & accessibility:** Does it preserve `< 150 ms` summon latency, off-main-actor persistence, WCAG 2.1 AA contrast across all 18 dual-mode themes, Reduce Transparency and Reduce Motion?
 5. **Agent-verifiable vs. human-gated checks:** Separate automated unit/pre-flight checks from human/account-gated verification (such as Apple Developer signing or multi-OS hardware checks).
 

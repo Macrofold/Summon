@@ -6,34 +6,31 @@ Select the smallest sufficient checks that prove the changed behavior and protec
 
 | Affected work | Required checks |
 | --- | --- |
-| Prose / docs / trackers / `.agents/` guidance alone | Review content accuracy against code/specs, check relative Markdown links and headings, and verify tracker/status consistency. No Xcode build needed. |
-| Focused Swift code change (UI, models, engine, persistence) | Regenerate `Summon.xcodeproj` (`xcodegen generate`) if files or `project.yml` changed; run `SummonTests` (`xcodebuild test`); build affected scheme(s) (`Summon` and/or `SummonDirect`) and check zero Swift 6 warnings in repo sources. |
+| Prose / docs / trackers / `.agents/` guidance alone | Review content accuracy against code/specs, run `python3 scripts/check_docs_links.py` to verify relative Markdown links and headings, and verify tracker/status consistency. No Xcode build needed. |
+| Focused macOS Swift code change (UI, models, engine, persistence) | Regenerate `Summon.xcodeproj` (`xcodegen generate`) if files or `project.yml` changed; run `SummonTests` (`xcodebuild test`); build affected scheme(s) (`Summon` and/or `SummonDirect`) and check zero Swift 6 warnings in repo sources. |
 | Changes to `#if DIRECT_DISTRIBUTION`, entitlements, `Info.plist`, `project.yml`, scripts or release metadata | Run `./scripts/verify_app_store_ready.sh` (Release `-O` tests, Universal `Summon.app` archive, framework/entitlement/App Group/plist/metadata/screenshot audits, live sandboxed launch smoke test) AND `./scripts/build_direct.sh` (Universal `Summon Direct.app` archive + entitlement audit), plus verify zero Swift 6 warnings across both schemes. |
 | Changes to live daily-driver macOS Direct behavior (when installing locally) | Copy the built `Summon Direct.app` to `/Applications/Summon Direct.app`, relaunch it cleanly, verify the running PID and lock/plist state as applicable. |
+| Windows Electron changes (`windows/`) | Run `npm --prefix windows run typecheck && npm --prefix windows run test && npm --prefix windows run build` (and keep physical Windows hardware checks honestly tracked in `docs/maintainers/windows-parity.md`). |
+| Cloud Sync backend (`backend/`) or Account Portal (`web/`) changes | Run `npm --prefix backend run typecheck && npm --prefix backend run test && npm --prefix backend run build` and/or `npm --prefix web run typecheck && npm --prefix web run build`. |
 | Signed cross-app App Group or App Store Connect release | Requires Mike's Apple Developer `TEAM_ID`: `./scripts/release_app_store.sh --team-id <TEAM_ID>` and `./scripts/build_direct.sh --team-id <TEAM_ID>`, plus Section 7.2 of [unified-storage-app-group-plan.md](../../docs/projects/unified-storage-app-group-plan.md). |
 
 ## Standard commands
 
 All commands run from the repository root. Never pass `CODE_SIGN_ENTITLEMENTS=...` directly on the `xcodebuild` command line (it leaks into SwiftPM targets like `SwiftTerm`); always use the target-scoped `SUMMON_ENTITLEMENTS_FILE=...` build setting defined in `project.yml`.
 
-- **Regenerate Xcode project:**
-  ```bash
-  xcodegen generate
-  ```
-- **Fast unit test suite (`SummonTests`):**
+- **Regenerate Xcode project:** `xcodegen generate`
+- **Fast macOS unit tests (`SummonTests`):**
   ```bash
   xcodebuild -project Summon.xcodeproj -scheme Summon -configuration Debug -destination 'platform=macOS' \
     CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY="-" \
     SUMMON_ENTITLEMENTS_FILE=Summon/Resources/Summon.unsigned.entitlements test
   ```
-- **Full automated Mac App Store pre-flight (Release `-O` tests + Universal archive + audits + live sandboxed smoke test):**
-  ```bash
-  ./scripts/verify_app_store_ready.sh
-  ```
-- **Direct Universal Release build (unsigned local dev, or pass `--team-id <TEAM_ID>` for signed unified App Group):**
-  ```bash
-  ./scripts/build_direct.sh
-  ```
+- **Full automated Mac App Store pre-flight:** `./scripts/verify_app_store_ready.sh`
+- **Direct Universal Release build:** `./scripts/build_direct.sh`
+- **Windows typecheck, tests & Electron build:** `npm --prefix windows run typecheck && npm --prefix windows run test && npm --prefix windows run build`
+- **Backend typecheck, tests & build:** `npm --prefix backend run typecheck && npm --prefix backend run test && npm --prefix backend run build`
+- **Web Account Portal typecheck & build:** `npm --prefix web run typecheck && npm --prefix web run build`
+- **Documentation link & anchor check:** `python3 scripts/check_docs_links.py`
 
 ## Authoring tests and checking real paths
 

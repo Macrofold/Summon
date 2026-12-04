@@ -1,6 +1,6 @@
 # Working on Summon
 
-Summon is a fast, local-first floating spatial HUD and composable workbench for macOS (App Store and Direct editions) with planned 1:1 parity on Windows. Deliver clear, reliable features that preserve Summon's `< 150 ms` responsiveness, local-first privacy, and dual-edition boundaries without building speculative infrastructure.
+Summon is a fast, local-first floating spatial HUD and composable workbench for macOS (App Store and Direct editions), Windows (`windows/`), and optional Cloud Sync (`backend/`, `web/`). Deliver clear, reliable features that preserve Summon's `< 150 ms` responsiveness, local-first privacy, and dual-edition boundaries without building speculative infrastructure.
 
 Before acting, ensure these instructions are available through the end of [Completion and handoff — every task](#completion-and-handoff--every-task). If startup supplied only an excerpt or truncated text, read the missing remainder from this file; do not assume an injected excerpt is complete.
 
@@ -45,8 +45,8 @@ Load complete applicable root/local instructions and needed contract sections; r
 Use [documentation navigation](docs/README.md) or the [maintainer index](docs/maintainers/README.md) to discover an unknown owner. Known owners can be opened directly.
 
 - Choosing, comparing or reprioritizing future work (for example “what's next?” or “pick the next projects”): read [Prioritization](.agents/skills/summon-prioritize/SKILL.md). Route by the request's intent, not those words; ordinary implementation, continuation or explaining the next step of an already-chosen task does not load this workflow.
-- UI/UX design, implementation or review, and SwiftUI/AppKit (or Windows UI) changes (including new views, themes, blur/materials, modals, popovers and Settings): read [UI/UX essentials](.agents/rules/ui-ux.md) before planning or editing. Internal-only prose that merely mentions UI does not trigger this read.
-- Code changes or verification work, including scripts, tests and release audits: read [Verification](.agents/rules/verification.md) before choosing checks or running build/release commands.
+- UI/UX design, implementation or review across macOS (`Summon/`), Windows (`windows/`), or the web account portal (`web/`)—including views, themes, blur/materials, modals, popovers and Settings: read [UI/UX essentials](.agents/rules/ui-ux.md) before planning or editing. Internal-only prose that merely mentions UI does not trigger this read.
+- Code changes or verification work across macOS, Windows, backend, web, scripts, tests or release audits: read [Verification](.agents/rules/verification.md) before choosing checks or running build/release commands.
 - Adding, changing or reviewing code comments or helper contracts: read [Code comments](.agents/rules/code-comments.md).
 - Documentation, decisions, trackers, TODOs or specifications: read [Documentation](.agents/rules/documentation.md).
 - Feature-spec/tech-design or architecture requests, changed storage/sync/platform contracts, or chat approval/start/continuation of a project plan: read [Design](.agents/skills/summon-design/SKILL.md). Prose-only corrections and routine implementation planning under unchanged contracts do not themselves trigger this skill.
@@ -67,7 +67,7 @@ Before planning, implementing, reviewing or diagnosing executable behavior or ru
 
 Prefer the smallest clear, complete change that preserves correctness, robustness, performance, modularity and product intent. Reuse semantic owners and helpers; separate concerns, remove relevant dead code and avoid needless dependencies. Abstract shared meaning or a real second use, not merely similar syntax. Follow local patterns unless improving them deliberately.
 
-Use established Summon terminology consistently across conversation, documentation, designs and code (`Profile`/`Workspace`, `Card`, `Snippet`, `Terminal`, `Browser`, `Master List`, `Theme Studio`, `My Themes`, `App Store edition` vs. `Direct edition`). Explain behavior in plain language whenever no familiar term applies.
+Use established Summon terminology consistently across conversation, documentation, designs and code (`Profile`/`Workspace`, `Card`, `Spatial Zone`, `Snippet`, `Terminal`, `Browser`, `Scratchpad`, `Checklist`, `File Board`, `Cards dropdown` / `Master List`, `Theme Studio`, `My Themes`, `App Store edition` vs. `Direct edition`). Explain behavior in plain language whenever no familiar term applies.
 
 Checks assess evidence; they do not impose a quota of findings, edits, tasks or open questions. “No actionable findings,” “No changes needed,” and “Remaining work: None” are valid when supported. Leave sound work unchanged and finish when agreed obligations are satisfied. Missing required evidence remains a gap, not a reason to invent unrelated work or claim completion.
 
@@ -100,16 +100,17 @@ Wait for the answer, then continue under existing authorization. Do not ask agai
 ## Boundaries
 
 - **Strict Dual-Edition Isolation (`Summon` vs. `SummonDirect`):**
-  - `Summon` (`com.summon.app`, Mac App Store) MUST stay 100% App-Sandboxed with Hardened Runtime, Apple public system frameworks only, and zero private APIs, Accessibility APIs, `CGEvent` auto-paste symbols, or PTY spawning.
-  - Direct-only capabilities (Auto-Paste `⌘V` via `CGEvent`, interactive `SwiftTerm` PTY terminal execution, hardware optical `CABackdropLayer` backdrop blur) MUST stay cleanly guarded behind `#if DIRECT_DISTRIBUTION` in `SummonDirect` (`com.summon.direct`).
+  - `Summon` (`com.summon.app`, Mac App Store) MUST stay 100% App-Sandboxed with Hardened Runtime, Apple public system frameworks (plus approved static open-source SwiftUI packages like `MarkdownUI`), and zero private APIs, Accessibility APIs, `CGEvent` auto-paste symbols, PTY spawning, or external CLI execution.
+  - Direct-only capabilities (Auto-Paste `⌘V` via `CGEvent`, interactive `SwiftTerm` PTY terminal execution, hardware optical `CABackdropLayer` backdrop blur, local CLI coding agents, Git worktrees, and OS Shortcuts) MUST stay cleanly guarded behind `#if DIRECT_DISTRIBUTION` in `SummonDirect` (`com.summon.direct`).
   - Keep unsigned local/CI builds (`CODE_SIGN_IDENTITY="-"`) working seamlessly via target-scoped `SUMMON_ENTITLEMENTS_FILE` and `StorageLocationResolver` fallback; never break `./scripts/verify_app_store_ready.sh` or `./scripts/build_direct.sh`.
 - **Single Semantic Mutation Owner & Durable Local Storage:**
-  - `CanvasStore` owns workspace state mutations; `CanvasStorePersistence` and `ImageAssetStore` own disk persistence (`store.json`, `store.json.bak`, `assets/*.png`) with `NSFileCoordinator`, atomic temp+`fsync`+`replaceItemAt` writes, and kernel-managed `SingleInstanceLock`.
-  - **Protect Real User Data:** Summon is used daily with real profiles, cards, themes and assets. Never silently overwrite, discard or corrupt existing `store.json` or `assets/`. Maintain backward-compatible decoding, tolerant handling of unknown fields and non-destructive migrations.
-- **Portable vs. Machine-Local Separation:**
-  - Keep portable workspace data (profiles, cards, references, custom themes, label images) cleanly separated from machine-local OS settings, per-device terminal path/shell overrides and local browser cookies/web storage.
+  - `CanvasStore` (macOS) and Main-process `WorkspaceController` (Windows) own workspace state mutations; `SummonSQLiteStore` (`summon.sqlite` WAL) + `ImageAssetStore` (`assets/*.png`, `vault/*`) + legacy JSON compatibility (`store.json`, `store.json.bak`) own disk persistence with `NSFileCoordinator`, atomic temp+`fsync`+replace writes, and kernel-managed `SingleInstanceLock`.
+  - **Protect Real User Data:** Summon is used daily with real profiles, zones, cards, themes, and assets. Never silently overwrite, discard or corrupt existing user databases or assets. Maintain backward-compatible decoding, tolerant handling of unknown fields and non-destructive migrations.
+- **Portable vs. Machine-Local Separation & Cross-Platform Schema Lockstep:**
+  - Keep portable workspace data (profiles, zones, cards, references, custom themes, label images, managed vault assets) cleanly separated from machine-local OS settings, per-device terminal path/shell overrides, pinned-window state and local browser cookies/web storage.
+  - Keep portable fields and conflict-merge semantics synchronized across `Summon/`, `windows/`, `backend/`, and `shared/sync-contract/`.
 - **Local-First & Zero-Creep Privacy:**
-  - Never add hidden telemetry, background network calls or unrequested permissions. Network requests remain strictly user-initiated (e.g., loading a URL in a Browser card or opt-in future Cloud Sync).
+  - Never add hidden telemetry, background network calls or unrequested permissions. Network requests remain strictly user-initiated (e.g., loading a URL in a Browser card, running a user-configured AI provider, or opt-in Cloud Sync).
 - **Project Generation Source of Truth:**
   - `project.yml` is the source of truth for `Summon.xcodeproj`. Whenever adding, moving or removing Swift files or changing build settings/entitlements/targets, update `project.yml` if needed and regenerate with `xcodegen generate`.
 

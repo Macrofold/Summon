@@ -12,8 +12,8 @@ struct AITaskResultWindowView: View {
     let onDismiss: () -> Void
 
     @State private var showRawLog: Bool = false
-    @State private var expandedTraceMessageIds: Set<UUID> = []
     @State private var replyDraft: String = ""
+    @State private var pendingAttachmentPaths: [String] = []
     @State private var dirtyCleanupPrompt: (info: ManagedWorktreeInfo, status: WorktreeDirtyStatus)? = nil
     @Environment(\.resolvedTheme) private var theme
 
@@ -229,9 +229,25 @@ struct AITaskResultWindowView: View {
                                 .background(RoundedRectangle(cornerRadius: 9).fill(Color.red.opacity(0.1)))
                             }
 
-                            ForEach(runState.messages) { msg in
-                                messageBubble(for: msg)
-                                    .id(msg.id)
+                            let messages = runState.messages
+                            ForEach(Array(messages.enumerated()), id: \.element.id) { idx, msg in
+                                AIChatMessageRowView(
+                                    message: msg,
+                                    providerId: payload.providerId,
+                                    providerDisplayName: providerLabel,
+                                    workingDirectory: runState.effectiveWorkingDirectory,
+                                    isLatestMessage: idx == messages.count - 1,
+                                    runStatus: runState.status,
+                                    statusSubtitle: runState.statusSubtitle,
+                                    onCopyText: { text, toastMessage in
+                                        if !text.isEmpty {
+                                            NSPasteboard.general.clearContents()
+                                            NSPasteboard.general.setString(text, forType: .string)
+                                        }
+                                        store.showToast(toastMessage)
+                                    }
+                                )
+                                .id(msg.id)
                             }
                             Color.clear
                                 .frame(height: 1)
@@ -240,41 +256,86 @@ struct AITaskResultWindowView: View {
                         .padding(14)
                     }
                     .onChange(of: runState.messages.count) { _, _ in
-                        withAnimation(.easeOut(duration: 0.14)) {
-                            proxy.scrollTo("ai-task-bottom-anchor", anchor: .bottom)
-                        }
+                        proxy.scrollTo("ai-task-bottom-anchor", anchor: .bottom)
                     }
                     .onChange(of: runState.status) { _, _ in
-                        withAnimation(.easeOut(duration: 0.14)) {
-                            proxy.scrollTo("ai-task-bottom-anchor", anchor: .bottom)
-                        }
+                        proxy.scrollTo("ai-task-bottom-anchor", anchor: .bottom)
                     }
                 }
             }
 
             Divider().opacity(0.4)
 
-            // Multi-Turn Reply / Follow-Up Bar
-            HStack(spacing: 8) {
-                TextField("Send a follow-up message in this session…", text: $replyDraft)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 13))
-                    .disabled(runState.status == .running || runState.status == .needsInput)
-                    .onSubmit {
-                        submitFollowUp()
+            // Multi-Turn Reply / Follow-Up Bar with File Attachments
+            VStack(alignment: .leading, spacing: 6) {
+                if !pendingAttachmentPaths.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(pendingAttachmentPaths, id: \.self) { path in
+                                HStack(spacing: 4) {
+                                    Image(systemName: AIMessageContentParser.isImagePath(path) ? "photo" : "paperclip")
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .foregroundStyle(theme.accent)
+                                    Text(URL(fileURLWithPath: path).lastPathComponent)
+                                        .font(.system(size: 10.5, weight: .medium))
+                                        .foregroundStyle(theme.textPrimary)
+                                        .lineLimit(1)
+                                    Button {
+                                        pendingAttachmentPaths.removeAll { $0 == path }
+                                    } label: {
+                                        Image(systemName: "xmark")
+                                            .font(.system(size: 8.5, weight: .bold))
+                                            .foregroundStyle(theme.textTertiary)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3.5)
+                                .background(Capsule().fill(theme.subtleFill))
+                                .overlay(Capsule().strokeBorder(theme.border.opacity(0.6), lineWidth: 0.7))
+                            }
+                        }
                     }
-                Button {
-                    submitFollowUp()
-                } label: {
-                    Image(systemName: "arrow.up.circle.fill")
-                        .font(.system(size: 19))
-                        .foregroundStyle(replyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .secondary : theme.accent)
                 }
-                .buttonStyle(.plain)
-                .disabled(replyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || runState.status == .running || runState.status == .needsInput)
+
+                HStack(spacing: 8) {
+                    Button {
+                        pickFollowUpAttachments()
+                    } label: {
+                        Image(systemName: "paperclip")
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundStyle(theme.textSecondary)
+                            .frame(width: 24, height: 24)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(runState.status == .running || runState.status == .needsInput)
+                    .summonTooltip("Attach files or images")
+
+                    TextField("Send a follow-up message in this session…", text: $replyDraft)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 13))
+                        .disabled(runState.status == .running || runState.status == .needsInput)
+                        .onSubmit {
+                            submitFollowUp()
+                        }
+
+                    let canSend = (!replyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pendingAttachmentPaths.isEmpty)
+                        && runState.status != .running
+                        && runState.status != .needsInput
+                    Button {
+                        submitFollowUp()
+                    } label: {
+                        Image(systemName: "arrow.up.circle.fill")
+                            .font(.system(size: 19))
+                            .foregroundStyle(canSend ? theme.accent : .secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!canSend)
+                }
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+            .padding(.vertical, 9)
                 }
             }
         )
@@ -321,114 +382,35 @@ struct AITaskResultWindowView: View {
         }
     }
 
-    @ViewBuilder
-    private func messageBubble(for msg: AITaskMessage) -> some View {
-        let isUser = msg.role == "user"
-        let hasTrace = !msg.thinkingText.isEmpty || !msg.toolCalls.isEmpty
-        let traceExpanded = expandedTraceMessageIds.contains(msg.id)
-
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(isUser ? "You" : "Assistant")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(isUser ? theme.accent : .secondary)
-                Spacer()
-                if !isUser && !msg.markdown.isEmpty {
-                    Button {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(msg.markdown, forType: .string)
-                        store.showToast("Copied answer")
-                    } label: {
-                        Label("Copy", systemImage: "doc.on.doc")
-                            .font(.system(size: 10.5))
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
+    private func pickFollowUpAttachments() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = true
+        panel.level = .floating
+        if NativePanelPresenter.runModal(panel, store: store) == .OK {
+            for url in panel.urls {
+                let p = url.path
+                if !pendingAttachmentPaths.contains(p) {
+                    pendingAttachmentPaths.append(p)
                 }
-            }
-
-            if hasTrace {
-                Button {
-                    if traceExpanded {
-                        expandedTraceMessageIds.remove(msg.id)
-                    } else {
-                        expandedTraceMessageIds.insert(msg.id)
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: traceExpanded ? "chevron.down" : "chevron.right")
-                            .font(.system(size: 10, weight: .semibold))
-                        Text(traceSummary(for: msg))
-                            .font(.system(size: 11.5, weight: .medium))
-                    }
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.05)))
-                }
-                .buttonStyle(.plain)
-
-                if traceExpanded {
-                    VStack(alignment: .leading, spacing: 6) {
-                        if !msg.thinkingText.isEmpty {
-                            Text(msg.thinkingText)
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(.secondary)
-                                .textSelection(.enabled)
-                        }
-                        ForEach(msg.toolCalls) { tool in
-                            VStack(alignment: .leading, spacing: 2) {
-                                HStack(spacing: 5) {
-                                    Image(systemName: tool.isFinished ? (tool.isError ? "xmark.circle" : "checkmark.circle") : "gearshape")
-                                        .font(.system(size: 10.5))
-                                        .foregroundStyle(tool.isError ? .red : .secondary)
-                                    Text("\(tool.name): \(tool.summary)")
-                                        .font(.system(size: 11, weight: .medium, design: .monospaced))
-                                }
-                                if !tool.outputPreview.isEmpty {
-                                    Text(tool.outputPreview)
-                                        .font(.system(size: 10.5, design: .monospaced))
-                                        .foregroundStyle(.tertiary)
-                                        .lineLimit(4)
-                                }
-                            }
-                        }
-                    }
-                    .padding(9)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
-                }
-            }
-
-            if !msg.markdown.isEmpty {
-                BlockMarkdownView(markdown: msg.markdown, foregroundColor: .primary, fontSize: 13)
-            } else if !isUser && runState.status == .running {
-                Text(runState.statusSubtitle.isEmpty ? "Working…" : runState.statusSubtitle)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
             }
         }
-        .padding(11)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(isUser ? theme.accent.opacity(0.10) : Color.primary.opacity(0.04))
-        )
-    }
-
-    private func traceSummary(for msg: AITaskMessage) -> String {
-        var parts: [String] = []
-        if !msg.thinkingText.isEmpty { parts.append("Thinking") }
-        if !msg.toolCalls.isEmpty { parts.append("\(msg.toolCalls.count) tool step\(msg.toolCalls.count == 1 ? "" : "s")") }
-        return parts.joined(separator: " · ")
     }
 
     private func submitFollowUp() {
         let text = replyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
+        let attachments = pendingAttachmentPaths
+        guard !text.isEmpty || !attachments.isEmpty else { return }
         replyDraft = ""
+        pendingAttachmentPaths = []
         let dirOverride = store.localCardOverrides[card.id]?.terminalDirectoryOverride
-        store.aiTaskManager.sendFollowUp(card: card, text: text, workingDirectoryOverride: dirOverride)
+        store.aiTaskManager.sendFollowUp(
+            card: card,
+            text: text,
+            attachedFilePaths: attachments,
+            workingDirectoryOverride: dirOverride
+        )
     }
 
     private func requestCleanUp() async {

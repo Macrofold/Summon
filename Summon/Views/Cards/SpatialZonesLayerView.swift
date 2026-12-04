@@ -159,7 +159,11 @@ private struct SpatialZoneItemView: View {
                         .allowsHitTesting(false)
                 }
             }
-            .shadow(color: Color.black.opacity(theme.isDark ? 0.22 : 0.08), radius: 10, y: 4)
+            .shadow(
+                color: Color.black.opacity(isFocused ? (theme.isDark ? 0.34 : 0.15) : (theme.isDark ? 0.16 : 0.05)),
+                radius: isFocused ? 18 : 7,
+                y: isFocused ? 7 : 3
+            )
             .contentShape(shape)
             .onTapGesture {
                 _ = store.focusSurface(.zone(zone.id))
@@ -304,7 +308,7 @@ private struct SpatialZoneItemView: View {
             } else {
                 Text(zone.title)
                     .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(theme.textPrimary.opacity(0.86))
+                    .foregroundStyle(theme.textPrimary.opacity(isFocusedSurface ? 0.98 : 0.62))
                     .lineLimit(1)
                     .onTapGesture(count: 2) {
                         draftTitle = zone.title

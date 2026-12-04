@@ -122,7 +122,6 @@ struct ExpandedBrowserCardView: View {
                                     .adaptiveGlassControl(cornerRadius: 999)
                                     .padding(.bottom, 14)
                             }
-                            .transition(.opacity)
                             .allowsHitTesting(false)
                         }
                     }

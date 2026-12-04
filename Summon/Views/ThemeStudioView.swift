@@ -79,7 +79,6 @@ struct ThemeStudioView: View {
                     browserPane
                 }
             }
-            .animation(.easeOut(duration: 0.16), value: route)
 
             // Inline modal card for Save Custom Theme / Rename (works seamlessly in both NSWindow and NSPopover!)
             if let mode = nameSheetMode {
@@ -125,10 +124,8 @@ struct ThemeStudioView: View {
                         nameSheetMode = nil
                     }
                 )
-                .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
         }
-        .animation(.easeOut(duration: 0.14), value: nameSheetMode != nil)
         .frame(maxWidth: compact ? .infinity : nil)
         .frame(height: compact ? compactPopoverHeight : nil)
         .onAppear {

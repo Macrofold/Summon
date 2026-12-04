@@ -95,12 +95,7 @@ public enum ClaudeCodeStreamParser {
                 for block in content where (block["type"] as? String) == "tool_result" {
                     let id = (block["tool_use_id"] as? String) ?? ""
                     let isError = (block["is_error"] as? Bool) ?? false
-                    let preview: String
-                    if let s = block["content"] as? String {
-                        preview = String(s.prefix(400))
-                    } else {
-                        preview = isError ? "Tool error" : "Completed"
-                    }
+                    let preview = Self.extractToolResultPreview(block["content"], isError: isError)
                     events.append(.toolCallFinished(id: id, outputPreview: preview, isError: isError))
                 }
             }
@@ -129,6 +124,23 @@ public enum ClaudeCodeStreamParser {
         }
 
         return events
+    }
+
+    private static func extractToolResultPreview(_ content: Any?, isError: Bool) -> String {
+        if let s = content as? String {
+            return String(s.prefix(600))
+        }
+        if let blocks = content as? [[String: Any]] {
+            let texts = blocks.compactMap { b -> String? in
+                if let t = b["text"] as? String { return t }
+                return nil
+            }
+            let joined = texts.joined(separator: "\n")
+            if !joined.isEmpty {
+                return String(joined.prefix(600))
+            }
+        }
+        return isError ? "Tool error" : "Completed"
     }
 
     public static func buildUserMessageFrame(text: String) -> String {
@@ -189,6 +201,82 @@ public enum ClaudeCodeStreamParser {
             return String(str.prefix(120))
         }
         return ""
+    }
+}
+
+/// Stateful per-run Claude Code stream-json parser that pairs `--include-partial-messages` live deltas
+/// with full `assistant` frames without duplicating already-streamed text, thinking, or tool calls.
+public final class ClaudeCodeStreamSessionParser: @unchecked Sendable {
+    private let lock = NSLock()
+    private var streamedTextInCurrentMessage = false
+    private var streamedThinkingInCurrentMessage = false
+    private var seenToolCallIds: Set<String> = []
+
+    public init() {}
+
+    public func parse(line: String) -> [AIStreamEvent] {
+        let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let data = trimmed.data(using: .utf8),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return []
+        }
+
+        let type = json["type"] as? String ?? ""
+        let rawEvents = ClaudeCodeStreamParser.parse(line: trimmed)
+
+        lock.lock()
+        defer { lock.unlock() }
+
+        if type == "stream_event" {
+            if let ev = json["event"] as? [String: Any],
+               let evType = ev["type"] as? String,
+               evType == "message_start" {
+                streamedTextInCurrentMessage = false
+                streamedThinkingInCurrentMessage = false
+            }
+            for event in rawEvents {
+                if case .assistantTextDelta = event {
+                    streamedTextInCurrentMessage = true
+                } else if case .thinkingDelta = event {
+                    streamedThinkingInCurrentMessage = true
+                }
+            }
+            return rawEvents
+        }
+
+        if type == "assistant" {
+            var filtered: [AIStreamEvent] = []
+            for event in rawEvents {
+                switch event {
+                case .assistantTextDelta:
+                    if !streamedTextInCurrentMessage {
+                        filtered.append(event)
+                    }
+                case .thinkingDelta:
+                    if !streamedThinkingInCurrentMessage {
+                        filtered.append(event)
+                    }
+                case .toolCallStarted(let id, _, _):
+                    if seenToolCallIds.insert(id).inserted {
+                        filtered.append(event)
+                    }
+                default:
+                    filtered.append(event)
+                }
+            }
+            // Reset per-message flags once the finalized assistant frame arrives.
+            streamedTextInCurrentMessage = false
+            streamedThinkingInCurrentMessage = false
+            return filtered
+        }
+
+        if type == "result" {
+            streamedTextInCurrentMessage = false
+            streamedThinkingInCurrentMessage = false
+        }
+
+        return rawEvents
     }
 }
 
@@ -365,15 +453,26 @@ public final class ProcessGroupCLIRunner: ActiveAITaskHandle, @unchecked Sendabl
         let pipeGroup = DispatchGroup()
 
         let outRead = stdoutPipe.fileHandleForReading
+        let outFD = outRead.fileDescriptor
         pipeGroup.enter()
         DispatchQueue.global(qos: .userInitiated).async {
             defer {
                 try? outRead.close()
                 pipeGroup.leave()
             }
+            // CRITICAL: Use raw POSIX Darwin.read() instead of FileHandle.read(upToCount:).
+            // Foundation's FileHandle.read(upToCount: 8192) loops until it accumulates the full 8,192 bytes
+            // or EOF, which hangs forever on interactive stream-json CLIs (like Claude Code) that keep
+            // stdout open between turns after emitting a < 8 KB assistant + result payload!
+            var rawBuf = [UInt8](repeating: 0, count: 8192)
             while true {
-                let chunk = (try? outRead.read(upToCount: 8192)) ?? nil
-                guard let chunk, !chunk.isEmpty else { break }
+                let bytesRead = Darwin.read(outFD, &rawBuf, rawBuf.count)
+                if bytesRead < 0 {
+                    if errno == EINTR { continue }
+                    break
+                }
+                if bytesRead == 0 { break }
+                let chunk = Data(rawBuf[0..<bytesRead])
                 let lines = stdoutRemainder.appendAndDrainLines(chunk)
                 if !lines.isEmpty {
                     eventQueue.sync {
@@ -398,15 +497,22 @@ public final class ProcessGroupCLIRunner: ActiveAITaskHandle, @unchecked Sendabl
         }
 
         let errRead = stderrPipe.fileHandleForReading
+        let errFD = errRead.fileDescriptor
         pipeGroup.enter()
         DispatchQueue.global(qos: .userInitiated).async {
             defer {
                 try? errRead.close()
                 pipeGroup.leave()
             }
+            var rawBuf = [UInt8](repeating: 0, count: 8192)
             while true {
-                let chunk = (try? errRead.read(upToCount: 8192)) ?? nil
-                guard let chunk, !chunk.isEmpty else { break }
+                let bytesRead = Darwin.read(errFD, &rawBuf, rawBuf.count)
+                if bytesRead < 0 {
+                    if errno == EINTR { continue }
+                    break
+                }
+                if bytesRead == 0 { break }
+                let chunk = Data(rawBuf[0..<bytesRead])
                 let lines = stderrBuffer.appendAndDrainLines(chunk, keepSnapshot: true)
                 if !lines.isEmpty {
                     eventQueue.sync {
@@ -599,7 +705,8 @@ public enum AgentHarnessLauncher {
                 "-p",
                 "--input-format", "stream-json",
                 "--output-format", "stream-json",
-                "--verbose"
+                "--verbose",
+                "--include-partial-messages"
             ]
             if modelId != "default" && !modelId.isEmpty {
                 args += ["--model", modelId]
@@ -617,6 +724,7 @@ public enum AgentHarnessLauncher {
                 args += ["--resume", resumeSessionId]
             }
             let initialFrame = ClaudeCodeStreamParser.buildUserMessageFrame(text: fullPrompt)
+            let sessionParser = ClaudeCodeStreamSessionParser()
             return try ProcessGroupCLIRunner(
                 executablePath: executablePath,
                 arguments: args,
@@ -624,7 +732,7 @@ public enum AgentHarnessLauncher {
                 pathEntries: pathEntries,
                 keepStdinOpen: true,
                 initialStdinPayload: initialFrame,
-                lineParser: { ClaudeCodeStreamParser.parse(line: $0) },
+                lineParser: { sessionParser.parse(line: $0) },
                 onEvent: onEvent,
                 onExit: onExit
             )

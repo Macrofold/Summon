@@ -96,7 +96,7 @@ private struct AtMentionResultRow: View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .center, spacing: 6) {
                 // Small visual label icon/image alongside title for recognition (§6.2)
-                CardVisualBadgeView(card: card, imageStore: store.imageStore, style: .searchResult)
+                CardVisualBadgeView(card: card, store: store, style: .searchResult)
 
                 // Title (highlighted if Tier 1 Title match)
                 highlightedText(

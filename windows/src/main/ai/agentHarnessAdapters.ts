@@ -99,6 +99,28 @@ export function resolveNpmCmdShimToNode(
   return { executable: nodeExecutable, prefixArgs: [resolvedScript] };
 }
 
+function extractClaudeToolResultPreview(content: unknown, isError: boolean): string {
+  if (typeof content === 'string') {
+    const trimmed = content.trim();
+    return trimmed ? trimmed.slice(0, 400) : isError ? 'Tool error' : 'Completed';
+  }
+  if (Array.isArray(content)) {
+    const parts: string[] = [];
+    for (const rawItem of content) {
+      if (typeof rawItem === 'string') {
+        parts.push(rawItem);
+      } else if (rawItem && typeof rawItem === 'object') {
+        const obj = rawItem as Record<string, unknown>;
+        if (typeof obj.text === 'string') parts.push(obj.text);
+        else if (typeof obj.content === 'string') parts.push(obj.content);
+      }
+    }
+    const joined = parts.join('\n').trim();
+    if (joined) return joined.slice(0, 400);
+  }
+  return isError ? 'Tool error' : 'Completed';
+}
+
 export function parseClaudeCodeNDJSONLine(line: string): AIStreamEvent[] {
   const trimmed = line.trim();
   if (!trimmed) return [];
@@ -163,8 +185,7 @@ export function parseClaudeCodeNDJSONLine(line: string): AIStreamEvent[] {
       if (block.type === 'tool_result') {
         const id = typeof block.tool_use_id === 'string' ? block.tool_use_id : '';
         const isError = Boolean(block.is_error);
-        const preview =
-          typeof block.content === 'string' ? block.content.slice(0, 400) : isError ? 'Tool error' : 'Completed';
+        const preview = extractClaudeToolResultPreview(block.content, isError);
         events.push({ type: 'tool_finished', id, outputPreview: preview, isError });
       }
     }
@@ -184,6 +205,70 @@ export function parseClaudeCodeNDJSONLine(line: string): AIStreamEvent[] {
   }
 
   return events;
+}
+
+/**
+ * Stateful per-run Claude Code NDJSON parser that pairs `--include-partial-messages`
+ * live `stream_event` deltas with finalized `assistant` frames without duplicating text,
+ * thinking traces, or tool calls.
+ */
+export function createClaudeCodeSessionParser(): (line: string) => AIStreamEvent[] {
+  let sawStreamText = false;
+  let sawStreamThinking = false;
+  const emittedToolIds = new Set<string>();
+
+  return (line: string): AIStreamEvent[] => {
+    const trimmed = line.trim();
+    if (!trimmed) return [];
+    let msgType = '';
+    try {
+      const obj = JSON.parse(trimmed) as Record<string, unknown>;
+      msgType = typeof obj.type === 'string' ? obj.type : '';
+    } catch {
+      return [];
+    }
+
+    const raw = parseClaudeCodeNDJSONLine(trimmed);
+    if (raw.length === 0) return [];
+
+    if (msgType === 'stream_event') {
+      for (const ev of raw) {
+        if (ev.type === 'assistant_delta' && ev.text) sawStreamText = true;
+        if (ev.type === 'thinking_delta' && ev.text) sawStreamThinking = true;
+      }
+      return raw;
+    }
+
+    if (msgType === 'assistant') {
+      const filtered: AIStreamEvent[] = [];
+      for (const ev of raw) {
+        if (ev.type === 'assistant_delta') {
+          if (!sawStreamText) filtered.push(ev);
+        } else if (ev.type === 'thinking_delta') {
+          if (!sawStreamThinking) filtered.push(ev);
+        } else if (ev.type === 'tool_started') {
+          if (!emittedToolIds.has(ev.id)) {
+            emittedToolIds.add(ev.id);
+            filtered.push(ev);
+          }
+        } else {
+          filtered.push(ev);
+        }
+      }
+      // Reset partial-stream flags for the next assistant message turn (e.g., after tool calls).
+      sawStreamText = false;
+      sawStreamThinking = false;
+      return filtered;
+    }
+
+    if (msgType === 'result') {
+      sawStreamText = false;
+      sawStreamThinking = false;
+      emittedToolIds.clear();
+    }
+
+    return raw;
+  };
 }
 
 export function parseCodexJSONLLine(line: string): AIStreamEvent[] {
@@ -320,6 +405,7 @@ export function launchWindowsCLITask(opts: {
       'stream-json',
       '--output-format',
       'stream-json',
+      '--include-partial-messages',
       '--verbose',
     ];
     if (opts.modelId && opts.modelId !== 'default') cliArgs.push('--model', opts.modelId);
@@ -336,7 +422,7 @@ export function launchWindowsCLITask(opts: {
     if (opts.resumeSessionId) cliArgs.push('--resume', opts.resumeSessionId);
     initialStdin = buildClaudeUserMessageFrame(fullPrompt);
     keepStdinOpen = true;
-    parser = parseClaudeCodeNDJSONLine;
+    parser = createClaudeCodeSessionParser();
   } else if (opts.agent.id === 'agent:codex') {
     const cwdForCodex = opts.agent.wslDistro ? translateToWSLPath(expandedDir) : expandedDir;
     if (opts.resumeSessionId) {

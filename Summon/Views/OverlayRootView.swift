@@ -74,25 +74,23 @@ private struct OverlayThemedCanvasView: View {
             TargetHighlightLayer(store: store)
                 .allowsHitTesting(false)
 
-            // 5. Floating Hover Description surface (below/above card; non-blocking for compact descriptions)
+            // 5. Floating Hover Description surface (below/above card; instant 0 ms appear/disappear)
             HoverDescriptionLayer(
                 store: store,
                 onHoverPopoverChanged: handleDescriptionHover
             )
 
-            // 6. Movable, 8-edge-resizable Master List Panel
-            MasterListLayer(store: store)
-
-            // 7. Floating Movable Card Windows (Expanded Browsers, Pop-Out Terminals, AI Quick Chat, AI Task Results)
+            // 6. Floating Movable Card Windows (Expanded Browsers, Pop-Out Terminals, AI Quick Chat, AI Task Results)
             FloatingCardWindowsLayer(store: store)
 
-            // 8. Floating Shared Card Editor
+            // 7. Floating Shared Card Editor (opens contextually right next to target card)
             EditorLayer(store: store)
 
-            // 9. Movable Centered Top Control Bar, Copy Confirmation & Status Banners
+            // 8. Movable Centered Top Control Bar (with Cards Dropdown button), Copy Confirmation & Status Banners
             OverlayTopChromeLayer(store: store, onOpenSettings: onOpenSettings)
 
-            // 9.5 In-Overlay Anchored Popovers (Profile Switcher & Theme Studio — reliable inside non-activating NSPanel)
+            // 9. In-Overlay Anchored Dropdowns (Cards List, Profile Switcher & Theme Studio)
+            MasterListDropdownOverlayLayer(store: store)
             ProfileSwitcherOverlayLayer(store: store)
             ThemePickerOverlayLayer(store: store, onOpenSettings: onOpenSettings)
 
@@ -117,21 +115,16 @@ private struct OverlayThemedCanvasView: View {
             hoverCloseTask?.cancel()
             hoverDelayTask?.cancel()
 
-            // Immediately dismiss any previous card's hover description so it never overlaps or slides onto this card.
-            if let existing = store.activeDescriptionCardId, existing != cardId {
-                store.activeDescriptionCardId = nil
-            }
-
             guard let card = store.card(by: cardId), shouldShowHoverTooltip(for: card) else {
+                if store.activeDescriptionCardId != nil {
+                    store.activeDescriptionCardId = nil
+                }
                 return
             }
 
-            hoverDelayTask = Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 45_000_000)
-                guard !Task.isCancelled else { return }
-                if store.activeDescriptionCardId != cardId {
-                    store.activeDescriptionCardId = cardId
-                }
+            // Show immediately (0 ms, zero fade) — never lag behind the pointer.
+            if store.activeDescriptionCardId != cardId {
+                store.activeDescriptionCardId = cardId
             }
         } else {
             hoverDelayTask?.cancel()
@@ -162,7 +155,6 @@ private struct OverlayThemedCanvasView: View {
 
     private func scheduleDescriptionDismiss(for cardId: UUID) {
         hoverCloseTask?.cancel()
-        // For compact non-scrollable descriptions, dismiss immediately on exit so no stale popover lingers over neighbor cards.
         let isScrollable = (store.card(by: cardId)?.cardDescription.count ?? 0) > 220
         if !isScrollable {
             if !isPointerInsideDescription && store.activeDescriptionCardId == cardId {
@@ -170,8 +162,9 @@ private struct OverlayThemedCanvasView: View {
             }
             return
         }
+        // Minimal pointer-bridge window strictly for long scrollable descriptions so users can scroll into the box
         hoverCloseTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 60_000_000)
+            try? await Task.sleep(nanoseconds: 40_000_000)
             guard !Task.isCancelled else { return }
             if !isPointerInsideDescription && store.activeDescriptionCardId == cardId {
                 store.activeDescriptionCardId = nil
@@ -216,7 +209,6 @@ private struct ShiftGridOverlayLayer: View {
                 context.stroke(vLine, with: .color(guideColor), style: StrokeStyle(lineWidth: 0.9, dash: [4, 4]))
             }
             .frame(width: usableSize.width, height: usableSize.height)
-            .transition(.opacity)
         }
     }
 }
@@ -260,11 +252,9 @@ private struct DedicatedCardsLayer: View {
 private struct HoverDescriptionLayer: View {
     let store: CanvasStore
     let onHoverPopoverChanged: (Bool) -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        // Key by card.id inside ForEach so switching hover between adjacent cards fades out & appears
-        // cleanly in place — NEVER sliding one shared popover across the card below it!
+        // Keyed by card.id with 0 ms instant appear/disappear (zero fade, zero slide across neighbor cards).
         let activeCards: [Card] = {
             guard let descCardId = store.activeDescriptionCardId,
                   let descCard = store.card(by: descCardId),
@@ -289,22 +279,8 @@ private struct HoverDescriptionLayer: View {
                     store: store,
                     onHoverPopoverChanged: onHoverPopoverChanged
                 )
-                .transition(.opacity)
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.055), value: store.activeDescriptionCardId)
-    }
-}
-
-private struct MasterListLayer: View {
-    let store: CanvasStore
-
-    var body: some View {
-        let adaptedMasterFrame = GeometryAdapter.adaptedMasterListFrame(
-            stored: store.activeProfile.masterListFrame.cgRect,
-            usableSize: store.usableCanvasSize
-        )
-        MasterListView(store: store, displayFrame: adaptedMasterFrame)
     }
 }
 
@@ -385,8 +361,7 @@ private struct TargetHighlightLayer: View {
         }()
 
         ZStack(alignment: .topLeading) {
-            // Keying each highlight by card.id guarantees in-place fade-in/fade-out on the selected card
-            // instead of sliding/morphing one shared rectangle from window to window.
+            // Instant (0 ms, no fade) in-place target highlight keyed by card.id so hovering cards in the list feels immediate.
             ForEach(highlightedCards) { targetCard in
                 let targetFrame = GeometryAdapter.adaptedCardFrame(
                     stored: targetCard.frame.cgRect,
@@ -398,10 +373,8 @@ private struct TargetHighlightLayer: View {
                     isFlashing: isFlashing,
                     flashPulseVersion: store.flashPulseVersion
                 )
-                .transition(.opacity)
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.065), value: activeHighlightId)
     }
 }
 
@@ -520,6 +493,7 @@ private struct OverlayTopChromeLayer: View {
                             dragStartOrigin = baseBarFrame.origin
                             if store.isProfileSwitcherOpen { store.isProfileSwitcherOpen = false }
                             if store.isThemePickerOpen { store.isThemePickerOpen = false }
+                            if store.isMasterListDropdownOpen { store.isMasterListDropdownOpen = false }
                         },
                         onDragChanged: { delta in
                             guard let start = dragStartOrigin else { return }
@@ -582,6 +556,52 @@ private struct OverlayTopChromeLayer: View {
                 .buttonStyle(.plain)
                 .summonTooltip("Switch or manage profiles")
                 .accessibilityLabel("Profile switcher, active profile \(store.activeProfile.name)")
+
+                // Attached Cards List dropdown toggle (replaces always-visible floating Master List)
+                Button {
+                    store.toggleMasterListDropdown()
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "list.bullet.rectangle.portrait")
+                            .font(.system(size: 10.5, weight: .semibold))
+                        Text("Cards")
+                            .font(.system(size: 11.5, weight: .semibold))
+                        Text("\(store.activeProfileCardsSorted.count)")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(store.isMasterListDropdownOpen ? theme.accent : theme.textSecondary)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(Capsule().fill(theme.subtleFill))
+                    }
+                    .foregroundStyle(store.isMasterListDropdownOpen ? theme.accent : theme.textPrimary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(
+                        Capsule().fill(store.isMasterListDropdownOpen ? theme.accent.opacity(0.16) : theme.subtleFill.opacity(0.55))
+                    )
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .summonTooltip("Show all cards", subtitle: "Browse, filter, show/hide cards on canvas, or add a zone")
+                .accessibilityLabel("Cards list dropdown, \(store.activeProfileCardsSorted.count) cards")
+
+                // Quick 1-click New Card trigger right on the control bar
+                Button {
+                    store.isMasterListDropdownOpen = false
+                    store.isProfileSwitcherOpen = false
+                    store.isThemePickerOpen = false
+                    store.isNewCardTypePickerOpen = true
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundStyle(theme.accent)
+                        .frame(width: 22, height: 22)
+                        .background(Circle().fill(theme.accent.opacity(0.14)))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .summonTooltip("New Card", subtitle: "Create a new card in \(store.activeProfile.name)")
+                .accessibilityLabel("New Card")
 
                 Text("•")
                     .foregroundStyle(theme.textTertiary)
@@ -930,7 +950,46 @@ private struct DismissibleNoticeBannerView: View {
     }
 }
 
-// MARK: - In-Overlay Anchored Popovers (Profile Switcher & Theme Studio)
+// MARK: - In-Overlay Anchored Dropdowns (Cards List, Profile Switcher & Theme Studio)
+
+private struct MasterListDropdownOverlayLayer: View {
+    let store: CanvasStore
+
+    var body: some View {
+        if store.isMasterListDropdownOpen {
+            let usable = store.usableCanvasSize
+            let bar = resolvedHudBarFrame(store: store, usableSize: usable)
+            let panelWidth: CGFloat = 356
+            let maxHeight = min(540, max(240, usable.height - 84))
+            let x = max(12, min(usable.width - panelWidth - 12, bar.midX - panelWidth / 2))
+            let belowY = bar.maxY + 8
+            let fitsBelow = (belowY + min(maxHeight, 320) <= usable.height - 12)
+            let y: CGFloat = fitsBelow
+                ? belowY
+                : max(12, bar.minY - min(maxHeight, 440) - 8)
+            let availableHeight = fitsBelow
+                ? min(maxHeight, max(200, usable.height - belowY - 12))
+                : min(maxHeight, max(200, bar.minY - 20))
+
+            ZStack(alignment: .topLeading) {
+                Color.black.opacity(0.001)
+                    .ignoresSafeArea()
+                    .trackOverlayFocusSurface(.none, layerPriority: 52)
+                    .onTapGesture {
+                        store.isMasterListDropdownOpen = false
+                        if store.focusedSurface == .masterList || store.focusedSurface == .modal {
+                            store.clearFocusedSurface()
+                        }
+                    }
+
+                MasterListDropdownView(store: store, maxHeight: availableHeight)
+                    .trackOverlayFocusSurface(.masterList, layerPriority: 54)
+                    .offset(x: x, y: y)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+    }
+}
 
 private struct ProfileSwitcherOverlayLayer: View {
     let store: CanvasStore
@@ -1037,9 +1096,8 @@ private struct OverlayModalsLayer: View {
                 } content: {
                     CardTypePickerModalView(
                         store: store,
-                        onSelectType: { selectedType in
+                        onCreatedCard: { _ in
                             store.isNewCardTypePickerOpen = false
-                            _ = store.tryCreateCard(ofType: selectedType, openInEditor: true)
                         },
                         onDismiss: {
                             store.isNewCardTypePickerOpen = false

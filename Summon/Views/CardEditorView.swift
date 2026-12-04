@@ -21,7 +21,13 @@ struct CardEditorView: View {
     @Environment(\.resolvedTheme) private var theme
 
     private var baseFrame: CGRect {
-        GeometryAdapter.adaptedEditorFrame(
+        if let contextual = store.activeEditorAnchorFrame {
+            return GeometryAdapter.adaptedEditorFrame(
+                stored: contextual,
+                usableSize: store.usableCanvasSize
+            )
+        }
+        return GeometryAdapter.adaptedEditorFrame(
             stored: store.settings.editorFrame?.cgRect,
             usableSize: store.usableCanvasSize
         )
@@ -179,24 +185,9 @@ struct CardEditorView: View {
                                 )
                             }
 
-                            // 6. Show dedicated card & Sync to the cloud toggles (§7.1, UI Blueprint §3.1)
+                            // 6. Sync to the cloud toggle (canvas visibility toggling lives in the Cards list dropdown)
+                            let workspaceSynced = store.isProfileSyncEnabled(card.profileId)
                             VStack(spacing: 8) {
-                                Toggle(isOn: Binding(
-                                    get: { card.isDedicatedVisible },
-                                    set: { store.setDedicatedVisibility(cardId: card.id, isVisible: $0) }
-                                )) {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text("Show dedicated card on canvas")
-                                            .font(AppTypography.bodyMedium(scale))
-                                        Text("Hiding keeps the card usable in the master list, search, and references.")
-                                            .font(.system(size: 11.5 * scale.multiplier))
-                                            .foregroundStyle(.secondary)
-                                    }
-                                }
-                                .toggleStyle(.switch)
-
-                                let workspaceSynced = store.isProfileSyncEnabled(card.profileId)
-                                Divider().opacity(0.4)
                                 Toggle(isOn: Binding(
                                     get: { workspaceSynced && store.isCardSyncEnabled(card.id) },
                                     set: { store.requestToggleCardSync(cardId: card.id, enabled: $0) }
@@ -1048,7 +1039,7 @@ struct CardEditorView: View {
                 }
             case .image:
                 if let assetId = card.imageAssetId,
-                   let img = store.imageStore.thumbnail(for: assetId, maxPixelSize: 128) {
+                   let img = store.cachedThumbnailOrLoadAsync(for: assetId, maxPixelSize: 128) {
                     if card.showTitleOnCard {
                         VStack(spacing: 3) {
                             Image(nsImage: img)
@@ -1140,7 +1131,8 @@ struct CardEditorView: View {
     @ViewBuilder
     private func imageControlsSection() -> some View {
         let assetId = card.imageAssetId
-        let hasValidImage = assetId.flatMap { store.imageStore.thumbnail(for: $0, maxPixelSize: 256) } != nil
+        let _ = assetId.flatMap { store.cachedThumbnailOrLoadAsync(for: $0, maxPixelSize: 256) }
+        let isKnownMissing = assetId.map { store.imageStore.isThumbnailKnownMissingOrUnreadable(for: $0, maxPixelSize: 256) } ?? false
 
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
@@ -1186,7 +1178,7 @@ struct CardEditorView: View {
                 handleDroppedImage(providers: providers)
             }
 
-            if let assetId, !hasValidImage {
+            if let assetId, isKnownMissing {
                 HStack(spacing: 6) {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
@@ -1285,30 +1277,57 @@ struct CardEditorView: View {
             return
         }
 
-        do {
-            let assetId = try store.imageStore.importImage(from: url)
-            imageErrorBanner = nil
-            store.setCardImageAsset(cardId: card.id, assetId: assetId)
-        } catch {
-            imageErrorBanner = error.localizedDescription
-            if let fallback = fallbackModeOnCancel {
-                store.setCardLabelMode(cardId: card.id, mode: fallback)
+        let targetCardId = card.id
+        let imageStore = store.imageStore
+        Task.detached(priority: .userInitiated) {
+            let result = Result { try imageStore.importImage(from: url) }
+            await MainActor.run {
+                switch result {
+                case .success(let assetId):
+                    imageErrorBanner = nil
+                    store.setCardImageAsset(cardId: targetCardId, assetId: assetId)
+                case .failure(let error):
+                    imageErrorBanner = error.localizedDescription
+                    if let fallback = fallbackModeOnCancel {
+                        store.setCardLabelMode(cardId: targetCardId, mode: fallback)
+                    }
+                }
             }
         }
     }
 
     private func importImageFromClipboard() {
-        do {
-            let assetId = try store.imageStore.importImage(from: .general)
-            imageErrorBanner = nil
-            store.setCardImageAsset(cardId: card.id, assetId: assetId)
-        } catch {
-            imageErrorBanner = error.localizedDescription
+        let pb = NSPasteboard.general
+        let rawData: Data? = pb.data(forType: .png) ?? pb.data(forType: .tiff)
+        let fileURL: URL? = (pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL])?.first
+        let targetCardId = card.id
+        let imageStore = store.imageStore
+
+        Task.detached(priority: .userInitiated) {
+            let result: Result<String, Error>
+            if let rawData {
+                result = Result { try imageStore.importImage(data: rawData) }
+            } else if let fileURL {
+                result = Result { try imageStore.importImage(from: fileURL) }
+            } else {
+                result = .failure(ImageImportError.unsupportedFormat)
+            }
+            await MainActor.run {
+                switch result {
+                case .success(let assetId):
+                    imageErrorBanner = nil
+                    store.setCardImageAsset(cardId: targetCardId, assetId: assetId)
+                case .failure(let error):
+                    imageErrorBanner = error.localizedDescription
+                }
+            }
         }
     }
 
     private func handleDroppedImage(providers: [NSItemProvider]) -> Bool {
         guard let provider = providers.first else { return false }
+        let targetCardId = card.id
+        let imageStore = store.imageStore
 
         if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
             provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
@@ -1319,13 +1338,16 @@ struct CardEditorView: View {
                     url = item as? URL
                 }
                 guard let url else { return }
-                Task { @MainActor in
-                    do {
-                        let assetId = try store.imageStore.importImage(from: url)
-                        imageErrorBanner = nil
-                        store.setCardImageAsset(cardId: card.id, assetId: assetId)
-                    } catch {
-                        imageErrorBanner = error.localizedDescription
+                Task.detached(priority: .userInitiated) {
+                    let result = Result { try imageStore.importImage(from: url) }
+                    await MainActor.run {
+                        switch result {
+                        case .success(let assetId):
+                            imageErrorBanner = nil
+                            store.setCardImageAsset(cardId: targetCardId, assetId: assetId)
+                        case .failure(let error):
+                            imageErrorBanner = error.localizedDescription
+                        }
                     }
                 }
             }
@@ -1335,13 +1357,16 @@ struct CardEditorView: View {
         if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
             provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
                 guard let data else { return }
-                Task { @MainActor in
-                    do {
-                        let assetId = try store.imageStore.importImage(data: data)
-                        imageErrorBanner = nil
-                        store.setCardImageAsset(cardId: card.id, assetId: assetId)
-                    } catch {
-                        imageErrorBanner = error.localizedDescription
+                Task.detached(priority: .userInitiated) {
+                    let result = Result { try imageStore.importImage(data: data) }
+                    await MainActor.run {
+                        switch result {
+                        case .success(let assetId):
+                            imageErrorBanner = nil
+                            store.setCardImageAsset(cardId: targetCardId, assetId: assetId)
+                        case .failure(let error):
+                            imageErrorBanner = error.localizedDescription
+                        }
                     }
                 }
             }

@@ -7,6 +7,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   buildClaudeControlResponseFrame,
+  createClaudeCodeSessionParser,
   parseClaudeCodeNDJSONLine,
   parseCodexJSONLLine,
 } from '../../src/main/ai/agentHarnessAdapters';
@@ -128,6 +129,37 @@ describe('Wave 2 AI Suite & Token Metrics (Windows)', () => {
       events: [{ type: 'assistant_delta', text: 'Ollama' }],
       done: true,
     });
+
+    // Stateful Claude session parser deduplicates --include-partial-messages deltas against finalized assistant frames
+    // and extracts array-of-blocks tool_result payloads cleanly.
+    const sessionParser = createClaudeCodeSessionParser();
+    expect(
+      sessionParser(
+        '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"Plan..."}}}',
+      ),
+    ).toEqual([{ type: 'thinking_delta', text: 'Plan...' }]);
+    expect(
+      sessionParser(
+        '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Hello "}}}',
+      ),
+    ).toEqual([{ type: 'assistant_delta', text: 'Hello ' }]);
+    expect(
+      sessionParser(
+        '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"world"}}}',
+      ),
+    ).toEqual([{ type: 'assistant_delta', text: 'world' }]);
+    const finalizedEvents = sessionParser(
+      '{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"Plan..."},{"type":"text","text":"Hello world"},{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"ls"}}]}}',
+    );
+    expect(finalizedEvents).toEqual([
+      { type: 'tool_started', id: 'toolu_1', name: 'Bash', summary: 'ls' },
+    ]);
+    const toolResultEvents = sessionParser(
+      '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_1","content":[{"type":"text","text":"README.md"}]}]}}',
+    );
+    expect(toolResultEvents).toEqual([
+      { type: 'tool_finished', id: 'toolu_1', outputPreview: 'README.md', isError: false },
+    ]);
 
     // OQ-AI-05 strict HWND Auto-Paste abort guard
     expect(shouldPerformWindowsAutoPaste(5001, 5001, 1000)).toBe(true);

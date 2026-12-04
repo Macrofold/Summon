@@ -733,24 +733,23 @@ struct ContentPanelSurfaceModifier: ViewModifier {
             )
             .clipShape(shape)
             .overlay(ThemeMaterialRimOverlay(cornerRadius: radius, theme: theme, increasedContrast: contrast == .increased))
-            .overlay {
-                if isFocused {
-                    shape
-                        .strokeBorder(theme.accent.opacity(theme.isDark ? 0.72 : 0.62), lineWidth: 1.5)
-                        .allowsHitTesting(false)
-                }
-            }
-            // Sharp contact shadow + diffuse realistic elevation shadow
-            .shadow(color: Color.black.opacity(theme.isDark ? 0.34 : 0.09), radius: 2, x: 0, y: 1)
+            // Native macOS focus hierarchy: active windows cast a deeper, richer elevation shadow;
+            // inactive windows settle with a flatter, softer shadow (no heavy full-border accent outline).
             .shadow(
-                color: Color.black.opacity(theme.palette.shadowOpacity * 0.78),
-                radius: elevation,
+                color: Color.black.opacity(isFocused ? (theme.isDark ? 0.44 : 0.14) : (theme.isDark ? 0.20 : 0.05)),
+                radius: isFocused ? 3 : 1.5,
                 x: 0,
-                y: elevation * 0.38
+                y: isFocused ? 1.5 : 0.5
             )
             .shadow(
-                color: glowColor.opacity(hasGlow ? (theme.isDark ? 0.22 : 0.08) : 0),
-                radius: hasGlow ? elevation * 0.95 : 0,
+                color: Color.black.opacity(theme.palette.shadowOpacity * (isFocused ? 1.05 : 0.48)),
+                radius: isFocused ? elevation * 1.28 : elevation * 0.55,
+                x: 0,
+                y: isFocused ? elevation * 0.48 : elevation * 0.22
+            )
+            .shadow(
+                color: glowColor.opacity(hasGlow ? (isFocused ? (theme.isDark ? 0.24 : 0.10) : (theme.isDark ? 0.10 : 0.04)) : 0),
+                radius: hasGlow ? (isFocused ? elevation * 0.95 : elevation * 0.50) : 0,
                 x: 0,
                 y: 0
             )
@@ -798,11 +797,18 @@ struct ThemedCardSurfaceModifier: ViewModifier {
                 ZStack {
                     shape
                         .fill(bgColor.opacity(fillOpacity))
+                        // Subtle macOS-style contact + elevation shadow depth reflecting focus & drag state
                         .shadow(
-                            color: Color.black.opacity(isDragging ? 0.30 : (isHovered ? 0.22 : 0.14)),
-                            radius: isDragging ? 20 : (isHovered ? 13 : 8),
+                            color: Color.black.opacity(isDragging ? 0.24 : (isFocused ? 0.18 : 0.06)),
+                            radius: isDragging ? 4 : (isFocused ? 2.5 : 1),
                             x: 0,
-                            y: isDragging ? 10 : (isHovered ? 6 : 3)
+                            y: isDragging ? 2 : (isFocused ? 1 : 0.5)
+                        )
+                        .shadow(
+                            color: Color.black.opacity(isDragging ? 0.34 : (isFocused ? 0.28 : (isHovered ? 0.19 : 0.11))),
+                            radius: isDragging ? 22 : (isFocused ? 16 : (isHovered ? 11 : 6)),
+                            x: 0,
+                            y: isDragging ? 11 : (isFocused ? 7 : (isHovered ? 4.5 : 2))
                         )
                     ThemeMaterialTextureLayer(materialStyle: material, isDark: isCardDark)
                         .clipShape(shape)
@@ -813,7 +819,7 @@ struct ThemedCardSurfaceModifier: ViewModifier {
 
     @ViewBuilder
     private func cardBorderOverlay(shape: RoundedRectangle, isCardDark: Bool, material: ThemeMaterialStyle) -> some View {
-        if isJustCopied || isFocused {
+        if isJustCopied {
             shape.strokeBorder(theme.accent.opacity(0.85), lineWidth: 1.75)
         } else {
             ZStack {
@@ -1170,6 +1176,7 @@ struct SummonTooltipOverlayHost: View {
                 bubbleSize = size
             }
             .offset(x: clampedX, y: yPos)
+            .id(tip.id)
             .allowsHitTesting(false)
             .zIndex(999)
         }

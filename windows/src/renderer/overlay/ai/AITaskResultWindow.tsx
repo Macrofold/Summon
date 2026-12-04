@@ -1,10 +1,241 @@
 // Movable/resizable AI Task Result & Follow-Up Chat Window (`EXP07`, `ai-task-cards.md` §4).
 // Registered with `browserManager` WebContentsView occlusion so native webviews never bleed above it.
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AITaskPayload, Card } from '../../../shared/types';
 import { IconGlyph } from '../../components/IconGlyph';
 import { useCanvasStore } from '../../store/useCanvasStore';
+
+type MarkdownBlock =
+  | { kind: 'code'; language: string; code: string }
+  | { kind: 'heading'; level: number; text: string }
+  | { kind: 'quote'; text: string }
+  | { kind: 'list'; items: string[] }
+  | { kind: 'paragraph'; text: string };
+
+function parseLightweightMarkdown(raw: string): MarkdownBlock[] {
+  const lines = raw.replace(/\r\n/g, '\n').split('\n');
+  const blocks: MarkdownBlock[] = [];
+  let i = 0;
+  let para: string[] = [];
+
+  const flushPara = () => {
+    const joined = para.join('\n').trim();
+    if (joined) blocks.push({ kind: 'paragraph', text: joined });
+    para = [];
+  };
+
+  while (i < lines.length) {
+    const line = lines[i];
+    const fence = line.match(/^```([\w.+-]*)\s*$/);
+    if (fence) {
+      flushPara();
+      const lang = fence[1] || '';
+      const codeLines: string[] = [];
+      i++;
+      while (i < lines.length && !/^```\s*$/.test(lines[i])) {
+        codeLines.push(lines[i]);
+        i++;
+      }
+      if (i < lines.length) i++;
+      blocks.push({ kind: 'code', language: lang, code: codeLines.join('\n') });
+      continue;
+    }
+
+    const heading = line.match(/^(#{1,4})\s+(.+)$/);
+    if (heading) {
+      flushPara();
+      blocks.push({ kind: 'heading', level: heading[1].length, text: heading[2].trim() });
+      i++;
+      continue;
+    }
+
+    if (/^>\s?/.test(line)) {
+      flushPara();
+      const quoteLines: string[] = [];
+      while (i < lines.length && /^>\s?/.test(lines[i])) {
+        quoteLines.push(lines[i].replace(/^>\s?/, ''));
+        i++;
+      }
+      blocks.push({ kind: 'quote', text: quoteLines.join('\n') });
+      continue;
+    }
+
+    if (/^\s*[-*•]\s+/.test(line)) {
+      flushPara();
+      const items: string[] = [];
+      while (i < lines.length && /^\s*[-*•]\s+/.test(lines[i])) {
+        items.push(lines[i].replace(/^\s*[-*•]\s+/, ''));
+        i++;
+      }
+      blocks.push({ kind: 'list', items });
+      continue;
+    }
+
+    if (!line.trim()) {
+      flushPara();
+      i++;
+      continue;
+    }
+
+    para.push(line);
+    i++;
+  }
+  flushPara();
+  return blocks;
+}
+
+function extractLinksAndFiles(markdown: string): { links: string[]; files: string[] } {
+  const linkSet = new Set<string>();
+  const fileSet = new Set<string>();
+  const urlRe = /https?:\/\/[^\s<>()\]"']+/g;
+  for (const m of markdown.matchAll(urlRe)) {
+    linkSet.add(m[0].replace(/[.,;:!?]+$/, ''));
+  }
+  const fileRe = /(?:^|[\s(`"'])((?:[A-Za-z]:\\|\/|~\/|\.\.?\/)[\w./\\-]+\.[A-Za-z0-9]{1,10}(?::\d+)?)/g;
+  for (const m of markdown.matchAll(fileRe)) {
+    const candidate = m[1];
+    if (!candidate.startsWith('//')) fileSet.add(candidate);
+  }
+  return { links: Array.from(linkSet).slice(0, 8), files: Array.from(fileSet).slice(0, 8) };
+}
+
+const RichAssistantMarkdown: React.FC<{
+  markdown: string;
+  onCopy: (text: string, toast: string) => void;
+}> = ({ markdown, onCopy }) => {
+  const blocks = useMemo(() => parseLightweightMarkdown(markdown), [markdown]);
+  const { links, files } = useMemo(() => extractLinksAndFiles(markdown), [markdown]);
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13, lineHeight: 1.5, userSelect: 'text' }}>
+      {blocks.map((block, idx) => {
+        if (block.kind === 'code') {
+          return (
+            <div
+              key={idx}
+              style={{
+                borderRadius: 8,
+                border: '1px solid var(--border)',
+                background: 'var(--bg-panel)',
+                overflow: 'hidden',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  padding: '4px 10px',
+                  borderBottom: '1px solid var(--border)',
+                  background: 'var(--bg-header)',
+                  fontSize: 11,
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                <span style={{ fontFamily: 'monospace' }}>{block.language || 'code'}</span>
+                <button
+                  type="button"
+                  className="summon-btn"
+                  style={{ padding: '1px 7px', fontSize: 10.5 }}
+                  onClick={() => onCopy(block.code, 'Copied code block')}
+                >
+                  Copy
+                </button>
+              </div>
+              <pre
+                style={{
+                  margin: 0,
+                  padding: '9px 11px',
+                  overflowX: 'auto',
+                  fontFamily: 'monospace',
+                  fontSize: 12,
+                  lineHeight: 1.45,
+                }}
+              >
+                {block.code}
+              </pre>
+            </div>
+          );
+        }
+        if (block.kind === 'heading') {
+          const sizes = [15.5, 14.5, 13.5, 13];
+          return (
+            <div key={idx} style={{ fontWeight: 700, fontSize: sizes[block.level - 1] ?? 13, marginTop: 2 }}>
+              {block.text}
+            </div>
+          );
+        }
+        if (block.kind === 'quote') {
+          return (
+            <div
+              key={idx}
+              style={{
+                borderLeft: '2.5px solid var(--accent)',
+                paddingLeft: 10,
+                color: 'var(--text-secondary)',
+                whiteSpace: 'pre-wrap',
+              }}
+            >
+              {block.text}
+            </div>
+          );
+        }
+        if (block.kind === 'list') {
+          return (
+            <ul key={idx} style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 3 }}>
+              {block.items.map((item, j) => (
+                <li key={j}>{item}</li>
+              ))}
+            </ul>
+          );
+        }
+        return (
+          <div key={idx} style={{ whiteSpace: 'pre-wrap' }}>
+            {block.text}
+          </div>
+        );
+      })}
+
+      {(files.length > 0 || links.length > 0) && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
+          {files.map((filePath) => (
+            <button
+              key={`f:${filePath}`}
+              type="button"
+              className="summon-btn"
+              title={`Click or right-click to copy path: ${filePath}`}
+              style={{ padding: '2px 8px', fontSize: 11, fontFamily: 'monospace' }}
+              onClick={() => onCopy(filePath, 'Copied file path')}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                onCopy(filePath, 'Copied file path');
+              }}
+            >
+              📄 {filePath}
+            </button>
+          ))}
+          {links.map((url) => (
+            <button
+              key={`u:${url}`}
+              type="button"
+              className="summon-btn"
+              title={`Click to open · Right-click to copy: ${url}`}
+              style={{ padding: '2px 8px', fontSize: 11, color: 'var(--accent)' }}
+              onClick={() => void window.summon.browserOpenExternal(url)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                onCopy(url, 'Copied link');
+              }}
+            >
+              ↗ {url.replace(/^https?:\/\//, '').slice(0, 44)}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
 
 export interface AITaskResultWindowProps {
   card: Card;
@@ -17,7 +248,8 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
   const showToast = useCanvasStore((s) => s.showToast);
 
   const [showRawLog, setShowRawLog] = useState(false);
-  const [expandedTraceIds, setExpandedTraceIds] = useState<Record<string, boolean>>({});
+  const [expandedThinkingIds, setExpandedThinkingIds] = useState<Record<string, boolean>>({});
+  const [expandedToolGroupIds, setExpandedToolGroupIds] = useState<Record<string, boolean>>({});
   const [replyDraft, setReplyDraft] = useState('');
   const [dirtyConfirm, setDirtyConfirm] = useState<{
     branchName: string;
@@ -90,7 +322,9 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
           display: 'flex',
           flexDirection: 'column',
           overflow: 'hidden',
-          outline: isFocusedSurface ? '1.5px solid var(--accent)' : undefined,
+          boxShadow: isFocusedSurface
+            ? '0 22px 54px rgba(0, 0, 0, 0.56), 0 4px 14px rgba(0, 0, 0, 0.32)'
+            : '0 8px 22px rgba(0, 0, 0, 0.24)',
         }}
         onPointerDown={(e) => {
           e.stopPropagation();
@@ -108,6 +342,8 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
             gap: 10,
             cursor: 'grab',
             userSelect: 'none',
+            opacity: isFocusedSurface ? 1 : 0.62,
+            filter: isFocusedSurface ? 'none' : 'saturate(0.35)',
           }}
           onPointerDown={(e) => {
             if (e.button !== 0 || (e.target as HTMLElement).closest('button, input')) return;
@@ -321,8 +557,11 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
 
             {messages.map((msg) => {
               const isUser = msg.role === 'user';
-              const hasTrace = Boolean(msg.thinkingText) || msg.toolCalls.length > 0;
-              const traceOpen = Boolean(expandedTraceIds[msg.id]);
+              const hasThinking = Boolean(msg.thinkingText.trim());
+              const thinkingOpen = Boolean(expandedThinkingIds[msg.id]);
+              const tools = msg.toolCalls;
+              const toolsCollapsedByDefault = tools.length > 3;
+              const toolsExpanded = expandedToolGroupIds[msg.id] ?? !toolsCollapsedByDefault;
               return (
                 <div
                   key={msg.id}
@@ -333,7 +572,7 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
                     border: '1px solid var(--border)',
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: 6,
+                    gap: 8,
                   }}
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -355,37 +594,105 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
                     )}
                   </div>
 
-                  {hasTrace && (
-                    <div>
+                  {!isUser && hasThinking && (
+                    <div
+                      style={{
+                        borderRadius: 7,
+                        border: '1px solid var(--border)',
+                        background: 'var(--bg-panel)',
+                        padding: '6px 9px',
+                      }}
+                    >
                       <button
                         type="button"
-                        className="summon-btn"
-                        style={{ padding: '2px 8px', fontSize: 11 }}
-                        onClick={() => setExpandedTraceIds((prev) => ({ ...prev, [msg.id]: !prev[msg.id] }))}
+                        style={{
+                          background: 'transparent',
+                          border: 'none',
+                          padding: 0,
+                          fontSize: 11.5,
+                          fontWeight: 600,
+                          color: 'var(--text-secondary)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 6,
+                        }}
+                        onClick={() => setExpandedThinkingIds((prev) => ({ ...prev, [msg.id]: !prev[msg.id] }))}
                       >
-                        {traceOpen ? '▾' : '▸'}{' '}
-                        {[msg.thinkingText ? 'Thinking' : null, msg.toolCalls.length ? `${msg.toolCalls.length} tool steps` : null]
-                          .filter(Boolean)
-                          .join(' · ')}
+                        <span>{thinkingOpen ? '▾' : '▸'}</span>
+                        <span>Thinking</span>
                       </button>
-                      {traceOpen && (
+                      {thinkingOpen && (
                         <div
                           style={{
                             marginTop: 6,
-                            padding: 8,
-                            borderRadius: 7,
-                            background: 'var(--bg-panel)',
                             fontSize: 11.5,
-                            fontFamily: 'monospace',
+                            lineHeight: 1.45,
                             whiteSpace: 'pre-wrap',
                             color: 'var(--text-secondary)',
+                            userSelect: 'text',
                           }}
                         >
                           {msg.thinkingText}
-                          {msg.toolCalls.map((t) => (
-                            <div key={t.id} style={{ marginTop: 4 }}>
-                              <strong>{t.name}:</strong> {t.summary}
-                              {t.outputPreview && <div style={{ opacity: 0.75 }}>{t.outputPreview}</div>}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {!isUser && tools.length > 0 && (
+                    <div
+                      style={{
+                        borderRadius: 7,
+                        border: '1px solid var(--border)',
+                        background: 'var(--bg-panel)',
+                        padding: '6px 9px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 5,
+                      }}
+                    >
+                      <button
+                        type="button"
+                        style={{
+                          background: 'transparent',
+                          border: 'none',
+                          padding: 0,
+                          fontSize: 11.5,
+                          fontWeight: 600,
+                          color: 'var(--text-secondary)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 6,
+                        }}
+                        onClick={() =>
+                          setExpandedToolGroupIds((prev) => ({ ...prev, [msg.id]: !toolsExpanded }))
+                        }
+                      >
+                        <span>{toolsExpanded ? '▾' : '▸'}</span>
+                        <span>
+                          {tools.length === 1 ? '1 tool call' : `${tools.length} tool calls`}
+                        </span>
+                      </button>
+                      {toolsExpanded && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                          {tools.map((t) => (
+                            <div
+                              key={t.id}
+                              style={{
+                                fontSize: 11.5,
+                                fontFamily: 'monospace',
+                                color: t.isError ? '#ef4444' : 'var(--text-secondary)',
+                                paddingLeft: 8,
+                                borderLeft: `2px solid ${t.isError ? '#ef4444' : 'var(--border)'}`,
+                              }}
+                            >
+                              <div>
+                                <strong>{t.name}</strong> {t.summary}
+                              </div>
+                              {t.outputPreview && (
+                                <div style={{ opacity: 0.78, whiteSpace: 'pre-wrap', marginTop: 2 }}>
+                                  {t.outputPreview}
+                                </div>
+                              )}
                             </div>
                           ))}
                         </div>
@@ -393,9 +700,23 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
                     </div>
                   )}
 
-                  <div style={{ fontSize: 13, lineHeight: 1.5, whiteSpace: 'pre-wrap', userSelect: 'text' }}>
-                    {msg.markdown || (!isUser && status === 'running' ? runState?.statusSubtitle || 'Working…' : '')}
-                  </div>
+                  {isUser ? (
+                    <div style={{ fontSize: 13, lineHeight: 1.5, whiteSpace: 'pre-wrap', userSelect: 'text' }}>
+                      {msg.markdown}
+                    </div>
+                  ) : msg.markdown ? (
+                    <RichAssistantMarkdown
+                      markdown={msg.markdown}
+                      onCopy={(text, toast) => {
+                        void window.summon.writePlainClipboard(text);
+                        showToast(toast);
+                      }}
+                    />
+                  ) : (
+                    <div style={{ fontSize: 13, lineHeight: 1.5, color: 'var(--text-secondary)' }}>
+                      {status === 'running' ? runState?.statusSubtitle || 'Working…' : ''}
+                    </div>
+                  )}
                 </div>
               );
             })}

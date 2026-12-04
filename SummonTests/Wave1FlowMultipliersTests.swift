@@ -276,4 +276,62 @@ final class Wave1FlowMultipliersTests: XCTestCase {
         XCTAssertNil(store.errorBanner)
         XCTAssertNil(store.errorBannerDurationSeconds)
     }
+
+    @MainActor
+    func testCardsDropdownStaticTypeOrderRememberedColorAndContextualEditorAnchor() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("SummonUXFlow-\(UUID().uuidString)")
+        let store = CanvasStore(persistence: CanvasStorePersistence(baseDirectory: dir))
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        store.usableCanvasSize = CGSize(width: 1440, height: 900)
+
+        // 1. CardTypePickerCatalog preserves fixed deterministic order regardless of recency
+        let initialOrder = CardTypePickerCatalog.fixedOrderedTypes
+        let initialSections = CardTypePickerCatalog.sections(matching: "").flatMap(\.types)
+
+        let customBg = "#1F4E5F"
+        let customFg = "#F4FAFC"
+        let draft = CanvasStore.NewCardCreationDraft(
+            cardType: .aiTask,
+            title: "Audit API",
+            cardDescription: "Checks edge cases",
+            backgroundColorHex: customBg,
+            foregroundColorHex: customFg,
+            colorPresetId: nil,
+            typePayload: CardPayload.defaultPayload(for: .aiTask)
+        )
+        let created = try store.tryCreateConfiguredCard(draft: draft).get()
+        XCTAssertEqual(created.title, "Audit API")
+        XCTAssertEqual(created.backgroundColorHex, customBg)
+        XCTAssertEqual(created.foregroundColorHex, customFg)
+        // Unified creation modal creates directly on canvas without jumping to Edit Card
+        XCTAssertNil(store.editingCardId)
+
+        // Order never shifts even after creating an AI Task; instead AI Task gets an in-place Recent badge
+        XCTAssertEqual(CardTypePickerCatalog.fixedOrderedTypes, initialOrder)
+        XCTAssertEqual(CardTypePickerCatalog.sections(matching: "").flatMap(\.types), initialSections)
+        XCTAssertTrue(store.recentCardTypeBadgeSet(withinDays: 7, maxCount: 3).contains(.aiTask))
+
+        // 2. Last created card color is remembered for subsequent new cards
+        let remembered = store.preferredNewCardColor(for: .snippet)
+        XCTAssertEqual(remembered.backgroundHex, customBg)
+        XCTAssertEqual(remembered.foregroundHex, customFg)
+
+        // 3. Cards dropdown toggles cleanly and closes on topmost Escape / modal dismissal
+        XCTAssertFalse(store.isMasterListDropdownOpen)
+        store.toggleMasterListDropdown()
+        XCTAssertTrue(store.isMasterListDropdownOpen)
+        XCTAssertTrue(store.hasActiveModalOrPopover)
+        XCTAssertTrue(store.closeTopmostModal())
+        XCTAssertFalse(store.isMasterListDropdownOpen)
+
+        // 4. Opening Edit Card computes a contextual anchor frame adjacent to the card
+        store.openEditor(for: created.id)
+        XCTAssertEqual(store.editingCardId, created.id)
+        let anchor = try XCTUnwrap(store.activeEditorAnchorFrame)
+        let cardFrame = GeometryAdapter.adaptedCardFrame(stored: created.frame.cgRect, usableSize: store.usableCanvasSize)
+        XCTAssertFalse(anchor.intersects(cardFrame))
+        store.closeEditor()
+        XCTAssertNil(store.activeEditorAnchorFrame)
+    }
 }

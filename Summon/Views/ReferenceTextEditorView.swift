@@ -178,7 +178,7 @@ struct EmbeddedReferenceInlineView: View {
             if let card {
                 CardVisualBadgeView(
                     card: card,
-                    imageStore: store.imageStore,
+                    store: store,
                     style: .embeddedReference(foregroundColor: fgColor)
                 )
             } else {

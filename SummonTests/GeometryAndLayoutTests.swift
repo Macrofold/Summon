@@ -199,4 +199,35 @@ final class GeometryAndLayoutTests: XCTestCase {
         XCTAssertLessThanOrEqual(pRight.x + smallCard.width, usable.width - GeometryAdapter.screenMargin)
         XCTAssertLessThanOrEqual(pRight.y + smallCard.height, usable.height - GeometryAdapter.screenMargin)
     }
+
+    func testContextualEditorFramePrefersRightThenLeftThenBelowThenAbove() {
+        let usable = CGSize(width: 1440, height: 900)
+        let editorSize = CGSize(width: 500, height: 580)
+        let gap: CGFloat = 14
+
+        // 1. Card near left → editor opens cleanly on the RIGHT with 14-pt gap
+        let leftCard = CGRect(x: 80, y: 120, width: 220, height: 140)
+        let rightResult = GeometryAdapter.contextualEditorFrame(near: leftCard, preferredSize: editorSize, usableSize: usable, gap: gap)
+        XCTAssertEqual(rightResult.minX, leftCard.maxX + gap, accuracy: 0.5)
+        XCTAssertEqual(rightResult.minY, leftCard.minY, accuracy: 0.5)
+        XCTAssertFalse(rightResult.intersects(leftCard))
+
+        // 2. Card near right edge → right doesn't fit, so editor opens cleanly on the LEFT
+        let rightCard = CGRect(x: 1120, y: 120, width: 240, height: 140)
+        let leftResult = GeometryAdapter.contextualEditorFrame(near: rightCard, preferredSize: editorSize, usableSize: usable, gap: gap)
+        XCTAssertEqual(leftResult.maxX, rightCard.minX - gap, accuracy: 0.5)
+        XCTAssertFalse(leftResult.intersects(rightCard))
+
+        // 3. Wide card spanning center near top → neither side fits, so editor opens BELOW
+        let topWideCard = CGRect(x: 320, y: 40, width: 800, height: 120)
+        let belowResult = GeometryAdapter.contextualEditorFrame(near: topWideCard, preferredSize: editorSize, usableSize: usable, gap: gap)
+        XCTAssertEqual(belowResult.minY, topWideCard.maxY + gap, accuracy: 0.5)
+        XCTAssertFalse(belowResult.intersects(topWideCard))
+
+        // 4. Wide card spanning center near bottom → below doesn't fit, so editor opens ABOVE
+        let bottomWideCard = CGRect(x: 320, y: 740, width: 800, height: 120)
+        let aboveResult = GeometryAdapter.contextualEditorFrame(near: bottomWideCard, preferredSize: editorSize, usableSize: usable, gap: gap)
+        XCTAssertEqual(aboveResult.maxY, bottomWideCard.minY - gap, accuracy: 0.5)
+        XCTAssertFalse(aboveResult.intersects(bottomWideCard))
+    }
 }

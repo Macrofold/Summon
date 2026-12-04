@@ -228,21 +228,13 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
             )
         }
 
-        // Safe outward File Board drag (`EXP04`, `EXP-W3-FILE-DRAG`): fade to alpha 0 + click-through while
-        // keeping panel ordered-in until OS drag finishes so the underlying drop target accepts the file!
+        // Safe outward File Board drag (`EXP04`, `EXP-W3-FILE-DRAG`): hide immediately (alpha 0 + click-through)
+        // while keeping panel ordered-in until OS drag finishes so the underlying drop target accepts the file!
         store.onFadeOverlayForFileDrag = { [weak self] in
             guard let self, let panel = self.panel else { return }
             self.isOutwardFileDragActive = true
             panel.ignoresMouseEvents = true
-            let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-            if reduceMotion {
-                panel.alphaValue = 0.0
-            } else {
-                NSAnimationContext.runAnimationGroup { context in
-                    context.duration = 0.10
-                    panel.animator().alphaValue = 0.0
-                }
-            }
+            panel.alphaValue = 0.0
         }
 
         store.onFinishOverlayFileDrag = { [weak self] shouldHideOverlay in
@@ -437,14 +429,10 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
         let visibleFrame = targetScreen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
 
         let panel = ensurePanel(frame: visibleFrame)
-        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
 
         let frameChanged = (panel.frame != visibleFrame)
         let appearanceChanged = applyAppearancePreference(to: panel)
 
-        // Prepare window frame, appearance, and SwiftUI layout while hidden at alpha 0 so the behind-window
-        // blur and tint commit cleanly on first mount / display change without wasting full-tree redraws on repeat opens.
-        panel.alphaValue = reduceMotion ? 1.0 : 0.0
         if frameChanged {
             panel.setFrame(visibleFrame, display: false)
         }
@@ -459,15 +447,19 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
 
         installLocalEventMonitors()
 
+        // Pre-layout & flush strictly on initial paint or display/appearance change while hidden,
+        // then reveal instantaneously (0 ms) — skipping 12+ WindowServer full-screen backdrop-blur alpha-fade frames!
         if !hasCompletedInitialPaint || frameChanged || appearanceChanged {
+            panel.alphaValue = 0.0
             panel.contentView?.layoutSubtreeIfNeeded()
             panel.displayIfNeeded()
             CATransaction.flush()
             hasCompletedInitialPaint = true
         }
 
-        // 4. Present with snappy 110 ms ease-out fade-in (or instant under Reduce Motion) (§4.3)
+        // 4. Instant (0 ms) reveal (§4.3) — zero lingering blur fade frames.
         // CRITICAL: In Hold-to-Peek (makeKeyImmediately == false), NEVER call panel.makeKey() so underlying app keeps focus!
+        panel.alphaValue = 1.0
         panel.orderFrontRegardless()
         if makeKeyImmediately {
             panel.makeKey()
@@ -487,13 +479,6 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
                 if store.activeDescriptionCardId != nil {
                     store.activeDescriptionCardId = nil
                 }
-            }
-        }
-        if !reduceMotion {
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.11
-                context.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
-                panel.animator().alphaValue = 1.0
             }
         }
     }
@@ -561,36 +546,14 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
             return
         }
 
-        // For Auto-Paste (⌘V), resign key and order out immediately so WindowServer returns key-window focus
-        // to the target app's input field cleanly without fighting an active fade animation.
-        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        if reduceMotion || autoPasteAfterRestore {
-            panel.resignKey()
-            panel.alphaValue = 0.0
-            panel.orderOut(nil)
-            isAnimatingOut = false
-            store.finalizeOverlayDismiss()
-            finalizeRestoreAndPaste()
-        } else {
-            // Match fade-in's crisp ease-out curve (100 ms) so fade-out drops away immediately instead of lingering.
-            let duration = fastFadeOverride ?? 0.10
-            panel.resignKey()
-            NSAnimationContext.runAnimationGroup({ context in
-                context.duration = duration
-                context.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
-                panel.animator().alphaValue = 0.0
-            }, completionHandler: { [weak self] in
-                Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    if !self.stateMachine.state.isVisible {
-                        panel.orderOut(nil)
-                        self.store.finalizeOverlayDismiss()
-                    }
-                    self.isAnimatingOut = false
-                    finalizeRestoreAndPaste()
-                }
-            })
-        }
+        // Instant (0 ms) dismiss: resign key and order out immediately so WindowServer skips
+        // 12+ full-screen backdrop-blur fade frames and returns focus to the target app cleanly.
+        panel.resignKey()
+        panel.alphaValue = 0.0
+        panel.orderOut(nil)
+        isAnimatingOut = false
+        store.finalizeOverlayDismiss()
+        finalizeRestoreAndPaste()
     }
 
     func applyAppearancePreference(_ preference: AppearancePreference) {

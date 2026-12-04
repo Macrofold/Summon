@@ -1,155 +1,202 @@
 import SwiftUI
 import AppKit
 
-/// Movable, independently resizable floating master list containing every card in the active profile (§11, §2.3).
-struct MasterListView: View {
+/// Dropdown card list anchored to the top Control Bar (replaces the always-on-screen floating Master List).
+/// Supports live filtering, click-to-focus + canvas glow flash, canvas show/hide eye toggles, `+ Zone`, and `+ New`.
+struct MasterListDropdownView: View {
     let store: CanvasStore
-    let displayFrame: CGRect
+    let maxHeight: CGFloat
 
+    @State private var searchQuery: String = ""
+    @FocusState private var isSearchFocused: Bool
     @Environment(\.resolvedTheme) private var theme
-    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var filteredCards: [Card] {
+        let trimmed = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let all = store.activeProfileCardsSorted
+        guard !trimmed.isEmpty else { return all }
+        return all.filter { card in
+            card.title.lowercased().contains(trimmed)
+                || card.cardDescription.lowercased().contains(trimmed)
+                || card.cardType.displayName.lowercased().contains(trimmed)
+        }
+    }
 
     var body: some View {
         let scale = store.settings.readingTextScale
+        let cards = filteredCards
+        let totalCount = store.activeProfileCardsSorted.count
 
-        FloatingOverlayWindow(
-            store: store,
-            surface: .masterList,
-            layerPriority: 20,
-            subOrder: store.floatingWindowZOrderIndex(for: .masterList),
-            baseFrame: displayFrame,
-            minSize: Profile.minimumMasterListSize,
-            elevation: 20,
-            margin: GeometryAdapter.screenMargin,
-            onCommitFrame: { finalFrame in
-                store.commitMasterListFrame(finalFrame)
-            },
-            header: {
-                // Header: entire top bar is draggable via FloatingOverlayWindow!
-                headerBar(scale: scale)
-            },
-            content: {
-                VStack(spacing: 0) {
-                    Divider()
-                        .opacity(theme.isDark ? 0.5 : 0.7)
+        VStack(spacing: 0) {
+            // Header bar with title, count, + Zone, and + New Card
+            headerBar(scale: scale, totalCount: totalCount)
 
-                    // Scrollable virtualized card list preserving per-profile scroll position (§11, §14.2)
-                    if store.activeProfileCardsSorted.isEmpty {
-                        emptyProfileState(scale: scale)
-                    } else {
-                        ScrollView(.vertical, showsIndicators: true) {
-                            LazyVStack(alignment: .leading, spacing: 2) {
-                                ForEach(store.activeProfileCardsSorted) { card in
-                                    MasterListRowView(card: card, store: store)
+            // Instant filter input
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(theme.textTertiary)
+                TextField("Filter cards in \(store.activeProfile.name)…", text: $searchQuery)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(theme.textPrimary)
+                    .focused($isSearchFocused)
+                if !searchQuery.isEmpty {
+                    Button {
+                        searchQuery = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(theme.textTertiary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: max(7, theme.traits.controlCornerRadius - 1), style: .continuous)
+                    .fill(theme.inputBackground.opacity(theme.isDark ? 0.72 : 0.88))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: max(7, theme.traits.controlCornerRadius - 1), style: .continuous)
+                    .strokeBorder(theme.border, lineWidth: 0.85)
+            )
+            .padding(.horizontal, 12)
+            .padding(.bottom, 8)
+
+            Divider()
+                .opacity(theme.isDark ? 0.5 : 0.7)
+
+            // Scrollable virtualized card list preserving per-profile scroll position when unfiltered
+            if totalCount == 0 {
+                emptyProfileState(scale: scale)
+                    .frame(height: 184)
+            } else if cards.isEmpty {
+                VStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 20))
+                        .foregroundStyle(theme.textTertiary)
+                    Text("No cards match “\(searchQuery)”")
+                        .font(AppTypography.secondary(scale))
+                        .foregroundStyle(theme.textSecondary)
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: 120)
+            } else {
+                ScrollView(.vertical, showsIndicators: true) {
+                    LazyVStack(alignment: .leading, spacing: 2) {
+                        ForEach(cards) { card in
+                            MasterListRowView(card: card, store: store)
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
+                    .background {
+                        if searchQuery.isEmpty {
+                            ScrollPositionBridge(
+                                profileId: store.activeProfileId,
+                                savedOffset: store.activeProfile.masterListScrollOffset,
+                                onOffsetChanged: { newOffset in
+                                    store.commitMasterListScrollOffset(newOffset)
                                 }
-                            }
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 6)
-                            .background(
-                                ScrollPositionBridge(
-                                    profileId: store.activeProfileId,
-                                    savedOffset: store.activeProfile.masterListScrollOffset,
-                                    onOffsetChanged: { newOffset in
-                                        store.commitMasterListScrollOffset(newOffset)
-                                    }
-                                )
                             )
                         }
                     }
                 }
+                .frame(maxHeight: max(180, maxHeight - 104))
             }
-        )
+        }
+        .frame(width: 356)
+        .fixedSize(horizontal: false, vertical: true)
+        .contentPanelSurface(cornerRadius: 15, elevation: 26, isFocused: true)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Master list for profile \(store.activeProfile.name)")
+        .accessibilityLabel("Cards list for profile \(store.activeProfile.name)")
     }
 
-    // MARK: - Header & Profile Switcher (§2.3, §11)
+    // MARK: - Header
 
     @ViewBuilder
-    private func headerBar(scale: ReadingTextScale) -> some View {
+    private func headerBar(scale: ReadingTextScale, totalCount: Int) -> some View {
         HStack(spacing: 8) {
-            // Active profile switcher button (renders via in-overlay popover layer)
-            Button {
-                store.toggleProfileSwitcher(from: .masterList)
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "square.stack.3d.up")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.secondary)
-                    Text(store.activeProfile.name)
-                        .font(AppTypography.title(scale, traits: theme.traits))
-                        .foregroundStyle(theme.textPrimary)
-                        .lineLimit(1)
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundStyle(theme.textSecondary)
-                }
-                .padding(.horizontal, 9)
-                .padding(.vertical, 5)
-                .adaptiveGlassControl()
-                .contentShape(Rectangle())
+            HStack(spacing: 6) {
+                Image(systemName: "rectangle.stack")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(theme.accent)
+                Text("Cards")
+                    .font(AppTypography.title(scale, traits: theme.traits))
+                    .foregroundStyle(theme.textPrimary)
+                Text("\(totalCount)")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(theme.textSecondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1.5)
+                    .background(Capsule().fill(theme.subtleFill))
             }
-            .buttonStyle(.plain)
-            .layoutPriority(1)
-            .summonTooltip("Switch or manage profiles", subtitle: "Open profile switcher, Manage Profiles, or Starter Boards")
-            .accessibilityLabel("Profile switcher, active profile \(store.activeProfile.name)")
 
             Spacer(minLength: 8)
 
             // + Zone quick button (`EXP08b`)
             Button {
+                store.isMasterListDropdownOpen = false
                 _ = store.createSpatialZone()
             } label: {
-                Image(systemName: "rectangle.dashed.badge.record")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(theme.textSecondary)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 5)
-                    .adaptiveGlassControl(cornerRadius: 8)
+                HStack(spacing: 4) {
+                    Image(systemName: "rectangle.dashed")
+                        .font(.system(size: 11, weight: .medium))
+                    Text("Zone")
+                        .font(.system(size: 11.5, weight: .medium))
+                }
+                .foregroundStyle(theme.textSecondary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4.5)
+                .adaptiveGlassControl(cornerRadius: 8)
             }
             .buttonStyle(.plain)
-            .summonTooltip("New Spatial Zone", subtitle: "Create an organizing backdrop container card on the canvas")
+            .summonTooltip("New Spatial Zone", subtitle: "Create an organizing backdrop container on the canvas")
             .accessibilityLabel("New Spatial Zone")
 
-            // Single New Card action — opens Card Type selector (§6.5, §11)
+            // Single New Card action — opens unified Create New Card modal
             Button {
+                store.isMasterListDropdownOpen = false
                 store.isNewCardTypePickerOpen = true
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "plus")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 11.5, weight: .semibold))
                     Text("New")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.system(size: 11.5, weight: .semibold))
                 }
-                .foregroundStyle(theme.textPrimary)
+                .foregroundStyle(theme.accentText)
                 .padding(.horizontal, 9)
-                .padding(.vertical, 5)
-                .adaptiveGlassControl(cornerRadius: 8)
+                .padding(.vertical, 4.5)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(theme.accent))
             }
             .buttonStyle(.plain)
-            .layoutPriority(1)
             .summonTooltip("New Card", subtitle: "Create a new card in \(store.activeProfile.name)")
             .accessibilityLabel("New Card")
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 10)
+        .padding(.top, 11)
+        .padding(.bottom, 8)
     }
 
     @ViewBuilder
     private func emptyProfileState(scale: ReadingTextScale) -> some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 10) {
             Image(systemName: "square.on.square.dashed")
-                .font(.system(size: 28, weight: .light))
+                .font(.system(size: 26, weight: .light))
                 .foregroundStyle(.tertiary)
             Text("No cards in \(store.activeProfile.name)")
                 .font(AppTypography.bodyMedium(scale))
                 .foregroundStyle(.primary)
-            Text("Create a card to place on the canvas or keep in this list.")
+            Text("Create a card to place on the canvas or manage from this list.")
                 .font(AppTypography.secondary(scale))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 20)
             Button {
+                store.isMasterListDropdownOpen = false
                 store.isNewCardTypePickerOpen = true
             } label: {
                 Label("New Card", systemImage: "plus")
@@ -158,7 +205,7 @@ struct MasterListView: View {
             .controlSize(.regular)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(16)
+        .padding(14)
     }
 }
 
@@ -264,8 +311,9 @@ private struct MasterListRowView: View {
         let glowColor = ColorPalette.color(fromHex: store.settings.runningGlowColorHex)
 
         HStack(alignment: .center, spacing: 8) {
-            // Clicking a card in the Master List focuses it & briefly flashes its luminous glow (does NOT activate/copy/run it!)
+            // Clicking a card in the Cards dropdown focuses it, flashes its glow, and closes the dropdown cleanly
             Button {
+                store.isMasterListDropdownOpen = false
                 if card.isDedicatedVisible {
                     store.bringCardToFront(cardId: card.id)
                     store.flashCardGlow(cardId: card.id)
@@ -273,7 +321,7 @@ private struct MasterListRowView: View {
                 _ = store.focusSurface(.card(card.id))
             } label: {
                 HStack(alignment: .top, spacing: 8) {
-                    CardVisualBadgeView(card: card, imageStore: store.imageStore, style: .listRow)
+                    CardVisualBadgeView(card: card, store: store, style: .listRow)
                         .padding(.top, 2)
 
                     VStack(alignment: .leading, spacing: 2) {

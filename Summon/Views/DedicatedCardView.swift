@@ -16,6 +16,7 @@ struct DedicatedCardView: View {
     let onFocusCardChanged: (UUID, Bool) -> Void
 
     @State private var isHovering = false
+    @State private var isHoveringFocusBar = false
     @State private var isDragging = false
     @State private var dragStartOrigin: CGPoint?
     @State private var rawDragOrigin: CGPoint?
@@ -65,7 +66,9 @@ struct DedicatedCardView: View {
         let showInlineChecklist = card.cardType == .checklist && frame.width >= 170 && frame.height >= 110
         let showInlineFileBoard = card.cardType == .fileBoard && frame.width >= 170 && frame.height >= 110
         let isActionableHeaderCard = !showMiniTerm && !showInlineScratchpad && !showInlineChecklist && !showInlineFileBoard
-        let showHoverActionOverlay = isActionableHeaderCard && isHovering && !isDragging && !isResizing && !isJustCopied
+        let showHoverActionOverlay = isActionableHeaderCard && isHovering && !isHoveringFocusBar && !isDragging && !isResizing && !isJustCopied
+        let isFocused = isCardFocused || isFocusedSurface
+        let topFocusBarHeight: CGFloat = isCompact ? 18 : 24
 
         ZStack(alignment: .topLeading) {
             // 1. Tactile card surface + interactive body (Mini-Terminal / Scratchpad / Checklist / File Board / Header-Only)
@@ -79,7 +82,7 @@ struct DedicatedCardView: View {
                     )
                 } else if showInlineScratchpad || showInlineChecklist || showInlineFileBoard {
                     VStack(spacing: 0) {
-                        // Draggable top header strip
+                        // Draggable top focus strip (click focuses without activating; drag moves card)
                         HStack(spacing: 6) {
                             Spacer().frame(width: 24)
                             Text(card.title)
@@ -90,7 +93,8 @@ struct DedicatedCardView: View {
                         }
                         .frame(height: 28)
                         .contentShape(Rectangle())
-                        .gesture(cardDragAndClickGesture(currentDisplayFrame: frame))
+                        .onHover { isHoveringFocusBar = $0 }
+                        .gesture(cardDragAndClickGesture(currentDisplayFrame: frame, activateOnClick: false))
 
                         Divider().opacity(0.25)
 
@@ -103,15 +107,23 @@ struct DedicatedCardView: View {
                         }
                     }
                 } else {
-                    ZStack {
+                    ZStack(alignment: .top) {
                         cardHeaderSurface(size: frame.size, isCompact: isCompact)
                         if showHoverActionOverlay {
                             cardHoverActionOverlay(isCompact: isCompact, isRunning: isRunning)
-                                .transition(.opacity)
                         }
                     }
                     .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-                    .gesture(cardDragAndClickGesture(currentDisplayFrame: frame))
+                    .gesture(cardDragAndClickGesture(currentDisplayFrame: frame, activateOnClick: true))
+                    // Full-width top focus/drag bar: clicking anywhere along the top strip focuses/selects the card
+                    // without activating/copying/launching it; dragging moves the card.
+                    .overlay(alignment: .top) {
+                        Color.clear
+                            .frame(width: frame.width, height: topFocusBarHeight)
+                            .contentShape(Rectangle())
+                            .onHover { isHoveringFocusBar = $0 }
+                            .gesture(cardDragAndClickGesture(currentDisplayFrame: frame, activateOnClick: false))
+                    }
                 }
             }
             .frame(width: frame.width, height: frame.height)
@@ -120,9 +132,35 @@ struct DedicatedCardView: View {
                 cornerRadius: cornerRadius,
                 isHovered: isHovering,
                 isDragging: isDragging,
-                isFocused: isCardFocused || isFocusedSurface,
+                isFocused: isFocused,
                 isJustCopied: isJustCopied
             )
+
+            // 1.5 Hover-revealed subtle 1px centered fading top focus-bar divider (instant 0 ms appear/disappear)
+            if isHovering && !isDragging && !isResizing {
+                let lineWidth = max(36, min(frame.width * 0.56, frame.width - (isCompact ? 46 : 68)))
+                let lineY: CGFloat = (showMiniTerm || showInlineScratchpad || showInlineChecklist || showInlineFileBoard)
+                    ? 27
+                    : topFocusBarHeight
+                Rectangle()
+                    .fill(
+                        LinearGradient(
+                            stops: [
+                                .init(color: .clear, location: 0.0),
+                                .init(color: fgColor.opacity(isHoveringFocusBar ? 0.52 : 0.28), location: 0.26),
+                                .init(color: fgColor.opacity(isHoveringFocusBar ? 0.68 : 0.38), location: 0.50),
+                                .init(color: fgColor.opacity(isHoveringFocusBar ? 0.52 : 0.28), location: 0.74),
+                                .init(color: .clear, location: 1.0)
+                            ],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
+                    .frame(width: lineWidth, height: 1)
+                    .frame(width: frame.width, alignment: .center)
+                    .offset(y: lineY)
+                    .allowsHitTesting(false)
+            }
 
             // 2. Native macOS 8-edge & corner invisible resize perimeter (WindowServer cursor rects + Shift-to-grid snap)
             EdgeResizeOverlay(
@@ -152,7 +190,7 @@ struct DedicatedCardView: View {
                 }
             )
 
-            // 3. Top-left Card Type corner badge + AI platform logo (with soft pulsating glow / Needs-Input / Ready pill)
+            // 3. Top-left Card Type corner badge + AI platform logo (brighter when focused, subtly faded when unfocused)
             let runtimeBadge = store.runtimeBadgeState(for: card)
             HStack(spacing: 4) {
                 CardTypeCornerBadgeView(
@@ -160,10 +198,12 @@ struct DedicatedCardView: View {
                     foregroundColor: fgColor,
                     isRunning: isRunning,
                     runningGlowHex: runtimeBadge == .needsInput ? "#F59E0B" : store.settings.runningGlowColorHex,
+                    isFocused: isFocused,
                     compact: isCompact
                 )
                 if let aiProviderId = cardAIProviderId {
                     PlatformBrandLogoView(providerId: aiProviderId, size: isCompact ? 15 : 18)
+                        .opacity(isFocused ? 1.0 : 0.68)
                 }
                 if runtimeBadge == .needsInput && !isCompact {
                     Text("Needs input")
@@ -218,9 +258,7 @@ struct DedicatedCardView: View {
                 }
                 if showEditControl {
                     pinButton(isCompact: isCompact)
-                        .transition(.opacity.combined(with: .scale(scale: 0.92)))
                     editButton(isCompact: isCompact)
-                        .transition(.opacity.combined(with: .scale(scale: 0.92)))
                 }
             }
             .padding(isCompact ? 5 : 8)
@@ -248,6 +286,9 @@ struct DedicatedCardView: View {
         .trackOverlayFocusSurface(.card(card.id), layerPriority: 10, subOrder: card.zIndex)
         .onHover { hovering in
             isHovering = hovering
+            if !hovering {
+                isHoveringFocusBar = false
+            }
             if !isDragging && !isResizing {
                 onHoverCardChanged(card.id, hovering)
             }
@@ -534,7 +575,8 @@ struct DedicatedCardView: View {
             }
             .frame(height: 26)
             .contentShape(Rectangle())
-            .gesture(cardDragAndClickGesture(currentDisplayFrame: displayFrame))
+            .onHover { isHoveringFocusBar = $0 }
+            .gesture(cardDragAndClickGesture(currentDisplayFrame: displayFrame, activateOnClick: false))
 
             // Real interactive SwiftTerm PTY directly inside the card (exclusive: never simultaneously in Pop-Out or Editor)
             if session.sandboxBlockedMessage != nil {
@@ -578,8 +620,7 @@ struct DedicatedCardView: View {
         let hasValidSymbol = card.labelMode == .icon && card.symbolName.map(SymbolCatalog.isSymbolAvailable) == true
         let resolvedImage: NSImage? = {
             guard card.labelMode == .image else { return nil }
-            _ = store.assetRefreshVersion
-            return card.imageAssetId.flatMap { store.imageStore.thumbnail(for: $0, maxPixelSize: 512) }
+            return card.imageAssetId.flatMap { store.cachedThumbnailOrLoadAsync(for: $0, maxPixelSize: 512) }
         }()
         let showTitle = card.showTitleOnCard || (!hasValidSymbol && resolvedImage == nil)
 
@@ -762,7 +803,10 @@ struct DedicatedCardView: View {
         store.activeSnapPoint = shiftHeld ? GeometryAdapter.activeSnapGuidePoint(for: resized, edge: edge) : nil
     }
 
-    private func cardDragAndClickGesture(currentDisplayFrame: CGRect) -> some Gesture {
+    private func cardDragAndClickGesture(
+        currentDisplayFrame: CGRect,
+        activateOnClick: Bool = true
+    ) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .named("canvasSpace"))
             .onChanged { value in
                 let distance = hypot(value.translation.width, value.translation.height)
@@ -807,8 +851,11 @@ struct DedicatedCardView: View {
                     liveOrigin = nil
                     store.activeSnapPoint = nil
                     store.isShiftSnappingActive = false
-                } else {
+                } else if activateOnClick {
                     store.activateCard(cardId: card.id, skipAutoPaste: NSEvent.modifierFlags.contains(.option))
+                } else {
+                    store.bringCardToFront(cardId: card.id)
+                    _ = store.focusSurface(.card(card.id))
                 }
             }
     }

@@ -76,12 +76,12 @@ button {
   background: var(--text-secondary, rgba(180, 188, 204, 0.7));
 }
 
-/* Overlay fade transitions (150 ms in / 125 ms out, instant under Reduce Motion) */
+/* Instant overlay reveal/dismiss (0 ms, no fade lag) */
 .overlay-root {
   position: fixed;
   inset: 0;
   opacity: 0;
-  transition: opacity 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: none;
 }
 
 .overlay-root.is-visible {

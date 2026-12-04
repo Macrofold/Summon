@@ -22,6 +22,7 @@
 		0A46870D7FDCDB1266F93E1D /* StoreKitBillingManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F45EA85DDCAA8080F248F8D /* StoreKitBillingManager.swift */; };
 		0A5BD2B8DECD64EB602DB48F /* ImageIO.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 18707D5B68C2F354DDB0F206 /* ImageIO.framework */; };
 		0A9E0610E7A1CA6C715C9180 /* BrowserSessionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = C821DF920F03F77B031DF78D /* BrowserSessionManager.swift */; };
+		0C29319B318ADEFB48E8E021 /* AIChatMessageViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AD5208B5A5FEE9AADE1FA83 /* AIChatMessageViews.swift */; };
 		0C4A3C7DA0ECB0474CB9D402 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 663B367BD241A6ACEE4DD443 /* Assets.xcassets */; };
 		0D244FDE582F32335A9A5B97 /* WorkspaceTrashModalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA7BC4571DDE34405A6A6B42 /* WorkspaceTrashModalView.swift */; };
 		0E7513FE435C76D9EC9EA681 /* OnboardingStarterBoardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FD1E76C9A45AADC9F9224F /* OnboardingStarterBoardView.swift */; };
@@ -221,6 +222,7 @@
 		F776C46315397485572A8F38 /* ReferenceResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FA8CBEB3DA599790418A7A9 /* ReferenceResolver.swift */; };
 		F80CEB9C974CDCA1E6B64457 /* SQLiteDatabase.swift in Sources */ = {isa = PBXBuildFile; fileRef = C35FC82E83D9CC4ACE3C3530 /* SQLiteDatabase.swift */; };
 		F8FB0616B0BEDEF56719F349 /* MasterListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DD98EC292CC2E6228A8B246 /* MasterListView.swift */; };
+		F969DCBAE39E5D1EA786FDF2 /* AIChatMessageViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AD5208B5A5FEE9AADE1FA83 /* AIChatMessageViews.swift */; };
 		FB68A68B31408A3C6684F01E /* TerminalSessionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34E7906269ECAC43A3D76879 /* TerminalSessionManager.swift */; };
 		FB98BF936024C902DF529948 /* SpatialZonesLayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B9B958B89D2E7A400F87C4E /* SpatialZonesLayerView.swift */; };
 		FC58079AB446A0E521190006 /* StarterBoards in Resources */ = {isa = PBXBuildFile; fileRef = 45BF7ED24985FAE51005B0BA /* StarterBoards */; };
@@ -283,6 +285,7 @@
 		52293FFFC863C09B3A3D26DD /* StatusBarController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusBarController.swift; sourceTree = "<group>"; };
 		5462535CD72409AD32E9B33D /* SymbolCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SymbolCatalog.swift; sourceTree = "<group>"; };
 		58DD71963D862ADEB23F3D2A /* SnippetDiffEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnippetDiffEngine.swift; sourceTree = "<group>"; };
+		5AD5208B5A5FEE9AADE1FA83 /* AIChatMessageViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIChatMessageViews.swift; sourceTree = "<group>"; };
 		61D0863FD49027DA1DB1E62B /* QuickLookUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuickLookUI.framework; path = System/Library/Frameworks/QuickLookUI.framework; sourceTree = SDKROOT; };
 		64DF5C462E259152EB263AF9 /* Carbon.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Carbon.framework; path = System/Library/Frameworks/Carbon.framework; sourceTree = SDKROOT; };
 		663B367BD241A6ACEE4DD443 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -548,6 +551,7 @@
 			isa = PBXGroup;
 			children = (
 				92EA3EB46E65692146EDEA41 /* AICardEditorSections.swift */,
+				5AD5208B5A5FEE9AADE1FA83 /* AIChatMessageViews.swift */,
 				CCA87BF379FC5254B35F4E91 /* AIQuickChatWindowView.swift */,
 				3BEFBF5881A93CBB8BF9CC28 /* AISettingsTabView.swift */,
 				0ADC07EF62226B588D35E4C0 /* AITaskResultWindowView.swift */,
@@ -817,6 +821,7 @@
 			files = (
 				DF6F06A629B676090B57683B /* AIAgentRegistry.swift in Sources */,
 				92A8D02451E61F5A85C8C664 /* AICardEditorSections.swift in Sources */,
+				0C29319B318ADEFB48E8E021 /* AIChatMessageViews.swift in Sources */,
 				9875E7C19725A87CFCB6817C /* AIQuickChatManager.swift in Sources */,
 				EAFD38C2B1AAF377BE0E27C1 /* AIQuickChatWindowView.swift in Sources */,
 				CA15E33080F60E6DA830066D /* AISettingsTabView.swift in Sources */,
@@ -909,6 +914,7 @@
 			files = (
 				CCA54FB1A378225E9DC2A58F /* AIAgentRegistry.swift in Sources */,
 				93B6FDBE9CBB3759C7C52E86 /* AICardEditorSections.swift in Sources */,
+				F969DCBAE39E5D1EA786FDF2 /* AIChatMessageViews.swift in Sources */,
 				AFF0FB7AAB91834025D38FF9 /* AIQuickChatManager.swift in Sources */,
 				8C4F8008BA341DD910CD472F /* AIQuickChatWindowView.swift in Sources */,
 				E0CD8AF62F58BD1E63EBF639 /* AISettingsTabView.swift in Sources */,

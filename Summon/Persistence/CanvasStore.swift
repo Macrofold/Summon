@@ -263,12 +263,14 @@ public final class CanvasStore {
 
     // Editor & Back Stack (§7.1, §7.2)
     public var editingCardId: UUID?
+    public var activeEditorAnchorFrame: CGRect?
     public var editorBackStack: [EditorHistoryEntry] = []
     public var currentEditorCaretLocation: Int = 0
     public var editorReloadVersion: Int = 0
 
-    // Transient Picker States (for innermost Escape dismissal §4.2)
+    // Transient Picker & Dropdown States (for innermost Escape dismissal §4.2)
     public var isNewCardTypePickerOpen: Bool = false
+    public var isMasterListDropdownOpen: Bool = false
     public var isAtPickerOpen: Bool = false
     public var isIconPickerOpen: Bool = false
     public var isThemePickerOpen: Bool = false
@@ -468,8 +470,38 @@ public final class CanvasStore {
 
         rebuildAllDerivedIndexes()
         rebuildActiveProfileCaches()
+        if !isXCTest {
+            preloadActiveProfileThumbnailsAsync()
+        }
 
         self.syncCoordinator.attach(to: self, startBackgroundObservers: startSyncObservers ?? !isXCTest)
+    }
+
+    /// UI-safe thumbnail lookup: returns immediately from memory cache or kicks off off-main-actor ImageIO decoding
+    /// and bumps `assetRefreshVersion` on `@MainActor` when ready. Zero disk I/O ever touches `@MainActor`.
+    public func cachedThumbnailOrLoadAsync(for assetId: String, maxPixelSize: Int = 512) -> NSImage? {
+        _ = assetRefreshVersion
+        return imageStore.cachedThumbnailOrLoadAsync(for: assetId, maxPixelSize: maxPixelSize) { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.assetRefreshVersion &+= 1
+            }
+        }
+    }
+
+    /// Pre-warms label image thumbnails for the active profile strictly off `@MainActor` (boot & profile switches).
+    public func preloadActiveProfileThumbnailsAsync() {
+        let assetIds = activeProfileCardsSorted.compactMap { card -> String? in
+            guard card.labelMode == .image else { return nil }
+            return card.imageAssetId
+        }
+        guard !assetIds.isEmpty else { return }
+        let notify: @Sendable () -> Void = { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.assetRefreshVersion &+= 1
+            }
+        }
+        imageStore.preloadThumbnailsAsync(assetIds: assetIds, maxPixelSize: 512, onBatchLoaded: notify)
+        imageStore.preloadThumbnailsAsync(assetIds: assetIds, maxPixelSize: 64, onBatchLoaded: notify)
     }
 
     // MARK: - Computed Helpers
@@ -672,9 +704,11 @@ public final class CanvasStore {
             sealActiveEditingRevisionIfNeeded()
         }
         if editingCardId != nil { editingCardId = nil }
+        if activeEditorAnchorFrame != nil { activeEditorAnchorFrame = nil }
         if !editorBackStack.isEmpty { editorBackStack.removeAll() }
         if currentEditorCaretLocation != 0 { currentEditorCaretLocation = 0 }
         if isNewCardTypePickerOpen { isNewCardTypePickerOpen = false }
+        if isMasterListDropdownOpen { isMasterListDropdownOpen = false }
         if isAtPickerOpen { isAtPickerOpen = false }
         if isIconPickerOpen { isIconPickerOpen = false }
         if isThemePickerOpen { isThemePickerOpen = false }
@@ -877,9 +911,24 @@ public final class CanvasStore {
             }
         } else {
             isThemePickerOpen = false
+            isMasterListDropdownOpen = false
             profileSwitcherAnchor = anchor
             isProfileSwitcherOpen = true
             focusedSurface = .modal
+        }
+    }
+
+    public func toggleMasterListDropdown() {
+        if isMasterListDropdownOpen {
+            isMasterListDropdownOpen = false
+            if focusedSurface == .masterList || focusedSurface == .modal {
+                focusedSurface = .none
+            }
+        } else {
+            isProfileSwitcherOpen = false
+            isThemePickerOpen = false
+            isMasterListDropdownOpen = true
+            focusedSurface = .masterList
         }
     }
 
@@ -891,6 +940,7 @@ public final class CanvasStore {
             }
         } else {
             isProfileSwitcherOpen = false
+            isMasterListDropdownOpen = false
             isThemePickerOpen = true
             focusedSurface = .modal
         }
@@ -907,6 +957,7 @@ public final class CanvasStore {
             || isIconPickerOpen
             || isThemePickerOpen
             || isNewCardTypePickerOpen
+            || isMasterListDropdownOpen
             || pendingSyncOffTarget != nil
             || activeBasicLimitPrompt != nil
             || pendingFirstSignIn != nil
@@ -940,6 +991,7 @@ public final class CanvasStore {
             if isIconPickerOpen { isIconPickerOpen = false; return true }
             if isThemePickerOpen { isThemePickerOpen = false; return true }
             if isNewCardTypePickerOpen { isNewCardTypePickerOpen = false; return true }
+            if isMasterListDropdownOpen { isMasterListDropdownOpen = false; return true }
             if pendingSyncOffTarget != nil { pendingSyncOffTarget = nil; return true }
             if activeBasicLimitPrompt != nil { activeBasicLimitPrompt = nil; return true }
             if pendingFirstSignIn != nil { pendingFirstSignIn = nil; return true }
@@ -952,7 +1004,7 @@ public final class CanvasStore {
             if isProfileSwitcherOpen { isProfileSwitcherOpen = false; return true }
             return false
         }()
-        if closed && !hasActiveModalOrPopover && focusedSurface == .modal {
+        if closed && !hasActiveModalOrPopover && (focusedSurface == .modal || focusedSurface == .masterList) {
             focusedSurface = .none
         }
         return closed
@@ -1216,19 +1268,183 @@ public final class CanvasStore {
         activeProfileId = targetProfileId
         settings.lastSelectedProfileId = targetProfileId
         rebuildActiveProfileCaches()
+        preloadActiveProfileThumbnailsAsync()
 
         // 4. Persist last selected profile asynchronously to local.json (plus any already-dirty portable state).
         markDirtyAndCommitAsync(portable: false, local: true)
+    }
+
+    // MARK: - Last Created Card Color & In-Place Recent Card Types
+
+    public struct SavedCardColorChoice: Equatable, Sendable {
+        public let backgroundHex: String
+        public let foregroundHex: String
+        public let colorPresetId: String?
+
+        public init(backgroundHex: String, foregroundHex: String, colorPresetId: String?) {
+            self.backgroundHex = backgroundHex
+            self.foregroundHex = foregroundHex
+            self.colorPresetId = colorPresetId
+        }
+    }
+
+    public struct NewCardCreationDraft: Sendable {
+        public var cardType: CardType
+        public var title: String
+        public var cardDescription: String
+        public var backgroundColorHex: String
+        public var foregroundColorHex: String
+        public var colorPresetId: String?
+        public var segments: [ContentSegment]
+        public var terminalDirectory: String
+        public var terminalCommand: String
+        public var showMiniTerminalOnCard: Bool
+        public var browserURL: String
+        public var typePayload: CardPayload
+
+        public init(
+            cardType: CardType,
+            title: String,
+            cardDescription: String = "",
+            backgroundColorHex: String,
+            foregroundColorHex: String,
+            colorPresetId: String? = nil,
+            segments: [ContentSegment] = [],
+            terminalDirectory: String = "~",
+            terminalCommand: String = "",
+            showMiniTerminalOnCard: Bool = false,
+            browserURL: String = "https://google.com",
+            typePayload: CardPayload? = nil
+        ) {
+            self.cardType = cardType
+            self.title = title
+            self.cardDescription = cardDescription
+            self.backgroundColorHex = backgroundColorHex
+            self.foregroundColorHex = foregroundColorHex
+            self.colorPresetId = colorPresetId
+            self.segments = segments
+            self.terminalDirectory = terminalDirectory
+            self.terminalCommand = terminalCommand
+            self.showMiniTerminalOnCard = showMiniTerminalOnCard
+            self.browserURL = browserURL
+            self.typePayload = typePayload ?? CardPayload.defaultPayload(for: cardType)
+        }
+    }
+
+    private static let lastCreatedBgHexKey = "summon.lastCreatedCard.bgHex"
+    private static let lastCreatedFgHexKey = "summon.lastCreatedCard.fgHex"
+    private static let lastCreatedPresetIdKey = "summon.lastCreatedCard.presetId"
+    private static let recentCardTypeTimestampsKey = "summon.recentCardTypeTimestamps"
+
+    /// In-memory mirror of the last color used to create a card (also persisted in `UserDefaults` for live runs).
+    public private(set) var lastCreatedCardColor: SavedCardColorChoice? = {
+        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return nil }
+        let d = UserDefaults.standard
+        guard let bg = d.string(forKey: CanvasStore.lastCreatedBgHexKey),
+              let fg = d.string(forKey: CanvasStore.lastCreatedFgHexKey),
+              !bg.isEmpty, !fg.isEmpty else {
+            return nil
+        }
+        return SavedCardColorChoice(
+            backgroundHex: bg,
+            foregroundHex: fg,
+            colorPresetId: d.string(forKey: CanvasStore.lastCreatedPresetIdKey)
+        )
+    }()
+
+    /// Timestamps (epoch seconds) when each card type was last created — used solely for in-place `"Recent"` pills
+    /// without ever reordering the fixed card type picker grid.
+    public private(set) var recentCardTypeTimestamps: [String: Double] = {
+        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return [:] }
+        return (UserDefaults.standard.dictionary(forKey: CanvasStore.recentCardTypeTimestampsKey) as? [String: Double]) ?? [:]
+    }()
+
+    public func preferredNewCardColor(for cardType: CardType) -> SavedCardColorChoice {
+        if let last = lastCreatedCardColor {
+            return last
+        }
+        let preset = CardBehaviorRegistry.defaultColorPreset(for: cardType)
+        return SavedCardColorChoice(
+            backgroundHex: preset.backgroundHex,
+            foregroundHex: preset.foregroundHex,
+            colorPresetId: preset.id
+        )
+    }
+
+    public func recordLastCreatedCardColor(backgroundHex: String, foregroundHex: String, colorPresetId: String?) {
+        let normalizedBg = ColorPalette.normalizeHex(backgroundHex)
+        let normalizedFg = ColorPalette.normalizeHex(foregroundHex)
+        let choice = SavedCardColorChoice(
+            backgroundHex: normalizedBg,
+            foregroundHex: normalizedFg,
+            colorPresetId: colorPresetId
+        )
+        lastCreatedCardColor = choice
+        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
+        let d = UserDefaults.standard
+        d.set(normalizedBg, forKey: Self.lastCreatedBgHexKey)
+        d.set(normalizedFg, forKey: Self.lastCreatedFgHexKey)
+        if let presetId = colorPresetId {
+            d.set(presetId, forKey: Self.lastCreatedPresetIdKey)
+        } else {
+            d.removeObject(forKey: Self.lastCreatedPresetIdKey)
+        }
+    }
+
+    /// Returns the set of card types created within the recent window (default 7 days, capped at `maxCount`)
+    /// so the New Card modal can label them `"Recent"` in-place without changing their grid position.
+    public func recentCardTypeBadgeSet(
+        withinDays: Double = 7,
+        maxCount: Int = 3,
+        now: Date = Date()
+    ) -> Set<CardType> {
+        let cutoff = now.timeIntervalSince1970 - (withinDays * 86_400)
+        let valid = recentCardTypeTimestamps
+            .compactMap { rawKey, ts -> (CardType, Double)? in
+                guard ts >= cutoff, let type = CardType(rawValue: rawKey) else { return nil }
+                return (type, ts)
+            }
+            .sorted { $0.1 > $1.1 }
+            .prefix(maxCount)
+        return Set(valid.map(\.0))
+    }
+
+    private func recordCardTypeUsedNow(_ cardType: CardType) {
+        recentCardTypeTimestamps[cardType.rawValue] = Date().timeIntervalSince1970
+        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
+        UserDefaults.standard.set(recentCardTypeTimestamps, forKey: Self.recentCardTypeTimestampsKey)
     }
 
     // MARK: - Card Lifecycle & Editing
 
     @discardableResult
     public func createCard(ofType cardType: CardType = .snippet, openInEditor: Bool = true) -> Card {
+        let preferredColor = preferredNewCardColor(for: cardType)
+        let draft = NewCardCreationDraft(
+            cardType: cardType,
+            title: cardType.defaultTitle,
+            cardDescription: "",
+            backgroundColorHex: preferredColor.backgroundHex,
+            foregroundColorHex: preferredColor.foregroundHex,
+            colorPresetId: preferredColor.colorPresetId,
+            segments: [],
+            terminalDirectory: cardType == .terminal ? "~" : "",
+            terminalCommand: "",
+            showMiniTerminalOnCard: false,
+            browserURL: "https://google.com",
+            typePayload: CardPayload.defaultPayload(for: cardType)
+        )
+        return createConfiguredCard(draft: draft, openInEditor: openInEditor)
+    }
+
+    @discardableResult
+    public func createConfiguredCard(draft: NewCardCreationDraft, openInEditor: Bool = false) -> Card {
+        let cardType = draft.cardType
         let count = creationCounterByProfile[activeProfileId, default: activeProfileCardsSorted.count]
         creationCounterByProfile[activeProfileId] = count + 1
 
-        // Record card type as most recently used
+        // Record card type as recently used (for in-place "Recent" badge without reordering UI!)
+        recordCardTypeUsedNow(cardType)
         var updatedRecents = settings.recentCardTypes.filter { $0 != cardType }
         updatedRecents.insert(cardType, at: 0)
         if settings.recentCardTypes != updatedRecents {
@@ -1248,34 +1464,43 @@ public final class CanvasStore {
         )
         activeMaxZIndex += 1
 
-        let defaultPreset = CardBehaviorRegistry.defaultColorPreset(for: cardType)
-        let defaultPayload = CardPayload.defaultPayload(for: cardType)
+        let trimmedTitle = draft.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let finalTitle = trimmedTitle.isEmpty ? cardType.defaultTitle : trimmedTitle
+        let normalizedBg = ColorPalette.normalizeHex(draft.backgroundColorHex)
+        let normalizedFg = ColorPalette.normalizeHex(draft.foregroundColorHex)
+
+        // Remember this color so the next newly created card defaults to it automatically.
+        recordLastCreatedCardColor(
+            backgroundHex: normalizedBg,
+            foregroundHex: normalizedFg,
+            colorPresetId: draft.colorPresetId
+        )
 
         let card = Card(
             id: UUID(),
             profileId: activeProfileId,
             cardType: cardType,
-            title: cardType.defaultTitle,
-            cardDescription: "",
-            segments: [],
+            title: finalTitle,
+            cardDescription: draft.cardDescription.trimmingCharacters(in: .whitespacesAndNewlines),
+            segments: ContentSegment.normalized(draft.segments),
             labelMode: .text,
             showTitleOnCard: true,
             symbolName: nil,
             imageAssetId: nil,
-            terminalDirectory: cardType == .terminal ? "~" : "",
-            terminalCommand: "",
-            showMiniTerminalOnCard: false,
-            browserURL: "https://google.com",
+            terminalDirectory: cardType == .terminal ? TerminalPathNormalizer.normalizeForStorage(draft.terminalDirectory) : "",
+            terminalCommand: cardType == .terminal ? draft.terminalCommand : "",
+            showMiniTerminalOnCard: cardType == .terminal ? draft.showMiniTerminalOnCard : false,
+            browserURL: cardType == .browser ? draft.browserURL : "https://google.com",
             browserExpandedFrame: nil,
-            backgroundColorHex: defaultPreset.backgroundHex,
-            foregroundColorHex: defaultPreset.foregroundHex,
-            colorPresetId: defaultPreset.id,
+            backgroundColorHex: normalizedBg,
+            foregroundColorHex: normalizedFg,
+            colorPresetId: draft.colorPresetId,
             isDedicatedVisible: true,
             hasBeenDisplayedOnCanvas: true,
             frame: StoredRect(initialFrame),
             zIndex: activeMaxZIndex,
             presets: [],
-            typePayload: defaultPayload
+            typePayload: draft.typePayload
         )
 
         cardsById[card.id] = card
@@ -1291,6 +1516,9 @@ public final class CanvasStore {
 
         if openInEditor {
             openEditor(for: card.id, pushCurrentToBackStack: false)
+        } else {
+            _ = focusSurface(.card(card.id))
+            flashCardGlow(cardId: card.id)
         }
         return card
     }
@@ -1304,6 +1532,16 @@ public final class CanvasStore {
             return .failure(BasicLimitReachedError(kind: limit))
         }
         return .success(createCard(ofType: cardType, openInEditor: openInEditor))
+    }
+
+    @discardableResult
+    public func tryCreateConfiguredCard(draft: NewCardCreationDraft) -> Result<Card, BasicLimitReachedError> {
+        if enforcePlanLimits && !hasLocalProEntitlement && totalCardCount >= BasicLimitKind.maxBasicCards {
+            let limit = BasicLimitKind.cards(limit: BasicLimitKind.maxBasicCards)
+            activeBasicLimitPrompt = limit
+            return .failure(BasicLimitReachedError(kind: limit))
+        }
+        return .success(createConfiguredCard(draft: draft, openInEditor: false))
     }
 
     public func recordActivatedCard(_ cardId: UUID) {
@@ -2194,6 +2432,7 @@ public final class CanvasStore {
         sealActiveEditingRevisionIfNeeded()
         commitPendingSaveAsyncIfDirty()
         isNewCardTypePickerOpen = false
+        isMasterListDropdownOpen = false
         isAtPickerOpen = false
         isIconPickerOpen = false
         deleteBlockedParents = nil
@@ -2207,6 +2446,33 @@ public final class CanvasStore {
             ))
         } else if !pushCurrentToBackStack {
             editorBackStack.removeAll()
+        }
+
+        // Compute contextual placement right next to the target card whenever opening fresh (or switching cards).
+        let preferredSize = settings.editorFrame.map { CGSize(width: $0.width, height: $0.height) }
+            ?? CGSize(width: 500, height: 580)
+        if target.isDedicatedVisible && !pinnedCardIds.contains(target.id) {
+            let cardDisplayFrame = GeometryAdapter.adaptedCardFrame(
+                stored: target.frame.cgRect,
+                usableSize: usableCanvasSize
+            )
+            activeEditorAnchorFrame = GeometryAdapter.contextualEditorFrame(
+                near: cardDisplayFrame,
+                preferredSize: preferredSize,
+                usableSize: usableCanvasSize,
+                gap: 14,
+                margin: 12
+            )
+        } else {
+            activeEditorAnchorFrame = GeometryAdapter.adaptedEditorFrame(
+                stored: CGRect(
+                    x: (usableCanvasSize.width - preferredSize.width) / 2,
+                    y: (usableCanvasSize.height - preferredSize.height) / 2,
+                    width: preferredSize.width,
+                    height: preferredSize.height
+                ),
+                usableSize: usableCanvasSize
+            )
         }
 
         editingCardId = cardId
@@ -2246,6 +2512,7 @@ public final class CanvasStore {
         sealActiveEditingRevisionIfNeeded()
         commitPendingSaveAsyncIfDirty()
         editingCardId = nil
+        activeEditorAnchorFrame = nil
         editorBackStack.removeAll()
         currentEditorCaretLocation = 0
         isNewCardTypePickerOpen = false
@@ -2641,6 +2908,7 @@ public final class CanvasStore {
     }
 
     public func commitEditorFrame(_ frame: CGRect) {
+        activeEditorAnchorFrame = frame
         settings.editorFrame = StoredRect(frame)
         dirtyPortableSettingsFlag = true
         enqueuePreferencesUpsertIfSynced()
@@ -2914,9 +3182,11 @@ public final class CanvasStore {
         )
 
         let dismissCallback = onCopyConfirmedShouldDismiss
+        let willAutoPaste = !skipAutoPaste && AutoPasteService.isSupportedInBuild && settings.autoPasteEnabled
+        let dismissDelayNs: UInt64 = willAutoPaste ? 55_000_000 : 120_000_000
         toastDismissTask?.cancel()
         toastDismissTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 140_000_000)
+            try? await Task.sleep(nanoseconds: dismissDelayNs)
             guard let self else { return }
             guard self.currentInvocationToken == originatingInvocation,
                   self.activeProfileId == originatingProfileId,

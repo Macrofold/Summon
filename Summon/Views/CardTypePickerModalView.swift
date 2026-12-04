@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 private struct CardTypeTileFramePreferenceKey: PreferenceKey {
     static var defaultValue: [CardType: CGRect] { [:] }
@@ -35,14 +36,42 @@ private struct HoverPopoverCaretShape: Shape {
     }
 }
 
-/// Compact 3-column floating Card Type selector shown when creating a new card.
-/// Ordered by Most Recent within categories with instant typeahead filtering, 2D keyboard navigation,
-/// zero border clipping, and an instant custom-designed hover preview card for descriptions.
+/// Pure deterministic card-type ordering helper for the Create New Card modal.
+/// Card types NEVER shift position based on recency — preserving spatial muscle memory.
+/// Recently created types instead receive a subtle in-place `"Recent"` pill.
+public enum CardTypePickerCatalog {
+    public static var fixedOrderedTypes: [CardType] {
+        CardType.allCases
+    }
+
+    public static func sections(matching query: String) -> [(id: String, title: String?, types: [CardType])] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !trimmed.isEmpty {
+            let matches = fixedOrderedTypes.filter { type in
+                type.displayName.lowercased().contains(trimmed)
+                    || type.subtitle.lowercased().contains(trimmed)
+                    || type.searchKeywords.contains(trimmed)
+            }
+            return matches.isEmpty ? [] : [(id: "matches", title: nil, types: matches)]
+        }
+        return CardPickerCategory.allCases.compactMap { category in
+            let types = fixedOrderedTypes.filter { CardBehaviorRegistry.descriptor(for: $0).pickerCategory == category }
+            return types.isEmpty ? nil : (id: category.id, title: category.displayName, types: types)
+        }
+    }
+}
+
+/// Unified, fixed-centered 2-step "Create New Card" modal:
+/// - Step 1: Pick card type from a strictly static 3-column grid (in-place `"Recent"` badges, 0 ms instant hover)
+/// - Step 2: Configure title, description, type-specific fields, and color (defaulting to the last created color)
+///           inside the SAME centered modal and click "Create Card" directly onto the canvas.
 struct CardTypePickerModalView: View {
     let store: CanvasStore
-    let onSelectType: (CardType) -> Void
+    let onCreatedCard: (Card) -> Void
     let onDismiss: () -> Void
 
+    // Step 1 state
+    @State private var selectedStepType: CardType? = nil
     @State private var query: String = ""
     @State private var selectedIndex: Int = 0
     @State private var hoveredType: CardType?
@@ -50,44 +79,58 @@ struct CardTypePickerModalView: View {
     @State private var modalSize: CGSize = CGSize(width: 536, height: 420)
     @State private var hoverBubbleSize: CGSize = CGSize(width: 268, height: 84)
     @FocusState private var isSearchFocused: Bool
+    @FocusState private var isTitleFocused: Bool
+
+    // Step 2 configuration state
+    @State private var draftTitle: String = ""
+    @State private var draftDescription: String = ""
+    @State private var draftBackgroundHex: String = "#F6F7FA"
+    @State private var draftForegroundHex: String = "#1D2433"
+    @State private var draftColorPresetId: String? = nil
+
+    // Type-specific draft fields
+    @State private var snippetBody: String = ""
+    @State private var terminalDirectory: String = "~"
+    @State private var terminalCommand: String = ""
+    @State private var terminalShowMini: Bool = false
+    @State private var browserURL: String = "https://google.com"
+
+    @State private var aiProviderId: String = "agent:claude-code"
+    @State private var aiModelId: String = "default"
+    @State private var aiTaskPrompt: String = ""
+    @State private var aiTaskSystemInstructions: String = ""
+    @State private var aiTaskDeliveryMode: AITaskDeliveryMode = .openWindowLive
+    @State private var aiTaskNotifyMode: AITaskNotifyMode = .finishedOrInput
+    @State private var aiWorkingDirectory: String = "~"
+    @State private var aiWorktreeMode: AITaskWorktreeMode = .direct
+    @State private var aiChatWorktreeMode: AIChatWorktreeMode = .off
+    @State private var aiChatInitialPrompt: String = ""
+
+    @State private var fileBoardStorageMode: FileBoardStorageMode = .managed
+    @State private var fileBoardViewMode: FileBoardViewMode = .grid
+
+    @State private var scratchpadMarkdown: String = ""
+    @State private var scratchpadLocked: Bool = false
+
+    @State private var checklistSeparator: ChecklistOutputSeparator = .markdownBullets
+    @State private var checklistInitialItemsText: String = ""
+
+    @State private var launcherKind: LauncherKind = .url
+    @State private var launcherTarget: String = ""
+    @State private var launcherConfirm: Bool = false
+    @State private var launcherDismiss: Bool = true
+
+    @State private var macroDismissOnComplete: Bool = false
+    @State private var macroErrorPolicy: MacroErrorPolicy = .stopOnError
+
     @Environment(\.resolvedTheme) private var theme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let columnsPerRow: Int = 3
     private let gridColumns: [GridItem] = Array(repeating: GridItem(.flexible(), spacing: 8), count: 3)
     private let pickerCoordinateSpace = "cardTypePickerModalSpace"
 
-    private var orderedTypes: [CardType] {
-        var result: [CardType] = []
-        for recent in store.settings.recentCardTypes {
-            if !result.contains(recent) {
-                result.append(recent)
-            }
-        }
-        for fallback in CardType.allCases where !result.contains(fallback) {
-            result.append(fallback)
-        }
-        return result
-    }
-
-    private var trimmedQuery: String {
-        query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    }
-
-    /// Grouped sections matching visual row structure so 3-column Up/Down navigation matches what is on screen.
     private var visualSections: [(id: String, title: String?, types: [CardType])] {
-        if !trimmedQuery.isEmpty {
-            let matches = orderedTypes.filter { type in
-                type.displayName.lowercased().contains(trimmedQuery)
-                    || type.subtitle.lowercased().contains(trimmedQuery)
-                    || type.searchKeywords.contains(trimmedQuery)
-            }
-            return matches.isEmpty ? [] : [(id: "matches", title: nil, types: matches)]
-        }
-        return CardPickerCategory.allCases.compactMap { category in
-            let types = orderedTypes.filter { CardBehaviorRegistry.descriptor(for: $0).pickerCategory == category }
-            return types.isEmpty ? nil : (id: category.id, title: category.displayName, types: types)
-        }
+        CardTypePickerCatalog.sections(matching: query)
     }
 
     private var visualRows: [[CardType]] {
@@ -103,14 +146,38 @@ struct CardTypePickerModalView: View {
     }
 
     var body: some View {
+        let modalWidth = min(548, max(400, store.usableCanvasSize.width - 48))
+        let maxScrollHeight = min(460, max(240, store.usableCanvasSize.height - 210))
+
+        Group {
+            if let activeType = selectedStepType {
+                step2ConfigureView(for: activeType, modalWidth: modalWidth, maxScrollHeight: maxScrollHeight)
+            } else {
+                step1PickTypeView(modalWidth: modalWidth, maxScrollHeight: maxScrollHeight)
+            }
+        }
+        .onAppear {
+            selectedIndex = 0
+            hoveredType = nil
+            DispatchQueue.main.async {
+                isSearchFocused = true
+            }
+        }
+        .onChange(of: query) { _, _ in
+            selectedIndex = 0
+            hoveredType = nil
+        }
+    }
+
+    // MARK: - Step 1: Fixed-Order Card Type Selector (Zero Hover Delay)
+
+    @ViewBuilder
+    private func step1PickTypeView(modalWidth: CGFloat, maxScrollHeight: CGFloat) -> some View {
         let items = filteredTypes
         let sections = visualSections
-        let mostRecent = orderedTypes.first
-        let modalWidth = min(536, max(380, store.usableCanvasSize.width - 48))
-        let maxScrollHeight = min(460, max(220, store.usableCanvasSize.height - 210))
+        let recentBadges = store.recentCardTypeBadgeSet(withinDays: 7, maxCount: 3)
 
         VStack(alignment: .leading, spacing: 12) {
-            // Compact Header + Integrated Search Row
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("New Card")
@@ -124,7 +191,6 @@ struct CardTypePickerModalView: View {
 
                 Spacer(minLength: 8)
 
-                // Compact search filter pill
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 11, weight: .medium))
@@ -138,7 +204,7 @@ struct CardTypePickerModalView: View {
                         .focused($isSearchFocused)
                         .onSubmit {
                             if items.indices.contains(selectedIndex) {
-                                onSelectType(items[selectedIndex])
+                                advanceToConfigureStep(for: items[selectedIndex])
                             }
                         }
 
@@ -175,7 +241,6 @@ struct CardTypePickerModalView: View {
                 .accessibilityLabel("Cancel new card")
             }
 
-            // 3-Per-Row Compact Card Type Grid (padded inside ScrollView so strokes and shadows never clip)
             if items.isEmpty {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass")
@@ -209,7 +274,7 @@ struct CardTypePickerModalView: View {
                                             type: type,
                                             isSelected: flatIndex == selectedIndex,
                                             isHovered: hoveredType == type,
-                                            isRecent: type == mostRecent
+                                            isRecent: recentBadges.contains(type)
                                         )
                                         .background(
                                             GeometryReader { geo in
@@ -232,7 +297,6 @@ struct CardTypePickerModalView: View {
                             }
                         }
                     }
-                    // Generous inner margin inside ScrollView prevents left/right/vertical border clipping.
                     .padding(.horizontal, 4)
                     .padding(.vertical, 4)
                 }
@@ -240,7 +304,6 @@ struct CardTypePickerModalView: View {
                 .padding(.horizontal, -4)
             }
 
-            // Clean Footer with Keyboard Keycap Hints
             HStack(spacing: 10) {
                 HStack(spacing: 5) {
                     keycap("←")
@@ -252,7 +315,7 @@ struct CardTypePickerModalView: View {
                         .foregroundStyle(theme.textTertiary)
                     keycap("↵")
                         .padding(.leading, 4)
-                    Text("Create")
+                    Text("Next")
                         .font(.system(size: 10.5))
                         .foregroundStyle(theme.textTertiary)
                     keycap("Esc")
@@ -279,8 +342,7 @@ struct CardTypePickerModalView: View {
                     .onChange(of: geo.size) { _, newSize in modalSize = newSize }
             }
         )
-        .contentPanelSurface(cornerRadius: max(16, theme.traits.panelCornerRadius), elevation: 24)
-        // Instant custom UI hover-over placed OUTSIDE the clipped panel & ScrollView so it never clips
+        .contentPanelSurface(cornerRadius: max(16, theme.traits.panelCornerRadius), elevation: 26, isFocused: true)
         .overlay(alignment: .topLeading) {
             if let hoveredType, let tileRect = tileFrames[hoveredType] {
                 instantHoverCard(for: hoveredType, tileRect: tileRect)
@@ -292,17 +354,6 @@ struct CardTypePickerModalView: View {
         }
         .onPreferenceChange(CardPickerHoverBubbleSizeKey.self) { size in
             hoverBubbleSize = size
-        }
-        .onAppear {
-            selectedIndex = 0
-            hoveredType = nil
-            DispatchQueue.main.async {
-                isSearchFocused = true
-            }
-        }
-        .onChange(of: query) { _, _ in
-            selectedIndex = 0
-            hoveredType = nil
         }
         .onKeyPress(.rightArrow) {
             guard !items.isEmpty else { return .ignored }
@@ -324,10 +375,718 @@ struct CardTypePickerModalView: View {
         }
         .onKeyPress(.return) {
             if items.indices.contains(selectedIndex) {
-                onSelectType(items[selectedIndex])
+                advanceToConfigureStep(for: items[selectedIndex])
                 return .handled
             }
             return .ignored
+        }
+    }
+
+    // MARK: - Step 2: Same-Modal Card Configuration & Creation
+
+    @ViewBuilder
+    private func step2ConfigureView(for type: CardType, modalWidth: CGFloat, maxScrollHeight: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            // Header: Back to Type Grid + Selected Type + Close
+            HStack(spacing: 10) {
+                Button {
+                    selectedStepType = nil
+                    hoveredType = nil
+                    DispatchQueue.main.async { isSearchFocused = true }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 10.5, weight: .semibold))
+                        Text("Back")
+                            .font(.system(size: 12, weight: .medium))
+                    }
+                    .foregroundStyle(theme.textPrimary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(theme.subtleFill))
+                }
+                .buttonStyle(.plain)
+                .summonTooltip("Choose a different card type")
+
+                ZStack {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(theme.accent.opacity(0.16))
+                        .frame(width: 26, height: 26)
+                    Image(systemName: type.badgeIconName)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(theme.accent)
+                }
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("New \(type.displayName)")
+                        .font(.system(size: 14.5, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
+                        .foregroundStyle(theme.textPrimary)
+                    Text(type.subtitle)
+                        .font(.system(size: 11))
+                        .foregroundStyle(theme.textSecondary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 6)
+
+                Button(action: onDismiss) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(theme.textSecondary)
+                        .frame(width: 24, height: 24)
+                        .background(Circle().fill(theme.subtleFill))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Cancel new card")
+            }
+
+            Divider().opacity(0.45)
+
+            ScrollView(.vertical, showsIndicators: true) {
+                VStack(alignment: .leading, spacing: 12) {
+                    // Title
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Title")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(theme.textSecondary)
+                        TextField(type.defaultTitle, text: $draftTitle)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundStyle(theme.textPrimary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7)
+                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(theme.inputBackground))
+                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(theme.border, lineWidth: 0.9))
+                            .focused($isTitleFocused)
+                    }
+
+                    // Description
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Description (optional)")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(theme.textSecondary)
+                        TextField("Shown when hovering over the card…", text: $draftDescription)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(theme.textPrimary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7)
+                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(theme.inputBackground))
+                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(theme.border, lineWidth: 0.9))
+                    }
+
+                    // Type-specific settings
+                    typeSpecificCreationFields(for: type)
+
+                    // Compact Color Picker (automatically pre-filled with the last color used to create a card!)
+                    compactColorSection()
+                }
+                .padding(.vertical, 2)
+                .padding(.trailing, 4)
+            }
+            .frame(maxHeight: maxScrollHeight)
+
+            Divider().opacity(0.45)
+
+            // Footer: Cancel + Create Card
+            HStack(spacing: 10) {
+                Button("Cancel", action: onDismiss)
+                    .controlSize(.regular)
+
+                Spacer()
+
+                HStack(spacing: 4) {
+                    keycap("⌘↵")
+                    Text("Create")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(theme.textTertiary)
+                }
+
+                Button {
+                    submitCreateCard(ofType: type)
+                } label: {
+                    Label("Create \(type.displayName)", systemImage: "plus")
+                        .font(.system(size: 12.5, weight: .semibold))
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(theme.accent)
+                .controlSize(.regular)
+                .keyboardShortcut(.return, modifiers: .command)
+            }
+        }
+        .padding(18)
+        .frame(width: modalWidth)
+        .fixedSize(horizontal: false, vertical: true)
+        .contentPanelSurface(cornerRadius: max(16, theme.traits.panelCornerRadius), elevation: 26, isFocused: true)
+    }
+
+    @ViewBuilder
+    private func typeSpecificCreationFields(for type: CardType) -> some View {
+        switch type {
+        case .snippet:
+            VStack(alignment: .leading, spacing: 5) {
+                HStack {
+                    Text("Content")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(theme.textSecondary)
+                    Spacer()
+                    Text("Supports {{placeholders}} — edit card anytime to embed @ references")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(theme.textTertiary)
+                }
+                TextEditor(text: $snippetBody)
+                    .font(.system(size: 12.5))
+                    .frame(minHeight: 88, maxHeight: 140)
+                    .padding(6)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(theme.inputBackground))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(theme.border, lineWidth: 0.9))
+            }
+
+        case .terminal:
+            VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Working Directory")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(theme.textSecondary)
+                    HStack(spacing: 6) {
+                        TextField("~/Projects/my-app", text: $terminalDirectory)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 12, design: .monospaced))
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 6)
+                            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(theme.inputBackground))
+                            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(theme.border, lineWidth: 0.9))
+                        Button("Choose…") {
+                            pickDirectory { path in terminalDirectory = TerminalPathNormalizer.normalizeForStorage(path) }
+                        }
+                        .controlSize(.small)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Command on Card Click (optional)")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(theme.textSecondary)
+                    TextField("e.g. npm run dev, python3 -m http.server", text: $terminalCommand)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 12, design: .monospaced))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 6)
+                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(theme.inputBackground))
+                        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(theme.border, lineWidth: 0.9))
+                }
+                HStack {
+                    Text("Default View")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(theme.textSecondary)
+                    Spacer()
+                    Picker("", selection: $terminalShowMini) {
+                        Text("Pop-Out Window").tag(false)
+                        Text("Mini on Card").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 220)
+                }
+            }
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.035)))
+
+        case .browser:
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Home URL")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(theme.textSecondary)
+                TextField("https://google.com", text: $browserURL)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12.5))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(theme.inputBackground))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(theme.border, lineWidth: 0.9))
+            }
+
+        case .aiTask:
+            let groups = store.aiAgentRegistry.groupedOptions(for: .aiTask)
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Text("Agent / Model")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(theme.textSecondary)
+                        .frame(width: 96, alignment: .leading)
+                    PlatformBrandLogoView(providerId: aiProviderId, size: 17)
+                    Picker("", selection: Binding(
+                        get: { "\(aiProviderId)|\(aiModelId)" },
+                        set: { combined in
+                            let parts = combined.split(separator: "|", maxSplits: 1).map(String.init)
+                            if parts.count == 2 {
+                                aiProviderId = parts[0]
+                                aiModelId = parts[1]
+                            }
+                        }
+                    )) {
+                        let currentKey = "\(aiProviderId)|\(aiModelId)"
+                        let allKeys = Set(groups.flatMap(\.options).map(\.id))
+                        if !allKeys.contains(currentKey) {
+                            Text("\(aiProviderId) · \(aiModelId)").tag(currentKey)
+                        }
+                        ForEach(groups, id: \.category) { group in
+                            Section(group.category.displayTitle) {
+                                ForEach(group.options) { opt in
+                                    Text(opt.isReady ? opt.displayName : "\(opt.displayName) (Setup needed)")
+                                        .tag(opt.id)
+                                }
+                            }
+                        }
+                    }
+                    .labelsHidden()
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Task Prompt")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(theme.textSecondary)
+                    TextEditor(text: $aiTaskPrompt)
+                        .font(.system(size: 12.5))
+                        .frame(minHeight: 72, maxHeight: 116)
+                        .padding(6)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(theme.inputBackground))
+                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(theme.border, lineWidth: 0.9))
+                }
+
+                if aiProviderId.hasPrefix("agent:") {
+                    HStack(spacing: 6) {
+                        TextField("Working directory (~)", text: $aiWorkingDirectory)
+                            .textFieldStyle(.roundedBorder)
+                        Button("Choose…") {
+                            pickDirectory { path in aiWorkingDirectory = TerminalPathNormalizer.normalizeForStorage(path) }
+                        }
+                        .controlSize(.small)
+                    }
+                    Picker("Isolation", selection: $aiWorktreeMode) {
+                        ForEach(AITaskWorktreeMode.allCases, id: \.self) { m in
+                            Text(m.displayName).tag(m)
+                        }
+                    }
+                }
+
+                HStack(spacing: 10) {
+                    Picker("Delivery", selection: $aiTaskDeliveryMode) {
+                        ForEach(AITaskDeliveryMode.allCases, id: \.self) { m in
+                            Text(m.displayName).tag(m)
+                        }
+                    }
+                    Picker("Notify", selection: $aiTaskNotifyMode) {
+                        ForEach(AITaskNotifyMode.allCases, id: \.self) { m in
+                            Text(m.displayName).tag(m)
+                        }
+                    }
+                }
+            }
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.035)))
+
+        case .aiChat:
+            let groups = store.aiAgentRegistry.groupedOptions(for: .aiChat)
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Text("CLI Agent")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(theme.textSecondary)
+                        .frame(width: 82, alignment: .leading)
+                    PlatformBrandLogoView(providerId: aiProviderId, size: 17)
+                    Picker("", selection: Binding(
+                        get: { "\(aiProviderId)|\(aiModelId)" },
+                        set: { combined in
+                            let parts = combined.split(separator: "|", maxSplits: 1).map(String.init)
+                            if parts.count == 2 {
+                                aiProviderId = parts[0]
+                                aiModelId = parts[1]
+                            }
+                        }
+                    )) {
+                        let currentKey = "\(aiProviderId)|\(aiModelId)"
+                        let allKeys = Set(groups.flatMap(\.options).map(\.id))
+                        if !allKeys.contains(currentKey) {
+                            Text("\(aiProviderId) · \(aiModelId)").tag(currentKey)
+                        }
+                        ForEach(groups, id: \.category) { group in
+                            ForEach(group.options) { opt in
+                                Text(opt.isReady ? opt.displayName : "\(opt.displayName) (Setup needed)")
+                                    .tag(opt.id)
+                            }
+                        }
+                    }
+                    .labelsHidden()
+                }
+                HStack(spacing: 6) {
+                    TextField("Working directory (~)", text: $aiWorkingDirectory)
+                        .textFieldStyle(.roundedBorder)
+                    Button("Choose…") {
+                        pickDirectory { path in aiWorkingDirectory = TerminalPathNormalizer.normalizeForStorage(path) }
+                    }
+                    .controlSize(.small)
+                }
+                Toggle("Start each session in an isolated Git worktree", isOn: Binding(
+                    get: { aiChatWorktreeMode == .isolatedWorktree },
+                    set: { aiChatWorktreeMode = $0 ? .isolatedWorktree : .off }
+                ))
+                .toggleStyle(.switch)
+                TextField("Optional kickoff prompt or /command", text: $aiChatInitialPrompt)
+                    .textFieldStyle(.roundedBorder)
+            }
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.035)))
+
+        case .fileBoard:
+            VStack(alignment: .leading, spacing: 10) {
+                Picker("Default Storage", selection: $fileBoardStorageMode) {
+                    Text("Managed Vault Copy (≤ 25 MB)").tag(FileBoardStorageMode.managed)
+                    Text("Live Local Shortcut").tag(FileBoardStorageMode.shortcut)
+                }
+                HStack {
+                    Text("Layout")
+                        .font(.system(size: 12, weight: .medium))
+                    Spacer()
+                    Picker("", selection: $fileBoardViewMode) {
+                        Text("Grid").tag(FileBoardViewMode.grid)
+                        Text("List").tag(FileBoardViewMode.list)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 140)
+                }
+                Text("Drop files directly onto the File Board card on the canvas after creating it.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(theme.textSecondary)
+            }
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.035)))
+
+        case .scratchpad:
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Initial Note (optional)")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(theme.textSecondary)
+                TextEditor(text: $scratchpadMarkdown)
+                    .font(.system(size: 12.5))
+                    .frame(minHeight: 72, maxHeight: 110)
+                    .padding(6)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(theme.inputBackground))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(theme.border, lineWidth: 0.9))
+                Toggle("Read-Only Cheat Sheet Mode", isOn: $scratchpadLocked)
+                    .toggleStyle(.switch)
+            }
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.035)))
+
+        case .checklist:
+            VStack(alignment: .leading, spacing: 8) {
+                Picker("Output Separator", selection: $checklistSeparator) {
+                    ForEach(ChecklistOutputSeparator.allCases, id: \.self) { sep in
+                        Text(sep.displayName).tag(sep)
+                    }
+                }
+                Text("Initial Checklist Items (optional, one per line)")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(theme.textSecondary)
+                TextEditor(text: $checklistInitialItemsText)
+                    .font(.system(size: 12.5))
+                    .frame(minHeight: 68, maxHeight: 110)
+                    .padding(6)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(theme.inputBackground))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(theme.border, lineWidth: 0.9))
+            }
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.035)))
+
+        case .launcher:
+            VStack(alignment: .leading, spacing: 8) {
+                Picker("Kind", selection: $launcherKind) {
+                    ForEach(LauncherKind.allCases, id: \.self) { k in
+                        Text(k.displayName).tag(k)
+                    }
+                }
+                if launcherKind == .systemPreset {
+                    Picker("Workspace Action", selection: Binding(
+                        get: { launcherTarget.isEmpty ? "unpin_all" : launcherTarget },
+                        set: { launcherTarget = $0 }
+                    )) {
+                        Text("Unpin All Floating Cards").tag("unpin_all")
+                        Text("Clear Clipboard").tag("clear_clipboard")
+                        Text("Copy ISO Date/Time").tag("copy_datetime")
+                        ForEach(store.profiles) { p in
+                            Text("Switch Profile → \(p.name)").tag("switch_profile:\(p.id.uuidString)")
+                        }
+                    }
+                } else {
+                    HStack(spacing: 6) {
+                        TextField(launcherKind == .url ? "https://..." : (launcherKind == .appleShortcut ? "Exact Shortcut name" : "~/Projects or /Applications/App.app"), text: $launcherTarget)
+                            .textFieldStyle(.roundedBorder)
+                        if launcherKind == .openTarget {
+                            Button("Choose…") {
+                                let panel = NSOpenPanel()
+                                panel.canChooseFiles = true
+                                panel.canChooseDirectories = true
+                                panel.level = .floating
+                                if NativePanelPresenter.runModal(panel, store: store) == .OK, let url = panel.url {
+                                    launcherTarget = TerminalPathNormalizer.normalizeForStorage(url.path)
+                                }
+                            }
+                            .controlSize(.small)
+                        }
+                    }
+                }
+                Toggle("Confirm before launching", isOn: $launcherConfirm).toggleStyle(.switch)
+                Toggle("Dismiss Summon overlay after launching", isOn: $launcherDismiss).toggleStyle(.switch)
+            }
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.035)))
+
+        case .macro:
+            VStack(alignment: .leading, spacing: 8) {
+                Toggle("Dismiss Summon overlay when Macro completes", isOn: $macroDismissOnComplete)
+                    .toggleStyle(.switch)
+                Picker("On Step Error", selection: $macroErrorPolicy) {
+                    Text("Stop on first error").tag(MacroErrorPolicy.stopOnError)
+                    Text("Continue remaining steps").tag(MacroErrorPolicy.continue)
+                }
+                Text("Click Edit on the Macro card after creating it to add card steps, delays, or profile switches.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(theme.textSecondary)
+            }
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.035)))
+        }
+    }
+
+    @ViewBuilder
+    private func compactColorSection() -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Card Color")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(theme.textSecondary)
+                Spacer()
+                // Live tiny swatch preview
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(ColorPalette.color(fromHex: draftForegroundHex))
+                        .frame(width: 8, height: 8)
+                    Text(draftTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                         ? (selectedStepType?.defaultTitle ?? "Preview")
+                         : draftTitle)
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(ColorPalette.color(fromHex: draftForegroundHex))
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3.5)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(ColorPalette.color(fromHex: draftBackgroundHex)))
+                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.primary.opacity(0.16), lineWidth: 0.75))
+            }
+
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 5), spacing: 5) {
+                ForEach(ColorPalette.presets) { preset in
+                    let isSelected = (draftColorPresetId == preset.id)
+                        || (ColorPalette.normalizeHex(draftBackgroundHex) == ColorPalette.normalizeHex(preset.backgroundHex)
+                            && ColorPalette.normalizeHex(draftForegroundHex) == ColorPalette.normalizeHex(preset.foregroundHex))
+                    Button {
+                        draftBackgroundHex = preset.backgroundHex
+                        draftForegroundHex = preset.foregroundHex
+                        draftColorPresetId = preset.id
+                    } label: {
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(preset.foregroundColor)
+                                .frame(width: 8, height: 8)
+                            Text(preset.name)
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(preset.foregroundColor)
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 5)
+                        .background(RoundedRectangle(cornerRadius: 6.5, style: .continuous).fill(preset.backgroundColor))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                                .strokeBorder(isSelected ? theme.accent : Color.primary.opacity(0.14), lineWidth: isSelected ? 2 : 0.75)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            ColorSwatchRowView(
+                label: "Background",
+                swatches: ColorPalette.backgroundSwatches,
+                selectedHex: draftBackgroundHex,
+                onSelectHex: { hex in
+                    draftBackgroundHex = hex
+                    draftColorPresetId = nil
+                }
+            )
+
+            ColorSwatchRowView(
+                label: "Foreground",
+                swatches: ColorPalette.foregroundSwatches,
+                selectedHex: draftForegroundHex,
+                onSelectHex: { hex in
+                    draftForegroundHex = hex
+                    draftColorPresetId = nil
+                }
+            )
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.035)))
+    }
+
+    // MARK: - Step Transitions & Card Creation
+
+    private func advanceToConfigureStep(for type: CardType) {
+        let preferredColor = store.preferredNewCardColor(for: type)
+        draftTitle = ""
+        draftDescription = ""
+        draftBackgroundHex = preferredColor.backgroundHex
+        draftForegroundHex = preferredColor.foregroundHex
+        draftColorPresetId = preferredColor.colorPresetId
+
+        snippetBody = ""
+        terminalDirectory = "~"
+        terminalCommand = ""
+        terminalShowMini = false
+        browserURL = "https://google.com"
+        aiProviderId = "agent:claude-code"
+        aiModelId = "default"
+        aiTaskPrompt = ""
+        aiTaskSystemInstructions = ""
+        aiTaskDeliveryMode = .openWindowLive
+        aiTaskNotifyMode = .finishedOrInput
+        aiWorkingDirectory = "~"
+        aiWorktreeMode = .direct
+        aiChatWorktreeMode = .off
+        aiChatInitialPrompt = ""
+        fileBoardStorageMode = .managed
+        fileBoardViewMode = .grid
+        scratchpadMarkdown = ""
+        scratchpadLocked = false
+        checklistSeparator = .markdownBullets
+        checklistInitialItemsText = ""
+        launcherKind = .url
+        launcherTarget = ""
+        launcherConfirm = false
+        launcherDismiss = true
+        macroDismissOnComplete = false
+        macroErrorPolicy = .stopOnError
+
+        hoveredType = nil
+        selectedStepType = type
+
+        if type == .aiTask || type == .aiChat {
+            let registry = store.aiAgentRegistry
+            let stale = registry.lastRefreshedAt.map { Date().timeIntervalSince($0) > 60 } ?? true
+            if stale && !registry.isRefreshing {
+                Task { await registry.refreshAll(customProfiles: store.customCLIAgents) }
+            }
+        }
+
+        DispatchQueue.main.async {
+            isTitleFocused = true
+        }
+    }
+
+    private func submitCreateCard(ofType type: CardType) {
+        let payload: CardPayload
+        switch type {
+        case .snippet, .terminal, .browser:
+            payload = CardPayload.defaultPayload(for: type)
+        case .aiTask:
+            var p = AITaskPayload()
+            p.providerId = aiProviderId
+            p.modelId = aiModelId
+            if !aiTaskPrompt.isEmpty {
+                p.promptSegments = [.text(aiTaskPrompt)]
+            }
+            p.systemInstructions = aiTaskSystemInstructions
+            p.deliveryMode = aiTaskDeliveryMode
+            p.notifyMode = aiTaskNotifyMode
+            p.workingDirectory = TerminalPathNormalizer.normalizeForStorage(aiWorkingDirectory)
+            p.worktreeMode = aiWorktreeMode
+            payload = .aiTask(p)
+        case .aiChat:
+            var p = AIChatPayload()
+            p.providerId = aiProviderId
+            p.modelId = aiModelId
+            p.workingDirectory = TerminalPathNormalizer.normalizeForStorage(aiWorkingDirectory)
+            p.worktreeMode = aiChatWorktreeMode
+            p.initialPrompt = aiChatInitialPrompt
+            payload = .aiChat(p)
+        case .fileBoard:
+            var p = FileBoardPayload()
+            p.defaultStorageMode = fileBoardStorageMode
+            p.viewMode = fileBoardViewMode
+            payload = .fileBoard(p)
+        case .scratchpad:
+            var p = ScratchpadPayload()
+            p.markdown = scratchpadMarkdown
+            p.isLocked = scratchpadLocked
+            payload = .scratchpad(p)
+        case .checklist:
+            var p = ChecklistPayload()
+            p.outputSeparator = checklistSeparator
+            let initialLines = checklistInitialItemsText
+                .components(separatedBy: .newlines)
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+                .prefix(ChecklistPayload.maxItems)
+            p.items = initialLines.map { ChecklistItem(text: $0) }
+            payload = .checklist(p)
+        case .launcher:
+            var p = LauncherPayload()
+            p.kind = launcherKind
+            p.target = launcherKind == .systemPreset && launcherTarget.isEmpty ? "unpin_all" : launcherTarget
+            p.confirmBeforeLaunch = launcherConfirm
+            p.dismissOverlayOnLaunch = launcherDismiss
+            payload = .launcher(p)
+        case .macro:
+            var p = MacroPayload()
+            p.dismissOverlayOnComplete = macroDismissOnComplete
+            p.errorPolicy = macroErrorPolicy
+            payload = .macro(p)
+        }
+
+        let segments: [ContentSegment] = (type == .snippet && !snippetBody.isEmpty) ? [.text(snippetBody)] : []
+        let draft = CanvasStore.NewCardCreationDraft(
+            cardType: type,
+            title: draftTitle,
+            cardDescription: draftDescription,
+            backgroundColorHex: draftBackgroundHex,
+            foregroundColorHex: draftForegroundHex,
+            colorPresetId: draftColorPresetId,
+            segments: segments,
+            terminalDirectory: terminalDirectory,
+            terminalCommand: terminalCommand,
+            showMiniTerminalOnCard: terminalShowMini,
+            browserURL: browserURL,
+            typePayload: payload
+        )
+
+        switch store.tryCreateConfiguredCard(draft: draft) {
+        case .success(let created):
+            onCreatedCard(created)
+        case .failure:
+            onDismiss()
+        }
+    }
+
+    private func pickDirectory(completion: @escaping (String) -> Void) {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.level = .floating
+        if NativePanelPresenter.runModal(panel, store: store) == .OK, let url = panel.url {
+            completion(url.path)
         }
     }
 
@@ -353,6 +1112,8 @@ struct CardTypePickerModalView: View {
         }
     }
 
+    // MARK: - Zero-Delay Instant Card Type Option Tile
+
     @ViewBuilder
     private func cardTypeOptionTile(
         type: CardType,
@@ -364,7 +1125,7 @@ struct CardTypePickerModalView: View {
         let active = isSelected || isHovered
 
         Button {
-            onSelectType(type)
+            advanceToConfigureStep(for: type)
         } label: {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .center, spacing: 6) {
@@ -413,7 +1174,6 @@ struct CardTypePickerModalView: View {
                 radius: 6,
                 y: 2
             )
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.045), value: active)
             .contentShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
         }
         .buttonStyle(.plain)
@@ -421,8 +1181,8 @@ struct CardTypePickerModalView: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
-    /// Instant (0 ms delay) floating custom hover card displaying the card type's full description.
-    /// Non-hit-testing so moving the cursor across adjacent tiles transitions immediately without interruption.
+    // MARK: - Instant (0 ms) Custom UI Hover Card
+
     @ViewBuilder
     private func instantHoverCard(for type: CardType, tileRect: CGRect) -> some View {
         let bubbleWidth: CGFloat = min(272, max(220, modalSize.width - 24))
@@ -431,7 +1191,6 @@ struct CardTypePickerModalView: View {
         let gap: CGFloat = 6
         let categoryLabel = CardBehaviorRegistry.descriptor(for: type).pickerCategory.displayName
 
-        // Prefer placing above the hovered tile; flip cleanly below only if very close to top edge.
         let estimatedHeight = max(72, hoverBubbleSize.height)
         let placeBelow = (tileRect.minY - estimatedHeight - gap) < -24
         let rawX = tileRect.midX - bubbleWidth / 2

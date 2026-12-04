@@ -24,38 +24,65 @@ struct WorkbenchCardEditorSectionView: View {
     }
 }
 
-// MARK: - Scratchpad Editor (`EXP03`)
+// MARK: - Scratchpad Settings (`EXP03` — settings only; live note editing stays on the canvas card)
 
 private struct ScratchpadEditorSection: View {
     let card: Card
     let store: CanvasStore
-    @State private var rawMode: Bool = false
+    @State private var showRawSource: Bool = false
 
     private var payload: ScratchpadPayload {
         card.typePayload.scratchpadPayload ?? ScratchpadPayload()
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let wordCount = payload.markdown.split { $0.isWhitespace || $0.isNewline }.count
+
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Rich-Markdown Scratchpad")
+                Text("Scratchpad Settings")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.secondary)
-                if payload.isLocked {
-                    Text("Read-Only")
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(.orange)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(Color.orange.opacity(0.14)))
-                }
                 Spacer()
-                Toggle("Raw Markdown", isOn: $rawMode)
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
+                Text("\(wordCount) \(wordCount == 1 ? "word" : "words") · \(payload.markdown.count) chars")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
             }
 
-            if rawMode {
+            Toggle(isOn: Binding(
+                get: { payload.isLocked },
+                set: { locked in
+                    var next = payload
+                    next.isLocked = locked
+                    store.updateCardTypePayload(cardId: card.id, typePayload: .scratchpad(next))
+                }
+            )) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Read-Only Cheat Sheet Mode")
+                        .font(.system(size: 12.5, weight: .medium))
+                    Text("Renders formatted Markdown cleanly and prevents accidental edits on the card.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .toggleStyle(.switch)
+
+            HStack(spacing: 8) {
+                Text("Edit notes directly on the canvas card.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if !payload.markdown.isEmpty && !payload.isLocked {
+                    Button("Clear Note", role: .destructive) {
+                        var next = payload
+                        next.markdown = ""
+                        store.updateCardTypePayload(cardId: card.id, typePayload: .scratchpad(next))
+                    }
+                    .controlSize(.small)
+                }
+            }
+
+            DisclosureGroup("Raw Markdown Source", isExpanded: $showRawSource) {
                 TextEditor(text: Binding(
                     get: { payload.markdown },
                     set: { val in
@@ -67,21 +94,16 @@ private struct ScratchpadEditorSection: View {
                 ))
                 .disabled(payload.isLocked)
                 .opacity(payload.isLocked ? 0.72 : 1.0)
-                .font(.system(size: 12.5, design: .monospaced))
-                .frame(minHeight: 160, maxHeight: 280)
+                .font(.system(size: 12, design: .monospaced))
+                .frame(minHeight: 110, maxHeight: 200)
                 .padding(6)
                 .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
-            } else {
-                ScratchpadCardBodyView(
-                    card: card,
-                    store: store,
-                    foregroundColor: .primary,
-                    showPermanentToolbar: true
-                )
-                .frame(minHeight: 180, maxHeight: 300)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.035)))
+                .padding(.top, 4)
             }
+            .font(.system(size: 11.5, weight: .medium))
         }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.035)))
     }
 }
 
@@ -313,7 +335,7 @@ private struct ChecklistEditorSection: View {
     }
 }
 
-// MARK: - File Board Editor (`EXP06`)
+// MARK: - File Board Settings (`EXP06` — settings only; staging/dragging stays directly on the canvas card)
 
 private struct FileBoardEditorSection: View {
     let card: Card
@@ -326,28 +348,31 @@ private struct FileBoardEditorSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("File Board Staging (\(payload.items.count) items)")
+                Text("File Board Settings")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text("Vault: \(ByteCountFormatter.string(fromByteCount: payload.totalManagedBytes, countStyle: .file)) / 100 MB")
+                Text("\(payload.items.count) \(payload.items.count == 1 ? "item" : "items") · \(ByteCountFormatter.string(fromByteCount: payload.totalManagedBytes, countStyle: .file)) / 100 MB")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }
 
-            HStack(spacing: 12) {
-                Picker("Default Storage", selection: Binding(
-                    get: { payload.defaultStorageMode },
-                    set: { m in
-                        var next = payload
-                        next.defaultStorageMode = m
-                        store.updateCardTypePayload(cardId: card.id, typePayload: .fileBoard(next))
-                    }
-                )) {
-                    Text("Managed Vault Copy (≤ 25 MB)").tag(FileBoardStorageMode.managed)
-                    Text("Live Local Shortcut").tag(FileBoardStorageMode.shortcut)
+            Picker("Default Storage", selection: Binding(
+                get: { payload.defaultStorageMode },
+                set: { m in
+                    var next = payload
+                    next.defaultStorageMode = m
+                    store.updateCardTypePayload(cardId: card.id, typePayload: .fileBoard(next))
                 }
+            )) {
+                Text("Managed Vault Copy (≤ 25 MB)").tag(FileBoardStorageMode.managed)
+                Text("Live Local Shortcut").tag(FileBoardStorageMode.shortcut)
+            }
 
+            HStack {
+                Text("Layout")
+                    .font(.system(size: 12, weight: .medium))
+                Spacer()
                 Picker("View", selection: Binding(
                     get: { payload.viewMode },
                     set: { m in
@@ -360,12 +385,24 @@ private struct FileBoardEditorSection: View {
                     Text("List").tag(FileBoardViewMode.list)
                 }
                 .pickerStyle(.segmented)
-                .frame(width: 120)
+                .labelsHidden()
+                .frame(width: 140)
             }
 
-            FileBoardCardBodyView(card: card, store: store, foregroundColor: .primary)
-                .frame(minHeight: 160, maxHeight: 260)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.03)))
+            HStack(spacing: 8) {
+                Text("Drag files onto or out of the File Board card directly on the canvas.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if !payload.items.isEmpty {
+                    Button("Clear All Files", role: .destructive) {
+                        var next = payload
+                        next.items.removeAll()
+                        store.updateCardTypePayload(cardId: card.id, typePayload: .fileBoard(next))
+                    }
+                    .controlSize(.small)
+                }
+            }
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.035)))

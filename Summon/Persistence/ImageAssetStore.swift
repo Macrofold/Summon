@@ -55,6 +55,10 @@ public final class ImageAssetStore: @unchecked Sendable {
     private let fileManager = FileManager.default
     private let thumbnailCache: NSCache<NSString, NSImage>
     private let lock = NSLock()
+    /// Dedicated off-main-actor concurrent queue for ImageIO thumbnail decoding so SwiftUI `body` never blocks on disk I/O.
+    private let decodeQueue = DispatchQueue(label: "com.summon.image.decode", qos: .userInitiated, attributes: .concurrent)
+    private var inFlightDecodeKeys: Set<String> = []
+    private var failedDecodeKeys: Set<String> = []
 
     public init(baseDirectory: URL) {
         self.assetsDirectory = baseDirectory.appendingPathComponent("assets", isDirectory: true)
@@ -191,6 +195,7 @@ public final class ImageAssetStore: @unchecked Sendable {
             if !fileManager.fileExists(atPath: destURL.path) {
                 try atomicWritePrivate(data: sanitizedPNG, to: destURL)
             }
+            clearFailedKeys(for: assetId)
             return assetId
         } catch {
             throw ImageImportError.persistenceFailed(error.localizedDescription)
@@ -244,6 +249,7 @@ public final class ImageAssetStore: @unchecked Sendable {
         if !fileManager.fileExists(atPath: destURL.path) {
             try atomicWritePrivate(data: data, to: destURL)
         }
+        clearFailedKeys(for: normalizedId)
     }
 
     /// Imports an image explicitly from pasteboard when user invokes Paste Image in Appearance (§6.5).
@@ -263,23 +269,121 @@ public final class ImageAssetStore: @unchecked Sendable {
         throw ImageImportError.unsupportedFormat
     }
 
-    /// Loads a bounded thumbnail for UI rendering, returning `nil` if the owned asset is missing or corrupt (§6.5, A39).
+    private static func bucketedPixelSize(_ maxPixelSize: Int) -> Int {
+        if maxPixelSize <= 64 { return 64 }
+        if maxPixelSize <= 256 { return 256 }
+        return 512
+    }
+
+    /// Pure O(1) memory-only thumbnail lookup — guaranteed zero disk or ImageIO work on `@MainActor`.
+    public func cachedThumbnail(for assetId: String, maxPixelSize: Int = 512) -> NSImage? {
+        guard Self.isValidAssetId(assetId) else { return nil }
+        let bucket = Self.bucketedPixelSize(maxPixelSize)
+        let cacheKey = "\(assetId)_\(bucket)" as NSString
+        lock.lock()
+        defer { lock.unlock() }
+        return thumbnailCache.object(forKey: cacheKey)
+    }
+
+    /// Returns `true` only after an off-main-actor decode attempt for this asset failed (or the asset ID is malformed),
+    /// preventing false "missing image" flashes during async decoding while doing zero disk I/O on `@MainActor`.
+    public func isThumbnailKnownMissingOrUnreadable(for assetId: String, maxPixelSize: Int = 256) -> Bool {
+        guard Self.isValidAssetId(assetId) else { return true }
+        let bucket = Self.bucketedPixelSize(maxPixelSize)
+        let keyString = "\(assetId)_\(bucket)"
+        lock.lock()
+        defer { lock.unlock() }
+        return failedDecodeKeys.contains(keyString)
+    }
+
+    /// UI-safe thumbnail accessor: returns the cached `NSImage` immediately on cache hit, or schedules
+    /// off-main-actor `ImageIO` decoding on `decodeQueue` and invokes `onLoaded` once ready — never stalling `@MainActor`!
+    public func cachedThumbnailOrLoadAsync(
+        for assetId: String,
+        maxPixelSize: Int = 512,
+        onLoaded: @escaping @Sendable () -> Void
+    ) -> NSImage? {
+        guard Self.isValidAssetId(assetId),
+              let url = assetURL(for: assetId) else {
+            return nil
+        }
+        let bucket = Self.bucketedPixelSize(maxPixelSize)
+        let keyString = "\(assetId)_\(bucket)"
+        let cacheKey = keyString as NSString
+
+        lock.lock()
+        if let cached = thumbnailCache.object(forKey: cacheKey) {
+            lock.unlock()
+            return cached
+        }
+        if failedDecodeKeys.contains(keyString) {
+            lock.unlock()
+            return nil
+        }
+        let shouldDispatch = inFlightDecodeKeys.insert(keyString).inserted
+        lock.unlock()
+
+        if shouldDispatch {
+            decodeQueue.async { [weak self] in
+                guard let self else { return }
+                let decoded = self.decodeThumbnailFromDisk(url: url, bucket: bucket)
+                self.lock.lock()
+                if let decoded {
+                    self.thumbnailCache.setObject(decoded.image, forKey: cacheKey, cost: decoded.cost)
+                    self.failedDecodeKeys.remove(keyString)
+                } else {
+                    self.failedDecodeKeys.insert(keyString)
+                }
+                self.inFlightDecodeKeys.remove(keyString)
+                self.lock.unlock()
+                onLoaded()
+            }
+        }
+        return nil
+    }
+
+    /// Pre-warms thumbnails for a batch of asset IDs strictly off `@MainActor` (e.g. on boot or profile switch).
+    public func preloadThumbnailsAsync(
+        assetIds: [String],
+        maxPixelSize: Int = 512,
+        onBatchLoaded: @escaping @Sendable () -> Void
+    ) {
+        let uniqueIds = Array(Set(assetIds.filter(Self.isValidAssetId)))
+        guard !uniqueIds.isEmpty else { return }
+        let bucket = Self.bucketedPixelSize(maxPixelSize)
+        decodeQueue.async { [weak self] in
+            guard let self else { return }
+            var loadedAny = false
+            for assetId in uniqueIds {
+                guard let url = self.assetURL(for: assetId) else { continue }
+                let keyString = "\(assetId)_\(bucket)"
+                let cacheKey = keyString as NSString
+                self.lock.lock()
+                let alreadyCached = (self.thumbnailCache.object(forKey: cacheKey) != nil)
+                self.lock.unlock()
+                if alreadyCached { continue }
+                if let decoded = self.decodeThumbnailFromDisk(url: url, bucket: bucket) {
+                    self.lock.lock()
+                    self.thumbnailCache.setObject(decoded.image, forKey: cacheKey, cost: decoded.cost)
+                    self.lock.unlock()
+                    loadedAny = true
+                }
+            }
+            if loadedAny {
+                onBatchLoaded()
+            }
+        }
+    }
+
+    /// Loads a bounded thumbnail synchronously (used by unit tests and off-main-actor workers).
+    /// UI views should prefer `cachedThumbnailOrLoadAsync(for:maxPixelSize:onLoaded:)` so `@MainActor` never blocks on disk I/O.
     public func thumbnail(for assetId: String, maxPixelSize: Int = 512) -> NSImage? {
         guard Self.isValidAssetId(assetId),
               let url = assetURL(for: assetId) else {
             return nil
         }
 
-        // Bucket pixel size to avoid redundant cache entries during smooth card resizing
-        let bucket: Int
-        if maxPixelSize <= 64 {
-            bucket = 64
-        } else if maxPixelSize <= 256 {
-            bucket = 256
-        } else {
-            bucket = 512
-        }
-
+        let bucket = Self.bucketedPixelSize(maxPixelSize)
         let cacheKey = "\(assetId)_\(bucket)" as NSString
         lock.lock()
         if let cached = thumbnailCache.object(forKey: cacheKey) {
@@ -288,6 +392,17 @@ public final class ImageAssetStore: @unchecked Sendable {
         }
         lock.unlock()
 
+        guard let decoded = decodeThumbnailFromDisk(url: url, bucket: bucket) else {
+            return nil
+        }
+
+        lock.lock()
+        thumbnailCache.setObject(decoded.image, forKey: cacheKey, cost: decoded.cost)
+        lock.unlock()
+        return decoded.image
+    }
+
+    private func decodeThumbnailFromDisk(url: URL, bucket: Int) -> (image: NSImage, cost: Int)? {
         guard let data = try? Data(contentsOf: url, options: [.mappedIfSafe]),
               let source = CGImageSourceCreateWithData(data as CFData, [
                 kCGImageSourceShouldCache: false,
@@ -309,11 +424,7 @@ public final class ImageAssetStore: @unchecked Sendable {
 
         let image = NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
         let cost = cgImage.bytesPerRow * cgImage.height
-
-        lock.lock()
-        thumbnailCache.setObject(image, forKey: cacheKey, cost: cost)
-        lock.unlock()
-        return image
+        return (image, cost)
     }
 
     // MARK: - Managed Vault Storage (`vault/<sha256>.<ext>` for File Board Cards)
@@ -501,7 +612,17 @@ public final class ImageAssetStore: @unchecked Sendable {
     public func evictFromCache(assetId: String) {
         lock.lock()
         for bucket in [64, 256, 512] {
-            thumbnailCache.removeObject(forKey: "\(assetId)_\(bucket)" as NSString)
+            let key = "\(assetId)_\(bucket)"
+            thumbnailCache.removeObject(forKey: key as NSString)
+            failedDecodeKeys.remove(key)
+        }
+        lock.unlock()
+    }
+
+    private func clearFailedKeys(for assetId: String) {
+        lock.lock()
+        for bucket in [64, 256, 512] {
+            failedDecodeKeys.remove("\(assetId)_\(bucket)")
         }
         lock.unlock()
     }

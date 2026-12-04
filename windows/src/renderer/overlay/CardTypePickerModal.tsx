@@ -44,19 +44,13 @@ export const CardTypePickerModal: React.FC = () => {
 
   const activeProfileName = profiles.find((p) => p.id === activeProfileId)?.name ?? 'Personal';
 
-  const orderedAllTypes = useMemo<CardType[]>(() => {
-    const seen = new Set<CardType>();
-    const out: CardType[] = [];
-    for (const t of [...recentCardTypes, ...ALL_CARD_TYPES]) {
-      if (CARD_TYPE_META[t] && !seen.has(t)) {
-        seen.add(t);
-        out.push(t);
-      }
-    }
-    return out;
-  }, [recentCardTypes]);
+  // Fixed deterministic spatial order — never silently reorder tiles based on recency.
+  const orderedAllTypes = useMemo<CardType[]>(
+    () => ALL_CARD_TYPES.filter((t) => Boolean(CARD_TYPE_META[t])),
+    [],
+  );
 
-  const mostRecent = orderedAllTypes[0];
+  const recentBadgeSet = useMemo(() => new Set<CardType>(recentCardTypes.slice(0, 3)), [recentCardTypes]);
   const trimmedQuery = query.trim();
 
   const { flatList, sections, visualRows } = useMemo(() => {
@@ -272,7 +266,7 @@ export const CardTypePickerModal: React.FC = () => {
                     const idx = runningIndex++;
                     const meta = CARD_TYPE_META[cardType];
                     const active = idx === selectedIdx || hoveredTile?.cardType === cardType;
-                    const isRecent = cardType === mostRecent;
+                    const isRecent = recentBadgeSet.has(cardType);
                     return (
                       <button
                         key={cardType}

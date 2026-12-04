@@ -561,13 +561,15 @@ extension CanvasStore {
         markDirtyAndCommitAsync(portable: true, local: false)
         editorReloadVersion += 1
 
-        // Smart Trash Healing: single batched SQLite query for referenced cards currently sitting in 30-day Trash.
+        // Smart Trash Healing: only hit SQLite when there are actually missing referenced cards!
         var missingRefIds: [UUID] = []
         var seenRefIds = Set<UUID>()
         for targetId in restoredCard.allOutgoingReferencedCardIds where cardsById[targetId] == nil && seenRefIds.insert(targetId).inserted {
             missingRefIds.append(targetId)
         }
-        let trashedRefs = persistence.fetchTrashItems(ids: missingRefIds).filter { $0.itemType == .card }
+        let trashedRefs = missingRefIds.isEmpty
+            ? []
+            : persistence.fetchTrashItems(ids: missingRefIds).filter { $0.itemType == .card }
 
         // Flash 4-second Undo toast
         undoRestoreToastTask?.cancel()
@@ -589,9 +591,16 @@ extension CanvasStore {
         guard let toast = undoRestoreToast else { return }
         undoRestoreToast = nil
         undoRestoreToastTask?.cancel()
-        let revisions = persistence.fetchRevisions(for: toast.cardId, limit: 20)
-        if let preRestore = revisions.first(where: { $0.id == toast.preRestoreRevisionId }) {
-            _ = restoreRevision(preRestore)
+        if let pending = pendingRevisions.last(where: { $0.id == toast.preRestoreRevisionId }) {
+            _ = restoreRevision(pending)
+            return
+        }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let revisions = await self.persistence.fetchRevisionsAsync(for: toast.cardId, limit: 20)
+            if let preRestore = revisions.first(where: { $0.id == toast.preRestoreRevisionId }) {
+                _ = self.restoreRevision(preRestore)
+            }
         }
     }
 

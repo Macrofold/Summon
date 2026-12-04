@@ -43,7 +43,10 @@ public struct AITaskMessage: Identifiable, Equatable, Sendable {
     public let role: String // "user" | "assistant"
     public var markdown: String
     public var thinkingText: String
+    public var thinkingDurationSeconds: Double?
+    public var isThinkingComplete: Bool
     public var toolCalls: [AIToolTraceItem]
+    public var attachedFilePaths: [String]
     public var timestamp: Date
 
     public init(
@@ -51,14 +54,20 @@ public struct AITaskMessage: Identifiable, Equatable, Sendable {
         role: String,
         markdown: String,
         thinkingText: String = "",
+        thinkingDurationSeconds: Double? = nil,
+        isThinkingComplete: Bool = false,
         toolCalls: [AIToolTraceItem] = [],
+        attachedFilePaths: [String] = [],
         timestamp: Date = Date()
     ) {
         self.id = id
         self.role = role
         self.markdown = markdown
         self.thinkingText = thinkingText
+        self.thinkingDurationSeconds = thinkingDurationSeconds
+        self.isThinkingComplete = isThinkingComplete
         self.toolCalls = toolCalls
+        self.attachedFilePaths = attachedFilePaths
         self.timestamp = timestamp
     }
 }
@@ -72,6 +81,7 @@ public struct AITaskRunState: Equatable, Sendable {
     /// Monotonic index of `rawLines[0]` so SwiftUI log lists keep stable row IDs after ring-buffer trimming.
     public var rawLineBaseOffset: Int = 0
     public var worktree: ManagedWorktreeInfo? = nil
+    public var effectiveWorkingDirectory: String = ""
     public var errorMessage: String? = nil
     public var hasUnreadResult: Bool = false
     public var statusSubtitle: String = ""
@@ -116,6 +126,7 @@ public final class AITaskSessionManager {
     @ObservationIgnored private var launchTasksByCardId: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var runGenerationByCardId: [UUID: UInt64] = [:]
     @ObservationIgnored private var needsParagraphBreakByCardId: Set<UUID> = []
+    @ObservationIgnored private var thinkingStartedAtByCardId: [UUID: ContinuousClock.Instant] = [:]
     @ObservationIgnored private var pendingDeltasByCardId: [UUID: (text: String, thinking: String, rawLines: [String], title: String, payload: AITaskPayload)] = [:]
     @ObservationIgnored private var deltaFlushTask: Task<Void, Never>?
     @ObservationIgnored public var onAutoCopyOrPasteResult: ((_ cardTitle: String, _ finalMarkdown: String, _ shouldAutoPaste: Bool) -> Void)?
@@ -181,12 +192,17 @@ public final class AITaskSessionManager {
         let nextGen = (runGenerationByCardId[card.id] ?? 0) &+ 1
         runGenerationByCardId[card.id] = nextGen
         needsParagraphBreakByCardId.remove(card.id)
+        thinkingStartedAtByCardId.removeValue(forKey: card.id)
         pendingDeltasByCardId.removeValue(forKey: card.id)
         if payload.worktreeMode == .direct {
             st.worktree = nil
         } else if let existingWT = st.worktree, !FileManager.default.fileExists(atPath: existingWT.worktreePath) {
             st.worktree = nil
         }
+        let baseDir = workingDirectoryOverride ?? payload.workingDirectory
+        st.effectiveWorkingDirectory = baseDir.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? NSHomeDirectory()
+            : (baseDir as NSString).expandingTildeInPath
         st.status = .running
         st.pendingApproval = nil
         st.errorMessage = nil
@@ -224,9 +240,14 @@ public final class AITaskSessionManager {
     }
 
     /// Sends a follow-up turn resuming the exact same live session / worktree!
-    public func sendFollowUp(card: Card, text: String, workingDirectoryOverride: String? = nil) {
+    public func sendFollowUp(
+        card: Card,
+        text: String,
+        attachedFilePaths: [String] = [],
+        workingDirectoryOverride: String? = nil
+    ) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty || !attachedFilePaths.isEmpty else { return }
         let payload = card.typePayload.aiTaskPayload ?? AITaskPayload()
         var st = statesByCardId[card.id] ?? AITaskRunState()
         guard st.status != .running && st.status != .needsInput else { return }
@@ -234,18 +255,31 @@ public final class AITaskSessionManager {
         let nextGen = (runGenerationByCardId[card.id] ?? 0) &+ 1
         runGenerationByCardId[card.id] = nextGen
         needsParagraphBreakByCardId.remove(card.id)
+        thinkingStartedAtByCardId.removeValue(forKey: card.id)
         pendingDeltasByCardId.removeValue(forKey: card.id)
         if payload.worktreeMode == .direct {
             st.worktree = nil
         } else if let existingWT = st.worktree, !FileManager.default.fileExists(atPath: existingWT.worktreePath) {
             st.worktree = nil
         }
+        let baseDir = st.worktree?.worktreePath ?? (workingDirectoryOverride ?? payload.workingDirectory)
+        st.effectiveWorkingDirectory = baseDir.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? NSHomeDirectory()
+            : (baseDir as NSString).expandingTildeInPath
+        let promptForModel: String = {
+            guard !attachedFilePaths.isEmpty else { return trimmed }
+            let fileSection = attachedFilePaths.map { "- \($0)" }.joined(separator: "\n")
+            if trimmed.isEmpty {
+                return "Attached files:\n\(fileSection)"
+            }
+            return "\(trimmed)\n\nAttached files:\n\(fileSection)"
+        }()
         st.status = .running
         st.pendingApproval = nil
         st.errorMessage = nil
         st.hasUnreadResult = false
         st.statusSubtitle = "Continuing…"
-        st.messages.append(AITaskMessage(role: "user", markdown: trimmed))
+        st.messages.append(AITaskMessage(role: "user", markdown: trimmed, attachedFilePaths: attachedFilePaths))
         st.messages.append(AITaskMessage(role: "assistant", markdown: ""))
         statesByCardId[card.id] = st
         syncRuntimeBadge(for: card.id, state: st)
@@ -253,7 +287,7 @@ public final class AITaskSessionManager {
         launchExecution(
             card: card,
             payload: payload,
-            promptText: trimmed,
+            promptText: promptForModel,
             workingDirectoryOverride: workingDirectoryOverride,
             isFollowUp: true,
             runGeneration: nextGen
@@ -366,13 +400,36 @@ public final class AITaskSessionManager {
     private func scheduleDeltaFlushIfNeeded() {
         guard deltaFlushTask == nil else { return }
         deltaFlushTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 40_000_000)
+            try? await Task.sleep(nanoseconds: 25_000_000)
             guard let self, !Task.isCancelled else { return }
             self.deltaFlushTask = nil
             let cardIds = Array(self.pendingDeltasByCardId.keys)
             for cid in cardIds {
                 self.flushPendingDeltas(for: cid)
             }
+        }
+    }
+
+    private func markThinkingStartedIfNeeded(for cardId: UUID) {
+        if thinkingStartedAtByCardId[cardId] == nil {
+            thinkingStartedAtByCardId[cardId] = ContinuousClock.now
+        }
+    }
+
+    private func finalizeThinkingIfActive(for cardId: UUID, state: inout AITaskRunState) {
+        guard !state.messages.isEmpty else { return }
+        let lastIdx = state.messages.count - 1
+        guard state.messages[lastIdx].role == "assistant", !state.messages[lastIdx].thinkingText.isEmpty else {
+            thinkingStartedAtByCardId.removeValue(forKey: cardId)
+            return
+        }
+        if !state.messages[lastIdx].isThinkingComplete {
+            if let started = thinkingStartedAtByCardId.removeValue(forKey: cardId) {
+                let elapsed = started.duration(to: ContinuousClock.now)
+                let secs = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
+                state.messages[lastIdx].thinkingDurationSeconds = max(0.1, secs)
+            }
+            state.messages[lastIdx].isThinkingComplete = true
         }
     }
 
@@ -389,11 +446,14 @@ public final class AITaskSessionManager {
         }
         if !pending.thinking.isEmpty {
             ensureAssistantMessageExists(&st)
+            markThinkingStartedIfNeeded(for: cardId)
             st.messages[st.messages.count - 1].thinkingText += pending.thinking
+            st.messages[st.messages.count - 1].isThinkingComplete = false
             st.statusSubtitle = "Thinking…"
         }
         if !pending.text.isEmpty {
             ensureAssistantMessageExists(&st)
+            finalizeThinkingIfActive(for: cardId, state: &st)
             let lastIdx = st.messages.count - 1
             if needsParagraphBreakByCardId.remove(cardId) != nil,
                !st.messages[lastIdx].markdown.isEmpty,
@@ -430,11 +490,14 @@ public final class AITaskSessionManager {
 
         case .thinkingDelta(let delta):
             ensureAssistantMessageExists(&st)
+            markThinkingStartedIfNeeded(for: cardId)
             st.messages[st.messages.count - 1].thinkingText += delta
+            st.messages[st.messages.count - 1].isThinkingComplete = false
             st.statusSubtitle = "Thinking…"
 
         case .toolCallStarted(let id, let name, let summary):
             ensureAssistantMessageExists(&st)
+            finalizeThinkingIfActive(for: cardId, state: &st)
             if !st.messages[st.messages.count - 1].markdown.isEmpty {
                 needsParagraphBreakByCardId.insert(cardId)
             }
@@ -457,6 +520,7 @@ public final class AITaskSessionManager {
 
         case .assistantTextDelta(let delta):
             ensureAssistantMessageExists(&st)
+            finalizeThinkingIfActive(for: cardId, state: &st)
             let lastIdx = st.messages.count - 1
             if needsParagraphBreakByCardId.remove(cardId) != nil,
                !st.messages[lastIdx].markdown.isEmpty,
@@ -484,6 +548,7 @@ public final class AITaskSessionManager {
                 Task { await handle.cancel() }
             }
             ensureAssistantMessageExists(&st)
+            finalizeThinkingIfActive(for: cardId, state: &st)
             if !finalMarkdown.isEmpty && st.messages[st.messages.count - 1].markdown.isEmpty {
                 st.messages[st.messages.count - 1].markdown = finalMarkdown
             }
@@ -518,6 +583,7 @@ public final class AITaskSessionManager {
                 Task { await handle.cancel() }
             }
             needsParagraphBreakByCardId.remove(cardId)
+            finalizeThinkingIfActive(for: cardId, state: &st)
             st.status = .failed
             st.pendingApproval = nil
             st.errorMessage = err
@@ -596,6 +662,7 @@ public final class AITaskSessionManager {
                         }
                         if var st = self.statesByCardId[cardId] {
                             st.worktree = wt
+                            st.effectiveWorkingDirectory = wt.worktreePath
                             st.statusSubtitle = "Running in \(wt.branchName)…"
                             self.statesByCardId[cardId] = st
                         }

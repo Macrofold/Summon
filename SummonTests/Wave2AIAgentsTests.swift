@@ -276,4 +276,100 @@ final class Wave2AIAgentsTests: XCTestCase {
         XCTAssertFalse(ent.hasCloudSync)
         XCTAssertTrue(ent.hasStripeCustomer)
     }
+
+    func testClaudeCodeStreamSessionParserDeduplicatesPartialMessagesAndArrayToolResults() {
+        let parser = ClaudeCodeStreamSessionParser()
+
+        // Partial thinking + text stream_event deltas arrive first
+        let e1 = parser.parse(line: #"{"type":"stream_event","event":{"type":"message_start"}}"#)
+        XCTAssertTrue(e1.isEmpty)
+
+        let e2 = parser.parse(line: #"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"Checking files..."}}}"#)
+        XCTAssertEqual(e2.count, 1)
+        if case .thinkingDelta(let text) = e2.first {
+            XCTAssertEqual(text, "Checking files...")
+        } else {
+            XCTFail("Expected thinkingDelta")
+        }
+
+        let e3 = parser.parse(line: #"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"All done!"}}}"#)
+        XCTAssertEqual(e3.count, 1)
+        if case .assistantTextDelta(let text) = e3.first {
+            XCTAssertEqual(text, "All done!")
+        } else {
+            XCTFail("Expected assistantTextDelta")
+        }
+
+        // Finalized assistant frame repeats thinking & text plus introduces tool_use:
+        // already-streamed thinking/text MUST NOT duplicate, while tool_use MUST pass through once.
+        let finalized = parser.parse(line: #"{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"Checking files..."},{"type":"text","text":"All done!"},{"type":"tool_use","id":"toolu_abc","name":"Bash","input":{"command":"git status"}}]}}"#)
+        XCTAssertEqual(finalized.count, 1)
+        if case .toolCallStarted(let id, let name, let summary) = finalized.first {
+            XCTAssertEqual(id, "toolu_abc")
+            XCTAssertEqual(name, "Bash")
+            XCTAssertEqual(summary, "git status")
+        } else {
+            XCTFail("Expected single toolCallStarted without duplicate text/thinking")
+        }
+
+        // Array-of-blocks tool_result content extracts text cleanly
+        let toolResult = parser.parse(line: #"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_abc","content":[{"type":"text","text":"On branch feat/composable-mvp"}]}]}}"#)
+        XCTAssertEqual(toolResult.count, 1)
+        if case .toolCallFinished(let id, let preview, let isError) = toolResult.first {
+            XCTAssertEqual(id, "toolu_abc")
+            XCTAssertEqual(preview, "On branch feat/composable-mvp")
+            XCTAssertFalse(isError)
+        } else {
+            XCTFail("Expected toolCallFinished from array content")
+        }
+    }
+
+    func testAIMessageContentParserExtractsMarkdownBlocksLinksFilesAndImages() {
+        let md = """
+        ## Summary
+
+        > Verified fix in `Summon/Engine/AI/AgentHarnessAdapter.swift:412`.
+
+        - Fixed pipe read hang
+        - Added live streaming
+
+        ```swift
+        let count = 42
+        ```
+
+        | Check | Result |
+        | --- | --- |
+        | Unit Tests | Pass |
+
+        ![Screenshot](/tmp/demo.png)
+
+        See [Apple Docs](https://developer.apple.com/documentation) and https://example.com/guide for details.
+        """
+        let parsed = AIMessageContentParser.parse(markdown: md, workingDirectory: "/repo")
+
+        XCTAssertTrue(parsed.blocks.contains { block in
+            if case .heading(2, "Summary") = block { return true }
+            return false
+        })
+        XCTAssertTrue(parsed.blocks.contains { block in
+            if case .blockquote = block { return true }
+            return false
+        })
+        XCTAssertTrue(parsed.blocks.contains { block in
+            if case .bulletList(let items) = block { return items.count == 2 }
+            return false
+        })
+        XCTAssertTrue(parsed.blocks.contains { block in
+            if case .codeBlock("swift", let code) = block { return code.contains("let count = 42") }
+            return false
+        })
+        XCTAssertTrue(parsed.blocks.contains { block in
+            if case .table(let headers, let rows) = block { return headers == ["Check", "Result"] && rows.count == 1 }
+            return false
+        })
+        XCTAssertEqual(parsed.inlineImages.first?.target, "/tmp/demo.png")
+        XCTAssertTrue(parsed.links.contains { $0.urlString == "https://developer.apple.com/documentation" })
+        XCTAssertTrue(parsed.links.contains { $0.urlString == "https://example.com/guide" })
+        XCTAssertTrue(parsed.files.contains { $0.resolvedPath == "/repo/Summon/Engine/AI/AgentHarnessAdapter.swift" && $0.lineNumber == 412 })
+    }
 }

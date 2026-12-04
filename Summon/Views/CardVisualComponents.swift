@@ -10,7 +10,7 @@ struct CardVisualBadgeView: View {
     }
 
     let card: Card
-    let imageStore: ImageAssetStore
+    let store: CanvasStore
     let style: Style
 
     var body: some View {
@@ -66,7 +66,7 @@ struct CardVisualBadgeView: View {
 
         case .image:
             if let assetId = card.imageAssetId,
-               let img = imageStore.thumbnail(for: assetId, maxPixelSize: 64) {
+               let img = store.cachedThumbnailOrLoadAsync(for: assetId, maxPixelSize: 64) {
                 Image(nsImage: img)
                     .resizable()
                     .aspectRatio(contentMode: .fit)
@@ -336,13 +336,14 @@ struct ControlBarDragHandleView: NSViewRepresentable {
     }
 }
 
-/// Top-left card type corner badge (Copy/Paste, Terminal, Browser) with an optional soft, pulsating glow
-/// when a Terminal process or minimized/open Browser session is actively running.
+/// Top-left card type corner badge (Copy/Paste, Terminal, Browser, etc.) with crisp brightness when focused,
+/// subtly dimmed appearance when unfocused, and an optional soft pulsating glow when actively running.
 struct CardTypeCornerBadgeView: View {
     let cardType: CardType
     let foregroundColor: Color
     let isRunning: Bool
     let runningGlowHex: String
+    var isFocused: Bool = false
     var compact: Bool = false
 
     @State private var pulsePhase: Bool = false
@@ -352,6 +353,9 @@ struct CardTypeCornerBadgeView: View {
         let glowColor = ColorPalette.color(fromHex: runningGlowHex)
         let iconSize: CGFloat = compact ? 10 : 11.5
         let boxSize: CGFloat = compact ? 20 : 24
+        let iconOpacity: Double = isFocused ? 0.98 : 0.40
+        let fillOpacity: Double = isFocused ? 0.16 : 0.05
+        let borderOpacity: Double = isFocused ? 0.32 : 0.08
 
         ZStack {
             if isRunning {
@@ -364,18 +368,18 @@ struct CardTypeCornerBadgeView: View {
             }
 
             Image(systemName: cardType.badgeIconName)
-                .font(.system(size: iconSize, weight: .semibold))
-                .foregroundStyle(isRunning ? glowColor : foregroundColor.opacity(0.62))
+                .font(.system(size: iconSize, weight: isFocused ? .bold : .medium))
+                .foregroundStyle(isRunning ? glowColor : foregroundColor.opacity(iconOpacity))
                 .frame(width: boxSize, height: boxSize)
                 .background(
                     Circle()
-                        .fill(isRunning ? glowColor.opacity(0.16) : foregroundColor.opacity(0.08))
+                        .fill(isRunning ? glowColor.opacity(0.16) : foregroundColor.opacity(fillOpacity))
                 )
                 .overlay(
                     Circle()
                         .strokeBorder(
-                            isRunning ? glowColor.opacity(pulsePhase ? 0.78 : 0.42) : foregroundColor.opacity(0.12),
-                            lineWidth: isRunning ? 1.2 : 0.75
+                            isRunning ? glowColor.opacity(pulsePhase ? 0.78 : 0.42) : foregroundColor.opacity(borderOpacity),
+                            lineWidth: isRunning ? 1.2 : (isFocused ? 1.0 : 0.7)
                         )
                 )
         }
@@ -713,15 +717,20 @@ struct FloatingOverlayWindow<Header: View, BodyContent: View>: View {
     var body: some View {
         let frame = currentFrame
         let isFocused = (store.focusedSurface == surface)
+        let usesFrosted = theme.effectiveMaterialStyle.usesFrostedBackdrop
+        let headerFillOpacity: Double = isFocused
+            ? (usesFrosted ? 0.70 : 1.0)
+            : (usesFrosted ? 0.28 : 0.84)
 
         ZStack(alignment: .topLeading) {
             VStack(spacing: 0) {
-                // Full top-bar draggable header (every non-button pixel from top edge to divider drags cleanly!)
+                // Full top-bar draggable header styled with native macOS active vs. inactive titlebar depth:
+                // focused windows render bright, vivid controls; unfocused windows gently dim & desaturate the top bar.
                 header()
+                    .opacity(isFocused ? 1.0 : 0.58)
+                    .saturation(isFocused ? 1.0 : 0.35)
                     .frame(maxWidth: .infinity)
-                    .background(
-                        theme.panelHeader.opacity(theme.effectiveMaterialStyle.usesFrostedBackdrop ? 0.50 : 0.96)
-                    )
+                    .background(theme.panelHeader.opacity(headerFillOpacity))
                     .contentShape(Rectangle())
                     .gesture(windowDragGesture(baseFrame: frame))
 

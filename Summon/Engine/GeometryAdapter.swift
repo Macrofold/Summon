@@ -269,6 +269,67 @@ public enum GeometryAdapter {
         return CGRect(x: x, y: y, width: width, height: height)
     }
 
+    /// Places the Card Editor immediately next to its target card (preferring right → left → below → above)
+    /// with a clean `gap`, choosing whichever side fits without overlapping the card (or the side with the
+    /// greatest clearance on compact screens) while clamping cleanly inside `usableSize`.
+    public static func contextualEditorFrame(
+        near cardFrame: CGRect,
+        preferredSize: CGSize = CGSize(width: 500, height: 580),
+        usableSize: CGSize,
+        gap: CGFloat = 14,
+        margin: CGFloat = 12
+    ) -> CGRect {
+        let minW: CGFloat = min(420, max(320, usableSize.width - margin * 2))
+        let minH: CGFloat = min(440, max(320, usableSize.height - margin * 2))
+        let maxW = max(minW, usableSize.width - margin * 2)
+        let maxH = max(minH, usableSize.height - margin * 2)
+
+        let width = min(max(preferredSize.width, minW), maxW)
+        let height = min(max(preferredSize.height, minH), maxH)
+        let maxX = max(margin, usableSize.width - width - margin)
+        let maxY = max(margin, usableSize.height - height - margin)
+
+        let alignedSideY = min(max(cardFrame.minY, margin), maxY)
+        let alignedCenterX = min(max(cardFrame.midX - width / 2, margin), maxX)
+
+        // Check non-overlapping candidates in natural reading order: Right → Left → Below → Above
+        let rightX = cardFrame.maxX + gap
+        if rightX + width <= usableSize.width - margin {
+            return CGRect(x: rightX, y: alignedSideY, width: width, height: height)
+        }
+
+        let leftX = cardFrame.minX - gap - width
+        if leftX >= margin {
+            return CGRect(x: leftX, y: alignedSideY, width: width, height: height)
+        }
+
+        let belowY = cardFrame.maxY + gap
+        if belowY + height <= usableSize.height - margin {
+            return CGRect(x: alignedCenterX, y: belowY, width: width, height: height)
+        }
+
+        let aboveY = cardFrame.minY - gap - height
+        if aboveY >= margin {
+            return CGRect(x: alignedCenterX, y: aboveY, width: width, height: height)
+        }
+
+        // Fallback on tight screens: pick whichever of the 4 clamped sides minimizes overlap with the card
+        let candidates: [CGRect] = [
+            CGRect(x: min(max(rightX, margin), maxX), y: alignedSideY, width: width, height: height),
+            CGRect(x: min(max(leftX, margin), maxX), y: alignedSideY, width: width, height: height),
+            CGRect(x: alignedCenterX, y: min(max(belowY, margin), maxY), width: width, height: height),
+            CGRect(x: alignedCenterX, y: min(max(aboveY, margin), maxY), width: width, height: height)
+        ]
+
+        func overlapArea(_ a: CGRect, _ b: CGRect) -> CGFloat {
+            let inter = a.intersection(b)
+            return inter.isNull ? 0 : (inter.width * inter.height)
+        }
+
+        return candidates.min(by: { overlapArea($0, cardFrame) < overlapArea($1, cardFrame) })
+            ?? CGRect(x: alignedCenterX, y: alignedSideY, width: width, height: height)
+    }
+
     /// Default initial master list placement for a new profile (top-right with comfortable margin).
     public static func defaultMasterListFrame(usableSize: CGSize) -> CGRect {
         let size = Profile.defaultMasterListSize

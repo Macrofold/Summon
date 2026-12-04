@@ -2,7 +2,7 @@
 
 | Status | Current progress | Last updated |
 | --- | --- | --- |
-| In progress | Phases W1 (`WIN01`), W2 (`WIN02`/`THM04`), and W3 (`WIN03`/`SYN06`) implementation & automated verification complete in `windows/` (`tsc --noEmit`, `31/31` Vitest tests incl. live `summon.sqlite` WAL cutover, `EXP-W2-BLUR`, `WindowsUpdateService`, golden cross-OS fixtures & 3,000-card benchmarks, production Vite + Electron build); physical Windows 10/11 hardware gates, hardware benchmarks, Azure Trusted Signing, and optional Playwright E2E remain open. | 2026-11-30 |
+| In progress | Phases W1 (`WIN01`), W2 (`WIN02`/`THM04`), and W3 (`WIN03`/`SYN06`) implementation & automated verification complete in `windows/` (`tsc --noEmit`, `73/73` Vitest tests incl. live `summon.sqlite` WAL cutover, dual-mode card colors, GPU-isolated drags, `EXP-W2-BLUR`, `WindowsUpdateService`, golden cross-OS fixtures & 3,000-card benchmarks, production Vite + Electron build); physical Windows 10/11 hardware gates, hardware benchmarks, Azure Trusted Signing, and optional Playwright E2E remain open. | 2026-12-04 00:56 EST |
 
 ## Maintained records
 

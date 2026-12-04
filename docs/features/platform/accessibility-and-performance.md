@@ -1,7 +1,8 @@
 # Feature Spec: Accessibility, Responsiveness & Performance Budgets
 
-- **Applies To:** macOS (App Store & Direct), Windows (Direct — Phase W1 core, Phase W2 visual overrides)
+- **Applies To:** macOS (App Store & Direct), Windows (Direct)
 - **Status:** Canonical Specification
+- **Last Updated:** `2026-12-04 00:56 EST`
 - **Related Specs:** [Overlay Lifecycle & Focus](./overlay-lifecycle-and-focus.md), [Themes & Theme Studio](../appearance/themes-and-theme-studio.md), [Snippet Cards & Composition](../cards/snippet-cards-and-composition.md)
 
 ---

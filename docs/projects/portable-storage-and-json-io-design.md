@@ -2,7 +2,7 @@
 
 | Status | Current progress | Last updated |
 | --- | --- | --- |
-| In progress | Both macOS (`Summon/`, 57/57 Release `-O` tests, 0 Swift 6 warnings) and Windows (`windows/`, 21/21 Vitest tests) implementations of `STO03` + `STO04` and all 7 `shared/test-fixtures/` golden vectors are verified; signed `NSSavePanel` and live Mac ↔ Windows PC human checks remain open. | 2026-11-28 |
+| In progress | Both macOS (`Summon/`) and Windows (`windows/`) implementations of `STO03` + `STO04` and all 7 `shared/test-fixtures/` golden vectors are verified (including `zones` and dual-mode card colors); signed `NSSavePanel` and live Mac ↔ Windows PC human checks remain open. | 2026-12-04 00:56 EST |
 
 ## Maintained records
 

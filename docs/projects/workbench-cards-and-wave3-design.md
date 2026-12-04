@@ -2,7 +2,7 @@
 
 | Status | Current progress | Last updated |
 | --- | --- | --- |
-| In progress | Wave 3 (`EXP02`–`EXP04`, `EXP06`, `EXP08b`, `EXP10`–`EXP11`, `OSS01`–`OSS04`) implementation and automated tests are complete across macOS, Windows, backend, web portal, and root OSS governance files; `OSS05` pre-public audit, live Auth0/Stripe keys, and physical Windows 10/11 hardware checks remain open. | 2026-12-03 |
+| In progress | Wave 3 (`EXP02`–`EXP04`, `EXP06`, `EXP08b`, `EXP10`–`EXP11`, `OSS01`–`OSS04`) implementation and automated tests are complete across macOS, Windows, backend, web portal, and root OSS governance files; `OSS05` pre-public audit, live Auth0/Stripe keys, and physical Windows 10/11 hardware checks remain open. | 2026-12-04 00:56 EST |
 
 ## Maintained records
 

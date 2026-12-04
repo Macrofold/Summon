@@ -1,7 +1,8 @@
 # Feature Spec: AI Quick Chat Cards (`ai_chat` — Instant Self-Contained Agent Sessions)
 
-- **Applies To:** macOS Direct Edition, Windows Direct Edition *(Omitted from New Card creation in App-Sandboxed builds via `#if DIRECT_DISTRIBUTION`; if a synced `ai_chat` card is viewed in a sandboxed build, preserves the card intact with a calm read-only notice)*
-- **Status:** Canonical Specification *(Implemented & automated-verified across macOS Direct and Windows; live multi-CLI & interactive desktop sign-off tracked in [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
+- **Applies To:** macOS (App Store & Direct — unified clean chat UI via BYOK/Ollama/Apple Intelligence on App Store + CLI coding agents on Direct), Windows Direct Edition
+- **Status:** Canonical Specification *(Implemented & automated-verified across macOS and Windows; live multi-CLI & interactive desktop sign-off tracked in [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
+- **Last Updated:** `2026-12-04 00:56 EST`
 - **Tier:** **Pro** *(with non-destructive downgrade guarantees; see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
 - **Related Specs:** [AI Models & Agent Settings](./ai-models-and-agent-settings.md), [AI Task Cards](./ai-task-cards.md), [Terminal Cards](../cards/terminal-cards.md), [Tear-Off Pinning & Hold-to-Peek](../workspace/tear-off-pinning-and-hold-to-peek.md), [Overlay Lifecycle & Focus](../platform/overlay-lifecycle-and-focus.md)
 - **Related Research:** [Community Workflow Research §2.3 (Quick-Entry Floating Agent Sessions)](../../research/desktop-agent-and-hud-workflows.md#23-finding-3--structured-clean-output-first-raw-terminal-always-one-click-away)
@@ -18,7 +19,7 @@
 
 While **AI Task** cards run predefined repeatable prompts, users also constantly want to **summon an interactive agent (`Claude Code`, `Codex`, etc.) in 1 second to ask an ad-hoc question**—*"Why is port 5432 in use?"*, *"How does auth middleware work in this repo?"*, *"Help me brainstorm this schema"*—without leaving their current full-screen app, hunting for a terminal tab, manually `cd`-ing, and typing `claude --model ...`.
 
-**AI Quick Chat Cards (`cardType = ai_chat`)** act like a reusable 1-click portal: click the card on your Summon board, and a **sizable, 8-edge-resizable, self-contained floating terminal window** opens immediately with an interactive session of your chosen subscription agent already running in your configured folder and model!
+**AI Quick Chat Cards (`cardType = ai_chat`)** act like a reusable 1-click portal: click the card on your Summon board, and a **sizable, 8-edge-resizable floating chat window** opens immediately with your chosen provider/model (unified native chat UI with Markdown rendering, attachments, slash commands, `@files`, dictation, provider brand logo, and Developer Mode Raw Log on macOS; interactive CLI terminal window with provider brand logo on Windows)!
 
 ---
 
@@ -88,4 +89,4 @@ Because `AI Quick Chat` starts through Summon's high-contrast, TrueColor interac
 
 | ID | Topic | Status | Recommended Default / Notes |
 | --- | --- | --- | --- |
-| `OQ-AI-06` | Optional clean chat-UI mode on top of `AI Quick Chat` in a future iteration vs. starting strictly through the self-contained terminal | Resolved for v1 Target | Start strictly through the **self-contained resizable interactive terminal** (zero wrapper fragility, 100% support for every native CLI feature like `@file` autocomplete, `/slash` commands, `Shift+Tab` modes, and TUI diffs); optional chat-UI skin can be revisited later only if needed. |
+| `OQ-AI-06` | Clean native chat UI vs. raw terminal for `AI Quick Chat` | Resolved | macOS unifies `ai_chat` and `ai_task` into the clean native `AITaskResultWindowView` (supporting CLI harnesses, BYOK API keys, Ollama, and Apple Intelligence, with Developer Mode Raw Log); Windows hosts the interactive PTY `AIQuickChatWindow` with provider brand badges. |

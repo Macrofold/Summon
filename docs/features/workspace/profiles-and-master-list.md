@@ -1,7 +1,8 @@
 # Feature Spec: Independent Profiles & Movable Master List
 
-- **Applies To:** macOS (App Store & Direct), Windows (Direct — Phase W1)
-- **Status:** Canonical Specification *(Implemented & automated-verified across macOS and Windows, including Auto-Profile Switching, `⌘1`–`⌘9` / `Ctrl+1`–`9` hotkeys, Quick-Jump & Starter Gallery entry points)*
+- **Applies To:** macOS (App Store & Direct), Windows (Direct)
+- **Status:** Canonical Specification *(Implemented & automated-verified across macOS and Windows, including movable top Control Bar + attached Cards dropdown on macOS, Auto-Profile Switching, `⌘1`–`⌘9` / `Ctrl+1`–`9` hotkeys, Quick-Jump & Starter Gallery entry points)*
+- **Last Updated:** `2026-12-04 00:56 EST`
 - **Related Specs:** [Spatial Canvas & Layout](./spatial-canvas-and-layout.md), [Card Creation & Type System](./card-creation-and-type-system.md), [Context Switching, Zones & Quick-Jump](./context-switching-zones-and-quick-jump.md), [Onboarding & Starter Boards](./onboarding-and-starter-boards.md), [Snippet Cards & Composition](../cards/snippet-cards-and-composition.md), [JSON Import & Export](../storage/json-import-export.md)
 
 ---
@@ -47,16 +48,15 @@ Switching from Profile A to Profile B MUST execute cleanly in under `200 ms` wit
 
 ---
 
-## 3. Movable, Resizable Master List Panel
+## 3. Cards Dropdown (macOS Control Bar) & Master List Panel (Windows)
 
-### 3.1 Panel Geometry & Controls
-- Floats on the canvas alongside dedicated cards (default placement: top-right, `320 × 520` logical points; minimum size `260 × 200`).
-- **Movable:** Dragging the Master List header bar repositions the panel freely (with live `Shift`-to-grid 16-pt snapping and usable-bounds clamping) and saves per-profile.
-- **8-Edge Resizable:** Supports full 8-edge & corner window-style resizing with `Shift`-to-grid snapping and non-destructive clamping on smaller displays.
-- **Header Controls:**
-  - Compact **Profile Switcher** button (shows active profile name + optional `Auto · <App>` badge when auto-switched; opens keyboard-navigable switcher with **Create Profile**, **Manage Profiles**, **Lock Profile**, and **Browse Starter Boards…** actions).
-  - **`+ New`** button (opens the New Card Type Picker modal; subtle secondary **`+ Zone`** action in the Master List footer or canvas context menu).
-  - Search input bar for instant live filtering of all cards in the active profile (plus optional compact card-type filter chips when browsing large boards; cross-profile keyboard jump is available anytime via **`⌘K` / `Ctrl+K`** Quick-Jump).
+### 3.1 Presentation & Controls
+- **macOS (Attached Top Control Bar Dropdown):** To keep the spatial canvas completely uncluttered, the Master List attaches directly as a **Cards dropdown** on the movable top Control Bar. Clicking the Cards button drops down the searchable list; clicking a card row highlights/focuses it on the canvas **without** auto-closing the dropdown so users can browse or toggle multiple cards smoothly.
+- **Windows (Movable, Resizable Panel):** Floats on the canvas alongside dedicated cards (default placement: top-right, `320 × 520` logical points; minimum size `260 × 200`), freely draggable and 8-edge resizable with live `Shift`-to-grid snapping and per-profile saved bounds.
+- **Shared Controls:**
+  - Compact **Profile Switcher** button (shows active profile name + optional `Auto · <App>` badge when auto-switched; clicking the profile name opens the switcher with **Create Profile**, **Manage Profiles** with `"Sync to the cloud"` instant tooltips, **Lock Profile**, and **Browse Starter Boards…**).
+  - **`+ New`** button (opens the New Card Type Picker modal) and **`+ Zone`** action.
+  - Search input bar for instant live filtering of all cards in the active profile (cross-profile keyboard jump is available anytime via **`⌘K` / `Ctrl+K`** Quick-Jump).
 
 ### 3.2 List Behavior & Row Capabilities
 - **Canonical Ordering:** When the search bar is empty, all cards in the active profile are listed in **case-insensitive title order** with a stable ID tie-breaker.

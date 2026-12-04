@@ -1,7 +1,8 @@
 # Feature Spec: Dual-Mode Themes, Surface Materiality, Backdrop Blur & Theme Studio
 
-- **Applies To:** macOS (App Store & Direct), Windows (Direct — Phase W1 core Light/Dark + presets, Phase W2 full 18-theme Studio & blur parity)
-- **Status:** Canonical Specification *(Implemented & automated-verified across macOS and Windows, including Open-Core Basic 4-theme / Pro full-Studio entitlement gating toggled off until live billing activates — see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
+- **Applies To:** macOS (App Store & Direct), Windows (Direct)
+- **Status:** Canonical Specification *(Implemented & automated-verified across macOS and Windows, including 11 paired Light/Dark adaptive card color presets, theme-derived glow & accent colors, and Open-Core tier gating toggled off until live billing activates — see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
+- **Last Updated:** `2026-12-04 00:56 EST`
 - **Related Specs:** [Accessibility & Performance](../platform/accessibility-and-performance.md), [Card Creation & Type System](../workspace/card-creation-and-type-system.md), [Spatial Canvas & Layout](../workspace/spatial-canvas-and-layout.md), [JSON Import & Export](../storage/json-import-export.md), [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md)
 
 ---

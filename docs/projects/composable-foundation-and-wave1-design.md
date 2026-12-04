@@ -2,7 +2,7 @@
 
 | Status | Current progress | Last updated |
 | --- | --- | --- |
-| In progress | Wave 1 (`EXP00`, `EXP01`, `EXP08a`) implementation and automated tests are complete across macOS, Windows, backend, and shared golden fixtures; physical interactive desktop checks remain open in [Open-Source & Expansion Tracker](../maintainers/open-source-and-v2-expansion.md). | 2026-12-03 |
+| In progress | Wave 1 (`EXP00`, `EXP01`, `EXP08a`) implementation and automated tests are complete across macOS, Windows, backend, and shared golden fixtures; physical interactive desktop checks remain open in [Open-Source & Expansion Tracker](../maintainers/open-source-and-v2-expansion.md). | 2026-12-04 00:56 EST |
 
 ## Maintained records
 

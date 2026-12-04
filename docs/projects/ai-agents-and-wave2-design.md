@@ -2,7 +2,7 @@
 
 | Status | Current progress | Last updated |
 | --- | --- | --- |
-| In progress | Wave 2 (`EXP09`, `EXP07`) implementation and automated tests are complete across macOS (App Store + Direct) and Windows (`TokenEstimator`, `@Terminal`/`@AITask` outputs, `AIAgentRegistry`, `GitWorktreeManager`, NDJSON/JSONL/SSE stream adapters, `AITaskResultWindow`, `AIQuickChatWindow`); live multi-CLI and interactive desktop visual checks remain open. | 2026-12-03 |
+| In progress | Wave 2 (`EXP09`, `EXP07`) implementation and automated tests are complete across macOS (App Store + Direct) and Windows (`TokenEstimator`, `@Terminal`/`@AITask` outputs, `AIAgentRegistry`, `GitWorktreeManager`, NDJSON/JSONL/SSE stream adapters, `AITaskResultWindow`, `AIQuickChatWindow`); live multi-CLI and interactive desktop visual checks remain open. | 2026-12-04 00:56 EST |
 
 ## Maintained records
 

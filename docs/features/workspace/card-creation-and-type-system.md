@@ -2,6 +2,7 @@
 
 - **Applies To:** macOS (App Store & Direct), Windows (Direct)
 - **Status:** Canonical Specification *(All 10 active MVP card types implemented & automated-verified across macOS and Windows; 2 card types (`reference`, `timer`) remain **Deferred Post-MVP** — see [MVP Rollout Plan](../../roadmap/mvp.md))*
+- **Last Updated:** `2026-12-04 00:56 EST`
 - **Related Specs:** [Spatial Canvas & Layout](./spatial-canvas-and-layout.md), [Generalized Composition Engine](../composition/README.md), [AI & Agent Suite](../ai/README.md), [Card-Type Specs](../cards/README.md), [Themes & Theme Studio](../appearance/themes-and-theme-studio.md), [JSON Import & Export](../storage/json-import-export.md), [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md)
 
 ---
@@ -49,20 +50,18 @@ Triggered whenever the user clicks **`+ New`** (from the Master List or HUD).
 - Compact floating modal centered over the overlay showing:
   - Header: **`New Card`** + subtitle `"Choose a card type for <Active Profile Name>"`.
   - **Typeahead Search Input:** Focused immediately on open (`"Filter…"`), matching against each type's display name, subtitle, and rich search keywords (e.g., typing `"shell"`, `"zsh"`, `"pwsh"`, `"npm"` matches **Terminal**; `"url"`, `"chrome"`, `"localhost"` matches **Browser**; `"prompt"`, `"copy"`, `"text"` matches **Snippet**; `"todo"`, `"toggle"`, `"pre-flight"` matches **Checklist**; `"note"`, `"markdown"`, `"cheat"` matches **Scratchpad**; `"palette"`, `"swatch"`, `"diagram"` matches **Reference**; `"shortcut"`, `"link"`, `"open"` matches **Launcher**; `"sequence"`, `"workflow"`, `"stream deck"` matches **Macro**; `"pomodoro"`, `"countdown"` matches **Focus Timer**; `"file"`, `"drop"`, `"screenshot"`, `"brand"` matches **File Board**; `"agent"`, `"claude"`, `"codex"`, `"worktree"`, `"rewrite"` matches **AI Task** & **AI Quick Chat**).
-  - **Progressive Grid Ordered by Most Recent (Zero Overwhelm Across 12 Types):**
-    - Top strip displays the user's **3 most recently created card types** (`Recent` pill on index `0`) for 1-click/1-keystroke creation.
-    - Below the Recent row (or when browsing without a search query), types organize cleanly into a compact responsive 3-column grid across three intuitive groups: **Compose & Visuals** (`Snippet`, `Scratchpad`, `Checklist`, `Reference`), **Run & Stage** (`Terminal`, `Browser`, `Launcher`, `Macro`, `File Board`, `Focus Timer`), and **AI & Agents** (`AI Task`, `AI Quick Chat`).
-    - Pro-only card types display a calm, subtle **`Pro`** pill when the user is on Basic; clicking one opens the non-blocking Pro trial/upgrade sheet (see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md)).
-    - Selecting a type moves it to index `0` of `recentCardTypes` and persists that preference.
+  - **Fixed Deterministic 3-Column Compact Grid (Preserving Spatial Muscle Memory):**
+    - Types remain in a fixed, predictable 3-column layout grouped across three intuitive sections: **Compose & Notes** (`Snippet`, `Checklist`, `Scratchpad`), **Run & Stage** (`Terminal`, `Browser`, `Launcher`, `Macro`, `File Board`), and **AI & Agents** (`AI Task`, `AI Quick Chat`). Tiles NEVER silently reorder based on recency; instead, recently used types display an in-place **`Recent`** badge.
+    - Compact tiles display icon + title cleanly; hovering any tile immediately (`0 ms`) displays a rich styled hover popover card with its full description.
+    - Pro-only card types display a calm, subtle **`Pro`** pill when plan limits are enforced on Basic.
   - **Empty Search State:** If the filter matches zero card types, displays `"No card types match ‘<query>’"` cleanly without collapsing modal height.
 
-### 3.2 Keyboard & Mouse Interaction
+### 3.2 Keyboard & Mouse Interaction (Zero-Friction 1-Click Creation)
 - `←` / `→` (and `↑` / `↓`) cycles through visible card type options cleanly (wrapping around).
 - Hovering a card highlights it and updates selection seamlessly.
-- `Enter` (or clicking a type card) immediately:
-  1. Closes the picker.
-  2. Creates the new card in the active profile at the next non-disruptive cascading canvas frame.
-  3. Opens the **Shared Card Editor** focused on the new card so the user can configure its title, content/command/URL, and appearance immediately.
+- `Enter` (or clicking a type card):
+  - **Zero-Config Quick-Capture Cards (`Scratchpad`, `Checklist`, `File Board`):** Create **immediately in 1 click** directly onto the canvas (with optional blank title and universal hover-pen inline renaming on the card) without gating behind a setup modal!
+  - **Configured Cards (`Snippet`, `Terminal`, `Browser`, `Launcher`, `Macro`, `AI Task`, `AI Quick Chat`):** Proceed to quick inline configuration / Shared Card Editor (with `"Title (optional)"` on step 2 where defaults apply) so the user can configure content, command, URL, or provider immediately.
 - `Esc` (or clicking the modal scrim / `×`) cancels creation cleanly without creating an orphan card.
 
 ---
@@ -114,19 +113,18 @@ Every card (regardless of `cardType`) shares the same Appearance section inside 
      - **Content-Addressed Deduplication:** Stored locally as `assets/<sha256-hex>.png` (`64` lowercase hex characters). Deleting the last card referencing an asset automatically prunes the unreferenced PNG file.
      - **Zero Copy Overhead:** Label images are purely visual and are NEVER touched when copying snippet text.
 
-### 5.2 Card Colors & Contrast
-- **10 Curated Card Color Presets** (WCAG AA validated):
-  `Porcelain`, `Slate`, `Mist`, `Sage`, `Sand`, `Peach`, `Rose`, `Lavender`, `Midnight`, `Forest`.
-- **Independent Foreground & Background Customization:** 12 curated swatches each + native OS Color Picker.
-- **Honest Contrast Feedback:** Displays a live WCAG 2.1 contrast warning badge whenever foreground/background contrast drops below `4.5:1`.
+### 5.2 Adaptive Light/Dark Card Colors & Contrast
+- **11 Curated Adaptive Card Color Presets** (`Theme Default` + `Porcelain`, `Slate`, `Mist`, `Sage`, `Sand`, `Peach`, `Rose`, `Lavender`, `Midnight`, `Forest`): each preset pairs validated WCAG AA Light Mode colors (`backgroundColorHex` / `foregroundColorHex`) with paired Dark Mode colors (`darkBackgroundColorHex` / `darkForegroundColorHex`), adapting automatically when switching Light ↔ Dark appearance. Newly created cards remember and reuse the user's last edited card color.
+- **Independent Light & Dark Customization:** Per-mode swatches + native OS Color Picker, plus automatic derived dark fallback for legacy single-mode cards.
+- **Honest Contrast Feedback:** Displays a live WCAG 2.1 contrast warning badge whenever active-mode foreground/background contrast drops below `4.5:1`.
 
 ---
 
 ## 6. Shared Card Editor Lifecycle
 
-All card types share one movable, 8-edge-resizable **Shared Card Editor** (`default 520 × 610`, `min 420 × 440`, remembered across sessions):
+All card types share one movable, 8-edge-resizable **Shared Card Editor** (`default 520 × 610`, `min 420 × 440`, opening contextually adjacent to the edited card on macOS—left/right/above/below with a clean gap—and freely draggable):
 - **Header:** Optional **Back** button (when navigated via an inline `@` chip or backlink), `"Edit Card"`, immutable Card Type pill, honest persistence indicator (`Saved` / `Saving…` / `Unsaved — Retry`), quick primary action button (`Copy` / `Run` / `Open Browser`), and Close (`×`).
-- **Common Top Fields:** Canonical **Title** (non-empty required; clearing it stores a recoverable `CardDraft` without corrupting the last valid stored title, and displays an inline prompt `"Title cannot be empty"`), plus optional **Description**.
+- **Common Top Fields:** **Title** (optional for `Scratchpad`, `Checklist`, and `File Board`; non-empty required for referenceable/action cards where clearing it stores a recoverable `CardDraft` without corrupting the last valid stored title), plus optional **Description**. Every card title can also be edited inline directly on the canvas or pinned card via its hover-revealed pencil icon.
 - **Type-Specific Configuration Section:**
   - `snippet`: Rich `@` composable editor, `{{variable}}` autocomplete & toggle, live Token/Word/Char footer counter, and live **Used by** backlinks.
   - `terminal`: Working directory + Choose… folder picker, Windows/per-card Shell selector, Command on Card Click (with `{{variable}}` support), Show interactive terminal on canvas card toggle, full embedded live terminal toolbar + PTY view, and live **Used by** backlinks.

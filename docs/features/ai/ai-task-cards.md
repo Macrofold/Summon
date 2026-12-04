@@ -2,6 +2,7 @@
 
 - **Applies To:** macOS (App Store & Direct), Windows (Direct) *(CLI Agent harnesses & Git worktrees require macOS Direct or Windows Direct; API Key, Local Model, and On-Device Apple Intelligence tasks work across all editions including Mac App Store)*
 - **Status:** Canonical Specification *(Implemented & automated-verified across macOS and Windows; live multi-CLI & interactive desktop sign-off tracked in [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
+- **Last Updated:** `2026-12-04 00:56 EST`
 - **Tier:** **Pro** *(with non-destructive downgrade guarantees; see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
 - **Related Specs:** [AI Models & Agent Settings](./ai-models-and-agent-settings.md), [AI Quick Chat Cards](./ai-quick-chat-cards.md), [Dynamic Placeholders, Inline Merge-Tag Filler & Presets](../composition/dynamic-variables-and-tokens.md), [Composable Card Outputs & Token Metrics](../composition/composable-outputs-and-token-metrics.md), [Launcher & Macro Cards](../cards/launcher-and-macro-cards.md), [Tear-Off Pinning & Hold-to-Peek](../workspace/tear-off-pinning-and-hold-to-peek.md)
 - **Related Research:** [Community Workflow Research §2.1–§2.3 (Permission Stalls, Worktree Isolation & Structured Output)](../../research/desktop-agent-and-hud-workflows.md#2-cli-coding-agents--subscription-harnesses-hn-rclaudeai-x)
@@ -103,7 +104,7 @@ Clicking an `AI Task` or `AI Quick Chat` card opens Summon's unified, movable, 8
 - **Full-Window Drag & Drop + Paperclip Attachments:** Drop files or screenshots anywhere on the window (or click the paperclip) to attach them to the next message.
 - **Live Provider Controls Bar:** Switch **Agent / Model** (`Claude Code`, `OpenAI Codex`, `Gemini CLI`, `Grok CLI`, `Ollama`, `Apple Intelligence`, and BYOK API keys including `xAI Grok`), **Permission Mode** (`Ask`, `Auto-Edit`, `Auto`, `Plan`, `Bypass`), **Reasoning Effort** (`Auto`, `Low`, `Med`, `High`, `Max`), and **Working Folder** directly inside the window.
 - **`/` Slash Commands & `@` Project Files:** Typing `/` discovers project-local and user-global commands/skills (`.claude/commands`, `.claude/skills`, `.agents/skills`, `.codex/skills`, `~/.grok/commands`), live session commands, and built-in commands (`/clear`, `/cost`, `/compact`, `/review`, `/plan`). Typing `@` fuzzy-searches workspace files off-main-actor.
-- **Header Context & Voice Input:** Header displays the live **Git branch / worktree pill** and **Context Window usage meter** (tokens + percentage). A strictly user-initiated **Mic button** supports on-device Apple Speech dictation into the composer.
+- **Header Context, Brand Logos & Voice Input:** Header displays the **AI provider brand logo** (Claude, OpenAI/Codex, Gemini, Grok, OpenCode, Ollama, OpenRouter, Apple) alongside the provider/model name, the live **Git branch / worktree pill**, and **Context Window usage meter** (tokens + percentage). A strictly user-initiated **Mic button** supports on-device Apple Speech dictation into the composer on macOS (declared via `NSMicrophoneUsageDescription` + `NSSpeechRecognitionUsageDescription`).
 - Sending a follow-up message **resumes the exact same live agent/model conversation** inside the same folder or isolated Git worktree.
 
 ### 4.3 Worktree Inspection & One-Click Clean Up / Reset

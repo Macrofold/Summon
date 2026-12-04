@@ -1,6 +1,6 @@
 # Summon — Feature Specifications Index
 
-> **Canonical Product Source of Truth** for **Summon** across **macOS** and **Windows**.
+> **Canonical Product Source of Truth** for **Summon** across **macOS** and **Windows**. *(Last reconciled: `2026-12-04 00:56 EST`)*
 >
 > These specifications define the **desired user-facing behavior, inputs, outputs, invariants, edge cases, and examples** of every feature in Summon. They are intentionally decoupled from technical architecture and current implementation state; implementation plans and technical design documents belong in [`docs/projects/`](../projects/).
 

@@ -1,7 +1,8 @@
 # Feature Spec: Hold-to-Peek Ghost Mode & Individual Card Tear-Off Pinning
 
 - **Applies To:** macOS (App Store & Direct), Windows (Direct)
-- **Status:** Canonical Specification *(Implemented & automated-verified across macOS and Windows; physical desktop focus & elevated-app click-through verification tracked in [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
+- **Status:** Canonical Specification *(Implemented & automated-verified across macOS and Windows; physical desktop visual checks tracked in [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
+- **Last Updated:** `2026-12-04 00:56 EST`
 - **Tier:** **Pro** *(with non-destructive downgrade guarantees; see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
 - **Related Specs:** [Overlay Lifecycle & Focus](../platform/overlay-lifecycle-and-focus.md), [Spatial Canvas & Layout](./spatial-canvas-and-layout.md), [Themes & Theme Studio](../appearance/themes-and-theme-studio.md), [Accessibility & Performance](../platform/accessibility-and-performance.md), [Timer Cards](../cards/timer-cards.md), [Scratchpad & Reference Cards](../cards/scratchpad-and-reference-cards.md), [AI Task Cards](../ai/ai-task-cards.md), [AI Quick Chat Cards](../ai/ai-quick-chat-cards.md), [Terminal Cards](../cards/terminal-cards.md), [Browser Cards](../cards/browser-cards.md)
 - **Related Research:** [Community Workflow Research §3.4 (`550 ms` Hold-to-Peek Ergonomics)](../../research/desktop-agent-and-hud-workflows.md#34-finding-8--hold-to-peek-threshold-ergonomics-on-shared-hotkeys)
@@ -41,7 +42,7 @@ Both capabilities are **100% Mac App Store sandbox safe** and work identically a
 ### 2.2 Exact Behavioral Contract While Peeking
 - **Zero Focus Theft:** Hold-to-Peek MUST **never** steal keyboard focus from the underlying application! If the user is typing in VS Code, Cursor, Zoom, or Figma and holds the Peek shortcut for 1 second, releasing returns them instantaneously to the exact cursor caret with zero flash or focus-bounce.
 - **Speed & Visual Clarity:**
-  - Opens in `< 100 ms` (`0 ms` under Reduce Motion) on the monitor containing the cursor, using a crisp restrained fade (`90 ms` in / `90 ms` out).
+  - Opens instantaneously (`0 ms`, zero fade lag) on the monitor containing the cursor.
   - Applies the user's active profile (including [Context-Aware Auto-Profile Switching](./context-switching-zones-and-quick-jump.md#2-context-aware-auto-profile-switching) so holding Peek over Figma flashes your Figma shortcut cheat sheet automatically!).
   - Displays a tiny calm pill in the top HUD: **`Peeking · release to hide`** (and hides interactive popovers/modals cleanly).
 - **Optional "Lock Open While Peeking" Escape Hatch:** If the user realizes mid-peek that they *do* want to click a card or edit something, clicking any card (or pressing `Tab`) seamlessly promotes the Peek session into a normal interactive Summon session so releasing the keys does **not** close Summon mid-click!
@@ -68,13 +69,12 @@ When Card `X` is pinned:
    - A pinned card starts at its canvas position and size (or its remembered `pinnedFrame` if previously pinned, clamped non-destructively to the active monitor's usable bounds).
    - Dragging its header strip moves it anywhere on any display; dragging any of its 8 outer edges/corners resizes it freely (`Shift`-to-grid optional).
    - Moving or resizing a pinned card updates `pinnedFrame` **without corrupting** its tidy layout position on the main canvas!
-3. **Per-Pinned-Card Hover Controls (Serene When Untouched):**
-   - When the mouse is *not* over a pinned card, chrome stays ultra-clean (zero cluttered title bars!).
+3. **1:1 Canvas Visual Parity & Clean Hover Chrome:**
+   - A pinned card renders identically to its appearance on the Summon canvas (same adaptive Light/Dark card colors, typography, header/badge chrome, inline hover-pen title rename, and zero extra inset wrapper chrome).
    - Hovering the top edge reveals a compact floating control strip:
-     - **Opacity Slider (`30%`–`100%`, default `95%`):** Dial a talking-points cheat sheet or timer down to subtle semi-transparent glass over a Zoom call or IDE! *(Under OS Reduce Transparency, enforces a legible minimum floor of `85%` opacity.)*
-     - **Click-Through Ghost Lock (`👻` / Lock icon):** Makes the pinned card **completely click-through** so pointer clicks pass straight into the app underneath (ideal for a reference diagram, timer, or script overlaid over a canvas/editor!).
-       - **Un-locking Click-Through:** Holding **`Option` (macOS) / `Alt` (Windows)** while hovering over a click-through pinned card temporarily restores pointer interaction so the user can turn Click-Through OFF, adjust opacity, move, or unpin it—and every click-through card is ALSO always controllable from the Menu Bar / System Tray **"Pinned Cards"** menu (`Unlock Click-Through` / `Unpin`) so no card can ever become unreachable!
-     - **Unpin (`×` / Filled Pin icon):** Closes the pinned floating window cleanly.
+     - **Opacity Slider (`30%`–`100%`, default `95%`):** Dial a talking-points note or checklist down to semi-transparent glass over a Zoom call or IDE *(under OS Reduce Transparency, enforces a legible minimum floor of `85%` opacity)*.
+     - **Hide from Screen Share (`👁`):** Excludes the pinned window from screen recordings/shares (`NSWindow.SharingType.none` / `WDA_EXCLUDEFROMCAPTURE`).
+     - **Edit (`✎`) & Unpin (`📌`):** Opens the card editor or closes the pinned floating window cleanly. *(Per user preference, no Click-Through hand icon clutters the pinned card header or menu bar.)*
 4. **Live Bidirectional State Sync:**
    - Checking a box on a pinned **Checklist**, typing in a pinned **Scratchpad**, starting/pausing a pinned **Focus Timer**, interacting with a pinned **Terminal** or **Browser**, or clicking a pinned **Snippet** or **Color Swatch** updates Summon's canonical workspace state instantaneously (saving asynchronously and syncing via Personal Cloud Sync identically to canvas edits!).
    - If the user deletes a pinned card (or deletes its Profile), its pinned window closes cleanly immediately.

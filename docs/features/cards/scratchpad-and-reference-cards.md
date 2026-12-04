@@ -2,6 +2,7 @@
 
 - **Applies To:** macOS (App Store & Direct), Windows (Direct)
 - **Status:** Canonical Specification *(`Scratchpad` (§2) implemented & automated-verified across macOS and Windows (`EXP03`); `Reference` (§3, `Color Swatch Palette` & `Zoomable Image`) is **Deferred Post-MVP** — see [MVP Rollout Plan](../../roadmap/mvp.md) & [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
+- **Last Updated:** `2026-12-04 00:56 EST`
 - **Tier:** `Scratchpad` cards (including Read-Only Cheat Sheet Lock) and `Reference` (`Reference Image` mode) are **Basic (Free)**; `Reference` **`Color Swatch Palette`** mode and referencing `@Scratchpad` inside parent prompts are **Pro** *(see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
 - **Related Specs:** [Card Creation & Type System](../workspace/card-creation-and-type-system.md), [Spatial Canvas & Layout](../workspace/spatial-canvas-and-layout.md), [Composable Card Outputs & Token Metrics](../composition/composable-outputs-and-token-metrics.md), [Tear-Off Pinning & Hold-to-Peek](../workspace/tear-off-pinning-and-hold-to-peek.md), [Overlay Lifecycle & Focus](../platform/overlay-lifecycle-and-focus.md)
 - **Related Research:** [Community Workflow Research §3.1 (Single Rich-Markdown Scratchpad vs. Split Note Types)](../../research/desktop-agent-and-hud-workflows.md#31-finding-5--one-fast-rich-markdown-scratchpad-beats-split-note-vs-cheat-sheet-types)
@@ -56,9 +57,8 @@ Underneath, every Scratchpad stores clean, portable **GitHub-Flavored Markdown**
     - Clicking `🔒` unlocks immediately whenever you want to update the cheat sheet.
 
 ### 2.3 Canvas Lifecycle, Safe Clear & Composable `@` Output
-- **Canvas Geometry:** Directly readable/editable inline whenever sized `≥ 160 × 100` pt (shrinking smaller collapses cleanly to a compact header + 2-line preview). Dragging the top header strip moves the card; dragging any of the 8 outer edges resizes it.
-- **Header Actions:** **Lock (`🔒`)**, **Copy All (`⧉`)**, **Clear (`⌫` — hidden when Locked!)**, **Pin (`📌`)**, and **Edit (`✎`)**.
-- **Safe Undoable Clear:** Clicking **Clear (`⌫`)** shows a `5`-second inline **`Scratchpad cleared — Undo`** bar AND saves a pre-clear Version History snapshot if non-empty.
+- **Canvas Geometry & 1-Click Creation:** Instantiates directly onto the canvas in 1 click with an optional title (editable inline via hover-pen). Directly readable/editable inline whenever sized `≥ 160 × 100` pt (shrinking smaller collapses cleanly to a compact header + 2-line preview). Dragging the top header strip moves the card; dragging any of the 8 outer edges resizes it.
+- **Header Actions:** **Lock (`🔒`)**, **Copy All (`⧉` with animated checkmark feedback)**, **Raw / Rich Markdown toggle**, **Pin (`📌`)**, and **Edit (`✎`)**—with zero permanent toolbar clutter on idle cards or pinned windows.
 - **Timestamp Shortcut:** `⌘⇧D` (macOS) / `Ctrl+Shift+D` (Windows) inserts a clean timestamp heading (`### 18:20 — `) for running daily logs.
 - **Escape Layering:** Pressing `Esc` while typing inside an on-canvas Scratchpad flushes edits and releases text focus back to the canvas (`Esc` a second time—or pressing `⌃Space` / `Ctrl+Space` once—hides Summon immediately).
 - **Composable `@` Output (One-Way Outbound Only):** Referencing `@WorkScratchpad` inside any Snippet or **AI Task** embeds its clean Markdown text verbatim, while Scratchpad itself intentionally stays a pure rich-Markdown editor without embedding nested `@Card` reference chips inside its body.

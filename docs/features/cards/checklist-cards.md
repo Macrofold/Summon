@@ -2,6 +2,7 @@
 
 - **Applies To:** macOS (App Store & Direct), Windows (Direct)
 - **Status:** Canonical Specification *(Implemented & automated-verified across macOS, Windows, and Cloud Sync backend; interactive desktop sign-off tracked in [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
+- **Last Updated:** `2026-12-04 00:56 EST`
 - **Tier:** Standalone Checklist cards are **Basic (Free)**; linking items to `@` clauses and referencing `@Checklist` inside Snippet / AI Task cards are **Pro** *(see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
 - **Related Specs:** [Card Creation & Type System](../workspace/card-creation-and-type-system.md), [Spatial Canvas & Layout](../workspace/spatial-canvas-and-layout.md), [Composable Card Outputs & Token Metrics](../composition/composable-outputs-and-token-metrics.md), [Dynamic Variables & Live System Tokens](../composition/dynamic-variables-and-tokens.md), [Tear-Off Pinning & Hold-to-Peek](../workspace/tear-off-pinning-and-hold-to-peek.md)
 
@@ -56,7 +57,8 @@ Every Checklist card (`cardType = checklist`) holds:
   - **Optional Quick-Add Row (`+ Add item…`):** Subtle muted input at the bottom of the list (visible when `"Allow inline quick-add"` is ON, default ON) so users can jot a new task straight on the canvas and press `Enter` without opening the Card Editor!
 - **One-Click Reset (`↺`):**
   - Resets every item to its `defaultChecked` state (or all unchecked if no defaults are customized).
-  - Shows a brief non-blocking inline undo toast on the card (`"Checklist reset — Undo"` for `4 seconds`, also undoable via `⌘Z` / `Ctrl+Z` while overlay is open) so an accidental Reset click never loses progress.
+  - Shows a brief non-blocking inline undo bar on the card (`"Checklist reset — Undo"`) so an accidental Reset click never loses progress.
+- **Zero-Friction Creation & Optional Title:** Creating a Checklist instantiates directly on the canvas with an optional title (editable inline via hover-pen or inside the Card Editor).
 - **Completion State:**
   - When all items are checked (`N/N`), the progress pill gently shifts to the theme's accent color with a crisp checkmark—calm and rewarding without disruptive confetti or popups.
 

@@ -6,9 +6,10 @@ Summon builds on the following open-source libraries. Full license texts are inc
 
 | Dependency | License | Purpose |
 | --- | --- | --- |
-| [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) | MIT | Native VT100/xterm terminal emulator powering embedded Terminal and AI Quick Chat cards |
+| [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) | MIT | Native VT100/xterm terminal emulator powering embedded Terminal and AI Quick Chat cards (Direct edition) |
+| [MarkdownUI](https://github.com/gonzalezreal/swift-markdown-ui) | MIT | Native SwiftUI GitHub-Flavored Markdown renderer for AI chat and task responses |
 
-*(All other macOS frameworks are Apple system SDKs: AppKit, SwiftUI, WebKit, Carbon, CryptoKit, StoreKit, AuthenticationServices, ServiceManagement, Security, Network, ImageIO, UniformTypeIdentifiers, libsqlite3.)*
+*(All other macOS frameworks are Apple system SDKs: AppKit, SwiftUI, WebKit, Carbon, CryptoKit, StoreKit, AuthenticationServices, ServiceManagement, Security, Network, ImageIO, UniformTypeIdentifiers, Speech, AVFAudio, AVFoundation, QuickLookUI, libsqlite3.)*
 
 ## Windows Desktop (Electron / TypeScript / React)
 

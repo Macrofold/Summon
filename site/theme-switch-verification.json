@@ -1,0 +1,738 @@
+{
+  "schemaVersion": 1,
+  "measurementDateLocal": "2026-12-04",
+  "timezone": "America/New_York",
+  "repository": "https://github.com/Macrofold/Summon.git",
+  "baselineCommit": "31f5fd359427637282b5898aaa1d7ea5693439de",
+  "currentState": "Working-tree implementation measured before its local commit; identify the built code by the fingerprint below.",
+  "coreBuildFingerprint": {
+    "algorithm": "SHA-256 of concatenated files in order",
+    "files": [
+      "index.html",
+      "styles.css",
+      "main.js",
+      "stage.js",
+      "effects.js"
+    ],
+    "before": "14137fe170a28e271ed5856c464553e86678bc702b6f68dcc3b2ec63d98c6519",
+    "after": "476faa52bd22d4e7f79284bb3923fd038aa0256a52444cab439d3a2381f142f4",
+    "touch": "476faa52bd22d4e7f79284bb3923fd038aa0256a52444cab439d3a2381f142f4",
+    "unchangedDuringEachRun": true
+  },
+  "rangeOrder": [
+    "median",
+    "minimum",
+    "maximum"
+  ],
+  "method": {
+    "pairedDriver": "Playwright 1.62.1, installed Chrome, identical original timing script for baseline and final paired run.",
+    "maintainedScript": "scripts/benchmark-themes.mjs uses the project Playwright dependency and the same probes; current-only touch run uses Playwright 1.65.2.",
+    "viewport": "1000px height, device scale factor 1; paired 390px cases are narrow desktop viewports with pointer input.",
+    "pointer": "Real pointer click following 40ms hover. Newly added intent warming can complete work before click; transfer/processing is moved earlier, not eliminated.",
+    "touch": "Separate current-only 390px isMobile/hasTouch case uses taps and no pre-hover. There is no touch baseline or measured touch speedup.",
+    "phases": "Fresh context per scenario. Initial Everything, fonts and network activity settle before selecting roles. First summaries include the eight newly selected roles; repeat summaries include all nine. Each role is sampled once per phase.",
+    "stage": "MutationObserver records stage DOM insertion after the click; handler time is capture-to-document-bubble.",
+    "image": "Image decode promise followed by two requestAnimationFrames gives a presentation opportunity estimate, not a direct pixel timestamp.",
+    "cards": "Existing arriving-card animations finish, then two requestAnimationFrames allow presentation.",
+    "cpuNetwork": "Chrome CPU throttling at 1x/4x; optional 150ms request latency at 100Mbps both directions; not physical-device measurements.",
+    "counters": "CDP cumulative style/layout/script/task counter differences surround click and completion; include automation dispatch overhead."
+  },
+  "pairedScenarios": [
+    {
+      "name": "desktop-normal",
+      "widthPx": 1440,
+      "input": "pointer",
+      "cpuMultiplier": 1,
+      "requestLatencyMs": 0,
+      "first": {
+        "before": {
+          "samples": 8,
+          "timingsMs": {
+            "handlerMs": [0.6, 0.4, 4.2],
+            "stageInsertedMs": [28.1, 14.4, 1058.5],
+            "stagePaintMs": [61.4, 38, 1077.3],
+            "imageDecodedMs": [100.4, 34, 1437.1],
+            "imagePaintMs": [142.8, 54.6, 1595.1],
+            "cardsSettledMs": [476.2, 443.4, 1595.1],
+            "maxFrameGapMs": [16.8, 16.7, 233.3],
+            "styleRecalculationMs": [63.8, 38.0, 83.9],
+            "layoutMs": [7.8, 4.1, 17.2],
+            "scriptMs": [2.3, 1.4, 7.9],
+            "mainThreadTaskMs": [143.7, 97.7, 223.3]
+          },
+          "longTaskCount": 0
+        },
+        "after": {
+          "samples": 8,
+          "timingsMs": {
+            "handlerMs": [0.7, 0.6, 1.6],
+            "stageInsertedMs": [0.6, 0.5, 1.5],
+            "stagePaintMs": [25.5, 22.3, 28.9],
+            "imageDecodedMs": [7.4, 5.7, 14.8],
+            "imagePaintMs": [25.9, 22.7, 29.7],
+            "cardsSettledMs": [173.9, 157.5, 178.8],
+            "maxFrameGapMs": [16.8, 16.7, 16.8],
+            "styleRecalculationMs": [11.5, 9.4, 12.8],
+            "layoutMs": [2.9, 1.5, 7.2],
+            "scriptMs": [1.0, 0.6, 2.2],
+            "mainThreadTaskMs": [39.0, 28.9, 48.5]
+          },
+          "longTaskCount": 0
+        },
+        "medianReductionPercent": {
+          "stageInsertedMs": 97.9,
+          "imagePaintMs": 81.9,
+          "cardsSettledMs": 63.5,
+          "styleRecalculationMs": 82.0
+        }
+      },
+      "repeat": {
+        "before": {
+          "samples": 9,
+          "timingsMs": {
+            "handlerMs": [1.4, 1.2, 3.9],
+            "stageInsertedMs": [1.2, 1, 3.4],
+            "stagePaintMs": [27, 21.9, 36.6],
+            "imageDecodedMs": [46.5, 7.9, 108.1],
+            "imagePaintMs": [64.5, 23, 130.6],
+            "cardsSettledMs": [437.9, 418.6, 447.5],
+            "maxFrameGapMs": [16.8, 16.7, 33.4],
+            "styleRecalculationMs": [67.2, 62.9, 96.3],
+            "layoutMs": [7.9, 4.7, 11.5],
+            "scriptMs": [2.4, 1.9, 4.8],
+            "mainThreadTaskMs": [137.6, 125.6, 187.8]
+          },
+          "longTaskCount": 0
+        },
+        "after": {
+          "samples": 9,
+          "timingsMs": {
+            "handlerMs": [0.7, 0.6, 0.8],
+            "stageInsertedMs": [0.7, 0.5, 0.8],
+            "stagePaintMs": [24.6, 16, 28.7],
+            "imageDecodedMs": [7.6, 5.4, 15],
+            "imagePaintMs": [25.3, 20.1, 32],
+            "cardsSettledMs": [173.1, 148.7, 177.9],
+            "maxFrameGapMs": [16.8, 16.7, 16.8],
+            "styleRecalculationMs": [11.8, 10.2, 12.6],
+            "layoutMs": [2.8, 1.2, 8.3],
+            "scriptMs": [0.8, 0.5, 1.3],
+            "mainThreadTaskMs": [40.1, 28.2, 44.5]
+          },
+          "longTaskCount": 0
+        },
+        "medianReductionPercent": {
+          "stageInsertedMs": 41.7,
+          "imagePaintMs": 60.8,
+          "cardsSettledMs": 60.5,
+          "styleRecalculationMs": 82.4
+        }
+      }
+    },
+    {
+      "name": "mobile-normal",
+      "widthPx": 390,
+      "input": "pointer",
+      "cpuMultiplier": 1,
+      "requestLatencyMs": 0,
+      "first": {
+        "before": {
+          "samples": 8,
+          "timingsMs": {
+            "handlerMs": [0.4, 0.4, 1],
+            "stageInsertedMs": [24.4, 15.1, 79.3],
+            "stagePaintMs": [45.5, 32.9, 106],
+            "imageDecodedMs": [66.8, 35.2, 165.4],
+            "imagePaintMs": [92.4, 63.6, 198.1],
+            "cardsSettledMs": [461.0, 440.8, 505.9],
+            "maxFrameGapMs": [16.8, 16.7, 16.8],
+            "styleRecalculationMs": [70.3, 61.2, 74.3],
+            "layoutMs": [6.2, 4.2, 10.6],
+            "scriptMs": [2.5, 1.8, 3.6],
+            "mainThreadTaskMs": [156.9, 137.7, 170.6]
+          },
+          "longTaskCount": 0
+        },
+        "after": {
+          "samples": 8,
+          "timingsMs": {
+            "handlerMs": [0.8, 0.6, 1.7],
+            "stageInsertedMs": [0.8, 0.5, 1.7],
+            "stagePaintMs": [27.4, 23.6, 30.4],
+            "imageDecodedMs": [7.7, 5.7, 15.9],
+            "imagePaintMs": [27.7, 23.9, 31],
+            "cardsSettledMs": [175.2, 156.5, 180.2],
+            "maxFrameGapMs": [16.8, 16.7, 16.8],
+            "styleRecalculationMs": [10.9, 10.5, 12.4],
+            "layoutMs": [3.4, 1.5, 8.2],
+            "scriptMs": [1.4, 0.9, 1.8],
+            "mainThreadTaskMs": [41.9, 31.4, 49.4]
+          },
+          "longTaskCount": 0
+        },
+        "medianReductionPercent": {
+          "stageInsertedMs": 96.7,
+          "imagePaintMs": 70.0,
+          "cardsSettledMs": 62.0,
+          "styleRecalculationMs": 84.5
+        }
+      },
+      "repeat": {
+        "before": {
+          "samples": 9,
+          "timingsMs": {
+            "handlerMs": [1.4, 1.2, 1.5],
+            "stageInsertedMs": [1.2, 0.9, 1.4],
+            "stagePaintMs": [29.2, 22.8, 33],
+            "imageDecodedMs": [44.2, 24.2, 133],
+            "imagePaintMs": [72, 47, 161.9],
+            "cardsSettledMs": [428.4, 421, 443.2],
+            "maxFrameGapMs": [16.8, 16.7, 16.8],
+            "styleRecalculationMs": [69.0, 65.2, 85.4],
+            "layoutMs": [6.3, 3.8, 11.7],
+            "scriptMs": [2.7, 2.4, 3.8],
+            "mainThreadTaskMs": [152.1, 134.6, 170.9]
+          },
+          "longTaskCount": 0
+        },
+        "after": {
+          "samples": 9,
+          "timingsMs": {
+            "handlerMs": [0.7, 0.6, 0.8],
+            "stageInsertedMs": [0.6, 0.6, 0.8],
+            "stagePaintMs": [24.7, 17.1, 29.9],
+            "imageDecodedMs": [7.7, 4.9, 13.2],
+            "imagePaintMs": [27, 20.1, 34.2],
+            "cardsSettledMs": [171.9, 150.5, 177.6],
+            "maxFrameGapMs": [16.7, 16.7, 16.8],
+            "styleRecalculationMs": [11.7, 10.5, 16.5],
+            "layoutMs": [3.3, 1.2, 7.2],
+            "scriptMs": [1.0, 0.7, 1.6],
+            "mainThreadTaskMs": [42.2, 31.2, 66.3]
+          },
+          "longTaskCount": 0
+        },
+        "medianReductionPercent": {
+          "stageInsertedMs": 50.0,
+          "imagePaintMs": 62.5,
+          "cardsSettledMs": 59.9,
+          "styleRecalculationMs": 83.0
+        }
+      }
+    },
+    {
+      "name": "desktop-cpu4",
+      "widthPx": 1440,
+      "input": "pointer",
+      "cpuMultiplier": 4,
+      "requestLatencyMs": 0,
+      "first": {
+        "before": {
+          "samples": 8,
+          "timingsMs": {
+            "handlerMs": [2.8, 1.9, 8.2],
+            "stageInsertedMs": [142.5, 113.9, 203.7],
+            "stagePaintMs": [188.5, 159.1, 278.1],
+            "imageDecodedMs": [247.7, 150.2, 401.2],
+            "imagePaintMs": [276.5, 216.2, 443.9],
+            "cardsSettledMs": [610.8, 570.7, 685.6],
+            "maxFrameGapMs": [58.3, 50, 83.4],
+            "styleRecalculationMs": [262.1, 235.6, 301.5],
+            "layoutMs": [27.4, 17.9, 59.0],
+            "scriptMs": [8.0, 5.3, 14.1],
+            "mainThreadTaskMs": [561.6, 512.1, 656.6]
+          },
+          "longTaskCount": 6
+        },
+        "after": {
+          "samples": 8,
+          "timingsMs": {
+            "handlerMs": [4.3, 0.8, 9.1],
+            "stageInsertedMs": [4.1, 0.7, 9.1],
+            "stagePaintMs": [67.4, 39.5, 106.8],
+            "imageDecodedMs": [60.5, 37.8, 105.1],
+            "imagePaintMs": [73.0, 48.2, 118.5],
+            "cardsSettledMs": [210.9, 181.2, 254.9],
+            "maxFrameGapMs": [25.1, 16.7, 33.3],
+            "styleRecalculationMs": [68.8, 52.2, 83.2],
+            "layoutMs": [20.7, 7.4, 54.5],
+            "scriptMs": [4.9, 1.9, 9.0],
+            "mainThreadTaskMs": [213.0, 154.2, 283.1]
+          },
+          "longTaskCount": 0
+        },
+        "medianReductionPercent": {
+          "stageInsertedMs": 97.1,
+          "imagePaintMs": 73.6,
+          "cardsSettledMs": 65.5,
+          "styleRecalculationMs": 73.8
+        }
+      },
+      "repeat": {
+        "before": {
+          "samples": 9,
+          "timingsMs": {
+            "handlerMs": [9.1, 1.2, 12.2],
+            "stageInsertedMs": [8.2, 1.2, 11.1],
+            "stagePaintMs": [116.6, 74.1, 159.6],
+            "imageDecodedMs": [157.7, 82.6, 206.3],
+            "imagePaintMs": [187.7, 86.2, 262.8],
+            "cardsSettledMs": [538.2, 465.5, 557.9],
+            "maxFrameGapMs": [50, 33.4, 83.2],
+            "styleRecalculationMs": [298.8, 234.7, 327.7],
+            "layoutMs": [31.3, 18.5, 78.1],
+            "scriptMs": [11.0, 4.0, 16.6],
+            "mainThreadTaskMs": [573.8, 500.8, 627.1]
+          },
+          "longTaskCount": 9
+        },
+        "after": {
+          "samples": 9,
+          "timingsMs": {
+            "handlerMs": [6.4, 4.3, 8.9],
+            "stageInsertedMs": [6.3, 4.2, 8.8],
+            "stagePaintMs": [109.2, 91.7, 177.8],
+            "imageDecodedMs": [106.7, 89.3, 176.7],
+            "imagePaintMs": [109.9, 98.1, 183.7],
+            "cardsSettledMs": [221.5, 194.9, 294.5],
+            "maxFrameGapMs": [33.4, 33.3, 50.1],
+            "styleRecalculationMs": [79.7, 66.6, 105.8],
+            "layoutMs": [20.6, 9.6, 68.6],
+            "scriptMs": [4.5, 2.9, 8.9],
+            "mainThreadTaskMs": [283.1, 197.6, 380.7]
+          },
+          "longTaskCount": 3
+        },
+        "medianReductionPercent": {
+          "stageInsertedMs": 23.2,
+          "imagePaintMs": 41.4,
+          "cardsSettledMs": 58.8,
+          "styleRecalculationMs": 73.3
+        }
+      }
+    },
+    {
+      "name": "mobile-cpu4",
+      "widthPx": 390,
+      "input": "pointer",
+      "cpuMultiplier": 4,
+      "requestLatencyMs": 0,
+      "first": {
+        "before": {
+          "samples": 8,
+          "timingsMs": {
+            "handlerMs": [4.0, 2.2, 6.7],
+            "stageInsertedMs": [119.9, 52.1, 192],
+            "stagePaintMs": [186.7, 104.8, 306.6],
+            "imageDecodedMs": [206.5, 130.4, 335.1],
+            "imagePaintMs": [235.8, 165.6, 369.3],
+            "cardsSettledMs": [596.0, 504.4, 689.2],
+            "maxFrameGapMs": [58.4, 33.4, 100],
+            "styleRecalculationMs": [241.7, 223.0, 264.8],
+            "layoutMs": [33.7, 7.4, 54.3],
+            "scriptMs": [11.7, 7.2, 23.5],
+            "mainThreadTaskMs": [563.1, 525.2, 638.6]
+          },
+          "longTaskCount": 9
+        },
+        "after": {
+          "samples": 8,
+          "timingsMs": {
+            "handlerMs": [6.8, 1, 9.8],
+            "stageInsertedMs": [6.3, 1, 9],
+            "stagePaintMs": [104.1, 78.7, 183.4],
+            "imageDecodedMs": [101.1, 40.9, 181],
+            "imagePaintMs": [114.6, 79.5, 189.8],
+            "cardsSettledMs": [218.4, 207.7, 282.2],
+            "maxFrameGapMs": [41.6, 33.2, 66.7],
+            "styleRecalculationMs": [72.7, 62.8, 115.6],
+            "layoutMs": [14.8, 9.1, 68.8],
+            "scriptMs": [5.4, 3.1, 12.9],
+            "mainThreadTaskMs": [265.8, 215.3, 409.9]
+          },
+          "longTaskCount": 2
+        },
+        "medianReductionPercent": {
+          "stageInsertedMs": 94.7,
+          "imagePaintMs": 51.4,
+          "cardsSettledMs": 63.4,
+          "styleRecalculationMs": 69.9
+        }
+      },
+      "repeat": {
+        "before": {
+          "samples": 9,
+          "timingsMs": {
+            "handlerMs": [8.6, 4.4, 13.1],
+            "stageInsertedMs": [8.3, 4.2, 13],
+            "stagePaintMs": [125.5, 102.7, 167.1],
+            "imageDecodedMs": [129.8, 101.7, 285.8],
+            "imagePaintMs": [152.2, 111.9, 336.1],
+            "cardsSettledMs": [526.8, 499.3, 563.6],
+            "maxFrameGapMs": [50.1, 49.9, 133.4],
+            "styleRecalculationMs": [282.0, 222.5, 312.6],
+            "layoutMs": [30.3, 12.1, 55.3],
+            "scriptMs": [14.6, 8.3, 19.0],
+            "mainThreadTaskMs": [555.9, 479.8, 616.2]
+          },
+          "longTaskCount": 9
+        },
+        "after": {
+          "samples": 9,
+          "timingsMs": {
+            "handlerMs": [6.2, 4.8, 8.8],
+            "stageInsertedMs": [6.2, 4.7, 8.7],
+            "stagePaintMs": [93.4, 65.5, 181.6],
+            "imageDecodedMs": [82.6, 58.8, 180.5],
+            "imagePaintMs": [97.2, 71, 184.2],
+            "cardsSettledMs": [213.7, 190.5, 273.8],
+            "maxFrameGapMs": [33.3, 16.7, 50],
+            "styleRecalculationMs": [71.2, 56.7, 98.4],
+            "layoutMs": [17.0, 10.1, 72.6],
+            "scriptMs": [6.3, 4.4, 12.3],
+            "mainThreadTaskMs": [272.9, 185.8, 354.9]
+          },
+          "longTaskCount": 2
+        },
+        "medianReductionPercent": {
+          "stageInsertedMs": 25.3,
+          "imagePaintMs": 36.1,
+          "cardsSettledMs": 59.4,
+          "styleRecalculationMs": 74.8
+        }
+      }
+    },
+    {
+      "name": "mobile-cpu4-rtt150",
+      "widthPx": 390,
+      "input": "pointer",
+      "cpuMultiplier": 4,
+      "requestLatencyMs": 150,
+      "first": {
+        "before": {
+          "samples": 8,
+          "timingsMs": {
+            "handlerMs": [2.9, 1.5, 5.5],
+            "stageInsertedMs": [240.0, 213.2, 270.1],
+            "stagePaintMs": [289.2, 252.3, 364.6],
+            "imageDecodedMs": [434.9, 251.6, 527],
+            "imagePaintMs": [460.5, 310.5, 728],
+            "cardsSettledMs": [712.3, 670.6, 739],
+            "maxFrameGapMs": [66.7, 33.4, 283.3],
+            "styleRecalculationMs": [265.7, 220.9, 281.2],
+            "layoutMs": [35.7, 20.5, 81.2],
+            "scriptMs": [12.1, 7.1, 22.0],
+            "mainThreadTaskMs": [637.3, 569.9, 731.4]
+          },
+          "longTaskCount": 6
+        },
+        "after": {
+          "samples": 8,
+          "timingsMs": {
+            "handlerMs": [5.1, 1.2, 7.9],
+            "stageInsertedMs": [6.8, 1.2, 163],
+            "stagePaintMs": [90.1, 42.3, 202.2],
+            "imageDecodedMs": [89.5, 42.2, 200],
+            "imagePaintMs": [92.9, 44.2, 217.5],
+            "cardsSettledMs": [216.1, 181.1, 350.9],
+            "maxFrameGapMs": [33.4, 16.7, 50],
+            "styleRecalculationMs": [71.7, 58.3, 92.0],
+            "layoutMs": [16.9, 2.5, 54.4],
+            "scriptMs": [6.0, 1.6, 11.2],
+            "mainThreadTaskMs": [240.8, 193.5, 348.2]
+          },
+          "longTaskCount": 2
+        },
+        "medianReductionPercent": {
+          "stageInsertedMs": 97.2,
+          "imagePaintMs": 79.8,
+          "cardsSettledMs": 69.7,
+          "styleRecalculationMs": 73.0
+        }
+      },
+      "repeat": {
+        "before": {
+          "samples": 9,
+          "timingsMs": {
+            "handlerMs": [8, 7.6, 14.1],
+            "stageInsertedMs": [7.5, 6.2, 12.7],
+            "stagePaintMs": [126.1, 76, 203.8],
+            "imageDecodedMs": [228, 74.1, 246.9],
+            "imagePaintMs": [261.9, 84.8, 279.7],
+            "cardsSettledMs": [514.6, 494.7, 595.4],
+            "maxFrameGapMs": [50, 50, 149.9],
+            "styleRecalculationMs": [278.3, 245.9, 315.2],
+            "layoutMs": [29.8, 11.3, 64.2],
+            "scriptMs": [13.7, 8.7, 23.0],
+            "mainThreadTaskMs": [562.4, 491.6, 692.9]
+          },
+          "longTaskCount": 12
+        },
+        "after": {
+          "samples": 9,
+          "timingsMs": {
+            "handlerMs": [5.8, 0.8, 9],
+            "stageInsertedMs": [5.6, 0.8, 8.2],
+            "stagePaintMs": [105.5, 85.3, 214.9],
+            "imageDecodedMs": [99.5, 82.8, 212.4],
+            "imagePaintMs": [112.9, 97.4, 220.6],
+            "cardsSettledMs": [214.4, 201.3, 312.2],
+            "maxFrameGapMs": [49.9, 33.3, 66.6],
+            "styleRecalculationMs": [74.9, 55.0, 103.5],
+            "layoutMs": [24.0, 7.7, 75.2],
+            "scriptMs": [4.7, 1.4, 10.2],
+            "mainThreadTaskMs": [263.9, 214.4, 339.5]
+          },
+          "longTaskCount": 5
+        },
+        "medianReductionPercent": {
+          "stageInsertedMs": 25.3,
+          "imagePaintMs": 56.9,
+          "cardsSettledMs": 58.3,
+          "styleRecalculationMs": 73.1
+        }
+      }
+    }
+  ],
+  "isolatedDiagnostic": {
+    "change": ".sm-page { transition: none !important; }",
+    "sourceFilesChanged": false,
+    "sameBaselineBuild": true,
+    "scenarios": [
+      {
+        "name": "desktop-cpu4",
+        "repeatStyleRecalculationMsBefore": [298.8, 234.7, 327.7],
+        "repeatStyleRecalculationMsWithoutBodyTransition": [99.3, 80.0, 118.4],
+        "medianReductionPercent": 66.8
+      },
+      {
+        "name": "mobile-cpu4",
+        "repeatStyleRecalculationMsBefore": [282.0, 222.5, 312.6],
+        "repeatStyleRecalculationMsWithoutBodyTransition": [93.4, 80.0, 130.2],
+        "medianReductionPercent": 66.9
+      }
+    ]
+  },
+  "currentOnlyTouch": {
+    "name": "touch-mobile-cpu4-rtt150",
+    "widthPx": 390,
+    "cpuMultiplier": 4,
+    "requestLatencyMs": 150,
+    "first": {
+      "samples": 8,
+      "timingsMs": {
+        "handlerMs": [0.9, 0.2, 4.5],
+        "stageInsertedMs": [151.9, 146.4, 163.8],
+        "stagePaintMs": [185.2, 171.1, 202.5],
+        "imageDecodedMs": [172.9, 150.6, 201.9],
+        "imagePaintMs": [196.8, 181.4, 212.8],
+        "cardsSettledMs": [332.8, 315, 346.1],
+        "maxFrameGapMs": [41.6, 33.3, 116.7],
+        "styleRecalculationMs": [81.3, 62.5, 102.7],
+        "layoutMs": [15.8, 10.5, 70.1],
+        "scriptMs": [5.2, 4.2, 13.2],
+        "mainThreadTaskMs": [263.1, 214.5, 304.3]
+      },
+      "longTaskCount": 0
+    },
+    "repeat": {
+      "samples": 9,
+      "timingsMs": {
+        "handlerMs": [3.8, 3, 5.8],
+        "stageInsertedMs": [3.8, 2.4, 5.7],
+        "stagePaintMs": [46.2, 41.7, 127.9],
+        "imageDecodedMs": [44.4, 29.6, 125.8],
+        "imagePaintMs": [53, 42.8, 140],
+        "cardsSettledMs": [187.2, 181.1, 273.2],
+        "maxFrameGapMs": [33.4, 33.3, 133.3],
+        "styleRecalculationMs": [65.1, 51.9, 86.9],
+        "layoutMs": [11.9, 5.8, 71.1],
+        "scriptMs": [2.9, 1.3, 7.1],
+        "mainThreadTaskMs": [193.4, 166.7, 251.0]
+      },
+      "longTaskCount": 0
+    },
+    "pairedBaseline": null
+  },
+  "desktopStructureAndPayloadByRole": [
+    {
+      "role": "lumen",
+      "before": {
+        "domDescendants": 292,
+        "image": "/assets/wallpapers/dawn-1280.webp",
+        "bytes": 9538,
+        "width": 1280,
+        "height": 804
+      },
+      "after": {
+        "domDescendants": 266,
+        "image": "/assets/backgrounds/lumen-desktop.webp",
+        "bytes": 4374,
+        "width": 960,
+        "height": 620
+      }
+    },
+    {
+      "role": "life",
+      "before": {
+        "domDescendants": 247,
+        "image": "/assets/wallpapers/life-field-1280.avif",
+        "bytes": 42141,
+        "width": 1280,
+        "height": 801
+      },
+      "after": {
+        "domDescendants": 219,
+        "image": "/assets/backgrounds/life-desktop.webp",
+        "bytes": 8592,
+        "width": 960,
+        "height": 620
+      }
+    },
+    {
+      "role": "builder",
+      "before": {
+        "domDescendants": 311,
+        "image": "/assets/wallpapers/ember-1280.webp",
+        "bytes": 9102,
+        "width": 1280,
+        "height": 804
+      },
+      "after": {
+        "domDescendants": 180,
+        "image": "/assets/backgrounds/builder-desktop.webp",
+        "bytes": 6650,
+        "width": 960,
+        "height": 620
+      }
+    },
+    {
+      "role": "marketer",
+      "before": {
+        "domDescendants": 284,
+        "image": "/assets/wallpapers/dawn-1280.webp",
+        "bytes": 9538,
+        "width": 1280,
+        "height": 804
+      },
+      "after": {
+        "domDescendants": 213,
+        "image": "/assets/backgrounds/marketer-desktop.webp",
+        "bytes": 8790,
+        "width": 960,
+        "height": 620
+      }
+    },
+    {
+      "role": "designer",
+      "before": {
+        "domDescendants": 247,
+        "image": "/assets/wallpapers/designer-house-1280.avif",
+        "bytes": 15644,
+        "width": 1280,
+        "height": 802
+      },
+      "after": {
+        "domDescendants": 201,
+        "image": "/assets/backgrounds/designer-desktop.webp",
+        "bytes": 6814,
+        "width": 960,
+        "height": 620
+      }
+    },
+    {
+      "role": "seller",
+      "before": {
+        "domDescendants": 237,
+        "image": "/assets/wallpapers/mist-1280.webp",
+        "bytes": 6980,
+        "width": 1280,
+        "height": 804
+      },
+      "after": {
+        "domDescendants": 187,
+        "image": "/assets/backgrounds/seller-desktop.webp",
+        "bytes": 4638,
+        "width": 960,
+        "height": 620
+      }
+    },
+    {
+      "role": "writer",
+      "before": {
+        "domDescendants": 206,
+        "image": "/assets/wallpapers/writer-forest-1280.avif",
+        "bytes": 25943,
+        "width": 1280,
+        "height": 804
+      },
+      "after": {
+        "domDescendants": 162,
+        "image": "/assets/backgrounds/writer-desktop.webp",
+        "bytes": 7812,
+        "width": 960,
+        "height": 620
+      }
+    },
+    {
+      "role": "leader",
+      "before": {
+        "domDescendants": 315,
+        "image": "/assets/wallpapers/mist-1280.webp",
+        "bytes": 6980,
+        "width": 1280,
+        "height": 804
+      },
+      "after": {
+        "domDescendants": 209,
+        "image": "/assets/backgrounds/leader-desktop.webp",
+        "bytes": 5070,
+        "width": 960,
+        "height": 620
+      }
+    },
+    {
+      "role": "gamer",
+      "before": {
+        "domDescendants": 174,
+        "image": "/assets/wallpapers/gamer-rpg-1280.avif",
+        "bytes": 48304,
+        "width": 1280,
+        "height": 801
+      },
+      "after": {
+        "domDescendants": 172,
+        "image": "/assets/backgrounds/gamer-desktop.webp",
+        "bytes": 28266,
+        "width": 960,
+        "height": 620
+      }
+    }
+  ],
+  "pageErrors": {
+    "before": {
+      "desktop-normal": [],
+      "mobile-normal": [],
+      "desktop-cpu4": [],
+      "mobile-cpu4": [],
+      "mobile-cpu4-rtt150": []
+    },
+    "after": {
+      "desktop-normal": [],
+      "mobile-normal": [],
+      "desktop-cpu4": [],
+      "mobile-cpu4": [],
+      "mobile-cpu4-rtt150": []
+    },
+    "touch": []
+  },
+  "limitations": [
+    "One sample per role and phase, on a shared local host; distributions summarize role differences and run variability rather than statistical confidence intervals.",
+    "Baseline first Life HTML response took 1053.2ms during other local work. This outlier is retained in ranges; medians are the primary comparison. Its cause was not isolated.",
+    "Initial Everything already loads most role fonts. Only Seller loaded an additional font in the measured first-selection sequence; these are not cold-browser font measurements.",
+    "decode() instrumentation can advance browser image decode scheduling. Frame estimates are presentation opportunities rather than screenshot or display-panel measurements.",
+    "Core bundle fingerprints omit role fragments/images; baseline Git commit and per-role payload metadata provide additional context.",
+    "After payloads flatten decorative app-window markup into static images; original generated wallpapers remain in source. Payload bytes do not include headers, and images differ in dimensions as recorded.",
+    "No physical mobile hardware, GPU-specific frame-rate guarantee, or subjective visual approval is established by these measurements."
+  ]
+}

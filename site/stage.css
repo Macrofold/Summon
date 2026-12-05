@@ -22,11 +22,12 @@
   transform-origin: top left;
   background: var(--wall, #e6e9f0);
 }
-.sm .summon-stage .sm-wallpaper { object-fit: cover; }
+.sm .summon-stage .sm-wallpaper { object-fit: fill; }
+.sm .summon-stage [data-stage="gamer"] .sm-wallpaper { object-fit: cover; }
 .sm .summon-stage .sm-window { box-shadow: 0 10px 40px #17203320; }
 .sm .summon-stage .sm-veil {
-  /* A constant translucent surface is cheaper than a full-stage live backdrop
-     filter; skeleton apps already have the quiet detail level of blurred work. */
+  /* Wallpaper and app windows are blurred once by the asset renderer. Only the
+     translucent wash and live cards are composited when showing the workspace. */
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   transition: opacity 150ms ease-out;
@@ -36,6 +37,10 @@
   animation-duration: 240ms;
   animation-timing-function: cubic-bezier(.2,.8,.2,1);
   outline: none;
+}
+.sm .summon-stage.has-switched .sm-placed {
+  animation-duration: 120ms;
+  animation-delay: 0ms !important;
 }
 .sm .summon-stage .sm-card { transition: transform 150ms ease-out; }
 .sm .summon-stage .sm-placed:focus-visible .sm-card {

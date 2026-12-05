@@ -53,6 +53,15 @@ const effects = initEffects(document);
 const announcement = document.querySelector("#site-announcement");
 const roleButtons = [...document.querySelectorAll("[data-pick]")];
 
+// Hover, keyboard focus and touch press are specific intent, not idle preloading.
+// Preparation never changes the selected theme or mounts an inactive workspace.
+document.querySelectorAll('[data-pick], [data-theme-pick]').forEach((button) => {
+  const prepare = () => stage.prepare(button.dataset.pick || button.dataset.themePick);
+  button.addEventListener('pointerenter', prepare, { passive: true });
+  button.addEventListener('focus', prepare);
+  button.addEventListener('pointerdown', prepare, { passive: true });
+});
+
 function selectRole(role) {
   if (!roles[role] || document.body.dataset.role === role) return;
   document.body.dataset.role = role;

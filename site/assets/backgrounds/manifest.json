@@ -1,0 +1,598 @@
+{
+  "version": 1,
+  "generator": "site/scripts/render-backgrounds.mjs",
+  "browser": "158.0.8127.108",
+  "encoder": {
+    "sharp": "0.35.5",
+    "vips": "8.18.7",
+    "format": "WebP",
+    "effort": 6
+  },
+  "description": "AI wallpaper and existing illustrative app windows baked together; live Summon cards excluded. Original assets are preserved.",
+  "layout": {
+    "file": "site/backgrounds/render.css",
+    "sha256": "27777a5c7a2064226449eae772d363e336d811fb49f1d974ffb60e87b6fe2cfa"
+  },
+  "scenes": {
+    "lumen": {
+      "source": "site/backgrounds/lumen.html",
+      "sourceSha256": "910e9f0a38b26ab7ab0dc81edb557cff992b6293395c1651acb4bf35583e1dd1",
+      "variants": {
+        "desktop": {
+          "file": "site/assets/backgrounds/lumen-desktop.webp",
+          "capture": [
+            1240,
+            800
+          ],
+          "dimensions": [
+            960,
+            620
+          ],
+          "blurAtCapture": 3,
+          "quality": 64,
+          "bytes": 4374,
+          "sha256": "87fe17a0588100108caeeaa5c16df51755e19197138208b1650228f4c863561b",
+          "wallpapers": [
+            {
+              "file": "site/assets/wallpapers/dawn-1280.webp",
+              "sha256": "1ec5248a715e086c8be402201562c5fd7656251f9a7ac882b79dab2fec68fc32"
+            }
+          ]
+        },
+        "tablet": {
+          "file": "site/assets/backgrounds/lumen-tablet.webp",
+          "capture": [
+            768,
+            520
+          ],
+          "dimensions": [
+            640,
+            433
+          ],
+          "blurAtCapture": 2,
+          "quality": 64,
+          "bytes": 2862,
+          "sha256": "72811feca462605f911cb3cf3bd1904e9d65fdbdac25f1cd934c0ba888b083a1",
+          "wallpapers": [
+            {
+              "file": "site/assets/wallpapers/dawn-768.webp",
+              "sha256": "c70ae3bbce3e71a19ca5981aa5224ea91bccc10288f797e55468fd83e9855809"
+            }
+          ]
+        },
+        "mobile": {
+          "file": "site/assets/backgrounds/lumen-mobile.webp",
+          "capture": [
+            390,
+            520
+          ],
+          "dimensions": [
+            390,
+            520
+          ],
+          "blurAtCapture": 1.8,
+          "quality": 64,
+          "bytes": 1878,
+          "sha256": "ebe60a794a7d3842dd0bc742f575ee1816a8389f30e9b2df549562f312bc42ee",
+          "wallpapers": [
+            {
+              "file": "site/assets/wallpapers/dawn-768.webp",
+              "sha256": "c70ae3bbce3e71a19ca5981aa5224ea91bccc10288f797e55468fd83e9855809"
+            }
+          ]
+        }
+      }
+    },
+    "life": {
+      "source": "site/backgrounds/life.html",
+      "sourceSha256": "c3317a7d89470e6b4e9008b6d822f81846051ccb7eb3ca69a123e2a0f1cdeca6",
+      "variants": {
+        "desktop": {
+          "file": "site/assets/backgrounds/life-desktop.webp",
+          "capture": [
+            1240,
+            800
+          ],
+          "dimensions": [
+            960,
+            620
+          ],
+          "blurAtCapture": 3,
+          "quality": 64,
+          "bytes": 8592,
+          "sha256": "483113ef16dd809328b1bb037fbd69f58e8c10d4d9f750a2440c2bfe4aa3a50d",
+          "wallpapers": [
+            {
+              "file": "site/assets/wallpapers/life-field-1280.avif",
+              "sha256": "fd2ad694acae5d067a186014835c8b749cb0b354c23f5b2524dbc7465e51c4f8"
+            }
+          ]
+        },
+        "tablet": {
+          "file": "site/assets/backgrounds/life-tablet.webp",
+          "capture": [
+            768,
+            520
+          ],
+          "dimensions": [
+            640,
+            433
+          ],
+          "blurAtCapture": 2,
+          "quality": 64,
+          "bytes": 7268,
+          "sha256": "fd0720b942791b03038d874c7ab5d7164cebfa37b7077ef76f0a9abad6b0abed",
+          "wallpapers": [
+            {
+              "file": "site/assets/wallpapers/life-field-768.avif",
+              "sha256": "ffe86c9785c647f29537d3a2a91e73780c757a2810350c9f5907eded85f7a671"
+            }
+          ]
+        },
+        "mobile": {
+          "file": "site/assets/backgrounds/life-mobile.webp",
+          "capture": [
+            390,
+            520
+          ],
+          "dimensions": [
+            390,
+            520
+          ],
+          "blurAtCapture": 1.8,
+          "quality": 64,
+          "bytes": 4962,
+          "sha256": "7cae57e4089bc7511608983d205ed605f636552fd54e73e017064bee2b1995ce",
+          "wallpapers": [
+            {
+              "file": "site/assets/wallpapers/life-field-768.avif",
+              "sha256": "ffe86c9785c647f29537d3a2a91e73780c757a2810350c9f5907eded85f7a671"
+            }
+          ]
+        }
+      }
+    },
+    "builder": {
+      "source": "site/backgrounds/builder.html",
+      "sourceSha256": "73646569c68a0863d36c75eb776d2e0b83d0fb00f98ec187d3b48d86619f3f89",
+      "variants": {
+        "desktop": {
+          "file": "site/assets/backgrounds/builder-desktop.webp",
+          "capture": [
+            1240,
+            800
+          ],
+          "dimensions": [
+            960,
+            620
+          ],
+          "blurAtCapture": 3,
+          "quality": 64,
+          "bytes": 6650,
+          "sha256": "5c28af1e7c325b0215ec25083a5f9494dfb3a6d3fc85694142b3e541aedd5a75",
+          "wallpapers": [
+            {
+              "file": "site/assets/wallpapers/ember-1280.webp",
+              "sha256": "311165f86184e0047f00b8e5cb7ec4d41c088f831578151ce665880798a2414f"
+            }
+          ]
+        },
+        "tablet": {
+          "file": "site/assets/backgrounds/builder-tablet.webp",
+          "capture": [
+            768,
+            520
+          ],
+          "dimensions": [
+            640,
+            433
+          ],
+          "blurAtCapture": 2,
+          "quality": 64,
+          "bytes": 4996,
+          "sha256": "c467ca9fcd9711b5acad83ee55fbe59b86f58acbfb5581e31c13c3b9165d9dfa",
+          "wallpapers": [
+            {
+              "file": "site/assets/wallpapers/ember-768.webp",
+              "sha256": "5c10a3de9ab418efea0531fb482b57f83a52e0b6a6efb37d32c1e1d37d9cd328"
+            }
+          ]
+        },
+        "mobile": {
+          "file": "site/assets/backgrounds/builder-mobile.webp",
+          "capture": [
+            390,
+            520
+          ],
+          "dimensions": [
+            390,
+            520
+          ],
+          "blurAtCapture": 1.8,
+          "quality": 64,
+          "bytes": 3292,
+          "sha256": "49391a54414b467191cf6fa7cdbb31df570072fc577d0af709ea833ea5778c8a",
+          "wallpapers": [
+            {
+              "file": "site/assets/wallpapers/ember-768.webp",
+              "sha256": "5c10a3de9ab418efea0531fb482b57f83a52e0b6a6efb37d32c1e1d37d9cd328"
+            }
+          ]
+        }
+      }
+    },
+    "marketer": {
+      "source": "site/backgrounds/marketer.html",
+      "sourceSha256": "5a1b847bb953052dfc60ba3d9334ca6aa226a5843d6824bcf3820d239d2ee090",
+      "variants": {
+        "desktop": {
+          "file": "site/assets/backgrounds/marketer-desktop.webp",
+          "capture": [
+            1240,
+            800
+          ],
+          "dimensions": [
+            960,
+            620
+          ],
+          "blurAtCapture": 3,
+          "quality": 64,
+          "bytes": 8790,
+          "sha256": "4367a91e9170c8e86f2f0553227351b11508dd33d2b12b63b61140d8c6f037c3",
+          "wallpapers": [
+            {
+              "file": "site/assets/wallpapers/dawn-1280.webp",
+              "sha256": "1ec5248a715e086c8be402201562c5fd7656251f9a7ac882b79dab2fec68fc32"
+            }
+          ]
+        },
+        "tablet": {
+          "file": "site/assets/backgrounds/marketer-tablet.webp",
+          "capture": [
+            768,
+            520
+          ],
+          "dimensions": [
+            640,
+            433
+          ],
+          "blurAtCapture": 2,
+          "quality": 64,
+          "bytes": 5458,
+          "sha256": "7aa3ab680b4152a2b64e8513c55e027ec26e2e98679fda0b7124c33c6cbfc25d",
+          "wallpapers": [
+            {
+              "file": "site/assets/wallpapers/dawn-768.webp",
+              "sha256": "c70ae3bbce3e71a19ca5981aa5224ea91bccc10288f797e55468fd83e9855809"
+            }
+          ]
+        },
+        "mobile": {
+          "file": "site/assets/backgrounds/marketer-mobile.webp",
+          "capture": [
+            390,
+            520
+          ],
+          "dimensions": [
+            390,
+            520
+          ],
+          "blurAtCapture": 1.8,
+          "quality": 64,
+          "bytes": 4416,
+          "sha256": "fff064ec842db9f8f8dd23e9ad303802a68f99c5067ef315d4d10775c59e71eb",
+          "wallpapers": [
+            {
+              "file": "site/assets/wallpapers/dawn-768.webp",
+              "sha256": "c70ae3bbce3e71a19ca5981aa5224ea91bccc10288f797e55468fd83e9855809"
+            }
+          ]
+        }
+      }
+    },
+    "designer": {
+      "source": "site/backgrounds/designer.html",
+      "sourceSha256": "5ed301efc5736f58cbdd7b1f15b85dcd34672d0e24e6dac2b5edcc9a62ae1e37",
+      "variants": {
+        "desktop": {
+          "file": "site/assets/backgrounds/designer-desktop.webp",
+          "capture": [
+            1240,
+            800
+          ],
+          "dimensions": [
+            960,
+            620
+          ],
+          "blurAtCapture": 3,
+          "quality": 64,
+          "bytes": 6814,
+          "sha256": "9f9becb6a9cda33ffdba8e1357328732154a3aca0f4d740b141977c60d0f4b8c",
+          "wallpapers": [
+            {
+              "file": "site/assets/wallpapers/designer-house-1280.avif",
+              "sha256": "aa1506f76cfcda98d5e4f117a96ec02e5a655eecdcb3cf18b8a3591eea31b229"
+            }
+          ]
+        },
+        "tablet": {
+          "file": "site/assets/backgrounds/designer-tablet.webp",
+          "capture": [
+            768,
+            520
+          ],
+          "dimensions": [
+            640,
+            433
+          ],
+          "blurAtCapture": 2,
+          "quality": 64,
+          "bytes": 4870,
+          "sha256": "23b287b800572c1249ddb71b4807c321c7b290537a794ae4492dce4787dc1a43",
+          "wallpapers": [
+            {
+              "file": "site/assets/wallpapers/designer-house-768.avif",
+              "sha256": "e509cfef38fe324dd898ee14963c2befbe054e5fa24f61f2f3c52c317700ae2a"
+            }
+          ]
+        },
+        "mobile": {
+          "file": "site/assets/backgrounds/designer-mobile.webp",
+          "capture": [
+            390,
+            520
+          ],
+          "dimensions": [
+            390,
+            520
+          ],
+          "blurAtCapture": 1.8,
+          "quality": 64,
+          "bytes": 2424,
+          "sha256": "ea2aeea246e6f9de14d6c21f1d231e227e449b9e4feb06af1172934886d592b3",
+          "wallpapers": [
+            {
+              "file": "site/assets/wallpapers/designer-house-768.avif",
+              "sha256": "e509cfef38fe324dd898ee14963c2befbe054e5fa24f61f2f3c52c317700ae2a"
+            }
+          ]
+        }
+      }
+    },
+    "seller": {
+      "source": "site/backgrounds/seller.html",
+      "sourceSha256": "ddc2493684ba9f70146e219fd62e346203586ece4a77ee2ae0fbaad385a960fe",
+      "variants": {
+        "desktop": {
+          "file": "site/assets/backgrounds/seller-desktop.webp",
+          "capture": [
+            1240,
+            800
+          ],
+          "dimensions": [
+            960,
+            620
+          ],
+          "blurAtCapture": 3,
+          "quality": 64,
+          "bytes": 4638,
+          "sha256": "50a532cfb653fb4b74e7d799729f6d7d1f072dec2098308fd801e12a1645930f",
+          "wallpapers": [
+            {
+              "file": "site/assets/wallpapers/mist-1280.webp",
+              "sha256": "aacf84f54718bbe037aeac56292180e892a007e8b452e433b2654a684d113b02"
+            }
+          ]
+        },
+        "tablet": {
+          "file": "site/assets/backgrounds/seller-tablet.webp",
+          "capture": [
+            768,
+            520
+          ],
+          "dimensions": [
+            640,
+            433
+          ],
+          "blurAtCapture": 2,
+          "quality": 64,
+          "bytes": 3542,
+          "sha256": "e84084192922ca12341229b9a7d4ef58ea84633933ac50a0a78bff98f1bcfde9",
+          "wallpapers": [
+            {
+              "file": "site/assets/wallpapers/mist-768.webp",
+              "sha256": "6e98e36588b4ab8b32aa07847acc0a0a32108e0498bbdbda07dec06147aea419"
+            }
+          ]
+        },
+        "mobile": {
+          "file": "site/assets/backgrounds/seller-mobile.webp",
+          "capture": [
+            390,
+            520
+          ],
+          "dimensions": [
+            390,
+            520
+          ],
+          "blurAtCapture": 1.8,
+          "quality": 64,
+          "bytes": 2932,
+          "sha256": "47b87559135a3d72a16b7dde12337cbcf46ad6c7e9139b22e986fd929afbad1d",
+          "wallpapers": [
+            {
+              "file": "site/assets/wallpapers/mist-768.webp",
+              "sha256": "6e98e36588b4ab8b32aa07847acc0a0a32108e0498bbdbda07dec06147aea419"
+            }
+          ]
+        }
+      }
+    },
+    "writer": {
+      "source": "site/backgrounds/writer.html",
+      "sourceSha256": "473a7f5d9e53d71a77fadfca78b047fccb38e1f9b3a374ef0572c808d95388bf",
+      "variants": {
+        "desktop": {
+          "file": "site/assets/backgrounds/writer-desktop.webp",
+          "capture": [
+            1240,
+            800
+          ],
+          "dimensions": [
+            960,
+            620
+          ],
+          "blurAtCapture": 3,
+          "quality": 64,
+          "bytes": 7812,
+          "sha256": "1bde36913eb53ebb9e157057ed58044fc11a717e6483a3c02ce607e446d666d9",
+          "wallpapers": [
+            {
+              "file": "site/assets/wallpapers/writer-forest-1280.avif",
+              "sha256": "e449fa8f2c67566423be914a0b0fcc322e26c6c8df2fe5bbc953e243917af1ac"
+            }
+          ]
+        },
+        "tablet": {
+          "file": "site/assets/backgrounds/writer-tablet.webp",
+          "capture": [
+            768,
+            520
+          ],
+          "dimensions": [
+            640,
+            433
+          ],
+          "blurAtCapture": 2,
+          "quality": 64,
+          "bytes": 5766,
+          "sha256": "726c29130f41b36ae5fc10674caa2f5f6f562ba76b0aad8975f4ebbb5c203c0e",
+          "wallpapers": [
+            {
+              "file": "site/assets/wallpapers/writer-forest-768.avif",
+              "sha256": "850d5e88e4146333a78a9418d1ee1151a906cf30c066c6939ca8ce756226fb05"
+            }
+          ]
+        },
+        "mobile": {
+          "file": "site/assets/backgrounds/writer-mobile.webp",
+          "capture": [
+            390,
+            520
+          ],
+          "dimensions": [
+            390,
+            520
+          ],
+          "blurAtCapture": 1.8,
+          "quality": 64,
+          "bytes": 3218,
+          "sha256": "0bf412cca3e51ed78241272c99f6ef7fecc3078fd8bd89e17c672bbf4f3663ae",
+          "wallpapers": [
+            {
+              "file": "site/assets/wallpapers/writer-forest-768.avif",
+              "sha256": "850d5e88e4146333a78a9418d1ee1151a906cf30c066c6939ca8ce756226fb05"
+            }
+          ]
+        }
+      }
+    },
+    "leader": {
+      "source": "site/backgrounds/leader.html",
+      "sourceSha256": "19a5dd3e358646ef4358f6fe81106f2a1bf66440641b2f6e1aab095c7b63631d",
+      "variants": {
+        "desktop": {
+          "file": "site/assets/backgrounds/leader-desktop.webp",
+          "capture": [
+            1240,
+            800
+          ],
+          "dimensions": [
+            960,
+            620
+          ],
+          "blurAtCapture": 3,
+          "quality": 64,
+          "bytes": 5070,
+          "sha256": "3d48561c437305683c1b5f30beea10094481caacc69b56926cc7792fa2b76f3c",
+          "wallpapers": [
+            {
+              "file": "site/assets/wallpapers/mist-1280.webp",
+              "sha256": "aacf84f54718bbe037aeac56292180e892a007e8b452e433b2654a684d113b02"
+            }
+          ]
+        },
+        "tablet": {
+          "file": "site/assets/backgrounds/leader-tablet.webp",
+          "capture": [
+            768,
+            520
+          ],
+          "dimensions": [
+            640,
+            433
+          ],
+          "blurAtCapture": 2,
+          "quality": 64,
+          "bytes": 3720,
+          "sha256": "1a3444a9e21447da594f98bb8a9c4cbdd51e906320226aa7252bedec45ba2ba1",
+          "wallpapers": [
+            {
+              "file": "site/assets/wallpapers/mist-768.webp",
+              "sha256": "6e98e36588b4ab8b32aa07847acc0a0a32108e0498bbdbda07dec06147aea419"
+            }
+          ]
+        },
+        "mobile": {
+          "file": "site/assets/backgrounds/leader-mobile.webp",
+          "capture": [
+            390,
+            520
+          ],
+          "dimensions": [
+            390,
+            520
+          ],
+          "blurAtCapture": 1.8,
+          "quality": 64,
+          "bytes": 3068,
+          "sha256": "150702d85549a8d0b87016c992626f7bce306aaf1932c827994745ecacdd51fa",
+          "wallpapers": [
+            {
+              "file": "site/assets/wallpapers/mist-768.webp",
+              "sha256": "6e98e36588b4ab8b32aa07847acc0a0a32108e0498bbdbda07dec06147aea419"
+            }
+          ]
+        }
+      }
+    },
+    "gamer": {
+      "source": "site/backgrounds/gamer.html",
+      "sourceSha256": "f459891dd9f060fc05e7553337ed7b9c1fd93d89f5399d49f7e9c9d8e4110964",
+      "variants": {
+        "desktop": {
+          "file": "site/assets/backgrounds/gamer-desktop.webp",
+          "capture": [
+            1240,
+            800
+          ],
+          "dimensions": [
+            960,
+            620
+          ],
+          "blurAtCapture": 2,
+          "quality": 62,
+          "bytes": 28266,
+          "sha256": "8369f6c2c2cab131c47118ed3bf9a5957b124548f8dc2e8e09d1480f723e129d",
+          "wallpapers": [
+            {
+              "file": "site/assets/wallpapers/gamer-rpg-1280.avif",
+              "sha256": "a4010524173f4124592bfd818ae4e2558f1c1a32b6b42644c11d423852a7e2f5"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "totalBytes": 145678
+}

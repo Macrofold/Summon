@@ -26,7 +26,11 @@ const files = ["index.html", "main.js", "stage.js", "effects.js"];
 await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
 for (const file of [...files, "assets", "stages"])
-  await cp(join(root, file), join(output, file), { recursive: true });
+  await cp(join(root, file), join(output, file), {
+    recursive: true,
+    // Keep original AI artwork in source control, outside the deployable site.
+    filter: (source) => source !== join(root, 'assets/wallpapers'),
+  });
 
 // One stylesheet avoids serial render-blocking requests. Only comments are removed;
 // selectors and declarations remain in their authored cascade order.
@@ -52,24 +56,18 @@ for (const file of files) {
   await writeFile(join(output, `${file}.gz`), compressed);
   await writeFile(join(output, `${file}.br`), brotliCompressSync(source));
 }
-let wallpaperBytes = 0;
-const scenicWallpapers = ["life-field", "writer-forest", "designer-house", "gamer-rpg"];
-for (const name of ["dawn", "mist", "ember", ...scenicWallpapers])
-  for (const width of [768, 1280]) {
-    await stat(join(output, "assets/wallpapers", `${name}-${width}.webp`));
-    if (scenicWallpapers.includes(name))
-      await stat(join(output, "assets/wallpapers", `${name}-${width}.avif`));
+let backgroundBytes = 0;
+for (const role of ["lumen", "life", "builder", "marketer", "designer", "seller", "writer", "leader", "gamer"])
+  for (const variant of role === 'gamer' ? ['desktop'] : ['desktop', 'tablet', 'mobile']) {
+    await stat(join(output, "assets/backgrounds", `${role}-${variant}.webp`));
   }
-for (const file of await readdir(join(output, "assets/wallpapers"))) {
-  if (!/\.(webp|avif)$/.test(file)) continue;
-  const { size } = await stat(join(output, "assets/wallpapers", file));
-  // Only scenic desktop WebP fallbacks get the larger cap. AVIF primaries,
-  // mobile variants, and the original abstracts retain the 55 KB budget.
-  const budget = scenicWallpapers.some((name) => file === `${name}-1280.webp`)
-    ? 110_000 : 55_000;
+for (const file of await readdir(join(output, "assets/backgrounds"))) {
+  if (!file.endsWith('.webp')) continue;
+  const { size } = await stat(join(output, "assets/backgrounds", file));
+  const budget = file === 'gamer-desktop.webp' ? 30_000 : 15_000;
   if (size > budget)
-    throw new Error(`Wallpaper exceeds ${budget / 1000} KB budget: ${file} (${size} bytes)`);
-  wallpaperBytes += size;
+    throw new Error(`Background exceeds ${budget / 1000} KB budget: ${file} (${size} bytes)`);
+  backgroundBytes += size;
 }
 if (initialCompressed > 65_000)
   throw new Error(
@@ -91,5 +89,5 @@ for (const role of [
   await writeFile(`${file}.br`, brotliCompressSync(source));
 }
 console.log(
-  `Built static site in site/dist. Initial HTML/CSS/JS: ${initialCompressed.toLocaleString()} bytes gzip. All wallpaper variants: ${wallpaperBytes.toLocaleString()} bytes.`,
+  `Built static site in site/dist. Initial HTML/CSS/JS: ${initialCompressed.toLocaleString()} bytes gzip. All background variants: ${backgroundBytes.toLocaleString()} bytes.`,
 );

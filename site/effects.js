@@ -162,15 +162,15 @@ export function initEffects(root = document) {
     tab.element.classList.remove('sm-effect-active');
   }
 
-  function discover() {
+  // Targets belong to the stable page markup. Replacing a role's decorative
+  // desktop and cards adds no effects, so registering them once is sufficient.
+  function registerTargets() {
     for (const element of root.querySelectorAll('[data-fx]')) {
-      if (foils.has(element)) continue;
       foils.set(element, { element, near: null, visible: true, rect: null });
       observer.observe(element);
       resize.observe(element);
     }
     for (const element of root.querySelectorAll('.sm-tab[data-pick]')) {
-      if (tabs.has(element)) continue;
       const tab = { element, active: false, visible: true, timer: 0 };
       tabs.set(element, tab);
       observer.observe(element);
@@ -188,19 +188,6 @@ export function initEffects(root = document) {
         if (!element.matches(':hover') || !fine.matches) stopTab(tab);
       }, { signal });
     }
-    for (const [element] of foils) {
-      if (element.isConnected) continue;
-      observer.unobserve(element);
-      resize.unobserve(element);
-      foils.delete(element);
-    }
-    for (const [element, tab] of tabs) {
-      if (element.isConnected) continue;
-      stopTab(tab);
-      observer.unobserve(element);
-      resize.unobserve(element);
-      tabs.delete(element);
-    }
     invalidate();
   }
 
@@ -217,6 +204,7 @@ export function initEffects(root = document) {
   host.addEventListener('pointerleave', resetPointer, { signal });
   window.addEventListener('scroll', invalidate, { passive: true, capture: true, signal });
   window.addEventListener('resize', invalidate, { passive: true, signal });
+  document.addEventListener('summon:role', invalidate, { signal });
   window.addEventListener('blur', suspend, { signal });
   window.addEventListener('pagehide', suspend, { signal });
   document.addEventListener('visibilitychange', () => {
@@ -226,20 +214,15 @@ export function initEffects(root = document) {
   reduced.addEventListener('change', suspend, { signal });
   fine.addEventListener('change', suspend, { signal });
 
-  // Dynamic stage fragments can add foil targets. Attribute writes performed
-  // by the effect are deliberately excluded to avoid observing our own work.
-  const mutations = new MutationObserver(discover);
-  mutations.observe(host, { childList: true, subtree: true });
   const resize = new ResizeObserver(invalidate);
   resize.observe(host);
   document.fonts?.ready.then(() => { if (!disposed) invalidate(); });
-  discover();
+  registerTargets();
 
   return function dispose() {
     disposed = true;
     suspend();
     controller.abort();
-    mutations.disconnect();
     resize.disconnect();
     observer.disconnect();
   };

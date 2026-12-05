@@ -26,11 +26,12 @@
     <link
       rel="preload"
       as="image"
-      href="assets/wallpapers/dawn-1280.webp"
-      imagesrcset="assets/wallpapers/dawn-768.webp 768w, assets/wallpapers/dawn-1280.webp 1280w"
-      imagesizes="(max-width: 900px) 100vw, 1240px"
+      href="assets/backgrounds/lumen-desktop.webp"
+      media="(min-width: 901px)"
       fetchpriority="high"
     />
+    <link rel="preload" as="image" href="assets/backgrounds/lumen-tablet.webp" media="(min-width: 601px) and (max-width: 900px)" fetchpriority="high" />
+    <link rel="preload" as="image" href="assets/backgrounds/lumen-mobile.webp" media="(max-width: 600px)" fetchpriority="high" />
     <link rel="stylesheet" href="fonts.css" />
     <link rel="stylesheet" href="tokens.css" />
     <link rel="stylesheet" href="components.css" />

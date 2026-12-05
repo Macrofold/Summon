@@ -1,3 +1,6 @@
+/* Interpolating inherited text color repaints the whole page on every theme switch. */
+.sm.sm-page { transition: none; }
+
 html {
   scroll-behavior: smooth;
   scroll-padding-top: 32px;

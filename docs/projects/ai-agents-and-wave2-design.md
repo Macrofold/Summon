@@ -2,7 +2,7 @@
 
 | Status | Current progress | Last updated |
 | --- | --- | --- |
-| Not started | Technical architecture complete for CLI agent discovery, bidirectional NDJSON stream adapters (`Claude Code`, `Codex`, PTY fallback), isolated Git worktrees, `AI Task` & `AI Quick Chat` windows, and `< 1 ms` token metrics; awaiting Wave 2 go-ahead. | 2026-12-02 |
+| In progress | Wave 2 (`EXP09`, `EXP07`) implementation and automated tests are complete across macOS (App Store + Direct) and Windows (`TokenEstimator`, `@Terminal`/`@AITask` outputs, `AIAgentRegistry`, `GitWorktreeManager`, NDJSON/JSONL/SSE stream adapters, `AITaskResultWindow`, `AIQuickChatWindow`); live multi-CLI and interactive desktop visual checks remain open. | 2026-12-04 00:56 EST |
 
 ## Maintained records
 

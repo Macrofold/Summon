@@ -225,7 +225,10 @@ export class ProductionAuth0ManagementService implements Auth0ManagementService 
 
   async encryptToken(plaintext: string): Promise<string> {
     if (!this.config.kmsKeyId) {
-      return Buffer.from(plaintext, 'utf8').toString('base64');
+      if (process.env.NODE_ENV === 'test' || process.env.VITEST === 'true') {
+        return Buffer.from(plaintext, 'utf8').toString('base64');
+      }
+      throw new Error('KMS_KEY_ID is required to encrypt stored OAuth refresh tokens.');
     }
     const out = await this.kms.send(
       new EncryptCommand({
@@ -241,7 +244,10 @@ export class ProductionAuth0ManagementService implements Auth0ManagementService 
 
   async decryptToken(ciphertextBase64: string): Promise<string> {
     if (!this.config.kmsKeyId) {
-      return Buffer.from(ciphertextBase64, 'base64').toString('utf8');
+      if (process.env.NODE_ENV === 'test' || process.env.VITEST === 'true') {
+        return Buffer.from(ciphertextBase64, 'base64').toString('utf8');
+      }
+      throw new Error('KMS_KEY_ID is required to decrypt stored OAuth refresh tokens.');
     }
     const out = await this.kms.send(
       new DecryptCommand({

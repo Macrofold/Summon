@@ -72,7 +72,7 @@ struct VersionHistoryModalView: View {
             footerActionBar
         }
         .frame(minWidth: 680, idealWidth: 760, maxWidth: 960, minHeight: 460, idealHeight: 520, maxHeight: 680)
-        .contentPanelSurface(cornerRadius: 14, elevation: 24)
+        .contentPanelSurface(cornerRadius: max(10, theme.traits.panelCornerRadius), elevation: 24, isFocused: true)
         .onAppear {
             store.sealActiveEditingRevisionIfNeeded()
             reloadRevisions()
@@ -103,14 +103,14 @@ struct VersionHistoryModalView: View {
                     .font(.system(size: 11.5))
                     .foregroundStyle(theme.textSecondary)
                 TextField("e.g. v1 — Production Baseline", text: $customVersionName)
-                    .textFieldStyle(.roundedBorder)
+                    .summonInputWell()
                     .onSubmit { commitNamingSheet(mode) }
                 HStack {
                     Spacer()
                     Button("Cancel") { namingSheetMode = nil }
+                        .buttonStyle(SummonSecondaryButtonStyle())
                     Button("Save") { commitNamingSheet(mode) }
-                        .buttonStyle(.borderedProminent)
-                        .tint(theme.accent)
+                        .buttonStyle(SummonPrimaryButtonStyle())
                         .disabled(customVersionName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
@@ -157,6 +157,7 @@ struct VersionHistoryModalView: View {
                 Text("Clean Preview").tag(false)
             }
             .pickerStyle(.segmented)
+            .labelsHidden()
             .frame(width: 210)
 
             Button(action: onDismiss) {
@@ -182,6 +183,7 @@ struct VersionHistoryModalView: View {
                 Text("Named Only").tag(true)
             }
             .pickerStyle(.segmented)
+            .labelsHidden()
             .padding(10)
 
             Divider().opacity(0.4)
@@ -210,6 +212,7 @@ struct VersionHistoryModalView: View {
             }
         }
         .focusable()
+        .focusEffectDisabled()
         .focused($isTimelineFocused)
         .onKeyPress(.downArrow) {
             moveSelection(delta: 1)
@@ -345,10 +348,10 @@ struct VersionHistoryModalView: View {
             }
         }
 
-        if snapshot.cardType == .snippet {
+        if !diff.snippetChunks.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 if diff.usedLineFallback {
-                    Text("Large snippet — showing line-level diff")
+                    Text("Large card content — showing line-level diff")
                         .font(.system(size: 11))
                         .foregroundStyle(theme.textTertiary)
                 }
@@ -385,10 +388,14 @@ struct VersionHistoryModalView: View {
             case .unchanged:
                 attr.foregroundColor = runIsRef ? theme.accent : theme.textPrimary
             case .added:
-                attr.foregroundColor = Color(red: 0.06, green: 0.55, blue: 0.36)
+                attr.foregroundColor = theme.isDark
+                    ? Color(red: 0.32, green: 0.88, blue: 0.60)
+                    : Color(red: 0.06, green: 0.55, blue: 0.36)
                 attr.underlineStyle = .single
             case .removed:
-                attr.foregroundColor = Color(red: 0.85, green: 0.22, blue: 0.22)
+                attr.foregroundColor = theme.isDark
+                    ? Color(red: 0.98, green: 0.45, blue: 0.45)
+                    : Color(red: 0.85, green: 0.22, blue: 0.22)
                 attr.strikethroughStyle = .single
             }
             result.append(attr)
@@ -453,6 +460,51 @@ struct VersionHistoryModalView: View {
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: 9).fill(theme.subtleFill.opacity(0.55)))
+            case .scratchpad:
+                let md = snapshot.typePayload.scratchpadPayload?.markdown ?? ""
+                Text(md.isEmpty ? "(Empty scratchpad)" : md)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(theme.textPrimary)
+                    .textSelection(.enabled)
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 9).fill(theme.subtleFill.opacity(0.55)))
+            case .checklist:
+                let items = snapshot.typePayload.checklistPayload?.items ?? []
+                VStack(alignment: .leading, spacing: 4) {
+                    if items.isEmpty {
+                        Text("(Empty checklist)")
+                    } else {
+                        ForEach(items) { item in
+                            Text("\(item.isChecked ? "☑" : "☐") \(item.text)")
+                        }
+                    }
+                }
+                .font(.system(size: 12))
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 9).fill(theme.subtleFill.opacity(0.55)))
+            case .aiTask:
+                let prompt = plainTextRepresentation(of: snapshot.typePayload.aiTaskPayload?.promptSegments ?? snapshot.segments)
+                Text(prompt.isEmpty ? "(Empty AI Task prompt)" : prompt)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(theme.textPrimary)
+                    .textSelection(.enabled)
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 9).fill(theme.subtleFill.opacity(0.55)))
+            case .fileBoard, .launcher, .macro, .aiChat:
+                let summaryText = CardBehaviorRegistry.revisionDiffText(
+                    for: snapshot,
+                    titleLookup: titleLookup(for: [snapshot])
+                )
+                Text(summaryText.isEmpty ? "(\(snapshot.cardType.displayName) empty)" : summaryText)
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(theme.textPrimary)
+                    .textSelection(.enabled)
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 9).fill(theme.subtleFill.opacity(0.55)))
             }
         }
     }
@@ -472,9 +524,7 @@ struct VersionHistoryModalView: View {
                     _ = store.restoreTrashItem(first)
                     trashedReferencesBanner.removeAll { $0.id == first.id }
                 }
-                .controlSize(.small)
-                .buttonStyle(.borderedProminent)
-                .tint(theme.accent)
+                .buttonStyle(SummonPrimaryButtonStyle(compact: true))
             }
         }
         .padding(.horizontal, 16)
@@ -494,11 +544,19 @@ struct VersionHistoryModalView: View {
                         text = rev.snapshot.terminalCommand
                     case .browser:
                         text = rev.snapshot.browserURL
+                    case .scratchpad:
+                        text = rev.snapshot.typePayload.scratchpadPayload?.markdown ?? ""
+                    case .checklist, .aiTask, .launcher, .fileBoard, .macro, .aiChat:
+                        text = CardBehaviorRegistry.revisionDiffText(
+                            for: rev.snapshot,
+                            titleLookup: titleLookup(for: [rev.snapshot])
+                        )
                     }
                     _ = store.clipboard.publishPlainText(text)
                     copyFeedback = "Copied version text"
                 }
             }
+            .buttonStyle(SummonSecondaryButtonStyle(compact: true))
             .disabled(selectedRevision == nil)
 
             Button("Duplicate as New Card") {
@@ -507,11 +565,12 @@ struct VersionHistoryModalView: View {
                     onDismiss()
                 }
             }
+            .buttonStyle(SummonSecondaryButtonStyle(compact: true))
             .disabled(selectedRevision == nil)
 
             if let copyFeedback {
                 Text(copyFeedback)
-                    .font(.system(size: 11.5, weight: .medium))
+                    .font(LumenFontRegistry.uiFont(size: 11.5, weight: .medium))
                     .foregroundStyle(.green)
             }
 
@@ -521,6 +580,7 @@ struct VersionHistoryModalView: View {
                 customVersionName = ""
                 namingSheetMode = .newCurrentVersion
             }
+            .buttonStyle(SummonSecondaryButtonStyle(compact: true))
             .disabled(currentCard == nil)
 
             Button("Restore This Version") {
@@ -528,8 +588,7 @@ struct VersionHistoryModalView: View {
                     performRestore(rev, stripCycles: false)
                 }
             }
-            .buttonStyle(.borderedProminent)
-            .tint(theme.accent)
+            .buttonStyle(SummonPrimaryButtonStyle(compact: true))
             .disabled(selectedRevision == nil)
         }
         .padding(.horizontal, 16)
@@ -562,6 +621,18 @@ struct VersionHistoryModalView: View {
         selectedRevisionId = revisions[next].id
     }
 
+    private func titleLookup(for snapshots: [CardRevisionSnapshot]) -> [UUID: String] {
+        var lookup: [UUID: String] = [:]
+        for snap in snapshots {
+            for targetId in CardBehaviorRegistry.outgoingReferencedCardIds(in: snap) where lookup[targetId] == nil {
+                if let target = store.cardsById[targetId] {
+                    lookup[targetId] = target.title
+                }
+            }
+        }
+        return lookup
+    }
+
     private func recomputeDiffAsync() {
         diffTask?.cancel()
         guard let selected = selectedRevision, let card = currentCard else {
@@ -569,19 +640,13 @@ struct VersionHistoryModalView: View {
             return
         }
         let currentSnapshot = CardRevisionSnapshot(card: card)
-        // Build O(referenced chips) title lookup instead of copying all 3,000+ cards on every keypress.
-        var titleLookup: [UUID: String] = [:]
-        for seg in selected.snapshot.segments + currentSnapshot.segments {
-            if case .reference(let ref) = seg, titleLookup[ref.targetCardId] == nil,
-               let target = store.cardsById[ref.targetCardId] {
-                titleLookup[ref.targetCardId] = target.title
-            }
-        }
+        // Build O(referenced cards) title lookup instead of copying all 3,000+ cards on every keypress.
+        let lookup = titleLookup(for: [selected.snapshot, currentSnapshot])
         diffTask = Task {
             let computed = await SnippetDiffEngine.diffAsync(
                 older: selected.snapshot,
                 newer: currentSnapshot,
-                titleLookup: titleLookup
+                titleLookup: lookup
             )
             guard !Task.isCancelled else { return }
             await MainActor.run {

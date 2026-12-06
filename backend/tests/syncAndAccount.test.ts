@@ -1004,15 +1004,33 @@ describe('Summon Personal Cloud Sync Backend API', () => {
     expect(lastUnlink.status).toBe(400);
     expect((lastUnlink.json.error as Record<string, unknown>).code).toBe('LAST_AUTH_METHOD');
 
-    // Link Google with refresh token, then verify we can unlink or retain for deletion test.
-    const linked = await h.request({
+    // Link Google requires a cryptographically verified secondaryAccessToken (spoofed raw provider/sub is rejected).
+    const spoofedLink = await h.request({
       method: 'POST',
       path: '/v1/account/link-identity',
       token: 'tok-fresh',
       body: {
         provider: 'google-oauth2',
-        providerSub: 'google-oauth2|999',
-        email: 'sam@gmail.com',
+        providerSub: 'google-oauth2|victim',
+        email: 'victim@gmail.com'
+      }
+    });
+    expect(spoofedLink.status).toBe(400);
+    expect((spoofedLink.json.error as Record<string, unknown>).code).toBe('SECONDARY_TOKEN_REQUIRED');
+
+    h.setClaims('tok-google-fresh', {
+      sub: 'google-oauth2|999',
+      email: 'sam@gmail.com',
+      emailVerified: true,
+      displayName: 'Sam',
+      authTimeSeconds: nowSec
+    });
+    const linked = await h.request({
+      method: 'POST',
+      path: '/v1/account/link-identity',
+      token: 'tok-fresh',
+      body: {
+        secondaryAccessToken: 'tok-google-fresh',
         idpRefreshToken: 'google-refresh-tok'
       }
     });
@@ -1093,19 +1111,19 @@ describe('Summon Personal Cloud Sync Backend API', () => {
       {
         id: wsActive, owner_user_id: uActive, name: 'Active', creation_order: 0,
         master_list_frame: { x: 0, y: 0, width: 320, height: 520 }, master_list_scroll_offset: 0,
-        extra_fields: {}, server_rev: 1, field_timestamps: {}, deleted_at: null,
+        app_bindings: [], extra_fields: {}, server_rev: 1, field_timestamps: {}, deleted_at: null,
         deleted_by_device_id: null, created_at: daysAgo(100), updated_at: daysAgo(1)
       },
       {
         id: wsOldTrash, owner_user_id: uActive, name: 'OldTrash', creation_order: 1,
         master_list_frame: { x: 0, y: 0, width: 320, height: 520 }, master_list_scroll_offset: 0,
-        extra_fields: {}, server_rev: 1, field_timestamps: {}, deleted_at: daysAgo(40),
+        app_bindings: [], extra_fields: {}, server_rev: 1, field_timestamps: {}, deleted_at: daysAgo(40),
         deleted_by_device_id: null, created_at: daysAgo(100), updated_at: daysAgo(40)
       },
       {
         id: wsExpiredUser, owner_user_id: uExpired, name: 'ExpiredArchive', creation_order: 0,
         master_list_frame: { x: 0, y: 0, width: 320, height: 520 }, master_list_scroll_offset: 0,
-        extra_fields: {}, server_rev: 1, field_timestamps: {}, deleted_at: null,
+        app_bindings: [], extra_fields: {}, server_rev: 1, field_timestamps: {}, deleted_at: null,
         deleted_by_device_id: null, created_at: daysAgo(120), updated_at: daysAgo(100)
       }
     );
@@ -1117,7 +1135,7 @@ describe('Summon Personal Cloud Sync Backend API', () => {
       browser_url: 'https://google.com', browser_expanded_frame: null,
       background_color_hex: '#000', foreground_color_hex: '#fff', color_preset_id: null,
       is_dedicated_visible: true, has_been_displayed: true, frame: { x: 0, y: 0, width: 240, height: 144 },
-      z_index: 0, extra_fields: {}, server_rev: 1, field_timestamps: {}, deleted_at: null,
+      z_index: 0, presets: [], type_payload: {}, extra_fields: {}, server_rev: 1, field_timestamps: {}, deleted_at: null,
       deleted_by_device_id: null, created_at: daysAgo(50), updated_at: daysAgo(1)
     });
     h.db.state.cardRevisions.push(

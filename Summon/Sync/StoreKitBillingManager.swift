@@ -25,9 +25,10 @@ public struct StoreKitProductInfo: Identifiable, Equatable, Sendable {
 @MainActor
 @Observable
 public final class StoreKitBillingManager {
+    public static let proLifetimeProductId = "com.summon.pro.lifetime"
     public static let proMonthlyProductId = "com.summon.pro.monthly"
     public static let proAnnualProductId = "com.summon.pro.annual"
-    public static let allProductIds: [String] = [proAnnualProductId, proMonthlyProductId]
+    public static let allProductIds: [String] = [proLifetimeProductId, proAnnualProductId, proMonthlyProductId]
 
     public static var isMacAppStoreEdition: Bool {
         #if DIRECT_DISTRIBUTION
@@ -100,7 +101,7 @@ public final class StoreKitBillingManager {
             await loadProducts()
         }
         guard let product = rawProductsById[productId] else {
-            lastErrorMessage = "Pro subscription product is not available yet in App Store Connect."
+            lastErrorMessage = "This App Store product is not available yet in App Store Connect."
             return false
         }
 

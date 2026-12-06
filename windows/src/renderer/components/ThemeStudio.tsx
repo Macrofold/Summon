@@ -4,6 +4,7 @@
 //         -> Change Theme (My Themes CRUD + 18-theme Library across 4 categories).
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { isLowContrast } from '../../shared/colorPalette';
 import {
   ALL_BACKDROP_BLUR_STYLES,
@@ -11,20 +12,23 @@ import {
   ALL_THEMES,
   AppTheme,
   BACKDROP_BLUR_META,
+  CLASSIC_THEMES,
+  LUMEN_THEMES,
   MATERIAL_STYLE_LABELS,
-  MATERIAL_STYLE_META,
   THEME_CATEGORIES,
   ThemeCategory,
+  defaultRunningGlowHexForTheme,
+  getIconAccentHex,
   getThemeById,
   getThemesInCategory,
+  supportsPointerSheen,
 } from '../../shared/themes';
 import {
   AppearancePreference,
-  BackdropBlurStyle,
   CustomTheme,
   ReadingTextScale,
+  SurfaceEffectPreference,
   ThemeFontStyle,
-  ThemeMaterialStyle,
   ThemeOverrides,
   formatIso8601UtcSeconds,
   newUpperUUID,
@@ -38,16 +42,6 @@ type BrowserSource = 'myThemes' | 'library';
 type NamePromptMode =
   | { kind: 'saveNew'; suggestedName: string }
   | { kind: 'rename'; themeId: string; currentName: string };
-
-type HoverTarget =
-  | { kind: 'blur'; style: BackdropBlurStyle }
-  | { kind: 'material'; material: ThemeMaterialStyle }
-  | { kind: 'theme'; theme: AppTheme; isSelected: boolean; customMaterial?: ThemeMaterialStyle };
-
-interface AnchoredHoverState {
-  target: HoverTarget;
-  anchorRect: { left: number; top: number; width: number; height: number };
-}
 
 const FONT_STYLE_LABELS: Record<ThemeFontStyle, string> = {
   system: 'System',
@@ -80,43 +74,6 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
   const [namePrompt, setNamePrompt] = useState<NamePromptMode | null>(null);
   const [promptInput, setPromptInput] = useState('');
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
-  const [activeHover, setActiveHover] = useState<AnchoredHoverState | null>(null);
-  const studioContainerRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    setActiveHover(null);
-  }, [route, browserSource, category]);
-
-  const baseBuiltInTheme = useMemo(
-    () => getThemeById(activeCustomTheme ? activeCustomTheme.baseThemeId : resolved.theme.id, []),
-    [activeCustomTheme, resolved.theme.id]
-  );
-
-  const bindHoverTarget = (target: HoverTarget) => ({
-    onMouseEnter: (e: React.MouseEvent<HTMLElement>) => {
-      const container = studioContainerRef.current;
-      if (!container) return;
-      const cRect = container.getBoundingClientRect();
-      const tRect = e.currentTarget.getBoundingClientRect();
-      setActiveHover({
-        target,
-        anchorRect: {
-          left: tRect.left - cRect.left,
-          top: tRect.top - cRect.top,
-          width: tRect.width,
-          height: tRect.height,
-        },
-      });
-    },
-    onMouseLeave: () => {
-      setActiveHover(null);
-    },
-  });
-
-  const selectSurfaceMaterial = (material: ThemeMaterialStyle) => {
-    const normalized = material === baseBuiltInTheme.traits.materialStyle ? 'themeDefault' : material;
-    patchThemeEdit({ surfaceEffect: normalized });
-  };
 
   const visibleThemes = useMemo(() => getThemesInCategory(category), [category]);
 
@@ -133,6 +90,7 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
       patch: {
         themeId,
         surfaceEffect: 'themeDefault',
+        runningGlowColorHex: defaultRunningGlowHexForTheme(themeId),
         themeOverrides: {},
         hasUnsavedThemeEdits: false,
       },
@@ -156,23 +114,68 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
     });
   };
 
-  const patchThemeEdit = (patch: Partial<typeof settings>) => {
-    void mutate({
-      type: 'updatePortableSettings',
-      patch: {
-        ...patch,
-        hasUnsavedThemeEdits: true,
-      },
-    });
+  const pendingThemePatchRef = useRef<Partial<typeof settings> | null>(null);
+  const patchDebounceTimerRef = useRef<number | null>(null);
+
+  const flushPendingThemePatch = () => {
+    if (patchDebounceTimerRef.current) {
+      window.clearTimeout(patchDebounceTimerRef.current);
+      patchDebounceTimerRef.current = null;
+    }
+    const pending = pendingThemePatchRef.current;
+    if (pending) {
+      pendingThemePatchRef.current = null;
+      void mutate({
+        type: 'updatePortableSettings',
+        patch: {
+          ...pending,
+          hasUnsavedThemeEdits: true,
+        },
+      });
+    }
   };
 
-  const patchOverride = (ovPatch: Partial<ThemeOverrides>) => {
-    patchThemeEdit({
-      themeOverrides: {
-        ...settings.themeOverrides,
-        ...ovPatch,
+  useEffect(() => flushPendingThemePatch, []);
+
+  const patchThemeEdit = (patch: Partial<typeof settings>, debounceMs = 0) => {
+    if (debounceMs <= 0) {
+      flushPendingThemePatch();
+      void mutate({
+        type: 'updatePortableSettings',
+        patch: {
+          ...patch,
+          hasUnsavedThemeEdits: true,
+        },
+      });
+      return;
+    }
+    pendingThemePatchRef.current = {
+      ...(pendingThemePatchRef.current ?? {}),
+      ...patch,
+      ...(patch.themeOverrides
+        ? {
+            themeOverrides: {
+              ...settings.themeOverrides,
+              ...(pendingThemePatchRef.current?.themeOverrides ?? {}),
+              ...patch.themeOverrides,
+            },
+          }
+        : {}),
+    };
+    if (patchDebounceTimerRef.current) window.clearTimeout(patchDebounceTimerRef.current);
+    patchDebounceTimerRef.current = window.setTimeout(flushPendingThemePatch, debounceMs);
+  };
+
+  const patchOverride = (ovPatch: Partial<ThemeOverrides>, debounceMs = 0) => {
+    patchThemeEdit(
+      {
+        themeOverrides: {
+          ...settings.themeOverrides,
+          ...ovPatch,
+        },
       },
-    });
+      debounceMs
+    );
   };
 
   const triggerSaveFlow = () => {
@@ -242,10 +245,7 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
   };
 
   return (
-    <div
-      ref={studioContainerRef}
-      style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: compact ? 10 : 16 }}
-    >
+    <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: compact ? 10 : 16 }}>
       {compact && (
         <div
           style={{
@@ -389,18 +389,10 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
                   {resolved.theme.tagline}
                 </div>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
-                  <span
-                    {...bindHoverTarget({ kind: 'material', material: resolved.effectiveMaterialStyle })}
-                    style={{ fontSize: 10.5, padding: '2px 7px', borderRadius: 6, background: 'var(--bg-header)', border: '1px solid var(--border)', display: 'inline-flex', alignItems: 'center', gap: 4 }}
-                  >
-                    <IconGlyph lucideName={MATERIAL_STYLE_META[resolved.effectiveMaterialStyle].lucideIcon} size={11} />
+                  <span style={{ fontSize: 10.5, padding: '2px 7px', borderRadius: 6, background: 'var(--bg-header)', border: '1px solid var(--border)' }}>
                     {MATERIAL_STYLE_LABELS[resolved.effectiveMaterialStyle]}
                   </span>
-                  <span
-                    {...bindHoverTarget({ kind: 'blur', style: settings.backdropBlurStyle })}
-                    style={{ fontSize: 10.5, padding: '2px 7px', borderRadius: 6, background: 'var(--bg-header)', border: '1px solid var(--border)', display: 'inline-flex', alignItems: 'center', gap: 4 }}
-                  >
-                    <IconGlyph lucideName={BACKDROP_BLUR_META[settings.backdropBlurStyle].lucideIcon} size={11} />
+                  <span style={{ fontSize: 10.5, padding: '2px 7px', borderRadius: 6, background: 'var(--bg-header)', border: '1px solid var(--border)' }}>
                     {settings.backdropBlurStyle === 'none'
                       ? 'No Blur'
                       : `${BACKDROP_BLUR_META[settings.backdropBlurStyle].displayName} ${Math.round(settings.backdropBlurIntensity * 100)}%`}
@@ -513,10 +505,12 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
                   type="button"
                   className="summon-btn"
                   onClick={() => {
-                    const base = activeCustomTheme
-                      ? activeCustomTheme.baseThemeId
-                      : resolved.theme.id;
-                    applyBuiltInTheme(base);
+                    flushPendingThemePatch();
+                    if (activeCustomTheme) {
+                      applyCustomTheme(activeCustomTheme);
+                    } else {
+                      applyBuiltInTheme(resolved.theme.id);
+                    }
                   }}
                 >
                   Revert
@@ -541,30 +535,17 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
 
           {/* Backdrop Blur & Tint */}
           <div style={cardBoxStyle}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-              <strong style={{ fontSize: 12.5 }}>Backdrop Blur &amp; Tint</strong>
-              <span style={{ fontSize: 10.5, color: 'var(--text-secondary)' }}>
-                {BACKDROP_BLUR_META[settings.backdropBlurStyle].shortDescription}
-              </span>
-            </div>
+            <strong style={{ fontSize: 12.5 }}>Backdrop Blur &amp; Tint</strong>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
               {ALL_BACKDROP_BLUR_STYLES.map((styleId) => (
                 <button
                   key={styleId}
                   type="button"
                   className={`summon-btn${settings.backdropBlurStyle === styleId ? ' primary' : ''}`}
-                  style={{ fontSize: 11.5, padding: '5px 6px', gap: 5 }}
-                  onClick={() =>
-                    patchThemeEdit({
-                      backdropBlurStyle: styleId,
-                      ...(styleId !== 'none' && settings.backdropBlurIntensity < 0.02
-                        ? { backdropBlurIntensity: 0.5 }
-                        : {}),
-                    })
-                  }
-                  {...bindHoverTarget({ kind: 'blur', style: styleId })}
+                  title={BACKDROP_BLUR_META[styleId].detailedDescription}
+                  style={{ fontSize: 11.5, padding: '5px 6px' }}
+                  onClick={() => patchThemeEdit({ backdropBlurStyle: styleId })}
                 >
-                  <IconGlyph lucideName={BACKDROP_BLUR_META[styleId].lucideIcon} size={12} />
                   {BACKDROP_BLUR_META[styleId].displayName}
                 </button>
               ))}
@@ -581,7 +562,8 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
                   max={1}
                   step={0.05}
                   value={settings.backdropBlurIntensity}
-                  onChange={(e) => patchThemeEdit({ backdropBlurIntensity: Number(e.target.value) })}
+                  onChange={(e) => patchThemeEdit({ backdropBlurIntensity: Number(e.target.value) }, 90)}
+                  onPointerUp={flushPendingThemePatch}
                 />
               </label>
             )}
@@ -597,7 +579,8 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
                   max={0.6}
                   step={0.02}
                   value={settings.backdropTintLight}
-                  onChange={(e) => patchThemeEdit({ backdropTintLight: Number(e.target.value) })}
+                  onChange={(e) => patchThemeEdit({ backdropTintLight: Number(e.target.value) }, 90)}
+                  onPointerUp={flushPendingThemePatch}
                 />
               </label>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
@@ -610,50 +593,38 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
                   max={0.6}
                   step={0.02}
                   value={settings.backdropTintDark}
-                  onChange={(e) => patchThemeEdit({ backdropTintDark: Number(e.target.value) })}
+                  onChange={(e) => patchThemeEdit({ backdropTintDark: Number(e.target.value) }, 90)}
+                  onPointerUp={flushPendingThemePatch}
                 />
               </label>
             </div>
           </div>
 
-          {/* Preset-Sync Surface Materials (7 Physical Finishes) */}
+          {/* Surface Materials (All 8 finishes + Theme Default) */}
           <div style={cardBoxStyle}>
-            <strong style={{ fontSize: 12.5 }}>Card Surface &amp; Materiality</strong>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
-              {ALL_MATERIAL_STYLES.slice(0, 4).map((mat) => {
-                const selected = resolved.effectiveMaterialStyle === mat;
-                return (
-                  <button
-                    key={mat}
-                    type="button"
-                    className={`summon-btn${selected ? ' primary' : ''}`}
-                    style={{ fontSize: 11, padding: '5px 6px', gap: 4 }}
-                    onClick={() => selectSurfaceMaterial(mat)}
-                    {...bindHoverTarget({ kind: 'material', material: mat })}
-                  >
-                    <IconGlyph lucideName={MATERIAL_STYLE_META[mat].lucideIcon} size={11.5} />
-                    {MATERIAL_STYLE_LABELS[mat].replace(' Glass', '')}
-                  </button>
-                );
-              })}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+              <strong style={{ fontSize: 12.5 }}>Surface Material (8 Finishes)</strong>
+              {supportsPointerSheen(resolved.effectiveMaterialStyle) && (
+                <span className="summon-tag-pill">Cursor Sheen</span>
+              )}
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
-              {ALL_MATERIAL_STYLES.slice(4).map((mat) => {
-                const selected = resolved.effectiveMaterialStyle === mat;
-                return (
-                  <button
-                    key={mat}
-                    type="button"
-                    className={`summon-btn${selected ? ' primary' : ''}`}
-                    style={{ fontSize: 11, padding: '5px 6px', gap: 4 }}
-                    onClick={() => selectSurfaceMaterial(mat)}
-                    {...bindHoverTarget({ kind: 'material', material: mat })}
-                  >
-                    <IconGlyph lucideName={MATERIAL_STYLE_META[mat].lucideIcon} size={11.5} />
-                    {MATERIAL_STYLE_LABELS[mat]}
-                  </button>
-                );
-              })}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6 }}>
+              {(['themeDefault', ...ALL_MATERIAL_STYLES] as SurfaceEffectPreference[]).map((mat) => (
+                <button
+                  key={mat}
+                  type="button"
+                  className={`summon-btn${settings.surfaceEffect === mat ? ' primary' : ''}`}
+                  style={{ fontSize: 11.5, padding: '5px 7px' }}
+                  onClick={() => patchThemeEdit({ surfaceEffect: mat })}
+                >
+                  {mat === 'themeDefault' ? 'Theme Default' : MATERIAL_STYLE_LABELS[mat]}
+                </button>
+              ))}
+            </div>
+            <div style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.38 }}>
+              {supportsPointerSheen(resolved.effectiveMaterialStyle)
+                ? 'Slow gradient glass finish active — card surfaces respond to pointer movement with a subtle cursor-follow sheen.'
+                : 'Choose Clear, Frosted, Smoked, Prism, or Machined Matte for slow-gradient card surfaces with cursor-follow sheen.'}
             </div>
           </div>
 
@@ -691,9 +662,11 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
                     patchOverride(
                       editScheme === 'light'
                         ? { lightAccentHex: e.target.value }
-                        : { darkAccentHex: e.target.value }
+                        : { darkAccentHex: e.target.value },
+                      110
                     )
                   }
+                  onBlur={flushPendingThemePatch}
                   style={{ width: 28, height: 24, border: 'none', background: 'transparent' }}
                 />
               </label>
@@ -714,9 +687,11 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
                     patchOverride(
                       editScheme === 'light'
                         ? { lightPanelSurfaceHex: e.target.value }
-                        : { darkPanelSurfaceHex: e.target.value }
+                        : { darkPanelSurfaceHex: e.target.value },
+                      110
                     )
                   }
+                  onBlur={flushPendingThemePatch}
                   style={{ width: 28, height: 24, border: 'none', background: 'transparent' }}
                 />
               </label>
@@ -726,7 +701,8 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
                 <input
                   type="color"
                   value={settings.runningGlowColorHex}
-                  onChange={(e) => patchThemeEdit({ runningGlowColorHex: e.target.value })}
+                  onChange={(e) => patchThemeEdit({ runningGlowColorHex: e.target.value }, 110)}
+                  onBlur={flushPendingThemePatch}
                   style={{ width: 28, height: 24, border: 'none', background: 'transparent' }}
                 />
               </label>
@@ -745,11 +721,12 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
                 </span>
                 <input
                   type="range"
-                  min={4}
-                  max={24}
+                  min={3}
+                  max={22}
                   step={1}
                   value={settings.themeOverrides.cardCornerRadius ?? resolved.theme.traits.cardCornerRadius}
-                  onChange={(e) => patchOverride({ cardCornerRadius: Number(e.target.value) })}
+                  onChange={(e) => patchOverride({ cardCornerRadius: Number(e.target.value) }, 90)}
+                  onPointerUp={flushPendingThemePatch}
                 />
               </label>
 
@@ -775,7 +752,14 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
                 <button
                   type="button"
                   className="summon-btn"
-                  onClick={() => applyBuiltInTheme(activeCustomTheme?.baseThemeId ?? resolved.theme.id)}
+                  onClick={() => {
+                    flushPendingThemePatch();
+                    if (activeCustomTheme) {
+                      applyCustomTheme(activeCustomTheme);
+                    } else {
+                      applyBuiltInTheme(resolved.theme.id);
+                    }
+                  }}
                 >
                   Revert
                 </button>
@@ -848,12 +832,6 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
                       <button
                         type="button"
                         onClick={() => applyCustomTheme(ct)}
-                        {...bindHoverTarget({
-                          kind: 'theme',
-                          theme: getThemeById(ct.id, [ct]),
-                          isSelected: selected,
-                          customMaterial: ct.surfaceEffect === 'themeDefault' ? undefined : ct.surfaceEffect,
-                        })}
                         style={{
                           flex: 1,
                           textAlign: 'left',
@@ -927,299 +905,135 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
                   </button>
                 ))}
               </div>
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: compact ? 'repeat(2, 1fr)' : 'repeat(auto-fill, minmax(175px, 1fr))',
-                  gap: 8,
-                }}
-              >
-                {visibleThemes.map((t) => {
-                  const selected = settings.themeId === t.id && !activeCustomTheme;
-                  const customMat =
-                    selected && settings.surfaceEffect !== 'themeDefault'
-                      ? resolved.effectiveMaterialStyle
-                      : undefined;
+              {(() => {
+                const renderThemeTile = (t: AppTheme) => {
+                  const selected = settings.themeId === t.id && !settings.hasUnsavedThemeEdits;
+                  const pal = resolved.isDark ? t.dark : t.light;
                   return (
                     <button
                       key={t.id}
                       type="button"
                       onClick={() => applyBuiltInTheme(t.id)}
-                      {...bindHoverTarget({ kind: 'theme', theme: t, isSelected: selected, customMaterial: customMat })}
                       style={{
                         textAlign: 'left',
                         padding: 10,
-                        borderRadius: 10,
-                        border: selected ? '2px solid var(--accent)' : '1px solid var(--border)',
-                        background: 'var(--bg-subtle)',
+                        borderRadius: Math.max(6, Math.min(14, t.traits.cardCornerRadius)),
+                        border: selected ? '2px solid var(--icon-accent, var(--accent))' : '1px solid var(--border)',
+                        background: 'var(--bg-panel)',
                         display: 'flex',
                         flexDirection: 'column',
                         gap: 5,
                       }}
                     >
-                      <div style={{ display: 'flex', gap: 4 }}>
-                        <span style={{ width: 14, height: 14, borderRadius: 4, background: t.light.panelSurfaceHex, border: '1px solid rgba(0,0,0,0.15)' }} />
-                        <span style={{ width: 14, height: 14, borderRadius: 4, background: t.dark.panelSurfaceHex, border: '1px solid rgba(255,255,255,0.15)' }} />
-                        <span style={{ width: 14, height: 14, borderRadius: 4, background: t.dark.accentHex }} />
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                        <span style={{ width: 14, height: 14, borderRadius: 4, background: t.light.panelSurfaceHex, border: '1px solid rgba(0,0,0,0.16)' }} />
+                        <span style={{ width: 14, height: 14, borderRadius: 4, background: t.dark.panelSurfaceHex, border: '1px solid rgba(255,255,255,0.18)' }} />
+                        <span style={{ width: 14, height: 14, borderRadius: 4, background: getIconAccentHex(pal) }} />
+                        <span style={{ marginLeft: 'auto', fontSize: 9.5, fontFamily: 'var(--font-mono)', color: 'var(--text-tertiary)' }}>
+                          {MATERIAL_STYLE_LABELS[t.traits.materialStyle]}
+                        </span>
                       </div>
-                      <div style={{ fontWeight: 650, fontSize: 12.5 }}>{t.name}</div>
-                      <div style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.3 }}>
+                      <div
+                        style={{
+                          fontWeight: t.traits.titleWeight ?? 600,
+                          fontSize: 13,
+                          fontFamily: t.traits.customTitleFontFamily ?? 'var(--font-title)',
+                        }}
+                      >
+                        {t.name}
+                      </div>
+                      <div style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.32 }}>
                         {t.tagline}
                       </div>
                     </button>
                   );
-                })}
-              </div>
+                };
+
+                const gridStyle: React.CSSProperties = {
+                  display: 'grid',
+                  gridTemplateColumns: compact ? 'repeat(2, 1fr)' : 'repeat(auto-fill, minmax(175px, 1fr))',
+                  gap: 8,
+                };
+
+                if (category === 'All') {
+                  return (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                        <span className="summon-eyebrow">
+                          Lumen Design System · {LUMEN_THEMES.length}
+                        </span>
+                        <div style={gridStyle}>{LUMEN_THEMES.map(renderThemeTile)}</div>
+                      </div>
+                      <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12, display: 'flex', flexDirection: 'column', gap: 7 }}>
+                        <span className="summon-eyebrow">
+                          Classic Themes · {CLASSIC_THEMES.length}
+                        </span>
+                        <div style={gridStyle}>{CLASSIC_THEMES.map(renderThemeTile)}</div>
+                      </div>
+                    </div>
+                  );
+                }
+
+                return <div style={gridStyle}>{visibleThemes.map(renderThemeTile)}</div>;
+              })()}
             </>
           )}
         </div>
       )}
 
-      {/* Instant Zero-Delay UI Hover Popover Card */}
-      {!namePrompt && activeHover && studioContainerRef.current && (
-        <StudioHoverPopoverCard
-          hover={activeHover}
-          containerWidth={studioContainerRef.current.clientWidth}
-          containerHeight={studioContainerRef.current.clientHeight}
-          compact={compact}
-          activeBlurStyle={settings.backdropBlurStyle}
-          activeMaterialStyle={resolved.effectiveMaterialStyle}
-          baseTheme={baseBuiltInTheme}
-        />
-      )}
-
-      {/* Inline Save / Rename Theme Modal */}
-      {namePrompt && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 995,
-            background: 'rgba(0,0,0,0.45)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setNamePrompt(null);
-          }}
-        >
-          <div className="summon-panel" style={{ width: 340, padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <strong style={{ fontSize: 14 }}>
-              {namePrompt.kind === 'saveNew' ? 'Save to My Themes' : 'Rename Theme'}
-            </strong>
-            <input
-              className="summon-input"
-              autoFocus
-              value={promptInput}
-              onChange={(e) => setPromptInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') confirmNamePrompt();
-                if (e.key === 'Escape') {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setNamePrompt(null);
-                }
-              }}
-              placeholder="Theme name…"
-            />
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button type="button" className="summon-btn" onClick={() => setNamePrompt(null)}>
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="summon-btn primary"
-                disabled={!promptInput.trim()}
-                onClick={confirmNamePrompt}
-              >
-                {namePrompt.kind === 'saveNew' ? 'Save Theme' : 'Rename'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-};
-
-interface StudioHoverPopoverCardProps {
-  hover: AnchoredHoverState;
-  containerWidth: number;
-  containerHeight: number;
-  compact: boolean;
-  activeBlurStyle: BackdropBlurStyle;
-  activeMaterialStyle: ThemeMaterialStyle;
-  baseTheme: AppTheme;
-}
-
-const StudioHoverPopoverCard: React.FC<StudioHoverPopoverCardProps> = ({
-  hover,
-  containerWidth,
-  containerHeight,
-  compact,
-  activeBlurStyle,
-  activeMaterialStyle,
-  baseTheme,
-}) => {
-  const detail = useMemo(() => {
-    const t = hover.target;
-    if (t.kind === 'blur') {
-      const meta = BACKDROP_BLUR_META[t.style];
-      return {
-        title: meta.displayName,
-        badge: 'Backdrop Blur',
-        icon: meta.lucideIcon,
-        description: meta.detailedDescription,
-        tags: meta.tags,
-        isActive: activeBlurStyle === t.style,
-      };
-    }
-    if (t.kind === 'material') {
-      const meta = MATERIAL_STYLE_META[t.material];
-      return {
-        title: meta.displayName,
-        badge: baseTheme.traits.materialStyle === t.material ? `${baseTheme.name} Default` : 'Surface Finish',
-        icon: meta.lucideIcon,
-        description: meta.detailedDescription,
-        tags: meta.tags,
-        isActive: activeMaterialStyle === t.material,
-      };
-    }
-    const displayedMaterial = t.customMaterial ?? t.theme.traits.materialStyle;
-    const matMeta = MATERIAL_STYLE_META[displayedMaterial];
-    return {
-      title: t.theme.name,
-      badge: t.customMaterial ? `${matMeta.displayName} · Custom` : matMeta.displayName,
-      icon: matMeta.lucideIcon,
-      description: t.customMaterial
-        ? `${t.theme.tagline}. Customized with ${matMeta.displayName.toLowerCase()} — click ${t.theme.name} again to restore ${MATERIAL_STYLE_META[t.theme.traits.materialStyle].displayName.toLowerCase()}.`
-        : `${t.theme.tagline}. Pairs a dual Light/Dark WCAG AA palette with ${matMeta.displayName.toLowerCase()}.`,
-      tags: [t.theme.category, matMeta.displayName, 'Light + Dark'],
-      isActive: t.isSelected,
-    };
-  }, [hover.target, activeBlurStyle, activeMaterialStyle, baseTheme]);
-
-  const cardWidth = Math.min(compact ? 286 : 316, Math.max(210, containerWidth - 16));
-  const estHeight = 112;
-  const anchorCenterX = hover.anchorRect.left + hover.anchorRect.width / 2;
-  const left = Math.min(
-    Math.max(8, anchorCenterX - cardWidth / 2),
-    Math.max(8, containerWidth - cardWidth - 8)
-  );
-  const placeAbove =
-    hover.anchorRect.top >= estHeight + 14 ||
-    hover.anchorRect.top > containerHeight - (hover.anchorRect.top + hover.anchorRect.height);
-  const top = placeAbove
-    ? Math.max(6, hover.anchorRect.top - estHeight - 8)
-    : hover.anchorRect.top + hover.anchorRect.height + 8;
-  const caretLeft = Math.max(18, Math.min(cardWidth - 18, anchorCenterX - left));
-
-  return (
-    <div
-      aria-hidden="true"
-      style={{
-        position: 'absolute',
-        left,
-        top,
-        width: cardWidth,
-        zIndex: 920,
-        pointerEvents: 'none',
-        padding: '10px 11px',
-        borderRadius: 12,
-        background: 'var(--bg-panel)',
-        border: '1px solid var(--accent)',
-        boxShadow: '0 14px 34px rgba(0, 0, 0, 0.36), 0 2px 6px rgba(0, 0, 0, 0.18)',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 7,
-      }}
-    >
-      <span
-        style={{
-          position: 'absolute',
-          left: caretLeft - 5,
-          [placeAbove ? 'bottom' : 'top']: -6,
-          width: 10,
-          height: 10,
-          background: 'var(--bg-panel)',
-          transform: 'rotate(45deg)',
-          borderLeft: placeAbove ? 'none' : '1px solid var(--accent)',
-          borderTop: placeAbove ? 'none' : '1px solid var(--accent)',
-          borderRight: placeAbove ? '1px solid var(--accent)' : 'none',
-          borderBottom: placeAbove ? '1px solid var(--accent)' : 'none',
-        }}
-      />
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <span
-          style={{
-            width: 26,
-            height: 26,
-            borderRadius: 7,
-            background: 'var(--bg-header)',
-            border: '1px solid var(--border)',
-            color: 'var(--accent)',
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            flexShrink: 0,
-          }}
-        >
-          <IconGlyph lucideName={detail.icon} size={13} />
-        </span>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-            <strong style={{ fontSize: 12.5, fontFamily: 'var(--font-title)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {detail.title}
-            </strong>
-            {detail.isActive && (
-              <span
-                style={{
-                  fontSize: 9.5,
-                  fontWeight: 600,
-                  padding: '1px 6px',
-                  borderRadius: 99,
-                  background: 'var(--bg-header)',
-                  color: 'var(--accent)',
-                  border: '1px solid var(--accent)',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 3,
-                }}
-              >
-                <IconGlyph lucideName="CheckCircle2" size={9.5} />
-                Active
-              </span>
-            )}
-          </div>
-          <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--accent)' }}>{detail.badge}</div>
-        </div>
-      </div>
-      <div style={{ fontSize: 11.2, lineHeight: 1.45, color: 'var(--text-secondary)' }}>
-        {detail.description}
-      </div>
-      <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
-        {detail.tags.map((tag) => (
-          <span
-            key={tag}
+      {/* Inline Save / Rename Theme Modal (portaled to document.body so transformed ancestors never clip position: fixed) */}
+      {namePrompt &&
+        createPortal(
+          <div
             style={{
-              fontSize: 9.5,
-              fontWeight: 500,
-              padding: '2px 6.5px',
-              borderRadius: 99,
-              background: 'var(--bg-subtle)',
-              border: '1px solid var(--border)',
-              color: 'var(--text-primary)',
-              display: 'inline-flex',
+              position: 'fixed',
+              inset: 0,
+              zIndex: 995,
+              background: 'rgba(0,0,0,0.45)',
+              display: 'flex',
               alignItems: 'center',
-              gap: 4,
+              justifyContent: 'center',
+            }}
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setNamePrompt(null);
             }}
           >
-            <span style={{ width: 4, height: 4, borderRadius: 99, background: 'var(--accent)' }} />
-            {tag}
-          </span>
-        ))}
-      </div>
+            <div className="summon-panel" style={{ width: 340, padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <strong style={{ fontSize: 14 }}>
+                {namePrompt.kind === 'saveNew' ? 'Save to My Themes' : 'Rename Theme'}
+              </strong>
+              <input
+                className="summon-input"
+                autoFocus
+                value={promptInput}
+                onChange={(e) => setPromptInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') confirmNamePrompt();
+                  if (e.key === 'Escape') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setNamePrompt(null);
+                  }
+                }}
+                placeholder="Theme name…"
+              />
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                <button type="button" className="summon-btn" onClick={() => setNamePrompt(null)}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="summon-btn primary"
+                  disabled={!promptInput.trim()}
+                  onClick={confirmNamePrompt}
+                >
+                  {namePrompt.kind === 'saveNew' ? 'Save Theme' : 'Rename'}
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

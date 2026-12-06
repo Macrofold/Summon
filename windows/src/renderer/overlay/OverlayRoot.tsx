@@ -1,9 +1,8 @@
 // 10-layer Floating Spatial HUD Overlay Root with isolated Shift-snap <canvas>, hover description popover,
 // live Escape & Shift tracking, Expanded Browser chrome, modals, and deletion/clear-data confirmations.
 
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import {
-  GRID_SPACING,
   adaptedCardFrame,
   floatingDescriptionFrame,
 } from '../../shared/geometryAdapter';
@@ -21,67 +20,52 @@ import { CardEditorModal } from './CardEditorModal';
 import { CardTypePickerModal } from './CardTypePickerModal';
 import { DedicatedCard } from './DedicatedCard';
 import { ExpandedBrowserChrome } from './ExpandedBrowserChrome';
+import { InlineMergeTagFillerModal } from './InlineMergeTagFillerModal';
 import { MasterListPanel } from './MasterListPanel';
 import { ProfileModals } from './ProfileModals';
+import { OnboardingModal } from './OnboardingModal';
+import { QuickJumpModal } from './QuickJumpModal';
+import { AITaskResultWindow } from './ai/AITaskResultWindow';
+import { AIQuickChatWindow } from './ai/AIQuickChatWindow';
+import { SpatialZonesLayer } from './cards/SpatialZonesLayer';
 
-/** Isolated HTML5 <canvas> layer for 16-pt Shift grid dots & crosshair (zero React card re-renders!). */
+/** GPU-tiled 16-pt Shift alignment grid & snap crosshair (zero canvas redraws or card re-renders!). */
 const ShiftGridCanvasLayer: React.FC = () => {
   const shiftHeld = useCanvasStore((s) => s.shiftHeld);
   const activeSnapGuide = useCanvasStore((s) => s.activeSnapGuide);
-  const usableSize = useCanvasStore((s) => s.usableSize);
-  const resolved = useResolvedTheme();
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const visible = shiftHeld || activeSnapGuide !== null;
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas || !visible) return;
-    const dpr = window.devicePixelRatio || 1;
-    canvas.width = Math.max(1, Math.round(usableSize.width * dpr));
-    canvas.height = Math.max(1, Math.round(usableSize.height * dpr));
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, usableSize.width, usableSize.height);
-
-    // Subtle 16-pt grid dots
-    ctx.fillStyle = resolved.palette.gridDotHex;
-    ctx.globalAlpha = 0.28;
-    for (let x = GRID_SPACING; x < usableSize.width; x += GRID_SPACING) {
-      for (let y = GRID_SPACING; y < usableSize.height; y += GRID_SPACING) {
-        ctx.fillRect(x - 0.75, y - 0.75, 1.5, 1.5);
-      }
-    }
-
-    // Active crosshair on snapped edge/corner
-    if (activeSnapGuide) {
-      ctx.strokeStyle = resolved.palette.accentHex;
-      ctx.globalAlpha = 0.65;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(activeSnapGuide.x + 0.5, 0);
-      ctx.lineTo(activeSnapGuide.x + 0.5, usableSize.height);
-      ctx.moveTo(0, activeSnapGuide.y + 0.5);
-      ctx.lineTo(usableSize.width, activeSnapGuide.y + 0.5);
-      ctx.stroke();
-    }
-  }, [visible, activeSnapGuide, usableSize.width, usableSize.height, resolved.palette]);
-
   if (!visible) return null;
+
   return (
-    <canvas
-      ref={canvasRef}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        width: '100%',
-        height: '100%',
-        pointerEvents: 'none',
-        zIndex: 50,
-      }}
-    />
+    <div className="shift-grid-layer" aria-hidden="true">
+      {activeSnapGuide && (
+        <>
+          <div
+            style={{
+              position: 'fixed',
+              left: activeSnapGuide.x,
+              top: 0,
+              bottom: 0,
+              width: 1,
+              background: 'var(--accent)',
+              opacity: 0.65,
+            }}
+          />
+          <div
+            style={{
+              position: 'fixed',
+              top: activeSnapGuide.y,
+              left: 0,
+              right: 0,
+              height: 1,
+              background: 'var(--accent)',
+              opacity: 0.65,
+            }}
+          />
+        </>
+      )}
+    </div>
   );
 };
 
@@ -125,18 +109,21 @@ const HoverDescriptionLayer: React.FC = () => {
   if (!hoveredCardId || !hoverPopoverFrame || !hoveredCard) return null;
   return (
     <div
-      className="summon-panel"
       style={{
         position: 'fixed',
         left: hoverPopoverFrame.x,
         top: hoverPopoverFrame.y,
         width: hoverPopoverFrame.width,
-        padding: '8px 10px',
+        padding: '8px 11px',
         zIndex: 310,
         pointerEvents: 'none',
-        fontSize: 12,
-        lineHeight: 1.4,
-        color: 'var(--text-primary)',
+        fontSize: 11.5,
+        lineHeight: 1.42,
+        borderRadius: 7,
+        background: 'var(--tip-bg, #0E0F12)',
+        color: '#FFFFFF',
+        border: '1px solid var(--tip-border, rgba(255, 255, 255, 0.14))',
+        boxShadow: '0 10px 28px rgba(14, 15, 18, 0.34)',
       }}
     >
       {hoveredCard.cardDescription}
@@ -153,22 +140,35 @@ const ExpandedBrowsersLayer: React.FC = () => {
   const isOccluded = useCanvasStore((s) =>
     Boolean(
       s.editingCardId ||
+        s.activeFillerSession ||
+        s.quickJumpOpen ||
+        s.openAITaskCardId ||
+        s.openAIChatCardId ||
         s.cardTypePickerOpen ||
         s.profileModalOpen ||
+        s.starterBoardsModalOpen ||
+        (s.initialized && !s.onboardingDismissed && s.cardCount === 0) ||
         s.themePopoverOpen ||
         s.trashModalOpen ||
         s.exportModalScope ||
         s.importModalPayload ||
         s.deleteConfirmCardId ||
+        s.pendingLauncherConfirmCardId ||
         s.browserClearConfirmCardId
     )
   );
 
+  const browserZOrder = useCanvasStore((s) => s.browserZOrder);
+
   const expandedBrowsers = useMemo(() => {
-    return Object.values(browserStatesByCardId).filter(
-      (b) => b.isExpanded && cardsById[b.cardId]?.profileId === activeProfileId
-    );
-  }, [browserStatesByCardId, cardsById, activeProfileId]);
+    return Object.values(browserStatesByCardId)
+      .filter((b) => b.isExpanded && cardsById[b.cardId]?.profileId === activeProfileId)
+      .sort((a, b) => {
+        const ai = browserZOrder.indexOf(a.cardId);
+        const bi = browserZOrder.indexOf(b.cardId);
+        return ai - bi;
+      });
+  }, [browserStatesByCardId, cardsById, activeProfileId, browserZOrder]);
 
   if (expandedBrowsers.length === 0) return null;
   return (
@@ -190,6 +190,33 @@ const ExpandedBrowsersLayer: React.FC = () => {
   );
 };
 
+/** Layer 8b: Floating AI Task Result & AI Quick Chat Windows (`EXP07`). */
+const AIWindowsLayer: React.FC = () => {
+  const openAITaskCardId = useCanvasStore((s) => s.openAITaskCardId);
+  const openAIChatCardId = useCanvasStore((s) => s.openAIChatCardId);
+  const cardsById = useCanvasStore((s) => s.cardsById);
+  const setOpenAITaskCardId = useCanvasStore((s) => s.setOpenAITaskCardId);
+  const setOpenAIChatCardId = useCanvasStore((s) => s.setOpenAIChatCardId);
+
+  const aiTaskCard = openAITaskCardId ? cardsById[openAITaskCardId] : null;
+  const aiChatCard = openAIChatCardId ? cardsById[openAIChatCardId] : null;
+
+  return (
+    <>
+      {aiTaskCard && (
+        <AITaskResultWindow card={aiTaskCard} onClose={() => setOpenAITaskCardId(null)} />
+      )}
+      {aiChatCard && (
+        <AIQuickChatWindow
+          card={aiChatCard}
+          onMinimize={() => setOpenAIChatCardId(null)}
+          onEndAndCleanUp={() => setOpenAIChatCardId(null)}
+        />
+      )}
+    </>
+  );
+};
+
 /** Layer 9: Exchange modals & destructive confirmations. */
 const ExchangeAndConfirmModalsLayer: React.FC = () => {
   const profiles = useCanvasStore((s) => s.profiles);
@@ -197,6 +224,7 @@ const ExchangeAndConfirmModalsLayer: React.FC = () => {
   const exportModalScope = useCanvasStore((s) => s.exportModalScope);
   const importModalPayload = useCanvasStore((s) => s.importModalPayload);
   const deleteConfirmCardId = useCanvasStore((s) => s.deleteConfirmCardId);
+  const pendingLauncherConfirmCardId = useCanvasStore((s) => s.pendingLauncherConfirmCardId);
   const browserClearConfirmCardId = useCanvasStore((s) => s.browserClearConfirmCardId);
   const cardsById = useCanvasStore((s) => s.cardsById);
   const backlinksByTarget = useCanvasStore((s) => s.backlinksByTarget);
@@ -204,6 +232,8 @@ const ExchangeAndConfirmModalsLayer: React.FC = () => {
   const setExportModalScope = useCanvasStore((s) => s.setExportModalScope);
   const setImportModalPayload = useCanvasStore((s) => s.setImportModalPayload);
   const setDeleteConfirmCardId = useCanvasStore((s) => s.setDeleteConfirmCardId);
+  const setPendingLauncherConfirmCardId = useCanvasStore((s) => s.setPendingLauncherConfirmCardId);
+  const executeLauncherCard = useCanvasStore((s) => s.executeLauncherCard);
   const setBrowserClearConfirmCardId = useCanvasStore((s) => s.setBrowserClearConfirmCardId);
   const closeCardEditor = useCanvasStore((s) => s.closeCardEditor);
   const mutate = useCanvasStore((s) => s.mutate);
@@ -254,7 +284,7 @@ const ExchangeAndConfirmModalsLayer: React.FC = () => {
             position: 'fixed',
             inset: 0,
             zIndex: 970,
-            background: 'rgba(0,0,0,0.48)',
+            background: 'rgba(0,0,0,0.60)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -263,14 +293,30 @@ const ExchangeAndConfirmModalsLayer: React.FC = () => {
             if (e.target === e.currentTarget) setDeleteConfirmCardId(null);
           }}
         >
-          <div className="summon-panel" style={{ width: 400, padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div
+            className="summon-panel"
+            style={{
+              width: 400,
+              padding: 18,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 12,
+              boxShadow: '0 22px 54px rgba(0, 0, 0, 0.56), 0 4px 14px rgba(0, 0, 0, 0.32)',
+            }}
+          >
             <div style={{ fontWeight: 700, fontSize: 14.5 }}>
-              Delete “{deleteConfirmCard.title}”?
+              {deleteConfirmCard.title.trim() ? `Delete “${deleteConfirmCard.title}”?` : 'Delete this card?'}
             </div>
             <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
-              This card is currently referenced via <code>@</code> inside {deleteBacklinks.length}{' '}
-              {deleteBacklinks.length === 1 ? 'other card' : 'other cards'}:{' '}
-              {deleteBacklinks.map((b) => `“${b.parentCard.title}”`).join(', ')}. Deleting it will remove those reference pills.
+              {deleteBacklinks.length > 0 ? (
+                <>
+                  This card is currently referenced via <code>@</code> inside {deleteBacklinks.length}{' '}
+                  {deleteBacklinks.length === 1 ? 'other card' : 'other cards'}:{' '}
+                  {deleteBacklinks.map((b) => `“${b.parentCard.title}”`).join(', ')}. Deleting it will remove those reference pills.
+                </>
+              ) : (
+                'This removes the card and its canvas layout from this profile. You can restore it from History & Trash.'
+              )}
             </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
               <button type="button" className="summon-btn" onClick={() => setDeleteConfirmCardId(null)}>
@@ -283,13 +329,55 @@ const ExchangeAndConfirmModalsLayer: React.FC = () => {
                   await mutate({
                     type: 'deleteCard',
                     cardId: deleteConfirmCard.id,
-                    forceRemoveReferences: true,
+                    forceRemoveReferences: deleteBacklinks.length > 0,
                   });
                   setDeleteConfirmCardId(null);
                   closeCardEditor();
                 }}
               >
-                Delete &amp; Remove References
+                {deleteBacklinks.length > 0 ? 'Delete & Remove References' : 'Delete Card'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {pendingLauncherConfirmCardId && cardsById[pendingLauncherConfirmCardId] && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 972,
+            background: 'rgba(0,0,0,0.48)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setPendingLauncherConfirmCardId(null);
+          }}
+        >
+          <div className="summon-panel" style={{ width: 380, padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div style={{ fontWeight: 700, fontSize: 14.5 }}>
+              Launch “{cardsById[pendingLauncherConfirmCardId].title}”?
+            </div>
+            <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', wordBreak: 'break-all' }}>
+              {(cardsById[pendingLauncherConfirmCardId].typePayload as { target?: string } | null)?.target ?? ''}
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button type="button" className="summon-btn" onClick={() => setPendingLauncherConfirmCardId(null)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="summon-btn primary"
+                onClick={() => {
+                  const cid = pendingLauncherConfirmCardId;
+                  setPendingLauncherConfirmCardId(null);
+                  void executeLauncherCard(cid);
+                }}
+              >
+                Launch
               </button>
             </div>
           </div>
@@ -403,9 +491,21 @@ export const OverlayRoot: React.FC = () => {
   const editingCardId = useCanvasStore((s) => s.editingCardId);
   const cardTypePickerOpen = useCanvasStore((s) => s.cardTypePickerOpen);
   const profileModalOpen = useCanvasStore((s) => s.profileModalOpen);
+  const starterBoardsModalOpen = useCanvasStore((s) => s.starterBoardsModalOpen);
+  const onboardingDismissed = useCanvasStore((s) => s.onboardingDismissed);
+  const initialized = useCanvasStore((s) => s.initialized);
+  const hasAnyCards = useCanvasStore((s) => s.cardCount > 0);
+  const quickJumpOpen = useCanvasStore((s) => s.quickJumpOpen);
+  const hasActiveFillerSession = useCanvasStore((s) => s.activeFillerSession !== null);
+  const setStarterBoardsModalOpen = useCanvasStore((s) => s.setStarterBoardsModalOpen);
   const themePopoverOpen = useCanvasStore((s) => s.themePopoverOpen);
   const trashModalOpen = useCanvasStore((s) => s.trashModalOpen);
 
+  const isPeekingOverlay = useCanvasStore((s) => s.isPeekingOverlay);
+  const autoSwitchedAppName = useCanvasStore((s) => s.autoSwitchedAppName);
+  const isProfileLocked = useCanvasStore((s) => s.isProfileLocked);
+  const setProfileLocked = useCanvasStore((s) => s.setProfileLocked);
+  const setQuickJumpOpen = useCanvasStore((s) => s.setQuickJumpOpen);
   const setShiftHeld = useCanvasStore((s) => s.setShiftHeld);
   const setThemePopoverOpen = useCanvasStore((s) => s.setThemePopoverOpen);
   const setTrashModalOpen = useCanvasStore((s) => s.setTrashModalOpen);
@@ -414,15 +514,81 @@ export const OverlayRoot: React.FC = () => {
 
   const resolvedTheme = useResolvedTheme();
 
-  // Global Shift & innermost-first Escape keyboard listeners (bubble phase lets inner @ picker / name prompts / find bar consume Escape first)
+  // Global Shift, innermost-first Escape, Ctrl+K Quick-Jump, and Ctrl+1..9 / Ctrl+[ / Ctrl+] Profile Hotkeys (`EXP08a`)
   useEffect(() => {
+    const isInputFocused = (): boolean => {
+      const el = document.activeElement;
+      if (!(el instanceof HTMLElement)) return false;
+      const tag = el.tagName.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || el.isContentEditable) return true;
+      return Boolean(el.closest('.xterm, .ProseMirror'));
+    };
+
     const onKeyDown = (e: KeyboardEvent) => {
+      if (useCanvasStore.getState().isPeekingOverlay && e.key !== 'Shift' && e.key !== 'Control' && e.key !== 'Alt' && e.key !== 'Meta') {
+        void window.summon.promotePeek?.();
+      }
       if (e.key === 'Shift') {
-        setShiftHeld(true);
-      } else if (e.key === 'Escape' && !e.defaultPrevented) {
+        if (!isInputFocused()) {
+          setShiftHeld(true);
+        }
+        return;
+      }
+      if (e.key === 'Escape' && !e.defaultPrevented) {
         if (handleEscapeKey()) {
           e.preventDefault();
           e.stopPropagation();
+        }
+        return;
+      }
+      if (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && e.key.toLowerCase() === 'w') {
+        const el = document.activeElement;
+        const inDedicatedTerminal =
+          el instanceof HTMLElement &&
+          Boolean(el.closest('.xterm')) &&
+          useCanvasStore.getState().focusedSurface.kind === 'card';
+        if (!inDedicatedTerminal) {
+          e.preventDefault();
+          useCanvasStore.getState().closeFocusedWindow();
+          return;
+        }
+      }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && !e.ctrlKey && !e.altKey && !e.metaKey && !isInputFocused()) {
+        const st = useCanvasStore.getState();
+        if (st.focusedSurface.kind === 'card' && !st.deleteConfirmCardId && !st.editingCardId) {
+          e.preventDefault();
+          st.setDeleteConfirmCardId(st.focusedSurface.cardId);
+          return;
+        }
+        if (st.focusedSurface.kind === 'zone' && !st.deleteConfirmCardId && !st.editingCardId) {
+          e.preventDefault();
+          void st.mutate({ type: 'deleteZone', zoneId: st.focusedSurface.zoneId, deleteContainedCards: false });
+          return;
+        }
+      }
+      if (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && !isInputFocused()) {
+        const lower = e.key.toLowerCase();
+        if (lower === 'k') {
+          e.preventDefault();
+          setQuickJumpOpen(!useCanvasStore.getState().quickJumpOpen);
+          return;
+        }
+        const st = useCanvasStore.getState();
+        if (e.key === '[' || e.key === ']') {
+          if (st.profiles.length > 1) {
+            e.preventDefault();
+            const idx = st.profiles.findIndex((p) => p.id === st.activeProfileId);
+            const next = (idx + (e.key === ']' ? 1 : -1) + st.profiles.length) % st.profiles.length;
+            void st.mutate({ type: 'switchProfile', profileId: st.profiles[next].id });
+          }
+          return;
+        }
+        if (/^[1-9]$/.test(e.key)) {
+          const target = st.profiles[Number(e.key) - 1];
+          if (target) {
+            e.preventDefault();
+            void st.mutate({ type: 'switchProfile', profileId: target.id });
+          }
         }
       }
     };
@@ -458,6 +624,11 @@ export const OverlayRoot: React.FC = () => {
     <div
       className={`overlay-root${isOverlayVisible ? ' is-visible' : ''}${reducedMotion ? ' reduced-motion' : ''}`}
       data-has-backdrop-blur={blurSpec.blurPx > 0 ? 'true' : 'false'}
+      onPointerDownCapture={() => {
+        if (useCanvasStore.getState().isPeekingOverlay) {
+          void window.summon.promotePeek?.();
+        }
+      }}
     >
       {/* Layer 1A: Optional EXP-W2-BLUR summon-time desktop snapshot (only when snapshot-filter strategy is active) */}
       {backdropSnapshotDataUrl && cssFilterStr && (
@@ -548,6 +719,9 @@ export const OverlayRoot: React.FC = () => {
       {/* Layer 2: Isolated Shift-to-Grid Canvas */}
       <ShiftGridCanvasLayer />
 
+      {/* Layer 2.5: Dual-Shape Minimizable Spatial Zones (pass-through interior!) */}
+      <SpatialZonesLayer />
+
       {/* Layer 3: Visible Dedicated Cards (isolated stacking context, unbounded card zIndex) */}
       <DedicatedCardsLayer />
 
@@ -563,9 +737,64 @@ export const OverlayRoot: React.FC = () => {
       {/* Layer 7: Shared Card Editor Modal */}
       {editingCardId && <CardEditorModal />}
 
-      {/* Layer 8: Card Type Picker, Profile Modals, Floating Theme Studio & 30-Day Trash */}
+      {/* Layer 8: Quick-Jump, Inline Merge-Tag Filler, Card Type Picker, Profile Modals, Floating Theme Studio & 30-Day Trash */}
+      {(isPeekingOverlay || autoSwitchedAppName || isProfileLocked) && (
+        <div
+          style={{
+            position: 'fixed',
+            top: 14,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 780,
+            display: 'flex',
+            gap: 8,
+            pointerEvents: 'auto',
+          }}
+        >
+          {isPeekingOverlay && (
+            <div
+              className="summon-panel"
+              style={{ padding: '6px 14px', borderRadius: 999, fontSize: 12.5, fontWeight: 600 }}
+            >
+              Peeking · release to hide
+            </div>
+          )}
+          {(autoSwitchedAppName || isProfileLocked) && (
+            <div
+              className="summon-panel"
+              style={{
+                padding: '5px 12px',
+                borderRadius: 999,
+                fontSize: 11.5,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+              }}
+            >
+              <span>{autoSwitchedAppName ? `Auto · ${autoSwitchedAppName}` : 'Profile Locked'}</span>
+              <button
+                type="button"
+                className="summon-btn"
+                style={{ fontSize: 11, padding: '2px 7px' }}
+                onClick={() => setProfileLocked(!isProfileLocked)}
+              >
+                {isProfileLocked ? 'Unlock' : 'Lock Profile'}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+      {quickJumpOpen && <QuickJumpModal />}
+      {hasActiveFillerSession && <InlineMergeTagFillerModal />}
+      <AIWindowsLayer />
       {cardTypePickerOpen && <CardTypePickerModal />}
       {profileModalOpen && <ProfileModals />}
+      {(starterBoardsModalOpen || (initialized && !onboardingDismissed && !hasAnyCards && !editingCardId)) && (
+        <OnboardingModal
+          isFirstRun={!starterBoardsModalOpen}
+          onDismiss={() => setStarterBoardsModalOpen(false)}
+        />
+      )}
 
       {themePopoverOpen && (
         <div

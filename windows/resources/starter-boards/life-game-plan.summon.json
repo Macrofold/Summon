@@ -1,0 +1,466 @@
+{
+  "format": "summon-export",
+  "exportVersion": 1,
+  "schemaVersion": 1,
+  "exportScope": "profile",
+  "exportedAt": "2026-12-06T12:00:00Z",
+  "sourcePlatform": "macos",
+  "sanitized": true,
+  "profiles": [
+    {
+      "id": "64E47AA4-BBAD-5889-BB71-253EB63F2441",
+      "name": "Life",
+      "createdAt": "2026-12-06T12:00:00Z",
+      "creationOrder": 0,
+      "masterListFrame": {
+        "x": 1060,
+        "y": 56,
+        "width": 320,
+        "height": 520
+      },
+      "masterListScrollOffset": 0,
+      "appBindings": []
+    }
+  ],
+  "zones": [
+    {
+      "id": "0541F407-4A85-5034-9A17-E2EEEB2F9C11",
+      "profileId": "64E47AA4-BBAD-5889-BB71-253EB63F2441",
+      "title": "Today & Family",
+      "tint": "amber",
+      "expandedFrame": {
+        "x": 32,
+        "y": 56,
+        "width": 780,
+        "height": 380
+      },
+      "collapsedFrame": {
+        "x": 32,
+        "y": 56,
+        "width": 200,
+        "height": 52
+      },
+      "isMinimized": false,
+      "minimizedCardIds": [],
+      "zIndex": 1,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "04828DCA-CD98-542A-A8D1-3891B46CBDB6",
+      "profileId": "64E47AA4-BBAD-5889-BB71-253EB63F2441",
+      "title": "Lists & Quick Help",
+      "tint": "neutral",
+      "expandedFrame": {
+        "x": 32,
+        "y": 452,
+        "width": 780,
+        "height": 252
+      },
+      "collapsedFrame": {
+        "x": 32,
+        "y": 452,
+        "width": 200,
+        "height": 52
+      },
+      "isMinimized": false,
+      "minimizedCardIds": [],
+      "zIndex": 2,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    }
+  ],
+  "cards": [
+    {
+      "id": "97868CDB-8D2B-57FE-AA4A-88DFF02AE398",
+      "profileId": "64E47AA4-BBAD-5889-BB71-253EB63F2441",
+      "cardType": "browser",
+      "title": "Today",
+      "cardDescription": "Your calendar in a compact card, one shortcut away.",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://calendar.google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": null,
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 48,
+        "y": 96,
+        "width": 240,
+        "height": 152
+      },
+      "zIndex": 1,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "19C2B55D-0F95-53A3-9D45-78C00DA1367F",
+      "profileId": "64E47AA4-BBAD-5889-BB71-253EB63F2441",
+      "cardType": "checklist",
+      "title": "To-do",
+      "cardDescription": "Tick things off as you go. Reset whenever you like.",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "outputSeparator": "markdown_bullets",
+        "items": [
+          {
+            "id": "DC0CB976-3A0C-5CD3-A055-7CC18F801925",
+            "text": "Water the plants",
+            "isChecked": true,
+            "defaultChecked": true,
+            "linkedCardId": null,
+            "updatedAtMs": 1796558400000
+          },
+          {
+            "id": "5F1E1BD4-D78B-5C44-8157-5B5C14D8502B",
+            "text": "Call Grandma",
+            "isChecked": false,
+            "defaultChecked": false,
+            "linkedCardId": null,
+            "updatedAtMs": 1796558400000
+          },
+          {
+            "id": "938BD67A-C77C-5C64-95BE-027E9093E156",
+            "text": "Return library books",
+            "isChecked": false,
+            "defaultChecked": false,
+            "linkedCardId": null,
+            "updatedAtMs": 1796558400000
+          },
+          {
+            "id": "4D261079-3D7A-51C8-8F39-D1AAFB55EB63",
+            "text": "Order the cake",
+            "isChecked": false,
+            "defaultChecked": false,
+            "linkedCardId": null,
+            "updatedAtMs": 1796558400000
+          }
+        ]
+      },
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 304,
+        "y": 96,
+        "width": 248,
+        "height": 180
+      },
+      "zIndex": 2,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "6C7118DB-35BF-5FED-8ADA-ED2A80861966",
+      "profileId": "64E47AA4-BBAD-5889-BB71-253EB63F2441",
+      "cardType": "scratchpad",
+      "title": "Family details",
+      "cardDescription": "The details you always have to look up while filling forms.",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "markdown": "- Shoe size: 31\n- Dentist: the 14th, 3pm\n- Allergy form due Friday\n- Emergency contact on file",
+        "isLocked": false
+      },
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 568,
+        "y": 96,
+        "width": 228,
+        "height": 180
+      },
+      "zIndex": 3,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "4B56435B-EBEF-557C-BFE0-42238451BD12",
+      "profileId": "64E47AA4-BBAD-5889-BB71-253EB63F2441",
+      "cardType": "snippet",
+      "title": "For forms",
+      "cardDescription": "Home address and key numbers every form asks for. Click to copy.",
+      "segments": [
+        {
+          "type": "text",
+          "text": "{{Home Address}} \u00b7 School: {{School Name}} \u00b7 Doctor: {{Doctor Phone}} \u00b7 Emergency: {{Emergency Contact}}"
+        }
+      ],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": null,
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 48,
+        "y": 264,
+        "width": 240,
+        "height": 152
+      },
+      "zIndex": 4,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "8D02B64A-5A99-5C1D-867E-F7921F489D76",
+      "profileId": "64E47AA4-BBAD-5889-BB71-253EB63F2441",
+      "cardType": "file_board",
+      "title": "Summer photos",
+      "cardDescription": "Drag favourite photos in once; drag one out straight into Messages.",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "viewMode": "grid",
+        "defaultStorageMode": "managed",
+        "items": []
+      },
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 304,
+        "y": 292,
+        "width": 492,
+        "height": 124
+      },
+      "zIndex": 5,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "62407DE3-8877-5D93-BC3A-F37959ABF6F8",
+      "profileId": "64E47AA4-BBAD-5889-BB71-253EB63F2441",
+      "cardType": "ai_chat",
+      "title": "Dinner ideas",
+      "cardDescription": "Ask what to cook with what is in the fridge. No tab to open.",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "providerId": "agent:claude-code",
+        "modelId": "default",
+        "workingDirectory": "~",
+        "worktreeMode": "off",
+        "baseBranch": "main",
+        "copyUntrackedEnv": true,
+        "initialPrompt": "What can I make in 15 minutes with rice, eggs, and spinach?",
+        "notifyOnIdlePrompt": true
+      },
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 48,
+        "y": 492,
+        "width": 260,
+        "height": 192
+      },
+      "zIndex": 6,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "2A2330B2-062F-5097-8A76-3B8BA041E749",
+      "profileId": "64E47AA4-BBAD-5889-BB71-253EB63F2441",
+      "cardType": "checklist",
+      "title": "Groceries",
+      "cardDescription": "Add items as you think of them.",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "outputSeparator": "markdown_bullets",
+        "items": [
+          {
+            "id": "1E450A12-2DD2-53DF-9293-64AA07E69D89",
+            "text": "Milk",
+            "isChecked": true,
+            "defaultChecked": true,
+            "linkedCardId": null,
+            "updatedAtMs": 1796558400000
+          },
+          {
+            "id": "9C4B4968-E768-591D-870F-ED74BAB4E0E0",
+            "text": "Tortillas",
+            "isChecked": false,
+            "defaultChecked": false,
+            "linkedCardId": null,
+            "updatedAtMs": 1796558400000
+          },
+          {
+            "id": "C60ECAE0-C022-5D1A-B0B9-6D03E1D4F53A",
+            "text": "Limes",
+            "isChecked": false,
+            "defaultChecked": false,
+            "linkedCardId": null,
+            "updatedAtMs": 1796558400000
+          },
+          {
+            "id": "96643E81-3F8F-596A-9284-6FF58566D894",
+            "text": "Coriander",
+            "isChecked": false,
+            "defaultChecked": false,
+            "linkedCardId": null,
+            "updatedAtMs": 1796558400000
+          }
+        ]
+      },
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 324,
+        "y": 492,
+        "width": 228,
+        "height": 192
+      },
+      "zIndex": 7,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "1359F628-7FA0-57E9-BDAF-96ED87C4736C",
+      "profileId": "64E47AA4-BBAD-5889-BB71-253EB63F2441",
+      "cardType": "launcher",
+      "title": "Family Drive",
+      "cardDescription": "One click opens your shared family folder or portal.",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "kind": "url",
+        "target": "https://drive.google.com",
+        "shortcutInputSegments": [],
+        "confirmBeforeLaunch": false,
+        "dismissOverlayOnLaunch": true
+      },
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 568,
+        "y": 492,
+        "width": 228,
+        "height": 140
+      },
+      "zIndex": 8,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    }
+  ],
+  "appearance": null,
+  "customThemes": [],
+  "embeddedAssets": {},
+  "embeddedVaultAssets": {}
+}

@@ -117,14 +117,19 @@ export function OverviewPage({ profile, onProfileChange, onNavigate }: OverviewP
           </div>
 
           <div className="row-gap">
-            {profile.entitlement.isProOrTrial ? (
+            {profile.entitlement.proUnlockedPermanently && (
+              <span className="pill pill-success">Summon Pro · Lifetime</span>
+            )}
+            {(profile.entitlement.hasCloudSync ?? profile.entitlement.isSyncAllowed) ? (
               <span className="pill pill-success">
-                {trialDays !== null ? `Pro Trial · ${trialDays} days left` : 'Pro'}
+                {trialDays !== null ? `Cloud Sync Trial · ${trialDays}d left` : 'Cloud Sync Active'}
+              </span>
+            ) : !profile.entitlement.proUnlockedPermanently ? (
+              <span className="pill">
+                {profile.entitlement.status === 'lapsed' ? 'Cloud Sync Paused' : 'Basic (Free)'}
               </span>
             ) : (
-              <span className="pill">
-                {profile.entitlement.status === 'lapsed' ? 'Plan Expired' : 'Basic'}
-              </span>
+              <span className="pill">Local-Only</span>
             )}
             <button
               type="button"
@@ -167,7 +172,8 @@ export function OverviewPage({ profile, onProfileChange, onNavigate }: OverviewP
               Cloud Storage
             </h2>
             <p className="muted">
-              Synced workspaces, cards, deduplicated label images, and version history.
+              Synced workspaces, Spatial Zones, cards, deduplicated label images, File Board Managed
+              Vault files, and version history.
             </p>
           </div>
           <span className="mono">

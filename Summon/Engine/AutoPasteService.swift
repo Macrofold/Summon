@@ -11,7 +11,7 @@ import Carbon
 /// - In the **Mac App Store** target (`Summon`, App-Sandboxed), `DIRECT_DISTRIBUTION` is NOT defined,
 ///   so zero Accessibility or CGEvent injection code is compiled into the App Store binary.
 /// - In the **Direct / Local** target (`SummonDirect`, non-sandboxed), `DIRECT_DISTRIBUTION` enables
-///   native Accessibility-backed `⌘V` synthesis via `.cgSessionEventTap` after restoring focus to the target application.
+///   native Accessibility-backed `⌘V` synthesis via `.cghidEventTap` after restoring focus to the target application.
 @MainActor
 public enum AutoPasteService {
     public static var isSupportedInBuild: Bool {
@@ -46,7 +46,7 @@ public enum AutoPasteService {
         #endif
     }
 
-    /// Waits briefly for `targetApp` to become frontmost after overlay dismissal, then synthesizes `⌘V`
+    /// Waits briefly for `targetApp` to reclaim key focus after overlay dismissal, then synthesizes `⌘V`
     /// so the copied plain text lands directly in whatever text input has cursor focus underneath.
     public static func pasteIntoPreviousApp(_ targetApp: NSRunningApplication?) {
         #if DIRECT_DISTRIBUTION
@@ -54,16 +54,24 @@ public enum AutoPasteService {
         let targetPid = targetApp?.processIdentifier
 
         Task { @MainActor in
-            // Wait up to 240 ms for the previous app to finish reactivating after overlay dismissal
+            // Wait up to 260 ms for the previous app to be frontmost; abort safely if another app took focus.
             if let targetPid {
-                let deadline = ContinuousClock.now + .milliseconds(240)
+                let deadline = ContinuousClock.now + .milliseconds(260)
                 while NSWorkspace.shared.frontmostApplication?.processIdentifier != targetPid,
                       ContinuousClock.now < deadline {
                     try? await Task.sleep(nanoseconds: 15_000_000)
                 }
+                guard NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPid else {
+                    return
+                }
             }
-            // Brief settle so AppKit, Electron (Antigravity/VS Code/Slack), and Chrome text inputs accept ⌘V reliably
-            try? await Task.sleep(nanoseconds: 70_000_000)
+            // Wait for WindowServer to transfer key-window focus back from our non-activating NSPanel
+            // into the underlying AppKit / Electron / Chromium text input before synthesizing ⌘V.
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            if let targetPid,
+               NSWorkspace.shared.frontmostApplication?.processIdentifier != targetPid {
+                return
+            }
             await postCommandV()
         }
         #endif
@@ -72,27 +80,36 @@ public enum AutoPasteService {
     #if DIRECT_DISTRIBUTION
     private static func postCommandV() async {
         let keyCode = virtualKeyCodeForV()
+        let cmdKeyCode: CGKeyCode = 55 // kVK_Command
 
         // Include Left-Command device flag (0x000008 = NX_DEVICELCMDKEYMASK) required by Chromium/Electron & AppKit apps
         let cmdFlag = CGEventFlags(rawValue: CGEventFlags.maskCommand.rawValue | 0x000008)
 
-        let source = CGEventSource(stateID: .combinedSessionState)
+        let source = CGEventSource(stateID: .hidSystemState) ?? CGEventSource(stateID: .combinedSessionState)
         source?.setLocalEventsFilterDuringSuppressionState(
             [.permitLocalMouseEvents, .permitSystemDefinedEvents],
             state: .eventSuppressionStateSuppressionInterval
         )
 
-        guard let keyDown = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: true),
-              let keyUp = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false) else {
+        guard let cmdDown = CGEvent(keyboardEventSource: source, virtualKey: cmdKeyCode, keyDown: true),
+              let keyDown = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: true),
+              let keyUp = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false),
+              let cmdUp = CGEvent(keyboardEventSource: source, virtualKey: cmdKeyCode, keyDown: false) else {
             return
         }
 
+        cmdDown.flags = cmdFlag
         keyDown.flags = cmdFlag
         keyUp.flags = cmdFlag
+        cmdUp.flags = []
 
-        keyDown.post(tap: .cgSessionEventTap)
-        try? await Task.sleep(nanoseconds: 12_000_000)
-        keyUp.post(tap: .cgSessionEventTap)
+        cmdDown.post(tap: .cghidEventTap)
+        try? await Task.sleep(nanoseconds: 8_000_000)
+        keyDown.post(tap: .cghidEventTap)
+        try? await Task.sleep(nanoseconds: 14_000_000)
+        keyUp.post(tap: .cghidEventTap)
+        try? await Task.sleep(nanoseconds: 8_000_000)
+        cmdUp.post(tap: .cghidEventTap)
     }
 
     /// Resolves the physical virtual keycode for `'v'` on the active keyboard layout (supports QWERTY, Dvorak, Colemak, AZERTY).

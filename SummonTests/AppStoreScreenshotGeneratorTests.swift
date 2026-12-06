@@ -82,7 +82,7 @@ final class AppStoreScreenshotGeneratorTests: XCTestCase {
                 )
                 VStack(spacing: 18) {
                     VStack(spacing: 4) {
-                        Text("18 Handcrafted Light & Dark Themes")
+                        Text("27 Handcrafted Light & Dark Themes")
                             .font(.system(size: 28, weight: .bold, design: .serif))
                             .foregroundStyle(ColorPalette.color(fromHex: "#26201A"))
                         Text("Automatically adapts with macOS appearance—or choose Light or Dark anytime.")

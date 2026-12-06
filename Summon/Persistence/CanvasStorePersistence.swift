@@ -23,6 +23,7 @@ public struct LoadedWorkspace: Sendable {
     public let localSettings: LocalDeviceSettings
     public let syncMetadata: LocalSyncDeviceMetadata
     public let profileSyncMeta: [UUID: SyncEntityMeta]
+    public let zoneSyncMeta: [UUID: SyncEntityMeta]
     public let cardSyncMeta: [UUID: SyncEntityMeta]
     public let customThemeSyncMeta: [String: SyncEntityMeta]
     public let portableSettingsSyncMeta: SyncEntityMeta
@@ -36,6 +37,7 @@ public struct LoadedWorkspace: Sendable {
         localSettings: LocalDeviceSettings,
         syncMetadata: LocalSyncDeviceMetadata = LocalSyncDeviceMetadata(),
         profileSyncMeta: [UUID: SyncEntityMeta] = [:],
+        zoneSyncMeta: [UUID: SyncEntityMeta] = [:],
         cardSyncMeta: [UUID: SyncEntityMeta] = [:],
         customThemeSyncMeta: [String: SyncEntityMeta] = [:],
         portableSettingsSyncMeta: SyncEntityMeta = SyncEntityMeta(),
@@ -48,6 +50,7 @@ public struct LoadedWorkspace: Sendable {
         self.localSettings = localSettings
         self.syncMetadata = syncMetadata
         self.profileSyncMeta = profileSyncMeta
+        self.zoneSyncMeta = zoneSyncMeta
         self.cardSyncMeta = cardSyncMeta
         self.customThemeSyncMeta = customThemeSyncMeta
         self.portableSettingsSyncMeta = portableSettingsSyncMeta
@@ -164,6 +167,7 @@ public final class CanvasStorePersistence: @unchecked Sendable {
                 batch.fullReplacePortable = PortableStoreSnapshot(
                     schemaVersion: CanvasStoreSnapshot.currentSchemaVersion,
                     profiles: initial.profiles,
+                    zones: initial.zones,
                     cards: initial.cards,
                     settings: PortableSettings(from: initial.settings)
                 )
@@ -191,6 +195,7 @@ public final class CanvasStorePersistence: @unchecked Sendable {
                     localSettings: localCopy,
                     syncMetadata: loaded.syncMetadata,
                     profileSyncMeta: loaded.profileSyncMeta,
+                    zoneSyncMeta: loaded.zoneSyncMeta,
                     cardSyncMeta: loaded.cardSyncMeta,
                     customThemeSyncMeta: loaded.customThemeSyncMeta,
                     portableSettingsSyncMeta: loaded.portableSettingsSyncMeta,
@@ -291,6 +296,7 @@ public final class CanvasStorePersistence: @unchecked Sendable {
         let portable = PortableStoreSnapshot(
             schemaVersion: snapshot.schemaVersion,
             profiles: snapshot.profiles,
+            zones: snapshot.zones,
             cards: snapshot.cards,
             settings: PortableSettings(from: snapshot.settings)
         )
@@ -305,6 +311,7 @@ public final class CanvasStorePersistence: @unchecked Sendable {
         let portable = PortableStoreSnapshot(
             schemaVersion: snapshot.schemaVersion,
             profiles: snapshot.profiles,
+            zones: snapshot.zones,
             cards: snapshot.cards,
             settings: PortableSettings(from: snapshot.settings)
         )
@@ -627,6 +634,7 @@ public final class CanvasStorePersistence: @unchecked Sendable {
         batch.fullReplacePortable = PortableStoreSnapshot(
             schemaVersion: CanvasStoreSnapshot.currentSchemaVersion,
             profiles: merged.profiles,
+            zones: merged.zones,
             cards: merged.cards,
             settings: PortableSettings(from: merged.settings)
         )
@@ -668,6 +676,7 @@ public final class CanvasStorePersistence: @unchecked Sendable {
         }
 
         let validProfileIds = Set(snapshot.profiles.map(\.id))
+        snapshot.zones = snapshot.zones.filter { validProfileIds.contains($0.profileId) }
         snapshot.cards = snapshot.cards.compactMap { card in
             guard validProfileIds.contains(card.profileId) else { return nil }
             var copy = card
@@ -683,6 +692,13 @@ public final class CanvasStorePersistence: @unchecked Sendable {
         snapshot.settings.launchAtLogin = local.launchAtLogin
         snapshot.settings.showInDock = local.showInDockOrTaskbar
         snapshot.settings.autoPasteEnabled = local.autoPasteEnabled
+        snapshot.settings.holdToPeekEnabled = local.holdToPeekEnabled
+        snapshot.settings.holdToPeekMs = local.holdToPeekMs
+        snapshot.settings.peekShortcut = local.peekShortcutsByOS.macos
+        snapshot.settings.autoSwitchProfiles = local.autoSwitchProfiles
+        snapshot.settings.restorePinsOnLaunch = local.restorePinsOnLaunch
+        snapshot.settings.hasCompletedOnboarding = local.hasCompletedOnboarding
+        snapshot.settings.developerMode = local.developerMode
 
         let candidateLastProfile = local.lastSelectedProfileId ?? snapshot.settings.lastSelectedProfileId
         if let lastId = candidateLastProfile, validProfileIds.contains(lastId) {

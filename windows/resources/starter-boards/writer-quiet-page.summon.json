@@ -1,0 +1,513 @@
+{
+  "format": "summon-export",
+  "exportVersion": 1,
+  "schemaVersion": 1,
+  "exportScope": "profile",
+  "exportedAt": "2026-12-06T12:00:00Z",
+  "sourcePlatform": "macos",
+  "sanitized": true,
+  "profiles": [
+    {
+      "id": "7F8EE7D3-4490-547B-9B15-8AAC5FBA5DE2",
+      "name": "Writer",
+      "createdAt": "2026-12-06T12:00:00Z",
+      "creationOrder": 0,
+      "masterListFrame": {
+        "x": 1060,
+        "y": 56,
+        "width": 320,
+        "height": 520
+      },
+      "masterListScrollOffset": 0,
+      "appBindings": []
+    }
+  ],
+  "zones": [
+    {
+      "id": "735173AF-4DC2-5F14-A56A-63A73303AC6E",
+      "profileId": "7F8EE7D3-4490-547B-9B15-8AAC5FBA5DE2",
+      "title": "Voice & Craft",
+      "tint": "amber",
+      "expandedFrame": {
+        "x": 32,
+        "y": 56,
+        "width": 780,
+        "height": 356
+      },
+      "collapsedFrame": {
+        "x": 32,
+        "y": 56,
+        "width": 200,
+        "height": 52
+      },
+      "isMinimized": false,
+      "minimizedCardIds": [],
+      "zIndex": 1,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "13E3F126-E8C5-5BA9-8804-80EA1729A19F",
+      "profileId": "7F8EE7D3-4490-547B-9B15-8AAC5FBA5DE2",
+      "title": "Outline & Notes",
+      "tint": "neutral",
+      "expandedFrame": {
+        "x": 32,
+        "y": 428,
+        "width": 780,
+        "height": 344
+      },
+      "collapsedFrame": {
+        "x": 32,
+        "y": 428,
+        "width": 200,
+        "height": 52
+      },
+      "isMinimized": false,
+      "minimizedCardIds": [],
+      "zIndex": 2,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    }
+  ],
+  "cards": [
+    {
+      "id": "238C3E04-FF3D-5DFC-9D61-8F878BE239D6",
+      "profileId": "7F8EE7D3-4490-547B-9B15-8AAC5FBA5DE2",
+      "cardType": "snippet",
+      "title": "House voice",
+      "cardDescription": "Written once. Every editing task pulls it in via @House voice.",
+      "segments": [
+        {
+          "type": "text",
+          "text": "Plain words over clever ones. Short paragraphs, and one long sentence per page, earned. No adverbs on dialogue tags. If a sentence sounds like writing, cut it."
+        }
+      ],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": null,
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 48,
+        "y": 96,
+        "width": 248,
+        "height": 168
+      },
+      "zIndex": 1,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "672917E1-8917-5318-9F68-CC943F8C2575",
+      "profileId": "7F8EE7D3-4490-547B-9B15-8AAC5FBA5DE2",
+      "cardType": "ai_chat",
+      "title": "Find the word",
+      "cardDescription": "Describe what you mean. Get the right word and a second choice.",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "providerId": "agent:claude-code",
+        "modelId": "default",
+        "workingDirectory": "~",
+        "worktreeMode": "off",
+        "baseBranch": "main",
+        "copyUntrackedEnv": true,
+        "initialPrompt": "What is a quiet word for light coming through leaves?",
+        "notifyOnIdlePrompt": true
+      },
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 312,
+        "y": 96,
+        "width": 236,
+        "height": 168
+      },
+      "zIndex": 2,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "6E8AC0B8-0556-59C0-87B1-524EF9763A83",
+      "profileId": "7F8EE7D3-4490-547B-9B15-8AAC5FBA5DE2",
+      "cardType": "ai_task",
+      "title": "Polish paragraph",
+      "cardDescription": "Paste a paragraph and press run. Tightens it while keeping your voice.",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "providerId": "agent:claude-code",
+        "modelId": "sonnet",
+        "promptSegments": [
+          {
+            "type": "text",
+            "text": "Tighten this paragraph while staying faithful to this voice:\n"
+          },
+          {
+            "type": "reference",
+            "reference": {
+              "occurrenceId": "E7C55A10-BF38-5AF8-A1F3-39132206E6FB",
+              "targetCardId": "238C3E04-FF3D-5DFC-9D61-8F878BE239D6"
+            }
+          },
+          {
+            "type": "text",
+            "text": "\n\nParagraph:\n{{multiline: Paste Paragraph}}"
+          }
+        ],
+        "systemInstructions": "",
+        "rememberLastUsedInputs": true,
+        "notifyMode": "finished_or_input",
+        "deliveryMode": "open_window_live",
+        "workingDirectory": "~",
+        "worktreeMode": "direct",
+        "baseBranch": "main",
+        "branchPattern": "summon/task-{slug}-{ts}",
+        "copyUntrackedEnv": true,
+        "setupCommand": "",
+        "permissionMode": "interactive"
+      },
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 564,
+        "y": 96,
+        "width": 232,
+        "height": 168
+      },
+      "zIndex": 3,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "6509D01A-2041-5332-A484-F7F26E2F632A",
+      "profileId": "7F8EE7D3-4490-547B-9B15-8AAC5FBA5DE2",
+      "cardType": "ai_task",
+      "title": "Synonyms by tone",
+      "cardDescription": "Type a word and pick plainer, grander, or older.",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "providerId": "agent:claude-code",
+        "modelId": "sonnet",
+        "promptSegments": [
+          {
+            "type": "text",
+            "text": "Give six synonyms for '{{Word}}' that feel {{select: Tone | *Plainer, Grander, Older}}, each with a 5-word nuance note."
+          }
+        ],
+        "systemInstructions": "",
+        "rememberLastUsedInputs": true,
+        "notifyMode": "finished_or_input",
+        "deliveryMode": "open_window_live",
+        "workingDirectory": "~",
+        "worktreeMode": "direct",
+        "baseBranch": "main",
+        "branchPattern": "summon/task-{slug}-{ts}",
+        "copyUntrackedEnv": true,
+        "setupCommand": "",
+        "permissionMode": "interactive"
+      },
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 48,
+        "y": 280,
+        "width": 360,
+        "height": 116
+      },
+      "zIndex": 4,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "A55EA9C7-AB3C-5C5B-95C6-66FB2AC48024",
+      "profileId": "7F8EE7D3-4490-547B-9B15-8AAC5FBA5DE2",
+      "cardType": "browser",
+      "title": "Research tab",
+      "cardDescription": "Your reference archive open in a keystroke.",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://en.wikipedia.org",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": null,
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 424,
+        "y": 280,
+        "width": 372,
+        "height": 116
+      },
+      "zIndex": 5,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "A3278ABF-A1C3-5B3C-BB4E-3105138BFCF8",
+      "profileId": "7F8EE7D3-4490-547B-9B15-8AAC5FBA5DE2",
+      "cardType": "scratchpad",
+      "title": "Outline",
+      "cardDescription": "Your working structure. Lock it once it settles.",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "markdown": "### I. The promise\nKitchen table, 1974. The letter arrives.\n\n### II. The turn\nShe knew. She has always known.\n\n### III. After\nEnd one line earlier than feels safe.",
+        "isLocked": false
+      },
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 48,
+        "y": 468,
+        "width": 260,
+        "height": 286
+      },
+      "zIndex": 6,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "C14E681C-2BE1-579E-BCDC-3ADAFDEF8E98",
+      "profileId": "7F8EE7D3-4490-547B-9B15-8AAC5FBA5DE2",
+      "cardType": "scratchpad",
+      "title": "Lines I am saving",
+      "cardDescription": "Paste whatever stops you while reading or walking.",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "markdown": "- Overheard: \"I only lie in winter.\"\n- A house remembers who slammed its doors.\n- We forgive people the day we understand them, usually too late.",
+        "isLocked": false
+      },
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 324,
+        "y": 468,
+        "width": 232,
+        "height": 286
+      },
+      "zIndex": 7,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "79A9330F-DD11-53B6-98A5-D25B48C9FB53",
+      "profileId": "7F8EE7D3-4490-547B-9B15-8AAC5FBA5DE2",
+      "cardType": "scratchpad",
+      "title": "Style sheet",
+      "cardDescription": "Locked spelling and consistency rules.",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "markdown": "| Rule | Choice |\n| --- | --- |\n| Spelling | grey (not gray) |\n| Decades | 1970s (no apostrophe) |",
+        "isLocked": true
+      },
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 572,
+        "y": 468,
+        "width": 224,
+        "height": 134
+      },
+      "zIndex": 8,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "AAD51E9F-D4C0-56B0-9E9F-B4688CAAD560",
+      "profileId": "7F8EE7D3-4490-547B-9B15-8AAC5FBA5DE2",
+      "cardType": "checklist",
+      "title": "Revision passes",
+      "cardDescription": "One pass, one job.",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "outputSeparator": "markdown_bullets",
+        "items": [
+          {
+            "id": "62ACCA0E-7354-5619-BDE6-014D6E28087F",
+            "text": "Structure",
+            "isChecked": true,
+            "defaultChecked": true,
+            "linkedCardId": null,
+            "updatedAtMs": 1796558400000
+          },
+          {
+            "id": "C08A2536-B20E-51C4-9469-B7DF47773C0E",
+            "text": "Cut 15%",
+            "isChecked": true,
+            "defaultChecked": true,
+            "linkedCardId": null,
+            "updatedAtMs": 1796558400000
+          },
+          {
+            "id": "F4D588FB-9520-5A56-B15F-E6F0D98A24A4",
+            "text": "Voice check",
+            "isChecked": false,
+            "defaultChecked": false,
+            "linkedCardId": null,
+            "updatedAtMs": 1796558400000
+          },
+          {
+            "id": "2B373EB5-C675-53C7-8E18-C87624251CC3",
+            "text": "Read aloud",
+            "isChecked": false,
+            "defaultChecked": false,
+            "linkedCardId": null,
+            "updatedAtMs": 1796558400000
+          }
+        ]
+      },
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 572,
+        "y": 616,
+        "width": 224,
+        "height": 138
+      },
+      "zIndex": 9,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    }
+  ],
+  "appearance": null,
+  "customThemes": [],
+  "embeddedAssets": {},
+  "embeddedVaultAssets": {}
+}

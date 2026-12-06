@@ -19,6 +19,10 @@ export interface AccountProfile {
     plan: 'basic' | 'pro';
     source: 'none' | 'trial' | 'apple_iap' | 'stripe';
     status: 'active' | 'grace_period' | 'lapsed' | 'inactive';
+    proUnlockedPermanently?: boolean;
+    hasLocalPro?: boolean;
+    hasCloudSync?: boolean;
+    hasStripeCustomer?: boolean;
     isProOrTrial: boolean;
     isSyncAllowed: boolean;
     isCloudExportAllowed: boolean;
@@ -89,6 +93,10 @@ const DEMO_PROFILE: AccountProfile = {
     plan: 'pro',
     source: 'trial',
     status: 'active',
+    proUnlockedPermanently: false,
+    hasLocalPro: true,
+    hasCloudSync: true,
+    hasStripeCustomer: false,
     isProOrTrial: true,
     isSyncAllowed: true,
     isCloudExportAllowed: true,
@@ -220,25 +228,30 @@ export const portalApi = {
   },
 
   async linkIdentity(params: {
-    provider: string;
-    providerSub: string;
+    secondaryAccessToken?: string;
+    provider?: string;
+    providerSub?: string;
     email?: string | null;
   }): Promise<void> {
     if (!isLiveApiMode()) {
-      if (!DEMO_PROFILE.identities.some((i) => i.providerSub === params.providerSub)) {
+      const sub = params.providerSub ?? '';
+      if (sub && !DEMO_PROFILE.identities.some((i) => i.providerSub === sub)) {
         DEMO_PROFILE.identities.push({
           id: `ID-${Date.now()}`,
-          provider: params.provider,
-          providerSub: params.providerSub,
+          provider: params.provider ?? 'google-oauth2',
+          providerSub: sub,
           email: params.email ?? null,
           createdAt: new Date().toISOString()
         });
       }
       return;
     }
+    if (!params.secondaryAccessToken) {
+      throw new Error('A verified secondary sign-in token is required to link this provider.');
+    }
     await apiRequest('/account/link-identity', {
       method: 'POST',
-      body: JSON.stringify(params)
+      body: JSON.stringify({ secondaryAccessToken: params.secondaryAccessToken })
     });
   },
 
@@ -256,13 +269,15 @@ export const portalApi = {
     );
   },
 
-  async createStripeCheckout(interval: 'monthly' | 'annual'): Promise<{ url: string }> {
+  async createStripeCheckout(
+    sku: 'pro_lifetime' | 'cloud_sync_monthly' | 'cloud_sync_annual'
+  ): Promise<{ url: string }> {
     if (!isLiveApiMode()) {
       throw new Error('Connect live API and Auth0 credentials to launch Stripe Checkout.');
     }
     return apiRequest<{ url: string }>('/billing/stripe/checkout', {
       method: 'POST',
-      body: JSON.stringify({ interval })
+      body: JSON.stringify({ sku })
     });
   },
 
@@ -287,6 +302,7 @@ export const portalApi = {
         sourcePlatform: 'cloud',
         sanitized: false,
         profiles: [],
+        zones: [],
         cards: [],
         appearance: {},
         customThemes: [],
@@ -316,11 +332,28 @@ export function formatBytes(bytes: number): string {
 
 export function triggerJsonDownload(payload: Record<string, unknown>): void {
   const datePart = new Date().toISOString().slice(0, 10);
+  const fallbackName = `Summon-Workspace-${datePart}.summon.json`;
+
+  // Large cloud backups (> 4 MB) spill to a short-lived presigned S3 URL to stay under Lambda's 6 MB cap.
+  if (typeof payload.downloadUrl === 'string' && payload.downloadUrl.startsWith('https://')) {
+    const anchor = document.createElement('a');
+    anchor.href = payload.downloadUrl;
+    anchor.download =
+      typeof payload.fileName === 'string' && payload.fileName.trim()
+        ? payload.fileName
+        : fallbackName;
+    anchor.rel = 'noopener noreferrer';
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    return;
+  }
+
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;
-  anchor.download = `Summon-Workspace-${datePart}.summon.json`;
+  anchor.download = fallbackName;
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();

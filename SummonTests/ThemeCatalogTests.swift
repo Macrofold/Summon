@@ -3,10 +3,24 @@ import SwiftUI
 @testable import Summon
 
 final class ThemeCatalogTests: XCTestCase {
-    // Verify we have a rich, diverse catalog of 18 unique themes across all 4 categories
+    // Verify we have all 27 unique themes: 9 clean Lumen Design System themes first, followed by 18 Classic themes
     func testThemeCatalogCompletenessAndUniqueness() {
         let themes = ThemeCatalog.allThemes
-        XCTAssertEqual(themes.count, 18)
+        XCTAssertEqual(themes.count, 27)
+        XCTAssertEqual(ThemeCatalog.lumenThemes.count, 9)
+        XCTAssertEqual(ThemeCatalog.classicThemes.count, 18)
+        XCTAssertEqual(Array(themes.prefix(9)).map(\.id), ThemeCatalog.lumenThemes.map(\.id))
+        XCTAssertEqual(Array(themes.dropFirst(9)).map(\.id), ThemeCatalog.classicThemes.map(\.id))
+        XCTAssertEqual(ThemeCatalog.defaultThemeId, "lumen")
+
+        // Verify Clean Flat default and cursor-follow pointer sheen eligibility on gradient/glass finishes
+        XCTAssertEqual(ThemeCatalog.lumen.traits.materialStyle, .cleanFlat)
+        XCTAssertFalse(ThemeMaterialStyle.cleanFlat.supportsPointerSheen)
+        XCTAssertTrue(ThemeMaterialStyle.clearGlass.supportsPointerSheen)
+        XCTAssertTrue(ThemeMaterialStyle.frostedGlass.supportsPointerSheen)
+        XCTAssertTrue(ThemeMaterialStyle.luminousGlass.supportsPointerSheen)
+        XCTAssertTrue(ThemeMaterialStyle.prismGlass.supportsPointerSheen)
+        XCTAssertTrue(ThemeMaterialStyle.industrialMatte.supportsPointerSheen)
 
         let ids = Set(themes.map(\.id))
         XCTAssertEqual(ids.count, themes.count, "All theme IDs must be unique")
@@ -19,7 +33,7 @@ final class ThemeCatalogTests: XCTestCase {
             )
         }
 
-        // Unknown theme IDs fall back gracefully to Studio
+        // Unknown theme IDs fall back gracefully to Lumen default
         XCTAssertEqual(ThemeCatalog.theme(id: "nonexistent-theme").id, ThemeCatalog.defaultThemeId)
     }
 
@@ -203,18 +217,14 @@ final class ThemeCatalogTests: XCTestCase {
     }
 
     @MainActor
-    func testBackdropBlurOpticalDistinctnessHoverDetailsAndSummonTiming() {
-        // 1. Symmetrical summon show & hide micro-fade stays locked at crisp 40 ms
-        XCTAssertEqual(OverlayWindowController.summonFadeInDuration, 0.04, accuracy: 0.0001)
-        XCTAssertEqual(OverlayWindowController.summonFadeOutDuration, 0.04, accuracy: 0.0001)
-
-        // 1b. Fresh workspace default backdrop blur is zero (.none), while keeping 50% ready for active presets
+    func testBackdropBlurOpticalDistinctnessAndFreshDefault() {
+        // 1. Fresh workspace default backdrop blur is zero (.none), while keeping 50% ready for active presets
         XCTAssertEqual(AppSettings.defaultBackdropBlurStyle, .none)
         XCTAssertEqual(AppSettings().backdropBlurStyle, .none)
         XCTAssertEqual(PortableSettings().backdropBlurStyle, .none)
         XCTAssertEqual(AppSettings.defaultBackdropBlurIntensity, 0.50, accuracy: 0.001)
 
-        // 2. Every BackdropBlurStyle exposes rich UI hover popover metadata
+        // 2. Every BackdropBlurStyle exposes rich tooltip/accessibility metadata
         for style in BackdropBlurStyle.allCases {
             XCTAssertFalse(style.symbolName.isEmpty)
             XCTAssertFalse(style.shortDescription.isEmpty)
@@ -256,31 +266,6 @@ final class ThemeCatalogTests: XCTestCase {
                 }
             }
         }
-
-        // 4. Instant UI Hover Popover detail payloads accurately track active vs previewed states
-        let resolvedStudio = ThemeCatalog.studio.resolve(for: .dark)
-        let activeBlurDetail = StyleHoverDetail.forBackdropBlur(.clearFrost, resolved: resolvedStudio, isSelected: true)
-        XCTAssertTrue(activeBlurDetail.isCurrentlyActive)
-        XCTAssertEqual(activeBlurDetail.subtitleBadge, "Backdrop Blur")
-        XCTAssertEqual(activeBlurDetail.tags.count, 3)
-
-        let customMaterialDetail = StyleHoverDetail.forMaterial(
-            .prismGlass,
-            activeTheme: ThemeCatalog.studio,
-            resolved: resolvedStudio,
-            isSelected: false
-        )
-        XCTAssertFalse(customMaterialDetail.isCurrentlyActive)
-        XCTAssertEqual(customMaterialDetail.subtitleBadge, "Surface Finish")
-
-        let defaultMaterialDetail = StyleHoverDetail.forMaterial(
-            .frostedGlass,
-            activeTheme: ThemeCatalog.studio,
-            resolved: resolvedStudio,
-            isSelected: true
-        )
-        XCTAssertTrue(defaultMaterialDetail.isCurrentlyActive)
-        XCTAssertEqual(defaultMaterialDetail.subtitleBadge, "Studio Default")
     }
 
     @MainActor
@@ -324,11 +309,154 @@ final class ThemeCatalogTests: XCTestCase {
         XCTAssertEqual(store.settings.backdropBlurStyle, .clearFrost)
         XCTAssertEqual(store.settings.backdropBlurIntensity, AppSettings.defaultBackdropBlurIntensity, accuracy: 0.001)
 
+        #if DIRECT_DISTRIBUTION
         // TerminalSession pins an opaque matched backing layer and disables partial RGBA8Uint format swapping to prevent flicker
         let termCard = store.createCard(ofType: .terminal, openInEditor: false)
         let session = store.terminalManager.getOrCreateSession(for: termCard)
         XCTAssertFalse(session.terminalView.disableFullRedrawOnAnyChanges)
         XCTAssertEqual(session.terminalView.layer?.isOpaque, true)
         XCTAssertEqual(session.terminalView.layer?.backgroundColor, session.resolvedBackgroundCGColor)
+        #endif
+    }
+
+    @MainActor
+    func testSelectingBuiltInThemeUpdatesPairedGlowColor() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Summon_ThemeGlowTests_\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let store = CanvasStore(persistence: CanvasStorePersistence(baseDirectory: tempDir), clipboard: MockClipboard())
+
+        // Every built-in theme defines a valid hex defaultRunningGlowHex
+        for theme in ThemeCatalog.allThemes {
+            XCTAssertNotNil(ColorPalette.parseHex(theme.defaultRunningGlowHex), "Invalid paired glow hex on \(theme.id)")
+        }
+
+        store.updateTheme(id: ThemeCatalog.dracula.id)
+        XCTAssertEqual(store.settings.runningGlowColorHex, ThemeCatalog.dracula.defaultRunningGlowHex)
+
+        store.updateTheme(id: ThemeCatalog.rosePine.id)
+        XCTAssertEqual(store.settings.runningGlowColorHex, ThemeCatalog.rosePine.defaultRunningGlowHex)
+        XCTAssertNotEqual(ThemeCatalog.dracula.defaultRunningGlowHex, ThemeCatalog.rosePine.defaultRunningGlowHex)
+
+        // Manual override + revert restores the active built-in theme's paired glow (not hardcoded #3B82F6)
+        store.updateRunningGlowColor(hex: "#FF00FF")
+        XCTAssertEqual(store.settings.runningGlowColorHex, "#FF00FF")
+        store.revertUnsavedThemeEdits()
+        XCTAssertEqual(store.settings.runningGlowColorHex, ThemeCatalog.rosePine.defaultRunningGlowHex)
+    }
+
+    func testAllCardPresetsAndThemeDefaultCardColorsMeetWCAGInBothLightAndDarkModes() {
+        // Every curated card preset (including adaptive themeDefault) must pass WCAG AA >= 4.5:1 in BOTH modes
+        for preset in ColorPalette.allPresetsWithDefault {
+            let lightRatio = ColorPalette.contrastRatio(foregroundHex: preset.foregroundHex, backgroundHex: preset.backgroundHex)
+            XCTAssertGreaterThanOrEqual(lightRatio, 4.5, "Preset '\(preset.name)' Light contrast \(lightRatio) < 4.5")
+            let darkRatio = ColorPalette.contrastRatio(foregroundHex: preset.darkForegroundHex, backgroundHex: preset.darkBackgroundHex)
+            XCTAssertGreaterThanOrEqual(darkRatio, 4.5, "Preset '\(preset.name)' Dark contrast \(darkRatio) < 4.5")
+        }
+
+        // Every built-in theme's default Light & Dark card colors must pass WCAG AA >= 4.5:1
+        for theme in ThemeCatalog.allThemes {
+            let lightResolved = theme.resolve(for: .light)
+            let darkResolved = theme.resolve(for: .dark)
+            let lRatio = ColorPalette.contrastRatio(
+                foregroundHex: lightResolved.defaultCardForegroundHex,
+                backgroundHex: lightResolved.defaultCardBackgroundHex
+            )
+            let dRatio = ColorPalette.contrastRatio(
+                foregroundHex: darkResolved.defaultCardForegroundHex,
+                backgroundHex: darkResolved.defaultCardBackgroundHex
+            )
+            XCTAssertGreaterThanOrEqual(lRatio, 4.5, "\(theme.name) Light default card contrast \(lRatio) < 4.5")
+            XCTAssertGreaterThanOrEqual(dRatio, 4.5, "\(theme.name) Dark default card contrast \(dRatio) < 4.5")
+        }
+
+        // Verify Card.resolvedColors adapts automatically between Light & Dark AND honors independent Dark overrides
+        let studioLight = ThemeCatalog.studio.resolve(for: .light)
+        let studioDark = ThemeCatalog.studio.resolve(for: .dark)
+
+        var card = Card(
+            profileId: UUID(),
+            cardType: .snippet,
+            title: "Adaptive",
+            backgroundColorHex: ColorPalette.themeDefault.backgroundHex,
+            foregroundColorHex: ColorPalette.themeDefault.foregroundHex,
+            colorPresetId: ColorPalette.themeDefault.id
+        )
+        XCTAssertEqual(card.resolvedColors(for: studioLight).backgroundHex, studioLight.defaultCardBackgroundHex)
+        XCTAssertEqual(card.resolvedColors(for: studioDark).backgroundHex, studioDark.defaultCardBackgroundHex)
+        XCTAssertNotEqual(studioLight.defaultCardBackgroundHex, studioDark.defaultCardBackgroundHex)
+
+        // Independent custom Dark mode override leaves Light color intact
+        card.darkBackgroundColorHex = "#1A2233"
+        card.darkForegroundColorHex = "#F4F6FB"
+        XCTAssertEqual(card.resolvedColors(for: studioLight).backgroundHex, studioLight.defaultCardBackgroundHex)
+        XCTAssertEqual(card.resolvedColors(for: studioDark).backgroundHex, "#1A2233")
+        XCTAssertEqual(card.resolvedColors(for: studioDark).foregroundHex, "#F4F6FB")
+    }
+
+    func testContrastingInkAndThemeDefaultSurfaceContract() {
+        // Every built-in theme's iconAccent (Light + Dark) and every card preset foreground
+        // must pair cleanly with `ColorPalette.contrastingInkHex` for filled badges & checkmarks.
+        for theme in ThemeCatalog.allThemes {
+            for mode in [(theme.light, "Light"), (theme.dark, "Dark")] {
+                let iconHex = mode.0.iconAccentHex
+                let inkHex = ColorPalette.contrastingInkHex(forBackgroundHex: iconHex)
+                let ratio = ColorPalette.contrastRatio(foregroundHex: inkHex, backgroundHex: iconHex)
+                XCTAssertGreaterThanOrEqual(
+                    ratio,
+                    4.4,
+                    "\(theme.name) \(mode.1) iconAccent \(iconHex) + \(inkHex) contrast \(ratio) too low"
+                )
+            }
+        }
+        for preset in ColorPalette.allPresetsWithDefault {
+            for bgHex in [preset.foregroundHex, preset.darkForegroundHex] {
+                let inkHex = ColorPalette.contrastingInkHex(forBackgroundHex: bgHex)
+                let ratio = ColorPalette.contrastRatio(foregroundHex: inkHex, backgroundHex: bgHex)
+                XCTAssertGreaterThanOrEqual(ratio, 4.5, "Preset '\(preset.name)' fill \(bgHex) + \(inkHex) contrast \(ratio) < 4.5")
+            }
+        }
+
+        // `usesThemeDefaultSurface` must be true ONLY for `theme_default`, never for custom hex (`nil`) or named presets.
+        let pid = UUID()
+        let themeDefaultCard = Card(profileId: pid, cardType: .snippet, title: "Default", colorPresetId: ColorPalette.themeDefault.id)
+        let customHexCard = Card(profileId: pid, cardType: .snippet, title: "Custom", colorPresetId: nil)
+        let namedPresetCard = Card(profileId: pid, cardType: .snippet, title: "Midnight", colorPresetId: ColorPalette.midnight.id)
+        XCTAssertTrue(themeDefaultCard.usesThemeDefaultSurface)
+        XCTAssertFalse(customHexCard.usesThemeDefaultSurface)
+        XCTAssertFalse(namedPresetCard.usesThemeDefaultSurface)
+    }
+
+    @MainActor
+    func testCardTitleCacheUpdatesOnlyOnTitleLifecycleNotFrameOrBodyEdits() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Summon_TitleCacheTests_\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let store = CanvasStore(persistence: CanvasStorePersistence(baseDirectory: tempDir), clipboard: MockClipboard())
+        store.autosaveDebounceNanoseconds = 0
+
+        let card = store.createCard(ofType: .snippet, openInEditor: false)
+        XCTAssertEqual(store.cachedCardShortTitle(for: card.id), card.displayShortTitle)
+
+        let revAfterCreate = store.cardTitleRevision
+        // Frame drag / description edit must NOT bump cardTitleRevision (prevents 150-card re-render fan-out)
+        store.commitCardFrame(cardId: card.id, frame: CGRect(x: 120, y: 140, width: 240, height: 150))
+        store.updateCardDescription(cardId: card.id, description: "Updated summary")
+        XCTAssertEqual(store.cardTitleRevision, revAfterCreate)
+
+        // Renaming MUST bump cardTitleRevision and update cached short title immediately
+        store.updateCardTitle(cardId: card.id, rawInput: "Beta")
+        XCTAssertGreaterThan(store.cardTitleRevision, revAfterCreate)
+        XCTAssertEqual(store.cachedCardShortTitle(for: card.id), "Beta")
+
+        // Deleting MUST bump cardTitleRevision and evict the cached title
+        let revBeforeDelete = store.cardTitleRevision
+        _ = store.deleteCard(cardId: card.id)
+        XCTAssertGreaterThan(store.cardTitleRevision, revBeforeDelete)
+        XCTAssertNil(store.cachedCardShortTitle(for: card.id))
     }
 }

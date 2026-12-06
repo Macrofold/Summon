@@ -2,7 +2,7 @@
 
 | Status | Current progress | Last updated |
 | --- | --- | --- |
-| Not started | Technical architecture complete across shared SQLite/Postgres/sync schema, inline merge-tag parser & filler, non-activating `550 ms` Hold-to-Peek, Tear-Off Pinning, App Auto-Profile Switching, and Quick-Jump; awaiting Wave 1 implementation go-ahead. | 2026-12-02 |
+| In progress | Wave 1 (`EXP00`, `EXP01`, `EXP08a`) implementation and automated tests are complete across macOS, Windows, backend, and shared golden fixtures; physical interactive desktop checks remain open in [Open-Source & Expansion Tracker](../maintainers/open-source-and-v2-expansion.md). | 2026-12-04 00:56 EST |
 
 ## Maintained records
 

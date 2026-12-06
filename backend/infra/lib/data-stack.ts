@@ -97,6 +97,11 @@ export class DataStack extends cdk.Stack {
         {
           id: 'AbortIncompleteMultipartUploads',
           abortIncompleteMultipartUploadAfter: cdk.Duration.days(1)
+        },
+        {
+          id: 'ExpireTemporaryExports',
+          prefix: 'exports/',
+          expiration: cdk.Duration.days(1)
         }
       ],
       removalPolicy,
@@ -122,6 +127,7 @@ export class DataStack extends cdk.Stack {
         secretStringTemplate: JSON.stringify({
           secretKey: 'REPLACE_ME',
           webhookSecret: 'REPLACE_ME',
+          proLifetimePriceId: 'REPLACE_ME',
           proMonthlyPriceId: 'REPLACE_ME',
           proAnnualPriceId: 'REPLACE_ME'
         }),
@@ -139,7 +145,8 @@ export class DataStack extends cdk.Stack {
           keyId: 'REPLACE_ME',
           clientId: 'com.summon.app',
           privateKeyPem: 'REPLACE_ME',
-          appAppleId: 0
+          appAppleId: 0,
+          rootCAsBase64: []
         }),
         generateStringKey: 'placeholderNonce'
       }

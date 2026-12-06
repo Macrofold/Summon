@@ -30,14 +30,29 @@ public struct EntitlementState: Codable, Equatable, Hashable, Sendable {
     public var plan: AccountPlan
     public var source: EntitlementSource
     public var status: EntitlementStatus
+    public var proUnlockedPermanently: Bool
+    public var hasStripeCustomer: Bool
+    public var serverHasLocalPro: Bool?
+    public var serverHasCloudSync: Bool?
     public var trialEndsAt: Date?
     public var currentPeriodEnd: Date?
     public var cloudArchiveUntil: Date?
+
+    private enum CodingKeys: String, CodingKey {
+        case plan, source, status, proUnlockedPermanently, hasStripeCustomer
+        case serverHasLocalPro = "hasLocalPro"
+        case serverHasCloudSync = "hasCloudSync"
+        case trialEndsAt, currentPeriodEnd, cloudArchiveUntil
+    }
 
     public init(
         plan: AccountPlan = .basic,
         source: EntitlementSource = .none,
         status: EntitlementStatus = .inactive,
+        proUnlockedPermanently: Bool = false,
+        hasStripeCustomer: Bool = false,
+        serverHasLocalPro: Bool? = nil,
+        serverHasCloudSync: Bool? = nil,
         trialEndsAt: Date? = nil,
         currentPeriodEnd: Date? = nil,
         cloudArchiveUntil: Date? = nil
@@ -45,20 +60,59 @@ public struct EntitlementState: Codable, Equatable, Hashable, Sendable {
         self.plan = plan
         self.source = source
         self.status = status
+        self.proUnlockedPermanently = proUnlockedPermanently
+        self.hasStripeCustomer = hasStripeCustomer
+        self.serverHasLocalPro = serverHasLocalPro
+        self.serverHasCloudSync = serverHasCloudSync
         self.trialEndsAt = trialEndsAt
         self.currentPeriodEnd = currentPeriodEnd
         self.cloudArchiveUntil = cloudArchiveUntil
     }
 
-    /// True whenever Pro features (Cloud Sync, 90-day Version History, unlimited cards/workspaces) are active.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.plan = try c.decodeIfPresent(AccountPlan.self, forKey: .plan) ?? .basic
+        self.source = try c.decodeIfPresent(EntitlementSource.self, forKey: .source) ?? .none
+        self.status = try c.decodeIfPresent(EntitlementStatus.self, forKey: .status) ?? .inactive
+        self.proUnlockedPermanently = try c.decodeIfPresent(Bool.self, forKey: .proUnlockedPermanently) ?? false
+        self.hasStripeCustomer = try c.decodeIfPresent(Bool.self, forKey: .hasStripeCustomer) ?? false
+        self.serverHasLocalPro = try c.decodeIfPresent(Bool.self, forKey: .serverHasLocalPro)
+        self.serverHasCloudSync = try c.decodeIfPresent(Bool.self, forKey: .serverHasCloudSync)
+        self.trialEndsAt = try c.decodeIfPresent(Date.self, forKey: .trialEndsAt)
+        self.currentPeriodEnd = try c.decodeIfPresent(Date.self, forKey: .currentPeriodEnd)
+        self.cloudArchiveUntil = try c.decodeIfPresent(Date.self, forKey: .cloudArchiveUntil)
+    }
+
+    public var isTrialActive: Bool {
+        source == .trial && (trialEndsAt.map { $0 > Date() } ?? false)
+    }
+
+    /// True whenever Personal Cloud Sync ($3.99/mo subscription or active 14-day trial) is active.
+    public var hasCloudSync: Bool {
+        if source == .trial && !isTrialActive {
+            return false
+        }
+        if let serverHasCloudSync {
+            return serverHasCloudSync
+        }
+        if isTrialActive { return true }
+        return plan == .pro && (status == .active || status == .gracePeriod)
+    }
+
+    /// True whenever local Pro features ($29 one-time unlock, active trial, or active Cloud Sync) are unlocked.
+    public var hasLocalPro: Bool {
+        if source == .trial && !isTrialActive {
+            return proUnlockedPermanently
+        }
+        if let serverHasLocalPro {
+            return serverHasLocalPro || proUnlockedPermanently
+        }
+        return proUnlockedPermanently || hasCloudSync
+    }
+
+    /// Compatibility helper used by Cloud Sync and plan-limit checks.
     public var isProOrTrial: Bool {
-        if plan == .pro && (status == .active || status == .gracePeriod) {
-            return true
-        }
-        if source == .trial, let trialEndsAt, trialEndsAt > Date() {
-            return true
-        }
-        return false
+        hasCloudSync
     }
 
     public var remainingTrialDays: Int? {
@@ -196,6 +250,7 @@ public struct SyncQuotaInfo: Codable, Equatable, Hashable, Sendable {
 /// local SQLite `sync_outbox`, and cloud PostgreSQL `sync_changes`.
 public enum SyncEntityType: String, Codable, CaseIterable, Hashable, Sendable {
     case workspace
+    case zone
     case card
     case customTheme = "custom_theme"
     case preferences
@@ -206,11 +261,12 @@ public enum SyncEntityType: String, Codable, CaseIterable, Hashable, Sendable {
     public var upsertSortOrder: Int {
         switch self {
         case .workspace: return 0
-        case .card: return 1
-        case .customTheme: return 2
-        case .preferences: return 3
-        case .revision: return 4
-        case .trash: return 5
+        case .zone: return 1
+        case .card: return 2
+        case .customTheme: return 3
+        case .preferences: return 4
+        case .revision: return 5
+        case .trash: return 6
         }
     }
 }
@@ -229,6 +285,8 @@ public enum CardFieldGroup: String, Codable, CaseIterable, Hashable, Sendable {
     case frame
     case terminalConfig
     case browserConfig
+    case presets
+    case typePayload
 }
 
 public struct SyncOutboxRecord: Codable, Equatable, Identifiable, Sendable {
@@ -329,12 +387,16 @@ public struct CardRevisionSnapshot: Codable, Equatable, Hashable, Sendable {
     public var imageAssetId: String?
     public var backgroundColorHex: String
     public var foregroundColorHex: String
+    public var darkBackgroundColorHex: String?
+    public var darkForegroundColorHex: String?
     public var colorPresetId: String?
     public var terminalDirectory: String
     public var terminalCommand: String
     public var terminalShell: String?
     public var showMiniTerminalOnCard: Bool
     public var browserURL: String
+    public var presets: [CardPlaceholderPreset]
+    public var typePayload: CardPayload
 
     public init(card: Card) {
         self.cardType = card.cardType
@@ -347,12 +409,41 @@ public struct CardRevisionSnapshot: Codable, Equatable, Hashable, Sendable {
         self.imageAssetId = card.imageAssetId
         self.backgroundColorHex = card.backgroundColorHex
         self.foregroundColorHex = card.foregroundColorHex
+        self.darkBackgroundColorHex = card.darkBackgroundColorHex
+        self.darkForegroundColorHex = card.darkForegroundColorHex
         self.colorPresetId = card.colorPresetId
         self.terminalDirectory = card.terminalDirectory
         self.terminalCommand = card.terminalCommand
         self.terminalShell = card.terminalShell
         self.showMiniTerminalOnCard = card.showMiniTerminalOnCard
         self.browserURL = card.browserURL
+        self.presets = card.presets
+        self.typePayload = card.typePayload
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let decodedType = (try? c.decode(CardType.self, forKey: .cardType)) ?? .snippet
+        self.cardType = decodedType
+        self.title = try c.decode(String.self, forKey: .title)
+        self.cardDescription = try c.decodeIfPresent(String.self, forKey: .cardDescription) ?? ""
+        self.segments = ContentSegment.normalized(try c.decodeIfPresent([ContentSegment].self, forKey: .segments) ?? [])
+        self.labelMode = try c.decodeIfPresent(LabelMode.self, forKey: .labelMode) ?? .text
+        self.showTitleOnCard = try c.decodeIfPresent(Bool.self, forKey: .showTitleOnCard) ?? true
+        self.symbolName = try c.decodeIfPresent(String.self, forKey: .symbolName)
+        self.imageAssetId = try c.decodeIfPresent(String.self, forKey: .imageAssetId)
+        self.backgroundColorHex = try c.decodeIfPresent(String.self, forKey: .backgroundColorHex) ?? ColorPalette.themeDefault.backgroundHex
+        self.foregroundColorHex = try c.decodeIfPresent(String.self, forKey: .foregroundColorHex) ?? ColorPalette.themeDefault.foregroundHex
+        self.darkBackgroundColorHex = try c.decodeIfPresent(String.self, forKey: .darkBackgroundColorHex)
+        self.darkForegroundColorHex = try c.decodeIfPresent(String.self, forKey: .darkForegroundColorHex)
+        self.colorPresetId = try c.decodeIfPresent(String.self, forKey: .colorPresetId)
+        self.terminalDirectory = try c.decodeIfPresent(String.self, forKey: .terminalDirectory) ?? ""
+        self.terminalCommand = try c.decodeIfPresent(String.self, forKey: .terminalCommand) ?? ""
+        self.terminalShell = try c.decodeIfPresent(String.self, forKey: .terminalShell)
+        self.showMiniTerminalOnCard = try c.decodeIfPresent(Bool.self, forKey: .showMiniTerminalOnCard) ?? false
+        self.browserURL = try c.decodeIfPresent(String.self, forKey: .browserURL) ?? "https://google.com"
+        self.presets = try c.decodeIfPresent([CardPlaceholderPreset].self, forKey: .presets) ?? []
+        self.typePayload = CardPayload.decodeFromContainer(c, forKey: .typePayload, cardType: decodedType)
     }
 
     /// Applies tracked content/config onto an existing `Card`, strictly preserving `id`, `profileId`, and spatial layout.
@@ -367,12 +458,16 @@ public struct CardRevisionSnapshot: Codable, Equatable, Hashable, Sendable {
         updated.imageAssetId = imageAssetId
         updated.backgroundColorHex = backgroundColorHex
         updated.foregroundColorHex = foregroundColorHex
+        updated.darkBackgroundColorHex = darkBackgroundColorHex
+        updated.darkForegroundColorHex = darkForegroundColorHex
         updated.colorPresetId = colorPresetId
         updated.terminalDirectory = terminalDirectory
         updated.terminalCommand = terminalCommand
         updated.terminalShell = terminalShell
         updated.showMiniTerminalOnCard = showMiniTerminalOnCard
         updated.browserURL = browserURL
+        updated.presets = presets
+        updated.typePayload = typePayload
         updated.updatedAt = now
         return updated
     }
@@ -438,11 +533,20 @@ public enum TrashItemType: String, Codable, Hashable, Sendable {
 
 public struct TrashProfileBundle: Codable, Equatable, Sendable {
     public var profile: Profile
+    public var zones: [SpatialZone]
     public var cards: [Card]
 
-    public init(profile: Profile, cards: [Card]) {
+    public init(profile: Profile, zones: [SpatialZone] = [], cards: [Card]) {
         self.profile = profile
+        self.zones = zones
         self.cards = cards
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.profile = try c.decode(Profile.self, forKey: .profile)
+        self.zones = try c.decodeIfPresent([SpatialZone].self, forKey: .zones) ?? []
+        self.cards = try c.decode([Card].self, forKey: .cards)
     }
 }
 
@@ -490,7 +594,8 @@ public struct TrashItemRecord: Codable, Equatable, Identifiable, Sendable {
     }
 
     public var daysRemaining: Int {
-        let remainingMs = max(0, expiresAtMs - Int64(Date().timeIntervalSince1970 * 1000))
+        let remainingMs = expiresAtMs - Int64(Date().timeIntervalSince1970 * 1000)
+        guard remainingMs > 0 else { return 0 }
         return max(1, Int(ceil(Double(remainingMs) / 86_400_000.0)))
     }
 }

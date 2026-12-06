@@ -49,10 +49,24 @@ public struct StoredRect: Codable, Equatable, Hashable, Sendable {
 public struct CardReference: Codable, Equatable, Hashable, Sendable {
     public var occurrenceId: UUID
     public var targetCardId: UUID
+    public var options: CardReferenceOptions?
 
-    public init(occurrenceId: UUID = UUID(), targetCardId: UUID) {
+    public init(
+        occurrenceId: UUID = UUID(),
+        targetCardId: UUID,
+        options: CardReferenceOptions? = nil
+    ) {
         self.occurrenceId = occurrenceId
         self.targetCardId = targetCardId
+        self.options = options?.isEmpty == true ? nil : options
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.occurrenceId = try c.decode(UUID.self, forKey: .occurrenceId)
+        self.targetCardId = try c.decode(UUID.self, forKey: .targetCardId)
+        let decodedOpts = try c.decodeIfPresent(CardReferenceOptions.self, forKey: .options)
+        self.options = decodedOpts?.isEmpty == true ? nil : decodedOpts
     }
 }
 
@@ -120,10 +134,18 @@ public enum ContentSegment: Codable, Equatable, Hashable, Sendable {
 // MARK: - Card Type, Label Mode & Card
 
 /// Immutable card type chosen at creation time (cannot be changed afterward).
+/// Strictly limited to the 10 active MVP types (`reference` and `timer` are deferred post-MVP).
 public enum CardType: String, Codable, CaseIterable, Identifiable, Hashable, Sendable {
     case snippet
     case terminal
     case browser
+    case checklist
+    case scratchpad
+    case fileBoard = "file_board"
+    case launcher
+    case macro
+    case aiTask = "ai_task"
+    case aiChat = "ai_chat"
 
     public var id: String { rawValue }
 
@@ -132,14 +154,28 @@ public enum CardType: String, Codable, CaseIterable, Identifiable, Hashable, Sen
         case .snippet: return "Snippet"
         case .terminal: return "Terminal"
         case .browser: return "Browser"
+        case .checklist: return "Checklist"
+        case .scratchpad: return "Scratchpad"
+        case .fileBoard: return "File Board"
+        case .launcher: return "Launcher"
+        case .macro: return "Macro"
+        case .aiTask: return "AI Task"
+        case .aiChat: return "AI Quick Chat"
         }
     }
 
     public var subtitle: String {
         switch self {
-        case .snippet: return "Composable text snippet with live @ references and 1-click copy/paste"
+        case .snippet: return "Composable text snippet with live @ references, {{tags}}, and 1-click copy/paste"
         case .terminal: return "Embedded interactive shell & 1-click command runner (servers, Claude, CLIs)"
         case .browser: return "Expandable persistent-cookie web browser card with saved home URL"
+        case .checklist: return "Resettable on-canvas checklist & conditional @ clause builder"
+        case .scratchpad: return "Rich-Markdown inline notes with 1-click Read-Only lock and Raw Markdown toggle"
+        case .fileBoard: return "Cross-Space staging board for files, screenshots, logos, and PDFs"
+        case .launcher: return "1-click URL, deep link, Apple Shortcut, app/folder, or workspace action"
+        case .macro: return "Multi-step automation chaining cards, delays, pins, and AI Tasks"
+        case .aiTask: return "1-click or inline-input AI/Agent workflow with worktrees & live Markdown results"
+        case .aiChat: return "Floating AI chat with Claude Code, Codex, Gemini, Grok, and API models"
         }
     }
 
@@ -148,6 +184,13 @@ public enum CardType: String, Codable, CaseIterable, Identifiable, Hashable, Sen
         case .snippet: return "doc.on.doc"
         case .terminal: return "terminal"
         case .browser: return "globe"
+        case .checklist: return "checklist"
+        case .scratchpad: return "note.text"
+        case .fileBoard: return "tray.and.arrow.down"
+        case .launcher: return "bolt.fill"
+        case .macro: return "square.stack.3d.up"
+        case .aiTask: return "sparkles"
+        case .aiChat: return "terminal.fill"
         }
     }
 
@@ -156,6 +199,13 @@ public enum CardType: String, Codable, CaseIterable, Identifiable, Hashable, Sen
         case .snippet: return "Untitled Snippet"
         case .terminal: return "Terminal Action"
         case .browser: return "Web Page"
+        case .checklist: return "Checklist"
+        case .scratchpad: return "Scratchpad"
+        case .fileBoard: return "File Board"
+        case .launcher: return "Launcher"
+        case .macro: return "Macro"
+        case .aiTask: return "AI Task"
+        case .aiChat: return "AI Quick Chat"
         }
     }
 
@@ -164,6 +214,13 @@ public enum CardType: String, Codable, CaseIterable, Identifiable, Hashable, Sen
         case .snippet: return "snippet copy paste text prompt template note"
         case .terminal: return "terminal shell command cli bash zsh server npm python claude script run"
         case .browser: return "browser web url chrome safari site page localhost docs"
+        case .checklist: return "checklist todo toggle task preflight checkbox clause"
+        case .scratchpad: return "scratchpad note markdown memo lock"
+        case .fileBoard: return "file board drop screenshot brand logo pdf asset vault drag"
+        case .launcher: return "launcher shortcut link url deep open app folder workflow"
+        case .macro: return "macro sequence chain workflow automation stream deck multi step"
+        case .aiTask: return "ai task agent claude codex gemini ollama worktree prompt rewrite"
+        case .aiChat: return "ai quick chat agent claude codex gemini terminal interactive session"
         }
     }
 }
@@ -214,12 +271,18 @@ public struct Card: Identifiable, Codable, Equatable, Hashable, Sendable {
 
     public var backgroundColorHex: String
     public var foregroundColorHex: String
+    public var darkBackgroundColorHex: String?
+    public var darkForegroundColorHex: String?
     public var colorPresetId: String?
 
     public var isDedicatedVisible: Bool
     public var hasBeenDisplayedOnCanvas: Bool
     public var frame: StoredRect
     public var zIndex: Int
+
+    // Composable expansion (`EXP00`): portable placeholder presets & polymorphic card payload
+    public var presets: [CardPlaceholderPreset]
+    public var typePayload: CardPayload
 
     public var createdAt: Date
     public var updatedAt: Date
@@ -241,13 +304,17 @@ public struct Card: Identifiable, Codable, Equatable, Hashable, Sendable {
         showMiniTerminalOnCard: Bool = false,
         browserURL: String = "https://google.com",
         browserExpandedFrame: StoredRect? = nil,
-        backgroundColorHex: String = ColorPalette.porcelain.backgroundHex,
-        foregroundColorHex: String = ColorPalette.porcelain.foregroundHex,
-        colorPresetId: String? = ColorPalette.porcelain.id,
+        backgroundColorHex: String = ColorPalette.themeDefault.backgroundHex,
+        foregroundColorHex: String = ColorPalette.themeDefault.foregroundHex,
+        darkBackgroundColorHex: String? = nil,
+        darkForegroundColorHex: String? = nil,
+        colorPresetId: String? = ColorPalette.themeDefault.id,
         isDedicatedVisible: Bool = true,
         hasBeenDisplayedOnCanvas: Bool = true,
         frame: StoredRect = StoredRect(x: 48, y: 48, width: 240, height: 144),
         zIndex: Int = 0,
+        presets: [CardPlaceholderPreset] = [],
+        typePayload: CardPayload? = nil,
         createdAt: Date = Date(),
         updatedAt: Date = Date()
     ) {
@@ -269,11 +336,15 @@ public struct Card: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.browserExpandedFrame = browserExpandedFrame
         self.backgroundColorHex = backgroundColorHex
         self.foregroundColorHex = foregroundColorHex
+        self.darkBackgroundColorHex = darkBackgroundColorHex
+        self.darkForegroundColorHex = darkForegroundColorHex
         self.colorPresetId = colorPresetId
         self.isDedicatedVisible = isDedicatedVisible
         self.hasBeenDisplayedOnCanvas = hasBeenDisplayedOnCanvas
         self.frame = frame
         self.zIndex = zIndex
+        self.presets = Array(presets.prefix(CardPlaceholderPreset.maxPresetsPerCard))
+        self.typePayload = typePayload ?? CardPayload.defaultPayload(for: cardType)
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
@@ -283,8 +354,9 @@ public struct Card: Identifiable, Codable, Equatable, Hashable, Sendable {
         case labelMode, showTitleOnCard, symbolName, imageAssetId
         case terminalDirectory, terminalCommand, terminalShell, showMiniTerminalOnCard
         case browserURL, browserExpandedFrame
-        case backgroundColorHex, foregroundColorHex, colorPresetId
+        case backgroundColorHex, foregroundColorHex, darkBackgroundColorHex, darkForegroundColorHex, colorPresetId
         case isDedicatedVisible, hasBeenDisplayedOnCanvas, frame, zIndex
+        case presets, typePayload
         case createdAt, updatedAt
     }
 
@@ -292,7 +364,8 @@ public struct Card: Identifiable, Codable, Equatable, Hashable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.id = try c.decode(UUID.self, forKey: .id)
         self.profileId = try c.decode(UUID.self, forKey: .profileId)
-        self.cardType = try c.decodeIfPresent(CardType.self, forKey: .cardType) ?? .snippet
+        let decodedCardType = (try? c.decodeIfPresent(CardType.self, forKey: .cardType)) ?? .snippet
+        self.cardType = decodedCardType
         self.title = try c.decode(String.self, forKey: .title)
         self.cardDescription = try c.decodeIfPresent(String.self, forKey: .cardDescription) ?? ""
         self.segments = ContentSegment.normalized(try c.decodeIfPresent([ContentSegment].self, forKey: .segments) ?? [])
@@ -306,33 +379,85 @@ public struct Card: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.showMiniTerminalOnCard = try c.decodeIfPresent(Bool.self, forKey: .showMiniTerminalOnCard) ?? false
         self.browserURL = try c.decodeIfPresent(String.self, forKey: .browserURL) ?? "https://google.com"
         self.browserExpandedFrame = try c.decodeIfPresent(StoredRect.self, forKey: .browserExpandedFrame)
-        self.backgroundColorHex = try c.decodeIfPresent(String.self, forKey: .backgroundColorHex) ?? ColorPalette.porcelain.backgroundHex
-        self.foregroundColorHex = try c.decodeIfPresent(String.self, forKey: .foregroundColorHex) ?? ColorPalette.porcelain.foregroundHex
+        self.backgroundColorHex = try c.decodeIfPresent(String.self, forKey: .backgroundColorHex) ?? ColorPalette.themeDefault.backgroundHex
+        self.foregroundColorHex = try c.decodeIfPresent(String.self, forKey: .foregroundColorHex) ?? ColorPalette.themeDefault.foregroundHex
+        self.darkBackgroundColorHex = try c.decodeIfPresent(String.self, forKey: .darkBackgroundColorHex)
+        self.darkForegroundColorHex = try c.decodeIfPresent(String.self, forKey: .darkForegroundColorHex)
         self.colorPresetId = try c.decodeIfPresent(String.self, forKey: .colorPresetId)
         self.isDedicatedVisible = try c.decodeIfPresent(Bool.self, forKey: .isDedicatedVisible) ?? true
         self.hasBeenDisplayedOnCanvas = try c.decodeIfPresent(Bool.self, forKey: .hasBeenDisplayedOnCanvas) ?? true
         self.frame = try c.decode(StoredRect.self, forKey: .frame)
         self.zIndex = try c.decodeIfPresent(Int.self, forKey: .zIndex) ?? 0
+        self.presets = Array((try c.decodeIfPresent([CardPlaceholderPreset].self, forKey: .presets) ?? []).prefix(CardPlaceholderPreset.maxPresetsPerCard))
+        self.typePayload = CardPayload.decodeFromContainer(c, forKey: .typePayload, cardType: decodedCardType)
         self.createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
         self.updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()
     }
 
     public var literalTextRuns: [String] {
-        segments.compactMap { segment in
-            if case .text(let value) = segment { return value }
-            return nil
-        }
+        CardBehaviorRegistry.searchableLiteralRuns(in: self)
     }
 
     public var referencedCardIds: [UUID] {
-        segments.compactMap { segment in
-            if case .reference(let ref) = segment { return ref.targetCardId }
-            return nil
-        }
+        allOutgoingReferencedCardIds
+    }
+
+    /// Single canonical source for all outgoing references across Snippets, AI Tasks, Checklists, Launchers, and Macros.
+    public var allOutgoingReferencedCardIds: [UUID] {
+        CardBehaviorRegistry.outgoingReferencedCardIds(in: self)
     }
 
     public var hasDescription: Bool {
         !cardDescription.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// True when this card dynamically follows the active theme's Light/Dark default surface palette
+    /// rather than a custom colored card preset or custom hex override (`colorPresetId == nil`).
+    public var usesThemeDefaultSurface: Bool {
+        colorPresetId == ColorPalette.themeDefault.id
+    }
+
+    /// Resolves the active Light or Dark background/foreground hex pair for this card under the active `ResolvedTheme`.
+    /// - `"theme_default"` dynamically follows the active theme's Light/Dark default card colors (off-white in Light, dark charcoal in Dark).
+    /// - Explicit dark overrides (`darkBackgroundColorHex` / `darkForegroundColorHex`) take precedence in Dark mode.
+    /// - Paired presets automatically switch between their Light and Dark palettes when OS appearance changes.
+    public func resolvedColors(for theme: ResolvedTheme) -> (backgroundHex: String, foregroundHex: String) {
+        theme.isDark ? effectiveDarkColors(for: theme) : effectiveLightColors(for: theme)
+    }
+
+    public func effectiveDarkColors(for theme: ResolvedTheme) -> (backgroundHex: String, foregroundHex: String) {
+        if let darkBg = darkBackgroundColorHex, let darkFg = darkForegroundColorHex {
+            return (darkBg, darkFg)
+        }
+        if colorPresetId == ColorPalette.themeDefault.id {
+            return (
+                darkBackgroundColorHex ?? theme.defaultDarkCardBackgroundHex,
+                darkForegroundColorHex ?? theme.defaultDarkCardForegroundHex
+            )
+        }
+        if let preset = ColorPalette.preset(id: colorPresetId) {
+            return (
+                darkBackgroundColorHex ?? preset.darkBackgroundHex,
+                darkForegroundColorHex ?? preset.darkForegroundHex
+            )
+        }
+        if let darkBg = darkBackgroundColorHex {
+            return (darkBg, darkForegroundColorHex ?? (ColorPalette.isDarkColor(darkBg) ? "#ECEEF4" : "#1D1D1F"))
+        }
+        if ColorPalette.isDarkColor(backgroundColorHex) {
+            return (darkBackgroundColorHex ?? backgroundColorHex, darkForegroundColorHex ?? foregroundColorHex)
+        }
+        return (
+            darkBackgroundColorHex ?? ColorPalette.derivedDarkBackground(fromLightHex: backgroundColorHex),
+            darkForegroundColorHex ?? "#ECEEF4"
+        )
+    }
+
+    public func effectiveLightColors(for theme: ResolvedTheme) -> (backgroundHex: String, foregroundHex: String) {
+        if colorPresetId == ColorPalette.themeDefault.id {
+            return (theme.defaultLightCardBackgroundHex, theme.defaultLightCardForegroundHex)
+        }
+        return (backgroundColorHex, foregroundColorHex)
     }
 
     /// Short display title truncated to 32 grapheme clusters without altering canonical title.
@@ -368,6 +493,7 @@ public struct Profile: Identifiable, Codable, Equatable, Hashable, Sendable {
     public var creationOrder: Int
     public var masterListFrame: StoredRect
     public var masterListScrollOffset: Double
+    public var appBindings: [AppBindingRule]
 
     public init(
         id: UUID = UUID(),
@@ -375,7 +501,8 @@ public struct Profile: Identifiable, Codable, Equatable, Hashable, Sendable {
         createdAt: Date = Date(),
         creationOrder: Int = 0,
         masterListFrame: StoredRect = StoredRect(x: 920, y: 48, width: 320, height: 520),
-        masterListScrollOffset: Double = 0
+        masterListScrollOffset: Double = 0,
+        appBindings: [AppBindingRule] = []
     ) {
         self.id = id
         self.name = name
@@ -383,6 +510,19 @@ public struct Profile: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.creationOrder = creationOrder
         self.masterListFrame = masterListFrame
         self.masterListScrollOffset = masterListScrollOffset
+        self.appBindings = appBindings
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decode(UUID.self, forKey: .id)
+        self.name = try c.decode(String.self, forKey: .name)
+        self.createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
+        self.creationOrder = try c.decodeIfPresent(Int.self, forKey: .creationOrder) ?? 0
+        self.masterListFrame = try c.decodeIfPresent(StoredRect.self, forKey: .masterListFrame)
+            ?? StoredRect(x: 920, y: 48, width: 320, height: 520)
+        self.masterListScrollOffset = try c.decodeIfPresent(Double.self, forKey: .masterListScrollOffset) ?? 0
+        self.appBindings = try c.decodeIfPresent([AppBindingRule].self, forKey: .appBindings) ?? []
     }
 }
 
@@ -680,6 +820,16 @@ public struct AppSettings: Codable, Equatable, Hashable, Sendable {
     public var readingTextScale: ReadingTextScale
     public var editorFrame: StoredRect?
 
+    // Machine-local Wave 1–3 mirrors (persisted strictly in `local_device_state`, never synced/exported)
+    public var holdToPeekEnabled: Bool
+    public var holdToPeekMs: Int
+    public var peekShortcut: GlobalShortcut?
+    public var autoSwitchProfiles: Bool
+    public var restorePinsOnLaunch: Bool
+    public var customCLIAgents: [CustomCLIAgentProfile]
+    public var hasCompletedOnboarding: Bool
+    public var developerMode: Bool
+
     public static let defaultBackdropTintLight: Double = 0.20
     public static let defaultBackdropTintDark: Double = 0.25
     public static let defaultBackdropBlurStyle: BackdropBlurStyle = .none
@@ -704,7 +854,15 @@ public struct AppSettings: Codable, Equatable, Hashable, Sendable {
         hasUnsavedThemeEdits: Bool = false,
         recentCardTypes: [CardType] = CardType.allCases,
         readingTextScale: ReadingTextScale = .standard,
-        editorFrame: StoredRect? = nil
+        editorFrame: StoredRect? = nil,
+        holdToPeekEnabled: Bool = true,
+        holdToPeekMs: Int = 550,
+        peekShortcut: GlobalShortcut? = nil,
+        autoSwitchProfiles: Bool = true,
+        restorePinsOnLaunch: Bool = true,
+        customCLIAgents: [CustomCLIAgentProfile] = [],
+        hasCompletedOnboarding: Bool = false,
+        developerMode: Bool = false
     ) {
         self.lastSelectedProfileId = lastSelectedProfileId
         self.shortcut = shortcut
@@ -725,6 +883,14 @@ public struct AppSettings: Codable, Equatable, Hashable, Sendable {
         self.recentCardTypes = recentCardTypes
         self.readingTextScale = readingTextScale
         self.editorFrame = editorFrame
+        self.holdToPeekEnabled = holdToPeekEnabled
+        self.holdToPeekMs = max(350, min(1000, holdToPeekMs))
+        self.peekShortcut = peekShortcut
+        self.autoSwitchProfiles = autoSwitchProfiles
+        self.restorePinsOnLaunch = restorePinsOnLaunch
+        self.customCLIAgents = customCLIAgents
+        self.hasCompletedOnboarding = hasCompletedOnboarding
+        self.developerMode = developerMode
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -733,6 +899,8 @@ public struct AppSettings: Codable, Equatable, Hashable, Sendable {
         case backdropTintLight, backdropTintDark, backdropBlurStyle, backdropBlurIntensity
         case runningGlowColorHex, themeOverrides, customThemes, hasUnsavedThemeEdits
         case recentCardTypes, readingTextScale, editorFrame
+        case holdToPeekEnabled, holdToPeekMs, peekShortcut, autoSwitchProfiles, restorePinsOnLaunch
+        case customCLIAgents, hasCompletedOnboarding, developerMode
     }
 
     public init(from decoder: Decoder) throws {
@@ -757,10 +925,19 @@ public struct AppSettings: Codable, Equatable, Hashable, Sendable {
         self.themeOverrides = try c.decodeIfPresent(ThemeOverrides.self, forKey: .themeOverrides) ?? ThemeOverrides()
         self.customThemes = try c.decodeIfPresent([CustomTheme].self, forKey: .customThemes) ?? []
         self.hasUnsavedThemeEdits = try c.decodeIfPresent(Bool.self, forKey: .hasUnsavedThemeEdits) ?? false
-        let decodedRecents = try c.decodeIfPresent([CardType].self, forKey: .recentCardTypes) ?? CardType.allCases
+        let decodedRecents = (try? c.decodeIfPresent([CardType].self, forKey: .recentCardTypes)) ?? CardType.allCases
         self.recentCardTypes = decodedRecents.isEmpty ? CardType.allCases : decodedRecents
         self.readingTextScale = try c.decodeIfPresent(ReadingTextScale.self, forKey: .readingTextScale) ?? .standard
         self.editorFrame = try c.decodeIfPresent(StoredRect.self, forKey: .editorFrame)
+        self.holdToPeekEnabled = try c.decodeIfPresent(Bool.self, forKey: .holdToPeekEnabled) ?? true
+        let peekMs = try c.decodeIfPresent(Int.self, forKey: .holdToPeekMs) ?? 550
+        self.holdToPeekMs = max(350, min(1000, peekMs))
+        self.peekShortcut = try c.decodeIfPresent(GlobalShortcut.self, forKey: .peekShortcut)
+        self.autoSwitchProfiles = try c.decodeIfPresent(Bool.self, forKey: .autoSwitchProfiles) ?? true
+        self.restorePinsOnLaunch = try c.decodeIfPresent(Bool.self, forKey: .restorePinsOnLaunch) ?? true
+        self.customCLIAgents = try c.decodeIfPresent([CustomCLIAgentProfile].self, forKey: .customCLIAgents) ?? []
+        self.hasCompletedOnboarding = try c.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding) ?? false
+        self.developerMode = try c.decodeIfPresent(Bool.self, forKey: .developerMode) ?? false
     }
 }
 
@@ -848,7 +1025,8 @@ public struct PortableSettings: Codable, Equatable, Hashable, Sendable {
         let themeOverrides = try c.decodeIfPresent(ThemeOverrides.self, forKey: .themeOverrides) ?? ThemeOverrides()
         let customThemes = try c.decodeIfPresent([CustomTheme].self, forKey: .customThemes) ?? []
         let hasUnsavedThemeEdits = try c.decodeIfPresent(Bool.self, forKey: .hasUnsavedThemeEdits) ?? false
-        let recentCardTypes = try c.decodeIfPresent([CardType].self, forKey: .recentCardTypes) ?? CardType.allCases
+        let decodedRecents = (try? c.decodeIfPresent([CardType].self, forKey: .recentCardTypes)) ?? CardType.allCases
+        let recentCardTypes = decodedRecents.isEmpty ? CardType.allCases : decodedRecents
         let readingTextScale = try c.decodeIfPresent(ReadingTextScale.self, forKey: .readingTextScale) ?? .standard
         let editorFrame = try c.decodeIfPresent(StoredRect.self, forKey: .editorFrame)
         self.init(
@@ -893,19 +1071,31 @@ public struct PortableSettings: Codable, Equatable, Hashable, Sendable {
 public struct PortableStoreSnapshot: Codable, Equatable, Sendable {
     public var schemaVersion: Int
     public var profiles: [Profile]
+    public var zones: [SpatialZone]
     public var cards: [Card]
     public var settings: PortableSettings
 
     public init(
         schemaVersion: Int = CanvasStoreSnapshot.currentSchemaVersion,
         profiles: [Profile],
+        zones: [SpatialZone] = [],
         cards: [Card],
         settings: PortableSettings = PortableSettings()
     ) {
         self.schemaVersion = schemaVersion
         self.profiles = profiles
+        self.zones = zones
         self.cards = cards
         self.settings = settings
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.schemaVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? CanvasStoreSnapshot.currentSchemaVersion
+        self.profiles = try c.decode([Profile].self, forKey: .profiles)
+        self.zones = try c.decodeIfPresent([SpatialZone].self, forKey: .zones) ?? []
+        self.cards = try c.decode([Card].self, forKey: .cards)
+        self.settings = try c.decodeIfPresent(PortableSettings.self, forKey: .settings) ?? PortableSettings()
     }
 }
 
@@ -927,25 +1117,54 @@ public struct ShortcutsByOS: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-/// Per-device local overrides for an individual Terminal card, persisted strictly in `local.json`.
+/// Per-device local overrides & machine-local state for an individual card (never synced or exported).
 public struct CardLocalOverride: Codable, Equatable, Hashable, Sendable {
     public var terminalDirectoryOverride: String?
     public var terminalShellOverride: String?
+    /// Security-scoped bookmarks keyed by `"workingDir"` or `FileBoardItem.id.uuidString` (base64).
+    public var bookmarksByKey: [String: String]
+    /// Last-used placeholder values keyed by canonical lowercase placeholder key.
+    public var lastPlaceholderValues: [String: String]
+    /// Last 5 distinct recent values per canonical placeholder key.
+    public var recentPlaceholderValues: [String: [String]]
+    /// Tear-Off Pinned window geometry, opacity, Click-Through, and capture-exclusion state.
+    public var pinnedState: PinnedCardLocalState?
 
-    public init(terminalDirectoryOverride: String? = nil, terminalShellOverride: String? = nil) {
+    public init(
+        terminalDirectoryOverride: String? = nil,
+        terminalShellOverride: String? = nil,
+        bookmarksByKey: [String: String] = [:],
+        lastPlaceholderValues: [String: String] = [:],
+        recentPlaceholderValues: [String: [String]] = [:],
+        pinnedState: PinnedCardLocalState? = nil
+    ) {
         self.terminalDirectoryOverride = terminalDirectoryOverride
         self.terminalShellOverride = terminalShellOverride
+        self.bookmarksByKey = bookmarksByKey
+        self.lastPlaceholderValues = lastPlaceholderValues
+        self.recentPlaceholderValues = recentPlaceholderValues
+        self.pinnedState = pinnedState
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.terminalDirectoryOverride = try c.decodeIfPresent(String.self, forKey: .terminalDirectoryOverride)
+        self.terminalShellOverride = try c.decodeIfPresent(String.self, forKey: .terminalShellOverride)
+        self.bookmarksByKey = try c.decodeIfPresent([String: String].self, forKey: .bookmarksByKey) ?? [:]
+        self.lastPlaceholderValues = try c.decodeIfPresent([String: String].self, forKey: .lastPlaceholderValues) ?? [:]
+        self.recentPlaceholderValues = try c.decodeIfPresent([String: [String]].self, forKey: .recentPlaceholderValues) ?? [:]
+        self.pinnedState = try c.decodeIfPresent(PinnedCardLocalState.self, forKey: .pinnedState)
     }
 
     public var isEmpty: Bool {
         let dirEmpty = terminalDirectoryOverride?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true
         let shellEmpty = terminalShellOverride?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true
-        return dirEmpty && shellEmpty
+        return dirEmpty && shellEmpty && bookmarksByKey.isEmpty && lastPlaceholderValues.isEmpty && recentPlaceholderValues.isEmpty && pinnedState == nil
     }
 }
 
-/// Strictly machine-local preferences, per-device card overrides, and unfinished drafts persisted in `local.json`.
-/// Never exported in `.summon.json` and written independently from `store.json` so profile switches never re-encode large workspaces.
+/// Strictly machine-local preferences, per-device card overrides, and unfinished drafts persisted in `local_device_state`.
+/// Never exported in `.summon.json` and written independently from portable tables.
 public struct LocalDeviceSettings: Codable, Equatable, Sendable {
     public static let currentSchemaVersion = 1
 
@@ -957,6 +1176,15 @@ public struct LocalDeviceSettings: Codable, Equatable, Sendable {
     public var defaultTerminalShell: String?
     public var terminalCtrlCCopiesWhenSelected: Bool
     public var lastSelectedProfileId: UUID?
+    public var holdToPeekEnabled: Bool
+    public var holdToPeekMs: Int
+    public var peekShortcutsByOS: ShortcutsByOS
+    public var autoSwitchProfiles: Bool
+    public var restorePinsOnLaunch: Bool
+    public var cachedProUnlocked: Bool
+    public var customCLIAgents: [CustomCLIAgentProfile]
+    public var hasCompletedOnboarding: Bool
+    public var developerMode: Bool
     /// Keyed by canonical uppercase `Card.id.uuidString` for 1:1 Swift ↔ TypeScript JSON compatibility.
     public var cardLocalOverrides: [String: CardLocalOverride]
     public var drafts: [CardDraft]
@@ -970,6 +1198,15 @@ public struct LocalDeviceSettings: Codable, Equatable, Sendable {
         defaultTerminalShell: String? = nil,
         terminalCtrlCCopiesWhenSelected: Bool = true,
         lastSelectedProfileId: UUID? = nil,
+        holdToPeekEnabled: Bool = true,
+        holdToPeekMs: Int = 550,
+        peekShortcutsByOS: ShortcutsByOS = ShortcutsByOS(macos: nil, windows: nil),
+        autoSwitchProfiles: Bool = true,
+        restorePinsOnLaunch: Bool = true,
+        cachedProUnlocked: Bool = false,
+        customCLIAgents: [CustomCLIAgentProfile] = [],
+        hasCompletedOnboarding: Bool = false,
+        developerMode: Bool = false,
         cardLocalOverrides: [String: CardLocalOverride] = [:],
         drafts: [CardDraft] = []
     ) {
@@ -981,6 +1218,15 @@ public struct LocalDeviceSettings: Codable, Equatable, Sendable {
         self.defaultTerminalShell = defaultTerminalShell
         self.terminalCtrlCCopiesWhenSelected = terminalCtrlCCopiesWhenSelected
         self.lastSelectedProfileId = lastSelectedProfileId
+        self.holdToPeekEnabled = holdToPeekEnabled
+        self.holdToPeekMs = max(350, min(1000, holdToPeekMs))
+        self.peekShortcutsByOS = peekShortcutsByOS
+        self.autoSwitchProfiles = autoSwitchProfiles
+        self.restorePinsOnLaunch = restorePinsOnLaunch
+        self.cachedProUnlocked = cachedProUnlocked
+        self.customCLIAgents = customCLIAgents
+        self.hasCompletedOnboarding = hasCompletedOnboarding
+        self.developerMode = developerMode
         self.cardLocalOverrides = cardLocalOverrides
         self.drafts = drafts
     }
@@ -995,6 +1241,15 @@ public struct LocalDeviceSettings: Codable, Equatable, Sendable {
         self.defaultTerminalShell = try c.decodeIfPresent(String.self, forKey: .defaultTerminalShell)
         self.terminalCtrlCCopiesWhenSelected = try c.decodeIfPresent(Bool.self, forKey: .terminalCtrlCCopiesWhenSelected) ?? true
         self.lastSelectedProfileId = try c.decodeIfPresent(UUID.self, forKey: .lastSelectedProfileId)
+        self.holdToPeekEnabled = try c.decodeIfPresent(Bool.self, forKey: .holdToPeekEnabled) ?? true
+        self.holdToPeekMs = max(350, min(1000, try c.decodeIfPresent(Int.self, forKey: .holdToPeekMs) ?? 550))
+        self.peekShortcutsByOS = try c.decodeIfPresent(ShortcutsByOS.self, forKey: .peekShortcutsByOS) ?? ShortcutsByOS(macos: nil, windows: nil)
+        self.autoSwitchProfiles = try c.decodeIfPresent(Bool.self, forKey: .autoSwitchProfiles) ?? true
+        self.restorePinsOnLaunch = try c.decodeIfPresent(Bool.self, forKey: .restorePinsOnLaunch) ?? true
+        self.cachedProUnlocked = try c.decodeIfPresent(Bool.self, forKey: .cachedProUnlocked) ?? false
+        self.customCLIAgents = try c.decodeIfPresent([CustomCLIAgentProfile].self, forKey: .customCLIAgents) ?? []
+        self.hasCompletedOnboarding = try c.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding) ?? false
+        self.developerMode = try c.decodeIfPresent(Bool.self, forKey: .developerMode) ?? false
         self.cardLocalOverrides = try c.decodeIfPresent([String: CardLocalOverride].self, forKey: .cardLocalOverrides) ?? [:]
         self.drafts = try c.decodeIfPresent([CardDraft].self, forKey: .drafts) ?? []
     }
@@ -1010,6 +1265,15 @@ public struct LocalDeviceSettings: Codable, Equatable, Sendable {
             defaultTerminalShell: nil,
             terminalCtrlCCopiesWhenSelected: true,
             lastSelectedProfileId: legacy.settings.lastSelectedProfileId,
+            holdToPeekEnabled: legacy.settings.holdToPeekEnabled,
+            holdToPeekMs: legacy.settings.holdToPeekMs,
+            peekShortcutsByOS: ShortcutsByOS(macos: legacy.settings.peekShortcut, windows: nil),
+            autoSwitchProfiles: legacy.settings.autoSwitchProfiles,
+            restorePinsOnLaunch: legacy.settings.restorePinsOnLaunch,
+            cachedProUnlocked: false,
+            customCLIAgents: legacy.settings.customCLIAgents,
+            hasCompletedOnboarding: legacy.settings.hasCompletedOnboarding,
+            developerMode: legacy.settings.developerMode,
             cardLocalOverrides: [:],
             drafts: legacy.drafts
         )
@@ -1073,6 +1337,7 @@ public struct CanvasStoreSnapshot: Codable, Equatable, Sendable {
 
     public var schemaVersion: Int
     public var profiles: [Profile]
+    public var zones: [SpatialZone]
     public var cards: [Card]
     public var drafts: [CardDraft]
     public var settings: AppSettings
@@ -1080,12 +1345,14 @@ public struct CanvasStoreSnapshot: Codable, Equatable, Sendable {
     public init(
         schemaVersion: Int = CanvasStoreSnapshot.currentSchemaVersion,
         profiles: [Profile],
+        zones: [SpatialZone] = [],
         cards: [Card],
         drafts: [CardDraft] = [],
         settings: AppSettings = AppSettings()
     ) {
         self.schemaVersion = schemaVersion
         self.profiles = profiles
+        self.zones = zones
         self.cards = cards
         self.drafts = drafts
         self.settings = settings
@@ -1095,6 +1362,7 @@ public struct CanvasStoreSnapshot: Codable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.schemaVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? Self.currentSchemaVersion
         self.profiles = try c.decode([Profile].self, forKey: .profiles)
+        self.zones = try c.decodeIfPresent([SpatialZone].self, forKey: .zones) ?? []
         self.cards = try c.decode([Card].self, forKey: .cards)
         self.drafts = try c.decodeIfPresent([CardDraft].self, forKey: .drafts) ?? []
         self.settings = try c.decodeIfPresent(AppSettings.self, forKey: .settings) ?? AppSettings()
@@ -1111,6 +1379,7 @@ public struct CanvasStoreSnapshot: Codable, Equatable, Sendable {
         return CanvasStoreSnapshot(
             schemaVersion: currentSchemaVersion,
             profiles: [personal],
+            zones: [],
             cards: [],
             drafts: [],
             settings: settings

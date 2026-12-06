@@ -5,6 +5,7 @@ import AppKit
 
 public enum ThemeCategory: String, CaseIterable, Identifiable, Sendable {
     case all = "All"
+    case lumen = "Lumen"
     case editorial = "Editorial"
     case classics = "Classics"
     case nature = "Nature"
@@ -23,7 +24,7 @@ public enum ThemeFontStyle: String, Codable, CaseIterable, Identifiable, Hashabl
 
     public var displayName: String {
         switch self {
-        case .system: return "System"
+        case .system: return "Sans"
         case .serif: return "Editorial"
         case .rounded: return "Rounded"
         case .monospaced: return "Mono"
@@ -41,20 +42,22 @@ public enum ThemeFontStyle: String, Codable, CaseIterable, Identifiable, Hashabl
 }
 
 /// Distinct physical surface materiality for each theme so switching themes or surface effects
-/// changes live translucency, blur, texture, specular lighting, borders, and shadow depth—not just palette hex colors.
+/// changes flat hairline crispness, live translucency, cursor-following gradient sheen, texture, borders, and elevation.
 public enum ThemeMaterialStyle: String, Codable, CaseIterable, Identifiable, Hashable, Sendable {
-    case clearGlass       // Maximum live behind-window frosted blur + bright crystal specular rim
-    case frostedGlass     // Balanced Apple frosted glass vibrancy + overhead specular rim
-    case luminousGlass    // Smoked deep glass + directional rim sheen + soft ambient bloom
+    case cleanFlat        // Lumen clean flat card surface: 1px hairline border, quiet wells, floating stage shadow
+    case clearGlass       // Maximum live behind-window frosted blur + bright crystal specular rim + cursor sheen
+    case frostedGlass     // Balanced Apple frosted glass vibrancy + slow gradient sheen + cursor follow
+    case luminousGlass    // Smoked deep glass + directional rim sheen + cursor follow + soft ambient bloom
     case tactilePaper     // Warm matte archival cotton grain + hairline ink borders
-    case industrialMatte  // Anodized precision chassis + machined inner top/bottom bevel
-    case prismGlass       // Smoked glass + iridescent dual-stop neon gradient rim
+    case industrialMatte  // Anodized precision chassis + machined inner top/bottom bevel + subtle cursor sheen
+    case prismGlass       // Smoked glass + iridescent pointer-reactive foil prism rim & sheen
     case crtPhosphor      // Instrument glass + fine horizontal scanlines + phosphor edge
 
     public var id: String { rawValue }
 
     public var displayName: String {
         switch self {
+        case .cleanFlat: return "Clean Flat"
         case .clearGlass: return "Clear Glass"
         case .frostedGlass: return "Frosted Glass"
         case .luminousGlass: return "Smoked Glass"
@@ -67,6 +70,7 @@ public enum ThemeMaterialStyle: String, Codable, CaseIterable, Identifiable, Has
 
     public var symbolName: String {
         switch self {
+        case .cleanFlat: return "square.on.square"
         case .clearGlass: return "sparkles"
         case .frostedGlass: return "drop.halffull"
         case .luminousGlass: return "moon.haze.fill"
@@ -79,18 +83,20 @@ public enum ThemeMaterialStyle: String, Codable, CaseIterable, Identifiable, Has
 
     public var detailedDescription: String {
         switch self {
+        case .cleanFlat:
+            return "Lumen flat hairline cards with crisp 1 px borders, quiet tinted wells, and clean stage elevation."
         case .clearGlass:
-            return "Ultra-translucent live frosted blur over your desktop with crystal specular top rims and light color glaze."
+            return "Ultra-translucent live frosted blur over your desktop with crystal specular rims and a cursor-following glass sheen."
         case .frostedGlass:
-            return "Balanced macOS frosted glass vibrancy with overhead sheen, soft dual shadows, and effortless readability."
+            return "Balanced frosted glass vibrancy with a slow gradient sheen that subtly follows your cursor."
         case .luminousGlass:
-            return "Deep smoked translucent glass with directional accent rim highlights and subtle atmospheric glow."
+            return "Deep smoked translucent glass with directional accent rim highlights and a cursor-following atmospheric sheen."
         case .tactilePaper:
             return "Matte archival cotton-paper grain with quiet deckled hairline borders and warm tactile elevation."
         case .industrialMatte:
-            return "Anodized precision matte chassis inspired by Dieter Rams with machined top/bottom inner bevels."
+            return "Anodized precision matte chassis with machined top/bottom bevels and a subtle cursor-following metallic sheen."
         case .prismGlass:
-            return "Smoked translucent glass framed by an iridescent magenta-to-cyan gradient rim and neon ambient bloom."
+            return "Smoked translucent glass framed by an iridescent prism rim with a pointer-reactive foil sheen."
         case .crtPhosphor:
             return "Tactile hardware instrument surface with subtle horizontal micro-scanlines and phosphor edge luminescence."
         }
@@ -98,12 +104,13 @@ public enum ThemeMaterialStyle: String, Codable, CaseIterable, Identifiable, Has
 
     public var tags: [String] {
         switch self {
-        case .clearGlass: return ["Live Blur", "Ultra-Translucent", "Specular Rim"]
-        case .frostedGlass: return ["Live Blur", "Apple Vibrancy", "Glass Sheen"]
-        case .luminousGlass: return ["Smoked Blur", "Directional Rim", "Soft Glow"]
+        case .cleanFlat: return ["Flat Hairline", "Crisp", "Lumen"]
+        case .clearGlass: return ["Live Blur", "Cursor Sheen", "Specular Rim"]
+        case .frostedGlass: return ["Gradient Sheen", "Cursor Follow", "Frosted"]
+        case .luminousGlass: return ["Smoked Blur", "Cursor Sheen", "Soft Glow"]
         case .tactilePaper: return ["Paper Grain", "Matte", "Hairline Ink"]
-        case .industrialMatte: return ["Machined Bevel", "Matte", "Architectural"]
-        case .prismGlass: return ["Iridescent Rim", "Smoked Blur", "Neon Bloom"]
+        case .industrialMatte: return ["Machined Bevel", "Cursor Sheen", "Matte"]
+        case .prismGlass: return ["Iridescent Foil", "Cursor Prism", "Smoked Blur"]
         case .crtPhosphor: return ["Scanlines", "Phosphor Glow", "Instrument"]
         }
     }
@@ -112,7 +119,17 @@ public enum ThemeMaterialStyle: String, Codable, CaseIterable, Identifiable, Has
         switch self {
         case .clearGlass, .frostedGlass, .luminousGlass, .prismGlass:
             return true
-        case .tactilePaper, .industrialMatte, .crtPhosphor:
+        case .cleanFlat, .tactilePaper, .industrialMatte, .crtPhosphor:
+            return false
+        }
+    }
+
+    /// True for gradient/sheen surface finishes that render a subtle mouse-cursor-follow specular highlight.
+    public var supportsPointerSheen: Bool {
+        switch self {
+        case .clearGlass, .frostedGlass, .luminousGlass, .prismGlass, .industrialMatte:
+            return true
+        case .cleanFlat, .tactilePaper, .crtPhosphor:
             return false
         }
     }
@@ -121,6 +138,7 @@ public enum ThemeMaterialStyle: String, Codable, CaseIterable, Identifiable, Has
 /// Optional user-selected surface effect override independent of the color theme.
 public enum SurfaceEffectPreference: String, Codable, CaseIterable, Identifiable, Hashable, Sendable {
     case themeDefault
+    case cleanFlat
     case clearGlass
     case frostedGlass
     case luminousGlass
@@ -131,9 +149,16 @@ public enum SurfaceEffectPreference: String, Codable, CaseIterable, Identifiable
 
     public var id: String { rawValue }
 
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = (try? container.decode(String.self)) ?? "themeDefault"
+        self = SurfaceEffectPreference(rawValue: raw) ?? .themeDefault
+    }
+
     public var displayName: String {
         switch self {
         case .themeDefault: return "Theme Auto"
+        case .cleanFlat: return ThemeMaterialStyle.cleanFlat.displayName
         case .clearGlass: return ThemeMaterialStyle.clearGlass.displayName
         case .frostedGlass: return ThemeMaterialStyle.frostedGlass.displayName
         case .luminousGlass: return ThemeMaterialStyle.luminousGlass.displayName
@@ -147,6 +172,7 @@ public enum SurfaceEffectPreference: String, Codable, CaseIterable, Identifiable
     public var symbolName: String {
         switch self {
         case .themeDefault: return "wand.and.stars"
+        case .cleanFlat: return ThemeMaterialStyle.cleanFlat.symbolName
         case .clearGlass: return ThemeMaterialStyle.clearGlass.symbolName
         case .frostedGlass: return ThemeMaterialStyle.frostedGlass.symbolName
         case .luminousGlass: return ThemeMaterialStyle.luminousGlass.symbolName
@@ -161,6 +187,7 @@ public enum SurfaceEffectPreference: String, Codable, CaseIterable, Identifiable
         switch self {
         case .themeDefault:
             return "Automatically matches each color theme’s handcrafted signature surface effect, lighting, and texture."
+        case .cleanFlat: return ThemeMaterialStyle.cleanFlat.detailedDescription
         case .clearGlass: return ThemeMaterialStyle.clearGlass.detailedDescription
         case .frostedGlass: return ThemeMaterialStyle.frostedGlass.detailedDescription
         case .luminousGlass: return ThemeMaterialStyle.luminousGlass.detailedDescription
@@ -174,6 +201,7 @@ public enum SurfaceEffectPreference: String, Codable, CaseIterable, Identifiable
     public var tags: [String] {
         switch self {
         case .themeDefault: return ["Per Theme", "Adaptive", "Curated"]
+        case .cleanFlat: return ThemeMaterialStyle.cleanFlat.tags
         case .clearGlass: return ThemeMaterialStyle.clearGlass.tags
         case .frostedGlass: return ThemeMaterialStyle.frostedGlass.tags
         case .luminousGlass: return ThemeMaterialStyle.luminousGlass.tags
@@ -187,6 +215,7 @@ public enum SurfaceEffectPreference: String, Codable, CaseIterable, Identifiable
     public func resolvedMaterial(for theme: AppTheme) -> ThemeMaterialStyle {
         switch self {
         case .themeDefault: return theme.traits.materialStyle
+        case .cleanFlat: return .cleanFlat
         case .clearGlass: return .clearGlass
         case .frostedGlass: return .frostedGlass
         case .luminousGlass: return .luminousGlass
@@ -199,6 +228,7 @@ public enum SurfaceEffectPreference: String, Codable, CaseIterable, Identifiable
 
     public static func from(material: ThemeMaterialStyle) -> SurfaceEffectPreference {
         switch material {
+        case .cleanFlat: return .cleanFlat
         case .clearGlass: return .clearGlass
         case .frostedGlass: return .frostedGlass
         case .luminousGlass: return .luminousGlass
@@ -213,6 +243,10 @@ public enum SurfaceEffectPreference: String, Codable, CaseIterable, Identifiable
 public struct ThemeStyleTraits: Equatable, Hashable, Sendable {
     public let titleFont: ThemeFontStyle
     public let bodyFont: ThemeFontStyle
+    public let customTitleFontName: String?
+    public let customBodyFontName: String?
+    public let titleWeightValue: Int
+    public let titleTracking: CGFloat
     public let materialStyle: ThemeMaterialStyle
     public let panelCornerRadius: CGFloat
     public let cardCornerRadius: CGFloat
@@ -223,21 +257,38 @@ public struct ThemeStyleTraits: Equatable, Hashable, Sendable {
     public init(
         titleFont: ThemeFontStyle = .system,
         bodyFont: ThemeFontStyle = .system,
-        materialStyle: ThemeMaterialStyle = .frostedGlass,
-        panelCornerRadius: CGFloat = 18,
-        cardCornerRadius: CGFloat = 16,
-        controlCornerRadius: CGFloat = 10,
+        customTitleFontName: String? = nil,
+        customBodyFontName: String? = nil,
+        titleWeightValue: Int = 600,
+        titleTracking: CGFloat = -0.01,
+        materialStyle: ThemeMaterialStyle = .cleanFlat,
+        panelCornerRadius: CGFloat = 12,
+        cardCornerRadius: CGFloat = 10,
+        controlCornerRadius: CGFloat = 8,
         borderWidth: CGFloat = 1,
-        prefersGlassChrome: Bool = true
+        prefersGlassChrome: Bool = false
     ) {
         self.titleFont = titleFont
         self.bodyFont = bodyFont
+        self.customTitleFontName = customTitleFontName
+        self.customBodyFontName = customBodyFontName
+        self.titleWeightValue = titleWeightValue
+        self.titleTracking = titleTracking
         self.materialStyle = materialStyle
         self.panelCornerRadius = panelCornerRadius
         self.cardCornerRadius = cardCornerRadius
         self.controlCornerRadius = controlCornerRadius
         self.borderWidth = borderWidth
         self.prefersGlassChrome = prefersGlassChrome
+    }
+
+    public var swiftUITitleWeight: Font.Weight {
+        switch titleWeightValue {
+        case ...450: return .regular
+        case 451...550: return .medium
+        case 551...650: return .semibold
+        default: return .bold
+        }
     }
 }
 
@@ -258,6 +309,9 @@ public struct ThemeModePalette: Equatable, Hashable, Sendable {
     public let textTertiaryHex: String
     public let accentHex: String
     public let accentTextHex: String
+    /// Dedicated semantic color for type icons, variable pills, step numbers, checked checkboxes, and focus markers.
+    /// In Lumen themes (Lumen, Gallery, Quiet Page, Compass), primary CTA fill (`accentHex`) is quiet ink/navy while `iconAccentHex` carries color.
+    public let iconAccentHex: String
     public let glassTintHex: String
     public let gridDotHex: String
     public let glowHex: String?
@@ -278,6 +332,7 @@ public struct ThemeModePalette: Equatable, Hashable, Sendable {
         textTertiaryHex: String,
         accentHex: String,
         accentTextHex: String = "#FFFFFF",
+        iconAccentHex: String? = nil,
         glassTintHex: String,
         gridDotHex: String,
         glowHex: String? = nil,
@@ -297,6 +352,7 @@ public struct ThemeModePalette: Equatable, Hashable, Sendable {
         self.textTertiaryHex = textTertiaryHex
         self.accentHex = accentHex
         self.accentTextHex = accentTextHex
+        self.iconAccentHex = iconAccentHex ?? accentHex
         self.glassTintHex = glassTintHex
         self.gridDotHex = gridDotHex
         self.glowHex = glowHex
@@ -357,12 +413,16 @@ public struct AppTheme: Identifiable, Equatable, Hashable, Sendable {
         let newTraits = ThemeStyleTraits(
             titleFont: overrides.titleFontStyle ?? traits.titleFont,
             bodyFont: traits.bodyFont,
+            customTitleFontName: overrides.titleFontStyle != nil ? nil : traits.customTitleFontName,
+            customBodyFontName: traits.customBodyFontName,
+            titleWeightValue: traits.titleWeightValue,
+            titleTracking: traits.titleTracking,
             materialStyle: materialOverride ?? traits.materialStyle,
             panelCornerRadius: overrides.cardCornerRadius.map { CGFloat($0) + 2 } ?? traits.panelCornerRadius,
             cardCornerRadius: overrides.cardCornerRadius.map { CGFloat($0) } ?? traits.cardCornerRadius,
             controlCornerRadius: traits.controlCornerRadius,
             borderWidth: traits.borderWidth,
-            prefersGlassChrome: traits.prefersGlassChrome
+            prefersGlassChrome: (materialOverride ?? traits.materialStyle).usesFrostedBackdrop
         )
 
         func patchedPalette(_ base: ThemeModePalette, accentHex: String?, surfaceHex: String?, scrimHex: String?) -> ThemeModePalette {
@@ -388,6 +448,7 @@ public struct AppTheme: Identifiable, Equatable, Hashable, Sendable {
                 textTertiaryHex: base.textTertiaryHex,
                 accentHex: finalAccent,
                 accentTextHex: finalAccentText,
+                iconAccentHex: accentHex != nil ? finalAccent : base.iconAccentHex,
                 glassTintHex: base.glassTintHex,
                 gridDotHex: base.gridDotHex,
                 glowHex: base.glowHex,
@@ -430,6 +491,46 @@ public extension CustomTheme {
             taglineOverride: "Custom theme based on \(base.name) · \(backdropBlurStyle.displayName) blur",
             materialOverride: effectiveMaterial
         )
+    }
+}
+
+extension AppTheme {
+    /// Curated contrasting indicator/glow color paired with each built-in theme so switching themes
+    /// harmonizes both the focus accent color and the live/hover glow color automatically.
+    public var defaultRunningGlowHex: String {
+        switch id {
+        // Lumen Design System themes (9)
+        case "lumen": return "#4B55C8"               // Lumen indigo
+        case "golden-hour": return "#E4572E"         // Golden Hour warm ember
+        case "gridline": return "#2B5BFF"            // Gridline cobalt blue
+        case "billboard": return "#2747F5"           // Billboard electric blue
+        case "gallery": return "#3D3BF3"             // Gallery cobalt mark
+        case "daylight": return "#1F5FE0"            // Daylight clear blue
+        case "quiet-page": return "#B5573A"          // Quiet Page terracotta
+        case "compass": return "#A8831C"             // Compass brushed brass
+        case "elemental": return "#FF8A4C"           // Elemental ember
+        // Classic themes (18)
+        case "studio": return "#34D399"              // Luminous mint-emerald
+        case "braun-swiss": return "#F97316"         // Braun signal orange
+        case "kyoto-washi": return "#E86A58"         // Cinnabar vermilion
+        case "alabaster-monograph": return "#38BDF8" // Crisp cobalt sky contrast
+        case "catppuccin": return "#89B4FA"          // Catppuccin sapphire contrast
+        case "rose-pine": return "#9CCFD8"           // Rosé Pine foam cyan contrast
+        case "nord": return "#A3BE8C"                // Nord aurora emerald
+        case "tokyo-night": return "#7DCFFF"         // Tokyo Night electric cyan
+        case "kanagawa": return "#FFA066"            // Kanagawa surimi amber
+        case "gruvbox": return "#FABD2F"             // Gruvbox warm gold
+        case "solarized": return "#2AA198"           // Solarized signature cyan
+        case "dracula": return "#50FA7B"             // Dracula neon green contrast
+        case "everforest": return "#DBBC7F"          // Everforest sunbeam gold
+        case "ayu-mirage": return "#73D0FF"          // Ayu sky cyan contrast
+        case "coastal-mist": return "#2DD4BF"        // Coastal seafoam teal
+        case "monokai-pro": return "#FFD866"         // Monokai signature gold
+        case "synthwave-84": return "#00E5FF"        // Synthwave holo cyan contrast
+        case "amber-terminal": return "#7EE787"      // P31 phosphor green contrast
+        default:
+            return dark.glowHex ?? dark.iconAccentHex
+        }
     }
 }
 
@@ -484,13 +585,48 @@ public struct ResolvedTheme: Equatable, Sendable {
     public var textTertiary: Color { ColorPalette.color(fromHex: palette.textTertiaryHex) }
     public var accent: Color { ColorPalette.color(fromHex: palette.accentHex) }
     public var accentText: Color { ColorPalette.color(fromHex: palette.accentTextHex) }
+    public var iconAccent: Color { ColorPalette.color(fromHex: palette.iconAccentHex) }
     public var glassTint: Color { ColorPalette.color(fromHex: palette.glassTintHex) }
     public var gridDot: Color { ColorPalette.color(fromHex: palette.gridDotHex) }
     public var glow: Color? { palette.glowHex.map { ColorPalette.color(fromHex: $0) } }
 
     public var textPrimaryNSColor: NSColor { ColorPalette.nsColor(fromHex: palette.textPrimaryHex) }
     public var accentNSColor: NSColor { ColorPalette.nsColor(fromHex: palette.accentHex) }
+    public var iconAccentNSColor: NSColor { ColorPalette.nsColor(fromHex: palette.iconAccentHex) }
     public var inputBackgroundNSColor: NSColor { ColorPalette.nsColor(fromHex: palette.inputBackgroundHex) }
+
+    /// Theme-tailored default card background & foreground colors for the active Light/Dark mode.
+    /// Default Lumen Light uses pure `#FFFFFF` / `#0E0F12`; Lumen Graphite Dark uses `#1C1F26` / `#F4F5F7`.
+    /// Every built-in theme supplies its own harmonized Light & Dark defaults verified >= 4.5:1 WCAG AA.
+    public var defaultCardBackgroundHex: String {
+        if theme.id == ThemeCatalog.defaultThemeId {
+            return isDark ? ColorPalette.themeDefault.darkBackgroundHex : ColorPalette.themeDefault.backgroundHex
+        }
+        return palette.panelSurfaceHex
+    }
+
+    public var defaultCardForegroundHex: String {
+        if theme.id == ThemeCatalog.defaultThemeId {
+            return isDark ? ColorPalette.themeDefault.darkForegroundHex : ColorPalette.themeDefault.foregroundHex
+        }
+        return palette.textPrimaryHex
+    }
+
+    public var defaultLightCardBackgroundHex: String {
+        theme.id == ThemeCatalog.defaultThemeId ? ColorPalette.themeDefault.backgroundHex : theme.light.panelSurfaceHex
+    }
+
+    public var defaultLightCardForegroundHex: String {
+        theme.id == ThemeCatalog.defaultThemeId ? ColorPalette.themeDefault.foregroundHex : theme.light.textPrimaryHex
+    }
+
+    public var defaultDarkCardBackgroundHex: String {
+        theme.id == ThemeCatalog.defaultThemeId ? ColorPalette.themeDefault.darkBackgroundHex : theme.dark.panelSurfaceHex
+    }
+
+    public var defaultDarkCardForegroundHex: String {
+        theme.id == ThemeCatalog.defaultThemeId ? ColorPalette.themeDefault.darkForegroundHex : theme.dark.textPrimaryHex
+    }
 
     public func borderColor(increasedContrast: Bool) -> Color {
         increasedContrast ? strongBorder : border
@@ -500,7 +636,7 @@ public struct ResolvedTheme: Equatable, Sendable {
 // MARK: - SwiftUI Environment Integration
 
 private struct ResolvedThemeKey: EnvironmentKey {
-    static let defaultValue = ThemeCatalog.studio.resolve(for: .light)
+    static let defaultValue = ThemeCatalog.lumen.resolve(for: .light)
 }
 
 extension EnvironmentValues {
@@ -510,14 +646,14 @@ extension EnvironmentValues {
     }
 }
 
-// MARK: - Curated Catalog of 18 High-Craft Dual-Mode Themes
+// MARK: - Curated Catalog of 27 Dual-Mode Themes (9 Lumen Design System Themes + 18 Classic Themes Below)
 
 public enum ThemeCatalog {
-    public static let defaultThemeId = "studio"
+    public static let defaultThemeId = "lumen"
 
     public static func theme(id: String?) -> AppTheme {
         guard let id, let match = allThemes.first(where: { $0.id == id }) else {
-            return studio
+            return lumen
         }
         return match
     }
@@ -526,7 +662,21 @@ public enum ThemeCatalog {
         category == .all ? allThemes : allThemes.filter { $0.category == category }
     }
 
-    public static let allThemes: [AppTheme] = [
+    /// Primary Lumen Design System themes listed first across Theme Studio & Settings.
+    public static let lumenThemes: [AppTheme] = [
+        lumen,
+        goldenHour,
+        gridline,
+        billboard,
+        gallery,
+        daylight,
+        quietPage,
+        compass,
+        elemental
+    ]
+
+    /// Preserved classic themes kept directly below the Lumen themes.
+    public static let classicThemes: [AppTheme] = [
         // Editorial & Native (4)
         studio,
         braunSwiss,
@@ -551,7 +701,355 @@ public enum ThemeCatalog {
         amberTerminal
     ]
 
-    // MARK: 1. Studio (Default — Apple Liquid Glass + OpenAI Quiet Restraint)
+    public static let allThemes: [AppTheme] = lumenThemes + classicThemes
+
+    // MARK: - Lumen Design System Themes (9)
+
+    // MARK: L1. Lumen (Default — Everything)
+    public static let lumen = AppTheme(
+        id: "lumen",
+        name: "Lumen",
+        tagline: "White, hairlines, quiet — foil on the keys",
+        category: .lumen,
+        traits: ThemeStyleTraits(
+            titleFont: .system, bodyFont: .system,
+            customTitleFontName: "Geist", customBodyFontName: "Geist",
+            titleWeightValue: 500, titleTracking: -0.01,
+            materialStyle: .cleanFlat,
+            panelCornerRadius: 12, cardCornerRadius: 10, controlCornerRadius: 8,
+            borderWidth: 1, prefersGlassChrome: false
+        ),
+        light: ThemeModePalette(
+            backdropScrimHex: "#E8ECF3", backdropOpacity: 0.24, backdropOpaqueHex: "#ECEFF4",
+            panelSurfaceHex: "#FFFFFF", panelHeaderHex: "#F5F6F8", inputBackgroundHex: "#F5F6F8",
+            subtleFillHex: "#F5F6F8", borderHex: "#E1E3E8", strongBorderHex: "#5B6070",
+            textPrimaryHex: "#0E0F12", textSecondaryHex: "#5B6070", textTertiaryHex: "#7B8094",
+            accentHex: "#0E0F12", accentTextHex: "#FFFFFF", iconAccentHex: "#4B55C8",
+            glassTintHex: "#FFFFFF", gridDotHex: "#4B55C8", shadowOpacity: 0.16
+        ),
+        dark: ThemeModePalette(
+            backdropScrimHex: "#0C0E13", backdropOpacity: 0.44, backdropOpaqueHex: "#111318",
+            panelSurfaceHex: "#1C1F26", panelHeaderHex: "#15181E", inputBackgroundHex: "#111318",
+            subtleFillHex: "#15181F", borderHex: "#2C303A", strongBorderHex: "#8B93A3",
+            textPrimaryHex: "#F4F5F7", textSecondaryHex: "#A7ADBA", textTertiaryHex: "#7F8696",
+            accentHex: "#F4F5F7", accentTextHex: "#111318", iconAccentHex: "#8C93F0",
+            glassTintHex: "#1C1F26", gridDotHex: "#8C93F0", shadowOpacity: 0.46
+        ),
+        cardPresets: [
+            CardColorPreset(id: "lumen-white", name: "Lumen", backgroundHex: "#FFFFFF", foregroundHex: "#0E0F12", darkBackgroundHex: "#1C1F26", darkForegroundHex: "#F4F5F7"),
+            CardColorPreset(id: "lumen-tint", name: "Tint", backgroundHex: "#F5F6F8", foregroundHex: "#0E0F12", darkBackgroundHex: "#15181F", darkForegroundHex: "#F4F5F7"),
+            CardColorPreset(id: "lumen-indigo", name: "Iris", backgroundHex: "#EEF0FC", foregroundHex: "#1F2670", darkBackgroundHex: "#202442", darkForegroundHex: "#E4E7FF"),
+            CardColorPreset(id: "lumen-graphite", name: "Graphite", backgroundHex: "#1C1F26", foregroundHex: "#F4F5F7", darkBackgroundHex: "#111318", darkForegroundHex: "#F4F5F7")
+        ]
+    )
+
+    // MARK: L2. Golden Hour (Life — Light: Golden Hour / Dark: Dusk)
+    public static let goldenHour = AppTheme(
+        id: "golden-hour",
+        name: "Golden Hour",
+        tagline: "A soft muted sunrise — round corners & friendly serif",
+        category: .lumen,
+        traits: ThemeStyleTraits(
+            titleFont: .serif, bodyFont: .rounded,
+            customTitleFontName: "Fraunces-Medium", customBodyFontName: "Nunito ExtraLight",
+            titleWeightValue: 500, titleTracking: -0.01,
+            materialStyle: .cleanFlat,
+            panelCornerRadius: 18, cardCornerRadius: 18, controlCornerRadius: 8,
+            borderWidth: 1, prefersGlassChrome: false
+        ),
+        light: ThemeModePalette(
+            backdropScrimHex: "#F8F0EA", backdropOpacity: 0.28, backdropOpaqueHex: "#F5E4DC",
+            panelSurfaceHex: "#FFFFFF", panelHeaderHex: "#FBF4EC", inputBackgroundHex: "#FFF6EF",
+            subtleFillHex: "#FFF6EF", borderHex: "#EBDDD3", strongBorderHex: "#75505E",
+            textPrimaryHex: "#3A1F2B", textSecondaryHex: "#75505E", textTertiaryHex: "#9A7482",
+            accentHex: "#C9410C", accentTextHex: "#FFFFFF", iconAccentHex: "#D9480F",
+            glassTintHex: "#FFF6EF", gridDotHex: "#D9480F", shadowOpacity: 0.14
+        ),
+        dark: ThemeModePalette(
+            backdropScrimHex: "#1B0F23", backdropOpacity: 0.46, backdropOpaqueHex: "#2B1836",
+            panelSurfaceHex: "#3A2447", panelHeaderHex: "#2F1C3B", inputBackgroundHex: "#2B1836",
+            subtleFillHex: "#2E1A3A", borderHex: "#55386A", strongBorderHex: "#B58CE8",
+            textPrimaryHex: "#FFF1E6", textSecondaryHex: "#D9C2DD", textTertiaryHex: "#AD93B5",
+            accentHex: "#FF9E7A", accentTextHex: "#2B1836", iconAccentHex: "#FF9E7A",
+            glassTintHex: "#3A2447", gridDotHex: "#FF9E7A", shadowOpacity: 0.48
+        ),
+        cardPresets: [
+            CardColorPreset(id: "gh-sun", name: "Sunrise", backgroundHex: "#FFFFFF", foregroundHex: "#3A1F2B", darkBackgroundHex: "#3A2447", darkForegroundHex: "#FFF1E6"),
+            CardColorPreset(id: "gh-peach", name: "Apricot", backgroundHex: "#FFF6EF", foregroundHex: "#3A1F2B", darkBackgroundHex: "#442847", darkForegroundHex: "#FFF1E6"),
+            CardColorPreset(id: "gh-blush", name: "Blush", backgroundHex: "#F5E4DC", foregroundHex: "#3A1F2B", darkBackgroundHex: "#4A2538", darkForegroundHex: "#FFEFE8"),
+            CardColorPreset(id: "gh-dusk", name: "Dusk", backgroundHex: "#3A2447", foregroundHex: "#FFF1E6", darkBackgroundHex: "#2B1836", darkForegroundHex: "#FFF1E6")
+        ]
+    )
+
+    // MARK: L3. Gridline (Builder)
+    public static let gridline = AppTheme(
+        id: "gridline",
+        name: "Gridline",
+        tagline: "Light and exact — mono headings & cobalt blue",
+        category: .lumen,
+        traits: ThemeStyleTraits(
+            titleFont: .monospaced, bodyFont: .system,
+            customTitleFontName: "JetBrainsMono-Bold", customBodyFontName: "Geist",
+            titleWeightValue: 700, titleTracking: -0.01,
+            materialStyle: .cleanFlat,
+            panelCornerRadius: 8, cardCornerRadius: 6, controlCornerRadius: 6,
+            borderWidth: 1, prefersGlassChrome: false
+        ),
+        light: ThemeModePalette(
+            backdropScrimHex: "#E4E9F1", backdropOpacity: 0.28, backdropOpaqueHex: "#F7F8FA",
+            panelSurfaceHex: "#FFFFFF", panelHeaderHex: "#F7F8FA", inputBackgroundHex: "#F1F4F9",
+            subtleFillHex: "#F1F4F9", borderHex: "#D5DAE3", strongBorderHex: "#4B5568",
+            textPrimaryHex: "#0B1020", textSecondaryHex: "#4B5568", textTertiaryHex: "#737F96",
+            accentHex: "#2B5BFF", accentTextHex: "#FFFFFF", iconAccentHex: "#2B5BFF",
+            glassTintHex: "#FFFFFF", gridDotHex: "#2B5BFF", shadowOpacity: 0.16
+        ),
+        dark: ThemeModePalette(
+            backdropScrimHex: "#080A0F", backdropOpacity: 0.48, backdropOpaqueHex: "#0C0F14",
+            panelSurfaceHex: "#151A22", panelHeaderHex: "#10141B", inputBackgroundHex: "#0C0F14",
+            subtleFillHex: "#0E1218", borderHex: "#2A323D", strongBorderHex: "#7D8B9F",
+            textPrimaryHex: "#E6EDF3", textSecondaryHex: "#9BA7B4", textTertiaryHex: "#73808E",
+            accentHex: "#668BFF", accentTextHex: "#0B1020", iconAccentHex: "#668BFF",
+            glassTintHex: "#151A22", gridDotHex: "#668BFF", shadowOpacity: 0.48
+        ),
+        cardPresets: [
+            CardColorPreset(id: "grid-white", name: "Grid", backgroundHex: "#FFFFFF", foregroundHex: "#0B1020", darkBackgroundHex: "#151A22", darkForegroundHex: "#E6EDF3"),
+            CardColorPreset(id: "grid-slate", name: "Cool Tint", backgroundHex: "#F1F4F9", foregroundHex: "#0B1020", darkBackgroundHex: "#1B222E", darkForegroundHex: "#E6EDF3"),
+            CardColorPreset(id: "grid-blue", name: "Cobalt", backgroundHex: "#E9EEFF", foregroundHex: "#0E2366", darkBackgroundHex: "#18244A", darkForegroundHex: "#E8EEFF"),
+            CardColorPreset(id: "grid-night", name: "Night Shift", backgroundHex: "#151A22", foregroundHex: "#E6EDF3", darkBackgroundHex: "#0C0F14", darkForegroundHex: "#E6EDF3")
+        ]
+    )
+
+    // MARK: L4. Billboard (Marketer)
+    public static let billboard = AppTheme(
+        id: "billboard",
+        name: "Billboard",
+        tagline: "Electric blue & yellow — bold display, crisp white cards",
+        category: .lumen,
+        traits: ThemeStyleTraits(
+            titleFont: .system, bodyFont: .system,
+            customTitleFontName: "Unbounded-Bold", customBodyFontName: "Geist",
+            titleWeightValue: 700, titleTracking: -0.01,
+            materialStyle: .cleanFlat,
+            panelCornerRadius: 14, cardCornerRadius: 12, controlCornerRadius: 8,
+            borderWidth: 1, prefersGlassChrome: false
+        ),
+        light: ThemeModePalette(
+            backdropScrimHex: "#14238C", backdropOpacity: 0.30, backdropOpaqueHex: "#E8ECFF",
+            panelSurfaceHex: "#FFFFFF", panelHeaderHex: "#F1F3FF", inputBackgroundHex: "#F1F3FF",
+            subtleFillHex: "#F1F3FF", borderHex: "#D9DDF0", strongBorderHex: "#4A4E5C",
+            textPrimaryHex: "#111218", textSecondaryHex: "#4A4E5C", textTertiaryHex: "#72778A",
+            accentHex: "#2747F5", accentTextHex: "#FFFFFF", iconAccentHex: "#2747F5",
+            glassTintHex: "#FFFFFF", gridDotHex: "#2747F5", shadowOpacity: 0.18
+        ),
+        dark: ThemeModePalette(
+            backdropScrimHex: "#0B0E1E", backdropOpacity: 0.50, backdropOpaqueHex: "#0F1324",
+            panelSurfaceHex: "#171C33", panelHeaderHex: "#12172B", inputBackgroundHex: "#0F1324",
+            subtleFillHex: "#12172B", borderHex: "#2F3866", strongBorderHex: "#8FA0FF",
+            textPrimaryHex: "#F5F7FF", textSecondaryHex: "#B7C0E6", textTertiaryHex: "#8691BD",
+            accentHex: "#FFD84D", accentTextHex: "#111218", iconAccentHex: "#FFD84D",
+            glassTintHex: "#171C33", gridDotHex: "#FFD84D", shadowOpacity: 0.50
+        ),
+        cardPresets: [
+            CardColorPreset(id: "bb-white", name: "Poster", backgroundHex: "#FFFFFF", foregroundHex: "#111218", darkBackgroundHex: "#171C33", darkForegroundHex: "#F5F7FF"),
+            CardColorPreset(id: "bb-tint", name: "Periwinkle", backgroundHex: "#F1F3FF", foregroundHex: "#111218", darkBackgroundHex: "#1F264A", darkForegroundHex: "#F5F7FF"),
+            CardColorPreset(id: "bb-gold", name: "Marquee", backgroundHex: "#FFF6D1", foregroundHex: "#332600", darkBackgroundHex: "#332B12", darkForegroundHex: "#FFF5CC"),
+            CardColorPreset(id: "bb-cobalt", name: "Electric", backgroundHex: "#2747F5", foregroundHex: "#FFFFFF", darkBackgroundHex: "#1D36BF", darkForegroundHex: "#FFFFFF")
+        ]
+    )
+
+    // MARK: L5. Gallery (Designer)
+    public static let gallery = AppTheme(
+        id: "gallery",
+        name: "Gallery",
+        tagline: "Gallery white, generous corners & cobalt indigo mark",
+        category: .lumen,
+        traits: ThemeStyleTraits(
+            titleFont: .system, bodyFont: .system,
+            customTitleFontName: "Syne-Bold", customBodyFontName: "Geist",
+            titleWeightValue: 700, titleTracking: -0.01,
+            materialStyle: .cleanFlat,
+            panelCornerRadius: 16, cardCornerRadius: 16, controlCornerRadius: 8,
+            borderWidth: 1, prefersGlassChrome: false
+        ),
+        light: ThemeModePalette(
+            backdropScrimHex: "#FBF9F6", backdropOpacity: 0.28, backdropOpaqueHex: "#F6F3EE",
+            panelSurfaceHex: "#FFFFFF", panelHeaderHex: "#FBF9F6", inputBackgroundHex: "#F6F3EE",
+            subtleFillHex: "#F6F3EE", borderHex: "#E7E3DC", strongBorderHex: "#5B5A60",
+            textPrimaryHex: "#1B1B1F", textSecondaryHex: "#5B5A60", textTertiaryHex: "#828189",
+            accentHex: "#1B1B1F", accentTextHex: "#FFFFFF", iconAccentHex: "#3D3BF3",
+            glassTintHex: "#FFFFFF", gridDotHex: "#3D3BF3", shadowOpacity: 0.14
+        ),
+        dark: ThemeModePalette(
+            backdropScrimHex: "#0E0E12", backdropOpacity: 0.48, backdropOpaqueHex: "#151519",
+            panelSurfaceHex: "#1F1F24", panelHeaderHex: "#18181D", inputBackgroundHex: "#151519",
+            subtleFillHex: "#18181D", borderHex: "#32323A", strongBorderHex: "#9A99A6",
+            textPrimaryHex: "#F6F3EE", textSecondaryHex: "#B0AEA8", textTertiaryHex: "#85837E",
+            accentHex: "#F6F3EE", accentTextHex: "#151519", iconAccentHex: "#817FFF",
+            glassTintHex: "#1F1F24", gridDotHex: "#817FFF", shadowOpacity: 0.48
+        ),
+        cardPresets: [
+            CardColorPreset(id: "gal-white", name: "Canvas", backgroundHex: "#FFFFFF", foregroundHex: "#1B1B1F", darkBackgroundHex: "#1F1F24", darkForegroundHex: "#F6F3EE"),
+            CardColorPreset(id: "gal-stone", name: "Plaster", backgroundHex: "#F6F3EE", foregroundHex: "#1B1B1F", darkBackgroundHex: "#27272E", darkForegroundHex: "#F6F3EE"),
+            CardColorPreset(id: "gal-indigo", name: "Studio Blue", backgroundHex: "#ECECFE", foregroundHex: "#1B1A6E", darkBackgroundHex: "#21204A", darkForegroundHex: "#EBEBFF"),
+            CardColorPreset(id: "gal-darkroom", name: "Darkroom", backgroundHex: "#1B1B1F", foregroundHex: "#F6F3EE", darkBackgroundHex: "#141418", darkForegroundHex: "#F6F3EE")
+        ]
+    )
+
+    // MARK: L6. Daylight (Seller)
+    public static let daylight = AppTheme(
+        id: "daylight",
+        name: "Daylight",
+        tagline: "Sky and clear blue — friendly, open & rounded",
+        category: .lumen,
+        traits: ThemeStyleTraits(
+            titleFont: .rounded, bodyFont: .system,
+            customTitleFontName: "InstrumentSans-SemiBold", customBodyFontName: "Geist",
+            titleWeightValue: 600, titleTracking: -0.01,
+            materialStyle: .cleanFlat,
+            panelCornerRadius: 16, cardCornerRadius: 16, controlCornerRadius: 8,
+            borderWidth: 1, prefersGlassChrome: false
+        ),
+        light: ThemeModePalette(
+            backdropScrimHex: "#DCE8FB", backdropOpacity: 0.30, backdropOpaqueHex: "#EAF2FF",
+            panelSurfaceHex: "#FFFFFF", panelHeaderHex: "#EAF2FF", inputBackgroundHex: "#F1F6FF",
+            subtleFillHex: "#F1F6FF", borderHex: "#DCE6F6", strongBorderHex: "#4A5878",
+            textPrimaryHex: "#14213D", textSecondaryHex: "#4A5878", textTertiaryHex: "#7281A3",
+            accentHex: "#1F5FE0", accentTextHex: "#FFFFFF", iconAccentHex: "#1F5FE0",
+            glassTintHex: "#FFFFFF", gridDotHex: "#1F5FE0", shadowOpacity: 0.14
+        ),
+        dark: ThemeModePalette(
+            backdropScrimHex: "#0A111F", backdropOpacity: 0.48, backdropOpaqueHex: "#0E1626",
+            panelSurfaceHex: "#162238", panelHeaderHex: "#111B2E", inputBackgroundHex: "#0E1626",
+            subtleFillHex: "#111B2E", borderHex: "#2A3C5E", strongBorderHex: "#87A5D6",
+            textPrimaryHex: "#EEF4FF", textSecondaryHex: "#A9BCDF", textTertiaryHex: "#7F95BD",
+            accentHex: "#6BA2FF", accentTextHex: "#0B162C", iconAccentHex: "#6BA2FF",
+            glassTintHex: "#162238", gridDotHex: "#6BA2FF", shadowOpacity: 0.48
+        ),
+        cardPresets: [
+            CardColorPreset(id: "day-white", name: "Cloud", backgroundHex: "#FFFFFF", foregroundHex: "#14213D", darkBackgroundHex: "#162238", darkForegroundHex: "#EEF4FF"),
+            CardColorPreset(id: "day-sky", name: "Sky", backgroundHex: "#F1F6FF", foregroundHex: "#14213D", darkBackgroundHex: "#1B2A45", darkForegroundHex: "#EEF4FF"),
+            CardColorPreset(id: "day-cream", name: "Handshake", backgroundHex: "#FFF4D9", foregroundHex: "#3D2B08", darkBackgroundHex: "#332B19", darkForegroundHex: "#FFF4D9"),
+            CardColorPreset(id: "day-navy", name: "Harbor", backgroundHex: "#14213D", foregroundHex: "#EEF4FF", darkBackgroundHex: "#0E1626", darkForegroundHex: "#EEF4FF")
+        ]
+    )
+
+    // MARK: L7. Quiet Page (Writer)
+    public static let quietPage = AppTheme(
+        id: "quiet-page",
+        name: "Quiet Page",
+        tagline: "Ivory paper, slate ink, terracotta mark & warm reading serif",
+        category: .lumen,
+        traits: ThemeStyleTraits(
+            titleFont: .serif, bodyFont: .serif,
+            customTitleFontName: "Newsreader 16pt 18pt", customBodyFontName: "Newsreader 16pt 18pt",
+            titleWeightValue: 500, titleTracking: -0.01,
+            materialStyle: .cleanFlat,
+            panelCornerRadius: 12, cardCornerRadius: 10, controlCornerRadius: 8,
+            borderWidth: 1, prefersGlassChrome: false
+        ),
+        light: ThemeModePalette(
+            backdropScrimHex: "#F6F3EC", backdropOpacity: 0.26, backdropOpaqueHex: "#FAF8F3",
+            panelSurfaceHex: "#FFFFFF", panelHeaderHex: "#FAF8F3", inputBackgroundHex: "#F6F3EC",
+            subtleFillHex: "#F6F3EC", borderHex: "#E6E1D6", strongBorderHex: "#66635B",
+            textPrimaryHex: "#1F1E1B", textSecondaryHex: "#66635B", textTertiaryHex: "#8A867C",
+            accentHex: "#1F1E1B", accentTextHex: "#FFFFFF", iconAccentHex: "#B5573A",
+            glassTintHex: "#FFFFFF", gridDotHex: "#B5573A", shadowOpacity: 0.13
+        ),
+        dark: ThemeModePalette(
+            backdropScrimHex: "#12100E", backdropOpacity: 0.48, backdropOpaqueHex: "#1A1815",
+            panelSurfaceHex: "#24211D", panelHeaderHex: "#1D1B18", inputBackgroundHex: "#1A1815",
+            subtleFillHex: "#1E1B18", borderHex: "#39342D", strongBorderHex: "#A39B8D",
+            textPrimaryHex: "#F4EFE6", textSecondaryHex: "#B8B0A2", textTertiaryHex: "#8D8578",
+            accentHex: "#F4EFE6", accentTextHex: "#1A1815", iconAccentHex: "#E0866B",
+            glassTintHex: "#24211D", gridDotHex: "#E0866B", shadowOpacity: 0.48
+        ),
+        cardPresets: [
+            CardColorPreset(id: "qp-folio", name: "Folio", backgroundHex: "#FFFFFF", foregroundHex: "#1F1E1B", darkBackgroundHex: "#24211D", darkForegroundHex: "#F4EFE6"),
+            CardColorPreset(id: "qp-ivory", name: "Ivory", backgroundHex: "#F6F3EC", foregroundHex: "#1F1E1B", darkBackgroundHex: "#2C2823", darkForegroundHex: "#F4EFE6"),
+            CardColorPreset(id: "qp-clay", name: "Terracotta", backgroundHex: "#F7EAE5", foregroundHex: "#5A2416", darkBackgroundHex: "#3B241E", darkForegroundHex: "#F9EAE5"),
+            CardColorPreset(id: "qp-ink", name: "Ink", backgroundHex: "#1F1E1B", foregroundHex: "#F4EFE6", darkBackgroundHex: "#171512", darkForegroundHex: "#F4EFE6")
+        ]
+    )
+
+    // MARK: L8. Compass (Leader)
+    public static let compass = AppTheme(
+        id: "compass",
+        name: "Compass",
+        tagline: "White, navy & brass — executive, sharp 3 px corners",
+        category: .lumen,
+        traits: ThemeStyleTraits(
+            titleFont: .serif, bodyFont: .system,
+            customTitleFontName: "CrimsonPro-SemiBold", customBodyFontName: "Geist",
+            titleWeightValue: 600, titleTracking: -0.01,
+            materialStyle: .cleanFlat,
+            panelCornerRadius: 5, cardCornerRadius: 3, controlCornerRadius: 4,
+            borderWidth: 1, prefersGlassChrome: false
+        ),
+        light: ThemeModePalette(
+            backdropScrimHex: "#12284C", backdropOpacity: 0.28, backdropOpaqueHex: "#ECEFF5",
+            panelSurfaceHex: "#FFFFFF", panelHeaderHex: "#F5F7FA", inputBackgroundHex: "#F5F7FA",
+            subtleFillHex: "#F5F7FA", borderHex: "#D4DAE4", strongBorderHex: "#4A5A75",
+            textPrimaryHex: "#12284C", textSecondaryHex: "#4A5A75", textTertiaryHex: "#73829C",
+            accentHex: "#12284C", accentTextHex: "#FFFFFF", iconAccentHex: "#A8831C",
+            glassTintHex: "#FFFFFF", gridDotHex: "#A8831C", shadowOpacity: 0.16
+        ),
+        dark: ThemeModePalette(
+            backdropScrimHex: "#09101E", backdropOpacity: 0.50, backdropOpaqueHex: "#0E182B",
+            panelSurfaceHex: "#16233C", panelHeaderHex: "#111C31", inputBackgroundHex: "#0E182B",
+            subtleFillHex: "#111C31", borderHex: "#2A3E63", strongBorderHex: "#89A0C7",
+            textPrimaryHex: "#F0F4FA", textSecondaryHex: "#A9B8D1", textTertiaryHex: "#7D8FA8",
+            accentHex: "#E3C766", accentTextHex: "#122038", iconAccentHex: "#E3C766",
+            glassTintHex: "#16233C", gridDotHex: "#E3C766", shadowOpacity: 0.50
+        ),
+        cardPresets: [
+            CardColorPreset(id: "cmp-white", name: "Ledger", backgroundHex: "#FFFFFF", foregroundHex: "#12284C", darkBackgroundHex: "#16233C", darkForegroundHex: "#F0F4FA"),
+            CardColorPreset(id: "cmp-tint", name: "Slate", backgroundHex: "#F5F7FA", foregroundHex: "#12284C", darkBackgroundHex: "#1C2C4A", darkForegroundHex: "#F0F4FA"),
+            CardColorPreset(id: "cmp-brass", name: "Brass", backgroundHex: "#F9F3DF", foregroundHex: "#3B2D07", darkBackgroundHex: "#332B15", darkForegroundHex: "#FBF3DA"),
+            CardColorPreset(id: "cmp-navy", name: "Navy", backgroundHex: "#12284C", foregroundHex: "#F0F4FA", darkBackgroundHex: "#0E182B", darkForegroundHex: "#F0F4FA")
+        ]
+    )
+
+    // MARK: L9. Elemental (Gamer)
+    public static let elemental = AppTheme(
+        id: "elemental",
+        name: "Elemental",
+        tagline: "Stone, ember & moss — built for long campaigns",
+        category: .lumen,
+        traits: ThemeStyleTraits(
+            titleFont: .serif, bodyFont: .system,
+            customTitleFontName: "Cinzel-SemiBold", customBodyFontName: "Geist",
+            titleWeightValue: 600, titleTracking: 0.0,
+            materialStyle: .cleanFlat,
+            panelCornerRadius: 12, cardCornerRadius: 10, controlCornerRadius: 8,
+            borderWidth: 1, prefersGlassChrome: false
+        ),
+        light: ThemeModePalette(
+            backdropScrimHex: "#EAE5D9", backdropOpacity: 0.28, backdropOpaqueHex: "#F4F1EA",
+            panelSurfaceHex: "#FFFFFF", panelHeaderHex: "#F4F1EA", inputBackgroundHex: "#ECE8DE",
+            subtleFillHex: "#ECE8DE", borderHex: "#D8D3C6", strongBorderHex: "#525B56",
+            textPrimaryHex: "#1B201E", textSecondaryHex: "#525B56", textTertiaryHex: "#7A847E",
+            accentHex: "#C54B12", accentTextHex: "#FFFFFF", iconAccentHex: "#C54B12",
+            glassTintHex: "#FFFFFF", gridDotHex: "#C54B12", shadowOpacity: 0.16
+        ),
+        dark: ThemeModePalette(
+            backdropScrimHex: "#0A0E0C", backdropOpacity: 0.50, backdropOpaqueHex: "#1B201E",
+            panelSurfaceHex: "#262E2B", panelHeaderHex: "#1F2623", inputBackgroundHex: "#1B201E",
+            subtleFillHex: "#1B201E", borderHex: "#3F4A45", strongBorderHex: "#93A39B",
+            textPrimaryHex: "#F3EDE0", textSecondaryHex: "#B9C2BB", textTertiaryHex: "#8B968F",
+            accentHex: "#FF8A4C", accentTextHex: "#1B140C", iconAccentHex: "#FF8A4C",
+            glassTintHex: "#262E2B", gridDotHex: "#FF8A4C", glowHex: "#FF8A4C", shadowOpacity: 0.52
+        ),
+        cardPresets: [
+            CardColorPreset(id: "elm-stone", name: "Moss Stone", backgroundHex: "#262E2B", foregroundHex: "#F3EDE0", darkBackgroundHex: "#262E2B", darkForegroundHex: "#F3EDE0"),
+            CardColorPreset(id: "elm-parchment", name: "Parchment", backgroundHex: "#F4F1EA", foregroundHex: "#1B201E", darkBackgroundHex: "#2E3733", darkForegroundHex: "#F3EDE0"),
+            CardColorPreset(id: "elm-ember", name: "Ember", backgroundHex: "#FBECE3", foregroundHex: "#59220A", darkBackgroundHex: "#3D261C", darkForegroundHex: "#FBECE3"),
+            CardColorPreset(id: "elm-obsidian", name: "Spire", backgroundHex: "#1B201E", foregroundHex: "#F3EDE0", darkBackgroundHex: "#151917", darkForegroundHex: "#F3EDE0")
+        ]
+    )
+
+    // MARK: - Classic Themes (18 — Preserved Below Lumen Themes)
+
+    // MARK: 1. Studio (Apple Liquid Glass + OpenAI Quiet Restraint)
     public static let studio = AppTheme(
         id: "studio",
         name: "Studio",

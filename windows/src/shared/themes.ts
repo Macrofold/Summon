@@ -1,5 +1,5 @@
-// All 18 dual-mode Light/Dark themes & Terminal ANSI palettes mirroring Summon/Models/AppTheme.swift
-// and Summon/Engine/TerminalSessionManager.swift verbatim.
+// All 27 dual-mode Light/Dark themes (9 Lumen + 18 Classic) & Terminal ANSI palettes mirroring
+// Summon/Models/AppTheme.swift and Summon/Engine/TerminalSessionManager.swift verbatim.
 
 import {
   CardColorPreset,
@@ -7,9 +7,11 @@ import {
   PRESET_MIST,
   PRESET_PORCELAIN,
   PRESET_SLATE,
+  PRESET_THEME_DEFAULT,
   hexToRgba,
   normalizeHex,
   relativeLuminance,
+  resolveCardColors,
 } from './colorPalette';
 import {
   BackdropBlurStyle,
@@ -22,9 +24,10 @@ import {
   ThemeOverrides,
 } from './types';
 
-export type ThemeCategory = 'All' | 'Editorial' | 'Classics' | 'Nature' | 'Expressive';
+export type ThemeCategory = 'All' | 'Lumen' | 'Editorial' | 'Classics' | 'Nature' | 'Expressive';
 export const THEME_CATEGORIES: readonly ThemeCategory[] = [
   'All',
+  'Lumen',
   'Editorial',
   'Classics',
   'Nature',
@@ -36,6 +39,9 @@ export type ColorSchemeMode = 'light' | 'dark';
 export interface ThemeStyleTraits {
   titleFont: ThemeFontStyle;
   bodyFont: ThemeFontStyle;
+  customTitleFontFamily?: string;
+  customBodyFontFamily?: string;
+  titleWeight?: number;
   materialStyle: ThemeMaterialStyle;
   panelCornerRadius: number;
   cardCornerRadius: number;
@@ -59,6 +65,8 @@ export interface ThemeModePalette {
   textTertiaryHex: string;
   accentHex: string;
   accentTextHex: string;
+  /** Semantic icon/badge/token accent (distinct from neutral ink CTA fill in Lumen, Gallery, Quiet Page & Compass). */
+  iconAccentHex?: string;
   glassTintHex: string;
   gridDotHex: string;
   glowHex: string | null;
@@ -85,14 +93,29 @@ export interface ResolvedTheme {
   isDark: boolean;
 }
 
-export const DEFAULT_THEME_ID = 'studio';
+export const DEFAULT_THEME_ID = 'lumen';
 
 export const FONT_FAMILY_MAP: Record<ThemeFontStyle, string> = {
-  system: "'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, sans-serif",
-  serif: "Georgia, 'Cambria', 'Times New Roman', serif",
-  rounded: "'Segoe UI Variable Display', 'Segoe UI', 'Nunito', system-ui, sans-serif",
-  monospaced: "'Cascadia Mono', 'Consolas', 'Courier New', monospace",
+  system: "'Geist', 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, sans-serif",
+  serif: "'Newsreader', Georgia, 'Cambria', 'Times New Roman', serif",
+  rounded: "'Nunito', 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif",
+  monospaced: "'Geist Mono', 'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace",
 };
+
+export function getIconAccentHex(palette: ThemeModePalette): string {
+  return palette.iconAccentHex ?? palette.accentHex;
+}
+
+/** True for gradient/glass finishes that render the GPU cursor-follow sheen effect on hover. */
+export function supportsPointerSheen(material: ThemeMaterialStyle): boolean {
+  return (
+    material === 'clearGlass' ||
+    material === 'frostedGlass' ||
+    material === 'luminousGlass' ||
+    material === 'prismGlass' ||
+    material === 'industrialMatte'
+  );
+}
 
 export interface StyleHoverMeta {
   displayName: string;
@@ -148,6 +171,7 @@ export const BACKDROP_BLUR_META: Record<BackdropBlurStyle, StyleHoverMeta> = {
 };
 
 export const MATERIAL_STYLE_LABELS: Record<ThemeMaterialStyle, string> = {
+  cleanFlat: 'Clean Flat',
   clearGlass: 'Clear Glass',
   frostedGlass: 'Frosted Glass',
   luminousGlass: 'Smoked Glass',
@@ -158,6 +182,13 @@ export const MATERIAL_STYLE_LABELS: Record<ThemeMaterialStyle, string> = {
 };
 
 export const MATERIAL_STYLE_META: Record<ThemeMaterialStyle, StyleHoverMeta> = {
+  cleanFlat: {
+    displayName: 'Clean Flat',
+    shortDescription: 'Crisp matte Lumen surface + quiet 1 px hairline border',
+    detailedDescription: 'Quiet, zero-clutter flat Lumen canvas surface with calibrated elevation shadows and razor-sharp 1 px hairline borders.',
+    lucideIcon: 'Square',
+    tags: ['Lumen Default', 'Crisp Hairline', 'Zero Blur Cost'],
+  },
   clearGlass: {
     displayName: 'Clear Glass',
     shortDescription: 'Ultra-translucent live glass + bright crystal rim',
@@ -210,6 +241,7 @@ export const MATERIAL_STYLE_META: Record<ThemeMaterialStyle, StyleHoverMeta> = {
 };
 
 export const ALL_MATERIAL_STYLES: readonly ThemeMaterialStyle[] = [
+  'cleanFlat',
   'clearGlass',
   'frostedGlass',
   'luminousGlass',
@@ -340,10 +372,10 @@ export interface TerminalAnsiPalette {
 }
 
 export const TERMINAL_ANSI_DARK: TerminalAnsiPalette = {
-  background: '#161821',
-  foreground: '#E0E8F7',
-  cursor: '#7AA3F7',
-  cursorAccent: '#161821',
+  background: '#0E1116',
+  foreground: '#E6ECF5',
+  cursor: '#2BD67B',
+  cursorAccent: '#0E1116',
   selectionBackground: 'rgba(122, 162, 247, 0.32)',
   black: '#24283B',
   red: '#F7768E',
@@ -387,7 +419,387 @@ export const TERMINAL_ANSI_LIGHT: TerminalAnsiPalette = {
   brightWhite: '#24292F',
 };
 
-// MARK: - Curated Catalog of 18 Dual-Mode Themes
+// MARK: - Curated Catalog of 27 Dual-Mode Themes (9 Lumen Design System Themes First + 18 Classic Themes Below)
+
+export const THEME_LUMEN: AppTheme = {
+  id: 'lumen',
+  name: 'Lumen',
+  tagline: 'White, hairlines, quiet — foil on the keys',
+  category: 'Lumen',
+  traits: {
+    titleFont: 'system',
+    bodyFont: 'system',
+    customTitleFontFamily: "'Geist', 'Segoe UI Variable', system-ui, sans-serif",
+    customBodyFontFamily: "'Geist', 'Segoe UI Variable', system-ui, sans-serif",
+    titleWeight: 500,
+    materialStyle: 'cleanFlat',
+    panelCornerRadius: 12,
+    cardCornerRadius: 10,
+    controlCornerRadius: 8,
+    borderWidth: 1,
+    prefersGlassChrome: false,
+  },
+  light: {
+    backdropScrimHex: '#E8ECF3', backdropOpacity: 0.24, backdropOpaqueHex: '#ECEFF4',
+    panelSurfaceHex: '#FFFFFF', panelHeaderHex: '#F5F6F8', inputBackgroundHex: '#F5F6F8',
+    subtleFillHex: '#F5F6F8', borderHex: '#E1E3E8', strongBorderHex: '#5B6070',
+    textPrimaryHex: '#0E0F12', textSecondaryHex: '#5B6070', textTertiaryHex: '#7B8094',
+    accentHex: '#0E0F12', accentTextHex: '#FFFFFF', iconAccentHex: '#4B55C8',
+    glassTintHex: '#FFFFFF', gridDotHex: '#4B55C8', glowHex: null, shadowOpacity: 0.16,
+  },
+  dark: {
+    backdropScrimHex: '#0C0E13', backdropOpacity: 0.44, backdropOpaqueHex: '#111318',
+    panelSurfaceHex: '#1C1F26', panelHeaderHex: '#15181E', inputBackgroundHex: '#111318',
+    subtleFillHex: '#15181F', borderHex: '#2C303A', strongBorderHex: '#8B93A3',
+    textPrimaryHex: '#F4F5F7', textSecondaryHex: '#A7ADBA', textTertiaryHex: '#7F8696',
+    accentHex: '#F4F5F7', accentTextHex: '#111318', iconAccentHex: '#8C93F0',
+    glassTintHex: '#1C1F26', gridDotHex: '#8C93F0', glowHex: null, shadowOpacity: 0.46,
+  },
+  cardPresets: [
+    { id: 'lumen-white', name: 'Lumen', backgroundHex: '#FFFFFF', foregroundHex: '#0E0F12', darkBackgroundHex: '#1C1F26', darkForegroundHex: '#F4F5F7' },
+    { id: 'lumen-tint', name: 'Tint', backgroundHex: '#F5F6F8', foregroundHex: '#0E0F12', darkBackgroundHex: '#15181F', darkForegroundHex: '#F4F5F7' },
+    { id: 'lumen-indigo', name: 'Iris', backgroundHex: '#EEF0FC', foregroundHex: '#1F2670', darkBackgroundHex: '#202442', darkForegroundHex: '#E4E7FF' },
+    { id: 'lumen-graphite', name: 'Graphite', backgroundHex: '#1C1F26', foregroundHex: '#F4F5F7', darkBackgroundHex: '#111318', darkForegroundHex: '#F4F5F7' },
+  ],
+};
+
+export const THEME_GOLDEN_HOUR: AppTheme = {
+  id: 'golden-hour',
+  name: 'Golden Hour',
+  tagline: 'A soft muted sunrise — round corners & friendly serif',
+  category: 'Lumen',
+  traits: {
+    titleFont: 'serif',
+    bodyFont: 'rounded',
+    customTitleFontFamily: "'Fraunces', Georgia, serif",
+    customBodyFontFamily: "'Nunito', 'Geist', system-ui, sans-serif",
+    titleWeight: 500,
+    materialStyle: 'cleanFlat',
+    panelCornerRadius: 18,
+    cardCornerRadius: 18,
+    controlCornerRadius: 8,
+    borderWidth: 1,
+    prefersGlassChrome: false,
+  },
+  light: {
+    backdropScrimHex: '#F8F0EA', backdropOpacity: 0.28, backdropOpaqueHex: '#F5E4DC',
+    panelSurfaceHex: '#FFFFFF', panelHeaderHex: '#FBF4EC', inputBackgroundHex: '#FFF6EF',
+    subtleFillHex: '#FFF6EF', borderHex: '#EBDDD3', strongBorderHex: '#75505E',
+    textPrimaryHex: '#3A1F2B', textSecondaryHex: '#75505E', textTertiaryHex: '#9A7482',
+    accentHex: '#C9410C', accentTextHex: '#FFFFFF', iconAccentHex: '#D9480F',
+    glassTintHex: '#FFF6EF', gridDotHex: '#D9480F', glowHex: null, shadowOpacity: 0.14,
+  },
+  dark: {
+    backdropScrimHex: '#1B0F23', backdropOpacity: 0.46, backdropOpaqueHex: '#2B1836',
+    panelSurfaceHex: '#3A2447', panelHeaderHex: '#2F1C3B', inputBackgroundHex: '#2B1836',
+    subtleFillHex: '#2E1A3A', borderHex: '#55386A', strongBorderHex: '#B58CE8',
+    textPrimaryHex: '#FFF1E6', textSecondaryHex: '#D9C2DD', textTertiaryHex: '#AD93B5',
+    accentHex: '#FF9E7A', accentTextHex: '#2B1836', iconAccentHex: '#FF9E7A',
+    glassTintHex: '#3A2447', gridDotHex: '#FF9E7A', glowHex: null, shadowOpacity: 0.48,
+  },
+  cardPresets: [
+    { id: 'gh-sun', name: 'Sunrise', backgroundHex: '#FFFFFF', foregroundHex: '#3A1F2B', darkBackgroundHex: '#3A2447', darkForegroundHex: '#FFF1E6' },
+    { id: 'gh-peach', name: 'Apricot', backgroundHex: '#FFF6EF', foregroundHex: '#3A1F2B', darkBackgroundHex: '#442847', darkForegroundHex: '#FFF1E6' },
+    { id: 'gh-blush', name: 'Blush', backgroundHex: '#F5E4DC', foregroundHex: '#3A1F2B', darkBackgroundHex: '#4A2538', darkForegroundHex: '#FFEFE8' },
+    { id: 'gh-dusk', name: 'Dusk', backgroundHex: '#3A2447', foregroundHex: '#FFF1E6', darkBackgroundHex: '#2B1836', darkForegroundHex: '#FFF1E6' },
+  ],
+};
+
+export const THEME_GRIDLINE: AppTheme = {
+  id: 'gridline',
+  name: 'Gridline',
+  tagline: 'Light and exact — mono headings & cobalt blue',
+  category: 'Lumen',
+  traits: {
+    titleFont: 'monospaced',
+    bodyFont: 'system',
+    customTitleFontFamily: "'JetBrains Mono', 'Geist Mono', monospace",
+    customBodyFontFamily: "'Geist', 'Segoe UI Variable', system-ui, sans-serif",
+    titleWeight: 700,
+    materialStyle: 'cleanFlat',
+    panelCornerRadius: 8,
+    cardCornerRadius: 6,
+    controlCornerRadius: 6,
+    borderWidth: 1,
+    prefersGlassChrome: false,
+  },
+  light: {
+    backdropScrimHex: '#E4E9F1', backdropOpacity: 0.28, backdropOpaqueHex: '#F7F8FA',
+    panelSurfaceHex: '#FFFFFF', panelHeaderHex: '#F7F8FA', inputBackgroundHex: '#F1F4F9',
+    subtleFillHex: '#F1F4F9', borderHex: '#D5DAE3', strongBorderHex: '#4B5568',
+    textPrimaryHex: '#0B1020', textSecondaryHex: '#4B5568', textTertiaryHex: '#737F96',
+    accentHex: '#2B5BFF', accentTextHex: '#FFFFFF', iconAccentHex: '#2B5BFF',
+    glassTintHex: '#FFFFFF', gridDotHex: '#2B5BFF', glowHex: null, shadowOpacity: 0.16,
+  },
+  dark: {
+    backdropScrimHex: '#080A0F', backdropOpacity: 0.48, backdropOpaqueHex: '#0C0F14',
+    panelSurfaceHex: '#151A22', panelHeaderHex: '#10141B', inputBackgroundHex: '#0C0F14',
+    subtleFillHex: '#0E1218', borderHex: '#2A323D', strongBorderHex: '#7D8B9F',
+    textPrimaryHex: '#E6EDF3', textSecondaryHex: '#9BA7B4', textTertiaryHex: '#73808E',
+    accentHex: '#668BFF', accentTextHex: '#0B1020', iconAccentHex: '#668BFF',
+    glassTintHex: '#151A22', gridDotHex: '#668BFF', glowHex: null, shadowOpacity: 0.48,
+  },
+  cardPresets: [
+    { id: 'grid-white', name: 'Grid', backgroundHex: '#FFFFFF', foregroundHex: '#0B1020', darkBackgroundHex: '#151A22', darkForegroundHex: '#E6EDF3' },
+    { id: 'grid-slate', name: 'Cool Tint', backgroundHex: '#F1F4F9', foregroundHex: '#0B1020', darkBackgroundHex: '#1B222E', darkForegroundHex: '#E6EDF3' },
+    { id: 'grid-blue', name: 'Cobalt', backgroundHex: '#E9EEFF', foregroundHex: '#0E2366', darkBackgroundHex: '#18244A', darkForegroundHex: '#E8EEFF' },
+    { id: 'grid-night', name: 'Night Shift', backgroundHex: '#151A22', foregroundHex: '#E6EDF3', darkBackgroundHex: '#0C0F14', darkForegroundHex: '#E6EDF3' },
+  ],
+};
+
+export const THEME_BILLBOARD: AppTheme = {
+  id: 'billboard',
+  name: 'Billboard',
+  tagline: 'Electric blue & yellow — bold display, crisp white cards',
+  category: 'Lumen',
+  traits: {
+    titleFont: 'system',
+    bodyFont: 'system',
+    customTitleFontFamily: "'Unbounded', 'Geist', system-ui, sans-serif",
+    customBodyFontFamily: "'Geist', 'Segoe UI Variable', system-ui, sans-serif",
+    titleWeight: 700,
+    materialStyle: 'cleanFlat',
+    panelCornerRadius: 14,
+    cardCornerRadius: 12,
+    controlCornerRadius: 8,
+    borderWidth: 1,
+    prefersGlassChrome: false,
+  },
+  light: {
+    backdropScrimHex: '#14238C', backdropOpacity: 0.30, backdropOpaqueHex: '#E8ECFF',
+    panelSurfaceHex: '#FFFFFF', panelHeaderHex: '#F1F3FF', inputBackgroundHex: '#F1F3FF',
+    subtleFillHex: '#F1F3FF', borderHex: '#D9DDF0', strongBorderHex: '#4A4E5C',
+    textPrimaryHex: '#111218', textSecondaryHex: '#4A4E5C', textTertiaryHex: '#72778A',
+    accentHex: '#2747F5', accentTextHex: '#FFFFFF', iconAccentHex: '#2747F5',
+    glassTintHex: '#FFFFFF', gridDotHex: '#2747F5', glowHex: null, shadowOpacity: 0.18,
+  },
+  dark: {
+    backdropScrimHex: '#0B0E1E', backdropOpacity: 0.50, backdropOpaqueHex: '#0F1324',
+    panelSurfaceHex: '#171C33', panelHeaderHex: '#12172B', inputBackgroundHex: '#0F1324',
+    subtleFillHex: '#12172B', borderHex: '#2F3866', strongBorderHex: '#8FA0FF',
+    textPrimaryHex: '#F5F7FF', textSecondaryHex: '#B7C0E6', textTertiaryHex: '#8691BD',
+    accentHex: '#FFD84D', accentTextHex: '#111218', iconAccentHex: '#FFD84D',
+    glassTintHex: '#171C33', gridDotHex: '#FFD84D', glowHex: null, shadowOpacity: 0.50,
+  },
+  cardPresets: [
+    { id: 'bb-white', name: 'Poster', backgroundHex: '#FFFFFF', foregroundHex: '#111218', darkBackgroundHex: '#171C33', darkForegroundHex: '#F5F7FF' },
+    { id: 'bb-tint', name: 'Periwinkle', backgroundHex: '#F1F3FF', foregroundHex: '#111218', darkBackgroundHex: '#1F264A', darkForegroundHex: '#F5F7FF' },
+    { id: 'bb-gold', name: 'Marquee', backgroundHex: '#FFF6D1', foregroundHex: '#332600', darkBackgroundHex: '#332B12', darkForegroundHex: '#FFF5CC' },
+    { id: 'bb-cobalt', name: 'Electric', backgroundHex: '#2747F5', foregroundHex: '#FFFFFF', darkBackgroundHex: '#1D36BF', darkForegroundHex: '#FFFFFF' },
+  ],
+};
+
+export const THEME_GALLERY: AppTheme = {
+  id: 'gallery',
+  name: 'Gallery',
+  tagline: 'Gallery white, generous corners & cobalt indigo mark',
+  category: 'Lumen',
+  traits: {
+    titleFont: 'system',
+    bodyFont: 'system',
+    customTitleFontFamily: "'Syne', 'Geist', system-ui, sans-serif",
+    customBodyFontFamily: "'Geist', 'Segoe UI Variable', system-ui, sans-serif",
+    titleWeight: 700,
+    materialStyle: 'cleanFlat',
+    panelCornerRadius: 16,
+    cardCornerRadius: 16,
+    controlCornerRadius: 8,
+    borderWidth: 1,
+    prefersGlassChrome: false,
+  },
+  light: {
+    backdropScrimHex: '#FBF9F6', backdropOpacity: 0.28, backdropOpaqueHex: '#F6F3EE',
+    panelSurfaceHex: '#FFFFFF', panelHeaderHex: '#FBF9F6', inputBackgroundHex: '#F6F3EE',
+    subtleFillHex: '#F6F3EE', borderHex: '#E7E3DC', strongBorderHex: '#5B5A60',
+    textPrimaryHex: '#1B1B1F', textSecondaryHex: '#5B5A60', textTertiaryHex: '#828189',
+    accentHex: '#1B1B1F', accentTextHex: '#FFFFFF', iconAccentHex: '#3D3BF3',
+    glassTintHex: '#FFFFFF', gridDotHex: '#3D3BF3', glowHex: null, shadowOpacity: 0.14,
+  },
+  dark: {
+    backdropScrimHex: '#0E0E12', backdropOpacity: 0.48, backdropOpaqueHex: '#151519',
+    panelSurfaceHex: '#1F1F24', panelHeaderHex: '#18181D', inputBackgroundHex: '#151519',
+    subtleFillHex: '#18181D', borderHex: '#32323A', strongBorderHex: '#9A99A6',
+    textPrimaryHex: '#F6F3EE', textSecondaryHex: '#B0AEA8', textTertiaryHex: '#85837E',
+    accentHex: '#F6F3EE', accentTextHex: '#151519', iconAccentHex: '#817FFF',
+    glassTintHex: '#1F1F24', gridDotHex: '#817FFF', glowHex: null, shadowOpacity: 0.48,
+  },
+  cardPresets: [
+    { id: 'gal-white', name: 'Canvas', backgroundHex: '#FFFFFF', foregroundHex: '#1B1B1F', darkBackgroundHex: '#1F1F24', darkForegroundHex: '#F6F3EE' },
+    { id: 'gal-stone', name: 'Plaster', backgroundHex: '#F6F3EE', foregroundHex: '#1B1B1F', darkBackgroundHex: '#27272E', darkForegroundHex: '#F6F3EE' },
+    { id: 'gal-indigo', name: 'Studio Blue', backgroundHex: '#ECECFE', foregroundHex: '#1B1A6E', darkBackgroundHex: '#21204A', darkForegroundHex: '#EBEBFF' },
+    { id: 'gal-darkroom', name: 'Darkroom', backgroundHex: '#1B1B1F', foregroundHex: '#F6F3EE', darkBackgroundHex: '#141418', darkForegroundHex: '#F6F3EE' },
+  ],
+};
+
+export const THEME_DAYLIGHT: AppTheme = {
+  id: 'daylight',
+  name: 'Daylight',
+  tagline: 'Sky and clear blue — friendly, open & rounded',
+  category: 'Lumen',
+  traits: {
+    titleFont: 'rounded',
+    bodyFont: 'system',
+    customTitleFontFamily: "'Instrument Sans', 'Geist', system-ui, sans-serif",
+    customBodyFontFamily: "'Geist', 'Segoe UI Variable', system-ui, sans-serif",
+    titleWeight: 600,
+    materialStyle: 'cleanFlat',
+    panelCornerRadius: 16,
+    cardCornerRadius: 16,
+    controlCornerRadius: 8,
+    borderWidth: 1,
+    prefersGlassChrome: false,
+  },
+  light: {
+    backdropScrimHex: '#DCE8FB', backdropOpacity: 0.30, backdropOpaqueHex: '#EAF2FF',
+    panelSurfaceHex: '#FFFFFF', panelHeaderHex: '#EAF2FF', inputBackgroundHex: '#F1F6FF',
+    subtleFillHex: '#F1F6FF', borderHex: '#DCE6F6', strongBorderHex: '#4A5878',
+    textPrimaryHex: '#14213D', textSecondaryHex: '#4A5878', textTertiaryHex: '#7281A3',
+    accentHex: '#1F5FE0', accentTextHex: '#FFFFFF', iconAccentHex: '#1F5FE0',
+    glassTintHex: '#FFFFFF', gridDotHex: '#1F5FE0', glowHex: null, shadowOpacity: 0.14,
+  },
+  dark: {
+    backdropScrimHex: '#0A111F', backdropOpacity: 0.48, backdropOpaqueHex: '#0E1626',
+    panelSurfaceHex: '#162238', panelHeaderHex: '#111B2E', inputBackgroundHex: '#0E1626',
+    subtleFillHex: '#111B2E', borderHex: '#2A3C5E', strongBorderHex: '#87A5D6',
+    textPrimaryHex: '#EEF4FF', textSecondaryHex: '#A9BCDF', textTertiaryHex: '#7F95BD',
+    accentHex: '#6BA2FF', accentTextHex: '#0B162C', iconAccentHex: '#6BA2FF',
+    glassTintHex: '#162238', gridDotHex: '#6BA2FF', glowHex: null, shadowOpacity: 0.48,
+  },
+  cardPresets: [
+    { id: 'day-white', name: 'Cloud', backgroundHex: '#FFFFFF', foregroundHex: '#14213D', darkBackgroundHex: '#162238', darkForegroundHex: '#EEF4FF' },
+    { id: 'day-sky', name: 'Sky', backgroundHex: '#F1F6FF', foregroundHex: '#14213D', darkBackgroundHex: '#1B2A45', darkForegroundHex: '#EEF4FF' },
+    { id: 'day-cream', name: 'Handshake', backgroundHex: '#FFF4D9', foregroundHex: '#3D2B08', darkBackgroundHex: '#332B19', darkForegroundHex: '#FFF4D9' },
+    { id: 'day-navy', name: 'Harbor', backgroundHex: '#14213D', foregroundHex: '#EEF4FF', darkBackgroundHex: '#0E1626', darkForegroundHex: '#EEF4FF' },
+  ],
+};
+
+export const THEME_QUIET_PAGE: AppTheme = {
+  id: 'quiet-page',
+  name: 'Quiet Page',
+  tagline: 'Ivory paper, slate ink, terracotta mark & warm reading serif',
+  category: 'Lumen',
+  traits: {
+    titleFont: 'serif',
+    bodyFont: 'serif',
+    customTitleFontFamily: "'Newsreader', Georgia, serif",
+    customBodyFontFamily: "'Newsreader', Georgia, serif",
+    titleWeight: 500,
+    materialStyle: 'cleanFlat',
+    panelCornerRadius: 12,
+    cardCornerRadius: 10,
+    controlCornerRadius: 8,
+    borderWidth: 1,
+    prefersGlassChrome: false,
+  },
+  light: {
+    backdropScrimHex: '#F6F3EC', backdropOpacity: 0.26, backdropOpaqueHex: '#FAF8F3',
+    panelSurfaceHex: '#FFFFFF', panelHeaderHex: '#FAF8F3', inputBackgroundHex: '#F6F3EC',
+    subtleFillHex: '#F6F3EC', borderHex: '#E6E1D6', strongBorderHex: '#66635B',
+    textPrimaryHex: '#1F1E1B', textSecondaryHex: '#66635B', textTertiaryHex: '#8A867C',
+    accentHex: '#1F1E1B', accentTextHex: '#FFFFFF', iconAccentHex: '#B5573A',
+    glassTintHex: '#FFFFFF', gridDotHex: '#B5573A', glowHex: null, shadowOpacity: 0.13,
+  },
+  dark: {
+    backdropScrimHex: '#12100E', backdropOpacity: 0.48, backdropOpaqueHex: '#1A1815',
+    panelSurfaceHex: '#24211D', panelHeaderHex: '#1D1B18', inputBackgroundHex: '#1A1815',
+    subtleFillHex: '#1E1B18', borderHex: '#39342D', strongBorderHex: '#A39B8D',
+    textPrimaryHex: '#F4EFE6', textSecondaryHex: '#B8B0A2', textTertiaryHex: '#8D8578',
+    accentHex: '#F4EFE6', accentTextHex: '#1A1815', iconAccentHex: '#E0866B',
+    glassTintHex: '#24211D', gridDotHex: '#E0866B', glowHex: null, shadowOpacity: 0.48,
+  },
+  cardPresets: [
+    { id: 'qp-folio', name: 'Folio', backgroundHex: '#FFFFFF', foregroundHex: '#1F1E1B', darkBackgroundHex: '#24211D', darkForegroundHex: '#F4EFE6' },
+    { id: 'qp-ivory', name: 'Ivory', backgroundHex: '#F6F3EC', foregroundHex: '#1F1E1B', darkBackgroundHex: '#2C2823', darkForegroundHex: '#F4EFE6' },
+    { id: 'qp-clay', name: 'Terracotta', backgroundHex: '#F7EAE5', foregroundHex: '#5A2416', darkBackgroundHex: '#3B241E', darkForegroundHex: '#F9EAE5' },
+    { id: 'qp-ink', name: 'Ink', backgroundHex: '#1F1E1B', foregroundHex: '#F4EFE6', darkBackgroundHex: '#171512', darkForegroundHex: '#F4EFE6' },
+  ],
+};
+
+export const THEME_COMPASS: AppTheme = {
+  id: 'compass',
+  name: 'Compass',
+  tagline: 'White, navy & brass — executive, sharp 3 px corners',
+  category: 'Lumen',
+  traits: {
+    titleFont: 'serif',
+    bodyFont: 'system',
+    customTitleFontFamily: "'Crimson Pro', Georgia, serif",
+    customBodyFontFamily: "'Geist', 'Segoe UI Variable', system-ui, sans-serif",
+    titleWeight: 600,
+    materialStyle: 'cleanFlat',
+    panelCornerRadius: 5,
+    cardCornerRadius: 3,
+    controlCornerRadius: 4,
+    borderWidth: 1,
+    prefersGlassChrome: false,
+  },
+  light: {
+    backdropScrimHex: '#12284C', backdropOpacity: 0.28, backdropOpaqueHex: '#ECEFF5',
+    panelSurfaceHex: '#FFFFFF', panelHeaderHex: '#F5F7FA', inputBackgroundHex: '#F5F7FA',
+    subtleFillHex: '#F5F7FA', borderHex: '#D4DAE4', strongBorderHex: '#4A5A75',
+    textPrimaryHex: '#12284C', textSecondaryHex: '#4A5A75', textTertiaryHex: '#73829C',
+    accentHex: '#12284C', accentTextHex: '#FFFFFF', iconAccentHex: '#A8831C',
+    glassTintHex: '#FFFFFF', gridDotHex: '#A8831C', glowHex: null, shadowOpacity: 0.16,
+  },
+  dark: {
+    backdropScrimHex: '#09101E', backdropOpacity: 0.50, backdropOpaqueHex: '#0E182B',
+    panelSurfaceHex: '#16233C', panelHeaderHex: '#111C31', inputBackgroundHex: '#0E182B',
+    subtleFillHex: '#111C31', borderHex: '#2A3E63', strongBorderHex: '#89A0C7',
+    textPrimaryHex: '#F0F4FA', textSecondaryHex: '#A9B8D1', textTertiaryHex: '#7D8FA8',
+    accentHex: '#E3C766', accentTextHex: '#122038', iconAccentHex: '#E3C766',
+    glassTintHex: '#16233C', gridDotHex: '#E3C766', glowHex: null, shadowOpacity: 0.50,
+  },
+  cardPresets: [
+    { id: 'cmp-white', name: 'Ledger', backgroundHex: '#FFFFFF', foregroundHex: '#12284C', darkBackgroundHex: '#16233C', darkForegroundHex: '#F0F4FA' },
+    { id: 'cmp-tint', name: 'Slate', backgroundHex: '#F5F7FA', foregroundHex: '#12284C', darkBackgroundHex: '#1C2C4A', darkForegroundHex: '#F0F4FA' },
+    { id: 'cmp-brass', name: 'Brass', backgroundHex: '#F9F3DF', foregroundHex: '#3B2D07', darkBackgroundHex: '#332B15', darkForegroundHex: '#FBF3DA' },
+    { id: 'cmp-navy', name: 'Navy', backgroundHex: '#12284C', foregroundHex: '#F0F4FA', darkBackgroundHex: '#0E182B', darkForegroundHex: '#F0F4FA' },
+  ],
+};
+
+export const THEME_ELEMENTAL: AppTheme = {
+  id: 'elemental',
+  name: 'Elemental',
+  tagline: 'Stone, ember & moss — built for long campaigns',
+  category: 'Lumen',
+  traits: {
+    titleFont: 'serif',
+    bodyFont: 'system',
+    customTitleFontFamily: "'Cinzel', Georgia, serif",
+    customBodyFontFamily: "'Geist', 'Segoe UI Variable', system-ui, sans-serif",
+    titleWeight: 600,
+    materialStyle: 'cleanFlat',
+    panelCornerRadius: 12,
+    cardCornerRadius: 10,
+    controlCornerRadius: 8,
+    borderWidth: 1,
+    prefersGlassChrome: false,
+  },
+  light: {
+    backdropScrimHex: '#EAE5D9', backdropOpacity: 0.28, backdropOpaqueHex: '#F4F1EA',
+    panelSurfaceHex: '#FFFFFF', panelHeaderHex: '#F4F1EA', inputBackgroundHex: '#ECE8DE',
+    subtleFillHex: '#ECE8DE', borderHex: '#D8D3C6', strongBorderHex: '#525B56',
+    textPrimaryHex: '#1B201E', textSecondaryHex: '#525B56', textTertiaryHex: '#7A847E',
+    accentHex: '#C54B12', accentTextHex: '#FFFFFF', iconAccentHex: '#C54B12',
+    glassTintHex: '#FFFFFF', gridDotHex: '#C54B12', glowHex: null, shadowOpacity: 0.16,
+  },
+  dark: {
+    backdropScrimHex: '#0A0E0C', backdropOpacity: 0.50, backdropOpaqueHex: '#1B201E',
+    panelSurfaceHex: '#262E2B', panelHeaderHex: '#1F2623', inputBackgroundHex: '#1B201E',
+    subtleFillHex: '#1B201E', borderHex: '#3F4A45', strongBorderHex: '#93A39B',
+    textPrimaryHex: '#F3EDE0', textSecondaryHex: '#B9C2BB', textTertiaryHex: '#8B968F',
+    accentHex: '#FF8A4C', accentTextHex: '#1B140C', iconAccentHex: '#FF8A4C',
+    glassTintHex: '#262E2B', gridDotHex: '#FF8A4C', glowHex: '#FF8A4C', shadowOpacity: 0.52,
+  },
+  cardPresets: [
+    { id: 'elm-stone', name: 'Moss Stone', backgroundHex: '#262E2B', foregroundHex: '#F3EDE0', darkBackgroundHex: '#262E2B', darkForegroundHex: '#F3EDE0' },
+    { id: 'elm-parchment', name: 'Parchment', backgroundHex: '#F4F1EA', foregroundHex: '#1B201E', darkBackgroundHex: '#2E3733', darkForegroundHex: '#F3EDE0' },
+    { id: 'elm-ember', name: 'Ember', backgroundHex: '#FBECE3', foregroundHex: '#59220A', darkBackgroundHex: '#3D261C', darkForegroundHex: '#FBECE3' },
+    { id: 'elm-obsidian', name: 'Spire', backgroundHex: '#1B201E', foregroundHex: '#F3EDE0', darkBackgroundHex: '#151917', darkForegroundHex: '#F3EDE0' },
+  ],
+};
+
+// MARK: - Classic Themes (18 — Preserved Below Lumen Themes)
 
 export const THEME_STUDIO: AppTheme = {
   id: 'studio',
@@ -996,7 +1408,19 @@ export const THEME_AMBER_TERMINAL: AppTheme = {
   ],
 };
 
-export const ALL_THEMES: readonly AppTheme[] = [
+export const LUMEN_THEMES: readonly AppTheme[] = [
+  THEME_LUMEN,
+  THEME_GOLDEN_HOUR,
+  THEME_GRIDLINE,
+  THEME_BILLBOARD,
+  THEME_GALLERY,
+  THEME_DAYLIGHT,
+  THEME_QUIET_PAGE,
+  THEME_COMPASS,
+  THEME_ELEMENTAL,
+];
+
+export const CLASSIC_THEMES: readonly AppTheme[] = [
   THEME_STUDIO,
   THEME_BRAUN_SWISS,
   THEME_KYOTO_WASHI,
@@ -1017,13 +1441,18 @@ export const ALL_THEMES: readonly AppTheme[] = [
   THEME_AMBER_TERMINAL,
 ];
 
+export const ALL_THEMES: readonly AppTheme[] = [
+  ...LUMEN_THEMES,
+  ...CLASSIC_THEMES,
+];
+
 export function getThemeById(id: string | null | undefined, customThemes: readonly CustomTheme[] = []): AppTheme {
-  if (!id) return THEME_STUDIO;
+  if (!id) return THEME_LUMEN;
   const custom = customThemes.find((t) => t.id === id);
   if (custom) return materializeCustomTheme(custom);
   // Accept legacy alias "monograph" used in golden fixture windows-workspace-v1.summon.json
   if (id === 'monograph') return THEME_ALABASTER_MONOGRAPH;
-  return ALL_THEMES.find((t) => t.id === id) ?? THEME_STUDIO;
+  return ALL_THEMES.find((t) => t.id === id) ?? THEME_LUMEN;
 }
 
 export function getThemesInCategory(category: ThemeCategory): readonly AppTheme[] {
@@ -1043,6 +1472,7 @@ export function applyThemeOverrides(
   const newTraits: ThemeStyleTraits = {
     ...base.traits,
     titleFont: overrides.titleFontStyle ?? base.traits.titleFont,
+    customTitleFontFamily: overrides.titleFontStyle ? undefined : base.traits.customTitleFontFamily,
     materialStyle: meta?.materialOverride ?? base.traits.materialStyle,
     cardCornerRadius:
       typeof overrides.cardCornerRadius === 'number' ? overrides.cardCornerRadius : base.traits.cardCornerRadius,
@@ -1071,6 +1501,7 @@ export function applyThemeOverrides(
       panelHeaderHex: surfaceHex ? finalSurface : p.panelHeaderHex,
       accentHex: finalAccent,
       accentTextHex: finalAccentText,
+      iconAccentHex: accentHex ? finalAccent : p.iconAccentHex,
     };
   };
 
@@ -1107,6 +1538,44 @@ export function materializeCustomTheme(custom: CustomTheme): AppTheme {
   });
 }
 
+export function defaultRunningGlowHexForTheme(themeId: string): string {
+  switch (themeId) {
+    // Lumen Design System themes (9)
+    case 'lumen': return '#4B55C8';
+    case 'golden-hour': return '#E4572E';
+    case 'gridline': return '#2B5BFF';
+    case 'billboard': return '#2747F5';
+    case 'gallery': return '#3D3BF3';
+    case 'daylight': return '#1F5FE0';
+    case 'quiet-page': return '#B5573A';
+    case 'compass': return '#A8831C';
+    case 'elemental': return '#FF8A4C';
+    // Classic themes (18)
+    case 'studio': return '#34D399';
+    case 'braun-swiss': return '#F97316';
+    case 'kyoto-washi': return '#E86A58';
+    case 'alabaster-monograph': return '#38BDF8';
+    case 'catppuccin': return '#89B4FA';
+    case 'rose-pine': return '#9CCFD8';
+    case 'nord': return '#A3BE8C';
+    case 'tokyo-night': return '#7DCFFF';
+    case 'kanagawa': return '#FFA066';
+    case 'gruvbox': return '#FABD2F';
+    case 'solarized': return '#2AA198';
+    case 'dracula': return '#50FA7B';
+    case 'everforest': return '#DBBC7F';
+    case 'ayu-mirage': return '#73D0FF';
+    case 'coastal-mist': return '#2DD4BF';
+    case 'monokai-pro': return '#FFD866';
+    case 'synthwave-84': return '#00E5FF';
+    case 'amber-terminal': return '#7EE787';
+    default: {
+      const theme = getThemeById(themeId);
+      return theme.dark.glowHex ?? theme.dark.accentHex;
+    }
+  }
+}
+
 export function resolveTheme(
   theme: AppTheme,
   colorScheme: ColorSchemeMode,
@@ -1139,4 +1608,31 @@ export function resolveBackdropScrimCss(
   const clamped = Math.max(0.0, Math.min(0.6, raw));
   const effectiveAlpha = Math.max(0.01, clamped);
   return hexToRgba(resolved.palette.backdropScrimHex, effectiveAlpha);
+}
+
+/**
+ * True when this card dynamically follows the active theme's Light/Dark default surface palette
+ * rather than a named preset or custom hex override (`colorPresetId == null`).
+ */
+export function usesThemeDefaultSurface(card: { colorPresetId?: string | null }): boolean {
+  return card.colorPresetId === PRESET_THEME_DEFAULT.id;
+}
+
+/** Single DRY card color resolver wired to the active `ResolvedTheme` (mirrors macOS `Card.resolvedColors(for:)`). */
+export function resolveCardColorsForTheme(
+  card: {
+    backgroundColorHex: string;
+    foregroundColorHex: string;
+    darkBackgroundColorHex?: string | null;
+    darkForegroundColorHex?: string | null;
+    colorPresetId?: string | null;
+  },
+  resolvedTheme: ResolvedTheme
+): { backgroundHex: string; foregroundHex: string } {
+  return resolveCardColors(card, resolvedTheme.isDark, {
+    lightBg: resolvedTheme.theme.light.panelSurfaceHex,
+    lightFg: resolvedTheme.theme.light.textPrimaryHex,
+    darkBg: resolvedTheme.theme.dark.panelSurfaceHex,
+    darkFg: resolvedTheme.theme.dark.textPrimaryHex,
+  });
 }

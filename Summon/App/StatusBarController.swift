@@ -12,6 +12,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     var onToggleOverlay: (() -> Void)?
     var onOpenSettings: (() -> Void)?
     var onQuitRequested: (() -> Void)?
+    weak var pinnedManager: PinnedCardsWindowManager?
 
     init(store: CanvasStore, hotKeyManager: GlobalHotKeyManager) {
         self.store = store
@@ -72,6 +73,47 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         profileInfo.isEnabled = false
         menu.addItem(profileInfo)
 
+        // Guaranteed Pinned Cards submenu with Click-Through Unlock, Bring to Center & Unpin All (`OQ-FLOW-01`)
+        if let pinnedManager, !pinnedManager.pinnedCardIds.isEmpty {
+            let pinnedCount = pinnedManager.pinnedCardIds.count
+            let pinnedRoot = NSMenuItem(title: "Pinned Cards (\(pinnedCount))", action: nil, keyEquivalent: "")
+            let sub = NSMenu(title: "Pinned Cards")
+            for cardId in pinnedManager.pinnedCardIds {
+                let title = store.cardsById[cardId]?.title.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let displayTitle = title.isEmpty ? (store.cardsById[cardId]?.cardType.displayName ?? "Card") : title
+                let cardSubItem = NSMenuItem(title: displayTitle, action: nil, keyEquivalent: "")
+                let cardSub = NSMenu(title: displayTitle)
+
+                let centerItem = NSMenuItem(
+                    title: "Bring to Center",
+                    action: #selector(handleBringPinnedToCenter(_:)),
+                    keyEquivalent: ""
+                )
+                centerItem.target = self
+                centerItem.representedObject = cardId
+                cardSub.addItem(centerItem)
+
+                let unpinItem = NSMenuItem(
+                    title: "Unpin",
+                    action: #selector(handleUnpinOne(_:)),
+                    keyEquivalent: ""
+                )
+                unpinItem.target = self
+                unpinItem.representedObject = cardId
+                cardSub.addItem(unpinItem)
+
+                cardSubItem.submenu = cardSub
+                sub.addItem(cardSubItem)
+            }
+            sub.addItem(.separator())
+            let unpinAllItem = NSMenuItem(title: "Unpin All", action: #selector(handleUnpinAll), keyEquivalent: "")
+            unpinAllItem.target = self
+            sub.addItem(unpinAllItem)
+
+            pinnedRoot.submenu = sub
+            menu.addItem(pinnedRoot)
+        }
+
         // Surface unmistakable Unsaved indicator & retry action when persistence failed (§7.2)
         if let err = store.persistenceError {
             menu.addItem(.separator())
@@ -113,6 +155,20 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         let quitItem = NSMenuItem(title: "Quit Summon", action: #selector(handleQuit), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
+    }
+
+    @objc private func handleBringPinnedToCenter(_ sender: NSMenuItem) {
+        guard let cardId = sender.representedObject as? UUID else { return }
+        pinnedManager?.bringToCenter(cardId: cardId)
+    }
+
+    @objc private func handleUnpinOne(_ sender: NSMenuItem) {
+        guard let cardId = sender.representedObject as? UUID else { return }
+        pinnedManager?.unpinCard(cardId: cardId)
+    }
+
+    @objc private func handleUnpinAll() {
+        pinnedManager?.unpinAll()
     }
 
     @objc private func handleToggleOverlay() {

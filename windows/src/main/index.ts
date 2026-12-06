@@ -1,5 +1,6 @@
 // Electron Main Process entrypoint: single-instance lock, Tray, login item, lifecycle & orderly quit.
 
+import fs from 'node:fs';
 import path from 'node:path';
 import {
   Menu,
@@ -24,8 +25,13 @@ import { ElevatedToastWindow } from './elevatedToastWindow';
 import { HotkeyManager } from './hotkeyManager';
 import { registerIpcHandlers } from './ipcHandlers';
 import { OverlayWindowController, resolveRendererPaths } from './overlayWindow';
+import { PinnedWindowManager } from './pinnedWindowManager';
+import { WindowsAIAgentRegistry } from './ai/aiAgentRegistry';
+import { WindowsAITaskManager } from './ai/aiTaskManager';
+import { WindowsGitWorktreeManager } from './ai/gitWorktreeManager';
 import { ImageAssetStore } from './persistence/imageAssetStore';
 import { StorePersistence } from './persistence/storePersistence';
+import { MAX_IMPORT_FILE_BYTES, inspectImportBytes } from './persistence/workspaceExchange';
 import { SettingsWindowController } from './settingsWindow';
 import { WindowsAuthSessionManager } from './sync/authSession';
 import { SummonSqliteStore } from './sync/sqliteStore';
@@ -44,11 +50,13 @@ if (!gotSingleInstanceLock) {
 let tray: Tray | null = null;
 let workspace: WorkspaceController | null = null;
 let overlay: OverlayWindowController | null = null;
+let pinnedManager: PinnedWindowManager | null = null;
 let settingsWindow: SettingsWindowController | null = null;
 let elevatedToast: ElevatedToastWindow | null = null;
 let hotkey: HotkeyManager | null = null;
 let terminalManager: TerminalManager | null = null;
 let browserManager: BrowserManager | null = null;
+let aiTaskManagerRef: WindowsAITaskManager | null = null;
 let syncCoordinator: WindowsSyncCoordinator | null = null;
 let syncHeartbeatTimer: NodeJS.Timeout | null = null;
 
@@ -92,6 +100,9 @@ function getOwnHwnds(): Set<bigint> {
   const st = settingsWindow?.getNativeHwnd() ?? 0n;
   if (ov !== 0n) set.add(ov);
   if (st !== 0n) set.add(st);
+  for (const h of pinnedManager?.getPinnedHwnds() ?? []) {
+    set.add(h);
+  }
   return set;
 }
 
@@ -102,8 +113,21 @@ function sendToOverlayWindow(channel: string, payload: unknown): void {
   }
 }
 
+function sendToCanvasWindows(channel: string, payload: unknown): void {
+  sendToOverlayWindow(channel, payload);
+  for (const pinWin of pinnedManager?.getWindows() ?? []) {
+    if (!pinWin.isDestroyed()) {
+      pinWin.webContents.send(channel, payload);
+    }
+  }
+}
+
 function broadcastToAllWindows(channel: string, payload: unknown): void {
-  const targets = [overlay?.getWindow(), settingsWindow?.getWindow()];
+  const targets = [
+    overlay?.getWindow(),
+    settingsWindow?.getWindow(),
+    ...(pinnedManager?.getWindows() ?? []),
+  ];
   for (const win of targets) {
     if (win && !win.isDestroyed()) {
       win.webContents.send(channel, payload);
@@ -127,6 +151,44 @@ function rebuildTrayMenu(): void {
     },
   }));
 
+  const pinnedIds = pinnedManager?.getPinnedCardIds() ?? [];
+  const pinnedMenuSection: MenuItemConstructorOptions[] =
+    pinnedIds.length > 0
+      ? [
+          {
+            label: `Pinned Cards (${pinnedIds.length})`,
+            submenu: [
+              ...pinnedIds.map((cardId) => {
+                const cardTitle = workspace?.getCard(cardId)?.title ?? 'Card';
+                const isClickThrough = Boolean(pinnedManager?.getState(cardId)?.clickThrough);
+                return {
+                  label: cardTitle,
+                  submenu: [
+                    {
+                      label: isClickThrough ? 'Unlock Click-Through' : 'Enable Click-Through',
+                      click: () => pinnedManager?.setClickThrough(cardId, !isClickThrough),
+                    },
+                    {
+                      label: 'Bring to Center',
+                      click: () => pinnedManager?.bringToCenter(cardId),
+                    },
+                    {
+                      label: 'Unpin',
+                      click: () => pinnedManager?.unpinCard(cardId),
+                    },
+                  ],
+                } satisfies MenuItemConstructorOptions;
+              }),
+              { type: 'separator' },
+              {
+                label: 'Unpin All',
+                click: () => pinnedManager?.unpinAll(),
+              },
+            ],
+          },
+        ]
+      : [];
+
   const menu = Menu.buildFromTemplate([
     {
       label: `Show / Hide Canvas (${accel})`,
@@ -137,6 +199,7 @@ function rebuildTrayMenu(): void {
       label: 'Profiles',
       submenu: profileItems,
     },
+    ...pinnedMenuSection,
     {
       label: 'Settings…',
       click: () => settingsWindow?.open(),
@@ -162,8 +225,29 @@ function rebuildTrayMenu(): void {
   tray.setContextMenu(menu);
 }
 
-app.on('second-instance', () => {
+function handlePotentialWorkspaceFileArgs(argv: string[]): void {
+  const fileArg = argv.find((a) => {
+    const lower = a.toLowerCase();
+    return (lower.endsWith('.summon.json') || lower.endsWith('.summon')) && fs.existsSync(a);
+  });
+  if (!fileArg) return;
+  try {
+    const stat = fs.statSync(fileArg);
+    if (!stat.isFile() || stat.size > MAX_IMPORT_FILE_BYTES) return;
+    const payload = inspectImportBytes(fs.readFileSync(fileArg));
+    // Buffer on WorkspaceController so cold-launch renders consume it in `bootstrap()` even if
+    // the IPC event fires before the React listener finishes mounting.
+    workspace?.setPendingExternalImport(payload);
+    overlay?.show(getOwnHwnds());
+    sendToOverlayWindow(IPC_CHANNELS.EXCHANGE_EXTERNAL_IMPORT_PAYLOAD, payload);
+  } catch {
+    // Malformed external file is safely ignored here
+  }
+}
+
+app.on('second-instance', (_event, argv) => {
   overlay?.show(getOwnHwnds());
+  handlePotentialWorkspaceFileArgs(argv);
 });
 
 app.whenReady().then(() => {
@@ -200,19 +284,26 @@ app.whenReady().then(() => {
 
   workspace = new WorkspaceController(persistence, imageStore, {
     sqliteStore,
-    enforcePlanLimits: true,
+    enforcePlanLimits: process.env.FEATURE_ENFORCE_PAID_GATES === 'true',
     isProEntitled: () => syncCoordinator?.isProEntitled() ?? false,
     isSyncOutboxEnabled: () => syncCoordinator?.isSignedInAndPro() ?? false,
     onTerminateTerminal: (cardId) => terminalManager?.terminate(cardId),
     onCloseBrowser: (cardId) => browserManager?.close(cardId),
+    onStopAITask: (cardId) => aiTaskManagerRef?.stopRun(cardId),
+    onUnpinCard: (cardId) => pinnedManager?.unpinCard(cardId),
     onTerminateAllSessions: () => {
       terminalManager?.terminateAll();
       browserManager?.closeAll();
+      aiTaskManagerRef?.terminateAll();
+      pinnedManager?.unpinAll();
     },
     onLocalSettingsSideEffects: (local, prev) => {
       if (local.showInDockOrTaskbar !== prev.showInDockOrTaskbar) {
         overlay?.setShowInTaskbar(local.showInDockOrTaskbar);
         rebuildTrayMenu();
+      }
+      if (local.customCLIAgents !== prev.customCLIAgents) {
+        aiRegistry?.syncCustomCLIAgents(local.customCLIAgents ?? []);
       }
       if (local.launchAtLogin !== prev.launchAtLogin) {
         try {
@@ -249,6 +340,10 @@ app.whenReady().then(() => {
       };
     },
     getOwnHwnds,
+    onBeforeShowExternalApp: (exeName) =>
+      workspace?.applyAutoProfileSwitchIfNeeded(exeName, overlay?.isProfileLocked() ?? false) ?? {
+        autoSwitchedAppName: null,
+      },
     onShown: () => {
       browserManager?.onOverlayShown();
       syncCoordinator?.triggerOverlayShownSync();
@@ -256,11 +351,28 @@ app.whenReady().then(() => {
     onHidden: () => browserManager?.onOverlayHidden(),
   });
 
+  pinnedManager = new PinnedWindowManager({
+    win32,
+    preloadPath: paths.preloadPath,
+    rendererUrl: paths.devServerUrl,
+    rendererHtmlPath: paths.overlayHtmlPath,
+    isReduceTransparency: () => Boolean(querySystemAppearance().reduceTransparency),
+    onPersistState: (cardId, state) => {
+      const existing = workspace?.getLocalSettings().cardLocalOverrides[cardId] ?? {};
+      workspace?.applyMutation({
+        type: 'setCardLocalOverride',
+        cardId,
+        override: { ...existing, pinnedState: state },
+      });
+    },
+    onPinnedListChanged: () => rebuildTrayMenu(),
+  });
+
   settingsWindow = new SettingsWindowController({
     preloadPath: paths.preloadPath,
     rendererUrl: paths.devServerUrl,
     rendererHtmlPath: paths.settingsHtmlPath,
-    onVisibilityChanged: (open) => overlay?.setAuxiliaryModalOpen(open),
+    onVisibilityChanged: (open) => overlay?.setAuxiliaryModalOpen(open, 'settings'),
   });
 
   const clipboardService = new ClipboardService(
@@ -286,15 +398,56 @@ app.whenReady().then(() => {
     showElevatedToast: () => elevatedToast?.show(overlay?.getLastWorkArea()),
   });
 
+  let aiRegistry: WindowsAIAgentRegistry | undefined;
+  let aiTaskManager: WindowsAITaskManager | undefined;
+
   terminalManager = new TerminalManager({
     win32,
     callbacks: {
-      // Terminal & Browser live card events are consumed strictly by the Overlay window (avoid waking Settings)
-      onData: (cardId, chunk) => sendToOverlayWindow(IPC_CHANNELS.TERM_DATA, { cardId, chunk }),
-      onProcessState: (state) => sendToOverlayWindow(IPC_CHANNELS.TERM_PROCESS_STATE, state),
-      onExited: (cardId) => sendToOverlayWindow(IPC_CHANNELS.TERM_EXITED, { cardId }),
+      // Terminal & Browser live card events go to Overlay + any open Pinned windows (never waking Settings)
+      onData: (cardId, chunk) => sendToCanvasWindows(IPC_CHANNELS.TERM_DATA, { cardId, chunk }),
+      onProcessState: (state) => sendToCanvasWindows(IPC_CHANNELS.TERM_PROCESS_STATE, state),
+      onExited: (cardId) => sendToCanvasWindows(IPC_CHANNELS.TERM_EXITED, { cardId }),
     },
   });
+
+  aiRegistry = new WindowsAIAgentRegistry(persistence.baseDirectory);
+  aiRegistry.syncCustomCLIAgents(workspace.getLocalSettings().customCLIAgents ?? []);
+  const worktreeManager = new WindowsGitWorktreeManager();
+  aiTaskManager = new WindowsAITaskManager(aiRegistry, worktreeManager, {
+    onStateChanged: (state, badge) => {
+      sendToCanvasWindows(IPC_CHANNELS.AI_TASK_STATE_CHANGED, { state, badge: badge.kind });
+    },
+    onAutoCopyOrPasteResult: (_cardTitle, finalMarkdown, safeToAutoPaste) => {
+      clipboardService.writePlainText(finalMarkdown);
+      if (safeToAutoPaste && workspace?.getLocalSettings().autoPasteEnabled) {
+        const hwnd = win32.getForegroundWindow();
+        if (hwnd > 0n) {
+          if (win32.isWindowElevated(hwnd)) {
+            elevatedToast?.show(overlay?.getLastWorkArea());
+          } else {
+            win32.sendCtrlV();
+          }
+        }
+      }
+    },
+    onNotificationOpenCard: (cardId) => {
+      overlay?.show(getOwnHwnds());
+      sendToCanvasWindows(IPC_CHANNELS.AI_TASK_STATE_CHANGED, {
+        state: aiTaskManager!.getState(cardId),
+        badge: 'idle',
+        openWindow: true,
+      });
+    },
+    getCurrentForegroundHwnd: () => Number(win32.getForegroundWindow()),
+    getOwnOverlayHwnd: () => {
+      const own = getOwnHwnds();
+      const first = own.values().next().value;
+      return first !== undefined ? Number(first) : null;
+    },
+    getOwnHwnds: () => new Set([...getOwnHwnds()].map((h) => Number(h))),
+  });
+  aiTaskManagerRef = aiTaskManager;
 
   browserManager = new BrowserManager({
     getOverlayWindow: () => overlay?.getWindow() ?? null,
@@ -309,7 +462,12 @@ app.whenReady().then(() => {
   });
 
   hotkey = new HotkeyManager(() => {
-    overlay?.toggle(getOwnHwnds());
+    const local = workspace!.getLocalSettings();
+    overlay?.handleHotkeyTrigger(getOwnHwnds(), {
+      holdToPeekEnabled: local.holdToPeekEnabled ?? true,
+      holdToPeekMs: local.holdToPeekThresholdMs ?? 550,
+      accelerator: hotkey!.getStatus().accelerator,
+    });
   });
 
   const savedAccel =
@@ -341,6 +499,9 @@ app.whenReady().then(() => {
     if (
       delta.kind === 'cardUpserted' ||
       delta.kind === 'cardDeleted' ||
+      delta.kind === 'zoneUpserted' ||
+      delta.kind === 'zoneDragCommitted' ||
+      delta.kind === 'zoneDeleted' ||
       delta.kind === 'profileUpserted' ||
       delta.kind === 'profileDeleted' ||
       delta.kind === 'portableSettingsUpdated'
@@ -361,6 +522,9 @@ app.whenReady().then(() => {
     autoPaste: autoPasteService,
     terminal: terminalManager,
     browser: browserManager,
+    pinned: pinnedManager,
+    aiRegistry,
+    aiTaskManager,
     sync: syncCoordinator,
     updates: updateService,
     broadcastToAllWindows,
@@ -397,6 +561,16 @@ app.whenReady().then(() => {
     }
   });
 
+  // Restore persisted Tear-Off Pinned cards when `restorePinsOnLaunch` is enabled
+  const initialLocal = workspace.getLocalSettings();
+  if (initialLocal.restorePinsOnLaunch) {
+    for (const [cardId, override] of Object.entries(initialLocal.cardLocalOverrides)) {
+      if (override.pinnedState?.isPinned && workspace.getCard(cardId)) {
+        pinnedManager.pinCard(cardId, override.pinnedState);
+      }
+    }
+  }
+
   // Pre-warm overlay window once at startup so summon latency stays < 150 ms
   const prewarmed = overlay.prewarm();
   const suppressInitialShow =
@@ -404,7 +578,10 @@ app.whenReady().then(() => {
   if (!suppressInitialShow) {
     prewarmed.once('ready-to-show', () => {
       overlay?.show(getOwnHwnds());
+      handlePotentialWorkspaceFileArgs(process.argv.slice(1));
     });
+  } else {
+    handlePotentialWorkspaceFileArgs(process.argv.slice(1));
   }
 });
 
@@ -421,6 +598,8 @@ app.on('before-quit', () => {
   }
   syncCoordinator?.dispose();
   hotkey?.unregisterAll();
+  aiTaskManagerRef?.terminateAll();
+  pinnedManager?.dispose();
   terminalManager?.terminateAll();
   browserManager?.closeAll();
   workspace?.flushSync();

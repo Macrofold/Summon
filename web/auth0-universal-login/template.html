@@ -8,34 +8,37 @@
     {%- auth0:head -%}
     <style>
       /* Summon Universal Login Custom Template (auth.getsummon.app)
-       * Exact neutral editorial tokens from docs/projects/personal-cloud-sync-ui-design.md §5.1
+       * Aligned to Summon's Lumen Design System tokens (Light & Dark) and official foil-key brand mark.
        * Displays Continue with Google and Sign in with Apple with equal visual prominence (Guideline 4.8).
        */
       :root {
-        --bg-page: #FAFAFA;
+        --bg-page: #F5F6F8;
         --bg-surface: #FFFFFF;
-        --bg-subtle: #F3F3F5;
-        --border-hairline: rgba(17, 17, 19, 0.09);
-        --border-strong: rgba(17, 17, 19, 0.18);
-        --text-primary: #111113;
-        --text-secondary: #5C5C66;
-        --action-primary-bg: #111113;
+        --bg-subtle: #F5F6F8;
+        --border-hairline: #E1E3E8;
+        --border-strong: #5B6070;
+        --text-primary: #0E0F12;
+        --text-secondary: #5B6070;
+        --icon-accent: #4B55C8;
+        --action-primary-bg: #0E0F12;
         --action-primary-fg: #FFFFFF;
         --danger: #DC2626;
-        --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        --font-sans: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        --font-brand: 'Space Grotesk', 'Geist', -apple-system, sans-serif;
       }
 
       @media (prefers-color-scheme: dark) {
         :root {
-          --bg-page: #0B0B0C;
-          --bg-surface: #131316;
-          --bg-subtle: #1C1C21;
-          --border-hairline: rgba(255, 255, 255, 0.09);
-          --border-strong: rgba(255, 255, 255, 0.18);
-          --text-primary: #F4F4F6;
-          --text-secondary: #9A9AA6;
-          --action-primary-bg: #F4F4F6;
-          --action-primary-fg: #111113;
+          --bg-page: #111318;
+          --bg-surface: #1C1F26;
+          --bg-subtle: #15181F;
+          --border-hairline: #2C303A;
+          --border-strong: #8B93A3;
+          --text-primary: #F4F5F7;
+          --text-secondary: #A7ADBA;
+          --icon-accent: #8C93F0;
+          --action-primary-bg: #F4F5F7;
+          --action-primary-fg: #111318;
           --danger: #F87171;
         }
       }
@@ -65,35 +68,56 @@
         display: inline-flex;
         align-items: center;
         gap: 9px;
-        font-size: 16px;
-        font-weight: 600;
-        letter-spacing: -0.02em;
+        font-family: var(--font-brand);
+        font-size: 18px;
+        font-weight: 700;
+        letter-spacing: -0.03em;
         color: var(--text-primary);
       }
 
-      .summon-wordmark-badge {
-        width: 22px;
-        height: 22px;
-        border-radius: 6px;
-        background: var(--action-primary-bg);
-        color: var(--action-primary-fg);
+      .summon-brand-key {
+        width: 26px;
+        height: 29px;
+        position: relative;
+        display: inline-flex;
+        align-items: flex-start;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+
+      .summon-brand-key-foil {
+        position: absolute;
+        inset: 0;
+        border-radius: 7px;
+        background: conic-gradient(from 200deg at 50% 50%, #BFE6EE, #C3C7F0, #F2C9E6, #F5E0B4, #C4ECDA, #BCD0F4, #BFE6EE);
+        filter: saturate(0.75);
+      }
+
+      .summon-brand-key-face {
+        position: relative;
+        z-index: 1;
+        width: 26px;
+        height: 26px;
+        border-radius: 6.5px;
+        background: var(--bg-surface);
+        border: 1px solid var(--border-hairline);
+        color: var(--text-primary);
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        font-size: 12px;
-        font-weight: 700;
+        box-sizing: border-box;
       }
 
-      /* Style Auth0's New Universal Login widget container to match the 380px hairline card */
+      /* Style Auth0's New Universal Login widget container to match Lumen's 396px hairline card */
       .summon-widget-frame {
         width: 100%;
-        max-width: 380px;
+        max-width: 396px;
       }
 
       ._widget,
       .ulp-card,
       main[class*="_widget"] > section {
-        max-width: 380px !important;
+        max-width: 396px !important;
         background: var(--bg-surface) !important;
         border: 1px solid var(--border-hairline) !important;
         border-radius: 10px !important;
@@ -129,7 +153,7 @@
         background: var(--action-primary-bg) !important;
         color: var(--action-primary-fg) !important;
         border: none !important;
-        font-weight: 500 !important;
+        font-weight: 600 !important;
       }
 
       input[type="email"],
@@ -137,12 +161,19 @@
       input[type="text"] {
         border-radius: 8px !important;
         border: 1px solid var(--border-hairline) !important;
-        background: var(--bg-surface) !important;
+        background: var(--bg-subtle) !important;
         color: var(--text-primary) !important;
       }
 
+      input[type="email"]:focus,
+      input[type="password"]:focus,
+      input[type="text"]:focus {
+        border-color: var(--icon-accent) !important;
+        outline: none !important;
+      }
+
       .summon-auth-footer {
-        max-width: 380px;
+        max-width: 396px;
         text-align: center;
         font-size: 12px;
         color: var(--text-secondary);
@@ -157,9 +188,17 @@
   </head>
   <body>
     <div class="summon-auth-shell">
-      <div class="summon-wordmark" aria-label="Summon">
-        <span class="summon-wordmark-badge" aria-hidden="true">S</span>
-        <span>Summon</span>
+      <div class="summon-wordmark" aria-label="summon">
+        <span class="summon-brand-key" aria-hidden="true">
+          <span class="summon-brand-key-foil"></span>
+          <span class="summon-brand-key-face">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+              <path d="M7.5 10.5L12 6L16.5 10.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+              <path d="M5 14V18H19V14" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </span>
+        </span>
+        <span>summon</span>
       </div>
 
       <div class="summon-widget-frame">

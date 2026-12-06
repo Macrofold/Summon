@@ -2,7 +2,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ICON_REGISTRY } from '../../src/renderer/components/IconGlyph';
-import { CARD_COLOR_PRESETS, contrastRatio, isLowContrast } from '../../src/shared/colorPalette';
+import { getCardTypeDescriptor } from '../../src/shared/cardBehaviorRegistry';
+import {
+  ALL_CARD_COLOR_PRESETS_WITH_DEFAULT,
+  CARD_COLOR_PRESETS,
+  PRESET_THEME_DEFAULT,
+  contrastRatio,
+  contrastingInkHex,
+  isLowContrast,
+} from '../../src/shared/colorPalette';
 import {
   adaptedCardFrame,
   floatingDescriptionFrame,
@@ -32,7 +40,18 @@ import {
   resolveEffectiveTerminalConfig,
   translateToWSLPath,
 } from '../../src/shared/terminalPathNormalizer';
-import { ALL_THEMES } from '../../src/shared/themes';
+import {
+  ALL_THEMES,
+  CLASSIC_THEMES,
+  DEFAULT_THEME_ID,
+  LUMEN_THEMES,
+  THEME_LUMEN,
+  getIconAccentHex,
+  resolveCardColorsForTheme,
+  resolveTheme,
+  supportsPointerSheen,
+  usesThemeDefaultSurface,
+} from '../../src/shared/themes';
 import { segmentsToTiptapDoc, tiptapDocToSegments } from '../../src/shared/tiptapCodec';
 import {
   Card,
@@ -317,8 +336,16 @@ describe('Shared Domain Core (Cross-OS Parity)', () => {
     expect(resolved.isUnsupportedOnCurrentOS).toBe(true);
   });
 
-  it('audits WCAG 2.1 AA (>= 4.5:1) contrast across ALL 18 dual-mode themes (36 palettes) and 10 card presets', () => {
-    expect(ALL_THEMES).toHaveLength(18);
+  it('audits WCAG 2.1 AA (>= 4.5:1) contrast across ALL 27 dual-mode themes (9 Lumen first + 18 Classic below, 54 palettes) and 10 card presets', () => {
+    expect(LUMEN_THEMES).toHaveLength(9);
+    expect(CLASSIC_THEMES).toHaveLength(18);
+    expect(ALL_THEMES).toHaveLength(27);
+    expect(ALL_THEMES.slice(0, 9).map((t) => t.id)).toEqual(LUMEN_THEMES.map((t) => t.id));
+    expect(ALL_THEMES.slice(9).map((t) => t.id)).toEqual(CLASSIC_THEMES.map((t) => t.id));
+    expect(DEFAULT_THEME_ID).toBe('lumen');
+    expect(supportsPointerSheen('cleanFlat')).toBe(false);
+    expect(supportsPointerSheen('clearGlass')).toBe(true);
+    expect(supportsPointerSheen('prismGlass')).toBe(true);
     for (const theme of ALL_THEMES) {
       for (const [modeName, pal] of [
         ['light', theme.light],
@@ -342,6 +369,48 @@ describe('Shared Domain Core (Cross-OS Parity)', () => {
     expect(CARD_COLOR_PRESETS).toHaveLength(10);
     for (const preset of CARD_COLOR_PRESETS) {
       expect(isLowContrast(preset.foregroundHex, preset.backgroundHex), preset.id).toBe(false);
+    }
+
+    // Verify contrastingInkHex meets high legibility across all 27 themes' icon accents and all card presets
+    for (const theme of ALL_THEMES) {
+      for (const [modeName, pal] of [
+        ['light', theme.light],
+        ['dark', theme.dark],
+      ] as const) {
+        const iconHex = getIconAccentHex(pal);
+        const inkHex = contrastingInkHex(iconHex);
+        expect(
+          contrastRatio(inkHex, iconHex),
+          `${theme.id} ${modeName} iconAccent ${iconHex} + ${inkHex}`
+        ).toBeGreaterThanOrEqual(4.4);
+      }
+    }
+    for (const preset of ALL_CARD_COLOR_PRESETS_WITH_DEFAULT) {
+      const inkLight = contrastingInkHex(preset.foregroundHex);
+      expect(contrastRatio(inkLight, preset.foregroundHex), `${preset.id} light`).toBeGreaterThanOrEqual(4.5);
+      if (preset.darkForegroundHex) {
+        const inkDark = contrastingInkHex(preset.darkForegroundHex);
+        expect(contrastRatio(inkDark, preset.darkForegroundHex), `${preset.id} dark`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+
+    // Verify usesThemeDefaultSurface & resolveCardColorsForTheme & all 10 card types default to theme_default
+    expect(usesThemeDefaultSurface({ colorPresetId: PRESET_THEME_DEFAULT.id })).toBe(true);
+    expect(usesThemeDefaultSurface({ colorPresetId: null })).toBe(false);
+    expect(usesThemeDefaultSurface({ colorPresetId: 'midnight' })).toBe(false);
+
+    const lumenLight = resolveTheme(THEME_LUMEN, 'light');
+    const lumenDark = resolveTheme(THEME_LUMEN, 'dark');
+    const defaultCard = makeCard({ id: 'C1', profileId: 'P1', title: 'Adaptive', colorPresetId: PRESET_THEME_DEFAULT.id });
+    expect(resolveCardColorsForTheme(defaultCard, lumenLight).backgroundHex).toBe(THEME_LUMEN.light.panelSurfaceHex);
+    expect(resolveCardColorsForTheme(defaultCard, lumenDark).backgroundHex).toBe(THEME_LUMEN.dark.panelSurfaceHex);
+
+    const allCardTypes = [
+      'snippet', 'terminal', 'browser', 'checklist', 'scratchpad',
+      'file_board', 'launcher', 'macro', 'ai_task', 'ai_chat',
+    ] as const;
+    for (const ct of allCardTypes) {
+      expect(getCardTypeDescriptor(ct).defaultColorPresetId, `${ct} default preset`).toBe(PRESET_THEME_DEFAULT.id);
     }
   });
 

@@ -1,16 +1,18 @@
 import * as crypto from 'node:crypto';
 import { assertActiveSyncEntitlement } from '../billing/entitlements';
-import type { DbPool, QueryExecutor } from '../db/pool';
+import { acquireUserSyncLock, type DbPool, type QueryExecutor } from '../db/pool';
 import { Errors } from '../http/errors';
 import { serializeActivityWire, serializeCardWire, serializeWorkspaceWire } from './serializers';
 import {
   SYNC_QUOTAS,
+  isValidUuid,
   normalizeUuid,
   toIsoWholeSecond,
   type AuthenticatedContext,
   type CardRow,
   type WorkspaceActivityRow,
-  type WorkspaceRow
+  type WorkspaceRow,
+  type ZoneRow
 } from '../types';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -113,6 +115,15 @@ export async function purgeTrashedEntityById(
     freedBytes += Buffer.byteLength(JSON.stringify(c), 'utf8');
   }
 
+  const deletedZones = await tx.query<ZoneRow>(
+    `/* query:zones.hardDeleteByWorkspaceId */
+     DELETE FROM zones WHERE workspace_id = $1 AND owner_user_id = $2 RETURNING *`,
+    [targetId, ownerUserId]
+  );
+  for (const z of deletedZones.rows) {
+    freedBytes += Buffer.byteLength(JSON.stringify(z), 'utf8');
+  }
+
   const deletedWs = await tx.query<WorkspaceRow>(
     `/* query:workspaces.hardDeleteById */
      DELETE FROM workspaces WHERE id = $1 AND owner_user_id = $2 AND deleted_at IS NOT NULL RETURNING *`,
@@ -177,6 +188,9 @@ export async function handleListTrash(params: {
     [params.ctx.userId]
   );
 
+  if (params.workspaceId && !isValidUuid(params.workspaceId)) {
+    throw Errors.badRequest('INVALID_UUID', 'workspaceId must be a valid UUID.');
+  }
   const filterWsId = params.workspaceId ? normalizeUuid(params.workspaceId) : null;
   const cards = cardsRes.rows
     .filter((c) => !filterWsId || c.workspace_id.toUpperCase() === filterWsId)
@@ -207,9 +221,16 @@ export async function handleRestoreTrashItem(params: {
   const now = params.now ?? new Date();
   await assertActiveSyncEntitlement(params.db, params.ctx.userId, now);
 
+  if (!isValidUuid(params.itemId)) {
+    throw Errors.badRequest('INVALID_UUID', 'itemId must be a valid UUID.');
+  }
+  if (params.targetWorkspaceId && !isValidUuid(params.targetWorkspaceId)) {
+    throw Errors.badRequest('INVALID_UUID', 'targetWorkspaceId must be a valid UUID.');
+  }
   const targetId = normalizeUuid(params.itemId);
 
   return params.db.withTransaction(async (tx) => {
+    await acquireUserSyncLock(tx, params.ctx.userId);
     const cardRes = await tx.query<CardRow>(
       `/* query:cards.findByIdAndOwner */
        SELECT * FROM cards WHERE id = $1 AND owner_user_id = $2`,
@@ -306,13 +327,25 @@ export async function handleRestoreTrashItem(params: {
       [targetId, params.ctx.userId, restoredName, nextWsRev, now.toISOString()]
     );
 
+    // Only restore cards and zones that were cascade-deleted alongside this workspace
+    // (within 5 seconds of the workspace's deletion timestamp) so individually trashed items stay in Trash.
+    const cascadeCutoffIso = new Date(new Date(ws.deleted_at).getTime() - 5_000).toISOString();
     const restoredCards = await tx.query<CardRow>(
       `/* query:cards.restoreByWorkspace */
        UPDATE cards
        SET deleted_at = NULL, deleted_by_device_id = NULL, server_rev = server_rev + 1, updated_at = $3
-       WHERE workspace_id = $1 AND owner_user_id = $2 AND deleted_at IS NOT NULL
+       WHERE workspace_id = $1 AND owner_user_id = $2 AND deleted_at IS NOT NULL AND deleted_at >= $4
        RETURNING *`,
-      [targetId, params.ctx.userId, now.toISOString()]
+      [targetId, params.ctx.userId, now.toISOString(), cascadeCutoffIso]
+    );
+
+    const restoredZones = await tx.query<ZoneRow>(
+      `/* query:zones.restoreByWorkspace */
+       UPDATE zones
+       SET deleted_at = NULL, deleted_by_device_id = NULL, server_rev = server_rev + 1, updated_at = $3
+       WHERE workspace_id = $1 AND owner_user_id = $2 AND deleted_at IS NOT NULL AND deleted_at >= $4
+       RETURNING *`,
+      [targetId, params.ctx.userId, now.toISOString(), cascadeCutoffIso]
     );
 
     await tx.query(
@@ -323,6 +356,16 @@ export async function handleRestoreTrashItem(params: {
       [params.ctx.userId, 'workspace', targetId, nextWsRev, now.toISOString()]
     );
     await logTrashChange(tx, params.ctx.userId, targetId, nextWsRev, now);
+
+    for (const z of restoredZones.rows) {
+      await tx.query(
+        `/* query:sync_changes.insert */
+         INSERT INTO sync_changes (owner_user_id, entity_type, entity_id, server_rev, created_at)
+         VALUES ($1, $2, $3, $4, $5)
+         RETURNING seq`,
+        [params.ctx.userId, 'zone', z.id, Number(z.server_rev), now.toISOString()]
+      );
+    }
 
     for (const c of restoredCards.rows) {
       await tx.query(
@@ -355,8 +398,12 @@ export async function handleDeleteTrashItem(params: {
   const now = params.now ?? new Date();
   await assertActiveSyncEntitlement(params.db, params.ctx.userId, now);
 
+  if (!isValidUuid(params.itemId)) {
+    throw Errors.badRequest('INVALID_UUID', 'itemId must be a valid UUID.');
+  }
   const targetId = normalizeUuid(params.itemId);
   return params.db.withTransaction(async (tx) => {
+    await acquireUserSyncLock(tx, params.ctx.userId);
     const { found, freedBytes } = await purgeTrashedEntityById(tx, params.ctx.userId, targetId);
     if (!found) {
       throw Errors.notFound('TRASH_ITEM_NOT_FOUND', 'Item was not found in Trash.');
@@ -388,9 +435,15 @@ export async function handleEmptyTrash(params: {
   await assertActiveSyncEntitlement(params.db, params.ctx.userId, now);
 
   return params.db.withTransaction(async (tx) => {
+    await acquireUserSyncLock(tx, params.ctx.userId);
     const deletedCards = await tx.query<CardRow>(
       `/* query:cards.hardDeleteAllDeletedByOwner */
        DELETE FROM cards WHERE owner_user_id = $1 AND deleted_at IS NOT NULL RETURNING *`,
+      [params.ctx.userId]
+    );
+    const deletedZones = await tx.query<ZoneRow>(
+      `/* query:zones.hardDeleteAllDeletedByOwner */
+       DELETE FROM zones WHERE owner_user_id = $1 AND deleted_at IS NOT NULL RETURNING *`,
       [params.ctx.userId]
     );
     const deletedWorkspaces = await tx.query<WorkspaceRow>(
@@ -402,25 +455,38 @@ export async function handleEmptyTrash(params: {
     let freedBytes = 0;
     for (const c of deletedCards.rows) {
       freedBytes += Buffer.byteLength(JSON.stringify(c), 'utf8');
-      const revFreed = await tx.query<{ total_bytes: number | string }>(
-        `/* query:card_revisions.deleteByCardId */
-         WITH deleted AS (
-           DELETE FROM card_revisions WHERE owner_user_id = $1 AND card_id = $2 RETURNING byte_size
-         )
-         SELECT COALESCE(SUM(byte_size), 0)::bigint AS total_bytes FROM deleted`,
-        [params.ctx.userId, c.id]
-      );
-      freedBytes += Number(revFreed.rows[0]?.total_bytes ?? 0);
+    }
+    for (const z of deletedZones.rows) {
+      freedBytes += Buffer.byteLength(JSON.stringify(z), 'utf8');
     }
     for (const w of deletedWorkspaces.rows) {
       freedBytes += Buffer.byteLength(JSON.stringify(w), 'utf8');
+    }
+
+    // Batch revision reclamation instead of N+1 DELETE queries per card/workspace.
+    if (deletedCards.rows.length > 0) {
       const revFreed = await tx.query<{ total_bytes: number | string }>(
-        `/* query:card_revisions.deleteByWorkspaceId */
+        `/* query:card_revisions.deleteByCardIds */
          WITH deleted AS (
-           DELETE FROM card_revisions WHERE owner_user_id = $1 AND workspace_id = $2 RETURNING byte_size
+           DELETE FROM card_revisions
+           WHERE owner_user_id = $1 AND card_id = ANY($2::uuid[])
+           RETURNING byte_size
          )
          SELECT COALESCE(SUM(byte_size), 0)::bigint AS total_bytes FROM deleted`,
-        [params.ctx.userId, w.id]
+        [params.ctx.userId, deletedCards.rows.map((c) => c.id)]
+      );
+      freedBytes += Number(revFreed.rows[0]?.total_bytes ?? 0);
+    }
+    if (deletedWorkspaces.rows.length > 0) {
+      const revFreed = await tx.query<{ total_bytes: number | string }>(
+        `/* query:card_revisions.deleteByWorkspaceIds */
+         WITH deleted AS (
+           DELETE FROM card_revisions
+           WHERE owner_user_id = $1 AND workspace_id = ANY($2::uuid[])
+           RETURNING byte_size
+         )
+         SELECT COALESCE(SUM(byte_size), 0)::bigint AS total_bytes FROM deleted`,
+        [params.ctx.userId, deletedWorkspaces.rows.map((w) => w.id)]
       );
       freedBytes += Number(revFreed.rows[0]?.total_bytes ?? 0);
     }
@@ -461,6 +527,9 @@ export async function handleListWorkspaceActivity(params: {
   const now = params.now ?? new Date();
   await assertActiveSyncEntitlement(params.db, params.ctx.userId, now);
 
+  if (!isValidUuid(params.workspaceId)) {
+    throw Errors.badRequest('INVALID_UUID', 'workspaceId must be a valid UUID.');
+  }
   const safeLimit = Math.min(200, Math.max(1, params.limit || 50));
   const res = await params.db.query<WorkspaceActivityRow>(
     `/* query:workspace_activity.listByWorkspace */

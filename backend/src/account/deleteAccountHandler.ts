@@ -96,12 +96,28 @@ export async function handleDeleteAccount(params: {
     [userId]
   );
 
-  // 1. Cancel active Stripe subscription if present.
+  // 1. Cancel any recorded Stripe subscription regardless of cached source/status so retrying/lapsed
+  // subscriptions never keep billing after deletion; tolerate already-canceled / 404 responses cleanly.
   let canceledStripeSubscription = false;
-  const stripeSubId = entRes.rows[0]?.stripe_subscription_id;
-  if (stripeSubId && entRes.rows[0]?.source === 'stripe' && entRes.rows[0]?.status !== 'lapsed') {
-    await params.stripe.cancelSubscription(stripeSubId);
-    canceledStripeSubscription = true;
+  const entRow = entRes.rows[0];
+  const stripeSubId = entRow?.stripe_subscription_id;
+  if (stripeSubId) {
+    try {
+      await params.stripe.cancelSubscription(stripeSubId);
+      canceledStripeSubscription = true;
+    } catch (err) {
+      const e = err as { statusCode?: number; code?: string; message?: string };
+      const msg = (e?.message ?? '').toLowerCase();
+      const isAlreadyGone =
+        e?.statusCode === 404 ||
+        e?.statusCode === 400 ||
+        e?.code === 'resource_missing' ||
+        msg.includes('no such subscription') ||
+        msg.includes('already canceled');
+      if (!isAlreadyGone) {
+        throw err;
+      }
+    }
   }
 
   // 2. Revoke Sign in with Apple and Google OAuth refresh tokens (Guideline 5.1.1(v)).
@@ -143,9 +159,13 @@ export async function handleDeleteAccount(params: {
     }
   }
 
-  // 3. Purge all user assets and temporary exports under S3 prefix `users/<userId>/`.
-  const prefix = `users/${userId.toUpperCase()}/`;
-  const s3Keys = await params.storage.listKeysByPrefix(prefix);
+  // 3. Purge all user assets (`users/<userId>/`) and any temporary exports (`exports/<userId>/`).
+  const upperUserId = userId.toUpperCase();
+  const [userAssetKeys, tempExportKeys] = await Promise.all([
+    params.storage.listKeysByPrefix(`users/${upperUserId}/`),
+    params.storage.listKeysByPrefix(`exports/${upperUserId}/`)
+  ]);
+  const s3Keys = Array.from(new Set([...userAssetKeys, ...tempExportKeys]));
   const purgedS3Objects = s3Keys.length > 0 ? await params.storage.deleteKeys(s3Keys) : 0;
 
   // 4. Cascade-delete `users` row in PostgreSQL (removes devices, workspaces, cards, revisions, etc.).

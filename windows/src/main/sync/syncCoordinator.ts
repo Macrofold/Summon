@@ -8,7 +8,16 @@ import {
   TrashItemRecord,
   WorkspaceActivityRecord,
 } from '../../shared/syncConflictResolver';
-import { Card, decodeCard, decodeCustomTheme, decodeProfile, isValidAssetId, newUpperUUID } from '../../shared/types';
+import {
+  Card,
+  FileBoardPayload,
+  decodeCard,
+  decodeCustomTheme,
+  decodeProfile,
+  decodeSpatialZone,
+  isValidAssetId,
+  newUpperUUID,
+} from '../../shared/types';
 import type { ImageAssetStore } from '../persistence/imageAssetStore';
 import { WindowsAuthSessionManager } from './authSession';
 import { LocalSyncDeviceMetadata, SummonSqliteStore } from './sqliteStore';
@@ -28,6 +37,10 @@ export class WindowsSyncCoordinator {
   private activeSyncPromise: Promise<WindowsSyncStatusSnapshot> | null = null;
   private debounceTimer: NodeJS.Timeout | null = null;
   private lastOverlaySyncAtMs = 0;
+  private readonly pendingMissingDownloads = new Map<
+    string,
+    { sha256: string; kind: 'image' | 'vault'; fileExt: string }
+  >();
 
   constructor(opts: {
     sqlite: SummonSqliteStore;
@@ -50,21 +63,31 @@ export class WindowsSyncCoordinator {
 
     const meta = this.sqlite.getSyncMetadata();
     const hasSession = Boolean(this.auth.loadSession());
-    const initiallyPro =
+    const initiallyCloudSync =
       (meta.cachedPlan === 'pro' &&
         (meta.cachedEntitlementStatus === 'active' || meta.cachedEntitlementStatus === 'grace_period')) ||
       (meta.cachedEntitlementSource === 'trial' &&
         meta.cachedTrialEndsAtMs !== null &&
         meta.cachedTrialEndsAtMs > Date.now());
+    const initiallyLocalPro = meta.cachedProUnlocked || initiallyCloudSync;
     this.status = {
-      accountState: hasSession ? (initiallyPro ? 'activePro' : 'syncPausedBasic') : 'signedOut',
+      accountState: hasSession ? (initiallyCloudSync ? 'activePro' : 'syncPausedBasic') : 'signedOut',
       email: null,
       displayName: null,
-      plan: meta.cachedPlan,
+      plan: initiallyLocalPro ? 'pro' : meta.cachedPlan,
+      proUnlockedPermanently: meta.cachedProUnlocked,
+      hasLocalPro: initiallyLocalPro,
+      hasCloudSync: initiallyCloudSync,
       trialDaysLeft: meta.cachedTrialEndsAtMs
         ? Math.max(0, Math.ceil((meta.cachedTrialEndsAtMs - Date.now()) / 86_400_000))
         : null,
-      syncLine: hasSession ? (initiallyPro ? 'Ready to sync' : 'Sync paused on Basic plan') : 'Signed out',
+      syncLine: hasSession
+        ? initiallyCloudSync
+          ? 'Ready to sync'
+          : meta.cachedProUnlocked
+            ? 'Pro unlocked permanently · Cloud Sync paused'
+            : 'Sync paused on Basic plan'
+        : 'Signed out',
       syncActiveAppearance: meta.syncActiveAppearance,
       storageBytesUsed: 0,
       storageBytesLimit: 2 * 1024 * 1024 * 1024,
@@ -73,7 +96,7 @@ export class WindowsSyncCoordinator {
     };
   }
 
-  public isProEntitled(): boolean {
+  public hasCloudSync(): boolean {
     const meta = this.sqlite.getSyncMetadata();
     if (
       meta.cachedPlan === 'pro' &&
@@ -84,8 +107,16 @@ export class WindowsSyncCoordinator {
     return meta.cachedEntitlementSource === 'trial' && meta.cachedTrialEndsAtMs !== null && meta.cachedTrialEndsAtMs > Date.now();
   }
 
+  public isProEntitled(): boolean {
+    if (process.env.SUMMON_SIMULATE_TIER?.toLowerCase() === 'basic') {
+      return false;
+    }
+    const meta = this.sqlite.getSyncMetadata();
+    return Boolean(meta.cachedProUnlocked) || this.hasCloudSync();
+  }
+
   public isSignedInAndPro(): boolean {
-    return Boolean(this.auth.loadSession()) && this.isProEntitled();
+    return Boolean(this.auth.loadSession()) && this.hasCloudSync();
   }
 
   public async resendVerificationEmail(): Promise<{ ok: boolean; error?: string }> {
@@ -122,12 +153,15 @@ export class WindowsSyncCoordinator {
         meta.syncCursor = 0;
         meta.lastSyncedAtMs = null;
         meta.cachedPlan = 'basic';
+        meta.cachedProUnlocked = false;
         meta.cachedEntitlementStatus = 'inactive';
         meta.cachedEntitlementSource = 'none';
         meta.cachedTrialEndsAtMs = null;
+        meta.cachedPeriodEndMs = null;
         meta.cachedArchiveUntilMs = null;
         this.sqlite.updateSyncMetadata(meta);
       });
+      this.pendingMissingDownloads.clear();
       const nextStatus = this.signOut();
       return { ok: true, status: nextStatus };
     } catch (err) {
@@ -200,12 +234,25 @@ export class WindowsSyncCoordinator {
   public signOut(): WindowsSyncStatusSnapshot {
     this.dispose();
     this.auth.clearSession();
+    this.pendingMissingDownloads.clear();
+    const meta = this.sqlite.getSyncMetadata();
+    meta.cachedPlan = 'basic';
+    meta.cachedProUnlocked = false;
+    meta.cachedEntitlementStatus = 'inactive';
+    meta.cachedEntitlementSource = 'none';
+    meta.cachedTrialEndsAtMs = null;
+    meta.cachedPeriodEndMs = null;
+    meta.cachedArchiveUntilMs = null;
+    this.sqlite.updateSyncMetadata(meta);
     this.status = {
       ...this.status,
       accountState: 'signedOut',
       email: null,
       displayName: null,
       plan: 'basic',
+      proUnlockedPermanently: false,
+      hasLocalPro: false,
+      hasCloudSync: false,
       trialDaysLeft: null,
       syncLine: 'Signed out',
       devices: [],
@@ -262,29 +309,62 @@ export class WindowsSyncCoordinator {
           plan: 'basic' | 'pro';
           source: LocalSyncDeviceMetadata['cachedEntitlementSource'];
           status: LocalSyncDeviceMetadata['cachedEntitlementStatus'];
+          proUnlockedPermanently?: boolean;
+          hasLocalPro?: boolean;
+          hasCloudSync?: boolean;
           trialEndsAt?: string | null;
+          currentPeriodEnd?: string | null;
           cloudArchiveUntil?: string | null;
         };
         quota?: { storageBytesUsed: number; storageBytesLimit: number };
+        cloudWorkspaceCount?: number;
+        cloudCardCount?: number;
       };
 
       const trialMs = me.entitlement.trialEndsAt ? Date.parse(me.entitlement.trialEndsAt) : null;
-      const isPro =
-        (me.entitlement.plan === 'pro' &&
+      const proPermanent = Boolean(me.entitlement.proUnlockedPermanently);
+      const hasSync =
+        me.entitlement.hasCloudSync ??
+        ((me.entitlement.plan === 'pro' &&
           (me.entitlement.status === 'active' || me.entitlement.status === 'grace_period')) ||
-        (me.entitlement.source === 'trial' && trialMs !== null && trialMs > Date.now());
+          (me.entitlement.source === 'trial' && trialMs !== null && trialMs > Date.now()));
+      const hasPro = me.entitlement.hasLocalPro ?? (proPermanent || hasSync);
+      const isPro = hasSync;
+
+      const previousOwner = meta.ownerUserId;
+      const switchedAccount = Boolean(previousOwner && previousOwner !== me.user.id);
+      if (switchedAccount) {
+        // Scenario D: Switching to a different account — clear old account's cursor, outbox, and serverRevs
+        this.sqlite.runInTransaction(() => {
+          this.sqlite.clearAllOutbox();
+          this.sqlite.resetAllSyncRevisionsToZero();
+        });
+        meta.syncCursor = 0;
+        meta.lastSyncedAtMs = null;
+        this.pendingMissingDownloads.clear();
+      }
 
       meta.ownerUserId = me.user.id;
-      meta.cachedPlan = me.entitlement.plan;
+      meta.cachedPlan = hasPro ? 'pro' : me.entitlement.plan;
+      meta.cachedProUnlocked = proPermanent;
       meta.cachedEntitlementSource = me.entitlement.source;
       meta.cachedEntitlementStatus = me.entitlement.status;
       meta.cachedTrialEndsAtMs = trialMs;
+      meta.cachedPeriodEndMs = me.entitlement.currentPeriodEnd ? Date.parse(me.entitlement.currentPeriodEnd) : null;
       meta.cachedArchiveUntilMs = me.entitlement.cloudArchiveUntil ? Date.parse(me.entitlement.cloudArchiveUntil) : null;
       this.sqlite.updateSyncMetadata(meta);
 
+      // Scenario A: First sign-in into an empty cloud account — enqueue existing local synced entities for initial upload
+      if (isPro && me.user.emailVerified && me.cloudWorkspaceCount === 0 && (previousOwner === null || switchedAccount)) {
+        this.sqlite.enqueueAllSyncedEntitiesForInitialUpload();
+      }
+
       this.status.email = me.user.email;
       this.status.displayName = me.user.displayName;
-      this.status.plan = me.entitlement.plan;
+      this.status.plan = hasPro ? 'pro' : 'basic';
+      this.status.proUnlockedPermanently = proPermanent;
+      this.status.hasLocalPro = hasPro;
+      this.status.hasCloudSync = hasSync;
       this.status.trialDaysLeft = trialMs && trialMs > Date.now() ? Math.max(1, Math.ceil((trialMs - Date.now()) / 86_400_000)) : null;
       if (me.quota) {
         this.status.storageBytesUsed = me.quota.storageBytesUsed;
@@ -347,18 +427,48 @@ export class WindowsSyncCoordinator {
         this.status.syncLine = `Syncing ${ready.length} changes…`;
         try {
           const parsedPayloads = ready.map((r) => JSON.parse(r.payloadJSON) as Record<string, unknown>);
-          // Batch-upload any referenced local PNG assets before pushing card metadata (100/request matching backend contract)
+          // Batch-upload any referenced local PNG label assets AND File Board Managed Vault blobs before pushing card metadata
           if (this.imageStore) {
-            const pendingUploadIds = new Set<string>();
+            const pendingUploads = new Map<
+              string,
+              { sha256: string; kind: 'image' | 'vault'; mimeType: string; fileExt: string }
+            >();
             for (let i = 0; i < ready.length; i++) {
               if (ready[i].entityType !== 'card' || ready[i].operation !== 'upsert') continue;
-              const assetId = parsedPayloads[i]?.imageAssetId;
+              const payload = parsedPayloads[i];
+              const assetId = payload?.imageAssetId;
               if (typeof assetId === 'string' && isValidAssetId(assetId) && !uploadedAssetsThisRun.has(assetId)) {
-                pendingUploadIds.add(assetId);
+                pendingUploads.set(assetId, {
+                  sha256: assetId,
+                  kind: 'image',
+                  mimeType: 'image/png',
+                  fileExt: 'png',
+                });
+              }
+              const tp = payload?.typePayload as Partial<FileBoardPayload> | undefined;
+              if (payload?.cardType === 'file_board' && tp && Array.isArray(tp.items)) {
+                for (const item of tp.items) {
+                  if (item?.mode === 'managed' && typeof item.assetSha256 === 'string') {
+                    const sha = item.assetSha256.trim().toLowerCase();
+                    if (isValidAssetId(sha) && !uploadedAssetsThisRun.has(sha) && !pendingUploads.has(sha)) {
+                      pendingUploads.set(sha, {
+                        sha256: sha,
+                        kind: 'vault',
+                        mimeType: item.mimeType || 'application/octet-stream',
+                        fileExt: item.fileExt || 'bin',
+                      });
+                    }
+                  }
+                }
               }
             }
-            if (pendingUploadIds.size > 0) {
-              await this.uploadMissingAssets([...pendingUploadIds], token, meta.deviceId, uploadedAssetsThisRun);
+            if (pendingUploads.size > 0) {
+              await this.uploadMissingAssets(
+                [...pendingUploads.values()],
+                token,
+                meta.deviceId,
+                uploadedAssetsThisRun
+              );
             }
           }
 
@@ -415,7 +525,7 @@ export class WindowsSyncCoordinator {
       // 2. Paginate `/sync/pull` until `hasMore === false` and persist each page inside ONE atomic transaction.
       let cursor = meta.syncCursor;
       let appliedRemoteEntities = 0;
-      const missingAssetIds = new Set<string>();
+      const missingDownloads = new Map<string, { sha256: string; kind: 'image' | 'vault'; fileExt: string }>();
       for (let page = 0; page < 100; page++) {
         const pullRes = await this.apiFetch(
           `/sync/pull?cursor=${cursor}&limit=500`,
@@ -426,6 +536,7 @@ export class WindowsSyncCoordinator {
         const pulled = (await pullRes.json()) as {
           changes: {
             workspaces?: Array<Record<string, unknown>>;
+            zones?: Array<Record<string, unknown>>;
             cards?: Array<Record<string, unknown>>;
             customThemes?: Array<Record<string, unknown>>;
             revisions?: Array<Record<string, unknown>>;
@@ -469,11 +580,37 @@ export class WindowsSyncCoordinator {
           if (liveIncomingWorkspaceIds.size > 0) {
             this.sqlite.dropUntouchedDefaultPlaceholderIfNeeded(liveIncomingWorkspaceIds);
           }
+          // Apply live workspace upserts BEFORE tombstones so deleting a replaced workspace never leaves 0 profiles
           for (const ws of decodedWorkspaces) {
+            if (ws.deletedAtMs !== null) continue;
+            this.sqlite.applyPulledProfile(ws.profile, {
+              serverRev: ws.serverRev,
+              fieldTimestamps: ws.fieldTimestamps,
+              deletedAtMs: null,
+            });
+            appliedRemoteEntities += 1;
+          }
+          for (const ws of decodedWorkspaces) {
+            if (ws.deletedAtMs === null) continue;
             this.sqlite.applyPulledProfile(ws.profile, {
               serverRev: ws.serverRev,
               fieldTimestamps: ws.fieldTimestamps,
               deletedAtMs: ws.deletedAtMs,
+            });
+            appliedRemoteEntities += 1;
+          }
+
+          for (const zoneRaw of pulled.changes.zones ?? []) {
+            const zone = decodeSpatialZone(zoneRaw);
+            if (!zone) continue;
+            const deletedAtMs = typeof zoneRaw.deletedAt === 'string' ? Date.parse(zoneRaw.deletedAt) : null;
+            this.sqlite.applyPulledZone(zone, {
+              serverRev: Number(zoneRaw.serverRev ?? 1),
+              fieldTimestamps:
+                zoneRaw.fieldTimestamps && typeof zoneRaw.fieldTimestamps === 'object'
+                  ? (zoneRaw.fieldTimestamps as Record<string, number>)
+                  : {},
+              deletedAtMs,
             });
             appliedRemoteEntities += 1;
           }
@@ -491,14 +628,29 @@ export class WindowsSyncCoordinator {
               deletedAtMs,
             });
             appliedRemoteEntities += 1;
-            if (
-              deletedAtMs === null &&
-              this.imageStore &&
-              card.imageAssetId &&
-              isValidAssetId(card.imageAssetId) &&
-              !this.imageStore.hasAsset(card.imageAssetId)
-            ) {
-              missingAssetIds.add(card.imageAssetId);
+            if (deletedAtMs === null && this.imageStore) {
+              if (card.imageAssetId && isValidAssetId(card.imageAssetId) && !this.imageStore.hasAsset(card.imageAssetId)) {
+                missingDownloads.set(card.imageAssetId, {
+                  sha256: card.imageAssetId,
+                  kind: 'image',
+                  fileExt: 'png',
+                });
+              }
+              if (card.cardType === 'file_board' && card.typePayload && 'items' in card.typePayload) {
+                const fb = card.typePayload as FileBoardPayload;
+                for (const item of fb.items ?? []) {
+                  if (item.mode === 'managed' && item.assetSha256) {
+                    const sha = item.assetSha256.trim().toLowerCase();
+                    if (isValidAssetId(sha) && !this.imageStore.findVaultAssetPath(sha, item.fileExt)) {
+                      missingDownloads.set(sha, {
+                        sha256: sha,
+                        kind: 'vault',
+                        fileExt: item.fileExt || 'bin',
+                      });
+                    }
+                  }
+                }
+              }
             }
           }
 
@@ -541,6 +693,7 @@ export class WindowsSyncCoordinator {
               syncedToCloud: true,
               createdAtMs,
             });
+            appliedRemoteEntities += 1;
           }
 
           for (const trashRaw of pulled.changes.trash ?? []) {
@@ -580,6 +733,7 @@ export class WindowsSyncCoordinator {
               expiresAtMs,
               syncedToCloud: true,
             });
+            appliedRemoteEntities += 1;
           }
         });
 
@@ -591,8 +745,16 @@ export class WindowsSyncCoordinator {
         cursor = nextCursor;
       }
 
-      if (this.imageStore && missingAssetIds.size > 0) {
-        const downloaded = await this.downloadMissingAssets([...missingAssetIds], token, meta.deviceId);
+      // Merge newly discovered missing assets with any previously pending retry queue
+      for (const [sha, info] of missingDownloads.entries()) {
+        this.pendingMissingDownloads.set(sha, info);
+      }
+      if (this.imageStore && this.pendingMissingDownloads.size > 0) {
+        const downloaded = await this.downloadMissingAssets(
+          [...this.pendingMissingDownloads.values()],
+          token,
+          meta.deviceId
+        );
         if (downloaded > 0) {
           appliedRemoteEntities += downloaded;
         }
@@ -616,26 +778,50 @@ export class WindowsSyncCoordinator {
   }
 
   /**
-   * Batches `POST /v1/assets/presign-upload` (`{ assets: [{ sha256, byteSize }] }`, up to 100/request)
-   * matching `backend/src/sync/assetsHandler.ts` and macOS `SyncCoordinator`.
+   * Batches `POST /v1/assets/presign-upload` (`{ assets: [{ sha256, byteSize, mimeType, fileExt }] }`, up to 100/request)
+   * matching `backend/src/sync/assetsHandler.ts` and macOS `SyncCoordinator` (supporting 5 MB PNG labels and 25 MB Managed Vault files).
+   * Stats file sizes first and reads raw bytes ONLY for hashes not already present in S3 so large Vault files never spike RAM.
    */
   private async uploadMissingAssets(
-    assetIds: string[],
+    assets: Array<{ sha256: string; kind: 'image' | 'vault'; mimeType: string; fileExt: string }>,
     token: string,
     deviceId: string,
     confirmedSet: Set<string>
   ): Promise<void> {
-    if (!this.imageStore || assetIds.length === 0) return;
-    const localBytesByHash = new Map<string, Buffer>();
-    for (const assetId of assetIds) {
-      const bytes = this.imageStore.readAssetBytes(assetId);
-      if (bytes && bytes.byteLength > 0 && bytes.byteLength <= 5 * 1024 * 1024) {
-        localBytesByHash.set(assetId, bytes);
+    if (!this.imageStore || assets.length === 0) return;
+    const maxBytes = 25 * 1024 * 1024;
+    const localMeta = new Map<
+      string,
+      { kind: 'image' | 'vault'; byteSize: number; mimeType: string; fileExt: string }
+    >();
+    for (const asset of assets) {
+      if (asset.kind === 'image') {
+        const byteSize = this.imageStore.statAssetByteSize(asset.sha256);
+        if (byteSize !== null && byteSize > 0 && byteSize <= maxBytes) {
+          localMeta.set(asset.sha256, {
+            kind: 'image',
+            byteSize,
+            mimeType: 'image/png',
+            fileExt: 'png',
+          });
+        }
+      } else {
+        const stat = this.imageStore.statVaultAsset(asset.sha256, asset.fileExt);
+        if (stat && stat.byteSize > 0 && stat.byteSize <= maxBytes) {
+          localMeta.set(asset.sha256, {
+            kind: 'vault',
+            byteSize: stat.byteSize,
+            mimeType: asset.mimeType || 'application/octet-stream',
+            fileExt: stat.fileExt || asset.fileExt || 'bin',
+          });
+        }
       }
     }
-    const descriptors = [...localBytesByHash.entries()].map(([sha256, bytes]) => ({
+    const descriptors = [...localMeta.entries()].map(([sha256, entry]) => ({
       sha256,
-      byteSize: bytes.byteLength,
+      byteSize: entry.byteSize,
+      mimeType: entry.mimeType,
+      fileExt: entry.fileExt,
     }));
     for (let i = 0; i < descriptors.length; i += 100) {
       const chunk = descriptors.slice(i, i + 100);
@@ -657,11 +843,16 @@ export class WindowsSyncCoordinator {
       }
       for (const item of presign.uploadUrls ?? []) {
         const hash = item.sha256.trim().toLowerCase();
-        const bytes = localBytesByHash.get(hash);
-        if (!bytes || !item.putUrl) continue;
+        const entry = localMeta.get(hash);
+        if (!entry || !item.putUrl) continue;
+        const bytes =
+          entry.kind === 'image'
+            ? this.imageStore.readAssetBytes(hash)
+            : this.imageStore.readVaultAssetBytes(hash, entry.fileExt)?.bytes ?? null;
+        if (!bytes || bytes.byteLength === 0) continue;
         const putRes = await this.fetchImpl(item.putUrl, {
           method: 'PUT',
-          headers: { 'Content-Type': 'image/png' },
+          headers: { 'Content-Type': entry.mimeType },
           body: new Uint8Array(bytes),
         });
         if (!putRes.ok) {
@@ -674,17 +865,19 @@ export class WindowsSyncCoordinator {
 
   /**
    * Batches `POST /v1/assets/presign-download` (`{ hashes: [...] }`, up to 200/request)
-   * matching `backend/src/sync/assetsHandler.ts` and verifies PNG headers + SHA-256 before writing.
+   * matching `backend/src/sync/assetsHandler.ts` and verifies SHA-256 (plus PNG header bounds for label images) before writing.
+   * Retains unfulfilled hashes in `pendingMissingDownloads` so they retry automatically on subsequent sync cycles.
    */
   private async downloadMissingAssets(
-    assetIds: string[],
+    assets: Array<{ sha256: string; kind: 'image' | 'vault'; fileExt: string }>,
     token: string,
     deviceId: string
   ): Promise<number> {
-    if (!this.imageStore || assetIds.length === 0) return 0;
+    if (!this.imageStore || assets.length === 0) return 0;
+    const byHash = new Map(assets.map((a) => [a.sha256, a]));
     let downloadedCount = 0;
-    for (let i = 0; i < assetIds.length; i += 200) {
-      const chunk = assetIds.slice(i, i + 200);
+    for (let i = 0; i < assets.length; i += 200) {
+      const chunk = assets.slice(i, i + 200).map((a) => a.sha256);
       try {
         const presignRes = await this.apiFetch(
           '/assets/presign-download',
@@ -696,24 +889,30 @@ export class WindowsSyncCoordinator {
           deviceId
         );
         const presign = (await presignRes.json()) as {
-          downloadUrls?: Array<{ sha256: string; getUrl: string }>;
+          downloadUrls?: Array<{ sha256: string; getUrl: string; fileExt?: string }>;
         };
         for (const item of presign.downloadUrls ?? []) {
           const hash = item.sha256.trim().toLowerCase();
-          if (!item.getUrl) continue;
+          const expected = byHash.get(hash);
+          if (!item.getUrl || !expected) continue;
           try {
             const dlRes = await this.fetchImpl(item.getUrl, { method: 'GET' });
             if (!dlRes.ok) continue;
             const bytes = Buffer.from(await dlRes.arrayBuffer());
-            if (this.imageStore.storeVerifiedAsset(hash, bytes)) {
+            const stored =
+              expected.kind === 'image'
+                ? this.imageStore.storeVerifiedAsset(hash, bytes)
+                : this.imageStore.storeVerifiedVaultAsset(hash, item.fileExt || expected.fileExt, bytes);
+            if (stored) {
+              this.pendingMissingDownloads.delete(hash);
               downloadedCount += 1;
             }
           } catch {
-            // Non-fatal: retry on next sync cycle
+            // Non-fatal: retained in pendingMissingDownloads for next sync cycle
           }
         }
       } catch {
-        // Non-fatal: retry missing assets on next sync cycle
+        // Non-fatal: retained in pendingMissingDownloads for next sync cycle
       }
     }
     return downloadedCount;

@@ -1,6 +1,6 @@
 // Minimal sandboxed preload bridge exposing strictly typed IPC calls on window.summon.
 
-import { contextBridge, ipcRenderer, IpcRendererEvent } from 'electron';
+import { contextBridge, ipcRenderer, IpcRendererEvent, webUtils } from 'electron';
 import {
   BrowserMenuActionEvent,
   BrowserStateEvent,
@@ -34,8 +34,11 @@ const api: SummonPreloadAPI = {
 
   // Overlay & Hotkey
   hideOverlay: (opts) => ipcRenderer.invoke(IPC_CHANNELS.OVERLAY_HIDE, opts ?? {}),
-  openSettings: () => ipcRenderer.invoke(IPC_CHANNELS.OVERLAY_OPEN_SETTINGS),
+  openSettings: (initialTab) => ipcRenderer.invoke(IPC_CHANNELS.OVERLAY_OPEN_SETTINGS, initialTab),
+  onSettingsSelectTab: (listener) => subscribe<string>(IPC_CHANNELS.SETTINGS_SELECT_TAB, listener),
   setAuxiliaryModal: (open) => ipcRenderer.invoke(IPC_CHANNELS.OVERLAY_SET_AUXILIARY_MODAL, open),
+  setProfileLocked: (locked) => ipcRenderer.invoke(IPC_CHANNELS.OVERLAY_SET_PROFILE_LOCKED, locked),
+  promotePeek: () => ipcRenderer.invoke(IPC_CHANNELS.OVERLAY_PROMOTE_PEEK),
   registerHotkey: (accelerator) => ipcRenderer.invoke(IPC_CHANNELS.HOTKEY_REGISTER, accelerator),
   onOverlayShown: (listener) => subscribe<OverlayShownPayload>(IPC_CHANNELS.OVERLAY_SHOWN, listener),
   onOverlayHidden: (listener) => {
@@ -43,6 +46,12 @@ const api: SummonPreloadAPI = {
     ipcRenderer.on(IPC_CHANNELS.OVERLAY_HIDDEN, handler);
     return () => ipcRenderer.removeListener(IPC_CHANNELS.OVERLAY_HIDDEN, handler);
   },
+  onOverlayPeekStateChanged: (listener) =>
+    subscribe<{ peeking: boolean }>(IPC_CHANNELS.OVERLAY_PEEK_STATE_CHANGED, listener),
+  pinToggle: (cardId) => ipcRenderer.invoke(IPC_CHANNELS.PIN_TOGGLE, cardId),
+  pinSetOpacity: (cardId, opacity) => ipcRenderer.invoke(IPC_CHANNELS.PIN_SET_OPACITY, cardId, opacity),
+  pinSetClickThrough: (cardId, enabled) => ipcRenderer.invoke(IPC_CHANNELS.PIN_SET_CLICK_THROUGH, cardId, enabled),
+  pinSetHideCapture: (cardId, hidden) => ipcRenderer.invoke(IPC_CHANNELS.PIN_SET_HIDE_CAPTURE, cardId, hidden),
   onSystemAppearanceChanged: (listener) =>
     subscribe<SystemAppearancePayload>(IPC_CHANNELS.SYSTEM_APPEARANCE_CHANGED, listener),
 
@@ -56,6 +65,7 @@ const api: SummonPreloadAPI = {
 
   // Terminal PTY
   termEnsureStarted: (cfg) => ipcRenderer.invoke(IPC_CHANNELS.TERM_ENSURE_STARTED, cfg),
+  termGetState: (cardId) => ipcRenderer.invoke(IPC_CHANNELS.TERM_GET_STATE, cardId),
   termRunIfIdle: (req) => ipcRenderer.invoke(IPC_CHANNELS.TERM_RUN_IF_IDLE, req),
   termWrite: (cardId, data) => ipcRenderer.invoke(IPC_CHANNELS.TERM_WRITE, cardId, data),
   termResize: (cardId, cols, rows) => ipcRenderer.invoke(IPC_CHANNELS.TERM_RESIZE, cardId, cols, rows),
@@ -127,6 +137,47 @@ const api: SummonPreloadAPI = {
   // Deferred Auto-Update (WIN03)
   updateGetStatus: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATE_GET_STATUS),
   updateCheck: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATE_CHECK),
+
+  // Wave 2 Unified AI Suite (`EXP07`, `EXP09`)
+  aiGetRegistry: () => ipcRenderer.invoke(IPC_CHANNELS.AI_GET_REGISTRY),
+  aiRefreshRegistry: () => ipcRenderer.invoke(IPC_CHANNELS.AI_REFRESH_REGISTRY),
+  aiSaveApiKey: (providerId, apiKey) => ipcRenderer.invoke(IPC_CHANNELS.AI_SAVE_API_KEY, providerId, apiKey),
+  aiSetEndpoints: (opts) => ipcRenderer.invoke(IPC_CHANNELS.AI_SET_ENDPOINTS, opts),
+  aiListWorktrees: () => ipcRenderer.invoke(IPC_CHANNELS.AI_LIST_WORKTREES),
+  aiRemoveWorktree: (worktreePath) => ipcRenderer.invoke(IPC_CHANNELS.AI_REMOVE_WORKTREE, worktreePath),
+  aiTaskGetAllStates: () => ipcRenderer.invoke(IPC_CHANNELS.AI_TASK_GET_ALL_STATES),
+  aiTaskStart: (cardId, resolvedPrompt) => ipcRenderer.invoke(IPC_CHANNELS.AI_TASK_START, cardId, resolvedPrompt),
+  aiTaskFollowUp: (cardId, text) => ipcRenderer.invoke(IPC_CHANNELS.AI_TASK_FOLLOW_UP, cardId, text),
+  aiTaskRespondApproval: (cardId, requestId, allow) =>
+    ipcRenderer.invoke(IPC_CHANNELS.AI_TASK_RESPOND_APPROVAL, cardId, requestId, allow),
+  aiTaskRespondAllApprovals: (cardId, allow) =>
+    ipcRenderer.invoke(IPC_CHANNELS.AI_TASK_RESPOND_ALL_APPROVALS, cardId, allow),
+  aiTaskStop: (cardId) => ipcRenderer.invoke(IPC_CHANNELS.AI_TASK_STOP, cardId),
+  aiTaskInspectWorktree: (cardId) => ipcRenderer.invoke(IPC_CHANNELS.AI_TASK_INSPECT_WORKTREE, cardId),
+  aiTaskCleanUp: (cardId, opts) => ipcRenderer.invoke(IPC_CHANNELS.AI_TASK_CLEAN_UP, cardId, opts),
+  aiTaskSetOpenWindow: (cardId) => ipcRenderer.invoke(IPC_CHANNELS.AI_TASK_SET_OPEN_WINDOW, cardId),
+  onAITaskStateChanged: (listener) => subscribe(IPC_CHANNELS.AI_TASK_STATE_CHANGED, listener),
+  aiGetRuntimeOutputs: () => ipcRenderer.invoke(IPC_CHANNELS.AI_GET_RUNTIME_OUTPUTS),
+
+  // Wave 3 Workbench Cards (`EXP04`, `EXP06`)
+  getPathForFile: (file) => {
+    try {
+      return webUtils.getPathForFile(file);
+    } catch {
+      return (file as File & { path?: string }).path ?? '';
+    }
+  },
+  fileBoardPickFiles: () => ipcRenderer.invoke(IPC_CHANNELS.FILE_BOARD_PICK_FILES),
+  fileBoardStageFile: (req) => ipcRenderer.invoke(IPC_CHANNELS.FILE_BOARD_STAGE_FILE, req),
+  fileBoardPasteClipboard: (req) => ipcRenderer.invoke(IPC_CHANNELS.FILE_BOARD_PASTE_CLIPBOARD, req),
+  fileBoardStartOutwardDrag: (items) => ipcRenderer.invoke(IPC_CHANNELS.FILE_BOARD_START_OUTWARD_DRAG, items),
+  fileBoardOpenItem: (item) => ipcRenderer.invoke(IPC_CHANNELS.FILE_BOARD_OPEN_ITEM, item),
+  launcherExecute: (req) => ipcRenderer.invoke(IPC_CHANNELS.LAUNCHER_EXECUTE, req),
+  pinUnpinAll: () => ipcRenderer.invoke(IPC_CHANNELS.PIN_UNPIN_ALL),
+
+  // Wave 3 Starter Boards & `.summon.json` double-click (`EXP10`)
+  starterInstallBoard: (filename) => ipcRenderer.invoke(IPC_CHANNELS.STARTER_INSTALL_BOARD, filename),
+  onExternalImportPayload: (listener) => subscribe(IPC_CHANNELS.EXCHANGE_EXTERNAL_IMPORT_PAYLOAD, listener),
 };
 
 contextBridge.exposeInMainWorld('summon', api);

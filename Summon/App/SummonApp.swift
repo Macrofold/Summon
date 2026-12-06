@@ -3,6 +3,7 @@ import AppKit
 import Carbon
 import SwiftUI
 import ServiceManagement
+import UserNotifications
 
 @main
 struct SummonMain {
@@ -15,19 +16,24 @@ struct SummonMain {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUserNotificationCenterDelegate {
     private var instanceLock: SingleInstanceLock?
     private var store: CanvasStore?
     private var hotKeyManager: GlobalHotKeyManager?
     private var overlayController: OverlayWindowController?
+    private var pinnedManager: PinnedCardsWindowManager?
     private var statusBarController: StatusBarController?
     private var settingsWindow: NSWindow?
+    /// Buffers URLs delivered via `application(_:open:)` before `applicationDidFinishLaunching` finishes initializing `store`.
+    private var pendingOpenURLs: [URL] = []
+    private var didHandleColdLaunchOpenURL: Bool = false
 
     private var isRunningUnitTests: Bool {
         ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        LumenFontRegistry.registerBundledFontsIfNeeded()
         // Keep app out of Dock so floating overlays layer over full-screen Spaces cleanly (§4.1, §4.3)
         NSApp.setActivationPolicy(.accessory)
         installStandardMainMenu()
@@ -55,12 +61,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let store = CanvasStore(persistence: persistence)
         let hotKeyManager = GlobalHotKeyManager()
         let overlayController = OverlayWindowController(store: store)
+        let pinnedManager = PinnedCardsWindowManager(store: store)
         let statusBarController = StatusBarController(store: store, hotKeyManager: hotKeyManager)
+        statusBarController.pinnedManager = pinnedManager
 
         self.store = store
         self.hotKeyManager = hotKeyManager
         self.overlayController = overlayController
+        self.pinnedManager = pinnedManager
         self.statusBarController = statusBarController
+
+        store.onTogglePinCard = { [weak pinnedManager] cardId in
+            pinnedManager?.togglePin(cardId: cardId)
+        }
+        store.onPinCard = { [weak pinnedManager] cardId in
+            pinnedManager?.pinCard(cardId: cardId)
+        }
+        store.onUnpinCard = { [weak pinnedManager] cardId in
+            pinnedManager?.unpinCard(cardId: cardId)
+        }
+        store.onUnpinAllCards = { [weak pinnedManager] in
+            pinnedManager?.unpinAll()
+        }
 
         overlayController.onOpenSettings = { [weak self] in
             self?.openSettingsWindow()
@@ -97,6 +119,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         applyAppAppearance(store.settings.appearancePreference)
         registerShortcut(store.settings.shortcut)
         syncLoginItemStatusFromSystem()
+        pinnedManager.restoreSavedPinsIfEnabled()
+
+        if Bundle.main.bundleIdentifier != nil {
+            UNUserNotificationCenter.current().delegate = self
+        }
+
+        // Replay any deep links or double-clicked `.summon.json` files that arrived before `store` existed.
+        if !pendingOpenURLs.isEmpty {
+            let queued = pendingOpenURLs
+            pendingOpenURLs.removeAll()
+            didHandleColdLaunchOpenURL = true
+            handleOpenURLs(queued)
+        }
 
         // Pre-warm the hidden NSPanel + SwiftUI root hierarchy so the first hotkey summon is instantaneous
         // even when launched quietly at macOS login or with `--no-initial-overlay`.
@@ -104,13 +139,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         // Present the floating canvas immediately on manual launch (Finder / Spotlight / Applications)
         // so users and App Review see immediate feedback instead of a silent menu-bar-only launch.
-        // Stay quiet when launched automatically at macOS login or when suppressed for headless smoke tests.
+        // Stay quiet when launched automatically at macOS login, suppressed for smoke tests, or opened via a `.summon.json` file.
         let launchedAsLoginItem = Self.wasLaunchedAsLoginItem()
         let suppressInitialOverlay = ProcessInfo.processInfo.arguments.contains("--no-initial-overlay")
-        if !launchedAsLoginItem && !suppressInitialOverlay {
+        if !launchedAsLoginItem && !suppressInitialOverlay && !didHandleColdLaunchOpenURL {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
                 guard let self, let overlay = self.overlayController else { return }
-                if !overlay.isOverlayShown {
+                if !overlay.isOverlayShown && !self.didHandleColdLaunchOpenURL {
                     overlay.showOverlay()
                 }
             }
@@ -160,17 +195,88 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         hotKeyManager?.unregisterCurrentHotKey()
         store?.terminalManager.terminateAllSessions()
         store?.browserManager.closeAllSessions()
+        store?.aiTaskManager.terminateAll()
+        store?.aiQuickChatManager.terminateAll()
+        store?.macroEngine.stopAll()
         _ = store?.flushPendingSave(checkpointForQuit: true)
         store?.persistence.closeForQuit()
         instanceLock?.release()
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
+        guard store != nil else {
+            pendingOpenURLs.append(contentsOf: urls)
+            return
+        }
+        didHandleColdLaunchOpenURL = true
+        handleOpenURLs(urls)
+    }
+
+    private func handleOpenURLs(_ urls: [URL]) {
         guard let store else { return }
-        for url in urls where url.scheme == "summon" {
-            if url.host == "auth" && url.path.contains("verified") {
-                Task { @MainActor in
-                    await store.syncCoordinator.bootstrapAccountAndSync(triggerFirstSignInChecks: true)
+        for url in urls {
+            if url.scheme == "summon" {
+                if url.host == "auth" && url.path.contains("verified") {
+                    Task { @MainActor in
+                        await store.syncCoordinator.bootstrapAccountAndSync(triggerFirstSignInChecks: true)
+                    }
+                }
+                continue
+            }
+
+            // Double-click / Open With `.summon.json` or `.summon` file association (`OQ-FLOW-06`)
+            let lowerName = url.lastPathComponent.lowercased()
+            if url.isFileURL && (lowerName.hasSuffix(".summon.json") || lowerName.hasSuffix(".summon")) {
+                let fileName = url.lastPathComponent
+                Task.detached(priority: .userInitiated) {
+                    let accessed = url.startAccessingSecurityScopedResource()
+                    defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+                    let result = Result { try WorkspaceExchangeService.inspectImportFile(at: url) }
+                    await MainActor.run { [weak self, weak store] in
+                        guard let store else { return }
+                        switch result {
+                        case .success(let payload):
+                            store.pendingExternalImportPayload = payload
+                        case .failure(let error):
+                            store.errorBanner = "Could not open “\(fileName)”: \(error.localizedDescription)"
+                        }
+                        if let overlayController = self?.overlayController {
+                            if !overlayController.isOverlayShown {
+                                overlayController.showOverlay(makeKeyImmediately: true, preserveActiveModal: true)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - UNUserNotificationCenterDelegate
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification
+    ) async -> UNNotificationPresentationOptions {
+        [.banner, .sound]
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse
+    ) async {
+        let cardIdString = response.notification.request.content.userInfo["cardId"] as? String
+        await MainActor.run { [weak self] in
+            guard let self, let store = self.store,
+                  let cardIdString, let cardId = UUID(uuidString: cardIdString) else { return }
+            if let card = store.cardsById[cardId], card.profileId != store.activeProfileId {
+                store.switchProfile(to: card.profileId)
+            }
+            store.aiTaskManager.openResultWindow(for: cardId)
+            if let overlay = self.overlayController {
+                if overlay.isOverlayShown {
+                    store.onRequestShowOverlayInteractive?()
+                } else {
+                    overlay.showOverlay(makeKeyImmediately: true, preserveActiveModal: true)
                 }
             }
         }
@@ -179,8 +285,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     // MARK: - Shortcut & Appearance
 
     private func registerShortcut(_ shortcut: GlobalShortcut) {
-        hotKeyManager?.register(shortcut: shortcut) { [weak self] in
-            self?.overlayController?.toggleOverlay()
+        hotKeyManager?.register(
+            shortcut: shortcut,
+            onPressed: { [weak self] in
+                self?.overlayController?.handleMainHotKeyPressed()
+            },
+            onReleased: { [weak self] in
+                self?.overlayController?.handleMainHotKeyReleased()
+            }
+        )
+        if let peekShortcut = store?.settings.peekShortcut {
+            hotKeyManager?.registerDedicatedPeek(
+                shortcut: peekShortcut,
+                onPressed: { [weak self] in
+                    self?.overlayController?.handleDedicatedPeekPressed()
+                },
+                onReleased: { [weak self] in
+                    self?.overlayController?.handleDedicatedPeekReleased()
+                }
+            )
+        } else {
+            hotKeyManager?.unregisterDedicatedPeek()
         }
         if case .failed(_, _, let explanation) = hotKeyManager?.status {
             store?.errorBanner = explanation
@@ -207,7 +332,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard let store else { return }
         let enabled = SMAppService.mainApp.status == .enabled
         if store.settings.launchAtLogin != enabled {
-            store.settings.launchAtLogin = enabled
+            store.updateLaunchAtLogin(enabled)
         }
     }
 

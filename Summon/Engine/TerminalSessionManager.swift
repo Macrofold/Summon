@@ -2,9 +2,12 @@ import Foundation
 import AppKit
 import SwiftUI
 import Observation
+#if DIRECT_DISTRIBUTION
 import SwiftTerm
 import Darwin
+#endif
 
+#if DIRECT_DISTRIBUTION
 /// Live, persistent PTY terminal session owned per Terminal card (`SwiftTerm.LocalProcessTerminalView`).
 /// Survives closing the card editor, dismissing/re-summoning the overlay, or switching profiles.
 /// Detects ANY running child process via macOS kernel `tcgetpgrp` + `proc_listchildpids` (not just click state!).
@@ -21,19 +24,25 @@ public final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     public private(set) var sandboxBlockedMessage: String?
 
     @ObservationIgnored public let terminalView: LocalProcessTerminalView
+    @ObservationIgnored public var onProcessTerminated: (@MainActor (Int32?) -> Void)?
     @ObservationIgnored nonisolated(unsafe) private var monitorTimer: Timer?
     @ObservationIgnored private var appliedIsDark: Bool?
+    @ObservationIgnored private var activeShellPid: pid_t = 0
     @ObservationIgnored private var activePreviewConsumers: Int = 0
     @ObservationIgnored public private(set) var resolvedBackgroundCGColor: CGColor = NSColor(
-        calibratedRed: 0.085,
-        green: 0.095,
-        blue: 0.130,
+        srgbRed: 14.0 / 255.0,
+        green: 17.0 / 255.0,
+        blue: 22.0 / 255.0,
         alpha: 1.0
     ).cgColor
 
     /// Returns true whenever any embedded SwiftTerm terminal currently holds keyboard focus.
     public static var isAnyTerminalFocused: Bool {
         NSApp.keyWindow?.firstResponder is TerminalView
+    }
+
+    public static func isTerminalView(_ obj: AnyObject?) -> Bool {
+        obj is TerminalView
     }
 
     public static var isRunningInsideAppSandbox: Bool {
@@ -66,7 +75,7 @@ public final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
 
     public func applyTerminalColors(isDark: Bool) {
         let bgColor = isDark
-            ? NSColor(calibratedRed: 0.085, green: 0.095, blue: 0.130, alpha: 1.0)
+            ? NSColor(srgbRed: 14.0 / 255.0, green: 17.0 / 255.0, blue: 22.0 / 255.0, alpha: 1.0) // Lumen --term-bg #0E1116
             : NSColor(calibratedRed: 0.97, green: 0.97, blue: 0.98, alpha: 1.0)
         resolvedBackgroundCGColor = bgColor.cgColor
 
@@ -189,8 +198,65 @@ public final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
             execName: execName,
             currentDirectory: currentWorkingDirectory
         )
+        activeShellPid = terminalView.process.shellPid
         isStarted = true
         startProcessMonitor()
+    }
+
+    /// Boots an interactive CLI agent executable (e.g. `claude`, `codex`, `gemini`) directly in this PTY (`EXP07`).
+    /// Never modifies `terminalView.font` after launch so SwiftTerm never soft-resets active TUI modes.
+    public func startInteractiveExecutable(
+        executable: String,
+        args: [String] = [],
+        directory: String? = nil,
+        extraPathEntries: [String] = []
+    ) {
+        if isStarted { terminate() }
+        if let dir = directory, !dir.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            currentWorkingDirectory = Self.resolvedDirectory(dir)
+        }
+        if Self.isRunningInsideAppSandbox {
+            sandboxBlockedMessage = "Interactive CLI agent sessions require Summon Direct."
+            return
+        }
+        sandboxBlockedMessage = nil
+        let env = Self.buildShellEnvironment(extraPaths: extraPathEntries)
+        let execName = URL(fileURLWithPath: executable).lastPathComponent
+        terminalView.startProcess(
+            executable: executable,
+            args: args,
+            environment: env,
+            execName: execName,
+            currentDirectory: currentWorkingDirectory
+        )
+        activeShellPid = terminalView.process.shellPid
+        isStarted = true
+        startProcessMonitor()
+    }
+
+    /// Extracts up to `maxLines` ANSI-clean scrollback + viewport lines directly from SwiftTerm's parsed buffer (`EXP09`, `OQ-COMP-04`).
+    public func extractRecentCleanLines(maxLines: Int = 500) -> [String] {
+        guard isStarted else { return recentPreviewLines }
+        let terminal = terminalView.getTerminal()
+        let clampedLimit = max(1, min(500, maxLines))
+        let totalRows = terminal.getTopVisibleRow() + terminal.rows
+        let startRow = max(0, totalRows - clampedLimit - 40)
+        var lines: [String] = []
+        lines.reserveCapacity(min(clampedLimit, totalRows - startRow + 1))
+
+        for row in startRow..<totalRows {
+            if let line = terminal.getScrollInvariantLine(row: row) {
+                let text = ReferenceResolver.stripANSI(line.translateToString(trimRight: true))
+                lines.append(text)
+            }
+        }
+        while let last = lines.last, last.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            lines.removeLast()
+        }
+        if lines.count > clampedLimit {
+            return Array(lines.suffix(clampedLimit))
+        }
+        return lines
     }
 
     /// Runs the card's configured command ONLY when no process is currently running inside the terminal.
@@ -257,7 +323,34 @@ public final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
 
     public func clearScreen() {
         guard isStarted else { return }
+        // Clear scrollback + viewport (macOS Terminal.app / iTerm2 ⌘K behavior) and redraw prompt cleanly.
+        terminalView.feed(text: "\u{1B}[3J\u{1B}[2J\u{1B}[H")
         terminalView.send([0x0C]) // Ctrl+L
+        terminalView.needsDisplay = true
+    }
+
+    /// Handles standard macOS terminal Command shortcuts (`⌘K` clear, `⌘C` copy, `⌘V` paste, `⌘A` select all)
+    /// when SwiftTerm is hosted inside a non-activating NSPanel where macOS's menu bar belongs to another app.
+    public static func handleCommandShortcut(chars: String, responder: NSResponder?) -> Bool {
+        guard let termView = responder as? LocalProcessTerminalView else { return false }
+        switch chars {
+        case "k":
+            termView.feed(text: "\u{1B}[3J\u{1B}[2J\u{1B}[H")
+            termView.send([0x0C])
+            termView.needsDisplay = true
+            return true
+        case "c":
+            termView.copy(termView)
+            return true
+        case "v":
+            termView.paste(termView)
+            return true
+        case "a":
+            termView.selectAll(nil)
+            return true
+        default:
+            return false
+        }
     }
 
     public func restartShell(directory: String) {
@@ -269,6 +362,7 @@ public final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     public func terminate() {
         monitorTimer?.invalidate()
         monitorTimer = nil
+        activeShellPid = 0
         if isStarted {
             let pid = terminalView.process.shellPid
             if pid > 0 {
@@ -343,25 +437,28 @@ public final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
 
     public func refreshPreviewLines() {
         guard isStarted else { return }
+        // Skip preview extraction when no Summon window is visible on screen (idle background overhead = 0).
+        guard NSApp.windows.contains(where: { $0.isVisible }) else { return }
         let terminal = terminalView.getTerminal()
         let rows = terminal.rows
-        var plainLines: [String] = []
-        var styledLines: [AttributedString] = []
-        plainLines.reserveCapacity(rows)
-        styledLines.reserveCapacity(rows)
+        var nonEmptyRows: [(row: Int, text: String)] = []
+        nonEmptyRows.reserveCapacity(rows)
 
         for row in 0..<rows {
             guard let line = terminal.getLine(row: row) else { continue }
             let text = line.translateToString(trimRight: true)
             guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { continue }
-            plainLines.append(text)
-            styledLines.append(Self.attributedLine(from: line, terminal: terminal, maxColumns: terminal.cols))
+            nonEmptyRows.append((row, text))
         }
 
-        let plainTail = Array(plainLines.suffix(7))
-        if recentPreviewLines != plainTail {
-            recentPreviewLines = plainTail
-            recentStyledPreviewLines = Array(styledLines.suffix(7))
+        let tailEntries = nonEmptyRows.suffix(7)
+        let plainTail = tailEntries.map(\.text)
+        // Only construct styled AttributedStrings for the visible 7-line tail when plain text actually changed.
+        guard recentPreviewLines != plainTail else { return }
+        recentPreviewLines = plainTail
+        recentStyledPreviewLines = tailEntries.compactMap { entry in
+            guard let line = terminal.getLine(row: entry.row) else { return nil }
+            return Self.attributedLine(from: line, terminal: terminal, maxColumns: terminal.cols)
         }
     }
 
@@ -459,11 +556,19 @@ public final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
 
     nonisolated public func processTerminated(source: TerminalView, exitCode: Int32?) {
         Task { @MainActor [weak self] in
-            self?.isStarted = false
-            self?.isProcessRunning = false
-            self?.runningProcessName = nil
-            self?.monitorTimer?.invalidate()
-            self?.monitorTimer = nil
+            guard let self else { return }
+            // Ignore late termination callbacks from a superseded shell after `restartShell` / `startInteractiveExecutable`.
+            let currentPid = self.terminalView.process.shellPid
+            if self.isStarted, self.activeShellPid > 0, currentPid == self.activeShellPid, kill(currentPid, 0) == 0 {
+                return
+            }
+            self.activeShellPid = 0
+            self.isStarted = false
+            self.isProcessRunning = false
+            self.runningProcessName = nil
+            self.monitorTimer?.invalidate()
+            self.monitorTimer = nil
+            self.onProcessTerminated?(exitCode)
         }
     }
 
@@ -504,9 +609,9 @@ public final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
-    private static func buildShellEnvironment() -> [String] {
+    private static func buildShellEnvironment(extraPaths: [String] = []) -> [String] {
         var env = ProcessInfo.processInfo.environment
-        let defaultPaths = [
+        let defaultPaths = extraPaths + [
             "/opt/homebrew/bin",
             "/opt/homebrew/sbin",
             "/usr/local/bin",
@@ -530,6 +635,89 @@ public final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         return env.map { "\($0.key)=\($0.value)" }
     }
 }
+#else
+/// App Store sandbox-compliant stub for `TerminalSession` (zero `SwiftTerm` or Darwin PTY/libproc symbols).
+@MainActor
+@Observable
+public final class TerminalSession: NSObject {
+    public let cardId: UUID
+    public private(set) var isStarted: Bool = false
+    public private(set) var isProcessRunning: Bool = false
+    public private(set) var runningProcessName: String?
+    public private(set) var recentPreviewLines: [String] = []
+    public private(set) var recentStyledPreviewLines: [AttributedString] = []
+    public private(set) var currentWorkingDirectory: String
+    public private(set) var sandboxBlockedMessage: String? = "Embedded live shell terminals require Summon Direct (macOS App Sandbox restricts spawning external shells/CLIs)."
+
+    @ObservationIgnored public var onProcessTerminated: (@MainActor (Int32?) -> Void)?
+
+    public static var isAnyTerminalFocused: Bool { false }
+    public static func isTerminalView(_ obj: AnyObject?) -> Bool { false }
+    public static var isRunningInsideAppSandbox: Bool { true }
+
+    public init(cardId: UUID, workingDirectory: String) {
+        self.cardId = cardId
+        self.currentWorkingDirectory = Self.resolvedDirectory(workingDirectory)
+        super.init()
+    }
+
+    public func applyTerminalColors(isDark: Bool) {}
+
+    public func ensureShellStarted(directory: String? = nil) {
+        if let dir = directory, !dir.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            currentWorkingDirectory = Self.resolvedDirectory(dir)
+        }
+        sandboxBlockedMessage = "Embedded live shell terminals require Summon Direct (macOS App Sandbox restricts spawning external shells/CLIs)."
+        recentPreviewLines = [
+            "Live terminal requires Summon Direct.",
+            "macOS App Sandbox restricts launching external shells/CLIs."
+        ]
+    }
+
+    public func startInteractiveExecutable(
+        executable: String,
+        args: [String] = [],
+        directory: String? = nil,
+        extraPathEntries: [String] = []
+    ) {
+        ensureShellStarted(directory: directory)
+    }
+
+    public func extractRecentCleanLines(maxLines: Int = 500) -> [String] {
+        Array(recentPreviewLines.suffix(max(1, min(500, maxLines))))
+    }
+
+    public func runConfiguredCommandIfIdle(directory: String, command: String) {
+        ensureShellStarted(directory: directory)
+    }
+
+    public func sendInput(_ text: String) {}
+    public func sendInterrupt() {}
+    public func clearScreen() {}
+    public static func handleCommandShortcut(chars: String, responder: NSResponder?) -> Bool { false }
+    public func restartShell(directory: String) { ensureShellStarted(directory: directory) }
+    public func terminate() {
+        isStarted = false
+        isProcessRunning = false
+        runningProcessName = nil
+    }
+    public func pollRunningProcessState() {}
+    public func refreshPreviewLines() {}
+    public func beginObservingPreview() {}
+    public func endObservingPreview() {}
+
+    public static func resolvedDirectory(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return NSHomeDirectory() }
+        let expanded = (trimmed as NSString).expandingTildeInPath
+        var isDir: ObjCBool = false
+        if FileManager.default.fileExists(atPath: expanded, isDirectory: &isDir), isDir.boolValue {
+            return expanded
+        }
+        return NSHomeDirectory()
+    }
+}
+#endif
 
 /// Manages all live `TerminalSession` instances keyed by `Card.id`.
 @MainActor
@@ -557,10 +745,23 @@ public final class TerminalSessionManager {
         sessionsByCardId[cardId]?.isProcessRunning ?? false
     }
 
-    public func runConfiguredCommandIfIdle(for card: Card, workingDirectoryOverride: String? = nil) {
+    /// Captures clean ANSI-stripped scrollback lines for all active Terminal sessions (`EXP09`, `OQ-COMP-04`).
+    public func snapshotTerminalLines(maxLines: Int = 500) -> [UUID: [String]] {
+        var result: [UUID: [String]] = [:]
+        for (cardId, session) in sessionsByCardId where session.isStarted {
+            result[cardId] = session.extractRecentCleanLines(maxLines: maxLines)
+        }
+        return result
+    }
+
+    public func runConfiguredCommandIfIdle(
+        for card: Card,
+        workingDirectoryOverride: String? = nil,
+        commandOverride: String? = nil
+    ) {
         let effectiveDir = workingDirectoryOverride ?? card.terminalDirectory
         let session = getOrCreateSession(for: card, workingDirectoryOverride: effectiveDir)
-        session.runConfiguredCommandIfIdle(directory: effectiveDir, command: card.terminalCommand)
+        session.runConfiguredCommandIfIdle(directory: effectiveDir, command: commandOverride ?? card.terminalCommand)
     }
 
     public func terminateSession(for cardId: UUID) {
@@ -578,6 +779,7 @@ public final class TerminalSessionManager {
     /// Flushes pending CoreGraphics `draw(_:)` updates strictly on mounted terminal views before showing
     /// `OverlayPanel`, avoiding a 1-frame stale/blank terminal flash without paying full-window `displayIfNeeded()`.
     public func flushDisplayIfNeeded() {
+        #if DIRECT_DISTRIBUTION
         for session in sessionsByCardId.values {
             let termView = session.terminalView
             if termView.window != nil && termView.needsDisplay {
@@ -585,5 +787,6 @@ public final class TerminalSessionManager {
                 termView.displayIfNeeded()
             }
         }
+        #endif
     }
 }

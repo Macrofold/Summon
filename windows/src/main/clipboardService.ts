@@ -99,7 +99,7 @@ export class ClipboardService {
           };
         }
 
-        // Mint fresh occurrenceIds so repeated pastes produce distinct reference occurrences
+        // Mint fresh occurrenceIds while preserving any per-reference options
         const cloned: ContentSegment[] = stored.segments.map((seg) =>
           seg.type === 'reference'
             ? {
@@ -107,6 +107,7 @@ export class ClipboardService {
                 reference: {
                   occurrenceId: newUpperUUID(),
                   targetCardId: seg.reference.targetCardId,
+                  ...(seg.reference.options ? { options: { ...seg.reference.options } } : {}),
                 },
               }
             : { type: 'text', text: seg.text }

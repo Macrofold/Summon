@@ -1,7 +1,7 @@
 # Feature Spec: Browser Cards (Expandable Persistent-Cookie Web Cards)
 
 - **Applies To:** macOS (App Store & Direct), Windows (Direct — Phase W1)
-- **Status:** Canonical Specification *(Core Browser card implemented; parameterized Home URLs and Tear-Off Pinning are Target Additions)*
+- **Status:** Canonical Specification *(Implemented & automated-verified across macOS and Windows, including parameterized Home URLs and Tear-Off Pinning; interactive desktop sign-off open)*
 - **Related Specs:** [Card Creation & Type System](../workspace/card-creation-and-type-system.md), [Spatial Canvas & Layout](../workspace/spatial-canvas-and-layout.md), [Dynamic Variables & Live System Tokens](../composition/dynamic-variables-and-tokens.md), [Tear-Off Pinning & Hold-to-Peek](../workspace/tear-off-pinning-and-hold-to-peek.md), [Overlay Lifecycle & Focus](../platform/overlay-lifecycle-and-focus.md)
 
 ---

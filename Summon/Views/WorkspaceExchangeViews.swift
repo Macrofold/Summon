@@ -45,9 +45,13 @@ enum WorkspaceExchangePanelHelper {
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = [.json]
+        var types: [UTType] = [.json]
+        if let summonType = UTType(filenameExtension: "summon") {
+            types.append(summonType)
+        }
+        panel.allowedContentTypes = types
         panel.prompt = "Inspect…"
-        panel.message = "Select a Summon export (.summon.json) or local store.json backup."
+        panel.message = "Select a Summon export (.summon.json / .summon) or local store.json backup."
         return NativePanelPresenter.runModal(panel, store: store) == .OK ? panel.url : nil
     }
 }
@@ -91,7 +95,7 @@ struct ExportWorkspaceSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Label(scopeTitle, systemImage: "square.and.arrow.up")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(LumenFontRegistry.displayFont(size: 15.5, traits: theme.traits, weight: .semibold))
                     .foregroundStyle(theme.textPrimary)
                 Spacer()
                 Button {
@@ -99,78 +103,83 @@ struct ExportWorkspaceSheet: View {
                 } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 24, height: 24)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SummonGhostIconButtonStyle(size: 26))
                 .accessibilityLabel("Close Export Options")
             }
 
             Text(scopeSummaryText)
-                .font(.system(size: 12))
+                .font(LumenFontRegistry.uiFont(size: 12))
                 .foregroundStyle(theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
 
             VStack(alignment: .leading, spacing: 9) {
                 Toggle("Sanitize personal paths for sharing", isOn: $options.sanitizeForSharing)
-                    .font(.system(size: 12.5, weight: .medium))
+                    .font(LumenFontRegistry.uiFont(size: 12.5, weight: .medium))
 
                 Text("Clears local Terminal working directories before exporting. Without this option, home-folder paths export cleanly as ~/… for Mac ↔ Windows portability.")
-                    .font(.system(size: 11))
+                    .font(LumenFontRegistry.uiFont(size: 11))
                     .foregroundStyle(theme.textSecondary)
                     .padding(.leading, 20)
 
                 if options.sanitizeForSharing {
                     VStack(alignment: .leading, spacing: 6) {
                         Toggle("Also clear Terminal commands", isOn: $options.clearTerminalCommands)
-                            .font(.system(size: 12))
+                            .font(LumenFontRegistry.uiFont(size: 12))
                         Toggle("Also clear localhost & private network Browser URLs", isOn: $options.clearPrivateBrowserURLs)
-                            .font(.system(size: 12))
+                            .font(LumenFontRegistry.uiFont(size: 12))
+                        Toggle("Also strip saved placeholder presets", isOn: $options.stripPresets)
+                            .font(LumenFontRegistry.uiFont(size: 12))
                     }
                     .padding(.leading, 20)
                     .padding(.top, 2)
                 }
 
-                Divider().opacity(0.5)
+                Divider().overlay(theme.border)
 
                 Toggle("Omit label images (text-only JSON)", isOn: $options.omitImages)
-                    .font(.system(size: 12.5, weight: .medium))
+                    .font(LumenFontRegistry.uiFont(size: 12.5, weight: .medium))
                 Text("Useful for compact Git diffs. Leave off to bundle custom card PNGs inside one portable .summon.json file.")
-                    .font(.system(size: 11))
+                    .font(LumenFontRegistry.uiFont(size: 11))
                     .foregroundStyle(theme.textSecondary)
                     .padding(.leading, 20)
             }
             .padding(12)
             .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: LumenTokens.radiusControl, style: .continuous)
                     .fill(theme.subtleFill)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: LumenTokens.radiusControl, style: .continuous)
+                    .strokeBorder(theme.border, lineWidth: 1)
             )
 
             if let errorMessage {
                 Text(errorMessage)
-                    .font(.system(size: 11.5))
+                    .font(LumenFontRegistry.uiFont(size: 11.5))
                     .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            HStack {
+            HStack(spacing: 8) {
                 if isExporting {
                     ProgressView()
                         .controlSize(.small)
                     Text("Preparing export…")
-                        .font(.system(size: 11.5))
+                        .font(LumenFontRegistry.uiFont(size: 11.5))
                         .foregroundStyle(theme.textSecondary)
                 }
                 Spacer()
                 Button("Cancel") {
                     onDismiss()
                 }
+                .buttonStyle(SummonSecondaryButtonStyle())
                 .disabled(isExporting)
 
                 Button("Export…") {
                     performExport()
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(SummonPrimaryButtonStyle())
                 .disabled(isExporting)
             }
         }
@@ -200,6 +209,7 @@ struct ExportWorkspaceSheet: View {
                 let data = try WorkspaceExchangeService.buildExportData(
                     scope: chosenScope,
                     profiles: snapshot.profiles,
+                    zones: snapshot.zones,
                     cards: snapshot.cards,
                     portableSettings: snapshot.portableSettings,
                     imageStore: imageStore,
@@ -316,13 +326,32 @@ struct ImportPreviewSheet: View {
 
                         HStack(spacing: 14) {
                             countBadge("\(summary.profileCount)", label: summary.profileCount == 1 ? "Profile" : "Profiles")
-                            countBadge("\(summary.snippetCount)", label: "Snippets")
-                            countBadge("\(summary.terminalCount)", label: "Terminals")
-                            countBadge("\(summary.browserCount)", label: "Browsers")
-                            countBadge("\(summary.embeddedImageCount)", label: "Images")
-                            countBadge("\(summary.customThemeCount)", label: "Themes")
+                            countBadge("\(summary.totalCardCount)", label: summary.totalCardCount == 1 ? "Card" : "Cards")
+                            if summary.zoneCount > 0 {
+                                countBadge("\(summary.zoneCount)", label: summary.zoneCount == 1 ? "Zone" : "Zones")
+                            }
+                            if summary.embeddedImageCount > 0 {
+                                countBadge("\(summary.embeddedImageCount)", label: "Images")
+                            }
+                            if summary.embeddedVaultFileCount > 0 {
+                                countBadge("\(summary.embeddedVaultFileCount)", label: summary.embeddedVaultFileCount == 1 ? "Vault File" : "Vault Files")
+                            }
+                            if summary.customThemeCount > 0 {
+                                countBadge("\(summary.customThemeCount)", label: "Themes")
+                            }
                         }
                         .padding(.top, 2)
+
+                        let typeBreakdown = CardType.allCases.compactMap { type -> String? in
+                            let count = summary.cardCountsByType[type] ?? 0
+                            return count > 0 ? "\(count) \(type.displayName)" : nil
+                        }
+                        if !typeBreakdown.isEmpty {
+                            Text(typeBreakdown.joined(separator: " · "))
+                                .font(.system(size: 11))
+                                .foregroundStyle(theme.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                     .padding(12)
                     .background(
@@ -447,14 +476,22 @@ struct ImportPreviewSheet: View {
                 Button("Cancel") {
                     onDismiss()
                 }
+                .buttonStyle(SummonSecondaryButtonStyle())
                 .disabled(isImporting)
 
-                Button(mode == .replaceWorkspace ? "Replace Workspace" : "Import") {
-                    performCommit()
+                if mode == .replaceWorkspace {
+                    Button("Replace Workspace") {
+                        performCommit()
+                    }
+                    .buttonStyle(SummonDestructiveButtonStyle())
+                    .disabled(isImporting)
+                } else {
+                    Button("Import") {
+                        performCommit()
+                    }
+                    .buttonStyle(SummonPrimaryButtonStyle())
+                    .disabled(isImporting)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(mode == .replaceWorkspace ? .red : theme.accent)
-                .disabled(isImporting)
             }
         }
         .padding(18)
@@ -484,6 +521,7 @@ struct ImportPreviewSheet: View {
         isImporting = true
 
         let embeddedAssets = payload.envelope.embeddedAssets
+        let embeddedVaultAssets = payload.envelope.embeddedVaultAssets
         let imageStore = store.imageStore
         let persistence = store.persistence
         let needsPreImportBackup = (mode == .replaceWorkspace)
@@ -506,7 +544,14 @@ struct ImportPreviewSheet: View {
                     return
                 }
             }
-            let staged = WorkspaceExchangeService.stageEmbeddedImages(embeddedAssets, into: imageStore)
+            let stagedImages = WorkspaceExchangeService.stageEmbeddedImages(embeddedAssets, into: imageStore)
+            let stagedVault = WorkspaceExchangeService.stageEmbeddedVaultAssets(embeddedVaultAssets, into: imageStore)
+            let mergedRemap = stagedImages.assetIdRemap.merging(stagedVault.assetIdRemap) { _, newer in newer }
+            let staged = StagedImportAssets(
+                assetIdRemap: mergedRemap,
+                importedCount: stagedImages.importedCount + stagedVault.importedCount,
+                skippedCount: stagedImages.skippedCount + stagedVault.skippedCount
+            )
             await MainActor.run {
                 do {
                     let result = try store.commitValidatedImport(

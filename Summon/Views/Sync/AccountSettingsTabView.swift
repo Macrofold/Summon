@@ -124,8 +124,7 @@ struct AccountSettingsTabView: View {
                             await store.syncCoordinator.beginInteractiveSignIn()
                         }
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(theme.accent)
+                    .buttonStyle(SummonPrimaryButtonStyle())
                 }
                 .padding(.top, 2)
 
@@ -170,8 +169,7 @@ struct AccountSettingsTabView: View {
                             await store.syncCoordinator.bootstrapAccountAndSync(triggerFirstSignInChecks: true)
                         }
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(theme.accent)
+                    .buttonStyle(SummonPrimaryButtonStyle())
 
                     Button(resendCooldownSeconds > 0 ? "Resend in \(resendCooldownSeconds)s" : "Resend Email") {
                         startResendCooldown()
@@ -183,6 +181,7 @@ struct AccountSettingsTabView: View {
                             }
                         }
                     }
+                    .buttonStyle(SummonSecondaryButtonStyle())
                     .disabled(resendCooldownSeconds > 0)
 
                     Spacer()
@@ -190,11 +189,12 @@ struct AccountSettingsTabView: View {
                     Button("Delete Account…", role: .destructive) {
                         isDeleteAccountSheetOpen = true
                     }
-                    .controlSize(.small)
+                    .buttonStyle(SummonSecondaryButtonStyle(compact: true))
 
                     Button("Sign Out") {
                         Task { await store.syncCoordinator.signOutCurrentDevice() }
                     }
+                    .buttonStyle(SummonSecondaryButtonStyle(compact: true))
                 }
             }
             .padding(16)
@@ -208,14 +208,42 @@ struct AccountSettingsTabView: View {
     private var activeProSection: some View {
         let ent = store.syncMetadata.entitlement
         let planLabel: String = {
-            if let days = ent.remainingTrialDays {
-                return "Pro Trial · \(days) \(days == 1 ? "day" : "days") left"
+            if ent.proUnlockedPermanently && ent.hasCloudSync {
+                return "Pro Lifetime + Cloud Sync"
             }
-            return "Pro"
+            if let days = ent.remainingTrialDays {
+                return "Cloud Sync Trial · \(days) \(days == 1 ? "day" : "days") left"
+            }
+            return "Cloud Sync + Pro"
         }()
 
         return VStack(alignment: .leading, spacing: 14) {
             identityHeaderCard(pillText: planLabel, pillColor: theme.accent, showManagePortal: true)
+
+            if ent.status == .gracePeriod {
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                        .padding(.top, 2)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Payment action needed — Cloud Sync is in a 7-day grace period.")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(theme.textPrimary)
+                        #if DIRECT_DISTRIBUTION
+                        Text("Update your payment method in the Account Portal to keep Cloud Sync active without interruption.")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(theme.textSecondary)
+                        #else
+                        Text("Update your payment method in System Settings → Apple Account → Subscriptions to keep Cloud Sync active.")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(theme.textSecondary)
+                        #endif
+                    }
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(cardSurface(tint: Color.orange.opacity(0.08), border: Color.orange.opacity(0.28)))
+            }
 
             // Sync Status & Preferences Card
             VStack(alignment: .leading, spacing: 14) {
@@ -318,9 +346,7 @@ struct AccountSettingsTabView: View {
                     Button("Delete Account…", role: .destructive) {
                         isDeleteAccountSheetOpen = true
                     }
-                    .buttonStyle(.bordered)
-                    .tint(.red)
-                    .controlSize(.small)
+                    .buttonStyle(SummonDestructiveButtonStyle(compact: true))
                 }
             }
             .padding(.top, 10)
@@ -332,33 +358,66 @@ struct AccountSettingsTabView: View {
     // MARK: - State 4: Signed In, Sync Paused (Basic / Lapsed Pro)
 
     private var syncPausedBasicSection: some View {
-        let archiveDateStr: String? = store.syncMetadata.entitlement.cloudArchiveUntil.map {
+        let ent = store.syncMetadata.entitlement
+        let archiveDateStr: String? = ent.cloudArchiveUntil.map {
             Self.archiveDateFormatter.string(from: $0)
         }
         let billing = store.syncCoordinator.billingManager
+        let lifetimeProduct = billing.products.first(where: { $0.id == StoreKitBillingManager.proLifetimeProductId })
         let annualProduct = billing.products.first(where: { $0.id == StoreKitBillingManager.proAnnualProductId })
         let monthlyProduct = billing.products.first(where: { $0.id == StoreKitBillingManager.proMonthlyProductId })
 
         return VStack(alignment: .leading, spacing: 14) {
             identityHeaderCard(
-                pillText: store.syncMetadata.entitlement.status == .lapsed ? "Plan Expired" : "Basic",
-                pillColor: theme.textSecondary,
-                showManagePortal: !StoreKitBillingManager.isMacAppStoreEdition
+                pillText: ent.proUnlockedPermanently
+                    ? "Pro Lifetime · Local"
+                    : (ent.status == .lapsed ? "Cloud Sync Paused" : "Basic (Free)"),
+                pillColor: ent.proUnlockedPermanently ? .green : theme.textSecondary,
+                showManagePortal: true
             )
 
             VStack(alignment: .leading, spacing: 12) {
                 let archivePart = archiveDateStr.map { " Your cloud data stays archived and exportable until \($0)." } ?? ""
-                Text("Cloud Sync is paused. All local workspaces and cards remain fully usable on this computer.\(archivePart)")
+                let pausedCopy: String = {
+                    if ent.proUnlockedPermanently {
+                        #if DIRECT_DISTRIBUTION
+                        return "Summon Pro ($29 one-time) is unlocked permanently on this device. Optional Cloud Sync ($3.99/mo) is currently paused.\(archivePart)"
+                        #else
+                        return "Summon Pro is unlocked permanently on this Mac. Optional Cloud Sync is currently paused.\(archivePart)"
+                        #endif
+                    }
+                    return "Cloud Sync is paused. All local workspaces and cards remain fully usable on this computer.\(archivePart)"
+                }()
+                Text(pausedCopy)
                     .font(.system(size: 13))
                     .foregroundStyle(theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
 
-                if StoreKitBillingManager.isMacAppStoreEdition {
-                    // Mac App Store edition (Apple Guideline 3.1.3(b)): native StoreKit 2 IAP only, zero external web checkout links.
+                #if !DIRECT_DISTRIBUTION
+                // Mac App Store edition (Apple Guideline 3.1.3(b)): strictly native StoreKit 2 IAP, zero external web checkout URLs compiled in.
+                VStack(alignment: .leading, spacing: 8) {
+                    if !ent.proUnlockedPermanently {
+                        HStack(spacing: 10) {
+                            Button(billing.isPurchasing
+                                   ? "Purchasing…"
+                                   : (lifetimeProduct.map { "Unlock Pro Forever (\($0.displayPrice))" } ?? "Unlock Pro Forever (One-Time)")) {
+                                Task {
+                                    let userUUID = store.signedInUser.flatMap { UUID(uuidString: $0.id) }
+                                    _ = await billing.purchase(
+                                        productId: StoreKitBillingManager.proLifetimeProductId,
+                                        appAccountToken: userUUID
+                                    )
+                                }
+                            }
+                            .buttonStyle(SummonPrimaryButtonStyle())
+                            .disabled(billing.isPurchasing)
+                        }
+                    }
+
                     HStack(spacing: 10) {
                         Button(billing.isPurchasing
                                ? "Purchasing…"
-                               : (annualProduct.map { "Upgrade Annual (\($0.displayPrice))" } ?? "Upgrade Pro Annual")) {
+                               : (annualProduct.map { "Cloud Sync Annual (\($0.displayPrice))" } ?? "Cloud Sync Annual")) {
                             Task {
                                 let userUUID = store.signedInUser.flatMap { UUID(uuidString: $0.id) }
                                 _ = await billing.purchase(
@@ -367,11 +426,10 @@ struct AccountSettingsTabView: View {
                                 )
                             }
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(theme.accent)
+                        .buttonStyle(SummonSecondaryButtonStyle())
                         .disabled(billing.isPurchasing)
 
-                        Button(monthlyProduct.map { "Monthly (\($0.displayPrice))" } ?? "Upgrade Monthly") {
+                        Button(monthlyProduct.map { "Cloud Sync Monthly (\($0.displayPrice))" } ?? "Cloud Sync Monthly") {
                             Task {
                                 let userUUID = store.signedInUser.flatMap { UUID(uuidString: $0.id) }
                                 _ = await billing.purchase(
@@ -380,6 +438,7 @@ struct AccountSettingsTabView: View {
                                 )
                             }
                         }
+                        .buttonStyle(SummonSecondaryButtonStyle())
                         .disabled(billing.isPurchasing)
 
                         Button("Restore Purchases") {
@@ -387,31 +446,37 @@ struct AccountSettingsTabView: View {
                                 _ = await billing.restorePurchases()
                             }
                         }
-                    }
-
-                    if let billingErr = billing.lastErrorMessage {
-                        Text(billingErr)
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(.orange)
-                    }
-                } else {
-                    // Direct edition: opens hosted account billing portal
-                    HStack(spacing: 10) {
-                        Button("Upgrade to Pro ↗") {
-                            if let url = URL(string: "https://account.getsummon.app/billing") {
-                                NSWorkspace.shared.open(url)
-                            }
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(theme.accent)
-
-                        Button("Export Cloud Backup (.summon.json)") {
-                            if let url = URL(string: "https://account.getsummon.app/data") {
-                                NSWorkspace.shared.open(url)
-                            }
-                        }
+                        .buttonStyle(SummonSecondaryButtonStyle())
                     }
                 }
+
+                if let billingErr = billing.lastErrorMessage {
+                    Text(billingErr)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.orange)
+                }
+                #else
+                // Direct edition: opens hosted account billing portal ($29 one-time Pro + $3.99/mo Cloud Sync)
+                HStack(spacing: 10) {
+                    Button(
+                        ent.proUnlockedPermanently
+                            ? "Subscribe to Cloud Sync ($3.99/mo) ↗"
+                            : "Buy Pro ($29) or Cloud Sync ($3.99/mo) ↗"
+                    ) {
+                        if let url = URL(string: "https://account.getsummon.app/billing") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                    .buttonStyle(SummonPrimaryButtonStyle())
+
+                    Button("Export Cloud Backup (.summon.json)") {
+                        if let url = URL(string: "https://account.getsummon.app/data") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                    .buttonStyle(SummonSecondaryButtonStyle())
+                }
+                #endif
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -437,12 +502,12 @@ struct AccountSettingsTabView: View {
                 Button("Sign In Again") {
                     Task { await store.syncCoordinator.beginInteractiveSignIn() }
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(theme.accent)
+                .buttonStyle(SummonPrimaryButtonStyle())
 
                 Button("Sign Out Locally") {
                     Task { await store.syncCoordinator.signOutCurrentDevice() }
                 }
+                .buttonStyle(SummonSecondaryButtonStyle())
             }
         }
         .padding(18)
@@ -488,7 +553,8 @@ struct AccountSettingsTabView: View {
 
             Spacer()
 
-            if showManagePortal && !StoreKitBillingManager.isMacAppStoreEdition {
+            #if DIRECT_DISTRIBUTION
+            if showManagePortal {
                 Button("Manage Account ↗") {
                     if let url = URL(string: "https://account.getsummon.app") {
                         NSWorkspace.shared.open(url)
@@ -496,6 +562,7 @@ struct AccountSettingsTabView: View {
                 }
                 .controlSize(.small)
             }
+            #endif
 
             Button("Sign Out") {
                 Task { await store.syncCoordinator.signOutCurrentDevice() }
@@ -528,11 +595,11 @@ struct AccountSettingsTabView: View {
                         HStack(spacing: 6) {
                             if isCurrent && isRenamingDevice {
                                 TextField("Device name", text: $deviceNameDraft)
-                                    .textFieldStyle(.roundedBorder)
+                                    .summonInputWell(horizontalPadding: 8, verticalPadding: 4)
                                     .frame(maxWidth: 200)
                                     .onSubmit { commitDeviceRename() }
                                 Button("Save") { commitDeviceRename() }
-                                    .controlSize(.small)
+                                    .buttonStyle(SummonPrimaryButtonStyle(compact: true))
                             } else {
                                 Text(device.deviceName)
                                     .font(.system(size: 13, weight: .medium))
@@ -673,20 +740,21 @@ private struct DeleteAccountConfirmationSheet: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("Type DELETE to confirm:")
-                    .font(.system(size: 12, weight: .medium))
+                    .font(LumenFontRegistry.uiFont(size: 12, weight: .medium))
                 TextField("DELETE", text: $confirmText)
-                    .textFieldStyle(.roundedBorder)
+                    .summonInputWell()
             }
 
             if let errorMessage {
                 Text(errorMessage)
-                    .font(.system(size: 11.5))
+                    .font(LumenFontRegistry.uiFont(size: 11.5))
                     .foregroundStyle(.red)
             }
 
             HStack {
                 Spacer()
                 Button("Cancel", action: onDismiss)
+                    .buttonStyle(SummonSecondaryButtonStyle())
                 Button(isDeleting ? "Deleting…" : "Permanently Delete Account", role: .destructive) {
                     isDeleting = true
                     errorMessage = nil
@@ -701,8 +769,7 @@ private struct DeleteAccountConfirmationSheet: View {
                         }
                     }
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.red)
+                .buttonStyle(SummonDestructiveButtonStyle())
                 .disabled(confirmText != "DELETE" || isDeleting)
             }
         }

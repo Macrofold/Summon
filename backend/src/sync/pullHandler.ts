@@ -5,7 +5,8 @@ import {
   serializeCustomThemeWire,
   serializePreferencesWire,
   serializeRevisionWire,
-  serializeWorkspaceWire
+  serializeWorkspaceWire,
+  serializeZoneWire
 } from './serializers';
 import {
   SYNC_QUOTAS,
@@ -18,7 +19,8 @@ import {
   type PullResponse,
   type SyncChangeRow,
   type UserPreferencesRow,
-  type WorkspaceRow
+  type WorkspaceRow,
+  type ZoneRow
 } from '../types';
 
 /**
@@ -56,6 +58,7 @@ export async function handleSyncPull(params: {
   const nextCursor = page.length > 0 ? Number(page[page.length - 1].seq) : safeCursor;
 
   const workspaceIds = new Set<string>();
+  const zoneIds = new Set<string>();
   const cardIds = new Set<string>();
   const themeIds = new Set<string>();
   const revisionIds = new Set<string>();
@@ -66,6 +69,9 @@ export async function handleSyncPull(params: {
     switch (row.entity_type) {
       case 'workspace':
         workspaceIds.add(row.entity_id);
+        break;
+      case 'zone':
+        zoneIds.add(row.entity_id);
         break;
       case 'card':
         cardIds.add(row.entity_id);
@@ -94,6 +100,18 @@ export async function handleSyncPull(params: {
     );
     for (const row of res.rows) {
       workspaces.push(serializeWorkspaceWire(row));
+    }
+  }
+
+  const zones: Record<string, unknown>[] = [];
+  if (zoneIds.size > 0) {
+    const res = await params.db.query<ZoneRow>(
+      `/* query:zones.findByOwnerAndIds */
+       SELECT * FROM zones WHERE owner_user_id = $1 AND id = ANY($2::uuid[])`,
+      [params.ctx.userId, Array.from(zoneIds)]
+    );
+    for (const row of res.rows) {
+      zones.push(serializeZoneWire(row));
     }
   }
 
@@ -141,11 +159,8 @@ export async function handleSyncPull(params: {
       [params.ctx.userId, Array.from(revisionIds)]
     );
     for (const row of res.rows) {
-      revisions.push(
-        serializeRevisionWire(row, {
-          includeSnapshot: row.revision_kind === 'conflict_backup' || row.is_pinned
-        })
-      );
+      // Include full snapshot for every pulled revision so pin/unpin/rename updates apply cleanly on both macOS and Windows.
+      revisions.push(serializeRevisionWire(row, { includeSnapshot: true }));
     }
   }
 
@@ -197,18 +212,32 @@ export async function handleSyncPull(params: {
       [params.ctx.userId, idList]
     );
     const activeTrashedWorkspaces = trashedWorkspaces.rows.filter((w) => w.deleted_at !== null);
-    let deletedCardsByWorkspace = new Map<string, Record<string, unknown>[]>();
+    const deletedCardsByWorkspace = new Map<string, Record<string, unknown>[]>();
+    const deletedZonesByWorkspace = new Map<string, Record<string, unknown>[]>();
     if (activeTrashedWorkspaces.length > 0) {
-      const allDeletedCards = await params.db.query<CardRow>(
-        `/* query:cards.listDeletedByOwner */
-         SELECT * FROM cards WHERE owner_user_id = $1 AND deleted_at IS NOT NULL ORDER BY deleted_at DESC`,
-        [params.ctx.userId]
-      );
+      const [allDeletedCards, allDeletedZones] = await Promise.all([
+        params.db.query<CardRow>(
+          `/* query:cards.listDeletedByOwner */
+           SELECT * FROM cards WHERE owner_user_id = $1 AND deleted_at IS NOT NULL ORDER BY deleted_at DESC`,
+          [params.ctx.userId]
+        ),
+        params.db.query<ZoneRow>(
+          `/* query:zones.listDeletedByOwner */
+           SELECT * FROM zones WHERE owner_user_id = $1 AND deleted_at IS NOT NULL ORDER BY deleted_at DESC`,
+          [params.ctx.userId]
+        )
+      ]);
       for (const c of allDeletedCards.rows) {
         const key = c.workspace_id.toUpperCase();
         const list = deletedCardsByWorkspace.get(key) ?? [];
         list.push(serializeCardWire(c));
         deletedCardsByWorkspace.set(key, list);
+      }
+      for (const z of allDeletedZones.rows) {
+        const key = z.workspace_id.toUpperCase();
+        const list = deletedZonesByWorkspace.get(key) ?? [];
+        list.push(serializeZoneWire(z));
+        deletedZonesByWorkspace.set(key, list);
       }
     }
     for (const ws of activeTrashedWorkspaces) {
@@ -224,7 +253,8 @@ export async function handleSyncPull(params: {
         cardType: null,
         snapshot: {
           profile: serializeWorkspaceWire(ws),
-          cards: deletedCardsByWorkspace.get(wsIdUpper) ?? []
+          cards: deletedCardsByWorkspace.get(wsIdUpper) ?? [],
+          zones: deletedZonesByWorkspace.get(wsIdUpper) ?? []
         },
         deletedByDeviceId: deletedDeviceId,
         deletedByDevice:
@@ -255,6 +285,7 @@ export async function handleSyncPull(params: {
   return {
     changes: {
       workspaces,
+      zones,
       cards,
       customThemes,
       preferences,

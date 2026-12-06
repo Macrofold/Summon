@@ -1,7 +1,8 @@
 # Feature Spec: Context-Aware Auto-Profile Switching, Spatial Zones & Overlay Quick-Jump
 
 - **Applies To:** macOS (App Store & Direct), Windows (Direct)
-- **Status:** Canonical Target Specification *(Proposed — not yet implemented; see [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
+- **Status:** Canonical Specification *(Implemented & automated-verified across macOS, Windows, and Cloud Sync backend; interactive desktop sign-off tracked in [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
+- **Last Updated:** `2026-12-04 00:56 EST`
 - **Tier:** **Overlay Quick-Jump (`⌘K` / `Ctrl+K`)** and **`⌘1`–`⌘9` / `Ctrl+1`–`Ctrl+9` Profile Hotkeys** are **Basic (Free)**; **Context-Aware Auto-Profile Switching** and **Spatial Zones** are **Pro** *(see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
 - **Related Specs:** [Profiles & Master List](./profiles-and-master-list.md), [Spatial Canvas & Layout](./spatial-canvas-and-layout.md), [Overlay Lifecycle & Focus](../platform/overlay-lifecycle-and-focus.md), [Accessibility & Performance](../platform/accessibility-and-performance.md), [Local Storage & Unification](../storage/local-storage-and-unification.md)
 
@@ -61,10 +62,11 @@ While the Summon overlay is open (and keyboard focus is NOT inside a text input,
   - Click **`+ Zone`** in the Master List footer or right-click empty canvas space → **New Spatial Zone**, OR
   - Select **"Wrap in Zone"** from a card's context menu to create a padded zone neatly framing that card.
 - **Properties:**
-  - **Label:** Concise header title at the top-left of the zone (e.g., `"AI Prompts"`, `"Dev Servers"`, `"Today's Focus"`, `"Brand Assets"`), inline-editable by double-clicking the zone title.
-  - **Subtle Theme-Matched Tint:** 8 muted, WCAG-safe translucent tints (`Neutral` [default], `Slate`, `Blue`, `Teal`, `Green`, `Amber`, `Rose`, `Violet`) that adapt automatically to Light/Dark mode and all 18 Summon themes so zones organize visually without loud neon boxes.
+  - **Seamless Translucent Frosted Glass (No Separate Header Bar):** Each Spatial Zone renders as one uniform translucent frosted-glass surface with real behind-window blur (stripping opaque OS panel fill layers so background apps diffuse softly rather than showing harsh text bleed-through or flat opaque gray), topped with a subtle specular rim.
+  - **Label & Focus Indicator:** Concise title at the top-left of the zone (inline-editable via hover-revealed pencil icon or double-click). Clicking/focusing a Zone displays a **dotted accent border** and deeper focus drop shadow; pressing `Delete` / `Backspace` while a Zone is focused removes it cleanly without deleting contained cards.
+  - **Subtle Theme-Matched Tint:** 8 muted, WCAG-safe translucent tints (`Neutral` [default], `Slate`, `Blue`, `Teal`, `Green`, `Amber`, `Rose`, `Violet`) that adapt automatically to Light/Dark mode and all 18 Summon themes.
   - **Geometry:** Independent `(x, y, width, height)` in logical coordinates (`default 420 × 320`, `minimum 180 × 120`), 8-edge resizable with live `16`-pt `Shift`-to-grid snapping and non-destructive smaller-display clamping.
-  - **Delete Zone (Strictly Non-Destructive to Cards):** Deleting a Spatial Zone removes **only** the background frame—every card inside it stays completely untouched in place!
+  - **Delete Zone (Strictly Non-Destructive to Cards by Default):** Deleting a Spatial Zone removes only the background frame while leaving every card inside untouched in place (with an explicit menu option when choosing to delete contained cards).
 
 ### 3.3 Dynamic Spatial Containment & Group Movement
 Zones use **natural spatial containment** (no rigid parent-child lock-in!):
@@ -131,5 +133,5 @@ While the Summon overlay is open (and focus is NOT inside a text input, unlocked
 
 | ID | Topic | Status | Decision |
 | --- | --- | --- | --- |
-| `OQ-FLOW-03` | Whether clicking empty space *inside* a Spatial Zone body should dismiss the Summon overlay or stay open | **Resolved** | Zone interior fill uses `.allowsHitTesting(false)` / `pointer-events: none` so clicking empty space inside an expanded Zone dismisses the overlay naturally, while header strip & 8 resize edges capture drag/resize ([Wave 3 Design §4.2](../../projects/workbench-cards-and-wave3-design.md#42-containment-120-hz-group-drag--backdrop-click-oq-flow-03--oq-flow-04-resolved)). |
+| `OQ-FLOW-03` | Clicking inside an expanded Spatial Zone body | **Resolved** | Clicking a Spatial Zone focuses it (displaying its dotted focus border and allowing `Delete` key removal) instead of dismissing Summon, while clicking empty canvas backdrop outside all Zones dismisses Summon cleanly. |
 | `OQ-FLOW-04` | Behavior when two Spatial Zones overlap and a card sits in the intersection | **Resolved** | Highest-`zIndex` Zone containing the card's center owns it during group drag or minimize; nested Zones are disallowed ([Wave 3 Design §4.2](../../projects/workbench-cards-and-wave3-design.md#42-containment-120-hz-group-drag--backdrop-click-oq-flow-03--oq-flow-04-resolved)). |

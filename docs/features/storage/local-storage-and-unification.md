@@ -1,7 +1,8 @@
 # Feature Spec: Local Storage, Same-Machine Unification & Data Boundaries
 
-- **Applies To:** macOS (App Store & Direct), Windows (Direct — Phase W1)
-- **Status:** Canonical Specification
+- **Applies To:** macOS (App Store & Direct), Windows (Direct)
+- **Status:** Canonical Specification *(Unified `summon.sqlite` WAL storage + `assets/` + Managed `vault/` + legacy `store.json` one-time migration implemented & automated-verified across macOS and Windows)*
+- **Last Updated:** `2026-12-04 00:56 EST`
 - **Related Specs:** [JSON Import & Export](./json-import-export.md), [Personal Cloud Sync](../sync/personal-cloud-sync.md), [Windows Platform Parity](../platform/windows-platform-parity.md), [Terminal Cards](../cards/terminal-cards.md)
 
 ## Maintained records
@@ -62,7 +63,7 @@ Displays honest, read-only diagnostics:
 
 ### 3.2 Atomic Writes, Background Saves & Backup Recovery
 - **Non-Blocking Autosave:** Routine edits (typing, dragging, resizing, toggling visibility, profile switches) snapshot coherent state in memory and persist asynchronously on a serial background writer so UI interactions never stall.
-- **Crash-Safe Atomic Replacement:** Every save serializes UTF-8 JSON with ISO-8601 timestamps to an owner-private temporary file (`0600` on macOS; owner-restricted ACL on Windows), flushes contents durably to disk, preserves the previous known-good store as a backup, and atomically replaces the primary store.
+- **Crash-Safe WAL Storage & Atomic JSON Compatibility:** Primary live storage uses **`summon.sqlite`** (SQLite WAL mode, `synchronous = NORMAL`, `foreign_keys = ON`, `0600` owner-private permissions, `PRAGMA quick_check(1)` corruption quarantine, and `VACUUM INTO` pre-import backups) alongside `assets/<sha256>.png` and Managed `vault/<sha256>.<ext>` files. Legacy `store.json` + `local.json` workspaces import non-destructively once on first launch; `.summon.json` exports and legacy JSON writes use temp-file + `fsync` + atomic replace.
 - **Automatic Backup Recovery on Startup:**
   - If the primary store is damaged or unreadable on launch, Summon automatically recovers from the backup store, preserves the damaged file aside for inspection, and displays a clear banner: `"Recovered workspace from backup after detecting a damaged store file."`
   - Only if both primary and backup are missing or unreadable does Summon start a fresh `"Personal"` profile and inform the user explicitly.

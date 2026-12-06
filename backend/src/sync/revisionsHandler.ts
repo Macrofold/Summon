@@ -1,11 +1,12 @@
 import * as crypto from 'node:crypto';
 import { assertActiveSyncEntitlement } from '../billing/entitlements';
-import type { DbPool } from '../db/pool';
+import { acquireUserSyncLock, type DbPool } from '../db/pool';
 import { Errors } from '../http/errors';
 import { evaluateRevisionCoalescing } from './conflictResolver';
 import { serializeRevisionWire } from './serializers';
 import {
   SYNC_QUOTAS,
+  isValidUuid,
   normalizeUuid,
   type AuthenticatedContext,
   type CardRevisionRow,
@@ -32,6 +33,9 @@ export async function handleListCardRevisions(params: {
 
   const safeLimit = Math.min(200, Math.max(1, params.limit || 50));
   const safeOffset = Math.max(0, params.offset || 0);
+  if (!isValidUuid(params.cardId)) {
+    throw Errors.badRequest('INVALID_UUID', 'cardId must be a valid UUID.');
+  }
   const cardId = normalizeUuid(params.cardId);
 
   const res = await params.db.query<CardRevisionRow>(
@@ -63,6 +67,9 @@ export async function handleGetRevision(params: {
   const now = params.now ?? new Date();
   await assertActiveSyncEntitlement(params.db, params.ctx.userId, now);
 
+  if (!isValidUuid(params.revisionId)) {
+    throw Errors.badRequest('INVALID_UUID', 'revisionId must be a valid UUID.');
+  }
   const revId = normalizeUuid(params.revisionId);
   const res = await params.db.query<CardRevisionRow>(
     `/* query:card_revisions.findByIdAndOwner */
@@ -89,6 +96,9 @@ export async function handleCreateCardRevision(params: {
   const now = params.now ?? new Date();
   await assertActiveSyncEntitlement(params.db, params.ctx.userId, now);
 
+  if (!isValidUuid(params.cardId)) {
+    throw Errors.badRequest('INVALID_UUID', 'cardId must be a valid UUID.');
+  }
   const cardId = normalizeUuid(params.cardId);
   const cardRes = await params.db.query<CardRow>(
     `/* query:cards.findByIdAndOwner */
@@ -122,6 +132,7 @@ export async function handleCreateCardRevision(params: {
     typeof params.body.createdAt === 'string' ? new Date(params.body.createdAt) : now;
 
   return params.db.withTransaction(async (tx) => {
+    await acquireUserSyncLock(tx, params.ctx.userId);
     if (isPinned) {
       const pinnedCount = await tx.query<{ count: number | string }>(
         `/* query:card_revisions.countPinnedByCard */
@@ -262,8 +273,12 @@ export async function handlePatchRevision(params: {
   const now = params.now ?? new Date();
   await assertActiveSyncEntitlement(params.db, params.ctx.userId, now);
 
+  if (!isValidUuid(params.revisionId)) {
+    throw Errors.badRequest('INVALID_UUID', 'revisionId must be a valid UUID.');
+  }
   const revId = normalizeUuid(params.revisionId);
   return params.db.withTransaction(async (tx) => {
+    await acquireUserSyncLock(tx, params.ctx.userId);
     const existingRes = await tx.query<CardRevisionRow>(
       `/* query:card_revisions.findByIdAndOwner */
        SELECT * FROM card_revisions WHERE id = $1 AND owner_user_id = $2`,

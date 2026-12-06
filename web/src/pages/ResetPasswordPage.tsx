@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { SummonLogoMark } from '../components/SummonLogoMark';
 import { AUTH0_CONFIG } from '../auth/auth0Client';
 
 interface ResetPasswordPageProps {
@@ -36,10 +37,8 @@ export function ResetPasswordPage({ onNavigate }: ResetPasswordPageProps) {
     <main className="centered-page">
       <section className="auth-card" aria-labelledby="reset-heading">
         <div className="brand-mark">
-          <span className="brand-dot" aria-hidden="true">
-            S
-          </span>
-          <span>Summon</span>
+          <SummonLogoMark />
+          <span>summon</span>
         </div>
 
         <div className="stack-sm">

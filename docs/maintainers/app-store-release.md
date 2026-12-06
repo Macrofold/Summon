@@ -6,15 +6,15 @@
 
 ## Current Progress
 
-Automated pre-flight verification (`REL01`) and submission-doc reconciliation (`REL04`) are complete (57/57 Release `-O` tests passing, Universal `arm64 + x86_64` `build/Summon.app` audited, live sandboxed launch verified). Remaining work to ship v1.0 on the Mac App Store is Apple Developer signing/upload + hosted privacy policy (`REL02`) and human interactive macOS matrix checks (`REL03`).
+Automated pre-flight verification (`REL01`) and submission-doc reconciliation (`REL04`) are complete (`115/115` Release `-O` tests passing with zero Swift 6 warnings, Universal `arm64 + x86_64` `build/Summon.app` audited with `SwiftTerm` and Direct external billing links strictly excluded from the App Store target, live sandboxed launch verified). Remaining work to ship on the Mac App Store is Apple Developer signing/upload + hosted privacy policy (`REL02`) and human interactive macOS matrix checks (`REL03`).
 
 ## Tasks & Release Gates
 
 ### `REL01` — Automated App Store Pre-Flight Readiness
-- [x] **Verified November 28, 2026 (`./scripts/verify_app_store_ready.sh`).**
-  - Universal `arm64 + x86_64` Release binary (`build/Summon.app`), Apple public frameworks only (`otool -L`).
-  - Minimal sandboxed entitlements (`app-sandbox`, `files.user-selected.read-write` for label-image import & `.summon.json` export/import, `network.client`, plus signed App Group consistency `$(TeamIdentifierPrefix)com.summon.shared` across MAS entitlements, Direct entitlements and `Info.plist`).
-  - `PrivacyInfo.xcprivacy` & `Info.plist` linted (`ITSAppUsesNonExemptEncryption = false`), `AppIcon.icns` & `Assets.car` verified, metadata character limits verified, 4 Retina `2560 × 1600` screenshots verified, 57/57 Release `-O` tests passed, live sandboxed launch succeeded.
+- [x] **Re-verified December 4, 2026 (`./scripts/verify_app_store_ready.sh`).**
+  - Universal `arm64 + x86_64` Release binary (`build/Summon.app`), Apple public frameworks only (`otool -L`; `SwiftTerm` linked exclusively in `SummonDirect`).
+  - Minimal sandboxed entitlements (`app-sandbox`, `device.audio-input` for user-initiated Apple Speech dictation, `files.user-selected.read-write` for label-image/File Board import & `.summon.json` export/import, `files.bookmarks.app-scope` for File Board local shortcuts, `network.client`, plus signed App Group & Keychain Access Group consistency `com.summon.shared` across MAS entitlements, Direct entitlements and `Info.plist`).
+  - `PrivacyInfo.xcprivacy` & `Info.plist` linted (`ITSAppUsesNonExemptEncryption = false`), `AppIcon.icns` & `Assets.car` verified, metadata character limits verified, 4 Retina `2560 × 1600` screenshots verified, `115/115` Release `-O` tests passed, live sandboxed launch succeeded.
 
 ### `REL02` — Apple Developer Signing, Privacy Policy Hosting and Upload
 - [ ] **Open — Human/account-gated (requires Apple Developer Program enrollment & `TEAM_ID`).**

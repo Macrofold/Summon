@@ -1,7 +1,7 @@
 # Feature Spec: Snippet Cards, Live `@` Composition, Backlinks & Auto-Paste
 
 - **Applies To:** macOS (App Store & Direct), Windows (Direct — Phase W1)
-- **Status:** Canonical Specification *(Core `@` Snippet composition & Auto-Paste implemented; dynamic `{{variables}}`, cross-type `@` outputs, and live Token metrics are Target Additions — see [`composition/`](../composition/README.md))*
+- **Status:** Canonical Specification *(Implemented & automated-verified across macOS and Windows, including `@` composition, Auto-Paste, dynamic `{{variables}}`, cross-type `@` outputs, and live Token metrics — see [`composition/`](../composition/README.md))*
 - **Related Specs:** [Card Creation & Type System](../workspace/card-creation-and-type-system.md), [Dynamic Variables & Live System Tokens](../composition/dynamic-variables-and-tokens.md), [Composable Card Outputs & Token Metrics](../composition/composable-outputs-and-token-metrics.md), [Profiles & Master List](../workspace/profiles-and-master-list.md), [Overlay Lifecycle & Focus](../platform/overlay-lifecycle-and-focus.md), [Windows Platform Parity](../platform/windows-platform-parity.md)
 
 ---
@@ -22,7 +22,7 @@ Snippet cards turn repetitive prompts, code templates, checklists, and replies i
   - A card MAY reference cards across arbitrary nesting depths (A → B → C → D …) with **no artificial depth limit**.
   - **Self-references** (`A → A`), **circular references** (`A → B → A` or transitive `A → B → C → A`), and **cross-profile references** are strictly disallowed.
   - **Eligible `@` Reference Targets:** In Basic (Free), Snippet cards reference other `snippet` cards. Under the generalized [Composable Card Outputs](../composition/composable-outputs-and-token-metrics.md) specification (Pro), Snippet cards may also embed live references to **`checklist`** (checked clauses), **`scratchpad`** (rich-Markdown notes), **`terminal`** (last `N` ANSI-stripped lines, Direct/Windows), and **`ai_task`** (most recent final answer) cards within the same profile—using the exact same cycle checks, backlinks, and deletion guards!
-- **Dynamic Placeholders, Presets & Resolved Metrics *(Target Addition — Pro)*:**
+- **Dynamic Placeholders, Presets & Resolved Metrics *(Pro)*:**
   - Literal text segments may contain `{{placeholder}}` merge tags, saved **Presets**, **Last Used** recall, and live system tokens (`{{clipboard}}`, `{{date:...}}`, `{{select:...}}`, `{{toggle:...}}`, etc.), deduplicated across the full `@` reference graph and filled inline inside the rendered sentence via the **Inline Merge-Tag Filler** per [Dynamic Variables & Live System Tokens](../composition/dynamic-variables-and-tokens.md).
   - The Shared Card Editor footer displays live resolved **Word & Character** counts (Basic) and **Estimated AI Token** counts with per-child breakdown & optional budget warning (Pro) per [Composable Card Outputs & Token Metrics §4](../composition/composable-outputs-and-token-metrics.md#4-live-resolved-token-word--character-counter).
 

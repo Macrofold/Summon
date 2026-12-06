@@ -21,12 +21,15 @@ export interface EmbeddedTerminalProps {
   cardId: string;
   compact?: boolean;
   autoFocus?: boolean;
+  /** Defaults to `true`. Pass `false` in `AIQuickChatWindow` which starts the session via `termRunIfIdle`. */
+  autoStartShellIfStopped?: boolean;
 }
 
 export const EmbeddedTerminal: React.FC<EmbeddedTerminalProps> = ({
   cardId,
   compact = false,
   autoFocus = false,
+  autoStartShellIfStopped = true,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const termRef = useRef<Terminal | null>(null);
@@ -127,6 +130,17 @@ export const EmbeddedTerminal: React.FC<EmbeddedTerminalProps> = ({
 
       if (!startedRef.current) {
         startedRef.current = true;
+        if (!autoStartShellIfStopped) {
+          const existing = await window.summon.termGetState?.(cardId).catch(() => null);
+          if (cancelled) return;
+          if (existing?.started && existing.replayBuffer) {
+            term.write(existing.replayBuffer);
+          }
+          readyForLiveOutput = true;
+          void window.summon.termResize(cardId, cols, rows);
+          if (autoFocusRef.current) term.focus();
+          return;
+        }
         const resolvedCfg = await window.summon.termResolveConfig(cardId);
         if (cancelled) return;
         const res = await window.summon.termEnsureStarted({

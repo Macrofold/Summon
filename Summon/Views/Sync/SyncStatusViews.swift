@@ -52,19 +52,19 @@ struct SyncOffConfirmationModalView: View {
                 .background(RoundedRectangle(cornerRadius: 8).fill(Color.orange.opacity(0.10)))
             }
 
-            HStack {
+            HStack(spacing: 8) {
                 Spacer()
                 Button("Cancel", action: onCancel)
+                    .buttonStyle(SummonSecondaryButtonStyle())
                 Button("Confirm") {
                     onConfirm(selection)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(theme.accent)
+                .buttonStyle(SummonPrimaryButtonStyle())
             }
         }
         .padding(18)
         .frame(width: 380)
-        .contentPanelSurface(cornerRadius: 14, elevation: 22)
+        .contentPanelSurface(cornerRadius: max(10, theme.traits.panelCornerRadius), elevation: 22)
     }
 
     @ViewBuilder
@@ -182,9 +182,10 @@ struct FirstSignInMergeModalView: View {
                 }
             }
 
-            HStack {
+            HStack(spacing: 8) {
                 Spacer()
                 Button("Cancel", action: onCancel)
+                    .buttonStyle(SummonSecondaryButtonStyle())
                 Button("Continue") {
                     if context.isAccountSwitch {
                         onSwitchChoice(switchSelection)
@@ -192,13 +193,12 @@ struct FirstSignInMergeModalView: View {
                         onMergeChoice(mergeSelection)
                     }
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(theme.accent)
+                .buttonStyle(SummonPrimaryButtonStyle())
             }
         }
         .padding(18)
         .frame(width: 440)
-        .contentPanelSurface(cornerRadius: 14, elevation: 22)
+        .contentPanelSurface(cornerRadius: max(10, theme.traits.panelCornerRadius), elevation: 22)
     }
 
     private func summaryChip(title: String, detail: String) -> some View {
@@ -262,17 +262,17 @@ struct BasicLimitModalView: View {
                 .foregroundStyle(theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            HStack {
+            HStack(spacing: 8) {
                 Spacer()
                 Button("Not Now", action: onDismiss)
+                    .buttonStyle(SummonSecondaryButtonStyle())
                 Button(isSignedOut ? "Start 14-Day Free Trial" : "Upgrade to Pro", action: onUpgrade)
-                    .buttonStyle(.borderedProminent)
-                    .tint(theme.accent)
+                    .buttonStyle(SummonPrimaryButtonStyle())
             }
         }
         .padding(18)
         .frame(width: 380)
-        .contentPanelSurface(cornerRadius: 14, elevation: 22)
+        .contentPanelSurface(cornerRadius: max(10, theme.traits.panelCornerRadius), elevation: 22)
     }
 }
 
@@ -296,11 +296,9 @@ struct CardConflictBannerView: View {
                 .lineLimit(2)
             Spacer()
             Button("Compare", action: onCompare)
-                .controlSize(.small)
-                .buttonStyle(.borderedProminent)
-                .tint(.orange)
+                .buttonStyle(SummonPrimaryButtonStyle(compact: true))
             Button("Dismiss", action: onDismiss)
-                .controlSize(.small)
+                .buttonStyle(SummonSecondaryButtonStyle(compact: true))
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)

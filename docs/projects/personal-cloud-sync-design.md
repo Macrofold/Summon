@@ -2,7 +2,7 @@
 
 | Status | Current progress | Last updated |
 | --- | --- | --- |
-| In progress | `SYN03` complete (`EXP-SYNC-SQLITE-PERF` & `EXP-SYNC-DIFF-SCALE` passed in Release `-O`); `SYN04` (`backend/`, `web/`, `shared/sync-contract/`), `SYN05` (macOS Sync/StoreKit 2/UI), and `SYN06` (Windows sync/SQLite modules) implemented and automated-verified; live AWS/Auth0/Stripe/ASC setup (`EXP-SYNC-AUTH0-LINKING`), signed cross-app checks, and Windows `WorkspaceController` SQLite cutover open. | 2026-11-29 |
+| In progress | `SYN03`–`SYN06` implementation and automated verification (including Waves 1–3 polymorphic `type_payload`, `zones`, dual-mode dark card colors, File Board vault sync, and `$29` Pro / `$3.99/mo` Cloud Sync entitlement split) are complete across macOS, Windows (`WorkspaceController` SQLite cutover), AWS backend/CDK, and web portal; live AWS/Auth0/Stripe/ASC setup (`EXP-SYNC-AUTH0-LINKING`), signed cross-app checks, and live Mac ↔ Windows hardware sync remain open. | 2026-12-04 00:56 EST |
 
 ## Maintained records
 

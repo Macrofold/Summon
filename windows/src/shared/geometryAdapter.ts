@@ -131,6 +131,39 @@ export function clampedDragOrigin(proposedOrigin: Point, size: Size, usableSize:
   };
 }
 
+/**
+ * Universal drag clamping & optional global 16-pt grid snapping so every card, zone,
+ * and floating window aligns to identical screen coordinates regardless of size.
+ */
+export function clampedSnappedOrigin(
+  proposedOrigin: Point,
+  size: Size,
+  usableSize: Size,
+  snapToGridFlag: boolean,
+  margin = SCREEN_MARGIN
+): Point {
+  if (usableSize.width <= 0 || usableSize.height <= 0) {
+    return snapToGridFlag ? snapToGrid(proposedOrigin) : { ...proposedOrigin };
+  }
+  if (!snapToGridFlag) {
+    const maxX = Math.max(margin, usableSize.width - size.width - margin);
+    const maxY = Math.max(margin, usableSize.height - size.height - margin);
+    return {
+      x: Math.min(Math.max(proposedOrigin.x, margin), maxX),
+      y: Math.min(Math.max(proposedOrigin.y, margin), maxY),
+    };
+  }
+  const snapped = snapToGrid(proposedOrigin);
+  const minGridX = Math.ceil(margin / GRID_SPACING) * GRID_SPACING;
+  const minGridY = Math.ceil(margin / GRID_SPACING) * GRID_SPACING;
+  const maxGridX = Math.max(minGridX, Math.floor((usableSize.width - size.width - margin) / GRID_SPACING) * GRID_SPACING);
+  const maxGridY = Math.max(minGridY, Math.floor((usableSize.height - size.height - margin) / GRID_SPACING) * GRID_SPACING);
+  return {
+    x: Math.min(Math.max(snapped.x, minGridX), maxGridX),
+    y: Math.min(Math.max(snapped.y, minGridY), maxGridY),
+  };
+}
+
 /** Constrains a resized card frame to minimum size and usable display bounds. */
 export function clampedResizedCardFrame(proposed: StoredRect, usableSize: Size): StoredRect {
   const maxW = Math.max(MIN_CARD_SIZE.width, usableSize.width - proposed.x - SCREEN_MARGIN);
@@ -295,12 +328,12 @@ export function nextNewCardFrame(
   usableSize: Size,
   masterListFrame: StoredRect
 ): StoredRect {
-  const step = 24;
+  const step = 32;
   const slot = creationIndex % 10;
   const columnOffset = (Math.floor(creationIndex / 10) % 3) * 64;
 
-  const baseX = masterListFrame.x > DEFAULT_CARD_SIZE.width + 80 ? 56 : 36;
-  const baseY = 56;
+  const baseX = masterListFrame.x > DEFAULT_CARD_SIZE.width + 80 ? 48 : 32;
+  const baseY = 64;
 
   return adaptedCardFrame(
     {

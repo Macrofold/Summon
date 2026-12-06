@@ -87,6 +87,27 @@ final class PersistenceAndSecurityTests: XCTestCase {
         // Non-image garbage data strictly rejected
         XCTAssertThrowsError(try imageStore.importImage(data: Data("<svg><script>alert(1)</script></svg>".utf8)))
 
+        // Empty payload fails closed with unreadableFile
+        XCTAssertThrowsError(try imageStore.importImage(data: Data())) { error in
+            XCTAssertEqual(error as? ImageImportError, .unreadableFile)
+        }
+
+        // Truncated/corrupt PNG header fails closed with decodingFailed
+        XCTAssertThrowsError(try imageStore.importImage(data: pngData.prefix(16))) { error in
+            XCTAssertEqual(error as? ImageImportError, .decodingFailed)
+        }
+
+        // Oversized valid PNG (16,385 x 1) triggers pixel-bomb dimension guard before full decode
+        let oversizedPNG = makeSolidPNGData(width: ImageAssetStore.maxSourceDimension + 1, height: 1)
+        XCTAssertThrowsError(try imageStore.importImage(data: oversizedPNG)) { error in
+            if case .imageDimensionsTooLarge(let w, let h) = error as? ImageImportError {
+                XCTAssertEqual(w, ImageAssetStore.maxSourceDimension + 1)
+                XCTAssertEqual(h, 1)
+            } else {
+                XCTFail("Expected imageDimensionsTooLarge, got \(error)")
+            }
+        }
+
         // Corrupt owned asset file -> graceful nil fallback without crash (A39)
         let assetPath = imageStore.assetURL(for: assetId1)!
         imageStore.evictFromCache(assetId: assetId1)

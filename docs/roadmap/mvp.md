@@ -2,7 +2,7 @@
 
 | Status | Current progress | Last updated |
 | --- | --- | --- |
-| Not started | MVP scope, 3-wave build order, `$29` one-time Pro + `$3.99/mo` Cloud Sync pricing, `Summon Direct`-first launch, and full Wave 1–3 technical designs (`docs/projects/`) complete; awaiting Wave 1 implementation go-ahead. | 2026-12-02 |
+| In progress | Waves 1–3 agent-verifiable MVP (`EXP00`–`EXP04`, `EXP06`–`EXP11`, `OSS01`–`OSS04`) and Pass-1 & Pass-2 cross-platform review hardening are implemented and verified across macOS (`96/96` Release `-O` XCTests, App Store + Direct Universal archives), Windows (`71/71` Vitest + Electron build), backend (`27/27` Vitest + CDK/app typecheck + Lambda build), and web portal on `feat/composable-mvp`; human/account/physical-hardware launch gates (`OSS05`, live Auth0/Stripe/Apple credentials, AWS RDS CA PEM bundling, live macOS/Windows desktop checks) remain open. | 2026-12-03 |
 
 - **Technical Architecture & Execution Plans:** [Wave 1 Design](../projects/composable-foundation-and-wave1-design.md) · [Wave 2 Design](../projects/ai-agents-and-wave2-design.md) · [Wave 3 Design](../projects/workbench-cards-and-wave3-design.md)
 - **Behavioral Specifications:** [`docs/features/`](../features/README.md) *(Note: feature specs define desired user behavior, inputs, and outcomes—not pixel styling or UI libraries; visual components inherit Summon's theme tokens during implementation)*
@@ -12,9 +12,9 @@
 
 ---
 
-## 1. Already Built in Repository Today (Baseline Foundation)
+## 1. Pre-Wave Baseline Foundation (Now Extended Through Waves 1–3)
 
-Before Wave 1 begins, the following foundation is already implemented and passing automated test suites across macOS (`Summon/`), Windows (`windows/`), cloud backend (`backend/`), and web portal (`web/`):
+Before Wave 1 began, the repository shipped the baseline foundation below across macOS (`Summon/`), Windows (`windows/`), cloud backend (`backend/`), and web portal (`web/`); all three waves in §3 have now been implemented and agent-verified on `feat/composable-mvp`:
 
 - **Instant Spatial Canvas (`< 150 ms`):** Global hotkey overlay above full-screen apps and Spaces/Virtual Desktops, freeform drag, 8-edge resize, `16`-pt Shift-to-grid, Master List, 3-tier search, and non-destructive multi-monitor clamping.
 - **Core 3 Card Types:** `Snippet` (recursive `@` live composition, backlinks, deletion guard, Auto-Paste), `Terminal` (embedded interactive PTY + live OS process glow on macOS Direct & Windows), and `Browser` (persistent cookies, remembered expanded window frame, OAuth popups).

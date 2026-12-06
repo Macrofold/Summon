@@ -20,6 +20,18 @@ export interface DbPool extends QueryExecutor {
 }
 
 /**
+ * Serializes concurrent per-user sync mutations within a PostgreSQL transaction so interleaved
+ * pushes, Trash restores, and revision edits cannot lose updates or interleave `sync_changes`.
+ */
+export async function acquireUserSyncLock(tx: QueryExecutor, userId: string): Promise<void> {
+  await tx.query(
+    `/* query:locks.userSync */
+     SELECT pg_advisory_xact_lock(hashtext($1::text))`,
+    [userId]
+  );
+}
+
+/**
  * Production PostgreSQL connection pool sized for AWS Lambda (`max: 2` per container)
  * with TLS enforcement matching RDS `rds.force_ssl = 1`.
  */

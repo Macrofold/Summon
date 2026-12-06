@@ -2,7 +2,7 @@
 
 | Status | Current progress | Last updated |
 | --- | --- | --- |
-| In progress | Implemented across macOS SwiftUI (`Summon/Views/Sync/`), `account.getsummon.app` (`web/`), and Windows React (`SyncAndHistoryViews.tsx`); live visual sign-off across 18 themes / Reduce Transparency and Windows Settings/Overlay mounting remain open. | 2026-11-29 |
+| In progress | Implemented and mounted across macOS SwiftUI (`Summon/Views/Sync/`), `account.getsummon.app` (`web/` with `$29` one-time Pro + `$3.99/mo` Cloud Sync billing UI), and Windows React (`SyncAndHistoryViews.tsx`); live visual sign-off across all 27 themes (9 Lumen + 18 Classic) and Reduce Transparency remains open. | 2026-12-06 |
 
 ## Maintained records
 
@@ -20,7 +20,7 @@ Every new Sync, Account, Version History, and Web Account Portal surface follows
 2. **Clear Typographic Hierarchy:** Short declarative headings (`15–20 pt` semibold, tight tracking), high-contrast primary body (`13 pt`, WCAG AA `≥ 4.5:1`), muted secondary descriptions (`11.5–12 pt`), and tabular monospace (`11.5–12 pt`) for timestamps, storage quotas, and Terminal paths/commands.
 3. **One Focal Action Per Surface:** Every modal and section highlights exactly one primary button (neutral ink fill on Web / `theme.accent` or bordered prominent in-app) paired with calm ghost/outline secondary actions and red-tinted destructive actions separated cleanly at the bottom.
 4. **In-App Theme Harmony vs. Web Neutrality:**
-   - **Inside Summon (macOS SwiftUI & Windows React):** Derive **100%** of surfaces, text, borders, corner radii, focus rings, and selections from `ResolvedTheme` + `AdaptiveSurface` so every Sync modal and Version History drawer adapts live across all 18 dual-mode themes, Reduce Transparency, Reduce Motion, Increase Contrast, and Reading Text Scale.
+   - **Inside Summon (macOS SwiftUI & Windows React):** Derive **100%** of surfaces, text, borders, corner radii, focus rings, and selections from `ResolvedTheme` + `AdaptiveSurface` so every Sync modal and Version History drawer adapts live across all 27 dual-mode themes (9 Lumen + 18 Classic), Reduce Transparency, Reduce Motion, Increase Contrast, and Reading Text Scale.
    - **On the Web (`account.getsummon.app` & `auth.getsummon.app`):** Use Summon's dedicated neutral monochrome editorial tokens below (auto-adapting to `prefers-color-scheme: light | dark`).
 
 ---

@@ -113,6 +113,38 @@ public enum VersionHistoryRecorder {
             if prev.browserURL != current.browserURL {
                 parts.append("Changed home URL")
             }
+        case .checklist:
+            if prev.typePayload != current.typePayload {
+                parts.append("Updated checklist items")
+            }
+        case .scratchpad:
+            if prev.typePayload != current.typePayload {
+                parts.append("Edited scratchpad notes")
+            }
+        case .fileBoard:
+            if prev.typePayload != current.typePayload {
+                parts.append("Updated staged files")
+            }
+        case .launcher:
+            if prev.typePayload != current.typePayload {
+                parts.append("Updated launcher target")
+            }
+        case .macro:
+            if prev.typePayload != current.typePayload {
+                parts.append("Updated macro steps")
+            }
+        case .aiTask:
+            if prev.typePayload != current.typePayload || prev.segments != current.segments {
+                parts.append("Updated AI task prompt")
+            }
+        case .aiChat:
+            if prev.typePayload != current.typePayload {
+                parts.append("Updated AI chat config")
+            }
+        }
+
+        if prev.presets != current.presets {
+            parts.append("Updated saved presets")
         }
 
         let appearanceChanged = prev.labelMode != current.labelMode
@@ -120,6 +152,9 @@ public enum VersionHistoryRecorder {
             || prev.imageAssetId != current.imageAssetId
             || prev.backgroundColorHex != current.backgroundColorHex
             || prev.foregroundColorHex != current.foregroundColorHex
+            || prev.darkBackgroundColorHex != current.darkBackgroundColorHex
+            || prev.darkForegroundColorHex != current.darkForegroundColorHex
+            || prev.colorPresetId != current.colorPresetId
             || prev.showTitleOnCard != current.showTitleOnCard
         if appearanceChanged && parts.isEmpty {
             parts.append("Updated appearance")

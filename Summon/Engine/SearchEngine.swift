@@ -68,9 +68,12 @@ public struct IndexedCardSearchEntry: Sendable {
 
 public enum SearchEngine {
     /// Fast Unicode case+diacritic folding used strictly for O(N) candidate pre-filtering.
+    /// Contiguous UTF-8 storage avoids bridged NSString overhead during tight search loops.
     /// Exact highlight ranges are always computed on the original string via `range(of:options:)`.
     public static func foldForPrefilter(_ text: String) -> String {
-        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+        var folded = text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+        folded.makeContiguousUTF8()
+        return folded
     }
 
     public static func buildIndex(for profileId: UUID, cards: [Card]) -> [IndexedCardSearchEntry] {
@@ -107,14 +110,15 @@ public enum SearchEngine {
         query rawQuery: String,
         in profileId: UUID,
         indexedEntries: [IndexedCardSearchEntry],
-        sourceCardId: UUID? = nil
+        sourceCardId: UUID? = nil,
+        precomputedAncestors: Set<UUID>? = nil
     ) -> [CardSearchResult] {
         let query = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        // Precompute ancestors of sourceCardId once (O(V+E)) so validating 3,000+ results is O(1) per card
+        // Reuse store backlink-derived ancestors when provided, or precompute once (O(V+E)) so validating 3,000+ results is O(1) per card.
         let disallowedCycleTargets: Set<UUID>
         if let sourceCardId {
-            disallowedCycleTargets = computeAncestors(of: sourceCardId, entries: indexedEntries)
+            disallowedCycleTargets = precomputedAncestors ?? computeAncestors(of: sourceCardId, entries: indexedEntries)
         } else {
             disallowedCycleTargets = []
         }
@@ -123,6 +127,9 @@ public enum SearchEngine {
             guard let sourceCardId else { return nil }
             if candidate.id == sourceCardId {
                 return .selfReference
+            }
+            if !CardBehaviorRegistry.descriptor(for: candidate.cardType).isProseReferenceTarget {
+                return .unsupportedTargetType(targetTitle: candidate.title, cardType: candidate.cardType)
             }
             if disallowedCycleTargets.contains(candidate.id) {
                 return .circularReference(targetTitle: candidate.title)
@@ -371,10 +378,8 @@ public enum SearchEngine {
     ) -> Set<UUID> {
         var reverseAdj: [UUID: [UUID]] = [:]
         for entry in entries {
-            for segment in entry.card.segments {
-                if case .reference(let ref) = segment {
-                    reverseAdj[ref.targetCardId, default: []].append(entry.card.id)
-                }
+            for targetId in entry.card.allOutgoingReferencedCardIds {
+                reverseAdj[targetId, default: []].append(entry.card.id)
             }
         }
 

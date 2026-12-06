@@ -90,6 +90,39 @@ public enum GeometryAdapter {
         )
     }
 
+    /// Universal drag positioning helper ensuring EVERY card, zone, floating window, and HUD bar
+    /// snaps to the EXACT same global 16-point canvas coordinate grid (`16, 32, 48, ...`) even near screen edges.
+    public static func clampedSnappedOrigin(
+        _ rawOrigin: CGPoint,
+        size: CGSize,
+        usableSize: CGSize,
+        snapToGrid shouldSnap: Bool,
+        margin: CGFloat = screenMargin
+    ) -> CGPoint {
+        guard usableSize.width > 0, usableSize.height > 0 else {
+            return shouldSnap ? snapToGrid(rawOrigin) : rawOrigin
+        }
+        if !shouldSnap {
+            let maxX = max(margin, usableSize.width - size.width - margin)
+            let maxY = max(margin, usableSize.height - size.height - margin)
+            return CGPoint(
+                x: min(max(rawOrigin.x, margin), maxX),
+                y: min(max(rawOrigin.y, margin), maxY)
+            )
+        }
+        let snapped = snapToGrid(rawOrigin)
+        let minGridX = ceil(margin / gridSpacing) * gridSpacing
+        let minGridY = ceil(margin / gridSpacing) * gridSpacing
+        let rawMaxX = usableSize.width - size.width - margin
+        let rawMaxY = usableSize.height - size.height - margin
+        let maxGridX = max(minGridX, floor(rawMaxX / gridSpacing) * gridSpacing)
+        let maxGridY = max(minGridY, floor(rawMaxY / gridSpacing) * gridSpacing)
+        return CGPoint(
+            x: min(max(snapped.x, minGridX), maxGridX),
+            y: min(max(snapped.y, minGridY), maxGridY)
+        )
+    }
+
     /// Constrains a resized card frame to minimum size and usable display bounds.
     public static func clampedResizedCardFrame(
         _ proposed: CGRect,
@@ -118,8 +151,13 @@ public enum GeometryAdapter {
         var minY = start.minY
         var maxY = start.maxY
 
-        let boundMaxX = max(margin + minSize.width, usableSize.width - margin)
-        let boundMaxY = max(margin + minSize.height, usableSize.height - margin)
+        let minEdgeBound = snapToGrid ? ceil(margin / gridSpacing) * gridSpacing : margin
+        let boundMaxX = snapToGrid
+            ? max(minEdgeBound + minSize.width, floor((usableSize.width - margin) / gridSpacing) * gridSpacing)
+            : max(margin + minSize.width, usableSize.width - margin)
+        let boundMaxY = snapToGrid
+            ? max(minEdgeBound + minSize.height, floor((usableSize.height - margin) / gridSpacing) * gridSpacing)
+            : max(margin + minSize.height, usableSize.height - margin)
 
         func snap(_ value: CGFloat) -> CGFloat {
             snapToGrid ? (value / gridSpacing).rounded() * gridSpacing : value
@@ -127,7 +165,7 @@ public enum GeometryAdapter {
 
         if edge.resizesLeft {
             let proposed = snap(start.minX + delta.width)
-            minX = min(max(proposed, margin), maxX - minSize.width)
+            minX = min(max(proposed, minEdgeBound), maxX - minSize.width)
         }
         if edge.resizesRight {
             let proposed = snap(start.maxX + delta.width)
@@ -135,7 +173,7 @@ public enum GeometryAdapter {
         }
         if edge.resizesTop {
             let proposed = snap(start.minY + delta.height)
-            minY = min(max(proposed, margin), maxY - minSize.height)
+            minY = min(max(proposed, minEdgeBound), maxY - minSize.height)
         }
         if edge.resizesBottom {
             let proposed = snap(start.maxY + delta.height)
@@ -231,6 +269,67 @@ public enum GeometryAdapter {
         return CGRect(x: x, y: y, width: width, height: height)
     }
 
+    /// Places the Card Editor immediately next to its target card (preferring right → left → below → above)
+    /// with a clean `gap`, choosing whichever side fits without overlapping the card (or the side with the
+    /// greatest clearance on compact screens) while clamping cleanly inside `usableSize`.
+    public static func contextualEditorFrame(
+        near cardFrame: CGRect,
+        preferredSize: CGSize = CGSize(width: 500, height: 580),
+        usableSize: CGSize,
+        gap: CGFloat = 14,
+        margin: CGFloat = 12
+    ) -> CGRect {
+        let minW: CGFloat = min(420, max(320, usableSize.width - margin * 2))
+        let minH: CGFloat = min(440, max(320, usableSize.height - margin * 2))
+        let maxW = max(minW, usableSize.width - margin * 2)
+        let maxH = max(minH, usableSize.height - margin * 2)
+
+        let width = min(max(preferredSize.width, minW), maxW)
+        let height = min(max(preferredSize.height, minH), maxH)
+        let maxX = max(margin, usableSize.width - width - margin)
+        let maxY = max(margin, usableSize.height - height - margin)
+
+        let alignedSideY = min(max(cardFrame.minY, margin), maxY)
+        let alignedCenterX = min(max(cardFrame.midX - width / 2, margin), maxX)
+
+        // Check non-overlapping candidates in natural reading order: Right → Left → Below → Above
+        let rightX = cardFrame.maxX + gap
+        if rightX + width <= usableSize.width - margin {
+            return CGRect(x: rightX, y: alignedSideY, width: width, height: height)
+        }
+
+        let leftX = cardFrame.minX - gap - width
+        if leftX >= margin {
+            return CGRect(x: leftX, y: alignedSideY, width: width, height: height)
+        }
+
+        let belowY = cardFrame.maxY + gap
+        if belowY + height <= usableSize.height - margin {
+            return CGRect(x: alignedCenterX, y: belowY, width: width, height: height)
+        }
+
+        let aboveY = cardFrame.minY - gap - height
+        if aboveY >= margin {
+            return CGRect(x: alignedCenterX, y: aboveY, width: width, height: height)
+        }
+
+        // Fallback on tight screens: pick whichever of the 4 clamped sides minimizes overlap with the card
+        let candidates: [CGRect] = [
+            CGRect(x: min(max(rightX, margin), maxX), y: alignedSideY, width: width, height: height),
+            CGRect(x: min(max(leftX, margin), maxX), y: alignedSideY, width: width, height: height),
+            CGRect(x: alignedCenterX, y: min(max(belowY, margin), maxY), width: width, height: height),
+            CGRect(x: alignedCenterX, y: min(max(aboveY, margin), maxY), width: width, height: height)
+        ]
+
+        func overlapArea(_ a: CGRect, _ b: CGRect) -> CGFloat {
+            let inter = a.intersection(b)
+            return inter.isNull ? 0 : (inter.width * inter.height)
+        }
+
+        return candidates.min(by: { overlapArea($0, cardFrame) < overlapArea($1, cardFrame) })
+            ?? CGRect(x: alignedCenterX, y: alignedSideY, width: width, height: height)
+    }
+
     /// Default initial master list placement for a new profile (top-right with comfortable margin).
     public static func defaultMasterListFrame(usableSize: CGSize) -> CGRect {
         let size = Profile.defaultMasterListSize
@@ -252,13 +351,13 @@ public enum GeometryAdapter {
         masterListFrame: CGRect
     ) -> CGRect {
         let cardSize = Card.defaultSize
-        let step: CGFloat = 24
+        let step: CGFloat = 32
         let slot = creationIndex % 10
         let columnOffset = CGFloat((creationIndex / 10) % 3) * 64
 
-        // Place comfortably on the left/center area away from the default right-hand master list when possible
-        let baseX: CGFloat = (masterListFrame.minX > cardSize.width + 80) ? 56 : 36
-        let baseY: CGFloat = 56
+        // Place cleanly on the global 16-point canvas grid away from the default right-hand master list when possible
+        let baseX: CGFloat = (masterListFrame.minX > cardSize.width + 80) ? 48 : 32
+        let baseY: CGFloat = 64
 
         let proposed = CGRect(
             x: baseX + CGFloat(slot) * step + columnOffset,
@@ -303,5 +402,83 @@ public enum GeometryAdapter {
         let maxX = max(screenMargin, usableSize.width - width - screenMargin)
         let x = min(max(cardFrame.minX, screenMargin), maxX)
         return CGRect(x: x, y: y, width: width, height: height)
+    }
+}
+
+/// Transient GPU drag state for 120 Hz Spatial Zone group movement (`EXP08b`, `EXP-W3-ZONE-DRAG`).
+/// Zero SQLite writes or array re-sorts occur during pointer move; frames commit once on `mouseUp`.
+public struct ActiveZoneDragState: Equatable, Sendable {
+    public let zoneId: UUID
+    public let memberCardIds: Set<UUID>
+    public var delta: CGSize
+
+    public init(zoneId: UUID, memberCardIds: Set<UUID>, delta: CGSize = .zero) {
+        self.zoneId = zoneId
+        self.memberCardIds = memberCardIds
+        self.delta = delta
+    }
+}
+
+/// Pure testable spatial containment & dual-shape helper (`OQ-FLOW-04`):
+/// When multiple expanded zones overlap, the zone with the highest `zIndex` owns cards whose centers fall inside it.
+public enum SpatialZoneContainment {
+    /// Computes exact member card lists for all zones in `zones` in O(Z log Z + C·Z) time (single sort, single pass over cards).
+    public static func membershipMap(
+        zones: [SpatialZone],
+        cards: [Card]
+    ) -> [UUID: [UUID]] {
+        var result: [UUID: [UUID]] = [:]
+        result.reserveCapacity(zones.count)
+
+        var expandedByProfile: [UUID: [SpatialZone]] = [:]
+        for zone in zones {
+            if zone.isMinimized {
+                result[zone.id] = zone.minimizedCardIds
+            } else {
+                result[zone.id] = []
+                expandedByProfile[zone.profileId, default: []].append(zone)
+            }
+        }
+
+        for profileId in expandedByProfile.keys {
+            expandedByProfile[profileId]?.sort { a, b in
+                if a.zIndex != b.zIndex { return a.zIndex > b.zIndex }
+                return a.id.uuidString > b.id.uuidString
+            }
+        }
+
+        for card in cards where card.isDedicatedVisible {
+            guard let candidates = expandedByProfile[card.profileId], !candidates.isEmpty else { continue }
+            let center = CGPoint(x: card.frame.x + card.frame.width / 2, y: card.frame.y + card.frame.height / 2)
+            if let winner = candidates.first(where: { $0.expandedFrame.cgRect.contains(center) }) {
+                result[winner.id, default: []].append(card.id)
+            }
+        }
+
+        return result
+    }
+
+    public static func memberCardIds(
+        for zone: SpatialZone,
+        allZones: [SpatialZone],
+        cards: [Card]
+    ) -> [UUID] {
+        guard !zone.isMinimized else { return zone.minimizedCardIds }
+        let expandedZonesDesc = allZones
+            .filter { !$0.isMinimized && $0.profileId == zone.profileId }
+            .sorted { a, b in
+                if a.zIndex != b.zIndex { return a.zIndex > b.zIndex }
+                return a.id.uuidString > b.id.uuidString
+            }
+
+        var owned: [UUID] = []
+        for card in cards where card.profileId == zone.profileId && card.isDedicatedVisible {
+            let center = CGPoint(x: card.frame.x + card.frame.width / 2, y: card.frame.y + card.frame.height / 2)
+            if let winner = expandedZonesDesc.first(where: { $0.expandedFrame.cgRect.contains(center) }),
+               winner.id == zone.id {
+                owned.append(card.id)
+            }
+        }
+        return owned
     }
 }

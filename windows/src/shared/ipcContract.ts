@@ -7,6 +7,7 @@ import {
 } from './syncConflictResolver';
 import { AvailableShellInfo } from './terminalPathNormalizer';
 import {
+  AppBindingRule,
   Card,
   CardDraft,
   CardLocalOverride,
@@ -20,6 +21,7 @@ import {
   LocalDeviceSettings,
   PortableSettings,
   Profile,
+  SpatialZone,
   StoredRect,
   ValidatedImportPayload,
 } from './types';
@@ -34,6 +36,7 @@ export interface StoreHealthState {
 
 export interface WorkspaceBootstrapState {
   profiles: Profile[];
+  zones: SpatialZone[];
   cards: Card[];
   settings: PortableSettings;
   local: LocalDeviceSettings;
@@ -44,6 +47,7 @@ export interface WorkspaceBootstrapState {
   highContrast: boolean;
   reduceTransparency?: boolean;
   hotkeyStatus: HotkeyRegistrationStatus;
+  pendingExternalImport?: ValidatedImportPayload | null;
 }
 
 export type WorkspaceMutation =
@@ -53,6 +57,10 @@ export type WorkspaceMutation =
   | { type: 'deleteProfile'; profileId: string }
   | { type: 'updateProfileMasterListFrame'; profileId: string; frame: StoredRect }
   | { type: 'updateProfileMasterListScroll'; profileId: string; scrollOffset: number }
+  | { type: 'updateProfileAppBindings'; profileId: string; appBindings: AppBindingRule[] }
+  | { type: 'upsertZone'; zone: SpatialZone }
+  | { type: 'commitZoneDrag'; zone: SpatialZone; cardMoves: Array<{ cardId: string; frame: StoredRect }> }
+  | { type: 'deleteZone'; zoneId: string; deleteContainedCards?: boolean }
   | {
       type: 'createCard';
       cardType: CardType;
@@ -78,8 +86,12 @@ export type WorkspaceMutation =
           | 'showMiniTerminalOnCard'
           | 'browserURL'
           | 'browserExpandedFrame'
+          | 'presets'
+          | 'typePayload'
           | 'backgroundColorHex'
           | 'foregroundColorHex'
+          | 'darkBackgroundColorHex'
+          | 'darkForegroundColorHex'
           | 'colorPresetId'
           | 'isDedicatedVisible'
           | 'hasBeenDisplayedOnCanvas'
@@ -112,6 +124,9 @@ export type WorkspaceDeltaEvent =
   | { kind: 'fullReset'; state: WorkspaceBootstrapState }
   | { kind: 'cardUpserted'; card: Card }
   | { kind: 'cardDeleted'; cardId: string }
+  | { kind: 'zoneUpserted'; zone: SpatialZone }
+  | { kind: 'zoneDragCommitted'; zone: SpatialZone; cards: Card[] }
+  | { kind: 'zoneDeleted'; zoneId: string }
   | { kind: 'profileUpserted'; profile: Profile }
   | { kind: 'profileDeleted'; profileId: string; nextActiveProfileId: string }
   | { kind: 'activeProfileChanged'; profileId: string }
@@ -126,6 +141,9 @@ export interface OverlayShownPayload {
   invocationToken: number;
   scaleFactor: number;
   backdropSnapshotDataUrl?: string | null;
+  peeking?: boolean;
+  externalAppName?: string | null;
+  autoSwitchedAppName?: string | null;
 }
 
 export interface SystemAppearancePayload {
@@ -148,6 +166,7 @@ export interface CopySnippetAndDismissRequest {
   cardId: string;
   profileId: string;
   skipAutoPaste: boolean; // true when Alt+Click is held
+  overridePlainText?: string; // supplied when EXP01 placeholders were resolved in renderer
 }
 
 export interface CopySnippetAndDismissResponse {
@@ -288,9 +307,16 @@ export const IPC_CHANNELS = {
   OVERLAY_HIDE: 'overlay:hide',
   OVERLAY_OPEN_SETTINGS: 'overlay:openSettings',
   OVERLAY_SET_AUXILIARY_MODAL: 'overlay:setAuxiliaryModal',
+  OVERLAY_SET_PROFILE_LOCKED: 'overlay:setProfileLocked',
+  OVERLAY_PROMOTE_PEEK: 'overlay:promotePeek',
   HOTKEY_REGISTER: 'hotkey:register',
   OVERLAY_SHOWN: 'overlay:shown',
   OVERLAY_HIDDEN: 'overlay:hidden',
+  OVERLAY_PEEK_STATE_CHANGED: 'overlay:peekStateChanged',
+  PIN_TOGGLE: 'pin:toggle',
+  PIN_SET_OPACITY: 'pin:setOpacity',
+  PIN_SET_CLICK_THROUGH: 'pin:setClickThrough',
+  PIN_SET_HIDE_CAPTURE: 'pin:setHideCapture',
   SYSTEM_APPEARANCE_CHANGED: 'system:appearanceChanged',
 
   // Clipboard & Auto-Paste
@@ -302,6 +328,7 @@ export const IPC_CHANNELS = {
 
   // Terminal PTY
   TERM_ENSURE_STARTED: 'term:ensureStarted',
+  TERM_GET_STATE: 'term:getState',
   TERM_RUN_IF_IDLE: 'term:runIfIdle',
   TERM_WRITE: 'term:write',
   TERM_RESIZE: 'term:resize',
@@ -367,6 +394,39 @@ export const IPC_CHANNELS = {
   // Deferred Auto-Update (WIN03)
   UPDATE_GET_STATUS: 'update:getStatus',
   UPDATE_CHECK: 'update:check',
+
+  // Wave 2 Unified AI Suite (`EXP07`, `EXP09`)
+  AI_GET_REGISTRY: 'ai:getRegistry',
+  AI_REFRESH_REGISTRY: 'ai:refreshRegistry',
+  AI_SAVE_API_KEY: 'ai:saveApiKey',
+  AI_SET_ENDPOINTS: 'ai:setEndpoints',
+  AI_LIST_WORKTREES: 'ai:listWorktrees',
+  AI_REMOVE_WORKTREE: 'ai:removeWorktree',
+  AI_TASK_GET_ALL_STATES: 'ai:taskGetAllStates',
+  AI_TASK_START: 'ai:taskStart',
+  AI_TASK_FOLLOW_UP: 'ai:taskFollowUp',
+  AI_TASK_RESPOND_APPROVAL: 'ai:taskRespondApproval',
+  AI_TASK_RESPOND_ALL_APPROVALS: 'ai:taskRespondAllApprovals',
+  AI_TASK_STOP: 'ai:taskStop',
+  AI_TASK_INSPECT_WORKTREE: 'ai:taskInspectWorktree',
+  AI_TASK_CLEAN_UP: 'ai:taskCleanUp',
+  AI_TASK_SET_OPEN_WINDOW: 'ai:taskSetOpenWindow',
+  AI_TASK_STATE_CHANGED: 'ai:taskStateChanged',
+  AI_GET_RUNTIME_OUTPUTS: 'ai:getRuntimeOutputs',
+
+  // Wave 3 Workbench Cards (File Board & Launcher) (`EXP04`, `EXP06`)
+  FILE_BOARD_PICK_FILES: 'fileBoard:pickFiles',
+  FILE_BOARD_STAGE_FILE: 'fileBoard:stageFile',
+  FILE_BOARD_PASTE_CLIPBOARD: 'fileBoard:pasteClipboard',
+  FILE_BOARD_START_OUTWARD_DRAG: 'fileBoard:startOutwardDrag',
+  FILE_BOARD_OPEN_ITEM: 'fileBoard:openItem',
+  LAUNCHER_EXECUTE: 'launcher:execute',
+  PIN_UNPIN_ALL: 'pin:unpinAll',
+
+  // Wave 3 Starter Boards & External `.summon.json` Open (`EXP10`, `OQ-FLOW-06`)
+  STARTER_INSTALL_BOARD: 'starter:installBoard',
+  EXCHANGE_EXTERNAL_IMPORT_PAYLOAD: 'exchange:externalImportPayload',
+  SETTINGS_SELECT_TAB: 'settings:selectTab',
 } as const;
 
 // MARK: - Preload API Exposed on window.summon
@@ -386,6 +446,9 @@ export interface WindowsSyncStatusSnapshot {
   email: string | null;
   displayName: string | null;
   plan: 'basic' | 'pro';
+  proUnlockedPermanently?: boolean;
+  hasLocalPro?: boolean;
+  hasCloudSync?: boolean;
   trialDaysLeft: number | null;
   syncLine: string;
   syncActiveAppearance: boolean;
@@ -393,6 +456,90 @@ export interface WindowsSyncStatusSnapshot {
   storageBytesLimit: number;
   devices: WindowsSyncDeviceInfo[];
   errorMessage: string | null;
+}
+
+export interface AIAgentRegistrySnapshotPayload {
+  detectedCLIAgents: Array<{
+    id: string;
+    name: string;
+    executableName: string;
+    resolvedExecutablePath: string | null;
+    wslDistro: string | null;
+    availability: 'ready' | 'sign_in_needed' | 'not_installed';
+    statusDetail: string;
+    installCommand: string;
+    loginCommand: string;
+    modelAliases: string[];
+    isCustom: boolean;
+  }>;
+  ollamaModels: string[];
+  ollamaBaseURL: string;
+  customOpenAIBaseURL: string;
+  configuredBYOKProviders: string[];
+  groupedOptionsForTask: Array<{
+    category: 'cli_agent' | 'local' | 'byok';
+    title: string;
+    options: Array<{
+      id: string;
+      providerId: string;
+      modelId: string;
+      displayName: string;
+      category: 'cli_agent' | 'local' | 'byok';
+      supportsTerminalChat: boolean;
+      isReady: boolean;
+      unavailableReason: string | null;
+    }>;
+  }>;
+  groupedOptionsForChat: Array<{
+    category: 'cli_agent' | 'local' | 'byok';
+    title: string;
+    options: Array<{
+      id: string;
+      providerId: string;
+      modelId: string;
+      displayName: string;
+      category: 'cli_agent' | 'local' | 'byok';
+      supportsTerminalChat: boolean;
+      isReady: boolean;
+      unavailableReason: string | null;
+    }>;
+  }>;
+}
+
+export interface AITaskRunStatePayload {
+  cardId: string;
+  status: 'idle' | 'running' | 'needs_input' | 'completed' | 'failed';
+  sessionId: string | null;
+  messages: Array<{
+    id: string;
+    role: 'user' | 'assistant';
+    markdown: string;
+    thinkingText: string;
+    toolCalls: Array<{
+      id: string;
+      name: string;
+      summary: string;
+      outputPreview: string;
+      isFinished: boolean;
+      isError: boolean;
+    }>;
+    timestampMs: number;
+  }>;
+  pendingApproval: { id: string; toolName: string; details: string } | null;
+  pendingApprovals?: Array<{ id: string; toolName: string; details: string }>;
+  rawLines: string[];
+  worktree: {
+    repoRoot: string;
+    worktreePath: string;
+    branchName: string;
+    baseBranch: string;
+    copiedEnvFiles: string[];
+    createdAtMs: number;
+  } | null;
+  errorMessage: string | null;
+  hasUnreadResult: boolean;
+  statusSubtitle: string;
+  lastCompletedMarkdown: string;
 }
 
 export interface ResolvedTerminalConfigResponse {
@@ -417,11 +564,19 @@ export interface SummonPreloadAPI {
 
   // Overlay & Hotkey
   hideOverlay(opts?: { restoreFocus?: boolean; fastFade?: boolean }): Promise<void>;
-  openSettings(): Promise<void>;
+  openSettings(initialTab?: string): Promise<void>;
+  onSettingsSelectTab(listener: (tab: string) => void): () => void;
   setAuxiliaryModal(open: boolean): Promise<void>;
+  setProfileLocked(locked: boolean): Promise<void>;
+  promotePeek(): Promise<void>;
   registerHotkey(accelerator: string): Promise<HotkeyRegistrationStatus>;
   onOverlayShown(listener: (payload: OverlayShownPayload) => void): () => void;
   onOverlayHidden(listener: () => void): () => void;
+  onOverlayPeekStateChanged(listener: (payload: { peeking: boolean }) => void): () => void;
+  pinToggle(cardId: string): Promise<{ ok: boolean; pinned?: boolean; error?: string }>;
+  pinSetOpacity(cardId: string, opacity: number): Promise<void>;
+  pinSetClickThrough(cardId: string, enabled: boolean): Promise<void>;
+  pinSetHideCapture(cardId: string, hidden: boolean): Promise<void>;
   onSystemAppearanceChanged(listener: (payload: SystemAppearancePayload) => void): () => void;
 
   // Clipboard & Auto-Paste
@@ -433,6 +588,7 @@ export interface SummonPreloadAPI {
 
   // Terminal PTY
   termEnsureStarted(cfg: TerminalStartConfig): Promise<TerminalStartResponse>;
+  termGetState(cardId: string): Promise<{ started: boolean; replayBuffer: string; state: TerminalProcessStateEvent | null }>;
   termRunIfIdle(req: TerminalRunRequest): Promise<{ ok: boolean; busy?: boolean; error?: string }>;
   termWrite(cardId: string, data: string): Promise<void>;
   termResize(cardId: string, cols: number, rows: number): Promise<void>;
@@ -510,6 +666,71 @@ export interface SummonPreloadAPI {
     releaseUrl: string | null;
     message: string | null;
   }>;
+
+  // Wave 2 Unified AI Suite (`EXP07`, `EXP09`)
+  aiGetRegistry(): Promise<AIAgentRegistrySnapshotPayload>;
+  aiRefreshRegistry(): Promise<AIAgentRegistrySnapshotPayload>;
+  aiSaveApiKey(providerId: string, apiKey: string): Promise<boolean>;
+  aiSetEndpoints(opts: { ollamaBaseURL?: string; customOpenAIBaseURL?: string }): Promise<void>;
+  aiListWorktrees(): Promise<string[]>;
+  aiRemoveWorktree(worktreePath: string): Promise<{ ok: boolean; error?: string }>;
+  aiTaskGetAllStates(): Promise<Record<string, AITaskRunStatePayload>>;
+  aiTaskStart(cardId: string, resolvedPrompt: string): Promise<AITaskRunStatePayload | null>;
+  aiTaskFollowUp(cardId: string, text: string): Promise<AITaskRunStatePayload | null>;
+  aiTaskRespondApproval(cardId: string, requestId: string, allow: boolean): Promise<void>;
+  aiTaskRespondAllApprovals(cardId: string, allow: boolean): Promise<void>;
+  aiTaskStop(cardId: string): Promise<void>;
+  aiTaskInspectWorktree(cardId: string): Promise<{
+    info: { branchName: string; worktreePath: string };
+    status: { dirtyFiles: string[]; unmergedCommits: string[]; isClean: boolean };
+  } | null>;
+  aiTaskCleanUp(cardId: string, opts?: { force?: boolean; keepBranch?: boolean }): Promise<void>;
+  aiTaskSetOpenWindow(cardId: string | null): Promise<void>;
+  onAITaskStateChanged(
+    listener: (payload: { state: AITaskRunStatePayload; badge: string; openWindow?: boolean }) => void
+  ): () => void;
+  aiGetRuntimeOutputs(): Promise<{
+    terminalLinesByCardId: Record<string, string[]>;
+    aiTaskOutputByCardId: Record<string, string>;
+  }>;
+
+  // Wave 3 Workbench Cards (`EXP04`, `EXP06`)
+  getPathForFile(file: File): string;
+  fileBoardPickFiles(): Promise<string[]>;
+  fileBoardStageFile(req: {
+    filePath: string;
+    mode: 'managed' | 'shortcut';
+    remainingBoardVaultBytes: number;
+  }): Promise<{ ok: boolean; item?: import('./types').FileBoardItem; oversized?: boolean; error?: string }>;
+  fileBoardPasteClipboard(req: {
+    mode: 'managed' | 'shortcut';
+    remainingBoardVaultBytes: number;
+  }): Promise<{ ok: boolean; items?: import('./types').FileBoardItem[]; oversizedPath?: string; error?: string }>;
+  fileBoardStartOutwardDrag(
+    items: Array<{
+      mode: 'managed' | 'shortcut';
+      assetSha256: string | null;
+      fileExt: string;
+      shortcutPath: string | null;
+      name: string;
+    }>
+  ): Promise<void>;
+  fileBoardOpenItem(item: {
+    mode: 'managed' | 'shortcut' | 'url';
+    assetSha256: string | null;
+    fileExt: string;
+    shortcutPath: string | null;
+    webUrl: string | null;
+  }): Promise<{ ok: boolean; error?: string }>;
+  launcherExecute(req: {
+    kind: 'url' | 'open_target';
+    target: string;
+  }): Promise<{ ok: boolean; error?: string }>;
+  pinUnpinAll(): Promise<void>;
+
+  // Wave 3 Starter Boards & `.summon.json` double-click (`EXP10`)
+  starterInstallBoard(filename: string): Promise<CommitImportResponse>;
+  onExternalImportPayload(listener: (payload: ValidatedImportPayload) => void): () => void;
 }
 
 declare global {

@@ -25,11 +25,12 @@ INDEPENDENT PROFILES & MOVABLE MASTER LIST
 • Every profile preserves its own cards, card arrangement, master-list placement, and scroll position.
 • Toggle any card between dedicated canvas visibility and list-only storage with one click.
 
-18 DUAL-MODE AESTHETIC THEMES
+27 DUAL-MODE AESTHETIC THEMES
 • Automatically adjusts between Light and Dark mode with macOS—or choose Light or Dark explicitly.
-• Choose from 18 handcrafted themes including Studio, Braun Swiss, Kyoto Washi, Monograph, Catppuccin, Rosé Pine, Nord, Tokyo Night, Kanagawa, Gruvbox, Solarized, Dracula, Everforest, Ayu Mirage, Coastal Mist, Monokai Pro, Synthwave ’84, and Amber Terminal.
-• Supports native macOS materials, Reduce Transparency, Reduce Motion, Increase Contrast, and enlarged Reading Text Size.
+• Choose from 27 handcrafted themes: 9 clean Lumen themes (Lumen, Golden Hour, Gridline, Billboard, Gallery, Daylight, Quiet Page, Compass, Elemental) plus 18 Classic themes (Studio, Braun Swiss, Kyoto Washi, Monograph, Catppuccin, Rosé Pine, Nord, Tokyo Night, Kanagawa, Gruvbox, Solarized, Dracula, Everforest, Ayu Mirage, Coastal Mist, Monokai Pro, Synthwave ’84, and Amber Terminal).
+• Includes Clean Flat surfaces plus slow-gradient and glass finishes with subtle cursor-follow sheen, and respects Reduce Transparency, Reduce Motion, Increase Contrast, and enlarged Reading Text Size.
 
-100% LOCAL & PRIVATE BY DESIGN
-• No accounts, no cloud servers, no telemetry, and no network access.
-• Sandboxed storage with atomic crash-safe saving and zero Accessibility or Input Monitoring permissions required.
+LOCAL-FIRST & PRIVATE BY DESIGN
+• Works 100% locally with zero account required, zero telemetry, and zero tracking.
+• Network requests happen only when you open a URL in a Browser card, connect an optional local or BYOK AI endpoint, or opt into Personal Cloud Sync.
+• Sandboxed storage with atomic crash-safe saving, `.summon.json` portability, and zero Accessibility or Input Monitoring permissions required.

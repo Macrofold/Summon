@@ -8,6 +8,12 @@ export interface DescendantProcessInfo {
   exeName: string;
 }
 
+export interface CursorAndAltState {
+  x: number;
+  y: number;
+  altDown: boolean;
+}
+
 export interface WindowsNativeBridge {
   readonly isNativeWindows: boolean;
   getForegroundWindow(): bigint;
@@ -19,6 +25,14 @@ export interface WindowsNativeBridge {
   listDescendantProcesses(rootPid: number): DescendantProcessInfo[];
   /** Optional single-shot process table snapshot used by TerminalManager to share one kernel query across all terminals. */
   snapshotAllProcesses?(): DescendantProcessInfo[];
+  /** `EXP08a`: Non-blocking `GetAsyncKeyState` poll for `550 ms` Hold-to-Peek without keyboard hooks. */
+  isAcceleratorPhysicallyDown?(vkModifiers: readonly number[], vkKey: number): boolean;
+  /** `EXP08a`: Resolves lowercase exe basename (`code.exe`, `cursor.exe`) for pre-paint App Auto-Profile Switching. */
+  getForegroundProcessExeName?(hwnd: bigint): string | null;
+  /** `EXP08a`: Toggles Win32 `WS_EX_TRANSPARENT | WS_EX_LAYERED` for UIPI-immune Tear-Off Pin Click-Through. */
+  setWindowClickThrough?(hwnd: bigint, enabled: boolean): boolean;
+  /** `EXP08a`: Returns physical cursor point and `Alt` (`VK_MENU`) physical down state for Click-Through hover unlock. */
+  getCursorAndAltState?(): CursorAndAltState;
 }
 
 const CONPTY_PLUMBING_EXES = new Set(['conhost.exe', 'openconsole.exe']);
@@ -34,6 +48,10 @@ export function createStubWin32Bridge(): WindowsNativeBridge {
     sendCtrlV: () => false,
     getClipboardSequenceNumber: () => seq,
     listDescendantProcesses: () => [],
+    isAcceleratorPhysicallyDown: () => false,
+    getForegroundProcessExeName: () => null,
+    setWindowClickThrough: () => true,
+    getCursorAndAltState: () => ({ x: 0, y: 0, altDown: false }),
   };
 }
 
@@ -93,9 +111,17 @@ export function createWin32NativeBridge(): WindowsNativeBridge {
     );
     const GetClipboardSequenceNumber = user32.func('uint32 __stdcall GetClipboardSequenceNumber()');
     const SendInput = user32.func('uint32 __stdcall SendInput(uint32 cInputs, INPUT_KBD *pInputs, int cbSize)');
+    const GetAsyncKeyState = user32.func('int16 __stdcall GetAsyncKeyState(int vKey)');
+    koffi.struct('POINT', { x: 'int32', y: 'int32' });
+    const GetCursorPos = user32.func('int __stdcall GetCursorPos(_Out_ POINT *lpPoint)');
+    const GetWindowLongPtrW = user32.func('intptr_t __stdcall GetWindowLongPtrW(uintptr_t hWnd, int nIndex)');
+    const SetWindowLongPtrW = user32.func('intptr_t __stdcall SetWindowLongPtrW(uintptr_t hWnd, int nIndex, intptr_t dwNewLong)');
 
     const OpenProcess = kernel32.func(
       'uintptr_t __stdcall OpenProcess(uint32 dwDesiredAccess, int bInheritHandle, uint32 dwProcessId)'
+    );
+    const QueryFullProcessImageNameW = kernel32.func(
+      'int __stdcall QueryFullProcessImageNameW(uintptr_t hProcess, uint32 dwFlags, _Out_ uint16 *lpExeName, _Inout_ uint32 *lpdwSize)'
     );
     const CloseHandle = kernel32.func('int __stdcall CloseHandle(uintptr_t hObject)');
     const GetLastError = kernel32.func('uint32 __stdcall GetLastError()');
@@ -265,6 +291,68 @@ export function createWin32NativeBridge(): WindowsNativeBridge {
         if (rootPid <= 0) return [];
         const all = this.snapshotAllProcesses!();
         return collectDescendants(rootPid, all);
+      },
+
+      isAcceleratorPhysicallyDown(vkModifiers: readonly number[], vkKey: number): boolean {
+        try {
+          if ((GetAsyncKeyState(vkKey) & 0x8000) !== 0) return true;
+          if (vkModifiers.length === 0) return false;
+          return vkModifiers.every((vk) => (GetAsyncKeyState(vk) & 0x8000) !== 0);
+        } catch {
+          return false;
+        }
+      },
+
+      getForegroundProcessExeName(hwnd: bigint): string | null {
+        if (hwnd === 0n) return null;
+        try {
+          const pidOut = [0];
+          GetWindowThreadProcessId(hwnd, pidOut);
+          const pid = pidOut[0];
+          if (!pid) return null;
+          const hProc = BigInt(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) as number | bigint);
+          if (hProc === 0n) return null;
+          try {
+            const buf = new Array<number>(520).fill(0);
+            const lenOut = [520];
+            if (!QueryFullProcessImageNameW(hProc, 0, buf, lenOut)) return null;
+            const fullPath = decodeWideZ(buf.slice(0, lenOut[0]));
+            const base = fullPath.split(/[\\/]/).pop()?.trim().toLowerCase() ?? '';
+            return base || null;
+          } finally {
+            CloseHandle(hProc);
+          }
+        } catch {
+          return null;
+        }
+      },
+
+      setWindowClickThrough(hwnd: bigint, enabled: boolean): boolean {
+        if (hwnd === 0n) return false;
+        try {
+          const GWL_EXSTYLE = -20;
+          const WS_EX_TRANSPARENT = 0x00000020n;
+          const WS_EX_LAYERED = 0x00080000n;
+          const current = BigInt(GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as number | bigint);
+          const next = enabled
+            ? current | WS_EX_TRANSPARENT | WS_EX_LAYERED
+            : current & ~WS_EX_TRANSPARENT;
+          SetWindowLongPtrW(hwnd, GWL_EXSTYLE, next);
+          return true;
+        } catch {
+          return false;
+        }
+      },
+
+      getCursorAndAltState(): CursorAndAltState {
+        try {
+          const pt = { x: 0, y: 0 };
+          GetCursorPos(pt);
+          const altDown = (GetAsyncKeyState(0x12) & 0x8000) !== 0; // VK_MENU
+          return { x: pt.x, y: pt.y, altDown };
+        } catch {
+          return { x: 0, y: 0, altDown: false };
+        }
       },
     };
   } catch {

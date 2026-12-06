@@ -12,6 +12,8 @@
 	<string></string>
 	<key>CFBundleIconName</key>
 	<string>AppIcon</string>
+	<key>ATSApplicationFontsPath</key>
+	<string>Fonts</string>
 	<key>CFBundleIdentifier</key>
 	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 	<key>CFBundleInfoDictionaryVersion</key>
@@ -33,13 +35,54 @@
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
-	<string>Copyright © 2026 Summon. All rights reserved.</string>
+	<string>Copyright © 2026 Macrofold. Licensed under the Apache License, Version 2.0.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSSupportsAutomaticTermination</key>
 	<false/>
 	<key>NSSupportsSuddenTermination</key>
 	<false/>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Summon Workspace</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>app.getsummon.workspace</string>
+			</array>
+		</dict>
+	</array>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>app.getsummon.workspace</string>
+			<key>UTTypeDescription</key>
+			<string>Summon Workspace Export</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.json</string>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>summon.json</string>
+					<string>summon</string>
+				</array>
+				<key>public.mime-type</key>
+				<array>
+					<string>application/vnd.getsummon.workspace+json</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -53,6 +96,10 @@
 			</array>
 		</dict>
 	</array>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Summon uses the microphone only when you click the voice dictation button in AI Chat to transcribe your spoken prompt.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Summon uses Apple Speech Recognition only when you click the voice dictation button in AI Chat to turn speech into prompt text.</string>
 	<key>SummonAppGroupIdentifier</key>
 	<string>$(TeamIdentifierPrefix)com.summon.shared</string>
 </dict>

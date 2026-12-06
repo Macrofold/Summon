@@ -4,15 +4,18 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CARD_COLOR_PRESETS, isLowContrast } from '../../shared/colorPalette';
 import { adaptedEditorFrame, clampedDragOrigin } from '../../shared/geometryAdapter';
+import { resolveCardColorsForTheme } from '../../shared/themes';
 import { ResolvedTerminalConfigResponse } from '../../shared/ipcContract';
 import { AvailableShellInfo, normalizeForStorage } from '../../shared/terminalPathNormalizer';
 import { CARD_TYPE_META, LabelMode, StoredRect } from '../../shared/types';
 import { IconGlyph, SymbolPicker } from '../components/IconGlyph';
 import { CardVersionHistoryList } from '../components/SyncAndHistoryViews';
 import { getSortedBacklinksForCard, useCanvasStore } from '../store/useCanvasStore';
+import { useResolvedTheme } from '../theme/ThemeProvider';
 import { EdgeResizeOverlay } from './EdgeResizeOverlay';
-import { EmbeddedTerminal } from './EmbeddedTerminal';
 import { SnippetEditor } from './SnippetEditor';
+import { WorkbenchCardEditorPanel } from './cards/WorkbenchCardEditorPanel';
+import { AICardEditorPanel, TokenMetricsFooter } from './ai/AICardEditorPanel';
 
 export const CardEditorModal: React.FC = () => {
   const editingCardId = useCanvasStore((s) => s.editingCardId);
@@ -27,7 +30,6 @@ export const CardEditorModal: React.FC = () => {
   );
   const editorBackStack = useCanvasStore((s) => s.editorBackStack);
   const restoreCaretPos = useCanvasStore((s) => s.editorRestoreCaretPos);
-  const termState = useCanvasStore((s) => (s.editingCardId ? s.terminalStatesByCardId[s.editingCardId] : undefined));
 
   const mutate = useCanvasStore((s) => s.mutate);
   const closeCardEditor = useCanvasStore((s) => s.closeCardEditor);
@@ -37,8 +39,12 @@ export const CardEditorModal: React.FC = () => {
   const setHighlightedCardId = useCanvasStore((s) => s.setHighlightedCardId);
   const setDeleteConfirmCardId = useCanvasStore((s) => s.setDeleteConfirmCardId);
   const showToast = useCanvasStore((s) => s.showToast);
+  const resolvedTheme = useResolvedTheme();
 
+  const panelElRef = useRef<HTMLDivElement | null>(null);
   const [liveFrame, setLiveFrame] = useState<StoredRect | null>(null);
+  const pendingCommitFrameRef = useRef<StoredRect | null>(null);
+  const snippetInsertTextRef = useRef<((text: string) => void) | null>(null);
   const [titleInput, setTitleInput] = useState('');
   const [symbolPickerOpen, setSymbolPickerOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -125,16 +131,34 @@ export const CardEditorModal: React.FC = () => {
     return getSortedBacklinksForCard(card.id, backlinksByTarget, cardsById);
   }, [card, backlinksByTarget, cardsById]);
 
+  const adapted = adaptedEditorFrame(storedEditorFrame, usableSize);
+
+  useEffect(() => {
+    const pending = pendingCommitFrameRef.current;
+    if (!pending) return;
+    if (
+      Math.abs(adapted.x - pending.x) < 1 &&
+      Math.abs(adapted.y - pending.y) < 1 &&
+      Math.abs(adapted.width - pending.width) < 1 &&
+      Math.abs(adapted.height - pending.height) < 1
+    ) {
+      pendingCommitFrameRef.current = null;
+      setLiveFrame(null);
+    }
+  }, [adapted.x, adapted.y, adapted.width, adapted.height]);
+
   if (!editingCardId || !card) return null;
 
-  const adapted = adaptedEditorFrame(storedEditorFrame, usableSize);
   const activeFrame = liveFrame ?? adapted;
-  const lowContrast = isLowContrast(card.foregroundColorHex, card.backgroundColorHex);
-  const titleInvalid = titleInput.trim().length === 0;
+  const resolvedColors = resolveCardColorsForTheme(card, resolvedTheme);
+  const lowContrast = isLowContrast(resolvedColors.foregroundHex, resolvedColors.backgroundHex);
+  const optionalTitle =
+    card.cardType === 'scratchpad' || card.cardType === 'checklist' || card.cardType === 'file_board';
+  const titleInvalid = !optionalTitle && titleInput.trim().length === 0;
 
   const handleTitleChange = (val: string) => {
     setTitleInput(val);
-    if (val.trim().length === 0) {
+    if (!optionalTitle && val.trim().length === 0) {
       void mutate({
         type: 'setDraft',
         draft: {
@@ -183,6 +207,7 @@ export const CardEditorModal: React.FC = () => {
       type: 'setCardLocalOverride',
       cardId: card.id,
       override: {
+        ...(localOverride ?? {}),
         terminalDirectoryOverride: picked,
         terminalShellOverride: localOverride?.terminalShellOverride ?? null,
       },
@@ -217,7 +242,10 @@ export const CardEditorModal: React.FC = () => {
     );
     const next: StoredRect = { x: clamped.x, y: clamped.y, width: drag.width, height: drag.height };
     drag.latest = next;
-    setLiveFrame(next);
+    // GPU-only DOM transform during drag (0 React reconciliations per pixel!)
+    if (panelElRef.current) {
+      panelElRef.current.style.transform = `translate3d(${next.x}px, ${next.y}px, 0)`;
+    }
   };
 
   const endDrag = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -229,15 +257,21 @@ export const CardEditorModal: React.FC = () => {
     } catch {
       // Ignore
     }
-    setLiveFrame(null);
     if (drag.latest) {
+      pendingCommitFrameRef.current = drag.latest;
+      setLiveFrame(drag.latest);
       void mutate({ type: 'updatePortableSettings', patch: { editorFrame: drag.latest } });
+    } else {
+      setLiveFrame(null);
     }
   };
 
   const cancelDrag = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragRef.current) return;
     dragRef.current = null;
+    if (panelElRef.current) {
+      panelElRef.current.style.transform = `translate3d(${adapted.x}px, ${adapted.y}px, 0)`;
+    }
     setLiveFrame(null);
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
@@ -248,6 +282,7 @@ export const CardEditorModal: React.FC = () => {
 
   return (
     <div
+      ref={panelElRef}
       className="summon-panel"
       style={{
         position: 'absolute',
@@ -260,8 +295,12 @@ export const CardEditorModal: React.FC = () => {
         display: 'flex',
         flexDirection: 'column',
         overflow: 'hidden',
+        boxShadow: '0 22px 54px rgba(0, 0, 0, 0.56), 0 4px 14px rgba(0, 0, 0, 0.32)',
       }}
-      onPointerDown={(e) => e.stopPropagation()}
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        useCanvasStore.getState().focusSurface({ kind: 'cardEditor', cardId: card.id });
+      }}
     >
       {/* Draggable Header */}
       <div
@@ -329,12 +368,14 @@ export const CardEditorModal: React.FC = () => {
         {/* Title & Description */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)' }}>Title</span>
+            <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
+              {optionalTitle ? 'Title (optional)' : 'Title'}
+            </span>
             <input
               className="summon-input"
               value={titleInput}
               onChange={(e) => handleTitleChange(e.target.value)}
-              placeholder="Required card title…"
+              placeholder={optionalTitle ? 'Optional card title…' : 'Required card title…'}
               style={{ borderColor: titleInvalid ? '#ef4444' : undefined }}
             />
             {titleInvalid && (
@@ -375,10 +416,66 @@ export const CardEditorModal: React.FC = () => {
               cardTitle={card.title}
               segments={card.segments}
               restoreCaretPos={restoreCaretPos}
+              insertTextRef={snippetInsertTextRef}
               onChangeSegments={(next) =>
                 void mutate({ type: 'updateCard', cardId: card.id, patch: { segments: next } })
               }
             />
+
+            {/* EXP01 Placeholder Quick-Insert & Options */}
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                gap: 6,
+                padding: '6px 8px',
+                borderRadius: 8,
+                background: 'var(--bg-subtle)',
+                fontSize: 11.5,
+              }}
+            >
+              <span style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>Insert:</span>
+              {['{{Field}}', '{{multiline: Notes}}', '{{select: Tone | *Warm, Direct}}', '{{toggle+: Clause | Text}}', '{{clipboard}}', '{{date}}'].map(
+                (tok) => (
+                  <button
+                    key={tok}
+                    type="button"
+                    className="summon-btn"
+                    style={{ fontSize: 11, padding: '2px 6px' }}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      if (snippetInsertTextRef.current) {
+                        snippetInsertTextRef.current(tok);
+                      } else {
+                        void mutate({
+                          type: 'updateCard',
+                          cardId: card.id,
+                          patch: { segments: [...card.segments, { type: 'text', text: tok }] },
+                        });
+                      }
+                    }}
+                  >
+                    {tok}
+                  </button>
+                )
+              )}
+              <label style={{ display: 'flex', alignItems: 'center', gap: 4, marginLeft: 'auto', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={Boolean((card.typePayload as { disablePlaceholders?: boolean } | null)?.disablePlaceholders)}
+                  onChange={(e) => {
+                    const prev = (card.typePayload ?? {}) as Record<string, unknown>;
+                    void mutate({
+                      type: 'updateCard',
+                      cardId: card.id,
+                      patch: { typePayload: { ...prev, disablePlaceholders: e.target.checked } as typeof card.typePayload },
+                    });
+                  }}
+                />
+                Disable {'{{…}}'}
+              </label>
+            </div>
 
             {backlinks.length > 0 && (
               <div
@@ -491,8 +588,8 @@ export const CardEditorModal: React.FC = () => {
                     void mutate({
                       type: 'setCardLocalOverride',
                       cardId: card.id,
-                      override: localOverride?.terminalShellOverride
-                        ? { terminalShellOverride: localOverride.terminalShellOverride }
+                      override: localOverride
+                        ? { ...localOverride, terminalDirectoryOverride: null }
                         : null,
                     })
                   }
@@ -567,68 +664,6 @@ export const CardEditorModal: React.FC = () => {
               />
               Show interactive mini-terminal directly on canvas card
             </label>
-
-            {/* Live Interactive Terminal inside Editor */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
-                Live Terminal {termState?.running ? `· Running: ${termState.processName ?? 'busy'}` : '· Idle'}
-              </span>
-              <div style={{ display: 'flex', gap: 5 }}>
-                <button
-                  type="button"
-                  className="summon-btn primary"
-                  style={{ padding: '3px 8px', fontSize: 11.5 }}
-                  onClick={async () => {
-                    const cfg = await window.summon.termResolveConfig(card.id);
-                    const res = await window.summon.termRunIfIdle({
-                      cardId: card.id,
-                      effectiveDirectory: cfg.effectiveDirectory,
-                      effectiveShell: cfg.effectiveShell,
-                      command: card.terminalCommand,
-                    });
-                    if (res.busy) showToast('Terminal is currently running a command.', 'info');
-                  }}
-                >
-                  Run
-                </button>
-                <button
-                  type="button"
-                  className="summon-btn"
-                  style={{ padding: '3px 8px', fontSize: 11.5 }}
-                  onClick={() => void window.summon.termInterrupt(card.id)}
-                >
-                  Ctrl+C
-                </button>
-                <button
-                  type="button"
-                  className="summon-btn"
-                  style={{ padding: '3px 8px', fontSize: 11.5 }}
-                  onClick={() => void window.summon.termClear(card.id)}
-                >
-                  Clear
-                </button>
-                <button
-                  type="button"
-                  className="summon-btn"
-                  style={{ padding: '3px 8px', fontSize: 11.5 }}
-                  onClick={async () => {
-                    const cfg = await window.summon.termResolveConfig(card.id);
-                    await window.summon.termRestart({
-                      cardId: card.id,
-                      effectiveDirectory: cfg.effectiveDirectory,
-                      effectiveShell: cfg.effectiveShell,
-                      cols: 80,
-                      rows: 16,
-                    });
-                  }}
-                >
-                  Restart
-                </button>
-              </div>
-            </div>
-            <div style={{ height: 210 }}>
-              <EmbeddedTerminal cardId={card.id} />
-            </div>
           </div>
         )}
 
@@ -672,6 +707,12 @@ export const CardEditorModal: React.FC = () => {
             </div>
           </div>
         )}
+
+        {(card.cardType === 'scratchpad' ||
+          card.cardType === 'checklist' ||
+          card.cardType === 'file_board' ||
+          card.cardType === 'launcher' ||
+          card.cardType === 'macro') && <WorkbenchCardEditorPanel card={card} />}
 
         {/* Visual Label & Colors Section */}
         <div
@@ -769,10 +810,16 @@ export const CardEditorModal: React.FC = () => {
             </div>
           )}
 
-          {/* 10 Curated Card Color Presets */}
+          {/* Curated Adaptive Light/Dark Card Color Presets */}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
             {CARD_COLOR_PRESETS.map((preset) => {
               const selected = card.colorPresetId === preset.id;
+              const swatchBg = resolvedTheme.isDark
+                ? (preset.darkBackgroundHex ?? preset.backgroundHex)
+                : preset.backgroundHex;
+              const swatchFg = resolvedTheme.isDark
+                ? (preset.darkForegroundHex ?? preset.foregroundHex)
+                : preset.foregroundHex;
               return (
                 <button
                   key={preset.id}
@@ -785,6 +832,8 @@ export const CardEditorModal: React.FC = () => {
                       patch: {
                         backgroundColorHex: preset.backgroundHex,
                         foregroundColorHex: preset.foregroundHex,
+                        darkBackgroundColorHex: preset.darkBackgroundHex,
+                        darkForegroundColorHex: preset.darkForegroundHex,
                         colorPresetId: preset.id,
                       },
                     })
@@ -793,12 +842,12 @@ export const CardEditorModal: React.FC = () => {
                     width: 24,
                     height: 24,
                     borderRadius: 7,
-                    background: preset.backgroundHex,
+                    background: swatchBg,
                     border: selected ? '2px solid var(--accent)' : '1px solid var(--border-strong)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    color: preset.foregroundHex,
+                    color: swatchFg,
                     fontSize: 10,
                     fontWeight: 700,
                   }}
@@ -809,30 +858,34 @@ export const CardEditorModal: React.FC = () => {
             })}
 
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, marginLeft: 4 }}>
-              BG
+              {resolvedTheme.isDark ? 'Dark BG' : 'Light BG'}
               <input
                 type="color"
-                value={card.backgroundColorHex}
+                value={resolvedColors.backgroundHex}
                 onChange={(e) =>
                   void mutate({
                     type: 'updateCard',
                     cardId: card.id,
-                    patch: { backgroundColorHex: e.target.value, colorPresetId: null },
+                    patch: resolvedTheme.isDark
+                      ? { darkBackgroundColorHex: e.target.value, colorPresetId: null }
+                      : { backgroundColorHex: e.target.value, colorPresetId: null },
                   })
                 }
                 style={{ width: 22, height: 22, border: 'none', background: 'transparent', padding: 0 }}
               />
             </label>
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11 }}>
-              Text
+              {resolvedTheme.isDark ? 'Dark Text' : 'Light Text'}
               <input
                 type="color"
-                value={card.foregroundColorHex}
+                value={resolvedColors.foregroundHex}
                 onChange={(e) =>
                   void mutate({
                     type: 'updateCard',
                     cardId: card.id,
-                    patch: { foregroundColorHex: e.target.value, colorPresetId: null },
+                    patch: resolvedTheme.isDark
+                      ? { darkForegroundColorHex: e.target.value, colorPresetId: null }
+                      : { foregroundColorHex: e.target.value, colorPresetId: null },
                   })
                 }
                 style={{ width: 22, height: 22, border: 'none', background: 'transparent', padding: 0 }}
@@ -846,6 +899,8 @@ export const CardEditorModal: React.FC = () => {
             </div>
           )}
         </div>
+
+        {(card.cardType === 'ai_task' || card.cardType === 'ai_chat') && <AICardEditorPanel card={card} />}
 
         {/* Version History (Collapsible) */}
         <div
@@ -906,6 +961,8 @@ export const CardEditorModal: React.FC = () => {
           Delete Card
         </button>
 
+        <TokenMetricsFooter card={card} />
+
         <button type="button" className="summon-btn primary" onClick={closeCardEditor}>
           Done
         </button>
@@ -917,7 +974,8 @@ export const CardEditorModal: React.FC = () => {
         usableSize={usableSize}
         onResizePreview={(next) => setLiveFrame(next)}
         onResizeCommit={(final) => {
-          setLiveFrame(null);
+          pendingCommitFrameRef.current = final;
+          setLiveFrame(final);
           void mutate({ type: 'updatePortableSettings', patch: { editorFrame: final } });
         }}
       />

@@ -5,13 +5,16 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
   adaptedMasterListFrame,
-  clampedDragOrigin,
-  snapToGrid,
+  clampedSnappedOrigin,
 } from '../../shared/geometryAdapter';
+import { resolveCardColorsForTheme } from '../../shared/themes';
 import { SEARCH_TIER_LABEL, searchIndexedCards } from '../../shared/searchEngine';
 import { CARD_TYPE_META, MIN_MASTER_LIST_SIZE, StoredRect } from '../../shared/types';
 import { IconGlyph } from '../components/IconGlyph';
+import { PlatformBrandBadge } from '../components/InstantTooltip';
+import { SummonLogoKeyMark } from '../components/SummonBrandMark';
 import { useCanvasStore } from '../store/useCanvasStore';
+import { useResolvedTheme } from '../theme/ThemeProvider';
 import { EdgeResizeOverlay } from './EdgeResizeOverlay';
 
 export const MasterListPanel: React.FC = () => {
@@ -22,13 +25,18 @@ export const MasterListPanel: React.FC = () => {
   const highContrast = useCanvasStore((s) => s.highContrast);
   const terminalStates = useCanvasStore((s) => s.terminalStatesByCardId);
   const browserStates = useCanvasStore((s) => s.browserStatesByCardId);
+  const aiBadges = useCanvasStore((s) => s.aiBadgeByCardId);
+  const cardOverrides = useCanvasStore((s) => s.local.cardLocalOverrides);
   const syncStatus = useCanvasStore((s) => s.syncStatus);
   const themePopoverOpen = useCanvasStore((s) => s.themePopoverOpen);
+  const resolvedTheme = useResolvedTheme();
 
+  const isFocusedSurface = useCanvasStore((s) => s.focusedSurface.kind === 'masterList');
+  const focusSurface = useCanvasStore((s) => s.focusSurface);
   const mutate = useCanvasStore((s) => s.mutate);
-  const activateCard = useCanvasStore((s) => s.activateCard);
   const openCardEditor = useCanvasStore((s) => s.openCardEditor);
   const setCardTypePickerOpen = useCanvasStore((s) => s.setCardTypePickerOpen);
+  const createZone = useCanvasStore((s) => s.createZone);
   const setProfileModalOpen = useCanvasStore((s) => s.setProfileModalOpen);
   const setThemePopoverOpen = useCanvasStore((s) => s.setThemePopoverOpen);
   const setTrashModalOpen = useCanvasStore((s) => s.setTrashModalOpen);
@@ -105,11 +113,11 @@ export const MasterListPanel: React.FC = () => {
       x: drag.originX + (e.clientX - drag.startX),
       y: drag.originY + (e.clientY - drag.startY),
     };
-    const proposed = isShift ? snapToGrid(raw) : raw;
-    const clamped = clampedDragOrigin(
-      proposed,
+    const clamped = clampedSnappedOrigin(
+      raw,
       { width: activeFrame.width, height: activeFrame.height },
-      usableSize
+      usableSize,
+      isShift
     );
     const next: StoredRect = { ...activeFrame, x: clamped.x, y: clamped.y };
     drag.latest = next;
@@ -163,8 +171,12 @@ export const MasterListPanel: React.FC = () => {
         display: 'flex',
         flexDirection: 'column',
         overflow: 'hidden',
+        outline: isFocusedSurface ? '1.5px solid var(--accent)' : undefined,
       }}
-      onPointerDown={(e) => e.stopPropagation()}
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        focusSurface({ kind: 'masterList' });
+      }}
     >
       {/* Draggable Header Bar */}
       <div
@@ -184,6 +196,7 @@ export const MasterListPanel: React.FC = () => {
         onPointerCancel={cancelDrag}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <SummonLogoKeyMark size={22} />
           <select
             aria-label="Active Profile"
             value={activeProfileId}
@@ -224,6 +237,16 @@ export const MasterListPanel: React.FC = () => {
             onClick={() => setTrashModalOpen(true)}
           >
             <IconGlyph lucideName="Trash2" size={14} />
+          </button>
+
+          <button
+            type="button"
+            className="summon-btn"
+            title="Create new Spatial Zone"
+            onClick={() => void createZone()}
+            style={{ padding: '4px 8px', fontSize: 12 }}
+          >
+            + Zone
           </button>
 
           <button
@@ -276,6 +299,14 @@ export const MasterListPanel: React.FC = () => {
             className="summon-input"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                if (query) setQuery('');
+                else e.currentTarget.blur();
+              }
+            }}
             placeholder={`Search ${searchIndex.length} ${searchIndex.length === 1 ? 'card' : 'cards'}…`}
             style={{ padding: '5px 26px 5px 9px', fontSize: 12 }}
           />
@@ -340,9 +371,14 @@ export const MasterListPanel: React.FC = () => {
             {virtualizer.getVirtualItems().map((vItem) => {
               const res = results[vItem.index];
               const card = res.card;
+              const aiBadge = aiBadges[card.id];
+              const isPinned = Boolean(cardOverrides[card.id]?.pinnedState?.isPinned);
               const isLive =
                 (card.cardType === 'terminal' && Boolean(terminalStates[card.id]?.running)) ||
-                (card.cardType === 'browser' && Boolean(browserStates[card.id]?.isAlive));
+                (card.cardType === 'browser' && Boolean(browserStates[card.id]?.isAlive)) ||
+                aiBadge === 'running' ||
+                aiBadge === 'needsInput';
+              const rowColors = resolveCardColorsForTheme(card, resolvedTheme);
 
               return (
                 <div
@@ -360,11 +396,21 @@ export const MasterListPanel: React.FC = () => {
                   <div
                     role="button"
                     tabIndex={0}
-                    onClick={(e) => void activateCard(card.id, { skipAutoPaste: e.altKey })}
+                    onClick={() => {
+                      if (card.isDedicatedVisible) {
+                        void mutate({ type: 'bringCardToFront', cardId: card.id });
+                        setHighlightedCardId(card.id);
+                      }
+                      focusSurface({ kind: 'card', cardId: card.id });
+                    }}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
-                        void activateCard(card.id, { skipAutoPaste: e.altKey });
+                        if (card.isDedicatedVisible) {
+                          void mutate({ type: 'bringCardToFront', cardId: card.id });
+                          setHighlightedCardId(card.id);
+                        }
+                        focusSurface({ kind: 'card', cardId: card.id });
                       }
                     }}
                     onMouseEnter={() => setHighlightedCardId(card.id)}
@@ -386,8 +432,9 @@ export const MasterListPanel: React.FC = () => {
                         width: 22,
                         height: 22,
                         borderRadius: 6,
-                        background: card.backgroundColorHex,
-                        color: card.foregroundColorHex,
+                        background: rowColors.backgroundHex,
+                        color: rowColors.foregroundHex,
+                        border: '1px solid var(--border)',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
@@ -396,6 +443,11 @@ export const MasterListPanel: React.FC = () => {
                     >
                       {isLive ? (
                         <span className="live-status-dot" />
+                      ) : card.cardType === 'ai_task' || card.cardType === 'ai_chat' ? (
+                        <PlatformBrandBadge
+                          providerId={(card.typePayload as { providerId?: string } | null)?.providerId}
+                          size={14}
+                        />
                       ) : (
                         <IconGlyph
                           symbolName={card.labelMode === 'icon' ? card.symbolName : CARD_TYPE_META[card.cardType].badgeIconName}
@@ -410,12 +462,23 @@ export const MasterListPanel: React.FC = () => {
                         style={{
                           fontWeight: 600,
                           fontSize: 12.5,
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 6,
                         }}
                       >
-                        {card.title}
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {card.title || CARD_TYPE_META[card.cardType].displayName}
+                        </span>
+                        {aiBadge === 'running' && (
+                          <span style={{ fontSize: 10, color: 'var(--accent)', flexShrink: 0 }}>Running</span>
+                        )}
+                        {aiBadge === 'needsInput' && (
+                          <span style={{ fontSize: 10, color: '#f59e0b', flexShrink: 0 }}>Needs input</span>
+                        )}
+                        {aiBadge === 'completed' && (
+                          <span style={{ fontSize: 10, color: '#22c55e', flexShrink: 0 }}>✓ Ready</span>
+                        )}
                       </div>
                       <div
                         style={{
@@ -431,6 +494,19 @@ export const MasterListPanel: React.FC = () => {
                           : card.cardDescription || CARD_TYPE_META[card.cardType].displayName}
                       </div>
                     </div>
+
+                    <button
+                      type="button"
+                      className="summon-icon-btn"
+                      title={isPinned ? 'Unpin floating card' : 'Pin floating card'}
+                      style={{ color: isPinned ? 'var(--accent)' : undefined }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void window.summon.pinToggle(card.id);
+                      }}
+                    >
+                      <IconGlyph lucideName={isPinned ? 'PinOff' : 'Pin'} size={13} />
+                    </button>
 
                     <button
                       type="button"

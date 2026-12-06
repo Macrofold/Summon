@@ -2,10 +2,21 @@
 // duplicator, and Myers word/@-reference diff engine shared by Windows Main and Renderer.
 // Verified against `shared/sync-contract/conflict-test-vectors.json` identically with macOS Swift & Backend TS.
 
-import { Card, ContentSegment, Profile, newUpperUUID } from './types';
+import {
+  Card,
+  CardPayload,
+  CardPlaceholderPreset,
+  ChecklistPayload,
+  ContentSegment,
+  Profile,
+  SpatialZone,
+  newUpperUUID,
+} from './types';
+import { remapCardReferences } from './cardBehaviorRegistry';
 
 export type SyncEntityType =
   | 'workspace'
+  | 'zone'
   | 'card'
   | 'custom_theme'
   | 'preferences'
@@ -21,9 +32,11 @@ export type CardFieldGroup =
   | 'appearance'
   | 'frame'
   | 'terminalConfig'
-  | 'browserConfig';
+  | 'browserConfig'
+  | 'presets'
+  | 'typePayload';
 
-export type WorkspaceFieldGroup = 'name' | 'creationOrder' | 'masterListFrame';
+export type WorkspaceFieldGroup = 'name' | 'creationOrder' | 'masterListFrame' | 'appBindings';
 
 export type RevisionKind = 'auto' | 'named' | 'pre_restore' | 'conflict_backup' | 'pre_delete';
 
@@ -42,12 +55,16 @@ export interface CardRevisionSnapshot {
   imageAssetId: string | null;
   backgroundColorHex: string;
   foregroundColorHex: string;
+  darkBackgroundColorHex?: string | null;
+  darkForegroundColorHex?: string | null;
   colorPresetId: string | null;
   terminalDirectory: string;
   terminalCommand: string;
   terminalShell: string | null;
   showMiniTerminalOnCard: boolean;
   browserURL: string;
+  presets?: CardPlaceholderPreset[];
+  typePayload?: CardPayload | null;
 }
 
 export interface CardRevisionRecord {
@@ -131,6 +148,8 @@ export const ALL_CARD_FIELD_GROUPS: CardFieldGroup[] = [
   'frame',
   'terminalConfig',
   'browserConfig',
+  'presets',
+  'typePayload',
 ];
 
 export const COALESCE_WINDOW_MS = 60_000;
@@ -147,12 +166,16 @@ export function makeCardRevisionSnapshot(card: Card): CardRevisionSnapshot {
     imageAssetId: card.imageAssetId ?? null,
     backgroundColorHex: card.backgroundColorHex,
     foregroundColorHex: card.foregroundColorHex,
+    darkBackgroundColorHex: card.darkBackgroundColorHex ?? null,
+    darkForegroundColorHex: card.darkForegroundColorHex ?? null,
     colorPresetId: card.colorPresetId ?? null,
     terminalDirectory: card.terminalDirectory,
     terminalCommand: card.terminalCommand,
     terminalShell: card.terminalShell ?? null,
     showMiniTerminalOnCard: card.showMiniTerminalOnCard,
     browserURL: card.browserURL,
+    presets: card.presets ?? [],
+    typePayload: card.typePayload ?? null,
   };
 }
 
@@ -204,6 +227,8 @@ function applyField(field: CardFieldGroup, src: Card, dst: Card): void {
       dst.imageAssetId = src.imageAssetId;
       dst.backgroundColorHex = src.backgroundColorHex;
       dst.foregroundColorHex = src.foregroundColorHex;
+      dst.darkBackgroundColorHex = src.darkBackgroundColorHex ?? null;
+      dst.darkForegroundColorHex = src.darkForegroundColorHex ?? null;
       dst.colorPresetId = src.colorPresetId;
       break;
     case 'frame':
@@ -221,6 +246,12 @@ function applyField(field: CardFieldGroup, src: Card, dst: Card): void {
     case 'browserConfig':
       dst.browserURL = src.browserURL;
       dst.browserExpandedFrame = src.browserExpandedFrame ? { ...src.browserExpandedFrame } : null;
+      break;
+    case 'presets':
+      dst.presets = src.presets ? [...src.presets] : [];
+      break;
+    case 'typePayload':
+      dst.typePayload = src.typePayload ?? null;
       break;
   }
 }
@@ -241,6 +272,8 @@ function fieldDiffers(field: CardFieldGroup, a: Card, b: Card): boolean {
         a.imageAssetId !== b.imageAssetId ||
         a.backgroundColorHex !== b.backgroundColorHex ||
         a.foregroundColorHex !== b.foregroundColorHex ||
+        (a.darkBackgroundColorHex ?? null) !== (b.darkBackgroundColorHex ?? null) ||
+        (a.darkForegroundColorHex ?? null) !== (b.darkForegroundColorHex ?? null) ||
         a.colorPresetId !== b.colorPresetId
       );
     case 'frame':
@@ -262,7 +295,31 @@ function fieldDiffers(field: CardFieldGroup, a: Card, b: Card): boolean {
         a.browserURL !== b.browserURL ||
         JSON.stringify(a.browserExpandedFrame ?? null) !== JSON.stringify(b.browserExpandedFrame ?? null)
       );
+    case 'presets':
+      return JSON.stringify(a.presets ?? []) !== JSON.stringify(b.presets ?? []);
+    case 'typePayload':
+      return JSON.stringify(a.typePayload ?? null) !== JSON.stringify(b.typePayload ?? null);
   }
+}
+
+export function mergeChecklistPayloads(server: ChecklistPayload, incoming: ChecklistPayload): ChecklistPayload {
+  const byId = new Map(server.items.map((item) => [item.id, item]));
+  const orderedIds = server.items.map((item) => item.id);
+  for (const item of incoming.items) {
+    const existing = byId.get(item.id);
+    if (existing) {
+      if (item.updatedAtMs >= existing.updatedAtMs) {
+        byId.set(item.id, item);
+      }
+    } else {
+      byId.set(item.id, item);
+      orderedIds.push(item.id);
+    }
+  }
+  return {
+    items: orderedIds.map((id) => byId.get(id)!).filter(Boolean),
+    outputSeparator: incoming.outputSeparator ?? server.outputSeparator,
+  };
 }
 
 export function mergeCardDeterministic(
@@ -317,7 +374,20 @@ export function mergeCardDeterministic(
       serverFieldTs > baselineTs ||
       (tsValues.length > 0 && tsValues.every((v) => v === serverFieldTs) && serverFieldTs > 0);
     if (serverTouched && fieldDiffers(f, server.card, incoming.incomingCard)) {
-      overlapping.push(f);
+      if (
+        f === 'typePayload' &&
+        server.card.cardType === 'checklist' &&
+        server.card.typePayload &&
+        incoming.incomingCard.typePayload
+      ) {
+        mergedCard.typePayload = mergeChecklistPayloads(
+          server.card.typePayload as ChecklistPayload,
+          incoming.incomingCard.typePayload as ChecklistPayload
+        );
+        timestamps[f] = Math.max(serverFieldTs, incoming.clientTimestampMs);
+      } else {
+        overlapping.push(f);
+      }
     } else {
       disjoint.push(f);
     }
@@ -397,8 +467,9 @@ export function duplicateProfileAsLocalOnly(
   profile: Profile,
   cards: Card[],
   nextCreationOrder: number,
-  existingNamesLower: Set<string>
-): { profile: Profile; cards: Card[] } {
+  existingNamesLower: Set<string>,
+  zones: SpatialZone[] = []
+): { profile: Profile; zones: SpatialZone[]; cards: Card[] } {
   let name = `${profile.name} (Local)`;
   let n = 2;
   while (existingNamesLower.has(name.toLowerCase())) {
@@ -415,21 +486,23 @@ export function duplicateProfileAsLocalOnly(
     name,
     creationOrder: nextCreationOrder,
   };
-  const dupCards: Card[] = cards.map((c) => ({
-    ...c,
-    id: idMap.get(c.id) ?? newUpperUUID(),
+  const profileIdMap = new Map<string, string>([[profile.id, newProfileId]]);
+  const dupZones: SpatialZone[] = zones.map((z) => ({
+    ...z,
+    id: newUpperUUID(),
     profileId: newProfileId,
-    segments: c.segments.map((seg) =>
-      seg.type === 'reference'
-        ? {
-            type: 'reference',
-            reference: {
-              occurrenceId: newUpperUUID(),
-              targetCardId: idMap.get(seg.reference.targetCardId) ?? seg.reference.targetCardId,
-            },
-          }
-        : seg
-    ),
+    minimizedCardIds: (z.minimizedCardIds ?? []).map((id) => idMap.get(id) ?? id),
   }));
-  return { profile: dupProfile, cards: dupCards };
+  const dupCards: Card[] = cards.map((c) =>
+    remapCardReferences(
+      {
+        ...c,
+        id: idMap.get(c.id) ?? newUpperUUID(),
+        profileId: newProfileId,
+      },
+      idMap,
+      profileIdMap
+    )
+  );
+  return { profile: dupProfile, zones: dupZones, cards: dupCards };
 }

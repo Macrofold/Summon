@@ -151,7 +151,12 @@ export async function handleAuthCallback(
 ): Promise<{
   returnTo: string;
   error?: string;
-  linkedIdentity?: { provider: string; providerSub: string; email: string | null };
+  linkedIdentity?: {
+    secondaryAccessToken: string;
+    provider: string;
+    providerSub: string;
+    email: string | null;
+  };
 }> {
   const params = new URLSearchParams(search);
   const rawPkce = sessionStorage.getItem(PKCE_KEY);
@@ -180,15 +185,21 @@ export async function handleAuthCallback(
     return { returnTo: primaryForLink ? '/security' : '/', error: 'Sign-in state expired. Please try again.' };
   }
 
-  const pkce = JSON.parse(rawPkce) as {
+  let pkce: {
     codeVerifier: string;
     state: string;
     mode?: 'signin' | 'link';
     returnTo: string;
   };
-  if (pkce.state !== state) {
+  try {
+    pkce = JSON.parse(rawPkce) as typeof pkce;
+  } catch {
     restorePrimaryIfLinking();
-    return { returnTo: pkce.returnTo || '/', error: 'OAuth state mismatch. Please sign in again.' };
+    return { returnTo: primaryForLink ? '/security' : '/', error: 'Sign-in state corrupted. Please try again.' };
+  }
+  if (!pkce || typeof pkce.codeVerifier !== 'string' || pkce.state !== state) {
+    restorePrimaryIfLinking();
+    return { returnTo: pkce?.returnTo || '/', error: 'OAuth state mismatch. Please sign in again.' };
   }
 
   const redirectUri = `${window.location.origin}/callback`;
@@ -237,7 +248,12 @@ export async function handleAuthCallback(
         : null);
     return {
       returnTo: pkce.returnTo || '/security',
-      linkedIdentity: { provider, providerSub, email }
+      linkedIdentity: {
+        secondaryAccessToken: data.access_token,
+        provider,
+        providerSub,
+        email
+      }
     };
   }
 

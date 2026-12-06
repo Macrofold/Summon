@@ -59,24 +59,57 @@ input {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
+  font-family: var(--font-brand);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
   color: var(--text-primary);
   text-decoration: none;
 }
 
-.brand-dot {
-  width: 18px;
-  height: 18px;
-  border-radius: 5px;
-  background: var(--action-primary-bg);
-  color: var(--action-primary-fg);
+.brand-key {
+  width: 24px;
+  height: 27px;
+  display: inline-flex;
+  align-items: flex-start;
+  justify-content: center;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.brand-key-foil {
+  position: absolute;
+  inset: 0;
+  border-radius: 7px;
+  background: conic-gradient(from 200deg at 50% 50%, #BFE6EE, #C3C7F0, #F2C9E6, #F5E0B4, #C4ECDA, #BCD0F4, #BFE6EE);
+  filter: saturate(0.75);
+}
+
+.brand-key-face {
+  position: relative;
+  z-index: 1;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  color: var(--text-primary);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 11px;
-  font-weight: 700;
+}
+
+.brand-badge {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: var(--radius-chip);
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
 }
 
 .portal-nav {
@@ -144,6 +177,7 @@ input {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  box-shadow: 0 12px 32px rgba(14, 15, 18, 0.06), 0 1px 3px rgba(14, 15, 18, 0.05);
 }
 
 /* Cards & Typography */
@@ -155,6 +189,7 @@ input {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  box-shadow: 0 2px 8px rgba(14, 15, 18, 0.04);
 }
 
 .card-danger {
@@ -229,8 +264,9 @@ input {
   align-items: center;
   gap: 5px;
   padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 11.5px;
+  border-radius: var(--radius-chip);
+  font-family: var(--font-mono);
+  font-size: 11px;
   font-weight: 500;
   background: var(--bg-subtle);
   color: var(--text-primary);
@@ -323,7 +359,7 @@ input {
 }
 
 .btn-danger {
-  background: var(--danger);
+  background: var(--danger-fill);
   color: #FFFFFF;
   border-color: transparent;
 }

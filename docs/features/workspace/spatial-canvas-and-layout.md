@@ -1,7 +1,8 @@
 # Feature Spec: Spatial Canvas, Freeform Layout & Card Geometry
 
-- **Applies To:** macOS (App Store & Direct), Windows (Direct — Phase W1)
-- **Status:** Canonical Specification *(Core canvas, 8-edge resize & Shift-grid implemented; Spatial Zones, inline interactive cards & Tear-Off Pin chrome are Target Additions)*
+- **Applies To:** macOS (App Store & Direct), Windows (Direct)
+- **Status:** Canonical Specification *(Implemented & automated-verified across macOS and Windows, including Spatial Zones, inline interactive cards, GPU-isolated 120 Hz drag & Tear-Off Pin chrome)*
+- **Last Updated:** `2026-12-04 00:56 EST`
 - **Related Specs:** [Overlay Lifecycle & Focus](../platform/overlay-lifecycle-and-focus.md), [Profiles & Master List](./profiles-and-master-list.md), [Card Creation & Type System](./card-creation-and-type-system.md), [Tear-Off Pinning & Hold-to-Peek](./tear-off-pinning-and-hold-to-peek.md), [Context Switching, Zones & Quick-Jump](./context-switching-zones-and-quick-jump.md), [Card-Type Specs](../cards/README.md)
 
 ---
@@ -72,12 +73,12 @@ Every dedicated card, the Master List panel, the Shared Card Editor, and every E
   - Expanded Browser Card: minimum `440 × 340` (default `860 × 620`).
 
 ### 3.3 Live `Shift`-to-Grid Snapping (Both Drag & Resize)
-- **Grid Spacing:** `16` logical points relative to the usable canvas top-left origin `(0, 0)`.
-- **Live Mid-Interaction Activation & Release:**
+- **Grid Spacing:** `16` logical points relative to the usable canvas top-left origin `(0, 0)`—identical across every card, Spatial Zone, panel, and floating window so any two surfaces align flush to the exact same grid lines.
+- **Always-Available Shift Grid & Live Mid-Interaction Snapping:**
+  - Holding `Shift` at any moment while the overlay is open (outside text inputs/terminals) reveals a subtle screen-wide `16`-pt architectural alignment grid (paired local + passive global modifier monitoring on macOS; GPU-tiled CSS background on Windows).
   - Holding `Shift` **at any moment** during a drag or resize immediately snaps the active origin (on drag) or active moving edge(s) (on resize) to the nearest `16`-point grid line—**even if the mouse pointer is completely stationary when `Shift` is pressed or released**.
-  - Releasing `Shift` mid-drag or mid-resize immediately returns to smooth freeform tracking from the pointer's current position.
-- **Visual Grid Guides:** While `Shift` snapping is active, the canvas displays a subtle, non-interactive `16`-point dot matrix and dashed horizontal/vertical alignment crosshairs intersecting the active snapped corner/edge. Guides vanish cleanly when `Shift` is released or the gesture ends.
-- **Applies Universally:** Works identically when dragging or resizing Dedicated Cards, the Master List panel, the Shared Card Editor, and Expanded Browser Cards.
+  - Releasing `Shift` mid-drag or mid-resize immediately returns to smooth freeform tracking from the pointer's current position; guides vanish cleanly when `Shift` is released or the overlay hides.
+- **Applies Universally:** Works identically when dragging or resizing Dedicated Cards, Spatial Zones, the top Control Bar / Master List panel, the Shared Card Editor, and Expanded Browser / AI windows.
 
 ---
 
@@ -120,12 +121,12 @@ To keep the canvas serene, scannable, and free of visual clutter:
   - **Currently Pinned Cards *(Target)*:** Show a calm **`Pinned`** status pill on the main canvas slot so users know the card is floating independently on the desktop.
 - **Copy Confirmation Badge:** When a Snippet card is clicked, a centered accent-colored pill (`✓ Copied`) appears briefly over the card during dismissal.
 
-### 5.3 Floating Hover Description Popover
+### 5.3 Floating Hover Description Popover & Instant Action Feedback
 - **When Shown:** Appears if a card has a non-empty Description, **OR** if the card hides its title (`showTitleOnCard = false`) so the user can still inspect the full title on hover/focus.
-- **Timing:**
-  - Hovering a card starts a brief **180–250 ms** delay before showing the popover (preventing flicker as the pointer sweeps across the board).
-  - Focusing a card via keyboard shows the popover immediately.
-  - Moving off the card starts a **100 ms** dismissal grace delay.
+- **Instant Timing (`0 ms`, zero fade):**
+  - Hovering or keyboard-focusing a card displays the action pill overlay and description popover **instantaneously (`0 ms`, no delay or fade)** and tears down cleanly when moving off.
+  - Popovers are strictly keyed by target card ID so moving between vertically adjacent cards replaces the popover in place without sliding across neighbors.
+  - Top-edge drag handles on header-only cards exclude hover action pills so moving to the handle never flashes the overlay; focused cards display a significantly stronger elevated drop shadow while unfocused card corner icons/titlebars dim subtly.
 - **Positioning & Screen-Edge Flipping:** Positioned directly below the card (`6–10` pt gap), aligned with its left edge; automatically flips **above** the card when near the bottom display edge and shifts horizontally to stay completely within usable bounds.
 - **Non-Blocking Rule:**
   - For compact descriptions (`≤ 220` characters), the popover is **non-hit-testing** so it NEVER steals hover state or blocks clicking adjacent cards or the card's own Edit button.

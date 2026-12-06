@@ -5,6 +5,7 @@ import type { DbPool } from '../db/pool';
 import { Errors } from '../http/errors';
 import {
   SYNC_QUOTAS,
+  isValidUuid,
   type AuthIdentityRow,
   type AuthenticatedContext,
   type DeviceRow,
@@ -65,14 +66,13 @@ export function createAuth0JwtVerifier(config: BackendConfig): JwtTokenVerifier 
           ? payload[CLAIM_EMAIL_VERIFIED]
           : Boolean(payload.email_verified);
 
+      // Fail closed when auth_time is absent so fresh-auth checks cannot be bypassed by token refreshes.
       const rawAuthTime =
         typeof payload[CLAIM_AUTH_TIME] === 'number'
           ? payload[CLAIM_AUTH_TIME]
           : typeof payload.auth_time === 'number'
             ? payload.auth_time
-            : typeof payload.iat === 'number'
-              ? payload.iat
-              : Math.floor(Date.now() / 1000);
+            : 0;
 
       const displayName =
         typeof payload.name === 'string' ? payload.name : rawEmail.split('@')[0] ?? '';
@@ -222,7 +222,11 @@ export async function authenticateRequest(params: {
     throw Errors.unauthorized('USER_NOT_FOUND', 'Unable to resolve Summon account.');
   }
 
-  const deviceId = params.deviceIdHeader?.trim() ? params.deviceIdHeader.trim().toUpperCase() : null;
+  const rawDeviceId = params.deviceIdHeader?.trim() || null;
+  if (rawDeviceId && !isValidUuid(rawDeviceId)) {
+    throw Errors.badRequest('INVALID_UUID', 'X-Summon-Device-Id must be a valid UUID.');
+  }
+  const deviceId = rawDeviceId ? rawDeviceId.toUpperCase() : null;
   let deviceName = 'Web Portal';
 
   if (deviceId) {

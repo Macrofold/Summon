@@ -12,7 +12,15 @@ import {
   upsertBillingEntitlement,
   type ResolvedEntitlement
 } from './entitlements';
-import type { AuthenticatedContext, EntitlementRow, EntitlementStatus, PlanTier } from '../types';
+import {
+  isValidUuid,
+  normalizeUuid,
+  type AuthenticatedContext,
+  type EntitlementRow,
+  type EntitlementStatus,
+  type PlanTier,
+  type UserRow
+} from '../types';
 
 export interface AppleBillingVerifier {
   verifyTransaction(signedTransactionInfo: string): Promise<JWSTransactionDecodedPayload>;
@@ -50,6 +58,27 @@ export class StoreKitSignedDataVerifier implements AppleBillingVerifier {
   async verifyNotification(signedPayload: string): Promise<ResponseBodyV2DecodedPayload> {
     return this.verifier.verifyAndDecodeNotification(signedPayload);
   }
+}
+
+const APPLE_PRO_LIFETIME_PRODUCT_IDS = new Set(['com.summon.pro.lifetime']);
+const APPLE_CLOUD_SYNC_PRODUCT_IDS = new Set([
+  'com.summon.pro.monthly',
+  'com.summon.pro.annual',
+  'com.summon.cloudsync.monthly',
+  'com.summon.cloudsync.annual'
+]);
+
+function classifyAppleProductId(productId: string | undefined): 'pro_lifetime' | 'cloud_sync' {
+  if (!productId) {
+    return 'cloud_sync';
+  }
+  if (APPLE_PRO_LIFETIME_PRODUCT_IDS.has(productId)) {
+    return 'pro_lifetime';
+  }
+  if (APPLE_CLOUD_SYNC_PRODUCT_IDS.has(productId)) {
+    return 'cloud_sync';
+  }
+  throw Errors.badRequest('UNSUPPORTED_PRODUCT_ID', `Unsupported App Store productId "${productId}".`);
 }
 
 function deriveAppleEntitlementState(
@@ -126,32 +155,56 @@ export async function handleAppleVerifyTransaction(params: {
     throw Errors.badRequest('MISSING_TRANSACTION_ID', 'Transaction is missing originalTransactionId.');
   }
 
-  // Prevent cross-account receipt replay when an Apple transaction is already bound to another active Summon account.
+  // Prevent cross-account receipt replay across both Cloud Sync subscriptions and one-time Pro receipts.
   const boundRes = await params.db.query<EntitlementRow>(
     `/* query:entitlements.findByAppleOriginalTxId */
-     SELECT * FROM entitlements WHERE apple_original_transaction_id = $1`,
+     SELECT * FROM entitlements
+     WHERE apple_original_transaction_id = $1 OR apple_pro_original_transaction_id = $1`,
     [originalTransactionId]
   );
   const bound = boundRes.rows[0];
   if (bound && bound.user_id.toUpperCase() !== params.ctx.userId.toUpperCase()) {
     throw Errors.conflict(
       'TRANSACTION_ALREADY_LINKED',
-      'This App Store subscription is already linked to another Summon account.'
+      'This App Store purchase is already linked to another Summon account.'
     );
   }
 
   const now = params.now ?? new Date();
+  const productKind = classifyAppleProductId(decoded.productId);
   const state = deriveAppleEntitlementState(decoded, undefined, now);
 
-  const row = await upsertBillingEntitlement(params.db, {
-    userId: params.ctx.userId,
-    plan: state.plan,
-    source: 'apple_iap',
-    status: state.status,
-    appleOriginalTransactionId: originalTransactionId,
-    currentPeriodEnd: state.currentPeriodEnd,
-    now
-  });
+  let row: EntitlementRow;
+  if (productKind === 'pro_lifetime') {
+    const existingRes = await params.db.query<EntitlementRow>(
+      `/* query:entitlements.findByUserId */
+       SELECT * FROM entitlements WHERE user_id = $1`,
+      [params.ctx.userId]
+    );
+    const existing = existingRes.rows[0];
+    const isRevoked = typeof decoded.revocationDate === 'number';
+    row = await upsertBillingEntitlement(params.db, {
+      userId: params.ctx.userId,
+      plan: existing?.plan ?? 'basic',
+      source: existing?.source && existing.source !== 'none' ? existing.source : 'apple_iap',
+      status: existing?.status ?? 'inactive',
+      proUnlockedPermanently: !isRevoked,
+      revokePermanentPro: isRevoked,
+      appleProOriginalTransactionId: originalTransactionId,
+      currentPeriodEnd: existing?.current_period_end ? new Date(existing.current_period_end) : null,
+      now
+    });
+  } else {
+    row = await upsertBillingEntitlement(params.db, {
+      userId: params.ctx.userId,
+      plan: state.plan,
+      source: 'apple_iap',
+      status: state.status,
+      appleOriginalTransactionId: originalTransactionId,
+      currentPeriodEnd: state.currentPeriodEnd,
+      now
+    });
+  }
 
   const { user } = await loadResolvedEntitlement(params.db, params.ctx.userId, now);
   return {
@@ -199,12 +252,16 @@ export async function handleAppleWebhook(params: {
   }
 
   const originalTransactionId = tx.originalTransactionId;
-  let userId: string | null = tx.appAccountToken ? tx.appAccountToken.toUpperCase() : null;
+  let userId: string | null =
+    tx.appAccountToken && isValidUuid(tx.appAccountToken)
+      ? normalizeUuid(tx.appAccountToken)
+      : null;
 
   if (!userId && originalTransactionId) {
     const existing = await params.db.query<EntitlementRow>(
       `/* query:entitlements.findByAppleOriginalTxId */
-       SELECT * FROM entitlements WHERE apple_original_transaction_id = $1`,
+       SELECT * FROM entitlements
+       WHERE apple_original_transaction_id = $1 OR apple_pro_original_transaction_id = $1`,
       [originalTransactionId]
     );
     userId = existing.rows[0]?.user_id ?? null;
@@ -214,22 +271,63 @@ export async function handleAppleWebhook(params: {
     return { received: true, updatedUserId: null };
   }
 
-  const now = params.now ?? new Date();
-  const state = deriveAppleEntitlementState(
-    tx,
-    notification.notificationType ? String(notification.notificationType) : undefined,
-    now
+  // Verify the account still exists (e.g., deleted accounts ignore stale Apple webhooks cleanly with 200 OK).
+  const userCheck = await params.db.query<UserRow>(
+    `/* query:users.findById */
+     SELECT * FROM users WHERE id = $1`,
+    [userId]
   );
+  if (!userCheck.rows[0]) {
+    return { received: true, updatedUserId: null };
+  }
 
-  await upsertBillingEntitlement(params.db, {
-    userId,
-    plan: state.plan,
-    source: 'apple_iap',
-    status: state.status,
-    appleOriginalTransactionId: originalTransactionId,
-    currentPeriodEnd: state.currentPeriodEnd,
-    now
-  });
+  const now = params.now ?? new Date();
+  const productKind = classifyAppleProductId(tx.productId);
+  const notificationType = notification.notificationType ? String(notification.notificationType) : undefined;
+  const state = deriveAppleEntitlementState(tx, notificationType, now);
+
+  const existingRes = await params.db.query<EntitlementRow>(
+    `/* query:entitlements.findByUserId */
+     SELECT * FROM entitlements WHERE user_id = $1`,
+    [userId]
+  );
+  const existing = existingRes.rows[0];
+
+  if (productKind === 'pro_lifetime') {
+    const isRevoked =
+      typeof tx.revocationDate === 'number' ||
+      notificationType === 'REVOKE' ||
+      notificationType === 'REFUND';
+    await upsertBillingEntitlement(params.db, {
+      userId,
+      plan: existing?.plan ?? 'basic',
+      source: existing?.source && existing.source !== 'none' ? existing.source : 'apple_iap',
+      status: existing?.status ?? 'inactive',
+      proUnlockedPermanently: !isRevoked,
+      revokePermanentPro: isRevoked,
+      appleProOriginalTransactionId: originalTransactionId,
+      currentPeriodEnd: existing?.current_period_end ? new Date(existing.current_period_end) : null,
+      now
+    });
+  } else {
+    // Do not let a delayed/lapsed Apple webhook clobber an active Stripe Cloud Sync subscription.
+    if (
+      state.status !== 'active' &&
+      existing?.source === 'stripe' &&
+      (existing.status === 'active' || existing.status === 'grace_period')
+    ) {
+      return { received: true, updatedUserId: null };
+    }
+    await upsertBillingEntitlement(params.db, {
+      userId,
+      plan: state.plan,
+      source: 'apple_iap',
+      status: state.status,
+      appleOriginalTransactionId: originalTransactionId,
+      currentPeriodEnd: state.currentPeriodEnd,
+      now
+    });
+  }
 
   return { received: true, updatedUserId: userId };
 }

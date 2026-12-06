@@ -1,7 +1,8 @@
 # Feature Spec: Overlay Lifecycle, Global Summon & Focus Management
 
-- **Applies To:** macOS (App Store & Direct), Windows (Direct — Phase W1)
-- **Status:** Canonical Specification *(Core overlay, focus & Escape stack implemented; Hold-to-Peek, Tear-Off Pinning, Quick-Jump & Fill-In/AI popovers are Target Additions)*
+- **Applies To:** macOS (App Store & Direct), Windows (Direct)
+- **Status:** Canonical Specification *(Implemented & automated-verified across macOS and Windows; live physical desktop focus checks tracked in [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
+- **Last Updated:** `2026-12-04 00:56 EST`
 - **Related Specs:** [Windows Platform Parity](./windows-platform-parity.md), [Accessibility & Performance](./accessibility-and-performance.md), [Spatial Canvas & Layout](../workspace/spatial-canvas-and-layout.md), [Tear-Off Pinning & Hold-to-Peek](../workspace/tear-off-pinning-and-hold-to-peek.md), [Context Switching, Zones & Quick-Jump](../workspace/context-switching-zones-and-quick-jump.md), [Dynamic Variables & Live System Tokens](../composition/dynamic-variables-and-tokens.md), [Card-Type Specs](../cards/README.md)
 
 ---
@@ -19,7 +20,7 @@ The user can summon or dismiss Summon via any of three entry points:
 1. **Global Keyboard Shortcut:** Pressing the configured global hotkey toggles the overlay (shows it if hidden; hides it and restores previous app focus if visible).
 2. **Menu Bar (macOS) / System Tray (Windows) Icon:**
    - Primary click (or clicking **"Show Canvas"** in the tray/menu bar menu) toggles the overlay immediately.
-   - Menu items include: **Show / Hide Canvas** (with active shortcut hint), **Switch Profile** submenu, **Pinned Cards** submenu *(Target — unlock Click-Through / unpin individual cards / **Unpin All**)*, **Settings…**, **Show App in Dock / Taskbar** toggle, and **Quit Summon**.
+   - Menu items include: **Show / Hide Canvas** (with active shortcut hint), **Switch Profile** submenu, **Pinned Cards** submenu *(unpin individual cards / **Unpin All**)*, **Settings…**, **Show App in Dock / Taskbar** toggle, and **Quit Summon**.
 3. **App Relaunch / Dock / Taskbar Activation:** Launching Summon manually while it is already running (e.g., via Spotlight, Windows Start Menu, or clicking its Dock/Taskbar icon) summons the overlay immediately instead of appearing to "do nothing."
 4. **Hold-to-Peek Ghost Mode *(Target — Pro, Enabled by Default at `550 ms`)*:** Holding `⌃Space` / `Ctrl+Space` for `≥ 550 ms` (or holding a dedicated Peek shortcut) transitions the overlay into Peek Mode without stealing focus from the active app and hides automatically on key release (taps `< 550 ms` stay open normally; see [Tear-Off Pinning & Hold-to-Peek](../workspace/tear-off-pinning-and-hold-to-peek.md)).
 
@@ -41,16 +42,16 @@ The user can summon or dismiss Summon via any of three entry points:
   - On first launch or manual launch, the overlay opens visibly so the user immediately sees Summon (never silently disappearing behind a crowded notch or hidden tray). On an empty first-run canvas, Summon displays a calm, dismissible onboarding hint showing the active summon shortcut (e.g., `"Press Ctrl+Space anytime to summon"`) until dismissed or the first card is created.
 
 ### 2.4 Transition Timing & Initial Focus
-- **Show Animation:** Crisp **40 ms** micro-fade-in (instant `0 ms` when OS Reduce Motion is enabled). The floating overlay panel and root view hierarchy are pre-warmed while hidden at app launch so even the first global-shortcut press after login avoids cold window/view-tree creation.
-- **Dismiss Animation:** Symmetrical **40 ms** micro-fade-out (`0 ms` under Reduce Motion) for both standard dismissal and Auto-Paste dismissal so focus returns and pasted text lands instantaneously.
-- **No Stray Initial Focus:** When the overlay first opens, no arbitrary canvas card is pre-focused (preventing unwanted focus rings or unexpected hover descriptions). Pressing `Tab` immediately begins clean keyboard navigation across controls and cards.
+- **Instant Show & Dismiss (`0 ms`, zero fade) with Launch Pre-Warming:** Opening and closing the overlay are instantaneous (`0 ms`, no alpha fade-in or fade-out frames) to eliminate full-screen WindowServer behind-window blur compositing lag and deliver `< 150 ms` perceived responsiveness. On macOS, the hidden `OverlayPanel` and root SwiftUI hierarchy are pre-warmed at launch (`prewarmOverlayPanel`) so even the very first hotkey summon after login avoids cold window creation.
+- **No Stray Initial Focus (Passive Focus Sink):** When the overlay first opens, initial first responder binds to a passive focus sink (with automatic key-view loop disabled) so no canvas card or hover popover ever auto-selects or flashes on reveal. Pressing `Tab` or clicking any card/window begins clean focus tracking; pressing `⌘W` / `Ctrl+W` closes only the focused window or modal.
 
 ---
 
-## 3. Overlay Chrome (Top HUD Pill)
+## 3. Overlay Chrome (Movable Top Control Bar & Cards Dropdown)
 
-When the overlay is open, a compact floating HUD pill sits cleanly at the top-left / top-center area of the canvas and provides:
-- **Active Profile Switcher** (click to switch profiles or manage profiles).
+When the overlay is open, a compact floating **Control Bar** sits centered at the top of the canvas by default (draggable anywhere via its left grip handle with persistent saved position; double-clicking the grip resets to top-center) and provides:
+- **Active Profile Switcher** (click profile name/pill to switch profiles or open Manage Profiles).
+- **Cards Dropdown (`Master List`):** Attached dropdown button on the top Control Bar (macOS) / movable Master List panel (Windows) revealing the searchable virtualized list of all cards in the active profile without taking up permanent canvas space; clicking a card row does not auto-close the dropdown.
 - **Shortcut / Escape Hint** (subtle reminder of summon shortcut and `Esc`).
 - **Quick Theme Studio Trigger** (displays current theme name + active surface effect; opens the compact Theme Studio popover).
 - **Settings Button** (opens the dedicated Settings window).
@@ -58,6 +59,7 @@ When the overlay is open, a compact floating HUD pill sits cleanly at the top-le
   - On macOS Direct edition when Auto-Paste is enabled without Accessibility permission: an amber **"Enable Auto-Paste"** action pill.
   - Persistence warning pill if saving to disk failed (with 1-click Retry).
 - **Overflow Menu (`•••`):** Quick toggles (e.g., Show in Dock / Taskbar, Settings, Quit).
+- **Instant Custom Tooltips (`0 ms`):** Controls across the bar and modals display custom styled tooltips instantaneously on hover (no 1-second OS native tooltip delay).
 
 ---
 
@@ -106,7 +108,7 @@ Otherwise, `Escape` evaluates strictly in the following order (stopping at the f
   - Clicking empty backdrop space, or
   - Completing a Snippet card copy (and optional Auto-Paste),
   Summon restores focus to that recorded application—**unless** that application has terminated in the meantime or the user explicitly switched to a different application.
-- **Race Guard:** If the user rapidly re-summons Summon while a fade-out animation is still in progress, the dismissal completion MUST abort focus restoration and cancel any queued Auto-Paste so Summon stays open cleanly.
+- **Race Guard:** If the user rapidly re-summons Summon while an Auto-Paste handoff is pending, the invocation token increments so the stale focus restoration and queued Auto-Paste cancel cleanly and Summon stays open.
 
 ---
 
@@ -135,10 +137,10 @@ Otherwise, `Escape` evaluates strictly in the following order (stopping at the f
 
 ## 6. Concrete Examples & Edge Cases
 
-- **Example 1 (Multi-Monitor Summon):** User is typing in Cursor on Monitor 2 (right display), moves mouse onto Monitor 1 (left display), and presses `⌃Space`. Summon opens covering Monitor 1's usable work area. User clicks a Snippet card → Summon copies text, fades out in 75 ms, restores focus to Cursor on Monitor 2, and auto-pastes into Cursor's active input.
+- **Example 1 (Multi-Monitor Summon):** User is typing in Cursor on Monitor 2 (right display), moves mouse onto Monitor 1 (left display), and presses `⌃Space`. Summon opens instantaneously covering Monitor 1's usable work area. User clicks a Snippet card → Summon copies text, hides instantaneously (`0 ms`), verifies Cursor is frontmost on Monitor 2, and auto-pastes into Cursor's active input.
 - **Example 2 (Nested `Escape`):** User opens Card Editor → types `@` to open the Mention Picker → presses `Escape` (Mention Picker closes; Card Editor remains open with `@` intact) → presses `Escape` again (Card Editor saves & closes; Canvas stays open) → presses `Escape` a third time (Canvas hides; focus returns to previous app).
 - **Example 3 (`Escape` Inside Vim in Terminal Card):** User has a Terminal card with mini-terminal visible on the canvas, clicks inside the terminal, runs `vim notes.md`, enters Insert mode, and presses `Escape`. Vim exits Insert mode; Summon does **not** close. User clicks empty canvas backdrop (or clicks out of the terminal and presses `Escape`) to hide Summon—the `vim` session stays alive in the background.
-- **Example 4 (Rapid Toggle During Auto-Paste):** User clicks a Snippet card (triggering 75 ms fade-out + Auto-Paste), immediately realizes they wanted a second card and presses `⌃Space` 40 ms later. The pending Auto-Paste and previous-app focus restore are cancelled; Summon remains open cleanly.
+- **Example 4 (Rapid Toggle During Auto-Paste):** User clicks a Snippet card (triggering instant hide + Auto-Paste), immediately realizes they wanted a second card and presses `⌃Space` 40 ms later. The pending Auto-Paste and previous-app focus restore are cancelled; Summon remains open cleanly.
 - **Example 5 (Settings Window Open):** User opens **Settings** from the overlay HUD pill. The Settings window opens cleanly above the overlay and receives keyboard input (e.g., recording a new shortcut or typing a custom theme name) without Summon hiding itself.
 
 ---

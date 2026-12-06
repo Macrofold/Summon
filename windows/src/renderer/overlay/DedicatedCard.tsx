@@ -2,19 +2,36 @@
 // live 16-pt Shift snapping (even while stationary), 8-edge resize, label modes (text/icon/image),
 // interactive mini-terminal, live running/browser status glow, and Alt+Click copy-without-auto-paste.
 
-import React, { useEffect, useRef, useState } from 'react';
-import { subtleBorderCss } from '../../shared/colorPalette';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { contrastingInkHex, hexToRgba, subtleBorderCss } from '../../shared/colorPalette';
 import {
   DRAG_THRESHOLD,
   adaptedCardFrame,
-  clampedDragOrigin,
-  snapToGrid,
+  clampedSnappedOrigin,
 } from '../../shared/geometryAdapter';
-import { CARD_TYPE_META, MIN_CARD_SIZE, StoredRect, truncateGraphemes } from '../../shared/types';
+import { parsePlaceholders } from '../../shared/placeholderEngine';
+import { getIconAccentHex, resolveCardColorsForTheme, usesThemeDefaultSurface } from '../../shared/themes';
+import {
+  AIChatPayload,
+  AITaskPayload,
+  CARD_TYPE_META,
+  ContentSegment,
+  LauncherPayload,
+  MIN_CARD_SIZE,
+  MacroPayload,
+  StoredRect,
+  truncateGraphemes,
+} from '../../shared/types';
 import { IconGlyph } from '../components/IconGlyph';
+import { InstantTooltip, PlatformBrandBadge } from '../components/InstantTooltip';
 import { useCanvasStore } from '../store/useCanvasStore';
+import { useResolvedTheme } from '../theme/ThemeProvider';
 import { EdgeResizeOverlay } from './EdgeResizeOverlay';
 import { EmbeddedTerminal } from './EmbeddedTerminal';
+import { ChecklistCardBody } from './cards/ChecklistCardBody';
+import { FileBoardCardBody } from './cards/FileBoardCardBody';
+import { ScratchpadCardBody } from './cards/ScratchpadCardBody';
 
 export interface DedicatedCardProps {
   cardId: string;
@@ -27,14 +44,124 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
   const isHighlighted = useCanvasStore((s) => s.highlightedCardId === cardId);
   const termState = useCanvasStore((s) => s.terminalStatesByCardId[cardId]);
   const browserState = useCanvasStore((s) => s.browserStatesByCardId[cardId]);
+  const aiBadge = useCanvasStore((s) => s.aiBadgeByCardId[cardId]);
+  // Primitive selectors ensure non-member cards receive `0 === 0` and skip re-renders during 120 Hz zone drags.
+  const zoneDragDx = useCanvasStore((s) =>
+    s.activeZoneDrag?.memberCardIdSet.has(cardId) ? s.activeZoneDrag.delta.x : 0
+  );
+  const zoneDragDy = useCanvasStore((s) =>
+    s.activeZoneDrag?.memberCardIdSet.has(cardId) ? s.activeZoneDrag.delta.y : 0
+  );
 
+  const isFocusedSurface = useCanvasStore(
+    (s) => s.focusedSurface.kind === 'card' && s.focusedSurface.cardId === cardId
+  );
+  // Narrow primitive selector: observes ONLY titles of cards referenced by THIS card so
+  // unrelated card edits/drags never trigger 150-card re-render fan-out (and stays above early return).
+  const referencedTitlesKey = useCanvasStore((s) => {
+    const cur = s.cardsById[cardId];
+    if (!cur) return '';
+    if (cur.cardType === 'snippet') {
+      let out = '';
+      for (const seg of cur.segments) {
+        if (seg.type === 'reference') {
+          const title = s.cardsById[seg.reference.targetCardId]?.title ?? '';
+          out += `${seg.reference.targetCardId}\x1f${title}\x1e`;
+        }
+      }
+      return out;
+    }
+    if (cur.cardType === 'ai_task') {
+      const segs = (cur.typePayload as AITaskPayload | null)?.promptSegments ?? cur.segments;
+      let out = '';
+      for (const seg of segs) {
+        if (seg.type === 'reference') {
+          const title = s.cardsById[seg.reference.targetCardId]?.title ?? '';
+          out += `${seg.reference.targetCardId}\x1f${title}\x1e`;
+        }
+      }
+      return out;
+    }
+    if (cur.cardType === 'macro') {
+      const steps = (cur.typePayload as MacroPayload | null)?.steps ?? [];
+      let out = '';
+      for (const step of steps) {
+        if (step.targetCardId) {
+          const title = s.cardsById[step.targetCardId]?.title ?? '';
+          out += `${step.targetCardId}\x1f${title}\x1e`;
+        }
+      }
+      return out;
+    }
+    return '';
+  });
+  const referencedTitleById = useMemo(() => {
+    const map: Record<string, string> = {};
+    if (!referencedTitlesKey) return map;
+    for (const entry of referencedTitlesKey.split('\x1e')) {
+      if (!entry) continue;
+      const sep = entry.indexOf('\x1f');
+      if (sep > 0) {
+        const id = entry.slice(0, sep);
+        const title = entry.slice(sep + 1);
+        if (title) map[id] = title;
+      }
+    }
+    return map;
+  }, [referencedTitlesKey]);
+  const snippetSummary = useMemo(() => {
+    if (!card || card.cardType !== 'snippet') return { excerpt: '', tokens: [] as string[] };
+    const textParts: string[] = [];
+    const tokens: string[] = [];
+    const seen = new Set<string>();
+    const disablePh = Boolean((card.typePayload as { disablePlaceholders?: boolean } | null)?.disablePlaceholders);
+    for (const seg of card.segments) {
+      if (seg.type === 'text') {
+        const clean = seg.text.replace(/\s+/g, ' ').trim();
+        if (clean) textParts.push(clean);
+        if (!disablePh && tokens.length < 5) {
+          const parsed = parsePlaceholders(seg.text.slice(0, 400), false);
+          for (const f of parsed.fields) {
+            const tag = `{${f.displayLabel}}`;
+            if (!seen.has(tag)) {
+              seen.add(tag);
+              tokens.push(tag);
+            }
+          }
+        }
+      } else if (seg.type === 'reference') {
+        const title = referencedTitleById[seg.reference.targetCardId];
+        if (title) {
+          const tag = `@${truncateGraphemes(title, 18)}`;
+          if (!seen.has(tag)) {
+            seen.add(tag);
+            tokens.unshift(tag);
+          }
+          textParts.push(tag);
+        }
+      }
+    }
+    return { excerpt: textParts.join(' '), tokens: tokens.slice(0, 4) };
+  }, [card?.cardType, card?.segments, card?.typePayload, referencedTitleById]);
+  const focusSurface = useCanvasStore((s) => s.focusSurface);
   const mutate = useCanvasStore((s) => s.mutate);
   const activateCard = useCanvasStore((s) => s.activateCard);
   const openCardEditor = useCanvasStore((s) => s.openCardEditor);
   const setHoveredCardId = useCanvasStore((s) => s.setHoveredCardId);
   const setActiveSnapGuide = useCanvasStore((s) => s.setActiveSnapGuide);
+  const setDeleteConfirmCardId = useCanvasStore((s) => s.setDeleteConfirmCardId);
+  const showToast = useCanvasStore((s) => s.showToast);
+  const resolvedTheme = useResolvedTheme();
 
+  const cardElRef = useRef<HTMLDivElement | null>(null);
   const [liveFrame, setLiveFrame] = useState<StoredRect | null>(null);
+  const [isCardHovering, setIsCardHovering] = useState(false);
+  const [editingTitleInline, setEditingTitleInline] = useState(false);
+  const [inlineTitleDraft, setInlineTitleDraft] = useState('');
+  const [titleHovered, setTitleHovered] = useState(false);
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
+  const contextMenuRef = useRef<HTMLDivElement | null>(null);
+  const pendingCommitFrameRef = useRef<StoredRect | null>(null);
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
 
   const shiftUnsubRef = useRef<(() => void) | null>(null);
@@ -61,6 +188,28 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
 
   useEffect(() => stopShiftSubscription, []);
 
+  useEffect(() => {
+    if (!contextMenu) return;
+    const onDown = (ev: PointerEvent) => {
+      if (contextMenuRef.current && !contextMenuRef.current.contains(ev.target as Node)) {
+        setContextMenu(null);
+      }
+    };
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        setContextMenu(null);
+      }
+    };
+    window.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [contextMenu]);
+
   // Load label image lazily via cached Main IPC
   useEffect(() => {
     let active = true;
@@ -76,18 +225,40 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
     };
   }, [card?.labelMode, card?.imageAssetId]);
 
-  if (!card || !card.isDedicatedVisible) return null;
+  const adapted = card ? adaptedCardFrame(card.frame, usableSize) : null;
 
-  const adapted = adaptedCardFrame(card.frame, usableSize);
-  const activeFrame = liveFrame ?? adapted;
+  useEffect(() => {
+    const pending = pendingCommitFrameRef.current;
+    if (!pending || !adapted) return;
+    if (
+      Math.abs(adapted.x - pending.x) < 1 &&
+      Math.abs(adapted.y - pending.y) < 1 &&
+      Math.abs(adapted.width - pending.width) < 1 &&
+      Math.abs(adapted.height - pending.height) < 1
+    ) {
+      pendingCommitFrameRef.current = null;
+      setLiveFrame(null);
+    }
+  }, [adapted?.x, adapted?.y, adapted?.width, adapted?.height]);
+
+  if (!card || !card.isDedicatedVisible || !adapted) return null;
+
+  const rawFrame = liveFrame ?? adapted;
+  const activeFrame =
+    zoneDragDx !== 0 || zoneDragDy !== 0
+      ? { ...rawFrame, x: rawFrame.x + zoneDragDx, y: rawFrame.y + zoneDragDy }
+      : rawFrame;
 
   const isLiveRunning =
     (card.cardType === 'terminal' && Boolean(termState?.running)) ||
-    (card.cardType === 'browser' && Boolean(browserState?.isAlive));
+    (card.cardType === 'browser' && Boolean(browserState?.isAlive)) ||
+    aiBadge === 'running' ||
+    aiBadge === 'needsInput';
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    focusSurface({ kind: 'card', cardId: card.id });
     if (e.button !== 0) return;
-    if ((e.target as HTMLElement).closest('button, [data-resize-edge], .summon-xterm-host')) {
+    if ((e.target as HTMLElement).closest('button, input, textarea, [data-resize-edge], .summon-xterm-host')) {
       return;
     }
     e.stopPropagation();
@@ -118,18 +289,28 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
         x: drag.originX + (drag.lastX - drag.startX),
         y: drag.originY + (drag.lastY - drag.startY),
       };
-      const proposed = state.shiftHeld ? snapToGrid(rawOrigin) : rawOrigin;
-      const clamped = clampedDragOrigin(proposed, { width: drag.width, height: drag.height }, state.usableSize);
+      const clamped = clampedSnappedOrigin(rawOrigin, { width: drag.width, height: drag.height }, state.usableSize, state.shiftHeld);
       const next: StoredRect = { x: clamped.x, y: clamped.y, width: drag.width, height: drag.height };
       drag.latestFrame = next;
-      setLiveFrame(next);
+      if (cardElRef.current) {
+        cardElRef.current.style.transform = `translate3d(${next.x}px, ${next.y}px, 0)`;
+      }
       setActiveSnapGuide(state.shiftHeld ? { x: next.x, y: next.y } : null);
     });
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current;
-    if (!drag) return;
+    if (!drag) {
+      // Zero-React-re-render, zero-DOM-reflow GPU cursor-follow sheen for glass/gradient materials
+      const el = cardElRef.current;
+      if (el && document.documentElement.dataset.pointerSheen === 'true') {
+        el.style.setProperty('--sheen-x', `${Math.round(e.clientX - activeFrame.x)}px`);
+        el.style.setProperty('--sheen-y', `${Math.round(e.clientY - activeFrame.y)}px`);
+        el.style.setProperty('--sheen-active', '1');
+      }
+      return;
+    }
     drag.lastX = e.clientX;
     drag.lastY = e.clientY;
     const dx = e.clientX - drag.startX;
@@ -138,15 +319,21 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
       if (Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
       drag.hasCrossedThreshold = true;
       setHoveredCardId(null);
+      if (cardElRef.current) {
+        cardElRef.current.classList.add('is-dragging');
+        cardElRef.current.style.setProperty('--sheen-active', '0');
+      }
     }
 
     const isShift = useCanvasStore.getState().shiftHeld || e.shiftKey;
     const rawOrigin = { x: drag.originX + dx, y: drag.originY + dy };
-    const proposed = isShift ? snapToGrid(rawOrigin) : rawOrigin;
-    const clamped = clampedDragOrigin(proposed, { width: drag.width, height: drag.height }, usableSize);
+    const clamped = clampedSnappedOrigin(rawOrigin, { width: drag.width, height: drag.height }, usableSize, isShift);
     const next: StoredRect = { x: clamped.x, y: clamped.y, width: drag.width, height: drag.height };
     drag.latestFrame = next;
-    setLiveFrame(next);
+    // GPU-only DOM transform during drag (0 React reconciliations per pixel!)
+    if (cardElRef.current) {
+      cardElRef.current.style.transform = `translate3d(${next.x}px, ${next.y}px, 0)`;
+    }
     setActiveSnapGuide(isShift ? { x: next.x, y: next.y } : null);
   };
 
@@ -156,6 +343,9 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
     dragRef.current = null;
     stopShiftSubscription();
     setActiveSnapGuide(null);
+    if (cardElRef.current) {
+      cardElRef.current.classList.remove('is-dragging');
+    }
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
     } catch {
@@ -164,7 +354,8 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
 
     if (drag.hasCrossedThreshold) {
       const committed = drag.latestFrame;
-      setLiveFrame(null);
+      pendingCommitFrameRef.current = committed;
+      setLiveFrame(committed);
       void mutate({ type: 'updateCard', cardId: card.id, patch: { frame: committed } });
     } else {
       void activateCard(card.id, { skipAutoPaste: e.altKey });
@@ -176,6 +367,10 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
     dragRef.current = null;
     stopShiftSubscription();
     setActiveSnapGuide(null);
+    if (cardElRef.current) {
+      cardElRef.current.classList.remove('is-dragging');
+      cardElRef.current.style.transform = `translate3d(${adapted.x}px, ${adapted.y}px, 0)`;
+    }
     setLiveFrame(null);
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
@@ -185,150 +380,699 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
   };
 
   const showMiniTerminal = card.cardType === 'terminal' && card.showMiniTerminalOnCard && activeFrame.height >= 120;
+  const showInlineScratchpad = card.cardType === 'scratchpad' && activeFrame.width >= 160 && activeFrame.height >= 100;
+  const showInlineChecklist = card.cardType === 'checklist' && activeFrame.width >= 160 && activeFrame.height >= 100;
+  const showInlineFileBoard = card.cardType === 'file_board' && activeFrame.width >= 170 && activeFrame.height >= 110;
+  const showCompactHeaderTitle = showMiniTerminal || showInlineScratchpad || showInlineChecklist || showInlineFileBoard;
   const displayTitle = truncateGraphemes(card.title, 32);
-  const borderCss = subtleBorderCss(card.backgroundColorHex, highContrast);
+  const resolvedColors = resolveCardColorsForTheme(card, resolvedTheme);
+  const isDefaultSurface = usesThemeDefaultSurface(card);
+  const iconAccentColor = isDefaultSurface
+    ? getIconAccentHex(resolvedTheme.palette)
+    : resolvedColors.foregroundHex;
+  const iconAccentInkColor = contrastingInkHex(iconAccentColor);
+  const borderCss = isDefaultSurface
+    ? (highContrast ? resolvedTheme.palette.strongBorderHex : resolvedTheme.palette.borderHex)
+    : subtleBorderCss(resolvedColors.backgroundHex, highContrast);
+  const wellBg = isDefaultSurface
+    ? resolvedTheme.palette.subtleFillHex
+    : resolvedTheme.isDark
+      ? 'rgba(255, 255, 255, 0.06)'
+      : 'rgba(14, 15, 18, 0.045)';
+  const aiProviderId =
+    card.cardType === 'ai_task' || card.cardType === 'ai_chat'
+      ? ((card.typePayload as { providerId?: string } | null)?.providerId ?? null)
+      : null;
+
+  const useLumenStructuredFace =
+    !showCompactHeaderTitle &&
+    (card.labelMode === 'text' || card.showTitleOnCard) &&
+    activeFrame.width >= 164 &&
+    activeFrame.height >= 96;
+
+  const renderSegmentExcerpt = (segs: readonly ContentSegment[]) =>
+    segs
+      .map((s) =>
+        s.type === 'text'
+          ? s.text.replace(/\s+/g, ' ').trim()
+          : `@${referencedTitleById[s.reference.targetCardId] ?? 'card'}`
+      )
+      .filter(Boolean)
+      .join(' ');
+
+  const shortUrl = (raw: string) => {
+    try {
+      const u = new URL(raw);
+      return u.host + (u.pathname === '/' ? '' : u.pathname);
+    } catch {
+      return raw || 'https://';
+    }
+  };
+
+  const commitInlineTitle = () => {
+    setEditingTitleInline(false);
+    const trimmed = inlineTitleDraft.trim();
+    const optional = card.cardType === 'scratchpad' || card.cardType === 'checklist' || card.cardType === 'file_board';
+    if (!optional && !trimmed) return;
+    if (trimmed !== card.title) {
+      void mutate({ type: 'updateCard', cardId: card.id, patch: { title: trimmed } });
+    }
+  };
 
   return (
     <div
-      className={`dedicated-card${isHighlighted ? ' highlighted' : ''}${isLiveRunning ? ' running-glow' : ''}`}
+      ref={cardElRef}
+      className={`dedicated-card${isFocusedSurface ? ' focused' : ''}${isHighlighted ? ' highlighted' : ''}${isLiveRunning ? ' running-glow' : ''}`}
       style={{
         transform: `translate3d(${activeFrame.x}px, ${activeFrame.y}px, 0)`,
         width: activeFrame.width,
         height: activeFrame.height,
         zIndex: Math.max(0, card.zIndex),
         pointerEvents: 'auto',
-        background: card.backgroundColorHex,
-        color: card.foregroundColorHex,
-        border: `1px solid ${borderCss}`,
+        background: resolvedColors.backgroundHex,
+        color: resolvedColors.foregroundHex,
+        border: isFocusedSurface ? '1.5px solid var(--icon-accent, var(--accent))' : `1px solid ${borderCss}`,
         cursor: 'pointer',
+        ...(isDefaultSurface
+          ? {}
+          : ({
+              '--card-icon-accent': iconAccentColor,
+              '--card-icon-accent-soft': hexToRgba(iconAccentColor, 0.14),
+              '--card-icon-accent-border': hexToRgba(iconAccentColor, 0.42),
+              '--card-tag-bg': wellBg,
+              '--card-tag-border': borderCss,
+              '--card-tag-fg': resolvedColors.foregroundHex,
+            } as React.CSSProperties)),
+      }}
+      onPointerDownCapture={() => {
+        focusSurface({ kind: 'card', cardId: card.id });
       }}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerCancel}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        focusSurface({ kind: 'card', cardId: card.id });
+        setContextMenu({
+          x: Math.min(e.clientX, window.innerWidth - 156),
+          y: Math.min(e.clientY, window.innerHeight - 116),
+        });
+      }}
       onMouseEnter={() => {
+        setIsCardHovering(true);
         if (!dragRef.current && card.cardDescription.trim().length > 0) {
           setHoveredCardId(card.id);
         }
       }}
       onMouseLeave={() => {
+        setIsCardHovering(false);
+        if (cardElRef.current) {
+          cardElRef.current.style.setProperty('--sheen-active', '0');
+        }
         if (useCanvasStore.getState().hoveredCardId === card.id) {
           setHoveredCardId(null);
         }
       }}
     >
-      {/* Top Header Strip */}
+      {/* Top Lumen Header Strip (`[Icon] UPPERCASE TYPE` + hover controls) */}
       <div
         style={{
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          padding: '6px 8px 4px',
+          padding: '8px 10px 4px',
           gap: 6,
           flexShrink: 0,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 5,
+            minWidth: 0,
+          }}
+        >
           {isLiveRunning ? (
-            <span className="live-status-dot" title={termState?.processName || 'Live session'} />
+            <InstantTooltip label={termState?.processName || 'Live session'}>
+              <span className="live-status-dot" />
+            </InstantTooltip>
+          ) : aiProviderId ? (
+            <PlatformBrandBadge providerId={aiProviderId} size={14} />
           ) : (
             <IconGlyph
               symbolName={CARD_TYPE_META[card.cardType].badgeIconName}
               fallbackCardType={card.cardType}
-              size={13}
-              style={{ opacity: 0.72, flexShrink: 0 }}
+              size={12.5}
+              style={{ color: iconAccentColor, flexShrink: 0 }}
             />
           )}
-          {showMiniTerminal && (
+          {!showCompactHeaderTitle && activeFrame.width >= 132 && (
             <span
               style={{
+                fontFamily: 'var(--font-mono)',
+                fontSize: 9.5,
                 fontWeight: 600,
-                fontSize: 12,
-                fontFamily: 'var(--font-title)',
+                letterSpacing: '0.06em',
+                textTransform: 'uppercase',
+                opacity: 0.62,
+                whiteSpace: 'nowrap',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
               }}
             >
-              {displayTitle}
+              {CARD_TYPE_META[card.cardType].displayName}
             </span>
           )}
+          {showCompactHeaderTitle &&
+            (editingTitleInline ? (
+              <input
+                type="text"
+                autoFocus
+                value={inlineTitleDraft}
+                onChange={(e) => setInlineTitleDraft(e.target.value)}
+                onBlur={commitInlineTitle}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.stopPropagation();
+                    commitInlineTitle();
+                  } else if (e.key === 'Escape') {
+                    e.stopPropagation();
+                    setEditingTitleInline(false);
+                  }
+                }}
+                style={{
+                  fontSize: 12,
+                  fontWeight: 600,
+                  width: Math.max(80, activeFrame.width - 96),
+                  background: 'rgba(128,128,128,0.16)',
+                  color: 'inherit',
+                  border: '1px solid var(--accent)',
+                  borderRadius: 4,
+                  padding: '0 4px',
+                }}
+              />
+            ) : (
+              <div
+                onMouseEnter={() => setTitleHovered(true)}
+                onMouseLeave={() => setTitleHovered(false)}
+                onDoubleClick={(e) => {
+                  e.stopPropagation();
+                  setInlineTitleDraft(card.title);
+                  setEditingTitleInline(true);
+                }}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 3, minWidth: 0 }}
+              >
+                <span
+                  style={{
+                    fontWeight: 'var(--title-weight, 600)' as unknown as number,
+                    fontSize: 12.5,
+                    fontFamily: 'var(--font-title)',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                    opacity: displayTitle ? 1 : 0.45,
+                  }}
+                >
+                  {displayTitle || 'Add title…'}
+                </span>
+                {titleHovered && (
+                  <InstantTooltip label="Rename card">
+                    <button
+                      type="button"
+                      className="summon-icon-btn"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setInlineTitleDraft(card.title);
+                        setEditingTitleInline(true);
+                      }}
+                      style={{ width: 16, height: 16, padding: 0, color: resolvedColors.foregroundHex }}
+                    >
+                      <IconGlyph lucideName="Pencil" size={9} />
+                    </button>
+                  </InstantTooltip>
+                )}
+              </div>
+            ))}
         </div>
 
-        <button
-          type="button"
-          className="summon-icon-btn"
-          title={`Edit “${card.title}”`}
-          onClick={(e) => {
-            e.stopPropagation();
-            openCardEditor(card.id);
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 2,
+            opacity: isCardHovering || isFocusedSurface ? 1 : 0.42,
+            transition: 'opacity 110ms ease',
           }}
-          style={{ width: 22, height: 22, color: card.foregroundColorHex }}
         >
-          <IconGlyph lucideName="Pencil" size={12} />
-        </button>
+          <InstantTooltip label={`Pin ${card.title ? `“${card.title}”` : 'card'} as floating window`}>
+            <button
+              type="button"
+              className="summon-icon-btn"
+              onClick={async (e) => {
+                e.stopPropagation();
+                const res = await window.summon.pinToggle(card.id);
+                if (!res.ok && res.error) {
+                  showToast(res.error, 'error');
+                }
+              }}
+              style={{ width: 22, height: 22, color: resolvedColors.foregroundHex }}
+            >
+              <IconGlyph lucideName="Pin" size={11} />
+            </button>
+          </InstantTooltip>
+          <InstantTooltip label={`Edit ${card.title ? `“${card.title}”` : 'card'}`}>
+            <button
+              type="button"
+              className="summon-icon-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                openCardEditor(card.id);
+              }}
+              style={{ width: 22, height: 22, color: resolvedColors.foregroundHex }}
+            >
+              <IconGlyph lucideName="Pencil" size={12} />
+            </button>
+          </InstantTooltip>
+        </div>
       </div>
 
-      {/* Main Card Body: Live Mini-Terminal OR Header-Only Visual Label (Text / Icon / Image) */}
+      {/* Main Card Body: Live Mini-Terminal, Inline Workbench Body, OR Lumen Structured / Hero Face */}
       {showMiniTerminal ? (
         <div style={{ flex: 1, padding: '0 6px 6px', minHeight: 0 }}>
           <EmbeddedTerminal cardId={card.id} compact />
         </div>
+      ) : showInlineScratchpad ? (
+        <ScratchpadCardBody card={card} />
+      ) : showInlineChecklist ? (
+        <ChecklistCardBody card={card} />
+      ) : showInlineFileBoard ? (
+        <FileBoardCardBody card={card} />
       ) : (
         <div
           style={{
+            position: 'relative',
             flex: 1,
-            padding: '2px 12px 10px',
+            padding: useLumenStructuredFace ? '2px 12px 11px' : '2px 12px 10px',
             display: 'flex',
             flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
+            alignItems: useLumenStructuredFace ? 'stretch' : 'center',
+            justifyContent: useLumenStructuredFace ? 'flex-start' : 'center',
             gap: 6,
-            textAlign: 'center',
+            textAlign: useLumenStructuredFace ? 'left' : 'center',
             minHeight: 0,
+            overflow: 'hidden',
           }}
         >
-          {card.labelMode === 'image' && imageDataUrl ? (
-            <img
-              src={imageDataUrl}
-              alt={card.title}
-              draggable={false}
-              style={{
-                maxWidth: '100%',
-                maxHeight: card.showTitleOnCard ? '64%' : '88%',
-                objectFit: 'contain',
-                borderRadius: 6,
-              }}
-            />
-          ) : card.labelMode === 'icon' ? (
-            <IconGlyph
-              symbolName={card.symbolName}
-              fallbackCardType={card.cardType}
-              size={activeFrame.height < 84 ? 22 : 30}
-            />
-          ) : null}
-
-          {(card.labelMode === 'text' || card.showTitleOnCard) && (
+          {isCardHovering && !dragRef.current && !editingTitleInline && (
             <div
               style={{
-                fontFamily: 'var(--font-title)',
-                fontWeight: 650,
-                fontSize: activeFrame.height < 76 ? 12 : 14,
-                lineHeight: 1.25,
-                maxWidth: '100%',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                display: '-webkit-box',
-                WebkitLineClamp: 2,
-                WebkitBoxOrient: 'vertical',
+                position: 'absolute',
+                left: 0,
+                right: 0,
+                bottom: 8,
+                display: 'flex',
+                justifyContent: 'center',
+                pointerEvents: 'none',
+                zIndex: 4,
               }}
             >
-              {displayTitle}
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  padding: '4px 10px',
+                  borderRadius: 999,
+                  background: '#0E0F12',
+                  color: '#FFFFFF',
+                  border: '1px solid rgba(255,255,255,0.16)',
+                  fontSize: 11,
+                  fontWeight: 600,
+                  boxShadow: '0 6px 16px rgba(14,15,18,0.28)',
+                }}
+              >
+                <IconGlyph
+                  lucideName={
+                    card.cardType === 'snippet'
+                      ? 'Copy'
+                      : card.cardType === 'browser'
+                      ? 'Globe'
+                      : card.cardType === 'ai_chat'
+                      ? 'MessageSquare'
+                      : 'Play'
+                  }
+                  size={12}
+                />
+                {activeFrame.width >= 112 &&
+                  (card.cardType === 'snippet'
+                    ? 'Copy'
+                    : card.cardType === 'browser'
+                    ? 'Open'
+                    : card.cardType === 'ai_chat'
+                    ? 'Chat'
+                    : 'Run')}
+              </span>
             </div>
           )}
 
-          {card.cardType === 'terminal' && termState?.running && termState.processName && (
-            <div style={{ fontSize: 10.5, opacity: 0.78 }}>Running: {termState.processName}</div>
+          {useLumenStructuredFace ? (
+            <>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                {card.labelMode === 'image' && imageDataUrl ? (
+                  <img
+                    src={imageDataUrl}
+                    alt=""
+                    draggable={false}
+                    style={{ width: 18, height: 18, borderRadius: 4, objectFit: 'cover', flexShrink: 0 }}
+                  />
+                ) : card.labelMode === 'icon' ? (
+                  <IconGlyph
+                    symbolName={card.symbolName}
+                    fallbackCardType={card.cardType}
+                    size={15}
+                    style={{ color: iconAccentColor, flexShrink: 0 }}
+                  />
+                ) : null}
+                <div
+                  style={{
+                    fontFamily: 'var(--font-title)',
+                    fontWeight: 'var(--title-weight, 600)' as unknown as number,
+                    fontSize: 14,
+                    lineHeight: 1.24,
+                    letterSpacing: '-0.01em',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                    flex: 1,
+                  }}
+                >
+                  {displayTitle}
+                </div>
+              </div>
+
+              {/* Type-specific structured Lumen preview well */}
+              {card.cardType === 'snippet' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 5, flex: 1, minHeight: 0 }}>
+                  <div
+                    style={{
+                      borderRadius: 'var(--radius-well, 8px)',
+                      border: `1px solid ${borderCss}`,
+                      background: wellBg,
+                      padding: '6px 8px',
+                      fontSize: 11.5,
+                      lineHeight: 1.38,
+                      opacity: snippetSummary.excerpt ? 0.84 : 0.48,
+                      overflow: 'hidden',
+                      display: '-webkit-box',
+                      WebkitLineClamp: activeFrame.height >= 164 ? 3 : 2,
+                      WebkitBoxOrient: 'vertical',
+                    }}
+                  >
+                    {snippetSummary.excerpt || card.cardDescription || 'Click to copy snippet'}
+                  </div>
+                  {(snippetSummary.tokens.length > 0 || (card.presets && card.presets.length > 0)) && (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, alignItems: 'center' }}>
+                      {snippetSummary.tokens.map((tok) => (
+                        <span key={tok} className="summon-dashed-token">
+                          {tok}
+                        </span>
+                      ))}
+                      {card.presets && card.presets.length > 0 && (
+                        <span className="summon-tag-pill">
+                          {card.presets.length} {card.presets.length === 1 ? 'preset' : 'presets'}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {card.cardType === 'terminal' && (
+                <div className="summon-term-well" style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1, minHeight: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, overflow: 'hidden' }}>
+                    <span style={{ color: 'var(--term-prompt)', fontWeight: 700 }}>$</span>
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {card.terminalCommand.trim() || 'Open terminal shell'}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 10, color: 'var(--term-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {termState?.running && termState.processName
+                      ? `Running: ${termState.processName}`
+                      : card.terminalDirectory.trim() || '~'}
+                  </div>
+                </div>
+              )}
+
+              {card.cardType === 'browser' && (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    padding: '6px 10px',
+                    borderRadius: 999,
+                    border: `1px solid ${borderCss}`,
+                    background: wellBg,
+                    fontSize: 11.5,
+                  }}
+                >
+                  <IconGlyph lucideName="Globe" size={12} style={{ color: iconAccentColor, flexShrink: 0 }} />
+                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: 10.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', opacity: 0.85 }}>
+                    {shortUrl(card.browserURL)}
+                  </span>
+                </div>
+              )}
+
+              {card.cardType === 'ai_task' && (() => {
+                const payload = (card.typePayload as AITaskPayload | null) ?? null;
+                const excerpt = payload ? renderSegmentExcerpt(payload.promptSegments) : '';
+                return (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 5, flex: 1, minHeight: 0 }}>
+                    <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                      <span className="summon-tag-pill">{payload?.modelId || payload?.providerId || 'AI Task'}</span>
+                      {payload?.worktreeMode === 'isolated_worktree' && (
+                        <span className="summon-dashed-token">Worktree</span>
+                      )}
+                    </div>
+                    <div
+                      style={{
+                        borderRadius: 'var(--radius-well, 8px)',
+                        border: `1px solid ${borderCss}`,
+                        background: wellBg,
+                        padding: '6px 8px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 6,
+                      }}
+                    >
+                      <span
+                        style={{
+                          flex: 1,
+                          fontSize: 11.5,
+                          opacity: excerpt ? 0.82 : 0.5,
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          display: '-webkit-box',
+                          WebkitLineClamp: activeFrame.height >= 156 ? 2 : 1,
+                          WebkitBoxOrient: 'vertical',
+                        }}
+                      >
+                        {excerpt || card.cardDescription || 'Run AI task…'}
+                      </span>
+                      <span
+                        style={{
+                          width: 22,
+                          height: 22,
+                          borderRadius: 999,
+                          background: 'var(--accent)',
+                          color: 'var(--accent-text)',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          flexShrink: 0,
+                        }}
+                      >
+                        <IconGlyph lucideName="Play" size={10} />
+                      </span>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {card.cardType === 'ai_chat' && (() => {
+                const payload = (card.typePayload as AIChatPayload | null) ?? null;
+                return (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 5, flex: 1, minHeight: 0 }}>
+                    <span className="summon-tag-pill" style={{ alignSelf: 'flex-start' }}>
+                      {payload?.modelId || payload?.providerId || 'AI Chat'}
+                    </span>
+                    {payload?.initialPrompt?.trim() && (
+                      <div
+                        style={{
+                          alignSelf: 'flex-end',
+                          maxWidth: '88%',
+                          padding: '4px 8px',
+                          borderRadius: 8,
+                          background: 'var(--accent)',
+                          color: 'var(--accent-text)',
+                          fontSize: 11,
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {payload.initialPrompt.trim()}
+                      </div>
+                    )}
+                    <div
+                      style={{
+                        borderRadius: 8,
+                        border: `1px solid ${borderCss}`,
+                        background: wellBg,
+                        padding: '5px 8px',
+                        fontSize: 11,
+                        opacity: 0.78,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {card.cardDescription || 'Start interactive chat…'}
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {card.cardType === 'launcher' && (() => {
+                const payload = (card.typePayload as LauncherPayload | null) ?? null;
+                return (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 7,
+                      padding: '7px 9px',
+                      borderRadius: 'var(--radius-well, 8px)',
+                      border: `1px solid ${borderCss}`,
+                      background: wellBg,
+                      fontSize: 11.5,
+                    }}
+                  >
+                    <IconGlyph
+                      lucideName={payload?.kind === 'url' ? 'Globe' : payload?.kind === 'open_target' ? 'Folder' : 'Zap'}
+                      size={13}
+                      style={{ color: iconAccentColor, flexShrink: 0 }}
+                    />
+                    <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 500 }}>
+                      {payload?.target?.trim() || 'Configure target'}
+                    </span>
+                  </div>
+                );
+              })()}
+
+              {card.cardType === 'macro' && (() => {
+                const steps = (card.typePayload as MacroPayload | null)?.steps ?? [];
+                const visible = steps.slice(0, activeFrame.height >= 165 ? 3 : 2);
+                return (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1, minHeight: 0 }}>
+                    {visible.map((step, i) => (
+                      <div key={step.id} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11 }}>
+                        <span
+                          style={{
+                            width: 15,
+                            height: 15,
+                            borderRadius: 999,
+                            background: iconAccentColor,
+                            color: iconAccentInkColor,
+                            fontFamily: 'var(--font-mono)',
+                            fontSize: 9,
+                            fontWeight: 700,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            flexShrink: 0,
+                          }}
+                        >
+                          {i + 1}
+                        </span>
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', opacity: 0.85 }}>
+                          {step.targetCardId
+                            ? referencedTitleById[step.targetCardId] ?? 'Card step'
+                            : step.kind === 'delay'
+                              ? `Wait ${step.delaySeconds}s`
+                              : step.kind}
+                        </span>
+                      </div>
+                    ))}
+                    {steps.length > 0 && activeFrame.height >= 142 && (
+                      <div
+                        style={{
+                          marginTop: 'auto',
+                          padding: '4px 8px',
+                          borderRadius: 'var(--radius-well, 8px)',
+                          background: 'var(--accent)',
+                          color: 'var(--accent-text)',
+                          textAlign: 'center',
+                          fontSize: 11,
+                          fontWeight: 600,
+                        }}
+                      >
+                        Run all {steps.length} {steps.length === 1 ? 'step' : 'steps'}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+            </>
+          ) : (
+            <>
+              {card.labelMode === 'image' && imageDataUrl ? (
+                <img
+                  src={imageDataUrl}
+                  alt={card.title}
+                  draggable={false}
+                  style={{
+                    maxWidth: '100%',
+                    maxHeight: card.showTitleOnCard ? '64%' : '88%',
+                    objectFit: 'contain',
+                    borderRadius: 6,
+                  }}
+                />
+              ) : card.labelMode === 'icon' ? (
+                <IconGlyph
+                  symbolName={card.symbolName}
+                  fallbackCardType={card.cardType}
+                  size={activeFrame.height < 84 ? 22 : 30}
+                  style={{ color: iconAccentColor }}
+                />
+              ) : null}
+
+              {(card.labelMode === 'text' || card.showTitleOnCard) && (
+                <div
+                  style={{
+                    fontFamily: 'var(--font-title)',
+                    fontWeight: 'var(--title-weight, 600)' as unknown as number,
+                    fontSize: activeFrame.height < 76 ? 12 : 14,
+                    lineHeight: 1.25,
+                    maxWidth: '100%',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    display: '-webkit-box',
+                    WebkitLineClamp: 2,
+                    WebkitBoxOrient: 'vertical',
+                  }}
+                >
+                  {displayTitle}
+                </div>
+              )}
+
+              {card.cardType === 'terminal' && termState?.running && termState.processName && (
+                <div style={{ fontSize: 10.5, opacity: 0.78 }}>Running: {termState.processName}</div>
+              )}
+            </>
           )}
         </div>
       )}
@@ -339,10 +1083,71 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
         usableSize={usableSize}
         onResizePreview={(next) => setLiveFrame(next)}
         onResizeCommit={(final) => {
-          setLiveFrame(null);
+          pendingCommitFrameRef.current = final;
+          setLiveFrame(final);
           void mutate({ type: 'updateCard', cardId: card.id, patch: { frame: final } });
         }}
       />
+
+      {contextMenu &&
+        createPortal(
+          <div
+            ref={contextMenuRef}
+            className="summon-panel"
+            style={{
+              position: 'fixed',
+              left: contextMenu.x,
+              top: contextMenu.y,
+              zIndex: 985,
+              width: 148,
+              padding: 5,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 2,
+              pointerEvents: 'auto',
+            }}
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              className="summon-btn"
+              style={{ justifyContent: 'flex-start', border: 'none', background: 'transparent', fontSize: 12, padding: '5px 8px' }}
+              onClick={() => {
+                setContextMenu(null);
+                openCardEditor(card.id);
+              }}
+            >
+              <IconGlyph lucideName="Pencil" size={12} />
+              Edit Card
+            </button>
+            <button
+              type="button"
+              className="summon-btn"
+              style={{ justifyContent: 'flex-start', border: 'none', background: 'transparent', fontSize: 12, padding: '5px 8px' }}
+              onClick={async () => {
+                setContextMenu(null);
+                const res = await window.summon.pinToggle(card.id);
+                if (!res.ok && res.error) showToast(res.error, 'error');
+              }}
+            >
+              <IconGlyph lucideName="Pin" size={12} />
+              Pin / Unpin
+            </button>
+            <button
+              type="button"
+              className="summon-btn danger"
+              style={{ justifyContent: 'flex-start', border: 'none', fontSize: 12, padding: '5px 8px' }}
+              onClick={() => {
+                setContextMenu(null);
+                setDeleteConfirmCardId(card.id);
+              }}
+            >
+              <IconGlyph lucideName="Trash2" size={12} />
+              Delete Card
+            </button>
+          </div>,
+          document.body
+        )}
     </div>
   );
 });

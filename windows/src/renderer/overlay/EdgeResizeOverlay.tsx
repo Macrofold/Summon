@@ -28,6 +28,7 @@ function styleForEdge(edge: ResizeEdge): React.CSSProperties {
     zIndex: edge.includes('Left') || edge.includes('Right') ? 6 : 5,
     cursor: cursorForResizeEdge(edge),
     touchAction: 'none',
+    pointerEvents: 'auto',
   };
 
   switch (edge) {

@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync, StatementSync } from 'node:sqlite';
 import {
+  ALL_CARD_FIELD_GROUPS,
   CardRevisionRecord,
   CardRevisionSnapshot,
   RevisionKind,
@@ -29,12 +30,16 @@ import {
   PortableSettings,
   PortableStoreSnapshot,
   Profile,
+  SpatialZone,
+  SpatialZoneTint,
   createDefaultLocalDeviceSettings,
   createFirstLaunchSnapshot,
   decodeLocalDeviceSettings,
   decodePortableSettings,
   decodeProfile,
+  decodeSpatialZone,
   decodeCard,
+  isCardLocalOverrideEmpty,
   isValidAssetId,
   newUpperUUID,
 } from '../../shared/types';
@@ -53,9 +58,11 @@ export interface LocalSyncDeviceMetadata {
   syncCursor: number;
   lastSyncedAtMs: number | null;
   cachedPlan: 'basic' | 'pro';
+  cachedProUnlocked?: boolean;
   cachedTrialEndsAtMs: number | null;
   cachedEntitlementStatus: 'active' | 'grace_period' | 'lapsed' | 'inactive';
   cachedEntitlementSource: 'none' | 'trial' | 'apple_iap' | 'stripe';
+  cachedPeriodEndMs?: number | null;
   cachedArchiveUntilMs: number | null;
 }
 
@@ -82,11 +89,29 @@ CREATE TABLE IF NOT EXISTS profiles (
   creation_order            INTEGER NOT NULL,
   master_list_frame_json    TEXT NOT NULL,
   master_list_scroll_offset REAL NOT NULL DEFAULT 0,
+  app_bindings_json         TEXT NOT NULL DEFAULT '[]',
   sync_enabled              INTEGER NOT NULL DEFAULT 1,
   server_rev                INTEGER NOT NULL DEFAULT 0,
   field_timestamps_json     TEXT NOT NULL DEFAULT '{}',
   extra_fields_json         TEXT NOT NULL DEFAULT '{}'
 );
+
+CREATE TABLE IF NOT EXISTS zones (
+  id                      TEXT PRIMARY KEY,
+  profile_id              TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  title                   TEXT NOT NULL,
+  tint                    TEXT NOT NULL DEFAULT 'neutral',
+  expanded_frame_json     TEXT NOT NULL,
+  collapsed_frame_json    TEXT NOT NULL,
+  is_minimized            INTEGER NOT NULL DEFAULT 0,
+  minimized_card_ids_json TEXT NOT NULL DEFAULT '[]',
+  z_index                 INTEGER NOT NULL DEFAULT 0,
+  server_rev              INTEGER NOT NULL DEFAULT 0,
+  field_timestamps_json   TEXT NOT NULL DEFAULT '{}',
+  created_at_ms           INTEGER NOT NULL,
+  updated_at_ms           INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_zones_profile ON zones(profile_id);
 
 CREATE TABLE IF NOT EXISTS cards (
   id                          TEXT PRIMARY KEY,
@@ -105,8 +130,12 @@ CREATE TABLE IF NOT EXISTS cards (
   show_mini_terminal          INTEGER NOT NULL DEFAULT 0,
   browser_url                 TEXT NOT NULL DEFAULT 'https://google.com',
   browser_expanded_frame_json TEXT,
+  presets_json                TEXT NOT NULL DEFAULT '[]',
+  type_payload_json           TEXT NOT NULL DEFAULT '{}',
   background_color_hex        TEXT NOT NULL,
   foreground_color_hex        TEXT NOT NULL,
+  dark_background_color_hex   TEXT,
+  dark_foreground_color_hex   TEXT,
   color_preset_id             TEXT,
   is_dedicated_visible        INTEGER NOT NULL DEFAULT 1,
   has_been_displayed          INTEGER NOT NULL DEFAULT 1,
@@ -153,19 +182,33 @@ CREATE TABLE IF NOT EXISTS local_device_state (
   default_terminal_shell          TEXT,
   terminal_ctrl_c_copies_selected INTEGER NOT NULL DEFAULT 1,
   last_selected_profile_id        TEXT,
+  hold_to_peek_enabled            INTEGER NOT NULL DEFAULT 1,
+  hold_to_peek_ms                 INTEGER NOT NULL DEFAULT 550,
+  peek_shortcuts_by_os_json       TEXT NOT NULL DEFAULT '{}',
+  auto_switch_profiles            INTEGER NOT NULL DEFAULT 1,
+  restore_pins_on_launch          INTEGER NOT NULL DEFAULT 1,
+  custom_cli_agents_json          TEXT NOT NULL DEFAULT '[]',
+  has_completed_onboarding        INTEGER NOT NULL DEFAULT 0,
+  developer_mode                  INTEGER NOT NULL DEFAULT 0,
   sync_cursor                     INTEGER NOT NULL DEFAULT 0,
   last_synced_at_ms               INTEGER,
   cached_plan                     TEXT NOT NULL DEFAULT 'basic',
+  cached_pro_unlocked             INTEGER NOT NULL DEFAULT 0,
   cached_trial_ends_at_ms         INTEGER,
   cached_entitlement_status       TEXT NOT NULL DEFAULT 'inactive',
   cached_entitlement_source       TEXT NOT NULL DEFAULT 'none',
+  cached_period_end_ms            INTEGER,
   cached_archive_until_ms         INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS card_local_overrides (
-  card_id                     TEXT PRIMARY KEY REFERENCES cards(id) ON DELETE CASCADE,
-  terminal_directory_override TEXT,
-  terminal_shell_override     TEXT
+  card_id                        TEXT PRIMARY KEY REFERENCES cards(id) ON DELETE CASCADE,
+  terminal_directory_override    TEXT,
+  terminal_shell_override        TEXT,
+  bookmarks_by_key_json          TEXT NOT NULL DEFAULT '{}',
+  last_placeholder_values_json   TEXT NOT NULL DEFAULT '{}',
+  recent_placeholder_values_json TEXT NOT NULL DEFAULT '{}',
+  pinned_state_json              TEXT
 );
 
 CREATE TABLE IF NOT EXISTS card_drafts (
@@ -249,6 +292,7 @@ export class SummonSqliteStore {
   private readonly stmtCache = new Map<string, StatementSync>();
   private txDepth = 0;
   private cachedDeviceId: string | null = null;
+  private cachedSyncMetadata: LocalSyncDeviceMetadata | null = null;
 
   constructor(baseDirectory: string) {
     this.baseDirectory = baseDirectory;
@@ -358,13 +402,71 @@ export class SummonSqliteStore {
           throw err;
         }
       } else {
-        db.exec('CREATE INDEX IF NOT EXISTS idx_outbox_entity ON sync_outbox(entity_type, entity_id, seq DESC);');
+        this.ensureDevV1Extensions(db);
       }
       return db;
     } catch (err) {
       db.close();
       throw err;
     }
+  }
+
+  private ensureDevV1Extensions(db: DatabaseSync): void {
+    db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_outbox_entity ON sync_outbox(entity_type, entity_id, seq DESC);
+      CREATE TABLE IF NOT EXISTS zones (
+        id                      TEXT PRIMARY KEY,
+        profile_id              TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+        title                   TEXT NOT NULL,
+        tint                    TEXT NOT NULL DEFAULT 'neutral',
+        expanded_frame_json     TEXT NOT NULL,
+        collapsed_frame_json    TEXT NOT NULL,
+        is_minimized            INTEGER NOT NULL DEFAULT 0,
+        minimized_card_ids_json TEXT NOT NULL DEFAULT '[]',
+        z_index                 INTEGER NOT NULL DEFAULT 0,
+        server_rev              INTEGER NOT NULL DEFAULT 0,
+        field_timestamps_json   TEXT NOT NULL DEFAULT '{}',
+        created_at_ms           INTEGER NOT NULL,
+        updated_at_ms           INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_zones_profile ON zones(profile_id);
+    `);
+    const colsByTable = new Map<string, Set<string>>();
+    const ensureCol = (table: string, col: string, def: string) => {
+      let cols = colsByTable.get(table);
+      if (!cols) {
+        cols = new Set(
+          (db.prepare(`PRAGMA table_info(${table});`).all() as Array<{ name: string }>).map((r) => r.name)
+        );
+        colsByTable.set(table, cols);
+      }
+      if (!cols.has(col)) {
+        db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def};`);
+        cols.add(col);
+      }
+    };
+    ensureCol('profiles', 'app_bindings_json', "TEXT NOT NULL DEFAULT '[]'");
+    ensureCol('zones', 'tint', "TEXT NOT NULL DEFAULT 'neutral'");
+    ensureCol('zones', 'is_minimized', 'INTEGER NOT NULL DEFAULT 0');
+    ensureCol('zones', 'minimized_card_ids_json', "TEXT NOT NULL DEFAULT '[]'");
+    ensureCol('cards', 'presets_json', "TEXT NOT NULL DEFAULT '[]'");
+    ensureCol('cards', 'type_payload_json', "TEXT NOT NULL DEFAULT '{}'");
+    ensureCol('cards', 'dark_background_color_hex', 'TEXT');
+    ensureCol('cards', 'dark_foreground_color_hex', 'TEXT');
+    ensureCol('local_device_state', 'hold_to_peek_enabled', 'INTEGER NOT NULL DEFAULT 1');
+    ensureCol('local_device_state', 'hold_to_peek_ms', 'INTEGER NOT NULL DEFAULT 550');
+    ensureCol('local_device_state', 'peek_shortcuts_by_os_json', "TEXT NOT NULL DEFAULT '{}'");
+    ensureCol('local_device_state', 'auto_switch_profiles', 'INTEGER NOT NULL DEFAULT 1');
+    ensureCol('local_device_state', 'restore_pins_on_launch', 'INTEGER NOT NULL DEFAULT 1');
+    ensureCol('local_device_state', 'custom_cli_agents_json', "TEXT NOT NULL DEFAULT '[]'");
+    ensureCol('local_device_state', 'has_completed_onboarding', 'INTEGER NOT NULL DEFAULT 0');
+    ensureCol('local_device_state', 'developer_mode', 'INTEGER NOT NULL DEFAULT 0');
+    ensureCol('local_device_state', 'cached_pro_unlocked', 'INTEGER NOT NULL DEFAULT 0');
+    ensureCol('local_device_state', 'cached_period_end_ms', 'INTEGER');
+    ensureCol('card_local_overrides', 'bookmarks_by_key_json', "TEXT NOT NULL DEFAULT '{}'");
+    ensureCol('card_local_overrides', 'last_placeholder_values_json', "TEXT NOT NULL DEFAULT '{}'");
+    ensureCol('card_local_overrides', 'recent_placeholder_values_json', "TEXT NOT NULL DEFAULT '{}'");
+    ensureCol('card_local_overrides', 'pinned_state_json', 'TEXT');
   }
 
   public checkpointWal(): void {
@@ -409,6 +511,9 @@ export class SummonSqliteStore {
       if (profiles.length === 0) return false;
 
       const profileIds = new Set(profiles.map((p) => p.id));
+      const zones = (Array.isArray(rawStore.zones) ? rawStore.zones : [])
+        .map(decodeSpatialZone)
+        .filter((z): z is SpatialZone => z !== null && profileIds.has(z.profileId));
       const cards = (Array.isArray(rawStore.cards) ? rawStore.cards : [])
         .map(decodeCard)
         .filter((c): c is Card => c !== null && profileIds.has(c.profileId));
@@ -424,7 +529,7 @@ export class SummonSqliteStore {
       }
 
       this.replaceWorkspaceAtomic(
-        { schemaVersion: CURRENT_SCHEMA_VERSION, profiles, cards, settings },
+        { schemaVersion: CURRENT_SCHEMA_VERSION, profiles, zones, cards, settings },
         local,
         this.getSyncMetadata()
       );
@@ -444,14 +549,16 @@ export class SummonSqliteStore {
       // Upsert surviving rows before pruning removed IDs so ON DELETE CASCADE never wipes
       // machine-local card_local_overrides or card_drafts for cards that still exist.
       const upsertProfile = this.stmt(`
-        INSERT INTO profiles (id, name, created_at_ms, updated_at_ms, creation_order, master_list_frame_json, master_list_scroll_offset, sync_enabled, server_rev, field_timestamps_json)
-        VALUES (?, ?, ?, ?, ?, ?, ?, 1, 0, '{}')
+        INSERT INTO profiles (id, name, created_at_ms, updated_at_ms, creation_order, master_list_frame_json, master_list_scroll_offset, app_bindings_json, sync_enabled, server_rev, field_timestamps_json, extra_fields_json)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 0, '{}', ?)
         ON CONFLICT(id) DO UPDATE SET
           name = excluded.name,
           updated_at_ms = excluded.updated_at_ms,
           creation_order = excluded.creation_order,
           master_list_frame_json = excluded.master_list_frame_json,
-          master_list_scroll_offset = excluded.master_list_scroll_offset;
+          master_list_scroll_offset = excluded.master_list_scroll_offset,
+          app_bindings_json = excluded.app_bindings_json,
+          extra_fields_json = excluded.extra_fields_json;
       `);
       const survivingProfileIds = new Set<string>();
       for (const p of portable.profiles) {
@@ -463,7 +570,44 @@ export class SummonSqliteStore {
           nowMs,
           p.creationOrder,
           JSON.stringify(p.masterListFrame),
-          p.masterListScrollOffset
+          p.masterListScrollOffset,
+          JSON.stringify(p.appBindings ?? []),
+          JSON.stringify(p._unknownFields ?? {})
+        );
+      }
+
+      const upsertZone = this.stmt(`
+        INSERT INTO zones (
+          id, profile_id, title, tint, expanded_frame_json, collapsed_frame_json,
+          is_minimized, minimized_card_ids_json, z_index, server_rev, field_timestamps_json, created_at_ms, updated_at_ms
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '{}', ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          profile_id = excluded.profile_id,
+          title = excluded.title,
+          tint = excluded.tint,
+          expanded_frame_json = excluded.expanded_frame_json,
+          collapsed_frame_json = excluded.collapsed_frame_json,
+          is_minimized = excluded.is_minimized,
+          minimized_card_ids_json = excluded.minimized_card_ids_json,
+          z_index = excluded.z_index,
+          updated_at_ms = excluded.updated_at_ms;
+      `);
+      const survivingZoneIds = new Set<string>();
+      for (const z of portable.zones ?? []) {
+        if (!survivingProfileIds.has(z.profileId)) continue;
+        survivingZoneIds.add(z.id);
+        upsertZone.run(
+          z.id,
+          z.profileId,
+          z.title,
+          z.tint,
+          JSON.stringify(z.expandedFrame),
+          JSON.stringify(z.collapsedFrame),
+          z.isMinimized ? 1 : 0,
+          JSON.stringify(z.minimizedCardIds ?? []),
+          z.zIndex,
+          Date.parse(z.createdAt) || nowMs,
+          Date.parse(z.updatedAt) || nowMs
         );
       }
 
@@ -472,11 +616,11 @@ export class SummonSqliteStore {
           id, profile_id, card_type, title, card_description, segments_json,
           label_mode, show_title_on_card, symbol_name, image_asset_id,
           terminal_directory, terminal_command, terminal_shell, show_mini_terminal,
-          browser_url, browser_expanded_frame_json,
-          background_color_hex, foreground_color_hex, color_preset_id,
+          browser_url, browser_expanded_frame_json, presets_json, type_payload_json,
+          background_color_hex, foreground_color_hex, dark_background_color_hex, dark_foreground_color_hex, color_preset_id,
           is_dedicated_visible, has_been_displayed, frame_json, z_index,
-          sync_mode, server_rev, field_timestamps_json, created_at_ms, updated_at_ms
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced', 0, '{}', ?, ?)
+          sync_mode, server_rev, field_timestamps_json, extra_fields_json, created_at_ms, updated_at_ms
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced', 0, '{}', ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           profile_id = excluded.profile_id,
           card_type = excluded.card_type,
@@ -493,13 +637,18 @@ export class SummonSqliteStore {
           show_mini_terminal = excluded.show_mini_terminal,
           browser_url = excluded.browser_url,
           browser_expanded_frame_json = excluded.browser_expanded_frame_json,
+          presets_json = excluded.presets_json,
+          type_payload_json = excluded.type_payload_json,
           background_color_hex = excluded.background_color_hex,
           foreground_color_hex = excluded.foreground_color_hex,
+          dark_background_color_hex = excluded.dark_background_color_hex,
+          dark_foreground_color_hex = excluded.dark_foreground_color_hex,
           color_preset_id = excluded.color_preset_id,
           is_dedicated_visible = excluded.is_dedicated_visible,
           has_been_displayed = excluded.has_been_displayed,
           frame_json = excluded.frame_json,
           z_index = excluded.z_index,
+          extra_fields_json = excluded.extra_fields_json,
           updated_at_ms = excluded.updated_at_ms;
       `);
       const survivingCardIds = new Set<string>();
@@ -522,13 +671,18 @@ export class SummonSqliteStore {
           c.showMiniTerminalOnCard ? 1 : 0,
           c.browserURL,
           c.browserExpandedFrame ? JSON.stringify(c.browserExpandedFrame) : null,
+          JSON.stringify(c.presets ?? []),
+          JSON.stringify(c.typePayload ?? {}),
           c.backgroundColorHex,
           c.foregroundColorHex,
+          c.darkBackgroundColorHex ?? null,
+          c.darkForegroundColorHex ?? null,
           c.colorPresetId ?? null,
           c.isDedicatedVisible ? 1 : 0,
           c.hasBeenDisplayedOnCanvas ? 1 : 0,
           JSON.stringify(c.frame),
           c.zIndex,
+          JSON.stringify(c._unknownFields ?? {}),
           Date.parse(c.createdAt) || nowMs,
           Date.parse(c.updatedAt) || nowMs
         );
@@ -540,6 +694,14 @@ export class SummonSqliteStore {
       const delCard = this.db.prepare('DELETE FROM cards WHERE id = ?;');
       for (const id of existingCardIds) {
         if (!survivingCardIds.has(id)) delCard.run(id);
+      }
+
+      const existingZoneIds = (
+        this.db.prepare('SELECT id FROM zones;').all() as Array<{ id: string }>
+      ).map((r) => r.id);
+      const delZone = this.db.prepare('DELETE FROM zones WHERE id = ?;');
+      for (const id of existingZoneIds) {
+        if (!survivingZoneIds.has(id)) delZone.run(id);
       }
 
       const existingProfileIds = (
@@ -586,16 +748,30 @@ export class SummonSqliteStore {
 
       // Sync local card overrides & drafts for surviving cards cleanly
       const upsertOverride = this.db.prepare(`
-        INSERT INTO card_local_overrides (card_id, terminal_directory_override, terminal_shell_override)
-        VALUES (?, ?, ?)
+        INSERT INTO card_local_overrides (
+          card_id, terminal_directory_override, terminal_shell_override,
+          bookmarks_by_key_json, last_placeholder_values_json, recent_placeholder_values_json, pinned_state_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(card_id) DO UPDATE SET
           terminal_directory_override = excluded.terminal_directory_override,
-          terminal_shell_override = excluded.terminal_shell_override;
+          terminal_shell_override = excluded.terminal_shell_override,
+          bookmarks_by_key_json = excluded.bookmarks_by_key_json,
+          last_placeholder_values_json = excluded.last_placeholder_values_json,
+          recent_placeholder_values_json = excluded.recent_placeholder_values_json,
+          pinned_state_json = excluded.pinned_state_json;
       `);
       for (const [cardId, ov] of Object.entries(local.cardLocalOverrides)) {
         if (!survivingCardIds.has(cardId)) continue;
-        if (!ov.terminalDirectoryOverride && !ov.terminalShellOverride) continue;
-        upsertOverride.run(cardId, ov.terminalDirectoryOverride ?? null, ov.terminalShellOverride ?? null);
+        if (isCardLocalOverrideEmpty(ov)) continue;
+        upsertOverride.run(
+          cardId,
+          ov.terminalDirectoryOverride ?? null,
+          ov.terminalShellOverride ?? null,
+          JSON.stringify(ov.bookmarksByKey ?? {}),
+          JSON.stringify(ov.lastPlaceholderValues ?? {}),
+          JSON.stringify(ov.recentPlaceholderValues ?? {}),
+          ov.pinnedState ? JSON.stringify(ov.pinnedState) : null
+        );
       }
 
       const upsertDraft = this.db.prepare(`
@@ -639,6 +815,33 @@ export class SummonSqliteStore {
     meta: { serverRev: number; fieldTimestamps: Record<string, number>; deletedAtMs: number | null }
   ): void {
     if (meta.deletedAtMs !== null) {
+      // Preserve any local-only cards inside the deleted remote workspace by converting the workspace
+      // to local-only and deleting only its synced cards; also never leave 0 profiles in the store.
+      const localOnlyCount = Number(
+        (
+          this.stmt("SELECT COUNT(*) AS c FROM cards WHERE profile_id = ? AND sync_mode = 'local_only';").get(profile.id) as
+            | { c?: number }
+            | undefined
+        )?.c ?? 0
+      );
+      if (localOnlyCount > 0) {
+        this.stmt("DELETE FROM cards WHERE profile_id = ? AND sync_mode != 'local_only';").run(profile.id);
+        this.stmt("UPDATE profiles SET sync_enabled = 0, server_rev = 0, field_timestamps_json = '{}' WHERE id = ?;").run(
+          profile.id
+        );
+        return;
+      }
+      const totalProfiles = Number(
+        (this.stmt('SELECT COUNT(*) AS c FROM profiles;').get() as { c?: number } | undefined)?.c ?? 0
+      );
+      if (totalProfiles <= 1) {
+        this.stmt('DELETE FROM cards WHERE profile_id = ?;').run(profile.id);
+        this.stmt('DELETE FROM zones WHERE profile_id = ?;').run(profile.id);
+        this.stmt("UPDATE profiles SET sync_enabled = 0, server_rev = 0, field_timestamps_json = '{}' WHERE id = ?;").run(
+          profile.id
+        );
+        return;
+      }
       this.stmt('DELETE FROM profiles WHERE id = ?;').run(profile.id);
       return;
     }
@@ -646,18 +849,20 @@ export class SummonSqliteStore {
     this.stmt(`
       INSERT INTO profiles (
         id, name, created_at_ms, updated_at_ms, creation_order,
-        master_list_frame_json, master_list_scroll_offset,
-        sync_enabled, server_rev, field_timestamps_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+        master_list_frame_json, master_list_scroll_offset, app_bindings_json,
+        sync_enabled, server_rev, field_timestamps_json, extra_fields_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         name = excluded.name,
         updated_at_ms = excluded.updated_at_ms,
         creation_order = excluded.creation_order,
         master_list_frame_json = excluded.master_list_frame_json,
         master_list_scroll_offset = excluded.master_list_scroll_offset,
+        app_bindings_json = excluded.app_bindings_json,
         sync_enabled = 1,
         server_rev = excluded.server_rev,
-        field_timestamps_json = excluded.field_timestamps_json;
+        field_timestamps_json = excluded.field_timestamps_json,
+        extra_fields_json = excluded.extra_fields_json;
     `).run(
       profile.id,
       profile.name,
@@ -666,8 +871,56 @@ export class SummonSqliteStore {
       profile.creationOrder,
       JSON.stringify(profile.masterListFrame),
       profile.masterListScrollOffset,
+      JSON.stringify(profile.appBindings ?? []),
       meta.serverRev,
-      JSON.stringify(meta.fieldTimestamps)
+      JSON.stringify(meta.fieldTimestamps),
+      JSON.stringify(profile._unknownFields ?? {})
+    );
+  }
+
+  /** Persists a pulled remote Spatial Zone delta directly into `zones` (or deletes it on remote soft-delete). */
+  public applyPulledZone(
+    zone: SpatialZone,
+    meta: { serverRev: number; fieldTimestamps: Record<string, number>; deletedAtMs: number | null }
+  ): void {
+    if (meta.deletedAtMs !== null) {
+      this.stmt('DELETE FROM zones WHERE id = ?;').run(zone.id);
+      return;
+    }
+    const parent = this.stmt('SELECT 1 FROM profiles WHERE id = ?;').get(zone.profileId);
+    if (!parent) return;
+    const nowMs = Date.now();
+    this.stmt(`
+      INSERT INTO zones (
+        id, profile_id, title, tint, expanded_frame_json, collapsed_frame_json,
+        is_minimized, minimized_card_ids_json, z_index, server_rev, field_timestamps_json, created_at_ms, updated_at_ms
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        profile_id = excluded.profile_id,
+        title = excluded.title,
+        tint = excluded.tint,
+        expanded_frame_json = excluded.expanded_frame_json,
+        collapsed_frame_json = excluded.collapsed_frame_json,
+        is_minimized = excluded.is_minimized,
+        minimized_card_ids_json = excluded.minimized_card_ids_json,
+        z_index = excluded.z_index,
+        server_rev = excluded.server_rev,
+        field_timestamps_json = excluded.field_timestamps_json,
+        updated_at_ms = excluded.updated_at_ms;
+    `).run(
+      zone.id,
+      zone.profileId,
+      zone.title,
+      zone.tint,
+      JSON.stringify(zone.expandedFrame),
+      JSON.stringify(zone.collapsedFrame),
+      zone.isMinimized ? 1 : 0,
+      JSON.stringify(zone.minimizedCardIds ?? []),
+      zone.zIndex,
+      meta.serverRev,
+      JSON.stringify(meta.fieldTimestamps),
+      Date.parse(zone.createdAt) || nowMs,
+      Date.parse(zone.updatedAt) || nowMs
     );
   }
 
@@ -688,11 +941,11 @@ export class SummonSqliteStore {
         id, profile_id, card_type, title, card_description, segments_json,
         label_mode, show_title_on_card, symbol_name, image_asset_id,
         terminal_directory, terminal_command, terminal_shell, show_mini_terminal,
-        browser_url, browser_expanded_frame_json,
-        background_color_hex, foreground_color_hex, color_preset_id,
+        browser_url, browser_expanded_frame_json, presets_json, type_payload_json,
+        background_color_hex, foreground_color_hex, dark_background_color_hex, dark_foreground_color_hex, color_preset_id,
         is_dedicated_visible, has_been_displayed, frame_json, z_index,
-        sync_mode, server_rev, field_timestamps_json, created_at_ms, updated_at_ms
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced', ?, ?, ?, ?)
+        sync_mode, server_rev, field_timestamps_json, extra_fields_json, created_at_ms, updated_at_ms
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced', ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         profile_id = excluded.profile_id,
         card_type = excluded.card_type,
@@ -709,8 +962,12 @@ export class SummonSqliteStore {
         show_mini_terminal = excluded.show_mini_terminal,
         browser_url = excluded.browser_url,
         browser_expanded_frame_json = excluded.browser_expanded_frame_json,
+        presets_json = excluded.presets_json,
+        type_payload_json = excluded.type_payload_json,
         background_color_hex = excluded.background_color_hex,
         foreground_color_hex = excluded.foreground_color_hex,
+        dark_background_color_hex = excluded.dark_background_color_hex,
+        dark_foreground_color_hex = excluded.dark_foreground_color_hex,
         color_preset_id = excluded.color_preset_id,
         is_dedicated_visible = excluded.is_dedicated_visible,
         has_been_displayed = excluded.has_been_displayed,
@@ -719,6 +976,7 @@ export class SummonSqliteStore {
         sync_mode = 'synced',
         server_rev = excluded.server_rev,
         field_timestamps_json = excluded.field_timestamps_json,
+        extra_fields_json = excluded.extra_fields_json,
         updated_at_ms = excluded.updated_at_ms;
     `).run(
       card.id,
@@ -737,8 +995,12 @@ export class SummonSqliteStore {
       card.showMiniTerminalOnCard ? 1 : 0,
       card.browserURL,
       card.browserExpandedFrame ? JSON.stringify(card.browserExpandedFrame) : null,
+      JSON.stringify(card.presets ?? []),
+      JSON.stringify(card.typePayload ?? {}),
       card.backgroundColorHex,
       card.foregroundColorHex,
+      card.darkBackgroundColorHex ?? null,
+      card.darkForegroundColorHex ?? null,
       card.colorPresetId ?? null,
       card.isDedicatedVisible ? 1 : 0,
       card.hasBeenDisplayedOnCanvas ? 1 : 0,
@@ -746,6 +1008,7 @@ export class SummonSqliteStore {
       card.zIndex,
       meta.serverRev,
       JSON.stringify(meta.fieldTimestamps),
+      JSON.stringify(card._unknownFields ?? {}),
       Date.parse(card.createdAt) || nowMs,
       Date.parse(card.updatedAt) || nowMs
     );
@@ -880,45 +1143,99 @@ export class SummonSqliteStore {
       return { portable: fresh.portable, local: fresh.local, syncMetadata: meta };
     }
 
-    const profiles: Profile[] = profileRows.map((r) => ({
-      id: String(r.id),
-      name: String(r.name),
-      createdAt: new Date(Number(r.created_at_ms)).toISOString(),
-      creationOrder: Number(r.creation_order),
-      masterListFrame: JSON.parse(String(r.master_list_frame_json)),
-      masterListScrollOffset: Number(r.master_list_scroll_offset),
-    }));
+    const parseUnknownFields = (raw: unknown): Record<string, unknown> | undefined => {
+      if (typeof raw !== 'string' || !raw || raw === '{}') return undefined;
+      try {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Object.keys(parsed).length > 0) {
+          return parsed as Record<string, unknown>;
+        }
+      } catch {
+        // Ignore malformed extra fields
+      }
+      return undefined;
+    };
 
-    const cardRows = this.db.prepare('SELECT * FROM cards;').all() as Array<Record<string, unknown>>;
-    const cards: Card[] = cardRows.map((r) => ({
+    const profiles: Profile[] = profileRows.map((r) => {
+      const extras = parseUnknownFields(r.extra_fields_json);
+      return {
+        id: String(r.id),
+        name: String(r.name),
+        createdAt: new Date(Number(r.created_at_ms)).toISOString(),
+        creationOrder: Number(r.creation_order),
+        masterListFrame: JSON.parse(String(r.master_list_frame_json)),
+        masterListScrollOffset: Number(r.master_list_scroll_offset),
+        appBindings: JSON.parse(String(r.app_bindings_json ?? '[]')),
+        ...(extras ? { _unknownFields: extras } : {}),
+      };
+    });
+
+    const zoneRows = this.db
+      .prepare('SELECT * FROM zones ORDER BY z_index ASC, created_at_ms ASC;')
+      .all() as Array<Record<string, unknown>>;
+    const zones: SpatialZone[] = zoneRows.map((r) => ({
       id: String(r.id),
       profileId: String(r.profile_id),
-      cardType: String(r.card_type) as Card['cardType'],
       title: String(r.title),
-      cardDescription: String(r.card_description ?? ''),
-      segments: JSON.parse(String(r.segments_json ?? '[]')),
-      labelMode: String(r.label_mode ?? 'text') as Card['labelMode'],
-      showTitleOnCard: Number(r.show_title_on_card) !== 0,
-      symbolName: r.symbol_name ? String(r.symbol_name) : null,
-      imageAssetId: r.image_asset_id ? String(r.image_asset_id) : null,
-      terminalDirectory: String(r.terminal_directory ?? ''),
-      terminalCommand: String(r.terminal_command ?? ''),
-      terminalShell: r.terminal_shell ? String(r.terminal_shell) : null,
-      showMiniTerminalOnCard: Number(r.show_mini_terminal) !== 0,
-      browserURL: String(r.browser_url ?? 'https://google.com'),
-      browserExpandedFrame: r.browser_expanded_frame_json
-        ? JSON.parse(String(r.browser_expanded_frame_json))
-        : null,
-      backgroundColorHex: String(r.background_color_hex),
-      foregroundColorHex: String(r.foreground_color_hex),
-      colorPresetId: r.color_preset_id ? String(r.color_preset_id) : null,
-      isDedicatedVisible: Number(r.is_dedicated_visible) !== 0,
-      hasBeenDisplayedOnCanvas: Number(r.has_been_displayed) !== 0,
-      frame: JSON.parse(String(r.frame_json)),
+      tint: String(r.tint ?? 'neutral') as SpatialZoneTint,
+      expandedFrame: JSON.parse(String(r.expanded_frame_json)),
+      collapsedFrame: JSON.parse(String(r.collapsed_frame_json)),
+      isMinimized: Number(r.is_minimized ?? 0) !== 0,
+      minimizedCardIds: JSON.parse(String(r.minimized_card_ids_json ?? '[]')),
       zIndex: Number(r.z_index ?? 0),
       createdAt: new Date(Number(r.created_at_ms)).toISOString(),
       updatedAt: new Date(Number(r.updated_at_ms)).toISOString(),
     }));
+
+    const cardRows = this.db.prepare('SELECT * FROM cards;').all() as Array<Record<string, unknown>>;
+    const cards: Card[] = cardRows.map((r) => {
+      const rawPayloadStr = String(r.type_payload_json ?? '{}');
+      let parsedPayload: Card['typePayload'] = null;
+      if (rawPayloadStr && rawPayloadStr !== '{}') {
+        try {
+          const parsed = JSON.parse(rawPayloadStr);
+          if (parsed && typeof parsed === 'object' && Object.keys(parsed).length > 0) {
+            parsedPayload = parsed;
+          }
+        } catch {
+          parsedPayload = null;
+        }
+      }
+      return {
+        id: String(r.id),
+        profileId: String(r.profile_id),
+        cardType: String(r.card_type) as Card['cardType'],
+        title: String(r.title),
+        cardDescription: String(r.card_description ?? ''),
+        segments: JSON.parse(String(r.segments_json ?? '[]')),
+        labelMode: String(r.label_mode ?? 'text') as Card['labelMode'],
+        showTitleOnCard: Number(r.show_title_on_card) !== 0,
+        symbolName: r.symbol_name ? String(r.symbol_name) : null,
+        imageAssetId: r.image_asset_id ? String(r.image_asset_id) : null,
+        terminalDirectory: String(r.terminal_directory ?? ''),
+        terminalCommand: String(r.terminal_command ?? ''),
+        terminalShell: r.terminal_shell ? String(r.terminal_shell) : null,
+        showMiniTerminalOnCard: Number(r.show_mini_terminal) !== 0,
+        browserURL: String(r.browser_url ?? 'https://google.com'),
+        browserExpandedFrame: r.browser_expanded_frame_json
+          ? JSON.parse(String(r.browser_expanded_frame_json))
+          : null,
+        presets: JSON.parse(String(r.presets_json ?? '[]')),
+        typePayload: parsedPayload,
+        backgroundColorHex: String(r.background_color_hex),
+        foregroundColorHex: String(r.foreground_color_hex),
+        darkBackgroundColorHex: r.dark_background_color_hex ? String(r.dark_background_color_hex) : null,
+        darkForegroundColorHex: r.dark_foreground_color_hex ? String(r.dark_foreground_color_hex) : null,
+        colorPresetId: r.color_preset_id ? String(r.color_preset_id) : null,
+        isDedicatedVisible: Number(r.is_dedicated_visible) !== 0,
+        hasBeenDisplayedOnCanvas: Number(r.has_been_displayed) !== 0,
+        frame: JSON.parse(String(r.frame_json)),
+        zIndex: Number(r.z_index ?? 0),
+        createdAt: new Date(Number(r.created_at_ms)).toISOString(),
+        updatedAt: new Date(Number(r.updated_at_ms)).toISOString(),
+        ...(parseUnknownFields(r.extra_fields_json) ? { _unknownFields: parseUnknownFields(r.extra_fields_json) } : {}),
+      };
+    });
 
     const themeRows = this.stmt(
       'SELECT payload_json FROM custom_themes ORDER BY created_at_ms ASC;'
@@ -940,13 +1257,21 @@ export class SummonSqliteStore {
       : { ...decodePortableSettings({}), customThemes };
 
     const overrideRows = this.db
-      .prepare('SELECT card_id, terminal_directory_override, terminal_shell_override FROM card_local_overrides;')
+      .prepare(`
+        SELECT card_id, terminal_directory_override, terminal_shell_override,
+               bookmarks_by_key_json, last_placeholder_values_json, recent_placeholder_values_json, pinned_state_json
+        FROM card_local_overrides;
+      `)
       .all() as Array<Record<string, unknown>>;
     const cardLocalOverrides: Record<string, CardLocalOverride> = {};
     for (const o of overrideRows) {
       cardLocalOverrides[String(o.card_id)] = {
         terminalDirectoryOverride: o.terminal_directory_override ? String(o.terminal_directory_override) : undefined,
         terminalShellOverride: o.terminal_shell_override ? String(o.terminal_shell_override) : undefined,
+        bookmarksByKey: JSON.parse(String(o.bookmarks_by_key_json ?? '{}')),
+        lastPlaceholderValues: JSON.parse(String(o.last_placeholder_values_json ?? '{}')),
+        recentPlaceholderValues: JSON.parse(String(o.recent_placeholder_values_json ?? '{}')),
+        pinnedState: o.pinned_state_json ? JSON.parse(String(o.pinned_state_json)) : null,
       };
     }
 
@@ -973,28 +1298,39 @@ export class SummonSqliteStore {
           defaultTerminalShell: localRow.default_terminal_shell ? String(localRow.default_terminal_shell) : null,
           terminalCtrlCCopiesWhenSelected: Number(localRow.terminal_ctrl_c_copies_selected) !== 0,
           lastSelectedProfileId: localRow.last_selected_profile_id ? String(localRow.last_selected_profile_id) : profiles[0].id,
+          holdToPeekEnabled: localRow.hold_to_peek_enabled !== undefined ? Number(localRow.hold_to_peek_enabled) !== 0 : true,
+          holdToPeekThresholdMs: Number(localRow.hold_to_peek_ms ?? 550),
+          peekShortcutsByOS: JSON.parse(String(localRow.peek_shortcuts_by_os_json ?? '{}')),
+          autoSwitchProfiles: localRow.auto_switch_profiles !== undefined ? Number(localRow.auto_switch_profiles) !== 0 : true,
+          restorePinsOnLaunch: localRow.restore_pins_on_launch !== undefined ? Number(localRow.restore_pins_on_launch) !== 0 : true,
+          customCLIAgents: JSON.parse(String(localRow.custom_cli_agents_json ?? '[]')),
+          hasCompletedOnboarding: Number(localRow.has_completed_onboarding ?? 0) !== 0,
+          developerMode: Number(localRow.developer_mode ?? 0) !== 0,
           cardLocalOverrides,
           drafts,
         }
       : { ...createDefaultLocalDeviceSettings(profiles[0].id), cardLocalOverrides, drafts };
 
     return {
-      portable: { schemaVersion: CURRENT_SCHEMA_VERSION, profiles, cards, settings },
+      portable: { schemaVersion: CURRENT_SCHEMA_VERSION, profiles, zones, cards, settings },
       local,
       syncMetadata: this.getSyncMetadata(),
     };
   }
 
   public getSyncMetadata(): LocalSyncDeviceMetadata {
-    const r = this.db
-      .prepare('SELECT * FROM local_device_state WHERE singleton_id = 1;')
-      .get() as Record<string, unknown> | undefined;
-    const ps = this.db
-      .prepare('SELECT sync_active_appearance FROM portable_settings WHERE singleton_id = 1;')
-      .get() as { sync_active_appearance?: number } | undefined;
+    if (this.cachedSyncMetadata) {
+      return { ...this.cachedSyncMetadata };
+    }
+    const r = this.stmt('SELECT * FROM local_device_state WHERE singleton_id = 1;').get() as
+      | Record<string, unknown>
+      | undefined;
+    const ps = this.stmt('SELECT sync_active_appearance FROM portable_settings WHERE singleton_id = 1;').get() as
+      | { sync_active_appearance?: number }
+      | undefined;
 
     if (!r) {
-      return {
+      const fresh: LocalSyncDeviceMetadata = {
         deviceId: newUpperUUID(),
         ownerUserId: null,
         syncActiveAppearance: Number(ps?.sync_active_appearance ?? 0) !== 0,
@@ -1002,14 +1338,18 @@ export class SummonSqliteStore {
         syncCursor: 0,
         lastSyncedAtMs: null,
         cachedPlan: 'basic',
+        cachedProUnlocked: false,
         cachedTrialEndsAtMs: null,
         cachedEntitlementStatus: 'inactive',
         cachedEntitlementSource: 'none',
+        cachedPeriodEndMs: null,
         cachedArchiveUntilMs: null,
       };
+      // Do not permanently cache an unsaved generated deviceId until written
+      return fresh;
     }
 
-    return {
+    const loaded: LocalSyncDeviceMetadata = {
       deviceId: String(r.device_id),
       ownerUserId: r.owner_user_id ? String(r.owner_user_id) : null,
       syncActiveAppearance: Number(ps?.sync_active_appearance ?? 0) !== 0,
@@ -1017,21 +1357,27 @@ export class SummonSqliteStore {
       syncCursor: Number(r.sync_cursor ?? 0),
       lastSyncedAtMs: r.last_synced_at_ms != null ? Number(r.last_synced_at_ms) : null,
       cachedPlan: String(r.cached_plan ?? 'basic') as 'basic' | 'pro',
+      cachedProUnlocked: Number(r.cached_pro_unlocked ?? 0) !== 0,
       cachedTrialEndsAtMs: r.cached_trial_ends_at_ms != null ? Number(r.cached_trial_ends_at_ms) : null,
       cachedEntitlementStatus: String(r.cached_entitlement_status ?? 'inactive') as LocalSyncDeviceMetadata['cachedEntitlementStatus'],
       cachedEntitlementSource: String(r.cached_entitlement_source ?? 'none') as LocalSyncDeviceMetadata['cachedEntitlementSource'],
+      cachedPeriodEndMs: r.cached_period_end_ms != null ? Number(r.cached_period_end_ms) : null,
       cachedArchiveUntilMs: r.cached_archive_until_ms != null ? Number(r.cached_archive_until_ms) : null,
     };
+    this.cachedDeviceId = loaded.deviceId;
+    this.cachedSyncMetadata = loaded;
+    return { ...loaded };
   }
 
   public updateSyncMetadata(meta: LocalSyncDeviceMetadata): void {
     this.cachedDeviceId = meta.deviceId;
+    this.cachedSyncMetadata = { ...meta };
     this.stmt(`
       INSERT INTO local_device_state (
         singleton_id, device_id, owner_user_id, shortcuts_by_os_json, shortcut_local_override,
-        sync_cursor, last_synced_at_ms, cached_plan, cached_trial_ends_at_ms,
-        cached_entitlement_status, cached_entitlement_source, cached_archive_until_ms
-      ) VALUES (1, ?, ?, '{}', ?, ?, ?, ?, ?, ?, ?, ?)
+        sync_cursor, last_synced_at_ms, cached_plan, cached_pro_unlocked, cached_trial_ends_at_ms,
+        cached_entitlement_status, cached_entitlement_source, cached_period_end_ms, cached_archive_until_ms
+      ) VALUES (1, ?, ?, '{}', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(singleton_id) DO UPDATE SET
         device_id = excluded.device_id,
         owner_user_id = excluded.owner_user_id,
@@ -1039,9 +1385,11 @@ export class SummonSqliteStore {
         sync_cursor = excluded.sync_cursor,
         last_synced_at_ms = excluded.last_synced_at_ms,
         cached_plan = excluded.cached_plan,
+        cached_pro_unlocked = excluded.cached_pro_unlocked,
         cached_trial_ends_at_ms = excluded.cached_trial_ends_at_ms,
         cached_entitlement_status = excluded.cached_entitlement_status,
         cached_entitlement_source = excluded.cached_entitlement_source,
+        cached_period_end_ms = excluded.cached_period_end_ms,
         cached_archive_until_ms = excluded.cached_archive_until_ms;
     `).run(
       meta.deviceId,
@@ -1050,14 +1398,100 @@ export class SummonSqliteStore {
       meta.syncCursor,
       meta.lastSyncedAtMs,
       meta.cachedPlan,
+      meta.cachedProUnlocked ? 1 : 0,
       meta.cachedTrialEndsAtMs,
       meta.cachedEntitlementStatus,
       meta.cachedEntitlementSource,
+      meta.cachedPeriodEndMs ?? null,
       meta.cachedArchiveUntilMs
     );
     this.stmt('UPDATE portable_settings SET sync_active_appearance = ? WHERE singleton_id = 1;').run(
       meta.syncActiveAppearance ? 1 : 0
     );
+  }
+
+  /**
+   * Enqueues all local synced workspaces, Spatial Zones, cards, and custom themes into `sync_outbox`
+   * for Scenario A initial upload when signing into an empty cloud account.
+   */
+  public enqueueAllSyncedEntitiesForInitialUpload(): number {
+    const { portable } = this.loadWorkspace();
+    const syncedProfileIds = new Set(
+      (this.stmt('SELECT id FROM profiles WHERE sync_enabled = 1;').all() as Array<{ id: string }>).map((r) => r.id)
+    );
+    const syncedCardIds = new Set(
+      (this.stmt("SELECT id FROM cards WHERE sync_mode != 'local_only';").all() as Array<{ id: string }>).map(
+        (r) => r.id
+      )
+    );
+    const nowMs = Date.now();
+    let count = 0;
+    this.runInTransaction(() => {
+      for (const profile of portable.profiles) {
+        if (!syncedProfileIds.has(profile.id)) continue;
+        this.enqueueOutbox({
+          mutationId: newUpperUUID(),
+          entityType: 'workspace',
+          entityId: profile.id,
+          operation: 'upsert',
+          changedFields: ['name', 'creationOrder', 'masterListFrame', 'appBindings'],
+          payloadJSON: JSON.stringify(profile),
+          baseRev: this.getProfileServerRev(profile.id),
+          clientTimestampMs: nowMs,
+          retryCount: 0,
+          nextRetryAtMs: 0,
+        });
+        count += 1;
+      }
+      for (const zone of portable.zones ?? []) {
+        if (!syncedProfileIds.has(zone.profileId)) continue;
+        this.enqueueOutbox({
+          mutationId: newUpperUUID(),
+          entityType: 'zone',
+          entityId: zone.id,
+          operation: 'upsert',
+          changedFields: ['title', 'tint', 'frame', 'minimized'],
+          payloadJSON: JSON.stringify(zone),
+          baseRev: this.getZoneServerRev(zone.id),
+          clientTimestampMs: nowMs,
+          retryCount: 0,
+          nextRetryAtMs: 0,
+        });
+        count += 1;
+      }
+      for (const card of portable.cards) {
+        if (!syncedProfileIds.has(card.profileId) || !syncedCardIds.has(card.id)) continue;
+        this.enqueueOutbox({
+          mutationId: newUpperUUID(),
+          entityType: 'card',
+          entityId: card.id,
+          operation: 'upsert',
+          changedFields: [...ALL_CARD_FIELD_GROUPS],
+          payloadJSON: JSON.stringify(card),
+          baseRev: this.getCardServerRev(card.id),
+          clientTimestampMs: nowMs,
+          retryCount: 0,
+          nextRetryAtMs: 0,
+        });
+        count += 1;
+      }
+      for (const theme of portable.settings.customThemes) {
+        this.enqueueOutbox({
+          mutationId: newUpperUUID(),
+          entityType: 'custom_theme',
+          entityId: theme.id,
+          operation: 'upsert',
+          changedFields: ['name', 'tokens'],
+          payloadJSON: JSON.stringify(theme),
+          baseRev: this.getCustomThemeServerRev(theme.id),
+          clientTimestampMs: nowMs,
+          retryCount: 0,
+          nextRetryAtMs: 0,
+        });
+        count += 1;
+      }
+    });
+    return count;
   }
 
   public clearAllOutbox(): void {
@@ -1067,6 +1501,7 @@ export class SummonSqliteStore {
   public resetAllSyncRevisionsToZero(): void {
     this.runInTransaction(() => {
       this.stmt("UPDATE profiles SET server_rev = 0, field_timestamps_json = '{}';").run();
+      this.stmt("UPDATE zones SET server_rev = 0, field_timestamps_json = '{}';").run();
       this.stmt("UPDATE cards SET server_rev = 0, field_timestamps_json = '{}';").run();
       this.stmt("UPDATE custom_themes SET server_rev = 0, field_timestamps_json = '{}';").run();
       this.stmt("UPDATE portable_settings SET server_rev = 0, field_timestamps_json = '{}';").run();
@@ -1080,15 +1515,17 @@ export class SummonSqliteStore {
     this.stmt(`
         INSERT INTO profiles (
           id, name, created_at_ms, updated_at_ms, creation_order,
-          master_list_frame_json, master_list_scroll_offset,
-          sync_enabled, server_rev, field_timestamps_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 0, '{}')
+          master_list_frame_json, master_list_scroll_offset, app_bindings_json,
+          sync_enabled, server_rev, field_timestamps_json, extra_fields_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 0, '{}', ?)
         ON CONFLICT(id) DO UPDATE SET
           name = excluded.name,
           updated_at_ms = excluded.updated_at_ms,
           creation_order = excluded.creation_order,
           master_list_frame_json = excluded.master_list_frame_json,
-          master_list_scroll_offset = excluded.master_list_scroll_offset;
+          master_list_scroll_offset = excluded.master_list_scroll_offset,
+          app_bindings_json = excluded.app_bindings_json,
+          extra_fields_json = excluded.extra_fields_json;
       `).run(
       profile.id,
       profile.name,
@@ -1096,12 +1533,50 @@ export class SummonSqliteStore {
       nowMs,
       profile.creationOrder,
       JSON.stringify(profile.masterListFrame),
-      profile.masterListScrollOffset
+      profile.masterListScrollOffset,
+      JSON.stringify(profile.appBindings ?? []),
+      JSON.stringify(profile._unknownFields ?? {})
     );
   }
 
   public deleteProfileRow(profileId: string): void {
     this.stmt('DELETE FROM profiles WHERE id = ?;').run(profileId);
+  }
+
+  public upsertZoneRow(zone: SpatialZone): void {
+    const nowMs = Date.now();
+    this.stmt(`
+        INSERT INTO zones (
+          id, profile_id, title, tint, expanded_frame_json, collapsed_frame_json,
+          is_minimized, minimized_card_ids_json, z_index, server_rev, field_timestamps_json, created_at_ms, updated_at_ms
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '{}', ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          profile_id = excluded.profile_id,
+          title = excluded.title,
+          tint = excluded.tint,
+          expanded_frame_json = excluded.expanded_frame_json,
+          collapsed_frame_json = excluded.collapsed_frame_json,
+          is_minimized = excluded.is_minimized,
+          minimized_card_ids_json = excluded.minimized_card_ids_json,
+          z_index = excluded.z_index,
+          updated_at_ms = excluded.updated_at_ms;
+      `).run(
+      zone.id,
+      zone.profileId,
+      zone.title,
+      zone.tint,
+      JSON.stringify(zone.expandedFrame),
+      JSON.stringify(zone.collapsedFrame),
+      zone.isMinimized ? 1 : 0,
+      JSON.stringify(zone.minimizedCardIds ?? []),
+      zone.zIndex,
+      Date.parse(zone.createdAt) || nowMs,
+      Date.parse(zone.updatedAt) || nowMs
+    );
+  }
+
+  public deleteZoneRow(zoneId: string): void {
+    this.stmt('DELETE FROM zones WHERE id = ?;').run(zoneId);
   }
 
   public upsertCardRow(card: Card): void {
@@ -1111,11 +1586,11 @@ export class SummonSqliteStore {
           id, profile_id, card_type, title, card_description, segments_json,
           label_mode, show_title_on_card, symbol_name, image_asset_id,
           terminal_directory, terminal_command, terminal_shell, show_mini_terminal,
-          browser_url, browser_expanded_frame_json,
-          background_color_hex, foreground_color_hex, color_preset_id,
+          browser_url, browser_expanded_frame_json, presets_json, type_payload_json,
+          background_color_hex, foreground_color_hex, dark_background_color_hex, dark_foreground_color_hex, color_preset_id,
           is_dedicated_visible, has_been_displayed, frame_json, z_index,
-          sync_mode, server_rev, field_timestamps_json, created_at_ms, updated_at_ms
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced', 0, '{}', ?, ?)
+          sync_mode, server_rev, field_timestamps_json, extra_fields_json, created_at_ms, updated_at_ms
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced', 0, '{}', ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           profile_id = excluded.profile_id,
           card_type = excluded.card_type,
@@ -1132,13 +1607,18 @@ export class SummonSqliteStore {
           show_mini_terminal = excluded.show_mini_terminal,
           browser_url = excluded.browser_url,
           browser_expanded_frame_json = excluded.browser_expanded_frame_json,
+          presets_json = excluded.presets_json,
+          type_payload_json = excluded.type_payload_json,
           background_color_hex = excluded.background_color_hex,
           foreground_color_hex = excluded.foreground_color_hex,
+          dark_background_color_hex = excluded.dark_background_color_hex,
+          dark_foreground_color_hex = excluded.dark_foreground_color_hex,
           color_preset_id = excluded.color_preset_id,
           is_dedicated_visible = excluded.is_dedicated_visible,
           has_been_displayed = excluded.has_been_displayed,
           frame_json = excluded.frame_json,
           z_index = excluded.z_index,
+          extra_fields_json = excluded.extra_fields_json,
           updated_at_ms = excluded.updated_at_ms;
       `).run(
       card.id,
@@ -1157,13 +1637,18 @@ export class SummonSqliteStore {
       card.showMiniTerminalOnCard ? 1 : 0,
       card.browserURL,
       card.browserExpandedFrame ? JSON.stringify(card.browserExpandedFrame) : null,
+      JSON.stringify(card.presets ?? []),
+      JSON.stringify(card.typePayload ?? {}),
       card.backgroundColorHex,
       card.foregroundColorHex,
+      card.darkBackgroundColorHex ?? null,
+      card.darkForegroundColorHex ?? null,
       card.colorPresetId ?? null,
       card.isDedicatedVisible ? 1 : 0,
       card.hasBeenDisplayedOnCanvas ? 1 : 0,
       JSON.stringify(card.frame),
       card.zIndex,
+      JSON.stringify(card._unknownFields ?? {}),
       Date.parse(card.createdAt) || nowMs,
       Date.parse(card.updatedAt) || nowMs
     );
@@ -1171,6 +1656,10 @@ export class SummonSqliteStore {
 
   public deleteCardRow(cardId: string): void {
     this.stmt('DELETE FROM cards WHERE id = ?;').run(cardId);
+  }
+
+  public setCardSyncEnabled(cardId: string, enabled: boolean): void {
+    this.stmt('UPDATE cards SET sync_mode = ? WHERE id = ?;').run(enabled ? 'synced' : 'local_only', cardId);
   }
 
   public savePortableSettingsRow(settings: PortableSettings): void {
@@ -1213,17 +1702,31 @@ export class SummonSqliteStore {
   }
 
   public upsertCardLocalOverrideRow(cardId: string, override: CardLocalOverride | null): void {
-    if (!override || (!override.terminalDirectoryOverride && !override.terminalShellOverride)) {
+    if (isCardLocalOverrideEmpty(override)) {
       this.stmt('DELETE FROM card_local_overrides WHERE card_id = ?;').run(cardId);
       return;
     }
     this.stmt(`
-        INSERT INTO card_local_overrides (card_id, terminal_directory_override, terminal_shell_override)
-        VALUES (?, ?, ?)
+        INSERT INTO card_local_overrides (
+          card_id, terminal_directory_override, terminal_shell_override,
+          bookmarks_by_key_json, last_placeholder_values_json, recent_placeholder_values_json, pinned_state_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(card_id) DO UPDATE SET
           terminal_directory_override = excluded.terminal_directory_override,
-          terminal_shell_override = excluded.terminal_shell_override;
-      `).run(cardId, override.terminalDirectoryOverride ?? null, override.terminalShellOverride ?? null);
+          terminal_shell_override = excluded.terminal_shell_override,
+          bookmarks_by_key_json = excluded.bookmarks_by_key_json,
+          last_placeholder_values_json = excluded.last_placeholder_values_json,
+          recent_placeholder_values_json = excluded.recent_placeholder_values_json,
+          pinned_state_json = excluded.pinned_state_json;
+      `).run(
+      cardId,
+      override!.terminalDirectoryOverride ?? null,
+      override!.terminalShellOverride ?? null,
+      JSON.stringify(override!.bookmarksByKey ?? {}),
+      JSON.stringify(override!.lastPlaceholderValues ?? {}),
+      JSON.stringify(override!.recentPlaceholderValues ?? {}),
+      override!.pinnedState ? JSON.stringify(override!.pinnedState) : null
+    );
   }
 
   public upsertCardDraftRow(draft: CardDraft): void {
@@ -1255,6 +1758,13 @@ export class SummonSqliteStore {
     return Number(row?.server_rev ?? 0);
   }
 
+  public getZoneServerRev(zoneId: string): number {
+    const row = this.stmt('SELECT server_rev FROM zones WHERE id = ?;').get(zoneId) as
+      | { server_rev?: number }
+      | undefined;
+    return Number(row?.server_rev ?? 0);
+  }
+
   public getCustomThemeServerRev(themeId: string): number {
     const row = this.stmt('SELECT server_rev FROM custom_themes WHERE id = ?;').get(themeId) as
       | { server_rev?: number }
@@ -1279,6 +1789,8 @@ export class SummonSqliteStore {
       this.stmt('UPDATE cards SET server_rev = MAX(server_rev, ?) WHERE id = ?;').run(serverRev, entityId);
     } else if (entityType === 'workspace') {
       this.stmt('UPDATE profiles SET server_rev = MAX(server_rev, ?) WHERE id = ?;').run(serverRev, entityId);
+    } else if (entityType === 'zone') {
+      this.stmt('UPDATE zones SET server_rev = MAX(server_rev, ?) WHERE id = ?;').run(serverRev, entityId);
     } else if (entityType === 'custom_theme') {
       this.stmt('UPDATE custom_themes SET server_rev = MAX(server_rev, ?) WHERE id = ?;').run(serverRev, entityId);
     } else if (entityType === 'preferences') {
@@ -1673,7 +2185,7 @@ export class SummonSqliteStore {
     });
   }
 
-  /** Returns the union of every SHA-256 `imageAssetId` across live `cards`, `card_revisions`, `trash_items`, and `sync_outbox`. */
+  /** Returns the union of every SHA-256 `imageAssetId` and `File Board` Managed Vault `assetSha256` across live `cards`, `card_revisions`, `trash_items`, and `sync_outbox`. */
   public allReferencedImageAssetIds(): Set<string> {
     const ids = new Set<string>();
     const live = this.db
@@ -1685,15 +2197,19 @@ export class SummonSqliteStore {
 
     const extractFromParsed = (obj: unknown) => {
       if (!obj || typeof obj !== 'object') return;
+      if (Array.isArray(obj)) {
+        for (const item of obj) extractFromParsed(item);
+        return;
+      }
       const rec = obj as Record<string, unknown>;
       if (typeof rec.imageAssetId === 'string' && isValidAssetId(rec.imageAssetId)) {
         ids.add(rec.imageAssetId);
       }
-      if (rec.snapshot && typeof rec.snapshot === 'object') {
-        extractFromParsed(rec.snapshot);
+      if (typeof rec.assetSha256 === 'string' && isValidAssetId(rec.assetSha256)) {
+        ids.add(rec.assetSha256);
       }
-      if (Array.isArray(rec.cards)) {
-        for (const c of rec.cards) extractFromParsed(c);
+      for (const val of Object.values(rec)) {
+        if (val && typeof val === 'object') extractFromParsed(val);
       }
     };
 
@@ -1709,15 +2225,19 @@ export class SummonSqliteStore {
     };
 
     collectFiltered(
-      `SELECT snapshot_json FROM card_revisions WHERE snapshot_json LIKE '%"imageAssetId"%';`,
+      `SELECT type_payload_json FROM cards WHERE type_payload_json LIKE '%"assetSha256"%';`,
+      'type_payload_json'
+    );
+    collectFiltered(
+      `SELECT snapshot_json FROM card_revisions WHERE snapshot_json LIKE '%"imageAssetId"%' OR snapshot_json LIKE '%"assetSha256"%';`,
       'snapshot_json'
     );
     collectFiltered(
-      `SELECT snapshot_json FROM trash_items WHERE snapshot_json LIKE '%"imageAssetId"%';`,
+      `SELECT snapshot_json FROM trash_items WHERE snapshot_json LIKE '%"imageAssetId"%' OR snapshot_json LIKE '%"assetSha256"%';`,
       'snapshot_json'
     );
     collectFiltered(
-      `SELECT payload_json FROM sync_outbox WHERE entity_type IN ('card','trash','revision') AND payload_json LIKE '%"imageAssetId"%';`,
+      `SELECT payload_json FROM sync_outbox WHERE entity_type IN ('card','trash','revision') AND (payload_json LIKE '%"imageAssetId"%' OR payload_json LIKE '%"assetSha256"%');`,
       'payload_json'
     );
     return ids;
@@ -1725,13 +2245,17 @@ export class SummonSqliteStore {
 
   private saveLocalAndSyncMetaInternal(local: LocalDeviceSettings, meta: LocalSyncDeviceMetadata): void {
     this.cachedDeviceId = meta.deviceId;
+    this.cachedSyncMetadata = { ...meta };
     this.stmt(`
       INSERT INTO local_device_state (
         singleton_id, device_id, owner_user_id, shortcuts_by_os_json, shortcut_local_override,
         launch_at_login, show_in_dock_or_taskbar, auto_paste_enabled, default_terminal_shell,
-        terminal_ctrl_c_copies_selected, last_selected_profile_id, sync_cursor, last_synced_at_ms,
-        cached_plan, cached_trial_ends_at_ms, cached_entitlement_status, cached_entitlement_source, cached_archive_until_ms
-      ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        terminal_ctrl_c_copies_selected, last_selected_profile_id,
+        hold_to_peek_enabled, hold_to_peek_ms, peek_shortcuts_by_os_json,
+        auto_switch_profiles, restore_pins_on_launch, custom_cli_agents_json, has_completed_onboarding, developer_mode,
+        sync_cursor, last_synced_at_ms,
+        cached_plan, cached_pro_unlocked, cached_trial_ends_at_ms, cached_entitlement_status, cached_entitlement_source, cached_period_end_ms, cached_archive_until_ms
+      ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(singleton_id) DO UPDATE SET
         device_id = excluded.device_id,
         owner_user_id = excluded.owner_user_id,
@@ -1743,12 +2267,22 @@ export class SummonSqliteStore {
         default_terminal_shell = excluded.default_terminal_shell,
         terminal_ctrl_c_copies_selected = excluded.terminal_ctrl_c_copies_selected,
         last_selected_profile_id = excluded.last_selected_profile_id,
+        hold_to_peek_enabled = excluded.hold_to_peek_enabled,
+        hold_to_peek_ms = excluded.hold_to_peek_ms,
+        peek_shortcuts_by_os_json = excluded.peek_shortcuts_by_os_json,
+        auto_switch_profiles = excluded.auto_switch_profiles,
+        restore_pins_on_launch = excluded.restore_pins_on_launch,
+        custom_cli_agents_json = excluded.custom_cli_agents_json,
+        has_completed_onboarding = excluded.has_completed_onboarding,
+        developer_mode = excluded.developer_mode,
         sync_cursor = excluded.sync_cursor,
         last_synced_at_ms = excluded.last_synced_at_ms,
         cached_plan = excluded.cached_plan,
+        cached_pro_unlocked = excluded.cached_pro_unlocked,
         cached_trial_ends_at_ms = excluded.cached_trial_ends_at_ms,
         cached_entitlement_status = excluded.cached_entitlement_status,
         cached_entitlement_source = excluded.cached_entitlement_source,
+        cached_period_end_ms = excluded.cached_period_end_ms,
         cached_archive_until_ms = excluded.cached_archive_until_ms;
     `).run(
       meta.deviceId,
@@ -1761,12 +2295,22 @@ export class SummonSqliteStore {
       local.defaultTerminalShell,
       local.terminalCtrlCCopiesWhenSelected ? 1 : 0,
       local.lastSelectedProfileId,
+      (local.holdToPeekEnabled ?? true) ? 1 : 0,
+      local.holdToPeekThresholdMs ?? 550,
+      JSON.stringify(local.peekShortcutsByOS ?? {}),
+      (local.autoSwitchProfiles ?? true) ? 1 : 0,
+      (local.restorePinsOnLaunch ?? true) ? 1 : 0,
+      JSON.stringify(local.customCLIAgents ?? []),
+      local.hasCompletedOnboarding ? 1 : 0,
+      local.developerMode ? 1 : 0,
       meta.syncCursor,
       meta.lastSyncedAtMs,
       meta.cachedPlan,
+      meta.cachedProUnlocked ? 1 : 0,
       meta.cachedTrialEndsAtMs,
       meta.cachedEntitlementStatus,
       meta.cachedEntitlementSource,
+      meta.cachedPeriodEndMs ?? null,
       meta.cachedArchiveUntilMs
     );
   }

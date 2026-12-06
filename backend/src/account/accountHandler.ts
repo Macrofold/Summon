@@ -1,3 +1,4 @@
+import * as crypto from 'node:crypto';
 import type { Auth0ManagementService } from '../auth/auth0Management';
 import { assertFreshAuth } from '../auth/jwtVerifier';
 import {
@@ -12,10 +13,12 @@ import type { ObjectStorageService } from '../sync/assetsHandler';
 import {
   serializeCardWire,
   serializeCustomThemeWire,
-  serializeWorkspaceWire
+  serializeWorkspaceWire,
+  serializeZoneWire
 } from '../sync/serializers';
 import {
   SYNC_QUOTAS,
+  isValidUuid,
   normalizeUuid,
   toIsoWholeSecond,
   type AssetRow,
@@ -26,7 +29,8 @@ import {
   type DeviceRow,
   type UserPreferencesRow,
   type UserRow,
-  type WorkspaceRow
+  type WorkspaceRow,
+  type ZoneRow
 } from '../types';
 
 function serializeDevice(row: DeviceRow, currentDeviceId: string | null): Record<string, unknown> {
@@ -186,6 +190,9 @@ export async function handleRegisterDevice(params: {
   if (!deviceIdRaw) {
     throw Errors.badRequest('MISSING_DEVICE_ID', 'deviceId is required.');
   }
+  if (!isValidUuid(deviceIdRaw)) {
+    throw Errors.badRequest('INVALID_UUID', 'deviceId must be a valid UUID.');
+  }
 
   const deviceId = normalizeUuid(deviceIdRaw);
   const existingRes = await params.db.query<DeviceRow>(
@@ -269,6 +276,9 @@ export async function handleRenameDevice(params: {
     throw Errors.badRequest('INVALID_DEVICE_NAME', 'deviceName must be between 1 and 100 characters.');
   }
 
+  if (!isValidUuid(params.deviceId)) {
+    throw Errors.badRequest('INVALID_UUID', 'deviceId must be a valid UUID.');
+  }
   const res = await params.db.query<DeviceRow>(
     `/* query:devices.rename */
      UPDATE devices SET device_name = $3
@@ -289,6 +299,9 @@ export async function handleRevokeDevice(params: {
   now?: Date;
 }): Promise<{ revoked: true; deviceId: string }> {
   const now = params.now ?? new Date();
+  if (!isValidUuid(params.deviceId)) {
+    throw Errors.badRequest('INVALID_UUID', 'deviceId must be a valid UUID.');
+  }
   const targetId = normalizeUuid(params.deviceId);
   const res = await params.db.query<DeviceRow>(
     `/* query:devices.revokeOne */
@@ -312,11 +325,11 @@ export async function handleRevokeOtherDevices(params: {
   now?: Date;
 }): Promise<{ revokedCount: number }> {
   const now = params.now ?? new Date();
-  const keepId = params.keepDeviceId
-    ? normalizeUuid(params.keepDeviceId)
-    : params.ctx.deviceId
-      ? normalizeUuid(params.ctx.deviceId)
-      : null;
+  const rawKeep = params.keepDeviceId ?? params.ctx.deviceId ?? null;
+  if (rawKeep && !isValidUuid(rawKeep)) {
+    throw Errors.badRequest('INVALID_UUID', 'keepDeviceId must be a valid UUID.');
+  }
+  const keepId = rawKeep ? normalizeUuid(rawKeep) : null;
 
   const res = await params.db.query<DeviceRow>(
     `/* query:devices.revokeOthers */
@@ -377,6 +390,12 @@ export async function handleAccountExport(params: {
     [params.ctx.userId]
   );
 
+  const zonesRes = await params.db.query<ZoneRow>(
+    `/* query:zones.listLiveByOwner */
+     SELECT * FROM zones WHERE owner_user_id = $1 AND deleted_at IS NULL`,
+    [params.ctx.userId]
+  );
+
   const themesRes = await params.db.query<CustomThemeRow>(
     `/* query:custom_themes.listLiveByOwner */
      SELECT * FROM custom_themes WHERE owner_user_id = $1 AND deleted_at IS NULL`,
@@ -389,36 +408,65 @@ export async function handleAccountExport(params: {
     [params.ctx.userId]
   );
 
-  // Collect all unique referenced label-image SHA-256 hashes and embed as Base64 PNGs.
-  const assetHashes = Array.from(
-    new Set(
-      cardsRes.rows
-        .map((c) => c.image_asset_id?.trim().toLowerCase())
-        .filter((h): h is string => Boolean(h && /^[0-9a-f]{64}$/.test(h)))
-    )
-  );
+  // Collect all unique referenced label-image SHA-256 hashes AND File Board Managed Vault hashes.
+  const labelAssetHashSet = new Set<string>();
+  const vaultAssetHashSet = new Set<string>();
+  const shaRe = /^[0-9a-f]{64}$/;
+  for (const c of cardsRes.rows) {
+    const imgHash = c.image_asset_id?.trim().toLowerCase();
+    if (imgHash && shaRe.test(imgHash)) {
+      labelAssetHashSet.add(imgHash);
+    }
+    if (c.card_type === 'file_board' && c.type_payload && Array.isArray(c.type_payload.items)) {
+      for (const item of c.type_payload.items as Array<Record<string, unknown>>) {
+        const rawHash =
+          typeof item?.assetSha256 === 'string'
+            ? item.assetSha256
+            : typeof item?.vaultAssetHash === 'string'
+              ? item.vaultAssetHash
+              : '';
+        const vHash = rawHash.trim().toLowerCase();
+        if (vHash && shaRe.test(vHash)) {
+          vaultAssetHashSet.add(vHash);
+        }
+      }
+    }
+  }
+  const allAssetHashes = Array.from(new Set([...labelAssetHashSet, ...vaultAssetHashSet]));
 
   const embeddedAssets: Record<string, string> = {};
-  if (assetHashes.length > 0) {
+  const embeddedVaultAssets: Record<string, { base64: string; mimeType: string; fileExt: string }> = {};
+  if (allAssetHashes.length > 0) {
     const assetsRes = await params.db.query<AssetRow>(
       `/* query:assets.findByOwnerAndHashes */
        SELECT * FROM assets WHERE owner_user_id = $1 AND sha256 = ANY($2::char(64)[])`,
-      [params.ctx.userId, assetHashes]
+      [params.ctx.userId, allAssetHashes]
     );
 
-    // Fetch S3 PNG buffers with bounded concurrency (10 at a time) so large icon libraries avoid serial timeout stalls.
+    // Fetch S3 asset buffers with bounded concurrency (10 at a time) so large libraries avoid serial timeout stalls.
     const CONCURRENCY = 10;
     for (let i = 0; i < assetsRes.rows.length; i += CONCURRENCY) {
       const slice = assetsRes.rows.slice(i, i + CONCURRENCY);
       const buffers = await Promise.all(
         slice.map(async (asset) => ({
           hash: asset.sha256.trim().toLowerCase(),
+          mimeType: asset.mime_type ?? 'image/png',
+          fileExt: asset.file_ext ?? 'png',
           buf: await params.storage.getObjectBuffer(asset.s3_key)
         }))
       );
       for (const item of buffers) {
-        if (item.buf) {
-          embeddedAssets[item.hash] = item.buf.toString('base64');
+        if (!item.buf) continue;
+        const b64 = item.buf.toString('base64');
+        if (labelAssetHashSet.has(item.hash)) {
+          embeddedAssets[item.hash] = b64;
+        }
+        if (vaultAssetHashSet.has(item.hash)) {
+          embeddedVaultAssets[item.hash] = {
+            base64: b64,
+            mimeType: item.mimeType,
+            fileExt: item.fileExt
+          };
         }
       }
     }
@@ -433,7 +481,7 @@ export async function handleAccountExport(params: {
   const appearancePayload =
     Object.keys(mergedAppearance).length > 0 ? mergedAppearance : null;
 
-  return {
+  const exportDocument: Record<string, unknown> = {
     format: 'summon-export',
     exportVersion: 1,
     schemaVersion: 1,
@@ -443,6 +491,14 @@ export async function handleAccountExport(params: {
     sanitized: false,
     profiles: wsRes.rows.map((w) => {
       const wire = serializeWorkspaceWire(w);
+      delete wire.serverRev;
+      delete wire.fieldTimestamps;
+      delete wire.deletedAt;
+      delete wire.deletedByDeviceId;
+      return wire;
+    }),
+    zones: zonesRes.rows.map((z) => {
+      const wire = serializeZoneWire(z);
       delete wire.serverRev;
       delete wire.fieldTimestamps;
       delete wire.deletedAt;
@@ -465,6 +521,29 @@ export async function handleAccountExport(params: {
       delete wire.deletedAt;
       return wire;
     }),
-    embeddedAssets
+    embeddedAssets,
+    ...(Object.keys(embeddedVaultAssets).length > 0 ? { embeddedVaultAssets } : {})
   };
+
+  // AWS Lambda synchronous responses cap at 6 MB. For large exports (> 4 MB), stage to temporary S3
+  // (`exports/<id>/...`, auto-expired after 1 day via bucket lifecycle rule) and return a presigned URL.
+  const INLINE_EXPORT_LIMIT_BYTES = 4 * 1024 * 1024;
+  if (params.storage.putObjectBuffer) {
+    const serialized = Buffer.from(JSON.stringify(exportDocument), 'utf8');
+    if (serialized.byteLength > INLINE_EXPORT_LIMIT_BYTES) {
+      const datePart = now.toISOString().slice(0, 10);
+      const fileName = `Summon-Workspace-${datePart}.summon.json`;
+      const exportKey = `exports/${params.ctx.userId.toUpperCase()}/${datePart}-${crypto.randomUUID()}.summon.json`;
+      await params.storage.putObjectBuffer(exportKey, serialized, 'application/json; charset=utf-8');
+      const downloadUrl = await params.storage.presignGet(exportKey, SYNC_QUOTAS.PRESIGN_TTL_SECONDS);
+      return {
+        downloadUrl,
+        expiresInSeconds: SYNC_QUOTAS.PRESIGN_TTL_SECONDS,
+        fileName,
+        byteSize: serialized.byteLength
+      };
+    }
+  }
+
+  return exportDocument;
 }

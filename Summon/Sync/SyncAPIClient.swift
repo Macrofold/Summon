@@ -354,6 +354,13 @@ public struct PulledPreferencesDelta: Codable, Equatable, Sendable {
         case ergonomics, activeAppearance, shortcutsByOS, serverRev
     }
 
+    private struct DynamicCodingKey: CodingKey {
+        var stringValue: String
+        var intValue: Int?
+        init?(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { self.stringValue = "\(intValue)"; self.intValue = intValue }
+    }
+
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         if let decodedErg = try? c.decodeIfPresent(SyncedErgonomics.self, forKey: .ergonomics),
@@ -362,8 +369,11 @@ public struct PulledPreferencesDelta: Codable, Equatable, Sendable {
         } else {
             self.ergonomics = nil
         }
-        // Tolerate empty `{}` object from backend when opt-in appearance sync has never been pushed.
-        if let decoded = try? c.decodeIfPresent(PortableSettings.self, forKey: .activeAppearance),
+        // Strictly ignore empty `{}` objects from the backend when opt-in appearance sync has never been pushed;
+        // otherwise `PortableSettings.init(from:)` would fill default `themeId = "studio"` and reset the user's theme!
+        if let nested = try? c.nestedContainer(keyedBy: DynamicCodingKey.self, forKey: .activeAppearance),
+           !nested.allKeys.isEmpty,
+           let decoded = try? c.decode(PortableSettings.self, forKey: .activeAppearance),
            !decoded.themeId.isEmpty {
             self.activeAppearance = decoded
         } else {
@@ -523,8 +533,57 @@ public struct PulledTrashWire: Codable, Equatable, Sendable {
     }
 }
 
+/// Decodes canonical flat Spatial Zone objects returned by `GET /v1/sync/pull`.
+public struct PulledZoneDelta: Codable, Equatable, Sendable {
+    public var zone: SpatialZone
+    public var serverRev: Int64
+    public var deletedAtMs: Int64?
+    public var fieldTimestamps: [String: Int64]
+
+    public init(
+        zone: SpatialZone,
+        serverRev: Int64,
+        deletedAtMs: Int64? = nil,
+        fieldTimestamps: [String: Int64] = [:]
+    ) {
+        self.zone = zone
+        self.serverRev = serverRev
+        self.deletedAtMs = deletedAtMs
+        self.fieldTimestamps = fieldTimestamps
+    }
+
+    private enum MetaKeys: String, CodingKey {
+        case serverRev, deletedAt, deletedAtMs, fieldTimestamps
+    }
+
+    public init(from decoder: Decoder) throws {
+        self.zone = try SpatialZone(from: decoder)
+        let meta = try decoder.container(keyedBy: MetaKeys.self)
+        self.serverRev = (try? meta.decode(Int64.self, forKey: .serverRev)) ?? 1
+        if let ms = try? meta.decodeIfPresent(Int64.self, forKey: .deletedAtMs) {
+            self.deletedAtMs = ms
+        } else if let isoDate = try? meta.decodeIfPresent(Date.self, forKey: .deletedAt) {
+            self.deletedAtMs = SummonSQLiteStore.ms(from: isoDate)
+        } else {
+            self.deletedAtMs = nil
+        }
+        self.fieldTimestamps = (try? meta.decode([String: Int64].self, forKey: .fieldTimestamps)) ?? [:]
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        try zone.encode(to: encoder)
+        var meta = encoder.container(keyedBy: MetaKeys.self)
+        try meta.encode(serverRev, forKey: .serverRev)
+        if let deletedAtMs {
+            try meta.encode(SummonSQLiteStore.date(fromMs: deletedAtMs), forKey: .deletedAt)
+        }
+        try meta.encode(fieldTimestamps, forKey: .fieldTimestamps)
+    }
+}
+
 public struct SyncPullChanges: Codable, Equatable, Sendable {
     public var workspaces: [PulledWorkspaceDelta]
+    public var zones: [PulledZoneDelta]
     public var cards: [PulledCardDelta]
     public var customThemes: [PulledCustomThemeDelta]
     public var preferences: PulledPreferencesDelta?
@@ -534,6 +593,7 @@ public struct SyncPullChanges: Codable, Equatable, Sendable {
 
     public init(
         workspaces: [PulledWorkspaceDelta] = [],
+        zones: [PulledZoneDelta] = [],
         cards: [PulledCardDelta] = [],
         customThemes: [PulledCustomThemeDelta] = [],
         preferences: PulledPreferencesDelta? = nil,
@@ -542,6 +602,7 @@ public struct SyncPullChanges: Codable, Equatable, Sendable {
         purgedTrashIds: [UUID] = []
     ) {
         self.workspaces = workspaces
+        self.zones = zones
         self.cards = cards
         self.customThemes = customThemes
         self.preferences = preferences
@@ -551,12 +612,13 @@ public struct SyncPullChanges: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case workspaces, cards, customThemes, preferences, revisions, trash
+        case workspaces, zones, cards, customThemes, preferences, revisions, trash
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.workspaces = (try? c.decode([PulledWorkspaceDelta].self, forKey: .workspaces)) ?? []
+        self.zones = (try? c.decode([PulledZoneDelta].self, forKey: .zones)) ?? []
         self.cards = (try? c.decode([PulledCardDelta].self, forKey: .cards)) ?? []
         self.customThemes = (try? c.decode([PulledCustomThemeDelta].self, forKey: .customThemes)) ?? []
         self.preferences = try? c.decodeIfPresent(PulledPreferencesDelta.self, forKey: .preferences)
@@ -580,6 +642,20 @@ public struct SyncPullResponse: Codable, Equatable, Sendable {
     }
 }
 
+public struct AssetUploadDescriptor: Codable, Equatable, Sendable {
+    public var sha256: String
+    public var byteSize: Int
+    public var mimeType: String
+    public var fileExt: String
+
+    public init(sha256: String, byteSize: Int, mimeType: String = "image/png", fileExt: String = "png") {
+        self.sha256 = sha256
+        self.byteSize = byteSize
+        self.mimeType = mimeType
+        self.fileExt = fileExt
+    }
+}
+
 public struct AssetPresignUploadItem: Codable, Equatable, Sendable {
     public var sha256: String
     public var putUrl: String
@@ -593,6 +669,15 @@ public struct AssetPresignUploadResponse: Codable, Equatable, Sendable {
 public struct AssetPresignDownloadItem: Codable, Equatable, Sendable {
     public var sha256: String
     public var getUrl: String
+    public var mimeType: String?
+    public var fileExt: String?
+
+    public init(sha256: String, getUrl: String, mimeType: String? = nil, fileExt: String? = nil) {
+        self.sha256 = sha256
+        self.getUrl = getUrl
+        self.mimeType = mimeType
+        self.fileExt = fileExt
+    }
 }
 
 public struct AssetPresignDownloadResponse: Codable, Equatable, Sendable {
@@ -611,12 +696,32 @@ public protocol SyncAPIClientProtocol: Sendable {
     func pushMutations(accessToken: String, deviceId: String, mutations: [SyncPushWireMutation]) async throws -> SyncPushResponse
     func pullChanges(accessToken: String, deviceId: String, cursor: Int64, limit: Int) async throws -> SyncPullResponse
     func presignAssetUploads(accessToken: String, deviceId: String, items: [(sha256: String, byteSize: Int)]) async throws -> AssetPresignUploadResponse
+    func presignAssetUploads(accessToken: String, deviceId: String, descriptors: [AssetUploadDescriptor]) async throws -> AssetPresignUploadResponse
     func presignAssetDownloads(accessToken: String, deviceId: String, sha256s: [String]) async throws -> AssetPresignDownloadResponse
     func uploadBinaryToPresignedURL(_ url: URL, data: Data) async throws
+    func uploadBinaryToPresignedURL(_ url: URL, data: Data, contentType: String) async throws
     func downloadBinaryFromPresignedURL(_ url: URL) async throws -> Data
     func verifyAppleTransaction(accessToken: String, deviceId: String, signedTransactionJWS: String) async throws -> EntitlementState
     func resendVerificationEmail(accessToken: String, deviceId: String) async throws
     func deleteAccount(accessToken: String, deviceId: String) async throws
+}
+
+public extension SyncAPIClientProtocol {
+    func presignAssetUploads(
+        accessToken: String,
+        deviceId: String,
+        descriptors: [AssetUploadDescriptor]
+    ) async throws -> AssetPresignUploadResponse {
+        try await presignAssetUploads(
+            accessToken: accessToken,
+            deviceId: deviceId,
+            items: descriptors.map { ($0.sha256, $0.byteSize) }
+        )
+    }
+
+    func uploadBinaryToPresignedURL(_ url: URL, data: Data, contentType: String) async throws {
+        try await uploadBinaryToPresignedURL(url, data: data)
+    }
 }
 
 /// Concrete `URLSession` client targeting `https://api.getsummon.app/v1`.
@@ -701,14 +806,21 @@ public final class SyncAPIClient: SyncAPIClientProtocol, @unchecked Sendable {
     }
 
     public func presignAssetUploads(accessToken: String, deviceId: String, items: [(sha256: String, byteSize: Int)]) async throws -> AssetPresignUploadResponse {
-        struct Item: Encodable { let sha256: String; let byteSize: Int }
-        struct Req: Encodable { let assets: [Item] }
+        try await presignAssetUploads(
+            accessToken: accessToken,
+            deviceId: deviceId,
+            descriptors: items.map { AssetUploadDescriptor(sha256: $0.sha256, byteSize: $0.byteSize) }
+        )
+    }
+
+    public func presignAssetUploads(accessToken: String, deviceId: String, descriptors: [AssetUploadDescriptor]) async throws -> AssetPresignUploadResponse {
+        struct Req: Encodable { let assets: [AssetUploadDescriptor] }
         return try await sendJSON(
             path: "assets/presign-upload",
             method: "POST",
             accessToken: accessToken,
             deviceId: deviceId,
-            body: Req(assets: items.map { Item(sha256: $0.sha256, byteSize: $0.byteSize) })
+            body: Req(assets: descriptors)
         )
     }
 
@@ -718,9 +830,13 @@ public final class SyncAPIClient: SyncAPIClientProtocol, @unchecked Sendable {
     }
 
     public func uploadBinaryToPresignedURL(_ url: URL, data: Data) async throws {
+        try await uploadBinaryToPresignedURL(url, data: data, contentType: "image/png")
+    }
+
+    public func uploadBinaryToPresignedURL(_ url: URL, data: Data, contentType: String) async throws {
         var req = URLRequest(url: url)
         req.httpMethod = "PUT"
-        req.setValue("image/png", forHTTPHeaderField: "Content-Type")
+        req.setValue(contentType, forHTTPHeaderField: "Content-Type")
         let (_, response) = try await session.upload(for: req, from: data)
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
             throw SyncAPIError.serverError(status: (response as? HTTPURLResponse)?.statusCode ?? 0, message: "Asset upload failed")

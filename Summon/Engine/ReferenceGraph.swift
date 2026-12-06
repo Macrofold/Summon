@@ -18,6 +18,7 @@ public enum ReferenceRejectionReason: Equatable, Hashable, Sendable, LocalizedEr
     case missingTarget(targetId: UUID)
     case crossProfile(targetTitle: String?)
     case sourceCardMissing
+    case unsupportedTargetType(targetTitle: String, cardType: CardType)
 
     public var errorDescription: String? {
         switch self {
@@ -34,6 +35,8 @@ public enum ReferenceRejectionReason: Equatable, Hashable, Sendable, LocalizedEr
             return "Cannot reference a card from another profile"
         case .sourceCardMissing:
             return "Current card is unavailable"
+        case .unsupportedTargetType(_, let cardType):
+            return "\(cardType.displayName) cards cannot be embedded as @ text references"
         }
     }
 
@@ -52,6 +55,8 @@ public enum ReferenceRejectionReason: Equatable, Hashable, Sendable, LocalizedEr
             return "Cross-profile live references are not allowed."
         case .sourceCardMissing:
             return "The target card cannot be modified because it no longer exists."
+        case .unsupportedTargetType(let targetTitle, let cardType):
+            return "“\(targetTitle)” is a \(cardType.displayName) card and does not produce embeddable @ text output."
         }
     }
 }
@@ -67,10 +72,8 @@ public enum ReferenceGraph {
         var entries: [BacklinkEntry] = []
         for card in cards where card.profileId == profileId {
             var count = 0
-            for segment in card.segments {
-                if case .reference(let ref) = segment, ref.targetCardId == targetCardId {
-                    count += 1
-                }
+            for outgoingId in card.allOutgoingReferencedCardIds where outgoingId == targetCardId {
+                count += 1
             }
             if count > 0 {
                 entries.append(BacklinkEntry(parentCard: card, occurrenceCount: count))
@@ -80,12 +83,13 @@ public enum ReferenceGraph {
     }
 
     /// Validates whether `sourceCardId` (owned by `profileId`) may add/restore a reference to `targetCardId` (§8.3).
-    /// Applies identity, existence, same-profile ownership, self-reference, and transitive cycle checks.
+    /// Applies identity, existence, same-profile ownership, self-reference, optional prose-target check, and transitive cycle checks.
     public static func validateReference(
         from sourceCardId: UUID,
         to targetCardId: UUID,
         in profileId: UUID,
-        cardsById: [UUID: Card]
+        cardsById: [UUID: Card],
+        requireProseReferenceTarget: Bool = false
     ) -> ReferenceRejectionReason? {
         guard let source = cardsById[sourceCardId], source.profileId == profileId else {
             return .sourceCardMissing
@@ -99,6 +103,9 @@ public enum ReferenceGraph {
         if sourceCardId == targetCardId {
             return .selfReference
         }
+        if requireProseReferenceTarget && !CardBehaviorRegistry.descriptor(for: target.cardType).isProseReferenceTarget {
+            return .unsupportedTargetType(targetTitle: target.title, cardType: target.cardType)
+        }
 
         // Check if targetCardId can already reach sourceCardId via outgoing references (BFS).
         if canReach(from: targetCardId, destination: sourceCardId, in: profileId, cardsById: cardsById) {
@@ -107,12 +114,13 @@ public enum ReferenceGraph {
         return nil
     }
 
-    /// Validates all references within a segment array for insertion/restoration into `sourceCardId`.
+    /// Validates all references within a prose segment array (`Snippet`, `AI Task`, `Launcher` Shortcut input).
     public static func validateSegments(
         _ segments: [ContentSegment],
         for sourceCardId: UUID,
         in profileId: UUID,
-        cardsById: [UUID: Card]
+        cardsById: [UUID: Card],
+        requireProseReferenceTarget: Bool = true
     ) -> ReferenceRejectionReason? {
         var checkedTargets = Set<UUID>()
         for segment in segments {
@@ -123,7 +131,33 @@ public enum ReferenceGraph {
                 from: sourceCardId,
                 to: ref.targetCardId,
                 in: profileId,
-                cardsById: cardsById
+                cardsById: cardsById,
+                requireProseReferenceTarget: requireProseReferenceTarget
+            ) {
+                return rejection
+            }
+        }
+        return nil
+    }
+
+    /// Validates all outgoing card links across `Checklist`, `Macro`, `AI Task`, `Launcher`, or `Snippet` payloads.
+    public static func validateOutgoingReferences(
+        _ targetCardIds: [UUID],
+        for sourceCardId: UUID,
+        in profileId: UUID,
+        cardsById: [UUID: Card],
+        requireProseReferenceTarget: Bool = false
+    ) -> ReferenceRejectionReason? {
+        var checkedTargets = Set<UUID>()
+        for targetId in targetCardIds {
+            if checkedTargets.contains(targetId) { continue }
+            checkedTargets.insert(targetId)
+            if let rejection = validateReference(
+                from: sourceCardId,
+                to: targetId,
+                in: profileId,
+                cardsById: cardsById,
+                requireProseReferenceTarget: requireProseReferenceTarget
             ) {
                 return rejection
             }
@@ -147,13 +181,12 @@ public enum ReferenceGraph {
             head += 1
             if !visited.insert(current).inserted { continue }
             guard let card = cardsById[current], card.profileId == profileId else { continue }
-            for segment in card.segments {
-                guard case .reference(let ref) = segment else { continue }
-                if ref.targetCardId == destination {
+            for targetId in card.allOutgoingReferencedCardIds {
+                if targetId == destination {
                     return true
                 }
-                if !visited.contains(ref.targetCardId) {
-                    queue.append(ref.targetCardId)
+                if !visited.contains(targetId) {
+                    queue.append(targetId)
                 }
             }
         }

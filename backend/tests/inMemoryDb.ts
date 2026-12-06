@@ -13,7 +13,8 @@ import type {
   UserPreferencesRow,
   UserRow,
   WorkspaceActivityRow,
-  WorkspaceRow
+  WorkspaceRow,
+  ZoneRow
 } from '../src/types';
 
 interface AppliedMutationRow {
@@ -29,6 +30,7 @@ export interface InMemorySchemaState {
   entitlements: EntitlementRow[];
   devices: DeviceRow[];
   workspaces: WorkspaceRow[];
+  zones: ZoneRow[];
   cards: CardRow[];
   customThemes: CustomThemeRow[];
   userPreferences: UserPreferencesRow[];
@@ -47,6 +49,7 @@ function createEmptyState(): InMemorySchemaState {
     entitlements: [],
     devices: [],
     workspaces: [],
+    zones: [],
     cards: [],
     customThemes: [],
     userPreferences: [],
@@ -117,6 +120,7 @@ export class InMemoryDbPool implements DbPool {
     this.state.entitlements = this.state.entitlements.filter((r) => !eqId(r.user_id, userId));
     this.state.devices = this.state.devices.filter((r) => !eqId(r.user_id, userId));
     this.state.workspaces = this.state.workspaces.filter((r) => !eqId(r.owner_user_id, userId));
+    this.state.zones = this.state.zones.filter((r) => !eqId(r.owner_user_id, userId));
     this.state.cards = this.state.cards.filter((r) => !eqId(r.owner_user_id, userId));
     this.state.customThemes = this.state.customThemes.filter((r) => !eqId(r.owner_user_id, userId));
     this.state.userPreferences = this.state.userPreferences.filter((r) => !eqId(r.user_id, userId));
@@ -129,11 +133,16 @@ export class InMemoryDbPool implements DbPool {
   }
 
   private cascadeDeleteWorkspace(wsId: string): void {
+    this.state.zones = this.state.zones.filter((z) => !eqId(z.workspace_id, wsId));
     this.state.cards = this.state.cards.filter((c) => !eqId(c.workspace_id, wsId));
   }
 
   private execute(tag: string, p: unknown[]): unknown[] {
     switch (tag) {
+      // ── locks ────────────────────────────────────────────────────────────
+      case 'locks.userSync':
+        return [];
+
       // ── users ────────────────────────────────────────────────────────────
       case 'users.findById':
         return this.state.users.filter((u) => eqId(u.id, String(p[0])));
@@ -254,7 +263,9 @@ export class InMemoryDbPool implements DbPool {
 
       case 'entitlements.findByAppleOriginalTxId':
         return this.state.entitlements.filter(
-          (e) => e.apple_original_transaction_id === String(p[0])
+          (e) =>
+            e.apple_original_transaction_id === String(p[0]) ||
+            e.apple_pro_original_transaction_id === String(p[0])
         );
 
       case 'entitlements.findByStripeSubscriptionId':
@@ -262,6 +273,11 @@ export class InMemoryDbPool implements DbPool {
 
       case 'entitlements.findByStripeCustomerId':
         return this.state.entitlements.filter((e) => e.stripe_customer_id === String(p[0]));
+
+      case 'entitlements.findByStripeProPaymentIntentId':
+        return this.state.entitlements.filter(
+          (e) => e.stripe_pro_payment_intent_id === String(p[0])
+        );
 
       case 'entitlements.insertDefault': {
         const existing = this.state.entitlements.find((e) => eqId(e.user_id, String(p[0])));
@@ -296,6 +312,10 @@ export class InMemoryDbPool implements DbPool {
 
       case 'entitlements.upsertBilling': {
         const userId = String(p[0]);
+        const unlockPro = Boolean(p[10]);
+        const paymentIntentId = (p[11] as string | null | undefined) ?? null;
+        const revokePermanentPro = Boolean(p[12]);
+        const appleProTxId = (p[13] as string | null | undefined) ?? null;
         let row = this.state.entitlements.find((e) => eqId(e.user_id, userId));
         if (!row) {
           row = {
@@ -303,9 +323,12 @@ export class InMemoryDbPool implements DbPool {
             plan: p[1] as EntitlementRow['plan'],
             source: p[2] as EntitlementRow['source'],
             status: p[3] as EntitlementRow['status'],
+            pro_unlocked_permanently: revokePermanentPro ? false : unlockPro,
             stripe_customer_id: (p[4] as string | null) ?? null,
             stripe_subscription_id: (p[5] as string | null) ?? null,
+            stripe_pro_payment_intent_id: revokePermanentPro ? null : paymentIntentId,
             apple_original_transaction_id: (p[6] as string | null) ?? null,
+            apple_pro_original_transaction_id: revokePermanentPro ? null : appleProTxId,
             current_period_end: (p[7] as string | null) ?? null,
             cloud_archive_until: (p[8] as string | null) ?? null,
             updated_at: String(p[9])
@@ -315,8 +338,18 @@ export class InMemoryDbPool implements DbPool {
           row.plan = p[1] as EntitlementRow['plan'];
           row.source = p[2] as EntitlementRow['source'];
           row.status = p[3] as EntitlementRow['status'];
+          row.pro_unlocked_permanently = revokePermanentPro
+            ? false
+            : Boolean(row.pro_unlocked_permanently) || unlockPro;
           if (p[4] !== null && p[4] !== undefined) row.stripe_customer_id = String(p[4]);
           if (p[5] !== null && p[5] !== undefined) row.stripe_subscription_id = String(p[5]);
+          if (revokePermanentPro) {
+            row.stripe_pro_payment_intent_id = null;
+            row.apple_pro_original_transaction_id = null;
+          } else {
+            if (paymentIntentId !== null) row.stripe_pro_payment_intent_id = paymentIntentId;
+            if (appleProTxId !== null) row.apple_pro_original_transaction_id = appleProTxId;
+          }
           if (p[6] !== null && p[6] !== undefined) row.apple_original_transaction_id = String(p[6]);
           row.current_period_end = (p[7] as string | null) ?? null;
           if (p[8] !== null && p[8] !== undefined) row.cloud_archive_until = String(p[8]);
@@ -449,13 +482,14 @@ export class InMemoryDbPool implements DbPool {
           creation_order: Number(p[3]),
           master_list_frame: p[4] as WorkspaceRow['master_list_frame'],
           master_list_scroll_offset: Number(p[5]),
-          extra_fields: (p[6] as Record<string, unknown>) ?? {},
+          app_bindings: (typeof p[6] === 'string' ? JSON.parse(p[6]) : p[6]) ?? [],
+          extra_fields: (p[7] as Record<string, unknown>) ?? {},
           server_rev: 1,
-          field_timestamps: (p[7] as Record<string, unknown>) ?? {},
+          field_timestamps: (p[8] as Record<string, unknown>) ?? {},
           deleted_at: null,
           deleted_by_device_id: null,
-          created_at: String(p[8]),
-          updated_at: String(p[9])
+          created_at: String(p[9]),
+          updated_at: String(p[10])
         };
         this.state.workspaces.push(row);
         return [row];
@@ -470,12 +504,13 @@ export class InMemoryDbPool implements DbPool {
         w.creation_order = Number(p[3]);
         w.master_list_frame = p[4] as WorkspaceRow['master_list_frame'];
         w.master_list_scroll_offset = Number(p[5]);
-        w.extra_fields = (p[6] as Record<string, unknown>) ?? {};
-        w.server_rev = Number(p[7]);
-        w.field_timestamps = (p[8] as Record<string, unknown>) ?? {};
+        w.app_bindings = (typeof p[6] === 'string' ? JSON.parse(p[6]) : p[6]) ?? [];
+        w.extra_fields = (p[7] as Record<string, unknown>) ?? {};
+        w.server_rev = Number(p[8]);
+        w.field_timestamps = (p[9] as Record<string, unknown>) ?? {};
         w.deleted_at = null;
         w.deleted_by_device_id = null;
-        w.updated_at = String(p[9]);
+        w.updated_at = String(p[10]);
         return [w];
       }
 
@@ -538,6 +573,143 @@ export class InMemoryDbPool implements DbPool {
         return match;
       }
 
+      // ── zones ────────────────────────────────────────────────────────────
+      case 'zones.findByIdAndOwner':
+        return this.state.zones.filter(
+          (z) => eqId(z.id, String(p[0])) && eqId(z.owner_user_id, String(p[1]))
+        );
+
+      case 'zones.findByOwnerAndIds': {
+        const ids = (p[1] as string[]).map((id) => id.toUpperCase());
+        return this.state.zones.filter(
+          (z) => eqId(z.owner_user_id, String(p[0])) && ids.includes(z.id.toUpperCase())
+        );
+      }
+
+      case 'zones.listLiveByOwner':
+        return this.state.zones.filter(
+          (z) => eqId(z.owner_user_id, String(p[0])) && z.deleted_at === null
+        );
+
+      case 'zones.listDeletedByOwner':
+        return this.state.zones
+          .filter((z) => eqId(z.owner_user_id, String(p[0])) && z.deleted_at !== null)
+          .sort((a, b) => toMs(b.deleted_at!) - toMs(a.deleted_at!));
+
+      case 'zones.insert': {
+        const wsId = String(p[1]);
+        const parentWorkspace = this.state.workspaces.find((w) => eqId(w.id, wsId));
+        if (!parentWorkspace) {
+          throw new Error(`insert on table "zones" violates foreign key constraint "zones_workspace_id_fkey"`);
+        }
+        const row: ZoneRow = {
+          id: String(p[0]),
+          workspace_id: wsId,
+          owner_user_id: String(p[2]),
+          title: String(p[3]),
+          tint: String(p[4]),
+          expanded_frame: p[5] as ZoneRow['expanded_frame'],
+          collapsed_frame: p[6] as ZoneRow['collapsed_frame'],
+          is_minimized: Boolean(p[7]),
+          minimized_card_ids: (typeof p[8] === 'string' ? JSON.parse(p[8]) : p[8]) ?? [],
+          z_index: Number(p[9]),
+          server_rev: 1,
+          field_timestamps: (p[10] as Record<string, unknown>) ?? {},
+          deleted_at: null,
+          deleted_by_device_id: null,
+          created_at: String(p[11]),
+          updated_at: String(p[12])
+        };
+        this.state.zones.push(row);
+        return [row];
+      }
+
+      case 'zones.update': {
+        const z = this.state.zones.find(
+          (x) => eqId(x.id, String(p[0])) && eqId(x.owner_user_id, String(p[1]))
+        );
+        if (!z) return [];
+        z.title = String(p[2]);
+        z.tint = String(p[3]);
+        z.expanded_frame = p[4] as ZoneRow['expanded_frame'];
+        z.collapsed_frame = p[5] as ZoneRow['collapsed_frame'];
+        z.is_minimized = Boolean(p[6]);
+        z.minimized_card_ids = (typeof p[7] === 'string' ? JSON.parse(p[7]) : p[7]) ?? [];
+        z.z_index = Number(p[8]);
+        z.server_rev = Number(p[9]);
+        z.field_timestamps = (p[10] as Record<string, unknown>) ?? {};
+        z.deleted_at = null;
+        z.deleted_by_device_id = null;
+        z.updated_at = String(p[11]);
+        return [z];
+      }
+
+      case 'zones.softDelete': {
+        const z = this.state.zones.find(
+          (x) => eqId(x.id, String(p[0])) && eqId(x.owner_user_id, String(p[1]))
+        );
+        if (!z) return [];
+        z.deleted_at = String(p[2]);
+        z.deleted_by_device_id = p[3] ? String(p[3]) : null;
+        z.server_rev = Number(p[4]);
+        z.updated_at = String(p[2]);
+        return [z];
+      }
+
+      case 'zones.softDeleteByWorkspace': {
+        const updated: ZoneRow[] = [];
+        for (const z of this.state.zones) {
+          if (
+            eqId(z.workspace_id, String(p[0])) &&
+            eqId(z.owner_user_id, String(p[1])) &&
+            z.deleted_at === null
+          ) {
+            z.deleted_at = String(p[2]);
+            z.deleted_by_device_id = p[3] ? String(p[3]) : null;
+            z.server_rev = Number(z.server_rev) + 1;
+            z.updated_at = String(p[2]);
+            updated.push(z);
+          }
+        }
+        return updated;
+      }
+
+      case 'zones.restoreByWorkspace': {
+        const minDeletedAtMs = p[3] ? toMs(String(p[3])) : Number.NEGATIVE_INFINITY;
+        const restored: ZoneRow[] = [];
+        for (const z of this.state.zones) {
+          if (
+            eqId(z.workspace_id, String(p[0])) &&
+            eqId(z.owner_user_id, String(p[1])) &&
+            z.deleted_at !== null &&
+            toMs(z.deleted_at) >= minDeletedAtMs
+          ) {
+            z.deleted_at = null;
+            z.deleted_by_device_id = null;
+            z.server_rev = Number(z.server_rev) + 1;
+            z.updated_at = String(p[2]);
+            restored.push(z);
+          }
+        }
+        return restored;
+      }
+
+      case 'zones.hardDeleteByWorkspaceId': {
+        const match = this.state.zones.filter(
+          (z) => eqId(z.workspace_id, String(p[0])) && eqId(z.owner_user_id, String(p[1]))
+        );
+        this.state.zones = this.state.zones.filter((z) => !match.includes(z));
+        return match;
+      }
+
+      case 'zones.hardDeleteAllDeletedByOwner': {
+        const match = this.state.zones.filter(
+          (z) => eqId(z.owner_user_id, String(p[0])) && z.deleted_at !== null
+        );
+        this.state.zones = this.state.zones.filter((z) => !match.includes(z));
+        return match;
+      }
+
       // ── cards ────────────────────────────────────────────────────────────
       case 'cards.findByIdAndOwner':
         return this.state.cards.filter(
@@ -597,18 +769,22 @@ export class InMemoryDbPool implements DbPool {
           browser_expanded_frame: p[16] as CardRow['browser_expanded_frame'],
           background_color_hex: String(p[17]),
           foreground_color_hex: String(p[18]),
+          dark_background_color_hex: p[30] === undefined || p[30] === null ? null : String(p[30]),
+          dark_foreground_color_hex: p[31] === undefined || p[31] === null ? null : String(p[31]),
           color_preset_id: p[19] === null ? null : String(p[19]),
           is_dedicated_visible: Boolean(p[20]),
           has_been_displayed: Boolean(p[21]),
           frame: p[22] as CardRow['frame'],
           z_index: Number(p[23]),
-          extra_fields: (p[24] as Record<string, unknown>) ?? {},
+          presets: (typeof p[24] === 'string' ? JSON.parse(p[24]) : p[24]) ?? [],
+          type_payload: (p[25] as Record<string, unknown>) ?? {},
+          extra_fields: (p[26] as Record<string, unknown>) ?? {},
           server_rev: 1,
-          field_timestamps: (p[25] as Record<string, unknown>) ?? {},
+          field_timestamps: (p[27] as Record<string, unknown>) ?? {},
           deleted_at: null,
           deleted_by_device_id: null,
-          created_at: String(p[26]),
-          updated_at: String(p[27])
+          created_at: String(p[28]),
+          updated_at: String(p[29])
         };
         this.state.cards.push(row);
         return [row];
@@ -639,12 +815,23 @@ export class InMemoryDbPool implements DbPool {
         c.has_been_displayed = Boolean(p[19]);
         c.frame = p[20] as CardRow['frame'];
         c.z_index = Number(p[21]);
-        c.extra_fields = (p[22] as Record<string, unknown>) ?? {};
-        c.server_rev = Number(p[23]);
-        c.field_timestamps = (p[24] as Record<string, unknown>) ?? {};
+        c.presets = (typeof p[22] === 'string' ? JSON.parse(p[22]) : p[22]) ?? [];
+        c.type_payload = (p[23] as Record<string, unknown>) ?? {};
+        c.extra_fields = (p[24] as Record<string, unknown>) ?? {};
+        c.server_rev = Number(p[25]);
+        c.field_timestamps = (p[26] as Record<string, unknown>) ?? {};
         c.deleted_at = null;
         c.deleted_by_device_id = null;
-        c.updated_at = String(p[25]);
+        c.updated_at = String(p[27]);
+        if (typeof p[28] === 'string' && p[28]) {
+          c.workspace_id = String(p[28]);
+        }
+        if (p.length > 29) {
+          c.dark_background_color_hex = p[29] === null ? null : String(p[29]);
+        }
+        if (p.length > 30) {
+          c.dark_foreground_color_hex = p[30] === null ? null : String(p[30]);
+        }
         return [c];
       }
 
@@ -692,12 +879,14 @@ export class InMemoryDbPool implements DbPool {
       }
 
       case 'cards.restoreByWorkspace': {
+        const minDeletedAtMs = p[3] ? toMs(String(p[3])) : Number.NEGATIVE_INFINITY;
         const restored: CardRow[] = [];
         for (const c of this.state.cards) {
           if (
             eqId(c.workspace_id, String(p[0])) &&
             eqId(c.owner_user_id, String(p[1])) &&
-            c.deleted_at !== null
+            c.deleted_at !== null &&
+            toMs(c.deleted_at) >= minDeletedAtMs
           ) {
             c.deleted_at = null;
             c.deleted_by_device_id = null;
@@ -862,6 +1051,13 @@ export class InMemoryDbPool implements DbPool {
           (m) => eqId(m.mutation_id, String(p[0])) && eqId(m.owner_user_id, String(p[1]))
         );
 
+      case 'applied_mutations.findByIds': {
+        const ids = (p[1] as string[]).map((id) => id.toUpperCase());
+        return this.state.appliedMutations.filter(
+          (m) => eqId(m.owner_user_id, String(p[0])) && ids.includes(m.mutation_id.toUpperCase())
+        );
+      }
+
       case 'applied_mutations.insert': {
         const id = String(p[0]);
         if (!this.state.appliedMutations.some((m) => eqId(m.mutation_id, id))) {
@@ -877,8 +1073,12 @@ export class InMemoryDbPool implements DbPool {
 
       // ── card_revisions ───────────────────────────────────────────────────
       case 'card_revisions.insert': {
+        const revId = String(p[0]);
+        if (this.state.cardRevisions.some((r) => eqId(r.id, revId))) {
+          return [];
+        }
         const row: CardRevisionRow = {
-          id: String(p[0]),
+          id: revId,
           card_id: String(p[1]),
           workspace_id: String(p[2]),
           owner_user_id: String(p[3]),
@@ -973,9 +1173,29 @@ export class InMemoryDbPool implements DbPool {
         return [{ total_bytes: total }];
       }
 
+      case 'card_revisions.deleteByCardIds': {
+        const ids = (p[1] as string[]).map((id) => id.toUpperCase());
+        const match = this.state.cardRevisions.filter(
+          (r) => eqId(r.owner_user_id, String(p[0])) && ids.includes(r.card_id.toUpperCase())
+        );
+        const total = match.reduce((sum, r) => sum + r.byte_size, 0);
+        this.state.cardRevisions = this.state.cardRevisions.filter((r) => !match.includes(r));
+        return [{ total_bytes: total }];
+      }
+
       case 'card_revisions.deleteByWorkspaceId': {
         const match = this.state.cardRevisions.filter(
           (r) => eqId(r.owner_user_id, String(p[0])) && eqId(r.workspace_id, String(p[1]))
+        );
+        const total = match.reduce((sum, r) => sum + r.byte_size, 0);
+        this.state.cardRevisions = this.state.cardRevisions.filter((r) => !match.includes(r));
+        return [{ total_bytes: total }];
+      }
+
+      case 'card_revisions.deleteByWorkspaceIds': {
+        const ids = (p[1] as string[]).map((id) => id.toUpperCase());
+        const match = this.state.cardRevisions.filter(
+          (r) => eqId(r.owner_user_id, String(p[0])) && ids.includes(r.workspace_id.toUpperCase())
         );
         const total = match.reduce((sum, r) => sum + r.byte_size, 0);
         this.state.cardRevisions = this.state.cardRevisions.filter((r) => !match.includes(r));
@@ -1023,12 +1243,15 @@ export class InMemoryDbPool implements DbPool {
           )
         ) {
           const byteSize = Number(p[2]);
+          const hasMimeCols = p.length >= 7;
           this.state.assets.push({
             owner_user_id: ownerId,
             sha256: sha,
             byte_size: byteSize,
-            s3_key: String(p[3]),
-            uploaded_at: String(p[4])
+            mime_type: hasMimeCols ? String(p[3]) : 'image/png',
+            file_ext: hasMimeCols ? String(p[4]) : 'png',
+            s3_key: hasMimeCols ? String(p[5]) : String(p[3]),
+            uploaded_at: hasMimeCols ? String(p[6]) : String(p[4])
           });
           return [{ byte_size: byteSize }];
         }
@@ -1040,6 +1263,15 @@ export class InMemoryDbPool implements DbPool {
         const sha = String(p[1]).trim().toLowerCase();
         this.state.assets = this.state.assets.filter(
           (a) => !(eqId(a.owner_user_id, ownerId) && a.sha256.trim().toLowerCase() === sha)
+        );
+        return [];
+      }
+
+      case 'assets.deleteByOwnerAndHashes': {
+        const ownerId = String(p[0]);
+        const hashes = new Set((p[1] as string[]).map((h) => h.trim().toLowerCase()));
+        this.state.assets = this.state.assets.filter(
+          (a) => !(eqId(a.owner_user_id, ownerId) && hashes.has(a.sha256.trim().toLowerCase()))
         );
         return [];
       }
@@ -1067,6 +1299,27 @@ export class InMemoryDbPool implements DbPool {
         return toDelete;
       }
 
+      case 'cleanup.purgeCardsOfExpiredWorkspaces': {
+        const cutoff = toMs(String(p[0]));
+        const expiredWsIds = new Set(
+          this.state.workspaces
+            .filter((w) => w.deleted_at !== null && toMs(w.deleted_at) < cutoff)
+            .map((w) => w.id.toUpperCase())
+        );
+        const toDelete = this.state.cards.filter((c) => expiredWsIds.has(c.workspace_id.toUpperCase()));
+        this.state.cards = this.state.cards.filter((c) => !toDelete.includes(c));
+        return toDelete;
+      }
+
+      case 'cleanup.purgeExpiredTrashZones': {
+        const cutoff = toMs(String(p[0]));
+        const toDelete = this.state.zones.filter(
+          (z) => z.deleted_at !== null && toMs(z.deleted_at) < cutoff
+        );
+        this.state.zones = this.state.zones.filter((z) => !toDelete.includes(z));
+        return toDelete;
+      }
+
       case 'cleanup.purgeExpiredTrashWorkspaces': {
         const cutoff = toMs(String(p[0]));
         const toDelete = this.state.workspaces.filter(
@@ -1082,9 +1335,12 @@ export class InMemoryDbPool implements DbPool {
         return this.state.entitlements
           .filter(
             (e) =>
-              e.status === 'lapsed' &&
               e.cloud_archive_until !== null &&
-              toMs(e.cloud_archive_until) < nowMs
+              toMs(e.cloud_archive_until) < nowMs &&
+              (e.status === 'lapsed' ||
+                ((e.status === 'active' || e.status === 'grace_period') &&
+                  e.current_period_end !== null &&
+                  toMs(e.current_period_end) < nowMs))
           )
           .map((e) => ({ user_id: e.user_id }));
       }
@@ -1100,6 +1356,12 @@ export class InMemoryDbPool implements DbPool {
       case 'cleanup.purgeUserThemes':
         this.state.customThemes = this.state.customThemes.filter(
           (t) => !eqId(t.owner_user_id, String(p[0]))
+        );
+        return [];
+
+      case 'cleanup.purgeUserPreferences':
+        this.state.userPreferences = this.state.userPreferences.filter(
+          (u) => !eqId(u.user_id, String(p[0]))
         );
         return [];
 
@@ -1141,18 +1403,44 @@ export class InMemoryDbPool implements DbPool {
       }
 
       case 'cleanup.findOrphanAssets': {
+        const graceCutoffMs = p[0] ? toMs(String(p[0])) : Number.POSITIVE_INFINITY;
         return this.state.assets.filter((a) => {
+          if (toMs(a.uploaded_at) >= graceCutoffMs) return false;
           const sha = a.sha256.trim().toLowerCase();
-          const usedByCard = this.state.cards.some(
-            (c) =>
-              eqId(c.owner_user_id, a.owner_user_id) &&
-              c.image_asset_id?.trim().toLowerCase() === sha
-          );
+          const usedByCard = this.state.cards.some((c) => {
+            if (!eqId(c.owner_user_id, a.owner_user_id)) return false;
+            if (c.image_asset_id?.trim().toLowerCase() === sha) return true;
+            if (c.card_type === 'file_board' && Array.isArray(c.type_payload?.items)) {
+              return (c.type_payload.items as Array<Record<string, unknown>>).some((item) => {
+                const rawHash =
+                  typeof item?.assetSha256 === 'string'
+                    ? item.assetSha256
+                    : typeof item?.vaultAssetHash === 'string'
+                      ? item.vaultAssetHash
+                      : '';
+                return rawHash.trim().toLowerCase() === sha;
+              });
+            }
+            return false;
+          });
           if (usedByCard) return false;
           const usedByRev = this.state.cardRevisions.some((r) => {
             if (!eqId(r.owner_user_id, a.owner_user_id)) return false;
             const snapAsset = r.snapshot?.imageAssetId;
-            return typeof snapAsset === 'string' && snapAsset.trim().toLowerCase() === sha;
+            if (typeof snapAsset === 'string' && snapAsset.trim().toLowerCase() === sha) return true;
+            const tp = r.snapshot?.typePayload as Record<string, unknown> | undefined;
+            if (tp && Array.isArray(tp.items)) {
+              return (tp.items as Array<Record<string, unknown>>).some((item) => {
+                const rawHash =
+                  typeof item?.assetSha256 === 'string'
+                    ? item.assetSha256
+                    : typeof item?.vaultAssetHash === 'string'
+                      ? item.vaultAssetHash
+                      : '';
+                return rawHash.trim().toLowerCase() === sha;
+              });
+            }
+            return false;
           });
           return !usedByRev;
         });

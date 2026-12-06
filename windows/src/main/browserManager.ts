@@ -398,10 +398,24 @@ export class BrowserManager {
   public printPage(cardId: string): void {
     const managed = this.sessions.get(cardId);
     if (!managed || managed.view.webContents.isDestroyed()) return;
-    this.callbacks.setAuxiliaryModalOpen(true);
-    managed.view.webContents.print({ silent: false, printBackground: true }, () => {
+    const wc = managed.view.webContents;
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
       this.callbacks.setAuxiliaryModalOpen(false);
-    });
+    };
+    this.callbacks.setAuxiliaryModalOpen(true);
+    wc.once('destroyed', finish);
+    try {
+      wc.print({ silent: false, printBackground: true }, () => {
+        wc.removeListener('destroyed', finish);
+        finish();
+      });
+    } catch {
+      wc.removeListener('destroyed', finish);
+      finish();
+    }
   }
 
   public async copyScreenshot(cardId: string): Promise<{ ok: boolean }> {
@@ -558,6 +572,18 @@ export class BrowserManager {
       this.callbacks.onStateChanged(this.buildState(managed));
     });
 
+    wc.on('did-fail-load', (_e, errorCode, errorDescription, validatedURL, isMainFrame) => {
+      // Ignore ERR_ABORTED (-3) triggered by normal redirects or Stop button
+      if (!isMainFrame || errorCode === -3) return;
+      managed.isLoading = false;
+      managed.progress = 0;
+      if (validatedURL) managed.url = validatedURL;
+      const reason = errorDescription || `Error ${errorCode}`;
+      managed.title = `Could not load page (${reason})`;
+      this.callbacks.onStateChanged(this.buildState(managed));
+      this.callbacks.onToast({ cardId: managed.cardId, message: `Page failed to load: ${reason}` });
+    });
+
     wc.on('did-navigate', (_e, url) => {
       managed.url = url;
       this.callbacks.onStateChanged(this.buildState(managed));
@@ -582,12 +608,11 @@ export class BrowserManager {
 
   private attachView(managed: ManagedBrowserSession): void {
     const overlay = this.callbacks.getOverlayWindow();
-    if (!overlay || overlay.isDestroyed()) return;
+    if (!overlay || overlay.isDestroyed() || !overlay.isVisible()) return;
     if (!this.isCardVisibleInActiveProfile(managed.cardId)) return;
-    if (!managed.isAttached) {
-      overlay.contentView.addChildView(managed.view);
-      managed.isAttached = true;
-    }
+    // Re-adding an already attached WebContentsView promotes it to the top of Electron's native child-view z-order
+    overlay.contentView.addChildView(managed.view);
+    managed.isAttached = true;
     this.applyBounds(managed);
   }
 

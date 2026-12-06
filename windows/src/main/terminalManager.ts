@@ -5,6 +5,7 @@ import { execFile, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { stripANSI } from '../shared/referenceResolver';
 import {
   TerminalProcessStateEvent,
   TerminalRunRequest,
@@ -265,7 +266,7 @@ function buildWindowsShellList(wslExe: string | null, wslDistros: readonly strin
     });
   }
 
-  // 2. Windows PowerShell 5.1
+  // 2. Windows PowerShell 5.1 (avoid pushing duplicate entries when PowerShell 7 is absent)
   if (fs.existsSync(winPsExe)) {
     shells.push({
       id: foundPwsh ? 'windows-powershell' : 'powershell',
@@ -274,15 +275,6 @@ function buildWindowsShellList(wslExe: string | null, wslDistros: readonly strin
       executable: winPsExe,
       args: ['-NoLogo'],
     });
-    if (!foundPwsh) {
-      shells.push({
-        id: 'windows-powershell',
-        label: 'Windows PowerShell 5.1',
-        kind: 'windows-powershell',
-        executable: winPsExe,
-        args: ['-NoLogo'],
-      });
-    }
   }
 
   // 3. WSL + Dynamic installed distros
@@ -511,6 +503,23 @@ export class TerminalManager {
       if (exact) return exact;
     }
     return shells[0];
+  }
+
+  /** Returns current session state and replay scrollback without spawning a new PTY if stopped. */
+  public getSessionState(cardId: string): {
+    started: boolean;
+    replayBuffer: string;
+    state: TerminalProcessStateEvent | null;
+  } {
+    const existing = this.sessions.get(cardId);
+    if (!existing) {
+      return { started: false, replayBuffer: '', state: null };
+    }
+    return {
+      started: true,
+      replayBuffer: existing.replayBuffer,
+      state: this.buildStateEvent(existing),
+    };
   }
 
   public ensureStarted(cfg: TerminalStartConfig): TerminalStartResponse {
@@ -781,6 +790,30 @@ export class TerminalManager {
       };
     }
     return this.buildStateEvent(session);
+  }
+
+  /** Extracts up to `maxLines` ANSI-stripped scrollback lines for `@Terminal` composition (`EXP09`, `OQ-COMP-04`). */
+  public extractRecentCleanLines(cardId: string, maxLines = 500): string[] | null {
+    const session = this.sessions.get(cardId);
+    if (!session) return null;
+    const clamped = Math.max(1, Math.min(500, maxLines));
+    const cleaned = stripANSI(session.replayBuffer)
+      .split('\n')
+      .map((line) => line.replace(/[ \t]+$/, ''));
+    while (cleaned.length > 0 && cleaned[cleaned.length - 1].trim().length === 0) {
+      cleaned.pop();
+    }
+    return cleaned.slice(-clamped);
+  }
+
+  /** Captures clean scrollback lines for every live Terminal session so `@Terminal` resolution works deterministically. */
+  public snapshotTerminalLines(maxLines = 500): Record<string, string[]> {
+    const out: Record<string, string[]> = {};
+    for (const cardId of this.sessions.keys()) {
+      const lines = this.extractRecentCleanLines(cardId, maxLines);
+      if (lines) out[cardId] = lines;
+    }
+    return out;
   }
 
   /** Exposed for unit tests to exercise native Win32 descendant polling deterministically. */

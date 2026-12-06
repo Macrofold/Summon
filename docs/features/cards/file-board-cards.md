@@ -1,7 +1,7 @@
 # Feature Spec: File Board Cards (`file_board` — Cross-Space File, Screenshot & Asset Staging)
 
 - **Applies To:** macOS (App Store & Direct), Windows (Direct)
-- **Status:** Canonical Target Specification *(Proposed — not yet implemented; see [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
+- **Status:** Canonical Specification *(Implemented & automated-verified across macOS, Windows, and Cloud Sync backend; physical cross-Space/Explorer drag-out verification tracked in [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
 - **Tier:** **Pro** *(with non-destructive downgrade guarantees; see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
 - **Related Specs:** [Card Creation & Type System](../workspace/card-creation-and-type-system.md), [Spatial Canvas & Layout](../workspace/spatial-canvas-and-layout.md), [Tear-Off Pinning & Hold-to-Peek](../workspace/tear-off-pinning-and-hold-to-peek.md), [Local Storage & Unification](../storage/local-storage-and-unification.md), [JSON Import & Export](../storage/json-import-export.md), [Personal Cloud Sync](../sync/personal-cloud-sync.md)
 - **Related Research:** [Community Workflow Research §3.2 (Cross-Space File & Screenshot Staging)](../../research/desktop-agent-and-hud-workflows.md#32-finding-6--cross-space-multi-file--screenshot-staging-rmacapps-dropover--yoink-patterns)

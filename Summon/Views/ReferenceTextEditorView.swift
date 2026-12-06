@@ -58,17 +58,20 @@ final class AtMentionSession {
 final class EmbeddedCardAttachment: NSTextAttachment {
     let occurrenceId: UUID
     let targetCardId: UUID
+    let options: CardReferenceOptions?
     weak var store: CanvasStore?
     var onEditChild: (@MainActor (UUID) -> Void)?
 
     init(
         occurrenceId: UUID = UUID(),
         targetCardId: UUID,
+        options: CardReferenceOptions? = nil,
         store: CanvasStore?,
         onEditChild: (@MainActor (UUID) -> Void)?
     ) {
         self.occurrenceId = occurrenceId
         self.targetCardId = targetCardId
+        self.options = options
         self.store = store
         self.onEditChild = onEditChild
         super.init(data: nil, ofType: nil)
@@ -77,6 +80,7 @@ final class EmbeddedCardAttachment: NSTextAttachment {
     required init?(coder: NSCoder) {
         self.occurrenceId = UUID()
         self.targetCardId = UUID()
+        self.options = nil
         super.init(coder: coder)
     }
 
@@ -127,6 +131,8 @@ final class EmbeddedCardAttachmentViewProvider: NSTextAttachmentViewProvider {
                     attachment?.onEditChild?(targetId)
                 }
             )
+            .applyAppTheme(store: store)
+            .environment(\.summonTooltipManager, store.tooltipManager)
             let hosting = NSHostingView(rootView: chip)
             hosting.translatesAutoresizingMaskIntoConstraints = true
             provider.view = hosting
@@ -161,12 +167,13 @@ struct EmbeddedReferenceInlineView: View {
     let store: CanvasStore
     let onEditChild: () -> Void
     @State private var isHovering = false
+    @Environment(\.resolvedTheme) private var theme
 
     var body: some View {
         let card = store.card(by: targetCardId)
-        let bgColor = card.map { ColorPalette.color(fromHex: $0.backgroundColorHex) } ?? Color(nsColor: .controlBackgroundColor)
-        let fgColor = card.map { ColorPalette.color(fromHex: $0.foregroundColorHex) } ?? Color.primary
-        let borderColor = card.map { ColorPalette.subtleBorderColor(forBackgroundHex: $0.backgroundColorHex, increasedContrast: false) } ?? Color.red.opacity(0.6)
+        let resolved = card?.resolvedColors(for: theme)
+        let bgColor = resolved.map { ColorPalette.color(fromHex: $0.backgroundHex) } ?? Color(nsColor: .controlBackgroundColor)
+        let fgColor = resolved.map { ColorPalette.color(fromHex: $0.foregroundHex) } ?? Color.primary
         let scale = store.settings.readingTextScale
 
         HStack(alignment: .center, spacing: 8) {
@@ -174,7 +181,7 @@ struct EmbeddedReferenceInlineView: View {
             if let card {
                 CardVisualBadgeView(
                     card: card,
-                    imageStore: store.imageStore,
+                    store: store,
                     style: .embeddedReference(foregroundColor: fgColor)
                 )
             } else {
@@ -217,19 +224,22 @@ struct EmbeddedReferenceInlineView: View {
                         )
                 }
                 .buttonStyle(.plain)
-                .help("Edit referenced card")
+                .summonTooltip("Edit referenced card")
                 .accessibilityLabel("Edit referenced card \(card?.title ?? "")")
             }
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 5)
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
                 .fill(bgColor)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(borderColor, lineWidth: 1)
+            RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                .stroke(
+                    card == nil ? Color.red.opacity(0.65) : theme.iconAccent.opacity(0.65),
+                    style: StrokeStyle(lineWidth: 1, dash: [3.5, 2.5])
+                )
         )
         .onHover { hovering in
             isHovering = hovering
@@ -302,6 +312,7 @@ final class ReferenceNSTextView: NSTextView {
                 let attachment = EmbeddedCardAttachment(
                     occurrenceId: ref.occurrenceId,
                     targetCardId: ref.targetCardId,
+                    options: ref.options,
                     store: store,
                     onEditChild: { [weak self] childId in
                         self?.onEditChildCard?(childId)
@@ -344,7 +355,8 @@ final class ReferenceNSTextView: NSTextView {
                 for _ in 0..<subRange.length {
                     segments.append(.reference(CardReference(
                         occurrenceId: attachment.occurrenceId,
-                        targetCardId: attachment.targetCardId
+                        targetCardId: attachment.targetCardId,
+                        options: attachment.options
                     )))
                 }
             } else {
@@ -464,8 +476,17 @@ final class ReferenceNSTextView: NSTextView {
                 onShowTransientError?(rejection.detailedMessage)
                 // Revert editor contents cleanly to the last valid stored segments
                 if let validCard = store.card(by: cardId) {
+                    let validSegments: [ContentSegment]
+                    switch validCard.cardType {
+                    case .aiTask:
+                        validSegments = validCard.typePayload.aiTaskPayload?.promptSegments ?? validCard.segments
+                    case .launcher:
+                        validSegments = validCard.typePayload.launcherPayload?.shortcutInputSegments ?? validCard.segments
+                    default:
+                        validSegments = validCard.segments
+                    }
                     let font = AppTypography.nsBodyFont(store.settings.readingTextScale)
-                    loadSegments(validCard.segments, caretLocation: selectedRange().location, font: font)
+                    loadSegments(validSegments, caretLocation: selectedRange().location, font: font)
                 }
                 closeMentionPicker()
                 return
@@ -573,7 +594,8 @@ final class ReferenceNSTextView: NSTextView {
             from: cardId,
             to: targetCard.id,
             in: store.activeProfileId,
-            cardsById: store.cardsById
+            cardsById: store.cardsById,
+            requireProseReferenceTarget: true
         ) {
             onShowTransientError?(rejection.detailedMessage)
             updateMentionResultsAndAnchor()
@@ -601,7 +623,7 @@ final class ReferenceNSTextView: NSTextView {
         let attachAttr = NSMutableAttributedString(attachment: attachment)
         attachAttr.addAttributes([
             .font: font,
-            .foregroundColor: NSColor.labelColor
+            .foregroundColor: activeTextColor
         ], range: NSRange(location: 0, length: attachAttr.length))
 
         if shouldChangeText(in: replaceRange, replacementString: "\u{FFFC}") {
@@ -609,6 +631,43 @@ final class ReferenceNSTextView: NSTextView {
             textStorage.replaceCharacters(in: replaceRange, with: attachAttr)
             textStorage.endEditing()
             setSelectedRange(NSRange(location: replaceRange.location + 1, length: 0))
+            didChangeText()
+        }
+    }
+
+    /// Inserts a validated `@Card` attachment directly at the current selection (used by "+ Add @Card" menus).
+    func insertCardReferenceAtSelection(_ targetCard: Card) {
+        guard let store, let cardId, let textStorage else { return }
+        if let rejection = ReferenceGraph.validateReference(
+            from: cardId,
+            to: targetCard.id,
+            in: store.activeProfileId,
+            cardsById: store.cardsById,
+            requireProseReferenceTarget: true
+        ) {
+            onShowTransientError?(rejection.detailedMessage)
+            return
+        }
+        let range = selectedRange()
+        let attachment = EmbeddedCardAttachment(
+            occurrenceId: UUID(),
+            targetCardId: targetCard.id,
+            store: store,
+            onEditChild: { [weak self] childId in
+                self?.onEditChildCard?(childId)
+            }
+        )
+        let font = AppTypography.nsBodyFont(store.settings.readingTextScale)
+        let attachAttr = NSMutableAttributedString(attachment: attachment)
+        attachAttr.addAttributes([
+            .font: font,
+            .foregroundColor: activeTextColor
+        ], range: NSRange(location: 0, length: attachAttr.length))
+        if shouldChangeText(in: range, replacementString: "\u{FFFC}") {
+            textStorage.beginEditing()
+            textStorage.replaceCharacters(in: range, with: attachAttr)
+            textStorage.endEditing()
+            setSelectedRange(NSRange(location: range.location + 1, length: 0))
             didChangeText()
         }
     }
@@ -656,7 +715,8 @@ final class ReferenceNSTextView: NSTextView {
             sourceCardId: cardId,
             sourceCardTitle: sourceTitle,
             ownerProfileId: store.activeProfileId,
-            snapshot: store.cardsById
+            snapshot: store.cardsById,
+            runtimeOutputs: store.buildRuntimeOutputSnapshot()
         )
 
         switch resolved {
@@ -735,7 +795,7 @@ final class ReferenceNSTextView: NSTextView {
         let font = AppTypography.nsBodyFont(store?.settings.readingTextScale ?? .standard)
         let attr = NSAttributedString(string: plainText, attributes: [
             .font: font,
-            .foregroundColor: NSColor.labelColor
+            .foregroundColor: activeTextColor
         ])
 
         if shouldChangeText(in: range, replacementString: plainText) {
@@ -755,7 +815,7 @@ final class ReferenceNSTextView: NSTextView {
         let font = AppTypography.nsBodyFont(store.settings.readingTextScale)
         let baseAttrs: [NSAttributedString.Key: Any] = [
             .font: font,
-            .foregroundColor: NSColor.labelColor
+            .foregroundColor: activeTextColor
         ]
 
         let built = NSMutableAttributedString()
@@ -767,6 +827,7 @@ final class ReferenceNSTextView: NSTextView {
                 let attachment = EmbeddedCardAttachment(
                     occurrenceId: UUID(), // Distinct occurrence identity
                     targetCardId: ref.targetCardId,
+                    options: ref.options,
                     store: store,
                     onEditChild: { [weak self] childId in
                         self?.onEditChildCard?(childId)

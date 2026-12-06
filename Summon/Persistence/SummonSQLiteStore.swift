@@ -7,12 +7,15 @@ public struct SQLiteWriteBatch: Sendable {
     public var fullReplacePortable: PortableStoreSnapshot?
     public var fullReplaceLocal: LocalDeviceSettings?
     public var fullReplaceProfileSyncMeta: [UUID: SyncEntityMeta]?
+    public var fullReplaceZoneSyncMeta: [UUID: SyncEntityMeta]?
     public var fullReplaceCardSyncMeta: [UUID: SyncEntityMeta]?
     public var fullReplaceCustomThemeSyncMeta: [String: SyncEntityMeta]?
     public var fullReplacePortableSettingsSyncMeta: SyncEntityMeta?
 
     public var upsertProfiles: [(profile: Profile, meta: SyncEntityMeta)] = []
     public var deleteProfileIds: [UUID] = []
+    public var upsertZones: [(zone: SpatialZone, meta: SyncEntityMeta)] = []
+    public var deleteZoneIds: [UUID] = []
     public var upsertCards: [(card: Card, meta: SyncEntityMeta)] = []
     public var deleteCardIds: [UUID] = []
     public var upsertCustomThemes: [(theme: CustomTheme, meta: SyncEntityMeta)] = []
@@ -39,6 +42,8 @@ public struct SQLiteWriteBatch: Sendable {
         fullReplaceLocal == nil &&
         upsertProfiles.isEmpty &&
         deleteProfileIds.isEmpty &&
+        upsertZones.isEmpty &&
+        deleteZoneIds.isEmpty &&
         upsertCards.isEmpty &&
         deleteCardIds.isEmpty &&
         upsertCustomThemes.isEmpty &&
@@ -65,6 +70,7 @@ public struct LoadedSQLiteState: Sendable {
     public let localSettings: LocalDeviceSettings
     public let syncMetadata: LocalSyncDeviceMetadata
     public let profileSyncMeta: [UUID: SyncEntityMeta]
+    public let zoneSyncMeta: [UUID: SyncEntityMeta]
     public let cardSyncMeta: [UUID: SyncEntityMeta]
     public let customThemeSyncMeta: [String: SyncEntityMeta]
     public let portableSettingsSyncMeta: SyncEntityMeta
@@ -104,8 +110,8 @@ public final class SummonSQLiteStore {
     private func migrateSchemaIfNeeded() throws {
         let version = try db.userVersion()
         if version >= Self.currentSchemaVersion {
-            // Idempotently ensure newer secondary indexes exist on existing v1 dev stores.
-            try db.executeRaw("CREATE INDEX IF NOT EXISTS idx_outbox_entity ON sync_outbox(entity_type, entity_id, seq DESC);")
+            // Idempotently ensure composable v1 tables/columns/indexes exist on local dev stores.
+            try ensureDevV1ExtensionsExist()
             return
         }
 
@@ -119,11 +125,29 @@ public final class SummonSQLiteStore {
                 creation_order            INTEGER NOT NULL,
                 master_list_frame_json    TEXT NOT NULL,
                 master_list_scroll_offset REAL NOT NULL DEFAULT 0,
+                app_bindings_json         TEXT NOT NULL DEFAULT '[]',
                 sync_enabled              INTEGER NOT NULL DEFAULT 1,
                 server_rev                INTEGER NOT NULL DEFAULT 0,
                 field_timestamps_json     TEXT NOT NULL DEFAULT '{}',
                 extra_fields_json         TEXT NOT NULL DEFAULT '{}'
             );
+
+            CREATE TABLE IF NOT EXISTS zones (
+                id                      TEXT PRIMARY KEY,
+                profile_id              TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+                title                   TEXT NOT NULL,
+                tint                    TEXT NOT NULL DEFAULT 'neutral',
+                expanded_frame_json     TEXT NOT NULL,
+                collapsed_frame_json    TEXT NOT NULL,
+                is_minimized            INTEGER NOT NULL DEFAULT 0,
+                minimized_card_ids_json TEXT NOT NULL DEFAULT '[]',
+                z_index                 INTEGER NOT NULL DEFAULT 0,
+                server_rev              INTEGER NOT NULL DEFAULT 0,
+                field_timestamps_json   TEXT NOT NULL DEFAULT '{}',
+                created_at_ms           INTEGER NOT NULL,
+                updated_at_ms           INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_zones_profile ON zones(profile_id);
 
             CREATE TABLE IF NOT EXISTS cards (
                 id                          TEXT PRIMARY KEY,
@@ -142,8 +166,12 @@ public final class SummonSQLiteStore {
                 show_mini_terminal          INTEGER NOT NULL DEFAULT 0,
                 browser_url                 TEXT NOT NULL DEFAULT 'https://google.com',
                 browser_expanded_frame_json TEXT,
+                presets_json                TEXT NOT NULL DEFAULT '[]',
+                type_payload_json           TEXT NOT NULL DEFAULT '{}',
                 background_color_hex        TEXT NOT NULL,
                 foreground_color_hex        TEXT NOT NULL,
+                dark_background_color_hex   TEXT,
+                dark_foreground_color_hex   TEXT,
                 color_preset_id             TEXT,
                 is_dedicated_visible        INTEGER NOT NULL DEFAULT 1,
                 has_been_displayed          INTEGER NOT NULL DEFAULT 1,
@@ -190,9 +218,18 @@ public final class SummonSQLiteStore {
                 default_terminal_shell            TEXT,
                 terminal_ctrl_c_copies_selected   INTEGER NOT NULL DEFAULT 1,
                 last_selected_profile_id          TEXT,
+                hold_to_peek_enabled              INTEGER NOT NULL DEFAULT 1,
+                hold_to_peek_ms                   INTEGER NOT NULL DEFAULT 550,
+                peek_shortcuts_by_os_json         TEXT NOT NULL DEFAULT '{}',
+                auto_switch_profiles              INTEGER NOT NULL DEFAULT 1,
+                restore_pins_on_launch            INTEGER NOT NULL DEFAULT 1,
+                custom_cli_agents_json            TEXT NOT NULL DEFAULT '[]',
+                has_completed_onboarding          INTEGER NOT NULL DEFAULT 0,
+                developer_mode                    INTEGER NOT NULL DEFAULT 0,
                 sync_cursor                       INTEGER NOT NULL DEFAULT 0,
                 last_synced_at_ms                 INTEGER,
                 cached_plan                       TEXT NOT NULL DEFAULT 'basic',
+                cached_pro_unlocked               INTEGER NOT NULL DEFAULT 0,
                 cached_trial_ends_at_ms           INTEGER,
                 cached_entitlement_status         TEXT NOT NULL DEFAULT 'inactive',
                 cached_entitlement_source         TEXT NOT NULL DEFAULT 'none',
@@ -201,9 +238,13 @@ public final class SummonSQLiteStore {
             );
 
             CREATE TABLE IF NOT EXISTS card_local_overrides (
-                card_id                     TEXT PRIMARY KEY REFERENCES cards(id) ON DELETE CASCADE,
-                terminal_directory_override TEXT,
-                terminal_shell_override     TEXT
+                card_id                        TEXT PRIMARY KEY REFERENCES cards(id) ON DELETE CASCADE,
+                terminal_directory_override    TEXT,
+                terminal_shell_override        TEXT,
+                bookmarks_by_key_json          TEXT NOT NULL DEFAULT '{}',
+                last_placeholder_values_json   TEXT NOT NULL DEFAULT '{}',
+                recent_placeholder_values_json TEXT NOT NULL DEFAULT '{}',
+                pinned_state_json              TEXT
             );
 
             CREATE TABLE IF NOT EXISTS card_drafts (
@@ -279,6 +320,66 @@ public final class SummonSQLiteStore {
         }
     }
 
+    private func ensureDevV1ExtensionsExist() throws {
+        try db.executeRaw("""
+            CREATE INDEX IF NOT EXISTS idx_outbox_entity ON sync_outbox(entity_type, entity_id, seq DESC);
+            CREATE TABLE IF NOT EXISTS zones (
+                id                      TEXT PRIMARY KEY,
+                profile_id              TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+                title                   TEXT NOT NULL,
+                tint                    TEXT NOT NULL DEFAULT 'neutral',
+                expanded_frame_json     TEXT NOT NULL,
+                collapsed_frame_json    TEXT NOT NULL,
+                is_minimized            INTEGER NOT NULL DEFAULT 0,
+                minimized_card_ids_json TEXT NOT NULL DEFAULT '[]',
+                z_index                 INTEGER NOT NULL DEFAULT 0,
+                server_rev              INTEGER NOT NULL DEFAULT 0,
+                field_timestamps_json   TEXT NOT NULL DEFAULT '{}',
+                created_at_ms           INTEGER NOT NULL,
+                updated_at_ms           INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_zones_profile ON zones(profile_id);
+            """)
+        var cachedColumnsByTable: [String: Set<String>] = [:]
+        func ensureColumn(_ table: String, _ column: String, _ definition: String) throws {
+            let cols: Set<String>
+            if let hit = cachedColumnsByTable[table] {
+                cols = hit
+            } else {
+                let queried: [String] = try db.query("PRAGMA table_info(\(table));", cacheStatement: false) { stmt in
+                    SQLiteDatabase.columnString(stmt, index: 1) ?? ""
+                }
+                cols = Set(queried)
+                cachedColumnsByTable[table] = cols
+            }
+            guard !cols.contains(column) else { return }
+            try db.executeRaw("ALTER TABLE \(table) ADD COLUMN \(column) \(definition);")
+            cachedColumnsByTable[table]?.insert(column)
+        }
+
+        try ensureColumn("profiles", "app_bindings_json", "TEXT NOT NULL DEFAULT '[]'")
+        try ensureColumn("zones", "tint", "TEXT NOT NULL DEFAULT 'neutral'")
+        try ensureColumn("zones", "is_minimized", "INTEGER NOT NULL DEFAULT 0")
+        try ensureColumn("zones", "minimized_card_ids_json", "TEXT NOT NULL DEFAULT '[]'")
+        try ensureColumn("cards", "presets_json", "TEXT NOT NULL DEFAULT '[]'")
+        try ensureColumn("cards", "type_payload_json", "TEXT NOT NULL DEFAULT '{}'")
+        try ensureColumn("cards", "dark_background_color_hex", "TEXT")
+        try ensureColumn("cards", "dark_foreground_color_hex", "TEXT")
+        try ensureColumn("local_device_state", "hold_to_peek_enabled", "INTEGER NOT NULL DEFAULT 1")
+        try ensureColumn("local_device_state", "hold_to_peek_ms", "INTEGER NOT NULL DEFAULT 550")
+        try ensureColumn("local_device_state", "peek_shortcuts_by_os_json", "TEXT NOT NULL DEFAULT '{}'")
+        try ensureColumn("local_device_state", "auto_switch_profiles", "INTEGER NOT NULL DEFAULT 1")
+        try ensureColumn("local_device_state", "restore_pins_on_launch", "INTEGER NOT NULL DEFAULT 1")
+        try ensureColumn("local_device_state", "custom_cli_agents_json", "TEXT NOT NULL DEFAULT '[]'")
+        try ensureColumn("local_device_state", "has_completed_onboarding", "INTEGER NOT NULL DEFAULT 0")
+        try ensureColumn("local_device_state", "developer_mode", "INTEGER NOT NULL DEFAULT 0")
+        try ensureColumn("local_device_state", "cached_pro_unlocked", "INTEGER NOT NULL DEFAULT 0")
+        try ensureColumn("card_local_overrides", "bookmarks_by_key_json", "TEXT NOT NULL DEFAULT '{}'")
+        try ensureColumn("card_local_overrides", "last_placeholder_values_json", "TEXT NOT NULL DEFAULT '{}'")
+        try ensureColumn("card_local_overrides", "recent_placeholder_values_json", "TEXT NOT NULL DEFAULT '{}'")
+        try ensureColumn("card_local_overrides", "pinned_state_json", "TEXT")
+    }
+
     // MARK: - Boot Load (Hot Tables Only — Never Loads Revisions or Trash into RAM!)
 
     public func isEmptyDatabase() throws -> Bool {
@@ -292,7 +393,7 @@ public final class SummonSQLiteStore {
         var profileSyncMeta: [UUID: SyncEntityMeta] = [:]
         let profiles: [Profile] = try db.query("""
             SELECT id, name, created_at_ms, creation_order, master_list_frame_json, master_list_scroll_offset,
-                   sync_enabled, server_rev, field_timestamps_json
+                   app_bindings_json, sync_enabled, server_rev, field_timestamps_json
             FROM profiles
             ORDER BY creation_order ASC;
             """) { stmt in
@@ -303,12 +404,16 @@ public final class SummonSQLiteStore {
             let order = Int(SQLiteDatabase.columnInt64(stmt, index: 3) ?? 0)
             let frameJSON = SQLiteDatabase.columnString(stmt, index: 4) ?? "{}"
             let scrollOffset = SQLiteDatabase.columnDouble(stmt, index: 5) ?? 0
-            let syncEnabled = SQLiteDatabase.columnBool(stmt, index: 6)
-            let serverRev = SQLiteDatabase.columnInt64(stmt, index: 7) ?? 0
-            let fieldTsJSON = SQLiteDatabase.columnString(stmt, index: 8) ?? "{}"
+            let appBindingsJSON = SQLiteDatabase.columnString(stmt, index: 6) ?? "[]"
+            let syncEnabled = SQLiteDatabase.columnBool(stmt, index: 7)
+            let serverRev = SQLiteDatabase.columnInt64(stmt, index: 8) ?? 0
+            let fieldTsJSON = SQLiteDatabase.columnString(stmt, index: 9) ?? "{}"
 
             let frame = (try? decodeJSON(StoredRect.self, from: frameJSON))
                 ?? StoredRect(x: 920, y: 48, width: 320, height: 520)
+            let appBindings: [AppBindingRule] = (appBindingsJSON == "[]" || appBindingsJSON.isEmpty)
+                ? []
+                : ((try? decodeJSON([AppBindingRule].self, from: appBindingsJSON)) ?? [])
             let fieldTs: [String: Int64] = (fieldTsJSON == "{}" || fieldTsJSON.isEmpty)
                 ? [:]
                 : ((try? decodeJSON([String: Int64].self, from: fieldTsJSON)) ?? [:])
@@ -320,7 +425,54 @@ public final class SummonSQLiteStore {
                 createdAt: Self.date(fromMs: createdMs),
                 creationOrder: order,
                 masterListFrame: frame,
-                masterListScrollOffset: scrollOffset
+                masterListScrollOffset: scrollOffset,
+                appBindings: appBindings
+            )
+        }
+
+        var zoneSyncMeta: [UUID: SyncEntityMeta] = [:]
+        let zones: [SpatialZone] = try db.query("""
+            SELECT id, profile_id, title, tint, expanded_frame_json, collapsed_frame_json,
+                   is_minimized, minimized_card_ids_json, z_index, server_rev, field_timestamps_json, created_at_ms, updated_at_ms
+            FROM zones
+            ORDER BY z_index ASC, created_at_ms ASC;
+            """) { stmt in
+            let id = UUID(uuidString: SQLiteDatabase.columnString(stmt, index: 0) ?? "") ?? UUID()
+            let profileId = UUID(uuidString: SQLiteDatabase.columnString(stmt, index: 1) ?? "") ?? UUID()
+            let title = SQLiteDatabase.columnString(stmt, index: 2) ?? "Zone"
+            let tint = SpatialZoneTint(rawValue: SQLiteDatabase.columnString(stmt, index: 3) ?? "neutral") ?? .neutral
+            let expandedFrame = SQLiteDatabase.columnString(stmt, index: 4).flatMap { try? decodeJSON(StoredRect.self, from: $0) }
+                ?? StoredRect(x: 60, y: 80, width: Double(SpatialZone.defaultExpandedSize.width), height: Double(SpatialZone.defaultExpandedSize.height))
+            let collapsedFrame = SQLiteDatabase.columnString(stmt, index: 5).flatMap { try? decodeJSON(StoredRect.self, from: $0) }
+                ?? StoredRect(x: expandedFrame.x, y: expandedFrame.y, width: Double(SpatialZone.defaultCollapsedSize.width), height: Double(SpatialZone.defaultCollapsedSize.height))
+            let isMinimized = SQLiteDatabase.columnBool(stmt, index: 6)
+            let minCardsJSON = SQLiteDatabase.columnString(stmt, index: 7) ?? "[]"
+            let minimizedCardIds: [UUID] = (minCardsJSON == "[]" || minCardsJSON.isEmpty)
+                ? []
+                : ((try? decodeJSON([UUID].self, from: minCardsJSON)) ?? [])
+            let zIndex = Int(SQLiteDatabase.columnInt64(stmt, index: 8) ?? 0)
+            let serverRev = SQLiteDatabase.columnInt64(stmt, index: 9) ?? 0
+            let rawFieldTs = SQLiteDatabase.columnString(stmt, index: 10)
+            let fieldTs: [String: Int64] = (rawFieldTs == nil || rawFieldTs == "{}")
+                ? [:]
+                : (rawFieldTs.flatMap { try? decodeJSON([String: Int64].self, from: $0) } ?? [:])
+            let createdMs = SQLiteDatabase.columnInt64(stmt, index: 11) ?? Self.nowMs()
+            let updatedMs = SQLiteDatabase.columnInt64(stmt, index: 12) ?? createdMs
+
+            zoneSyncMeta[id] = SyncEntityMeta(syncEnabled: true, serverRev: serverRev, fieldTimestampsMs: fieldTs)
+
+            return SpatialZone(
+                id: id,
+                profileId: profileId,
+                title: title,
+                tint: tint,
+                expandedFrame: expandedFrame,
+                collapsedFrame: collapsedFrame,
+                isMinimized: isMinimized,
+                minimizedCardIds: minimizedCardIds,
+                zIndex: zIndex,
+                createdAt: Self.date(fromMs: createdMs),
+                updatedAt: Self.date(fromMs: updatedMs)
             )
         }
 
@@ -329,10 +481,11 @@ public final class SummonSQLiteStore {
             SELECT id, profile_id, card_type, title, card_description, segments_json,
                    label_mode, show_title_on_card, symbol_name, image_asset_id,
                    terminal_directory, terminal_command, terminal_shell, show_mini_terminal,
-                   browser_url, browser_expanded_frame_json,
+                   browser_url, browser_expanded_frame_json, presets_json, type_payload_json,
                    background_color_hex, foreground_color_hex, color_preset_id,
                    is_dedicated_visible, has_been_displayed, frame_json, z_index,
-                   sync_mode, server_rev, field_timestamps_json, created_at_ms, updated_at_ms
+                   sync_mode, server_rev, field_timestamps_json, created_at_ms, updated_at_ms,
+                   dark_background_color_hex, dark_foreground_color_hex
             FROM cards;
             """) { stmt in
             let id = UUID(uuidString: SQLiteDatabase.columnString(stmt, index: 0) ?? "") ?? UUID()
@@ -355,22 +508,32 @@ public final class SummonSQLiteStore {
             let showMiniTerm = SQLiteDatabase.columnBool(stmt, index: 13)
             let browserURL = SQLiteDatabase.columnString(stmt, index: 14) ?? "https://google.com"
             let browserFrame = SQLiteDatabase.columnString(stmt, index: 15).flatMap { try? decodeJSON(StoredRect.self, from: $0) }
-            let bgHex = SQLiteDatabase.columnString(stmt, index: 16) ?? ColorPalette.porcelain.backgroundHex
-            let fgHex = SQLiteDatabase.columnString(stmt, index: 17) ?? ColorPalette.porcelain.foregroundHex
-            let colorPreset = SQLiteDatabase.columnString(stmt, index: 18)
-            let isDedicated = SQLiteDatabase.columnBool(stmt, index: 19)
-            let hasDisplayed = SQLiteDatabase.columnBool(stmt, index: 20)
-            let frame = SQLiteDatabase.columnString(stmt, index: 21).flatMap { try? decodeJSON(StoredRect.self, from: $0) }
+            let presetsJSON = SQLiteDatabase.columnString(stmt, index: 16) ?? "[]"
+            let presets: [CardPlaceholderPreset] = (presetsJSON == "[]" || presetsJSON.isEmpty)
+                ? []
+                : ((try? decodeJSON([CardPlaceholderPreset].self, from: presetsJSON)) ?? [])
+            let payloadJSON = SQLiteDatabase.columnString(stmt, index: 17) ?? "{}"
+            let typePayload: CardPayload = (payloadJSON == "{}" || payloadJSON.isEmpty)
+                ? CardPayload.defaultPayload(for: cardType)
+                : CardPayload.decode(for: cardType, from: Data(payloadJSON.utf8), using: decoder)
+            let bgHex = SQLiteDatabase.columnString(stmt, index: 18) ?? ColorPalette.porcelain.backgroundHex
+            let fgHex = SQLiteDatabase.columnString(stmt, index: 19) ?? ColorPalette.porcelain.foregroundHex
+            let colorPreset = SQLiteDatabase.columnString(stmt, index: 20)
+            let isDedicated = SQLiteDatabase.columnBool(stmt, index: 21)
+            let hasDisplayed = SQLiteDatabase.columnBool(stmt, index: 22)
+            let frame = SQLiteDatabase.columnString(stmt, index: 23).flatMap { try? decodeJSON(StoredRect.self, from: $0) }
                 ?? StoredRect(x: 48, y: 48, width: 240, height: 144)
-            let zIndex = Int(SQLiteDatabase.columnInt64(stmt, index: 22) ?? 0)
-            let syncModeStr = SQLiteDatabase.columnString(stmt, index: 23) ?? CardSyncMode.synced.rawValue
-            let serverRev = SQLiteDatabase.columnInt64(stmt, index: 24) ?? 0
-            let rawFieldTs = SQLiteDatabase.columnString(stmt, index: 25)
+            let zIndex = Int(SQLiteDatabase.columnInt64(stmt, index: 24) ?? 0)
+            let syncModeStr = SQLiteDatabase.columnString(stmt, index: 25) ?? CardSyncMode.synced.rawValue
+            let serverRev = SQLiteDatabase.columnInt64(stmt, index: 26) ?? 0
+            let rawFieldTs = SQLiteDatabase.columnString(stmt, index: 27)
             let fieldTs: [String: Int64] = (rawFieldTs == nil || rawFieldTs == "{}")
                 ? [:]
                 : (rawFieldTs.flatMap { try? decodeJSON([String: Int64].self, from: $0) } ?? [:])
-            let createdMs = SQLiteDatabase.columnInt64(stmt, index: 26) ?? Self.nowMs()
-            let updatedMs = SQLiteDatabase.columnInt64(stmt, index: 27) ?? createdMs
+            let createdMs = SQLiteDatabase.columnInt64(stmt, index: 28) ?? Self.nowMs()
+            let updatedMs = SQLiteDatabase.columnInt64(stmt, index: 29) ?? createdMs
+            let darkBgHex = SQLiteDatabase.columnString(stmt, index: 30)
+            let darkFgHex = SQLiteDatabase.columnString(stmt, index: 31)
 
             cardSyncMeta[id] = SyncEntityMeta(
                 syncEnabled: syncModeStr != CardSyncMode.localOnly.rawValue,
@@ -397,11 +560,15 @@ public final class SummonSQLiteStore {
                 browserExpandedFrame: browserFrame,
                 backgroundColorHex: bgHex,
                 foregroundColorHex: fgHex,
+                darkBackgroundColorHex: darkBgHex,
+                darkForegroundColorHex: darkFgHex,
                 colorPresetId: colorPreset,
                 isDedicatedVisible: isDedicated,
                 hasBeenDisplayedOnCanvas: hasDisplayed,
                 frame: frame,
                 zIndex: zIndex,
+                presets: presets,
+                typePayload: typePayload,
                 createdAt: Self.date(fromMs: createdMs),
                 updatedAt: Self.date(fromMs: updatedMs)
             )
@@ -450,13 +617,35 @@ public final class SummonSQLiteStore {
 
         var overridesMap: [String: CardLocalOverride] = [:]
         let overrideRows: [(String, CardLocalOverride)] = try db.query("""
-            SELECT card_id, terminal_directory_override, terminal_shell_override
+            SELECT card_id, terminal_directory_override, terminal_shell_override,
+                   bookmarks_by_key_json, last_placeholder_values_json, recent_placeholder_values_json, pinned_state_json
             FROM card_local_overrides;
             """) { stmt in
             let cardId = SQLiteDatabase.columnString(stmt, index: 0) ?? ""
             let dir = SQLiteDatabase.columnString(stmt, index: 1)
             let shell = SQLiteDatabase.columnString(stmt, index: 2)
-            return (cardId, CardLocalOverride(terminalDirectoryOverride: dir, terminalShellOverride: shell))
+            let bmJSON = SQLiteDatabase.columnString(stmt, index: 3) ?? "{}"
+            let lastJSON = SQLiteDatabase.columnString(stmt, index: 4) ?? "{}"
+            let recentJSON = SQLiteDatabase.columnString(stmt, index: 5) ?? "{}"
+            let pinnedJSON = SQLiteDatabase.columnString(stmt, index: 6)
+            let bookmarks: [String: String] = (bmJSON == "{}" || bmJSON.isEmpty)
+                ? [:]
+                : ((try? decodeJSON([String: String].self, from: bmJSON)) ?? [:])
+            let lastVals: [String: String] = (lastJSON == "{}" || lastJSON.isEmpty)
+                ? [:]
+                : ((try? decodeJSON([String: String].self, from: lastJSON)) ?? [:])
+            let recentVals: [String: [String]] = (recentJSON == "{}" || recentJSON.isEmpty)
+                ? [:]
+                : ((try? decodeJSON([String: [String]].self, from: recentJSON)) ?? [:])
+            let pinnedState = pinnedJSON.flatMap { try? decodeJSON(PinnedCardLocalState.self, from: $0) }
+            return (cardId, CardLocalOverride(
+                terminalDirectoryOverride: dir,
+                terminalShellOverride: shell,
+                bookmarksByKey: bookmarks,
+                lastPlaceholderValues: lastVals,
+                recentPlaceholderValues: recentVals,
+                pinnedState: pinnedState
+            ))
         }
         for (cardId, overrideVal) in overrideRows where !overrideVal.isEmpty {
             overridesMap[cardId] = overrideVal
@@ -480,8 +669,11 @@ public final class SummonSQLiteStore {
             SELECT device_id, owner_user_id, shortcuts_by_os_json, shortcut_local_override,
                    launch_at_login, show_in_dock_or_taskbar, auto_paste_enabled,
                    default_terminal_shell, terminal_ctrl_c_copies_selected, last_selected_profile_id,
-                   sync_cursor, last_synced_at_ms, cached_plan, cached_trial_ends_at_ms,
-                   cached_entitlement_status, cached_entitlement_source, cached_period_end_ms, cached_archive_until_ms
+                   hold_to_peek_enabled, hold_to_peek_ms, peek_shortcuts_by_os_json,
+                   auto_switch_profiles, restore_pins_on_launch, custom_cli_agents_json, has_completed_onboarding,
+                   sync_cursor, last_synced_at_ms, cached_plan, cached_pro_unlocked, cached_trial_ends_at_ms,
+                   cached_entitlement_status, cached_entitlement_source, cached_period_end_ms, cached_archive_until_ms,
+                   developer_mode
             FROM local_device_state WHERE singleton_id = 1;
             """) { stmt in
             let deviceId = SQLiteDatabase.columnString(stmt, index: 0) ?? UUID().uuidString
@@ -495,14 +687,27 @@ public final class SummonSQLiteStore {
             let defaultShell = SQLiteDatabase.columnString(stmt, index: 7)
             let ctrlCCopies = SQLiteDatabase.columnBool(stmt, index: 8)
             let lastProfileId = SQLiteDatabase.columnString(stmt, index: 9).flatMap(UUID.init(uuidString:))
-            let syncCursor = SQLiteDatabase.columnInt64(stmt, index: 10) ?? 0
-            let lastSyncedMs = SQLiteDatabase.columnInt64(stmt, index: 11)
-            let plan = AccountPlan(rawValue: SQLiteDatabase.columnString(stmt, index: 12) ?? "basic") ?? .basic
-            let trialEndsMs = SQLiteDatabase.columnInt64(stmt, index: 13)
-            let entStatus = EntitlementStatus(rawValue: SQLiteDatabase.columnString(stmt, index: 14) ?? "inactive") ?? .inactive
-            let entSource = EntitlementSource(rawValue: SQLiteDatabase.columnString(stmt, index: 15) ?? "none") ?? .none
-            let periodEndMs = SQLiteDatabase.columnInt64(stmt, index: 16)
-            let archiveUntilMs = SQLiteDatabase.columnInt64(stmt, index: 17)
+            let holdToPeekEnabled = SQLiteDatabase.columnBool(stmt, index: 10)
+            let holdToPeekMs = Int(SQLiteDatabase.columnInt64(stmt, index: 11) ?? 550)
+            let peekShortcutsJSON = SQLiteDatabase.columnString(stmt, index: 12) ?? "{}"
+            let peekShortcuts = (try? decodeJSON(ShortcutsByOS.self, from: peekShortcutsJSON)) ?? ShortcutsByOS(macos: nil, windows: nil)
+            let autoSwitchProfiles = SQLiteDatabase.columnBool(stmt, index: 13)
+            let restorePinsOnLaunch = SQLiteDatabase.columnBool(stmt, index: 14)
+            let customCLIsJSON = SQLiteDatabase.columnString(stmt, index: 15) ?? "[]"
+            let customCLIs: [CustomCLIAgentProfile] = (customCLIsJSON == "[]" || customCLIsJSON.isEmpty)
+                ? []
+                : ((try? decodeJSON([CustomCLIAgentProfile].self, from: customCLIsJSON)) ?? [])
+            let hasCompletedOnboarding = SQLiteDatabase.columnBool(stmt, index: 16)
+            let syncCursor = SQLiteDatabase.columnInt64(stmt, index: 17) ?? 0
+            let lastSyncedMs = SQLiteDatabase.columnInt64(stmt, index: 18)
+            let plan = AccountPlan(rawValue: SQLiteDatabase.columnString(stmt, index: 19) ?? "basic") ?? .basic
+            let proUnlocked = SQLiteDatabase.columnBool(stmt, index: 20)
+            let trialEndsMs = SQLiteDatabase.columnInt64(stmt, index: 21)
+            let entStatus = EntitlementStatus(rawValue: SQLiteDatabase.columnString(stmt, index: 22) ?? "inactive") ?? .inactive
+            let entSource = EntitlementSource(rawValue: SQLiteDatabase.columnString(stmt, index: 23) ?? "none") ?? .none
+            let periodEndMs = SQLiteDatabase.columnInt64(stmt, index: 24)
+            let archiveUntilMs = SQLiteDatabase.columnInt64(stmt, index: 25)
+            let developerMode = SQLiteDatabase.columnBool(stmt, index: 26)
 
             let local = LocalDeviceSettings(
                 schemaVersion: LocalDeviceSettings.currentSchemaVersion,
@@ -513,6 +718,14 @@ public final class SummonSQLiteStore {
                 defaultTerminalShell: defaultShell,
                 terminalCtrlCCopiesWhenSelected: ctrlCCopies,
                 lastSelectedProfileId: lastProfileId,
+                holdToPeekEnabled: holdToPeekEnabled,
+                holdToPeekMs: min(max(holdToPeekMs, 350), 1000),
+                peekShortcutsByOS: peekShortcuts,
+                autoSwitchProfiles: autoSwitchProfiles,
+                restorePinsOnLaunch: restorePinsOnLaunch,
+                customCLIAgents: customCLIs,
+                hasCompletedOnboarding: hasCompletedOnboarding,
+                developerMode: developerMode,
                 cardLocalOverrides: overridesMap,
                 drafts: drafts
             )
@@ -527,6 +740,7 @@ public final class SummonSQLiteStore {
                     plan: plan,
                     source: entSource,
                     status: entStatus,
+                    proUnlockedPermanently: proUnlocked,
                     trialEndsAt: trialEndsMs.map(Self.date(fromMs:)),
                     currentPeriodEnd: periodEndMs.map(Self.date(fromMs:)),
                     cloudArchiveUntil: archiveUntilMs.map(Self.date(fromMs:))
@@ -545,10 +759,18 @@ public final class SummonSQLiteStore {
         appSettings.showInDock = localSettings.showInDockOrTaskbar
         appSettings.autoPasteEnabled = localSettings.autoPasteEnabled
         appSettings.lastSelectedProfileId = localSettings.lastSelectedProfileId ?? profiles.first?.id
+        appSettings.holdToPeekEnabled = localSettings.holdToPeekEnabled
+        appSettings.holdToPeekMs = localSettings.holdToPeekMs
+        appSettings.peekShortcut = localSettings.peekShortcutsByOS.macos
+        appSettings.autoSwitchProfiles = localSettings.autoSwitchProfiles
+        appSettings.restorePinsOnLaunch = localSettings.restorePinsOnLaunch
+        appSettings.hasCompletedOnboarding = localSettings.hasCompletedOnboarding
+        appSettings.developerMode = localSettings.developerMode
 
         let snapshot = CanvasStoreSnapshot(
             schemaVersion: CanvasStoreSnapshot.currentSchemaVersion,
             profiles: profiles,
+            zones: zones,
             cards: cards,
             drafts: drafts,
             settings: appSettings
@@ -559,6 +781,7 @@ public final class SummonSQLiteStore {
             localSettings: localSettings,
             syncMetadata: syncMetadata,
             profileSyncMeta: profileSyncMeta,
+            zoneSyncMeta: zoneSyncMeta,
             cardSyncMeta: cardSyncMeta,
             customThemeSyncMeta: customThemeSyncMeta,
             portableSettingsSyncMeta: portableSettingsSyncMeta
@@ -575,6 +798,7 @@ public final class SummonSQLiteStore {
                 try replaceAllPortableRows(
                     portable,
                     profileMeta: batch.fullReplaceProfileSyncMeta ?? [:],
+                    zoneMeta: batch.fullReplaceZoneSyncMeta ?? [:],
                     cardMeta: batch.fullReplaceCardSyncMeta ?? [:],
                     customThemeMeta: batch.fullReplaceCustomThemeSyncMeta ?? [:],
                     portableSettingsMeta: batch.fullReplacePortableSettingsSyncMeta ?? SyncEntityMeta(),
@@ -592,6 +816,13 @@ public final class SummonSQLiteStore {
             }
             for profileId in batch.deleteProfileIds {
                 try db.execute("DELETE FROM profiles WHERE id = ?;", bindings: [.text(profileId.uuidString)])
+            }
+
+            for (zone, meta) in batch.upsertZones {
+                try upsertZone(zone, meta: meta)
+            }
+            for zoneId in batch.deleteZoneIds {
+                try db.execute("DELETE FROM zones WHERE id = ?;", bindings: [.text(zoneId.uuidString)])
             }
 
             for (card, meta) in batch.upsertCards {
@@ -621,16 +852,27 @@ public final class SummonSQLiteStore {
                 if overrideVal.isEmpty {
                     try db.execute("DELETE FROM card_local_overrides WHERE card_id = ?;", bindings: [.text(cardId.uuidString)])
                 } else {
+                    let pinnedJSON: SQLiteValue = try overrideVal.pinnedState.map { .text(try encodeJSONString($0)) } ?? .null
                     try db.execute("""
-                        INSERT INTO card_local_overrides (card_id, terminal_directory_override, terminal_shell_override)
-                        VALUES (?, ?, ?)
+                        INSERT INTO card_local_overrides (
+                            card_id, terminal_directory_override, terminal_shell_override,
+                            bookmarks_by_key_json, last_placeholder_values_json, recent_placeholder_values_json, pinned_state_json
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?)
                         ON CONFLICT(card_id) DO UPDATE SET
                             terminal_directory_override = excluded.terminal_directory_override,
-                            terminal_shell_override = excluded.terminal_shell_override;
+                            terminal_shell_override = excluded.terminal_shell_override,
+                            bookmarks_by_key_json = excluded.bookmarks_by_key_json,
+                            last_placeholder_values_json = excluded.last_placeholder_values_json,
+                            recent_placeholder_values_json = excluded.recent_placeholder_values_json,
+                            pinned_state_json = excluded.pinned_state_json;
                         """, bindings: [
                         .text(cardId.uuidString),
                         overrideVal.terminalDirectoryOverride.map(SQLiteValue.text) ?? .null,
-                        overrideVal.terminalShellOverride.map(SQLiteValue.text) ?? .null
+                        overrideVal.terminalShellOverride.map(SQLiteValue.text) ?? .null,
+                        .text(try encodeJSONString(overrideVal.bookmarksByKey)),
+                        .text(try encodeJSONString(overrideVal.lastPlaceholderValues)),
+                        .text(try encodeJSONString(overrideVal.recentPlaceholderValues)),
+                        pinnedJSON
                     ])
                 }
             }
@@ -909,9 +1151,9 @@ public final class SummonSQLiteStore {
         try db.execute("DELETE FROM sync_outbox;")
     }
 
-    /// Returns the union of every `image_asset_id` referenced by live `cards`, `card_revisions`,
-    /// `trash_items`, and `sync_outbox` so `ImageAssetStore.pruneUnusedAssets` never deletes PNGs
-    /// required by Version History restores, 30-day Trash restores, or queued cloud uploads.
+    /// Returns the union of every `image_asset_id` and `File Board` Managed Vault `assetSha256` referenced
+    /// by live `cards`, `card_revisions`, `trash_items`, and `sync_outbox` so `ImageAssetStore.pruneUnusedAssets`
+    /// never deletes PNGs or Managed Vault files required by Version History, 30-day Trash, or queued cloud uploads.
     public func allReferencedImageAssetIds() throws -> Set<String> {
         var ids = Set<String>()
 
@@ -922,22 +1164,30 @@ public final class SummonSQLiteStore {
             ids.insert(id)
         }
 
-        // Pre-filter in SQLite C layer so text-only revisions/trash never allocate Swift strings or parse JSON.
-        let revisionIds: [String] = try db.query("""
-            SELECT DISTINCT json_extract(snapshot_json, '$.imageAssetId')
-            FROM card_revisions
-            WHERE snapshot_json LIKE '%"imageAssetId"%'
-              AND json_extract(snapshot_json, '$.imageAssetId') IS NOT NULL;
+        let liveVaultPayloads: [String] = try db.query("""
+            SELECT type_payload_json FROM cards
+            WHERE type_payload_json LIKE '%"assetSha256"%';
             """) { stmt in
             SQLiteDatabase.columnString(stmt, index: 0) ?? ""
         }
-        for id in revisionIds where ImageAssetStore.isValidAssetId(id) {
-            ids.insert(id)
+        for json in liveVaultPayloads {
+            Self.extractValidAssetIds(fromJSONString: json, into: &ids)
+        }
+
+        // Pre-filter in SQLite C layer so text-only revisions/trash never allocate Swift strings or parse JSON.
+        let revisionSnapshots: [String] = try db.query("""
+            SELECT snapshot_json FROM card_revisions
+            WHERE snapshot_json LIKE '%"imageAssetId"%' OR snapshot_json LIKE '%"assetSha256"%';
+            """) { stmt in
+            SQLiteDatabase.columnString(stmt, index: 0) ?? ""
+        }
+        for json in revisionSnapshots {
+            Self.extractValidAssetIds(fromJSONString: json, into: &ids)
         }
 
         let trashSnapshots: [String] = try db.query("""
             SELECT snapshot_json FROM trash_items
-            WHERE snapshot_json LIKE '%"imageAssetId"%';
+            WHERE snapshot_json LIKE '%"imageAssetId"%' OR snapshot_json LIKE '%"assetSha256"%';
             """) { stmt in
             SQLiteDatabase.columnString(stmt, index: 0) ?? ""
         }
@@ -948,7 +1198,7 @@ public final class SummonSQLiteStore {
         let outboxPayloads: [String] = try db.query("""
             SELECT payload_json FROM sync_outbox
             WHERE entity_type IN ('card','trash','revision')
-              AND payload_json LIKE '%"imageAssetId"%';
+              AND (payload_json LIKE '%"imageAssetId"%' OR payload_json LIKE '%"assetSha256"%');
             """) { stmt in
             SQLiteDatabase.columnString(stmt, index: 0) ?? ""
         }
@@ -964,6 +1214,7 @@ public final class SummonSQLiteStore {
     private func replaceAllPortableRows(
         _ portable: PortableStoreSnapshot,
         profileMeta: [UUID: SyncEntityMeta],
+        zoneMeta: [UUID: SyncEntityMeta],
         cardMeta: [UUID: SyncEntityMeta],
         customThemeMeta: [String: SyncEntityMeta],
         portableSettingsMeta: SyncEntityMeta,
@@ -972,11 +1223,15 @@ public final class SummonSQLiteStore {
         // Upsert surviving rows FIRST, then delete only removed IDs so `ON DELETE CASCADE`
         // preserves `card_local_overrides` and `card_drafts` for every surviving card.
         let incomingProfileIds = Set(portable.profiles.map { $0.id.uuidString })
+        let incomingZoneIds = Set(portable.zones.map { $0.id.uuidString })
         let incomingCardIds = Set(portable.cards.map { $0.id.uuidString })
         let incomingThemeIds = Set(portable.settings.customThemes.map(\.id))
 
         for profile in portable.profiles {
             try upsertProfile(profile, meta: profileMeta[profile.id] ?? SyncEntityMeta())
+        }
+        for zone in portable.zones where incomingProfileIds.contains(zone.profileId.uuidString) {
+            try upsertZone(zone, meta: zoneMeta[zone.id] ?? SyncEntityMeta())
         }
         for card in portable.cards {
             try upsertCard(card, meta: cardMeta[card.id] ?? SyncEntityMeta())
@@ -985,6 +1240,11 @@ public final class SummonSQLiteStore {
         let existingCardIds: [String] = try db.query("SELECT id FROM cards;") { SQLiteDatabase.columnString($0, index: 0) ?? "" }
         for id in existingCardIds where !incomingCardIds.contains(id) {
             try db.execute("DELETE FROM cards WHERE id = ?;", bindings: [.text(id)])
+        }
+
+        let existingZoneIds: [String] = try db.query("SELECT id FROM zones;") { SQLiteDatabase.columnString($0, index: 0) ?? "" }
+        for id in existingZoneIds where !incomingZoneIds.contains(id) {
+            try db.execute("DELETE FROM zones WHERE id = ?;", bindings: [.text(id)])
         }
 
         let existingProfileIds: [String] = try db.query("SELECT id FROM profiles;") { SQLiteDatabase.columnString($0, index: 0) ?? "" }
@@ -1011,13 +1271,20 @@ public final class SummonSQLiteStore {
         let validProfileIds = Set(try db.query("SELECT id FROM profiles;") { SQLiteDatabase.columnString($0, index: 0) ?? "" })
 
         for (cardId, overrideVal) in local.cardLocalOverrides where !overrideVal.isEmpty && validCardIds.contains(cardId) {
+            let pinnedJSON: SQLiteValue = try overrideVal.pinnedState.map { .text(try encodeJSONString($0)) } ?? .null
             try db.execute("""
-                INSERT INTO card_local_overrides (card_id, terminal_directory_override, terminal_shell_override)
-                VALUES (?, ?, ?);
+                INSERT INTO card_local_overrides (
+                    card_id, terminal_directory_override, terminal_shell_override,
+                    bookmarks_by_key_json, last_placeholder_values_json, recent_placeholder_values_json, pinned_state_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?);
                 """, bindings: [
                 .text(cardId),
                 overrideVal.terminalDirectoryOverride.map(SQLiteValue.text) ?? .null,
-                overrideVal.terminalShellOverride.map(SQLiteValue.text) ?? .null
+                overrideVal.terminalShellOverride.map(SQLiteValue.text) ?? .null,
+                .text(try encodeJSONString(overrideVal.bookmarksByKey)),
+                .text(try encodeJSONString(overrideVal.lastPlaceholderValues)),
+                .text(try encodeJSONString(overrideVal.recentPlaceholderValues)),
+                pinnedJSON
             ])
         }
 
@@ -1039,15 +1306,16 @@ public final class SummonSQLiteStore {
         try db.execute("""
             INSERT INTO profiles (
                 id, name, created_at_ms, updated_at_ms, creation_order,
-                master_list_frame_json, master_list_scroll_offset,
+                master_list_frame_json, master_list_scroll_offset, app_bindings_json,
                 sync_enabled, server_rev, field_timestamps_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 name = excluded.name,
                 updated_at_ms = excluded.updated_at_ms,
                 creation_order = excluded.creation_order,
                 master_list_frame_json = excluded.master_list_frame_json,
                 master_list_scroll_offset = excluded.master_list_scroll_offset,
+                app_bindings_json = excluded.app_bindings_json,
                 sync_enabled = excluded.sync_enabled,
                 server_rev = excluded.server_rev,
                 field_timestamps_json = excluded.field_timestamps_json;
@@ -1059,24 +1327,62 @@ public final class SummonSQLiteStore {
             .integer(Int64(profile.creationOrder)),
             .text(try encodeJSONString(profile.masterListFrame)),
             .real(profile.masterListScrollOffset),
+            .text(try encodeJSONString(profile.appBindings)),
             .integer(meta.syncEnabled ? 1 : 0),
             .integer(meta.serverRev),
             .text(try encodeJSONString(meta.fieldTimestampsMs))
         ])
     }
 
+    private func upsertZone(_ zone: SpatialZone, meta: SyncEntityMeta) throws {
+        try db.execute("""
+            INSERT INTO zones (
+                id, profile_id, title, tint, expanded_frame_json, collapsed_frame_json,
+                is_minimized, minimized_card_ids_json, z_index, server_rev, field_timestamps_json, created_at_ms, updated_at_ms
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                profile_id = excluded.profile_id,
+                title = excluded.title,
+                tint = excluded.tint,
+                expanded_frame_json = excluded.expanded_frame_json,
+                collapsed_frame_json = excluded.collapsed_frame_json,
+                is_minimized = excluded.is_minimized,
+                minimized_card_ids_json = excluded.minimized_card_ids_json,
+                z_index = excluded.z_index,
+                server_rev = excluded.server_rev,
+                field_timestamps_json = excluded.field_timestamps_json,
+                updated_at_ms = excluded.updated_at_ms;
+            """, bindings: [
+            .text(zone.id.uuidString),
+            .text(zone.profileId.uuidString),
+            .text(zone.title),
+            .text(zone.tint.rawValue),
+            .text(try encodeJSONString(zone.expandedFrame)),
+            .text(try encodeJSONString(zone.collapsedFrame)),
+            .integer(zone.isMinimized ? 1 : 0),
+            .text(try encodeJSONString(zone.minimizedCardIds)),
+            .integer(Int64(zone.zIndex)),
+            .integer(meta.serverRev),
+            .text(try encodeJSONString(meta.fieldTimestampsMs)),
+            .integer(Self.ms(from: zone.createdAt)),
+            .integer(Self.ms(from: zone.updatedAt))
+        ])
+    }
+
     private func upsertCard(_ card: Card, meta: SyncEntityMeta) throws {
         let browserFrameJSON: SQLiteValue = try card.browserExpandedFrame.map { .text(try encodeJSONString($0)) } ?? .null
+        let typePayloadJSON = card.typePayload.encodeToJSONString(using: encoder)
         try db.execute("""
             INSERT INTO cards (
                 id, profile_id, card_type, title, card_description, segments_json,
                 label_mode, show_title_on_card, symbol_name, image_asset_id,
                 terminal_directory, terminal_command, terminal_shell, show_mini_terminal,
-                browser_url, browser_expanded_frame_json,
+                browser_url, browser_expanded_frame_json, presets_json, type_payload_json,
                 background_color_hex, foreground_color_hex, color_preset_id,
                 is_dedicated_visible, has_been_displayed, frame_json, z_index,
-                sync_mode, server_rev, field_timestamps_json, created_at_ms, updated_at_ms
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                sync_mode, server_rev, field_timestamps_json, created_at_ms, updated_at_ms,
+                dark_background_color_hex, dark_foreground_color_hex
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 profile_id = excluded.profile_id,
                 card_type = excluded.card_type,
@@ -1093,8 +1399,12 @@ public final class SummonSQLiteStore {
                 show_mini_terminal = excluded.show_mini_terminal,
                 browser_url = excluded.browser_url,
                 browser_expanded_frame_json = excluded.browser_expanded_frame_json,
+                presets_json = excluded.presets_json,
+                type_payload_json = excluded.type_payload_json,
                 background_color_hex = excluded.background_color_hex,
                 foreground_color_hex = excluded.foreground_color_hex,
+                dark_background_color_hex = excluded.dark_background_color_hex,
+                dark_foreground_color_hex = excluded.dark_foreground_color_hex,
                 color_preset_id = excluded.color_preset_id,
                 is_dedicated_visible = excluded.is_dedicated_visible,
                 has_been_displayed = excluded.has_been_displayed,
@@ -1121,6 +1431,8 @@ public final class SummonSQLiteStore {
             .integer(card.showMiniTerminalOnCard ? 1 : 0),
             .text(card.browserURL),
             browserFrameJSON,
+            .text(try encodeJSONString(card.presets)),
+            .text(typePayloadJSON),
             .text(card.backgroundColorHex),
             .text(card.foregroundColorHex),
             card.colorPresetId.map(SQLiteValue.text) ?? .null,
@@ -1132,7 +1444,9 @@ public final class SummonSQLiteStore {
             .integer(meta.serverRev),
             .text(try encodeJSONString(meta.fieldTimestampsMs)),
             .integer(Self.ms(from: card.createdAt)),
-            .integer(Self.ms(from: card.updatedAt))
+            .integer(Self.ms(from: card.updatedAt)),
+            card.darkBackgroundColorHex.map(SQLiteValue.text) ?? .null,
+            card.darkForegroundColorHex.map(SQLiteValue.text) ?? .null
         ])
     }
 
@@ -1190,9 +1504,12 @@ public final class SummonSQLiteStore {
                     singleton_id, device_id, owner_user_id, shortcuts_by_os_json, shortcut_local_override,
                     launch_at_login, show_in_dock_or_taskbar, auto_paste_enabled,
                     default_terminal_shell, terminal_ctrl_c_copies_selected, last_selected_profile_id,
-                    sync_cursor, last_synced_at_ms, cached_plan, cached_trial_ends_at_ms,
-                    cached_entitlement_status, cached_entitlement_source, cached_period_end_ms, cached_archive_until_ms
-                ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    hold_to_peek_enabled, hold_to_peek_ms, peek_shortcuts_by_os_json,
+                    auto_switch_profiles, restore_pins_on_launch, custom_cli_agents_json, has_completed_onboarding,
+                    sync_cursor, last_synced_at_ms, cached_plan, cached_pro_unlocked, cached_trial_ends_at_ms,
+                    cached_entitlement_status, cached_entitlement_source, cached_period_end_ms, cached_archive_until_ms,
+                    developer_mode
+                ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(singleton_id) DO UPDATE SET
                     device_id = excluded.device_id,
                     owner_user_id = excluded.owner_user_id,
@@ -1204,14 +1521,23 @@ public final class SummonSQLiteStore {
                     default_terminal_shell = excluded.default_terminal_shell,
                     terminal_ctrl_c_copies_selected = excluded.terminal_ctrl_c_copies_selected,
                     last_selected_profile_id = excluded.last_selected_profile_id,
+                    hold_to_peek_enabled = excluded.hold_to_peek_enabled,
+                    hold_to_peek_ms = excluded.hold_to_peek_ms,
+                    peek_shortcuts_by_os_json = excluded.peek_shortcuts_by_os_json,
+                    auto_switch_profiles = excluded.auto_switch_profiles,
+                    restore_pins_on_launch = excluded.restore_pins_on_launch,
+                    custom_cli_agents_json = excluded.custom_cli_agents_json,
+                    has_completed_onboarding = excluded.has_completed_onboarding,
                     sync_cursor = excluded.sync_cursor,
                     last_synced_at_ms = excluded.last_synced_at_ms,
                     cached_plan = excluded.cached_plan,
+                    cached_pro_unlocked = excluded.cached_pro_unlocked,
                     cached_trial_ends_at_ms = excluded.cached_trial_ends_at_ms,
                     cached_entitlement_status = excluded.cached_entitlement_status,
                     cached_entitlement_source = excluded.cached_entitlement_source,
                     cached_period_end_ms = excluded.cached_period_end_ms,
-                    cached_archive_until_ms = excluded.cached_archive_until_ms;
+                    cached_archive_until_ms = excluded.cached_archive_until_ms,
+                    developer_mode = excluded.developer_mode;
                 """, bindings: [
                 .text(resolvedDeviceId),
                 meta.ownerUserId.map(SQLiteValue.text) ?? .null,
@@ -1223,14 +1549,23 @@ public final class SummonSQLiteStore {
                 local.defaultTerminalShell.map(SQLiteValue.text) ?? .null,
                 .integer(local.terminalCtrlCCopiesWhenSelected ? 1 : 0),
                 local.lastSelectedProfileId.map { .text($0.uuidString) } ?? .null,
+                .integer(local.holdToPeekEnabled ? 1 : 0),
+                .integer(Int64(local.holdToPeekMs)),
+                .text(try encodeJSONString(local.peekShortcutsByOS)),
+                .integer(local.autoSwitchProfiles ? 1 : 0),
+                .integer(local.restorePinsOnLaunch ? 1 : 0),
+                .text(try encodeJSONString(local.customCLIAgents)),
+                .integer(local.hasCompletedOnboarding ? 1 : 0),
                 .integer(meta.syncCursor),
                 meta.lastSyncedAtMs.map(SQLiteValue.integer) ?? .null,
                 .text(meta.entitlement.plan.rawValue),
+                .integer(meta.entitlement.proUnlockedPermanently ? 1 : 0),
                 meta.entitlement.trialEndsAt.map { .integer(Self.ms(from: $0)) } ?? .null,
                 .text(meta.entitlement.status.rawValue),
                 .text(meta.entitlement.source.rawValue),
                 meta.entitlement.currentPeriodEnd.map { .integer(Self.ms(from: $0)) } ?? .null,
-                meta.entitlement.cloudArchiveUntil.map { .integer(Self.ms(from: $0)) } ?? .null
+                meta.entitlement.cloudArchiveUntil.map { .integer(Self.ms(from: $0)) } ?? .null,
+                .integer(local.developerMode ? 1 : 0)
             ])
         } else {
             // Caller updated LocalDeviceSettings only: preserve existing sync_cursor / owner_user_id / entitlement columns.
@@ -1239,8 +1574,11 @@ public final class SummonSQLiteStore {
                 INSERT INTO local_device_state (
                     singleton_id, device_id, shortcuts_by_os_json,
                     launch_at_login, show_in_dock_or_taskbar, auto_paste_enabled,
-                    default_terminal_shell, terminal_ctrl_c_copies_selected, last_selected_profile_id
-                ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)
+                    default_terminal_shell, terminal_ctrl_c_copies_selected, last_selected_profile_id,
+                    hold_to_peek_enabled, hold_to_peek_ms, peek_shortcuts_by_os_json,
+                    auto_switch_profiles, restore_pins_on_launch, custom_cli_agents_json, has_completed_onboarding,
+                    developer_mode
+                ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(singleton_id) DO UPDATE SET
                     shortcuts_by_os_json = excluded.shortcuts_by_os_json,
                     launch_at_login = excluded.launch_at_login,
@@ -1248,7 +1586,15 @@ public final class SummonSQLiteStore {
                     auto_paste_enabled = excluded.auto_paste_enabled,
                     default_terminal_shell = excluded.default_terminal_shell,
                     terminal_ctrl_c_copies_selected = excluded.terminal_ctrl_c_copies_selected,
-                    last_selected_profile_id = excluded.last_selected_profile_id;
+                    last_selected_profile_id = excluded.last_selected_profile_id,
+                    hold_to_peek_enabled = excluded.hold_to_peek_enabled,
+                    hold_to_peek_ms = excluded.hold_to_peek_ms,
+                    peek_shortcuts_by_os_json = excluded.peek_shortcuts_by_os_json,
+                    auto_switch_profiles = excluded.auto_switch_profiles,
+                    restore_pins_on_launch = excluded.restore_pins_on_launch,
+                    custom_cli_agents_json = excluded.custom_cli_agents_json,
+                    has_completed_onboarding = excluded.has_completed_onboarding,
+                    developer_mode = excluded.developer_mode;
                 """, bindings: [
                 .text(resolvedDeviceId),
                 .text(try encodeJSONString(local.shortcutsByOS)),
@@ -1257,7 +1603,15 @@ public final class SummonSQLiteStore {
                 .integer(local.autoPasteEnabled ? 1 : 0),
                 local.defaultTerminalShell.map(SQLiteValue.text) ?? .null,
                 .integer(local.terminalCtrlCCopiesWhenSelected ? 1 : 0),
-                local.lastSelectedProfileId.map { .text($0.uuidString) } ?? .null
+                local.lastSelectedProfileId.map { .text($0.uuidString) } ?? .null,
+                .integer(local.holdToPeekEnabled ? 1 : 0),
+                .integer(Int64(local.holdToPeekMs)),
+                .text(try encodeJSONString(local.peekShortcutsByOS)),
+                .integer(local.autoSwitchProfiles ? 1 : 0),
+                .integer(local.restorePinsOnLaunch ? 1 : 0),
+                .text(try encodeJSONString(local.customCLIAgents)),
+                .integer(local.hasCompletedOnboarding ? 1 : 0),
+                .integer(local.developerMode ? 1 : 0)
             ])
         }
     }
@@ -1271,6 +1625,7 @@ public final class SummonSQLiteStore {
                 sync_cursor = ?,
                 last_synced_at_ms = ?,
                 cached_plan = ?,
+                cached_pro_unlocked = ?,
                 cached_trial_ends_at_ms = ?,
                 cached_entitlement_status = ?,
                 cached_entitlement_source = ?,
@@ -1284,6 +1639,7 @@ public final class SummonSQLiteStore {
             .integer(meta.syncCursor),
             meta.lastSyncedAtMs.map(SQLiteValue.integer) ?? .null,
             .text(meta.entitlement.plan.rawValue),
+            .integer(meta.entitlement.proUnlockedPermanently ? 1 : 0),
             meta.entitlement.trialEndsAt.map { .integer(Self.ms(from: $0)) } ?? .null,
             .text(meta.entitlement.status.rawValue),
             .text(meta.entitlement.source.rawValue),
@@ -1541,6 +1897,9 @@ public final class SummonSQLiteStore {
         if let dict = value as? [String: Any] {
             if let assetId = dict["imageAssetId"] as? String, ImageAssetStore.isValidAssetId(assetId) {
                 output.insert(assetId)
+            }
+            if let vaultSha = dict["assetSha256"] as? String, ImageAssetStore.isValidAssetId(vaultSha) {
+                output.insert(vaultSha)
             }
             for child in dict.values {
                 collectAssetIds(from: child, into: &output)

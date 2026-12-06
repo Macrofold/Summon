@@ -1,0 +1,320 @@
+/* Shared Notion-like Scratchpad Rich Editor stylesheet (macOS WKWebView + Windows Electron). */
+
+.sp-editor-root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  font-size: var(--sp-font-size, 12.5px);
+  line-height: 1.5;
+  color: var(--sp-fg, inherit);
+  -webkit-font-smoothing: antialiased;
+}
+
+.sp-editor-root .ProseMirror {
+  outline: none;
+  min-height: 100%;
+  padding: var(--sp-pad-y, 6px) var(--sp-pad-x, 10px) 18px;
+  box-sizing: border-box;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  caret-color: var(--sp-accent, currentColor);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.sp-editor-root .ProseMirror > *:first-child {
+  margin-top: 0;
+}
+
+.sp-editor-root .ProseMirror > *:last-child {
+  margin-bottom: 0;
+}
+
+.sp-editor-root .ProseMirror p {
+  margin: 0 0 0.42em;
+}
+
+.sp-editor-root .ProseMirror p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  color: var(--sp-muted, rgba(128, 128, 128, 0.55));
+  pointer-events: none;
+  height: 0;
+}
+
+/* Headings */
+.sp-editor-root .ProseMirror h1 {
+  font-size: 1.42em;
+  font-weight: 700;
+  line-height: 1.26;
+  letter-spacing: -0.015em;
+  margin: 0.65em 0 0.3em;
+}
+
+.sp-editor-root .ProseMirror h2 {
+  font-size: 1.22em;
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  margin: 0.58em 0 0.25em;
+}
+
+.sp-editor-root .ProseMirror h3 {
+  font-size: 1.08em;
+  font-weight: 650;
+  line-height: 1.35;
+  margin: 0.5em 0 0.2em;
+}
+
+.sp-editor-root .ProseMirror h4 {
+  font-size: 1em;
+  font-weight: 650;
+  line-height: 1.4;
+  margin: 0.42em 0 0.18em;
+}
+
+/* Inline emphasis & code */
+.sp-editor-root .ProseMirror strong {
+  font-weight: 650;
+}
+
+.sp-editor-root .ProseMirror s,
+.sp-editor-root .ProseMirror del {
+  text-decoration: line-through;
+  opacity: 0.68;
+}
+
+.sp-editor-root .ProseMirror u {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.sp-editor-root .ProseMirror code {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.88em;
+  padding: 0.1em 0.36em;
+  border-radius: 4px;
+  background: var(--sp-code-bg, rgba(128, 128, 128, 0.14));
+}
+
+.sp-editor-root .ProseMirror a.sp-link {
+  color: var(--sp-accent, #2563eb);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+/* Lists */
+.sp-editor-root .ProseMirror ul,
+.sp-editor-root .ProseMirror ol {
+  margin: 0.2em 0 0.48em;
+  padding-left: 1.35em;
+}
+
+.sp-editor-root .ProseMirror li {
+  margin: 0.12em 0;
+}
+
+.sp-editor-root .ProseMirror li > p {
+  margin: 0;
+}
+
+.sp-editor-root .ProseMirror li > ul,
+.sp-editor-root .ProseMirror li > ol {
+  margin: 0.14em 0 0.14em;
+}
+
+/* Notion-style interactive Task Checklists */
+.sp-editor-root .ProseMirror ul[data-type="taskList"] {
+  list-style: none;
+  padding-left: 0;
+  margin: 0.22em 0 0.5em;
+}
+
+.sp-editor-root .ProseMirror ul[data-type="taskList"] ul[data-type="taskList"] {
+  padding-left: 1.35em;
+  margin: 0.14em 0 0.1em;
+}
+
+.sp-editor-root .ProseMirror li[data-type="taskItem"] {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 0.18em 0;
+}
+
+.sp-editor-root .ProseMirror li[data-type="taskItem"] > label {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  margin-top: 2px;
+  user-select: none;
+  cursor: pointer;
+}
+
+.sp-editor-root .ProseMirror li[data-type="taskItem"] > label input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  border: 1.4px solid var(--sp-checkbox-border, rgba(128, 128, 128, 0.52));
+  background: transparent;
+  margin: 0;
+  cursor: pointer;
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+}
+
+.sp-editor-root .ProseMirror li[data-type="taskItem"] > label input[type="checkbox"]:checked {
+  background: var(--sp-accent, #2563eb);
+  border-color: var(--sp-accent, #2563eb);
+}
+
+.sp-editor-root .ProseMirror li[data-type="taskItem"] > label input[type="checkbox"]:checked::after {
+  content: "";
+  width: 7px;
+  height: 4px;
+  border-left: 1.8px solid var(--sp-accent-text, #ffffff);
+  border-bottom: 1.8px solid var(--sp-accent-text, #ffffff);
+  transform: rotate(-45deg) translate(0.5px, -0.5px);
+}
+
+.sp-editor-root .ProseMirror li[data-type="taskItem"] > div {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.sp-editor-root .ProseMirror li[data-type="taskItem"][data-checked="true"] > div > p {
+  text-decoration: line-through;
+  opacity: 0.55;
+}
+
+/* Blockquote */
+.sp-editor-root .ProseMirror blockquote {
+  margin: 0.35em 0 0.55em;
+  padding: 2px 0 2px 10px;
+  border-left: 3px solid var(--sp-accent, rgba(128, 128, 128, 0.5));
+  opacity: 0.84;
+  font-style: italic;
+}
+
+/* Fenced Code Blocks */
+.sp-editor-root .ProseMirror .sp-code-block-wrap {
+  position: relative;
+  margin: 0.38em 0 0.58em;
+}
+
+.sp-editor-root .ProseMirror .sp-code-copy-btn {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+  z-index: 2;
+  opacity: 0;
+  border: 1px solid var(--sp-border, rgba(128, 128, 128, 0.24));
+  background: var(--sp-bg, rgba(30, 30, 36, 0.92));
+  color: var(--sp-fg, inherit);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.sp-editor-root .ProseMirror .sp-code-block-wrap:hover .sp-code-copy-btn,
+.sp-editor-root .ProseMirror .sp-code-copy-btn:focus-visible,
+.sp-editor-root .ProseMirror .sp-code-copy-btn.copied {
+  opacity: 1;
+}
+
+.sp-editor-root .ProseMirror .sp-code-copy-btn.copied {
+  color: #16a34a;
+  border-color: rgba(22, 163, 74, 0.45);
+}
+
+.sp-editor-root .ProseMirror pre {
+  position: relative;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: var(--sp-code-bg, rgba(128, 128, 128, 0.13));
+  border: 1px solid var(--sp-border, rgba(128, 128, 128, 0.2));
+  overflow-x: auto;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.88em;
+  line-height: 1.48;
+}
+
+.sp-editor-root .ProseMirror pre code {
+  background: transparent;
+  padding: 0;
+  border-radius: 0;
+  font-size: inherit;
+  color: inherit;
+}
+
+/* Horizontal Divider */
+.sp-editor-root .ProseMirror hr {
+  border: none;
+  border-top: 1px solid var(--sp-border, rgba(128, 128, 128, 0.28));
+  margin: 0.7em 0;
+}
+
+/* Editable GFM Tables */
+.sp-editor-root .ProseMirror table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 0.4em 0 0.6em;
+  table-layout: auto;
+  font-size: 0.94em;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid var(--sp-border, rgba(128, 128, 128, 0.24));
+}
+
+.sp-editor-root .ProseMirror th,
+.sp-editor-root .ProseMirror td {
+  border: 1px solid var(--sp-border, rgba(128, 128, 128, 0.22));
+  padding: 4px 8px;
+  text-align: left;
+  vertical-align: top;
+  min-width: 48px;
+}
+
+.sp-editor-root .ProseMirror th {
+  font-weight: 650;
+  background: var(--sp-header-bg, rgba(128, 128, 128, 0.1));
+}
+
+.sp-editor-root .ProseMirror td > p,
+.sp-editor-root .ProseMirror th > p {
+  margin: 0;
+}
+
+.sp-editor-root .ProseMirror .selectedCell::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--sp-selection-bg, rgba(37, 99, 235, 0.16));
+  pointer-events: none;
+}
+
+.sp-editor-root .ProseMirror th,
+.sp-editor-root .ProseMirror td {
+  position: relative;
+}
+
+/* Locked Read-Only visual cue: keep text selectable, hide caret */
+.sp-editor-root.is-locked .ProseMirror {
+  caret-color: transparent;
+}
+
+.sp-editor-root.is-locked .ProseMirror li[data-type="taskItem"] > label,
+.sp-editor-root.is-locked .ProseMirror li[data-type="taskItem"] > label input[type="checkbox"] {
+  cursor: default;
+  pointer-events: none;
+}

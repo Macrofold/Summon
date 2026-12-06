@@ -3,10 +3,13 @@
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { isValidAssetId } from '../../shared/types';
 
 export const MAX_IMAGE_INPUT_BYTES = 25 * 1024 * 1024; // 25 MB
+export const MAX_VAULT_FILE_BYTES = 25 * 1024 * 1024; // 25 MB per Managed Vault file
+export const MAX_VAULT_BOARD_BYTES = 100 * 1024 * 1024; // 100 MB per File Board
 export const MAX_IMAGE_DIMENSION = 16_384; // 16,384 px per side
 export const MAX_IMAGE_TOTAL_PIXELS = 64_000_000; // 64 MP pixel-bomb defense
 export const MAX_STORED_DIMENSION = 1024; // Normalized <= 1024 px sRGB PNG
@@ -238,14 +241,23 @@ interface CacheEntry {
   byteSize: number;
 }
 
+export function sanitizeVaultExtension(raw?: string | null): string {
+  if (!raw) return 'bin';
+  const cleaned = raw.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!cleaned || cleaned.length > 16) return 'bin';
+  return cleaned;
+}
+
 export class ImageAssetStore {
   public readonly assetsDirectory: string;
+  public readonly vaultDirectory: string;
   private readonly sanitizer: ImagePngSanitizer;
   private readonly cache = new Map<string, CacheEntry>();
   private cacheBytes = 0;
 
   constructor(baseDirectory: string, sanitizer?: ImagePngSanitizer) {
     this.assetsDirectory = path.join(baseDirectory, 'assets');
+    this.vaultDirectory = path.join(baseDirectory, 'vault');
     fs.mkdirSync(this.assetsDirectory, { recursive: true, mode: 0o700 });
     this.sanitizer = sanitizer ?? this.resolveDefaultSanitizer();
   }
@@ -278,6 +290,18 @@ export class ImageAssetStore {
     }
   }
 
+  /** Returns the byte size of an existing sanitized PNG asset without reading its contents into RAM. */
+  public statAssetByteSize(assetId: string): number | null {
+    const p = this.assetPath(assetId);
+    if (!p) return null;
+    try {
+      const st = fs.statSync(p);
+      return st.isFile() ? st.size : null;
+    } catch {
+      return null;
+    }
+  }
+
   /**
    * Validates header bounds -> strips metadata & downscales to `<= 1024 px` PNG -> SHA-256 content-addresses
    * atomically into `assets/<sha256>.png`.
@@ -292,7 +316,7 @@ export class ImageAssetStore {
     const finalPath = path.join(this.assetsDirectory, `${sha256}.png`);
 
     if (!fs.existsSync(finalPath)) {
-      this.writePngAtomically(sha256, finalPath, sanitizedPng);
+      this.writeFileAtomically(this.assetsDirectory, sha256, finalPath, sanitizedPng);
     }
 
     this.putInCache(sha256, sanitizedPng);
@@ -316,21 +340,19 @@ export class ImageAssetStore {
 
     const finalPath = path.join(this.assetsDirectory, `${expectedAssetId}.png`);
     if (!fs.existsSync(finalPath)) {
-      this.writePngAtomically(expectedAssetId, finalPath, pngBytes);
+      this.writeFileAtomically(this.assetsDirectory, expectedAssetId, finalPath, pngBytes);
     }
     this.putInCache(expectedAssetId, pngBytes);
     return true;
   }
 
-  private writePngAtomically(assetId: string, finalPath: string, pngBytes: Buffer): void {
-    const tmpPath = path.join(
-      this.assetsDirectory,
-      `${assetId}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`
-    );
+  /** Atomically writes `data` via temp file + `fsync` + `rename` inside `dir`. */
+  private writeFileAtomically(dir: string, prefix: string, finalPath: string, data: Buffer): void {
+    const tmpPath = path.join(dir, `${prefix}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`);
     let fd: number | null = null;
     try {
       fd = fs.openSync(tmpPath, 'w', 0o600);
-      fs.writeFileSync(fd, pngBytes);
+      fs.writeFileSync(fd, data);
       fs.fsyncSync(fd);
       fs.closeSync(fd);
       fd = null;
@@ -378,25 +400,162 @@ export class ImageAssetStore {
     return this.putInCache(assetId, bytes);
   }
 
-  /** Removes any `assets/<sha256>.png` files no longer referenced by any card. */
+  public vaultAssetPath(sha256: string, fileExt: string): string | null {
+    const normalized = sha256.trim().toLowerCase();
+    if (!isValidAssetId(normalized)) return null;
+    const ext = sanitizeVaultExtension(fileExt);
+    return path.join(this.vaultDirectory, `${normalized}.${ext}`);
+  }
+
+  public findVaultAssetPath(sha256: string, preferredExt?: string): string | null {
+    const normalized = sha256.trim().toLowerCase();
+    if (!isValidAssetId(normalized)) return null;
+    if (preferredExt) {
+      const direct = this.vaultAssetPath(normalized, preferredExt);
+      if (direct && fs.existsSync(direct)) return direct;
+    }
+    if (!fs.existsSync(this.vaultDirectory)) return null;
+    for (const entry of fs.readdirSync(this.vaultDirectory)) {
+      const dot = entry.lastIndexOf('.');
+      const stem = dot > 0 ? entry.slice(0, dot) : entry;
+      if (stem === normalized) return path.join(this.vaultDirectory, entry);
+    }
+    return null;
+  }
+
+  public importVaultBuffer(data: Buffer, fileExt: string): string {
+    if (data.byteLength === 0) {
+      throw new ImageAssetError('unsupportedFormat', 'File is empty.');
+    }
+    if (data.byteLength > MAX_VAULT_FILE_BYTES) {
+      throw new ImageAssetError('fileTooLarge', 'File exceeds the 25 MB Managed Vault limit.');
+    }
+    const sha256 = crypto.createHash('sha256').update(data).digest('hex');
+    const ext = sanitizeVaultExtension(fileExt);
+    fs.mkdirSync(this.vaultDirectory, { recursive: true, mode: 0o700 });
+    const finalPath = path.join(this.vaultDirectory, `${sha256}.${ext}`);
+    if (!fs.existsSync(finalPath)) {
+      this.writeFileAtomically(this.vaultDirectory, sha256, finalPath, data);
+    }
+    return sha256;
+  }
+
+  /** Returns byte size and sanitized extension of a Managed Vault asset without reading it into RAM. */
+  public statVaultAsset(sha256: string, preferredExt?: string): { byteSize: number; fileExt: string } | null {
+    const filePath = this.findVaultAssetPath(sha256, preferredExt);
+    if (!filePath) return null;
+    try {
+      const st = fs.statSync(filePath);
+      if (!st.isFile()) return null;
+      const ext = sanitizeVaultExtension(path.extname(filePath).replace(/^\./, ''));
+      return { byteSize: st.size, fileExt: ext };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Stages a Managed Vault blob under a temporary directory with its human-readable `displayName`
+   * (using hard-link with copy fallback) so dragging out of a File Board into Slack/VS Code/Explorer
+   * drops `"Spec.pdf"` instead of `"<sha256>.pdf"`.
+   */
+  public stageVaultFileForOutwardDrag(sourcePath: string, displayName: string, batchDir?: string): {
+    stagedPath: string;
+    tempDir: string;
+  } {
+    const dir = batchDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'summon-drag-'));
+    const rawBase = path.basename(displayName || path.basename(sourcePath));
+    const safeName =
+      rawBase
+        .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
+        .replace(/^\.+$/, 'file')
+        .slice(0, 160) || path.basename(sourcePath);
+    let candidate = path.join(dir, safeName);
+    if (fs.existsSync(candidate)) {
+      const ext = path.extname(safeName);
+      const stem = ext ? safeName.slice(0, -ext.length) : safeName;
+      let idx = 2;
+      while (fs.existsSync(candidate)) {
+        candidate = path.join(dir, `${stem} (${idx})${ext}`);
+        idx += 1;
+      }
+    }
+    try {
+      fs.linkSync(sourcePath, candidate);
+    } catch {
+      fs.copyFileSync(sourcePath, candidate);
+    }
+    return { stagedPath: candidate, tempDir: dir };
+  }
+
+  /** Reads a Managed Vault asset from disk along with its sanitized file extension. */
+  public readVaultAssetBytes(sha256: string, preferredExt?: string): { bytes: Buffer; fileExt: string } | null {
+    const filePath = this.findVaultAssetPath(sha256, preferredExt);
+    if (!filePath || !fs.existsSync(filePath)) return null;
+    try {
+      const bytes = fs.readFileSync(filePath);
+      const ext = sanitizeVaultExtension(path.extname(filePath).replace(/^\./, ''));
+      return { bytes, fileExt: ext };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Stores arbitrary Managed Vault bytes downloaded from Cloud Sync after verifying byte-size limit
+   * and exact SHA-256 content match against `expectedSha256`.
+   */
+  public storeVerifiedVaultAsset(expectedSha256: string, fileExt: string, rawBytes: Buffer): boolean {
+    const normalized = expectedSha256.trim().toLowerCase();
+    if (!isValidAssetId(normalized)) return false;
+    if (rawBytes.byteLength === 0 || rawBytes.byteLength > MAX_VAULT_FILE_BYTES) return false;
+    const actualHash = crypto.createHash('sha256').update(rawBytes).digest('hex');
+    if (actualHash !== normalized) return false;
+
+    const ext = sanitizeVaultExtension(fileExt);
+    fs.mkdirSync(this.vaultDirectory, { recursive: true, mode: 0o700 });
+    const finalPath = path.join(this.vaultDirectory, `${normalized}.${ext}`);
+    if (!fs.existsSync(finalPath)) {
+      this.writeFileAtomically(this.vaultDirectory, normalized, finalPath, rawBytes);
+    }
+    return true;
+  }
+
+  /** Removes any `assets/<sha256>.png` and `vault/<sha256>.<ext>` files no longer referenced by any card, revision, trash, or outbox. */
   public pruneUnusedAssets(referencedAssetIds: ReadonlySet<string>): number {
-    if (!fs.existsSync(this.assetsDirectory)) return 0;
     let removed = 0;
-    for (const entry of fs.readdirSync(this.assetsDirectory)) {
-      if (!entry.endsWith('.png')) continue;
-      const assetId = entry.slice(0, -4);
-      if (!isValidAssetId(assetId)) continue;
-      if (!referencedAssetIds.has(assetId)) {
-        try {
-          fs.unlinkSync(path.join(this.assetsDirectory, entry));
-          const cached = this.cache.get(assetId);
-          if (cached) {
-            this.cacheBytes -= cached.byteSize;
-            this.cache.delete(assetId);
+    if (fs.existsSync(this.assetsDirectory)) {
+      for (const entry of fs.readdirSync(this.assetsDirectory)) {
+        if (!entry.endsWith('.png')) continue;
+        const assetId = entry.slice(0, -4);
+        if (!isValidAssetId(assetId)) continue;
+        if (!referencedAssetIds.has(assetId)) {
+          try {
+            fs.unlinkSync(path.join(this.assetsDirectory, entry));
+            const cached = this.cache.get(assetId);
+            if (cached) {
+              this.cacheBytes -= cached.byteSize;
+              this.cache.delete(assetId);
+            }
+            removed += 1;
+          } catch {
+            // Ignore locked/already removed file
           }
-          removed += 1;
-        } catch {
-          // Ignore locked/already removed file
+        }
+      }
+    }
+    if (fs.existsSync(this.vaultDirectory)) {
+      for (const entry of fs.readdirSync(this.vaultDirectory)) {
+        const dot = entry.lastIndexOf('.');
+        const assetId = dot > 0 ? entry.slice(0, dot) : entry;
+        if (!isValidAssetId(assetId)) continue;
+        if (!referencedAssetIds.has(assetId)) {
+          try {
+            fs.unlinkSync(path.join(this.vaultDirectory, entry));
+            removed += 1;
+          } catch {
+            // Ignore locked/already removed file
+          }
         }
       }
     }

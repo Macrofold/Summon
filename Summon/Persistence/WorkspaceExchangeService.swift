@@ -18,17 +18,20 @@ public struct ExportOptions: Equatable, Sendable {
     public var sanitizeForSharing: Bool
     public var clearTerminalCommands: Bool
     public var clearPrivateBrowserURLs: Bool
+    public var stripPresets: Bool
     public var omitImages: Bool
 
     public init(
         sanitizeForSharing: Bool = false,
         clearTerminalCommands: Bool = false,
         clearPrivateBrowserURLs: Bool = false,
+        stripPresets: Bool = false,
         omitImages: Bool = false
     ) {
         self.sanitizeForSharing = sanitizeForSharing
         self.clearTerminalCommands = clearTerminalCommands
         self.clearPrivateBrowserURLs = clearPrivateBrowserURLs
+        self.stripPresets = stripPresets
         self.omitImages = omitImages
     }
 }
@@ -89,10 +92,12 @@ public struct SummonExportEnvelope: Codable, Equatable, Sendable {
     public var sourcePlatform: String
     public var sanitized: Bool
     public var profiles: [Profile]
+    public var zones: [SpatialZone]
     public var cards: [Card]
     public var appearance: PortableSettings?
     public var customThemes: [CustomTheme]
     public var embeddedAssets: [String: String]
+    public var embeddedVaultAssets: [String: EmbeddedVaultAsset]
 
     public init(
         format: String = SummonExportEnvelope.canonicalFormat,
@@ -103,10 +108,12 @@ public struct SummonExportEnvelope: Codable, Equatable, Sendable {
         sourcePlatform: String = "macos",
         sanitized: Bool = false,
         profiles: [Profile],
+        zones: [SpatialZone] = [],
         cards: [Card],
         appearance: PortableSettings?,
         customThemes: [CustomTheme],
-        embeddedAssets: [String: String]
+        embeddedAssets: [String: String],
+        embeddedVaultAssets: [String: EmbeddedVaultAsset] = [:]
     ) {
         self.format = format
         self.exportVersion = exportVersion
@@ -116,10 +123,12 @@ public struct SummonExportEnvelope: Codable, Equatable, Sendable {
         self.sourcePlatform = sourcePlatform
         self.sanitized = sanitized
         self.profiles = profiles
+        self.zones = zones
         self.cards = cards
         self.appearance = appearance
         self.customThemes = customThemes
         self.embeddedAssets = embeddedAssets
+        self.embeddedVaultAssets = embeddedVaultAssets
     }
 
     public init(from decoder: Decoder) throws {
@@ -132,10 +141,12 @@ public struct SummonExportEnvelope: Codable, Equatable, Sendable {
         self.sourcePlatform = try c.decodeIfPresent(String.self, forKey: .sourcePlatform) ?? "unknown"
         self.sanitized = try c.decodeIfPresent(Bool.self, forKey: .sanitized) ?? false
         self.profiles = try c.decode([Profile].self, forKey: .profiles)
+        self.zones = try c.decodeIfPresent([SpatialZone].self, forKey: .zones) ?? []
         self.cards = try c.decode([Card].self, forKey: .cards)
         self.appearance = try c.decodeIfPresent(PortableSettings.self, forKey: .appearance)
         self.customThemes = try c.decodeIfPresent([CustomTheme].self, forKey: .customThemes) ?? []
         self.embeddedAssets = try c.decodeIfPresent([String: String].self, forKey: .embeddedAssets) ?? [:]
+        self.embeddedVaultAssets = try c.decodeIfPresent([String: EmbeddedVaultAsset].self, forKey: .embeddedVaultAssets) ?? [:]
     }
 }
 
@@ -147,10 +158,13 @@ public struct ImportPreviewSummary: Equatable, Sendable {
     public let isRawStoreRecovery: Bool
     public let profileCount: Int
     public let singleProfileName: String?
+    public let zoneCount: Int
     public let snippetCount: Int
     public let terminalCount: Int
     public let browserCount: Int
+    public let cardCountsByType: [CardType: Int]
     public let embeddedImageCount: Int
+    public let embeddedVaultFileCount: Int
     public let skippedInvalidAssetCount: Int
     public let customThemeCount: Int
     public let orphanCardsDropped: Int
@@ -160,7 +174,7 @@ public struct ImportPreviewSummary: Equatable, Sendable {
     public let cyclicReferenceCount: Int
 
     public var totalCardCount: Int {
-        snippetCount + terminalCount + browserCount
+        cardCountsByType.values.reduce(0, +)
     }
 
     public var canAddIntoActiveProfile: Bool {
@@ -263,10 +277,11 @@ public enum WorkspaceExchangeService {
     }
 
     /// Encodes a portable `.summon.json` payload off-main-actor from a coherent state snapshot.
-    /// Reads referenced `assets/<sha256>.png` files unless `options.omitImages` is true.
+    /// Reads referenced `assets/<sha256>.png` and `vault/<sha256>.<ext>` files unless `options.omitImages` is true.
     public static func buildExportData(
         scope: ExportScope,
         profiles: [Profile],
+        zones: [SpatialZone] = [],
         cards: [Card],
         portableSettings: PortableSettings,
         imageStore: ImageAssetStore,
@@ -274,6 +289,7 @@ public enum WorkspaceExchangeService {
         exportedAt: Date = Date()
     ) throws -> Data {
         let scopedProfiles: [Profile]
+        let scopedZones: [SpatialZone]
         let scopedCardsRaw: [Card]
         let scopedAppearance: PortableSettings?
         let scopedCustomThemes: [CustomTheme]
@@ -282,6 +298,9 @@ public enum WorkspaceExchangeService {
         case .workspace:
             scopedProfiles = profiles.sorted { $0.creationOrder < $1.creationOrder }
             let validProfileIds = Set(scopedProfiles.map(\.id))
+            scopedZones = zones
+                .filter { validProfileIds.contains($0.profileId) }
+                .sorted { ($0.zIndex, $0.id.uuidString) < ($1.zIndex, $1.id.uuidString) }
             scopedCardsRaw = cards
                 .filter { validProfileIds.contains($0.profileId) }
                 .sorted(by: Card.compareByTitleAndID)
@@ -296,6 +315,9 @@ public enum WorkspaceExchangeService {
                 throw WorkspaceExchangeError.profileNotFound
             }
             scopedProfiles = [targetProfile]
+            scopedZones = zones
+                .filter { $0.profileId == profileId }
+                .sorted { ($0.zIndex, $0.id.uuidString) < ($1.zIndex, $1.id.uuidString) }
             scopedCardsRaw = cards
                 .filter { $0.profileId == profileId }
                 .sorted(by: Card.compareByTitleAndID)
@@ -308,26 +330,11 @@ public enum WorkspaceExchangeService {
         }
 
         let sanitizedCards: [Card] = scopedCardsRaw.map { card in
-            var copy = card
-            if copy.cardType == .terminal {
-                if options.sanitizeForSharing {
-                    copy.terminalDirectory = ""
-                    if options.clearTerminalCommands {
-                        copy.terminalCommand = ""
-                    }
-                } else {
-                    copy.terminalDirectory = TerminalPathNormalizer.normalizeForStorage(copy.terminalDirectory)
-                }
-            } else if copy.cardType == .browser,
-                      options.sanitizeForSharing,
-                      options.clearPrivateBrowserURLs,
-                      isPrivateOrLocalURL(copy.browserURL) {
-                copy.browserURL = ""
-            }
-            return copy
+            CardBehaviorRegistry.sanitizeForSharing(card, options: options)
         }
 
         var embeddedAssets: [String: String] = [:]
+        var embeddedVaultAssets: [String: EmbeddedVaultAsset] = [:]
         if !options.omitImages {
             let uniqueAssetIds = Set(sanitizedCards.compactMap(\.imageAssetId).filter(ImageAssetStore.isValidAssetId))
             for assetId in uniqueAssetIds.sorted() {
@@ -335,6 +342,31 @@ public enum WorkspaceExchangeService {
                    let pngData = try? Data(contentsOf: assetURL, options: [.mappedIfSafe]),
                    !pngData.isEmpty {
                     embeddedAssets[assetId] = pngData.base64EncodedString()
+                }
+            }
+
+            var vaultMetaBySha: [String: (ext: String, mime: String)] = [:]
+            for card in sanitizedCards where card.cardType == .fileBoard {
+                if let payload = card.typePayload.fileBoardPayload {
+                    for item in payload.items where item.mode == .managed {
+                        if let sha = item.assetSha256, ImageAssetStore.isValidAssetId(sha) {
+                            let ext = ImageAssetStore.sanitizeVaultExtension(item.fileExt)
+                            vaultMetaBySha[sha] = (ext, item.mimeType)
+                        }
+                    }
+                }
+            }
+            for (sha, meta) in vaultMetaBySha.sorted(by: { $0.key < $1.key }) {
+                if let url = imageStore.findVaultAssetURL(for: sha, preferredExtension: meta.ext),
+                   let fileData = try? Data(contentsOf: url, options: [.mappedIfSafe]),
+                   !fileData.isEmpty,
+                   fileData.count <= ImageAssetStore.maxVaultFileBytes {
+                    let actualExt = ImageAssetStore.sanitizeVaultExtension(url.pathExtension)
+                    embeddedVaultAssets[sha] = EmbeddedVaultAsset(
+                        base64: fileData.base64EncodedString(),
+                        mimeType: meta.mime,
+                        fileExt: actualExt
+                    )
                 }
             }
         }
@@ -345,10 +377,12 @@ public enum WorkspaceExchangeService {
             sourcePlatform: "macos",
             sanitized: options.sanitizeForSharing,
             profiles: scopedProfiles,
+            zones: scopedZones,
             cards: sanitizedCards,
             appearance: scopedAppearance,
             customThemes: scopedCustomThemes,
-            embeddedAssets: embeddedAssets
+            embeddedAssets: embeddedAssets,
+            embeddedVaultAssets: embeddedVaultAssets
         )
 
         let encoder = SummonJSONCoding.makeEncoder(prettyPrinted: true)
@@ -463,6 +497,7 @@ public enum WorkspaceExchangeService {
                 sourcePlatform: "recovery-backup",
                 sanitized: false,
                 profiles: snapshot.profiles,
+                zones: snapshot.zones,
                 cards: snapshot.cards,
                 appearance: portableAppearance,
                 customThemes: themes,
@@ -471,15 +506,20 @@ public enum WorkspaceExchangeService {
             isRawRecovery = true
         }
 
-        // Deduplicate profiles & cards defensively by ID (first-wins) so untrusted/hand-edited JSON can never trap
+        // Deduplicate profiles, zones & cards defensively by ID (first-wins) so untrusted/hand-edited JSON can never trap
         var seenProfileIds = Set<UUID>()
         let uniqueProfiles = rawEnvelope.profiles.filter { seenProfileIds.insert($0.id).inserted }
         guard !uniqueProfiles.isEmpty else {
             throw WorkspaceExchangeError.emptyProfiles
         }
 
-        // Filter out orphan cards whose profileId is absent from imported profiles & deduplicate card IDs
         let validProfileIds = seenProfileIds
+        var seenZoneIds = Set<UUID>()
+        let survivingZones = rawEnvelope.zones.filter {
+            validProfileIds.contains($0.profileId) && seenZoneIds.insert($0.id).inserted
+        }
+
+        // Filter out orphan cards whose profileId is absent from imported profiles & deduplicate card IDs
         var seenCardIds = Set<UUID>()
         var survivingCards: [Card] = []
         survivingCards.reserveCapacity(rawEnvelope.cards.count)
@@ -496,6 +536,7 @@ public enum WorkspaceExchangeService {
 
         // Validate embedded asset keys (strict 64-char lowercase hex)
         var validEmbeddedAssets: [String: String] = [:]
+        var validEmbeddedVaultAssets: [String: EmbeddedVaultAsset] = [:]
         var skippedInvalidAssetCount = 0
         for (assetId, base64) in rawEnvelope.embeddedAssets {
             if ImageAssetStore.isValidAssetId(assetId), !base64.isEmpty {
@@ -504,24 +545,29 @@ public enum WorkspaceExchangeService {
                 skippedInvalidAssetCount += 1
             }
         }
+        for (sha, vaultAsset) in rawEnvelope.embeddedVaultAssets {
+            if ImageAssetStore.isValidAssetId(sha), !vaultAsset.base64.isEmpty {
+                validEmbeddedVaultAssets[sha] = vaultAsset
+            } else {
+                skippedInvalidAssetCount += 1
+            }
+        }
 
         // Audit cards in O(V + E): counts, missing/cross-profile/self refs, 3-color DFS cycles, and cross-OS Terminal advisories
-        var snippetCount = 0
-        var terminalCount = 0
-        var browserCount = 0
+        var cardCountsByType: [CardType: Int] = [:]
         var missingTerminalPaths = 0
         var crossOSShells = 0
         var danglingRefs = 0
 
         let cardsById = Dictionary(survivingCards.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        var snippetIdsByProfile: [UUID: [UUID]] = [:]
+        var refCardIdsByProfile: [UUID: [UUID]] = [:]
 
         for card in survivingCards {
-            switch card.cardType {
-            case .snippet:
-                snippetCount += 1
-                snippetIdsByProfile[card.profileId, default: []].append(card.id)
-                for targetId in card.referencedCardIds {
+            cardCountsByType[card.cardType, default: 0] += 1
+            let outgoing = card.allOutgoingReferencedCardIds
+            if !outgoing.isEmpty {
+                refCardIdsByProfile[card.profileId, default: []].append(card.id)
+                for targetId in outgoing {
                     guard let target = cardsById[targetId] else {
                         danglingRefs += 1
                         continue
@@ -530,8 +576,8 @@ public enum WorkspaceExchangeService {
                         danglingRefs += 1
                     }
                 }
-            case .terminal:
-                terminalCount += 1
+            }
+            if card.cardType == .terminal {
                 let resolution = TerminalPathNormalizer.resolveEffectiveConfig(
                     for: card,
                     localOverride: nil,
@@ -544,12 +590,10 @@ public enum WorkspaceExchangeService {
                 if resolution.isUnsupportedOnCurrentOS {
                     crossOSShells += 1
                 }
-            case .browser:
-                browserCount += 1
             }
         }
 
-        let cyclicRefs = countCyclicReferencesLinear(snippetIdsByProfile: snippetIdsByProfile, cardsById: cardsById)
+        let cyclicRefs = countCyclicReferencesLinear(cardIdsByProfile: refCardIdsByProfile, cardsById: cardsById)
 
         var advisories: [String] = []
         if isRawRecovery {
@@ -571,13 +615,15 @@ public enum WorkspaceExchangeService {
             advisories.append("\(danglingRefs) broken or cross-profile @ \(danglingRefs == 1 ? "reference was" : "references were") detected and will remain visible for repair.")
         }
         if cyclicRefs > 0 {
-            advisories.append("\(cyclicRefs) circular @ \(cyclicRefs == 1 ? "reference was" : "references were") detected in imported snippets.")
+            advisories.append("\(cyclicRefs) circular @ \(cyclicRefs == 1 ? "reference was" : "references were") detected in imported cards.")
         }
 
         var cleanedEnvelope = rawEnvelope
         cleanedEnvelope.profiles = uniqueProfiles
+        cleanedEnvelope.zones = survivingZones
         cleanedEnvelope.cards = survivingCards
         cleanedEnvelope.embeddedAssets = validEmbeddedAssets
+        cleanedEnvelope.embeddedVaultAssets = validEmbeddedVaultAssets
         // Fall back to appearance.customThemes if a hand-crafted export placed themes there instead of top-level
         if cleanedEnvelope.customThemes.isEmpty,
            let embeddedThemes = cleanedEnvelope.appearance?.customThemes,
@@ -594,10 +640,13 @@ public enum WorkspaceExchangeService {
             isRawStoreRecovery: isRawRecovery,
             profileCount: cleanedEnvelope.profiles.count,
             singleProfileName: cleanedEnvelope.profiles.count == 1 ? cleanedEnvelope.profiles[0].name : nil,
-            snippetCount: snippetCount,
-            terminalCount: terminalCount,
-            browserCount: browserCount,
+            zoneCount: cleanedEnvelope.zones.count,
+            snippetCount: cardCountsByType[.snippet] ?? 0,
+            terminalCount: cardCountsByType[.terminal] ?? 0,
+            browserCount: cardCountsByType[.browser] ?? 0,
+            cardCountsByType: cardCountsByType,
             embeddedImageCount: validEmbeddedAssets.count,
+            embeddedVaultFileCount: validEmbeddedVaultAssets.count,
             skippedInvalidAssetCount: skippedInvalidAssetCount,
             customThemeCount: cleanedEnvelope.customThemes.count,
             orphanCardsDropped: orphanCount,
@@ -648,6 +697,40 @@ public enum WorkspaceExchangeService {
         )
     }
 
+    /// Off-main-actor Stage 3B: Decodes and stores embedded `File Board` Managed Vault files via SHA-256 verification.
+    public static func stageEmbeddedVaultAssets(
+        _ embeddedVaultAssets: [String: EmbeddedVaultAsset],
+        into imageStore: ImageAssetStore
+    ) -> StagedImportAssets {
+        guard !embeddedVaultAssets.isEmpty else { return .empty }
+
+        var remap: [String: String] = [:]
+        var importedCount = 0
+        var skippedCount = 0
+
+        for (oldSha, asset) in embeddedVaultAssets {
+            guard ImageAssetStore.isValidAssetId(oldSha),
+                  let rawData = Data(base64Encoded: asset.base64, options: [.ignoreUnknownCharacters]),
+                  !rawData.isEmpty,
+                  rawData.count <= ImageAssetStore.maxVaultFileBytes else {
+                skippedCount += 1
+                continue
+            }
+            if let storedSha = try? imageStore.importVaultFile(data: rawData, fileExtension: asset.fileExt) {
+                remap[oldSha] = storedSha
+                importedCount += 1
+            } else {
+                skippedCount += 1
+            }
+        }
+
+        return StagedImportAssets(
+            assetIdRemap: remap,
+            importedCount: importedCount,
+            skippedCount: skippedCount
+        )
+    }
+
     /// Returns `true` when `rawURL` points to localhost, `.local`, or an RFC 1918 private network address.
     public static func isPrivateOrLocalURL(_ rawURL: String) -> Bool {
         let trimmed = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -669,9 +752,9 @@ public enum WorkspaceExchangeService {
     }
 
     /// Iterative O(V + E) 3-color DFS counting back-edges (self-references and cycles) across imported profiles.
-    /// Avoids O(V * E) per-edge BFS stalls when importing 3,000-card deep snippet chains.
+    /// Avoids O(V * E) per-edge BFS stalls when importing 3,000-card deep reference chains.
     private static func countCyclicReferencesLinear(
-        snippetIdsByProfile: [UUID: [UUID]],
+        cardIdsByProfile: [UUID: [UUID]],
         cardsById: [UUID: Card]
     ) -> Int {
         // 0 = unvisited, 1 = on active recursion stack, 2 = completely explored
@@ -679,11 +762,11 @@ public enum WorkspaceExchangeService {
         color.reserveCapacity(cardsById.count)
         var cycleEdgeCount = 0
 
-        for (profileId, cardIds) in snippetIdsByProfile {
+        for (profileId, cardIds) in cardIdsByProfile {
             for startId in cardIds {
                 guard color[startId] == nil else { continue }
                 var stack: [(id: UUID, refs: [UUID], nextIndex: Int)] = [
-                    (startId, cardsById[startId]?.referencedCardIds ?? [], 0)
+                    (startId, cardsById[startId]?.allOutgoingReferencedCardIds ?? [], 0)
                 ]
                 color[startId] = 1
 
@@ -706,7 +789,7 @@ public enum WorkspaceExchangeService {
                         cycleEdgeCount += 1
                     } else if state == 0 {
                         color[targetId] = 1
-                        stack.append((targetId, target.referencedCardIds, 0))
+                        stack.append((targetId, target.allOutgoingReferencedCardIds, 0))
                     }
                 }
             }

@@ -1,7 +1,7 @@
 # Feature Spec: Unified AI Models & Agent Subscriptions (`Settings → AI & Agents`)
 
 - **Applies To:** macOS (App Store & Direct), Windows (Direct)
-- **Status:** Canonical Target Specification *(Proposed — not yet implemented; see [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
+- **Status:** Canonical Specification *(Implemented & automated-verified across macOS and Windows; live multi-CLI & interactive desktop sign-off tracked in [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
 - **Tier:** **Pro** *(configuring and inspecting settings is always accessible; running AI Task / AI Quick Chat cards requires Pro, with non-destructive downgrade guarantees — see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
 - **Related Specs:** [AI Task Cards](./ai-task-cards.md), [AI Quick Chat Cards](./ai-quick-chat-cards.md), [Terminal Cards](../cards/terminal-cards.md), [Local Storage & Unification](../storage/local-storage-and-unification.md), [Personal Cloud Sync](../sync/personal-cloud-sync.md)
 - **Related Research:** [Community Workflow Research §2](../../research/desktop-agent-and-hud-workflows.md#2-cli-coding-agents--subscription-harnesses-hn-rclaudeai-x)

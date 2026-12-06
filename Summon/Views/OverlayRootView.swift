@@ -14,6 +14,7 @@ struct OverlayRootView: View {
             onDismissBackdrop: onDismissBackdrop,
             onOpenSettings: onOpenSettings
         )
+        .environment(\.summonTooltipManager, store.tooltipManager)
         .applyAppTheme(store: store)
     }
 }
@@ -62,6 +63,9 @@ private struct OverlayThemedCanvasView: View {
             ShiftGridOverlayLayer(store: store)
                 .allowsHitTesting(false)
 
+            // 2.5 Dual-Shape Minimizable Spatial Zones (isolated ZStack strictly behind Dedicated Cards & all windows!)
+            SpatialZonesLayerView(store: store)
+
             // 3. Dedicated Canvas Cards — positioned via .offset so hit-testing & focus never bleed outside card bounds
             DedicatedCardsLayer(
                 store: store,
@@ -73,30 +77,31 @@ private struct OverlayThemedCanvasView: View {
             TargetHighlightLayer(store: store)
                 .allowsHitTesting(false)
 
-            // 5. Floating Hover Description surface (below/above card; non-blocking for compact descriptions)
+            // 5. Floating Hover Description surface (below/above card; instant 0 ms appear/disappear)
             HoverDescriptionLayer(
                 store: store,
                 onHoverPopoverChanged: handleDescriptionHover
             )
 
-            // 6. Movable, 8-edge-resizable Master List Panel
-            MasterListLayer(store: store)
+            // 6. Floating Movable Card Windows (Expanded Browsers, Pop-Out Terminals, AI Quick Chat, AI Task Results)
+            FloatingCardWindowsLayer(store: store)
 
-            // 7. Expanded Embedded Browser Cards (float cleanly above canvas & Master List; remember last expanded size)
-            ExpandedBrowsersLayer(store: store)
-
-            // 8. Floating Shared Card Editor
+            // 7. Floating Shared Card Editor (opens contextually right next to target card)
             EditorLayer(store: store)
 
-            // 9. Top HUD Pill, Copy Confirmation & Status Banners
+            // 8. Movable Centered Top Control Bar (with Cards Dropdown button), Copy Confirmation & Status Banners
             OverlayTopChromeLayer(store: store, onOpenSettings: onOpenSettings)
 
-            // 9.5. In-canvas floating Theme Studio panel (never uses AppKit `.semitransient` NSPopover so dragging
-            // Blur Strength to 0%, switching surface/blur styles, or opening ColorPicker never closes it!)
-            OverlayThemeStudioPopoverLayer(store: store, onOpenSettings: onOpenSettings)
+            // 9. In-Overlay Anchored Dropdowns (Cards List, Profile Switcher & Theme Studio)
+            MasterListDropdownOverlayLayer(store: store)
+            ProfileSwitcherOverlayLayer(store: store)
+            ThemePickerOverlayLayer(store: store, onOpenSettings: onOpenSettings)
 
             // 10. Floating Modals (Card Type Picker, New Profile, Manage Profiles, Delete, History, Trash, Sync)
             OverlayModalsLayer(store: store, onOpenSettings: onOpenSettings)
+
+            // 11. Universal Instant (0 ms) Styled Tooltip Host
+            SummonTooltipOverlayHost(manager: store.tooltipManager, containerSize: usableSize)
         }
         .environment(\.hasActiveWindowBackdropBlur, hasActiveBackdropBlur)
         .frame(width: usableSize.width, height: usableSize.height, alignment: .topLeading)
@@ -115,13 +120,14 @@ private struct OverlayThemedCanvasView: View {
             hoverDelayTask?.cancel()
 
             guard let card = store.card(by: cardId), shouldShowHoverTooltip(for: card) else {
-                store.activeDescriptionCardId = nil
+                if store.activeDescriptionCardId != nil {
+                    store.activeDescriptionCardId = nil
+                }
                 return
             }
 
-            hoverDelayTask = Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 180_000_000)
-                guard !Task.isCancelled else { return }
+            // Show immediately (0 ms, zero fade) — never lag behind the pointer.
+            if store.activeDescriptionCardId != cardId {
                 store.activeDescriptionCardId = cardId
             }
         } else {
@@ -134,7 +140,9 @@ private struct OverlayThemedCanvasView: View {
         if focused, let card = store.card(by: cardId), shouldShowHoverTooltip(for: card) {
             hoverDelayTask?.cancel()
             hoverCloseTask?.cancel()
-            store.activeDescriptionCardId = cardId
+            if store.activeDescriptionCardId != cardId {
+                store.activeDescriptionCardId = cardId
+            }
         } else if !focused && store.activeDescriptionCardId == cardId && !isPointerInsideDescription {
             store.activeDescriptionCardId = nil
         }
@@ -151,8 +159,16 @@ private struct OverlayThemedCanvasView: View {
 
     private func scheduleDescriptionDismiss(for cardId: UUID) {
         hoverCloseTask?.cancel()
+        let isScrollable = (store.card(by: cardId)?.cardDescription.count ?? 0) > 220
+        if !isScrollable {
+            if !isPointerInsideDescription && store.activeDescriptionCardId == cardId {
+                store.activeDescriptionCardId = nil
+            }
+            return
+        }
+        // Minimal pointer-bridge window strictly for long scrollable descriptions so users can scroll into the box
         hoverCloseTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 100_000_000)
+            try? await Task.sleep(nanoseconds: 40_000_000)
             guard !Task.isCancelled else { return }
             if !isPointerInsideDescription && store.activeDescriptionCardId == cardId {
                 store.activeDescriptionCardId = nil
@@ -163,41 +179,85 @@ private struct OverlayThemedCanvasView: View {
 
 // MARK: - Fine-Grained Isolated @Observable Layers
 
+@MainActor
+private enum ShiftGridTileCache {
+    private static var tiles: [String: NSImage] = [:]
+
+    /// Crisp 2× Retina architectural alignment grid tile (delicate 0.5 pt hairlines + subtle intersection dot)
+    /// rendered once per spacing/scheme and GPU-tiled at 0.01 ms whenever Shift is held.
+    static func gridTile(spacing: CGFloat, isDark: Bool) -> NSImage {
+        let key = "\(Int(spacing))_\(isDark ? "d" : "l")"
+        if let hit = tiles[key] { return hit }
+        let scale: CGFloat = 2.0
+        let pxSize = Int(spacing * scale)
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue
+        guard let ctx = CGContext(
+            data: nil,
+            width: pxSize,
+            height: pxSize,
+            bitsPerComponent: 8,
+            bytesPerRow: pxSize * 4,
+            space: colorSpace,
+            bitmapInfo: bitmapInfo
+        ) else {
+            return NSImage(size: NSSize(width: spacing, height: spacing))
+        }
+
+        ctx.scaleBy(x: scale, y: scale)
+        ctx.clear(CGRect(x: 0, y: 0, width: spacing, height: spacing))
+
+        // Subtle 0.5 pt grid hairlines along x=0 and y=0 (tiles cleanly across the whole screen)
+        let lineAlpha: CGFloat = isDark ? 0.095 : 0.075
+        let rgb: CGFloat = isDark ? 1.0 : 0.0
+        ctx.setFillColor(red: rgb, green: rgb, blue: rgb, alpha: lineAlpha)
+        ctx.fill(CGRect(x: 0, y: 0, width: spacing, height: 0.5))
+        ctx.fill(CGRect(x: 0, y: 0, width: 0.5, height: spacing))
+
+        // Crisp 2.0 pt intersection dot at (0, 0) for effortless visual alignment
+        let dotAlpha: CGFloat = isDark ? 0.24 : 0.20
+        ctx.setFillColor(red: rgb, green: rgb, blue: rgb, alpha: dotAlpha)
+        ctx.fillEllipse(in: CGRect(x: 0, y: 0, width: 2.0, height: 2.0))
+
+        guard let cg = ctx.makeImage() else {
+            return NSImage(size: NSSize(width: spacing, height: spacing))
+        }
+        let img = NSImage(cgImage: cg, size: NSSize(width: spacing, height: spacing))
+        tiles[key] = img
+        return img
+    }
+}
+
 private struct ShiftGridOverlayLayer: View {
     let store: CanvasStore
     @Environment(\.resolvedTheme) private var theme
 
     var body: some View {
-        if store.isShiftSnappingActive, let snap = store.activeSnapPoint {
+        if store.isShiftSnappingActive {
             let usableSize = store.usableCanvasSize
-            Canvas { context, size in
-                let step = GeometryAdapter.gridSpacing
-                let dotColor = theme.gridDot.opacity(theme.isDark ? 0.18 : 0.14)
+            ZStack(alignment: .topLeading) {
+                // Ultra-fast GPU-tiled 16-pt alignment grid shown immediately whenever Shift is held (0.01 ms vs 5,000 Canvas fills)
+                Image(nsImage: ShiftGridTileCache.gridTile(spacing: GeometryAdapter.gridSpacing, isDark: theme.isDark))
+                    .resizable(resizingMode: .tile)
+                    .frame(width: usableSize.width, height: usableSize.height)
 
-                var x: CGFloat = step
-                while x < size.width {
-                    var y: CGFloat = step
-                    while y < size.height {
-                        let dot = CGRect(x: x - 0.75, y: y - 0.75, width: 1.5, height: 1.5)
-                        context.fill(Path(ellipseIn: dot), with: .color(dotColor))
-                        y += step
+                if let snap = store.activeSnapPoint {
+                    Canvas { context, size in
+                        let guideColor = theme.accent.opacity(0.45)
+                        var hLine = Path()
+                        hLine.move(to: CGPoint(x: 0, y: snap.y))
+                        hLine.addLine(to: CGPoint(x: size.width, y: snap.y))
+                        context.stroke(hLine, with: .color(guideColor), style: StrokeStyle(lineWidth: 0.9, dash: [4, 4]))
+
+                        var vLine = Path()
+                        vLine.move(to: CGPoint(x: snap.x, y: 0))
+                        vLine.addLine(to: CGPoint(x: snap.x, y: size.height))
+                        context.stroke(vLine, with: .color(guideColor), style: StrokeStyle(lineWidth: 0.9, dash: [4, 4]))
                     }
-                    x += step
+                    .frame(width: usableSize.width, height: usableSize.height)
                 }
-
-                let guideColor = theme.accent.opacity(0.45)
-                var hLine = Path()
-                hLine.move(to: CGPoint(x: 0, y: snap.y))
-                hLine.addLine(to: CGPoint(x: size.width, y: snap.y))
-                context.stroke(hLine, with: .color(guideColor), style: StrokeStyle(lineWidth: 0.9, dash: [4, 4]))
-
-                var vLine = Path()
-                vLine.move(to: CGPoint(x: snap.x, y: 0))
-                vLine.addLine(to: CGPoint(x: snap.x, y: size.height))
-                context.stroke(vLine, with: .color(guideColor), style: StrokeStyle(lineWidth: 0.9, dash: [4, 4]))
             }
             .frame(width: usableSize.width, height: usableSize.height)
-            .transition(.opacity)
         }
     }
 }
@@ -209,14 +269,27 @@ private struct DedicatedCardsLayer: View {
 
     var body: some View {
         let usableSize = store.usableCanvasSize
-        ForEach(store.activeDedicatedCardsOrdered) { card in
+        let activeDrag = store.activeZoneDrag
+        let copiedCardId = store.copiedToast?.cardId
+        let pinnedIds = store.pinnedCardIds
+        let focusedCardId: UUID? = {
+            if case .card(let id) = store.focusedSurface { return id }
+            return nil
+        }()
+        ForEach(store.activeDedicatedCardsOrdered.filter { !pinnedIds.contains($0.id) }) { card in
             let displayFrame = GeometryAdapter.adaptedCardFrame(
                 stored: card.frame.cgRect,
                 usableSize: usableSize
             )
+            let zoneDelta: CGSize = (activeDrag != nil && activeDrag!.memberCardIds.contains(card.id))
+                ? activeDrag!.delta
+                : .zero
             DedicatedCardView(
                 card: card,
                 displayFrame: displayFrame,
+                zoneDragOffset: zoneDelta,
+                isJustCopied: copiedCardId == card.id,
+                isFocusedSurface: focusedCardId == card.id,
                 store: store,
                 onHoverCardChanged: onHoverCardChanged,
                 onFocusCardChanged: onFocusCardChanged
@@ -228,15 +301,23 @@ private struct DedicatedCardsLayer: View {
 private struct HoverDescriptionLayer: View {
     let store: CanvasStore
     let onHoverPopoverChanged: (Bool) -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Group {
-            if let descCardId = store.activeDescriptionCardId,
-               let descCard = store.card(by: descCardId),
-               descCard.isDedicatedVisible,
-               (descCard.hasDescription || (!descCard.showTitleOnCard && descCard.labelMode != .text)),
-               store.editingCardId == nil {
+        // Keyed by card.id with 0 ms instant appear/disappear (zero fade, zero slide across neighbor cards).
+        let activeCards: [Card] = {
+            guard let descCardId = store.activeDescriptionCardId,
+                  let descCard = store.card(by: descCardId),
+                  descCard.isDedicatedVisible,
+                  !store.pinnedCardIds.contains(descCard.id),
+                  (descCard.hasDescription || (!descCard.showTitleOnCard && descCard.labelMode != .text)),
+                  store.editingCardId == nil else {
+                return []
+            }
+            return [descCard]
+        }()
+
+        ZStack(alignment: .topLeading) {
+            ForEach(activeCards) { descCard in
                 let cardFrame = GeometryAdapter.adaptedCardFrame(
                     stored: descCard.frame.cgRect,
                     usableSize: store.usableCanvasSize
@@ -247,22 +328,8 @@ private struct HoverDescriptionLayer: View {
                     store: store,
                     onHoverPopoverChanged: onHoverPopoverChanged
                 )
-                .transition(.opacity.combined(with: .offset(y: -4)))
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: store.activeDescriptionCardId)
-    }
-}
-
-private struct MasterListLayer: View {
-    let store: CanvasStore
-
-    var body: some View {
-        let adaptedMasterFrame = GeometryAdapter.adaptedMasterListFrame(
-            stored: store.activeProfile.masterListFrame.cgRect,
-            usableSize: store.usableCanvasSize
-        )
-        MasterListView(store: store, displayFrame: adaptedMasterFrame)
     }
 }
 
@@ -276,13 +343,39 @@ private struct EditorLayer: View {
     }
 }
 
-private struct ExpandedBrowsersLayer: View {
+private struct FloatingCardWindowsLayer: View {
     let store: CanvasStore
 
     var body: some View {
-        ForEach(store.activeBrowserCards) { card in
-            if let session = store.browserManager.session(for: card.id), session.isExpanded {
-                ExpandedBrowserCardView(card: card, session: session, store: store)
+        let pinnedIds = store.pinnedCardIds
+        ZStack(alignment: .topLeading) {
+            ForEach(store.activeExpandedBrowserCardsOrdered.filter { !pinnedIds.contains($0.id) }) { card in
+                if let session = store.browserManager.session(for: card.id), session.isExpanded {
+                    ExpandedBrowserCardView(card: card, session: session, store: store)
+                        .zIndex(Double(store.floatingWindowZOrderIndex(for: .expandedBrowser(card.id))))
+                }
+            }
+
+            ForEach(store.activePopoutTerminalCardsOrdered.filter { !pinnedIds.contains($0.id) }) { card in
+                ExpandedTerminalCardView(card: card, store: store)
+                    .zIndex(Double(store.floatingWindowZOrderIndex(for: .expandedTerminal(card.id))))
+            }
+
+            if let aiTaskId = store.aiTaskManager.openResultWindowCardId,
+               !pinnedIds.contains(aiTaskId),
+               let aiTaskCard = store.card(by: aiTaskId) {
+                AITaskResultWindowView(
+                    card: aiTaskCard,
+                    store: store,
+                    onPinCard: { id in store.onTogglePinCard?(id) },
+                    onDismiss: {
+                        store.aiTaskManager.closeResultWindow()
+                        if case .aiTaskWindow(aiTaskCard.id) = store.focusedSurface {
+                            store.clearFocusedSurface()
+                        }
+                    }
+                )
+                .zIndex(Double(store.floatingWindowZOrderIndex(for: .aiTaskWindow(aiTaskCard.id))))
             }
         }
     }
@@ -293,18 +386,20 @@ private struct TargetHighlightLayer: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let activeHighlightId = store.flashedCardId ?? store.highlightedCardId
+        let isFlashing = (store.flashedCardId != nil && store.flashedCardId == activeHighlightId)
         let highlightedCards: [Card] = {
-            guard let highlightId = store.highlightedCardId,
+            guard let highlightId = activeHighlightId,
                   let targetCard = store.card(by: highlightId),
-                  targetCard.isDedicatedVisible else {
+                  targetCard.isDedicatedVisible,
+                  !store.pinnedCardIds.contains(targetCard.id) else {
                 return []
             }
             return [targetCard]
         }()
 
         ZStack(alignment: .topLeading) {
-            // Keying each highlight by card.id guarantees in-place fade-in/fade-out on the selected card
-            // instead of sliding/morphing one shared rectangle from window to window.
+            // Instant (0 ms, no fade) in-place target highlight keyed by card.id so hovering cards in the list feels immediate.
             ForEach(highlightedCards) { targetCard in
                 let targetFrame = GeometryAdapter.adaptedCardFrame(
                     stored: targetCard.frame.cgRect,
@@ -312,114 +407,317 @@ private struct TargetHighlightLayer: View {
                 )
                 TargetHighlightOverlayView(
                     frame: targetFrame,
-                    glowColorHex: store.settings.runningGlowColorHex
+                    glowColorHex: store.settings.runningGlowColorHex,
+                    isFlashing: isFlashing,
+                    flashPulseVersion: store.flashPulseVersion
                 )
-                .transition(.opacity)
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: store.highlightedCardId)
     }
 }
 
-/// Soft ambient halo glow fading in cleanly right around the highlighted card using the configured glow color.
+/// Soft ambient halo glow fading in cleanly right around the highlighted card using the configured glow color,
+/// plus a crisp luminous flash pulse when clicked in the Master List.
 private struct TargetHighlightOverlayView: View {
     let frame: CGRect
     let glowColorHex: String
+    let isFlashing: Bool
+    let flashPulseVersion: Int
+    @State private var pulseBoost: Bool = false
+    @State private var pulseTask: Task<Void, Never>? = nil
     @Environment(\.resolvedTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let cornerRadius = min(theme.traits.cardCornerRadius, min(frame.width, frame.height) * 0.28)
         let glowColor = ColorPalette.color(fromHex: glowColorHex)
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let boosted = isFlashing && pulseBoost
 
         ZStack {
             // Wide soft atmospheric bloom
             shape
-                .stroke(glowColor.opacity(theme.isDark ? 0.62 : 0.48), lineWidth: 7)
-                .blur(radius: 14)
+                .stroke(glowColor.opacity(boosted ? (theme.isDark ? 0.92 : 0.78) : (theme.isDark ? 0.62 : 0.48)), lineWidth: boosted ? 12 : 7)
+                .blur(radius: boosted ? 18 : 14)
 
             // Tighter inner halo glow
             shape
-                .stroke(glowColor.opacity(theme.isDark ? 0.78 : 0.64), lineWidth: 2.6)
-                .blur(radius: 4)
+                .stroke(glowColor.opacity(boosted ? 1.0 : (theme.isDark ? 0.78 : 0.64)), lineWidth: boosted ? 4.2 : 2.6)
+                .blur(radius: boosted ? 6 : 4)
 
             // Crisp luminous directional rim
             shape
                 .strokeBorder(
                     LinearGradient(
                         colors: [
-                            Color.white.opacity(theme.isDark ? 0.48 : 0.72),
-                            glowColor.opacity(theme.isDark ? 0.90 : 0.82),
-                            glowColor.opacity(theme.isDark ? 0.55 : 0.48)
+                            Color.white.opacity(boosted ? 0.95 : (theme.isDark ? 0.48 : 0.72)),
+                            glowColor.opacity(boosted ? 1.0 : (theme.isDark ? 0.90 : 0.82)),
+                            glowColor.opacity(boosted ? 0.88 : (theme.isDark ? 0.55 : 0.48))
                         ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
-                    lineWidth: 1.75
+                    lineWidth: boosted ? 2.6 : 1.75
                 )
         }
         .frame(width: frame.width, height: frame.height)
+        .scaleEffect(boosted && !reduceMotion ? 1.024 : 1.0)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: boosted)
         .offset(x: frame.minX, y: frame.minY)
+        .onAppear {
+            if isFlashing {
+                triggerPulse()
+            }
+        }
+        .onChange(of: flashPulseVersion) { _, _ in
+            if isFlashing {
+                triggerPulse()
+            }
+        }
+        .onDisappear {
+            pulseTask?.cancel()
+            pulseTask = nil
+        }
+    }
+
+    private func triggerPulse() {
+        pulseTask?.cancel()
+        pulseBoost = true
+        pulseTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 220_000_000)
+            guard !Task.isCancelled else { return }
+            pulseBoost = false
+        }
     }
 }
 
-// MARK: - Top HUD Pill, Progress, Toast & Error Banners
+// MARK: - Movable Top Control Bar, Progress, Toast & Error Banners
+
+/// Computes the live on-screen frame of the top control bar (centered at top by default,
+/// or clamped to the user's saved dragged origin).
+@MainActor
+private func resolvedHudBarFrame(store: CanvasStore, usableSize: CGSize) -> CGRect {
+    let barSize = CGSize(
+        width: max(220, min(store.hudBarMeasuredSize.width, max(220, usableSize.width - 24))),
+        height: max(30, store.hudBarMeasuredSize.height)
+    )
+    if let saved = store.hudBarOrigin {
+        let clamped = GeometryAdapter.clampedDragOrigin(saved, size: barSize, usableSize: usableSize)
+        return CGRect(origin: clamped, size: barSize)
+    }
+    let centeredX = max(12, round((usableSize.width - barSize.width) / 2))
+    return CGRect(x: centeredX, y: 12, width: barSize.width, height: barSize.height)
+}
 
 private struct OverlayTopChromeLayer: View {
     let store: CanvasStore
     let onOpenSettings: () -> Void
+    @State private var dragState = LivePositionDragState()
+    @State private var dragStartOrigin: CGPoint?
     @Environment(\.resolvedTheme) private var theme
 
     var body: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 8) {
-                HStack(spacing: 10) {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(theme.accent)
-                            .frame(width: 6.5, height: 6.5)
-                        Text(store.activeProfile.name)
-                            .font(.system(size: 12, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
-                            .foregroundStyle(theme.textPrimary)
+        let usableSize = store.usableCanvasSize
+        let baseBarFrame = resolvedHudBarFrame(store: store, usableSize: usableSize)
+
+        ZStack(alignment: .topLeading) {
+            // 1. Centered by default, freely draggable at 120 Hz via GPU-isolated PositionOffsetShell, Lumen HUD Bar (`.sm-hud`)
+            PositionOffsetShell(baseOrigin: baseBarFrame.origin, dragState: dragState) {
+                let controlRadius = LumenTokens.radiusControl
+                let controlShape = RoundedRectangle(cornerRadius: controlRadius, style: .continuous)
+
+                HStack(spacing: 6) {
+                    // Native AppKit drag grip handle: WindowServer `.pointingHand` cursor + pixel-1 instant drag + double-click center
+                    ZStack {
+                        Image(systemName: "line.3.horizontal")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(theme.textTertiary)
+                            .allowsHitTesting(false)
+
+                        ControlBarDragHandleView(
+                            onDragStarted: {
+                                dragState.isDragging = true
+                                dragStartOrigin = baseBarFrame.origin
+                                if store.isProfileSwitcherOpen { store.isProfileSwitcherOpen = false }
+                                if store.isThemePickerOpen { store.isThemePickerOpen = false }
+                                if store.isMasterListDropdownOpen { store.isMasterListDropdownOpen = false }
+                            },
+                            onDragChanged: { delta in
+                                guard let start = dragStartOrigin else { return }
+                                let raw = CGPoint(x: start.x + delta.width, y: start.y + delta.height)
+                                let shiftHeld = NSEvent.modifierFlags.contains(.shift)
+                                if store.isShiftSnappingActive != shiftHeld {
+                                    store.isShiftSnappingActive = shiftHeld
+                                }
+                                let clamped = GeometryAdapter.clampedSnappedOrigin(
+                                    raw,
+                                    size: baseBarFrame.size,
+                                    usableSize: usableSize,
+                                    snapToGrid: shiftHeld
+                                )
+                                dragState.liveOrigin = clamped
+                                let nextSnap: CGPoint? = shiftHeld ? clamped : nil
+                                if store.activeSnapPoint != nextSnap {
+                                    store.activeSnapPoint = nextSnap
+                                }
+                            },
+                            onDragEnded: { moved in
+                                if moved, let finalOrigin = dragState.liveOrigin {
+                                    store.commitHudBarOrigin(finalOrigin)
+                                }
+                                dragState.isDragging = false
+                                dragState.liveOrigin = nil
+                                dragStartOrigin = nil
+                                if store.activeSnapPoint != nil { store.activeSnapPoint = nil }
+                                if !NSEvent.modifierFlags.contains(.shift), store.isShiftSnappingActive {
+                                    store.isShiftSnappingActive = false
+                                }
+                            },
+                            onDoubleClick: {
+                                store.commitHudBarOrigin(nil)
+                            }
+                        )
                     }
+                    .frame(width: 22, height: 28)
+                    .summonTooltip("Drag to move control bar", subtitle: "Double-click to center · Hold Shift to snap")
+                    .accessibilityLabel("Move control bar")
 
-                    Text("•")
-                        .foregroundStyle(theme.textTertiary)
+                    // Role / Profile switcher pill (`.sm-hud-role`) with Summon foil-key logo mark
+                    Button {
+                        store.toggleProfileSwitcher(from: .topHudPill)
+                    } label: {
+                        let active = store.isProfileSwitcherOpen && store.profileSwitcherAnchor == .topHudPill
+                        HStack(spacing: 6) {
+                            SummonLogoKeyMark(size: 16, showFoilEdge: false)
+                            Text(store.activeProfile.name)
+                                .font(LumenFontRegistry.uiFont(size: 12, weight: .semibold))
+                                .foregroundStyle(theme.textPrimary)
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.system(size: 8.5, weight: .semibold))
+                                .foregroundStyle(theme.textSecondary)
+                        }
+                        .padding(.horizontal, 9)
+                        .frame(height: 28)
+                        .background(
+                            controlShape.fill(active ? theme.iconAccent.opacity(0.12) : theme.subtleFill)
+                        )
+                        .overlay(
+                            controlShape.strokeBorder(active ? theme.iconAccent.opacity(0.42) : theme.border, lineWidth: 1)
+                        )
+                        .contentShape(controlShape)
+                    }
+                    .buttonStyle(.plain)
+                    .summonTooltip("Switch or manage profiles")
+                    .accessibilityLabel("Profile switcher, active profile \(store.activeProfile.name)")
 
-                    Text("\(KeyCodeTranslator.displayString(for: store.settings.shortcut)) or Esc")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(theme.textSecondary)
+                    // Primary Lumen "+ New card" CTA (`.sm-hud-new`)
+                    Button {
+                        store.isMasterListDropdownOpen = false
+                        store.isProfileSwitcherOpen = false
+                        store.isThemePickerOpen = false
+                        store.isNewCardTypePickerOpen = true
+                    } label: {
+                        HStack(spacing: 4.5) {
+                            Image(systemName: "plus")
+                                .font(.system(size: 10.5, weight: .bold))
+                            Text("New card")
+                                .font(LumenFontRegistry.uiFont(size: 12, weight: .semibold))
+                        }
+                        .foregroundStyle(theme.accentText)
+                        .padding(.horizontal, 10)
+                        .frame(height: 28)
+                        .background(controlShape.fill(theme.accent))
+                        .contentShape(controlShape)
+                    }
+                    .buttonStyle(.plain)
+                    .summonTooltip("New Card", subtitle: "Create a new card in \(store.activeProfile.name)")
+                    .accessibilityLabel("New Card")
+
+                    // Attached Cards List dropdown toggle
+                    Button {
+                        store.toggleMasterListDropdown()
+                    } label: {
+                        let open = store.isMasterListDropdownOpen
+                        HStack(spacing: 5) {
+                            Image(systemName: "list.bullet.rectangle.portrait")
+                                .font(.system(size: 10.5, weight: .medium))
+                            Text("Cards")
+                                .font(LumenFontRegistry.uiFont(size: 12, weight: .medium))
+                            Text("\(store.activeProfileCardsSorted.count)")
+                                .font(LumenFontRegistry.monoFont(size: 10, weight: .medium))
+                                .foregroundStyle(open ? theme.iconAccent : theme.textSecondary)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                        .fill(open ? theme.iconAccent.opacity(0.14) : theme.panelSurface)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                        .strokeBorder(open ? theme.iconAccent.opacity(0.30) : theme.border, lineWidth: 0.75)
+                                )
+                        }
+                        .foregroundStyle(open ? theme.iconAccent : theme.textPrimary)
+                        .padding(.horizontal, 8.5)
+                        .frame(height: 28)
+                        .background(
+                            controlShape.fill(open ? theme.iconAccent.opacity(0.10) : theme.subtleFill.opacity(0.70))
+                        )
+                        .overlay(
+                            controlShape.strokeBorder(open ? theme.iconAccent.opacity(0.38) : theme.border, lineWidth: 1)
+                        )
+                        .contentShape(controlShape)
+                    }
+                    .buttonStyle(.plain)
+                    .summonTooltip("Show all cards", subtitle: "Browse, filter, show/hide cards on canvas, or add a zone")
+                    .accessibilityLabel("Cards list dropdown, \(store.activeProfileCardsSorted.count) cards")
+
+                    Rectangle()
+                        .fill(theme.border)
+                        .frame(width: 1, height: 16)
+                        .padding(.horizontal, 2)
+
+                    // Tactile Summon shortcut keycap
+                    SummonKeycapView(
+                        label: KeyCodeTranslator.displayString(for: store.settings.shortcut),
+                        height: 21,
+                        showFoilEdge: true
+                    )
+                    .summonTooltip("Global shortcut", subtitle: "Press \(KeyCodeTranslator.displayString(for: store.settings.shortcut)) or Esc to hide Summon")
 
                     // Quick live Theme, Surface Effect & Light/Dark/System Switcher right on the floating canvas
                     Button {
-                        store.isThemePickerOpen.toggle()
+                        store.toggleThemePicker()
                     } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: theme.effectiveMaterialStyle.symbolName)
-                                .font(.system(size: 10.5, weight: .semibold))
+                        let open = store.isThemePickerOpen
+                        HStack(spacing: 5.5) {
+                            Circle()
+                                .fill(theme.iconAccent)
+                                .frame(width: 6.5, height: 6.5)
                             Text(store.activeThemeDisplayName)
-                                .font(.system(size: 11, weight: .medium))
+                                .font(LumenFontRegistry.uiFont(size: 11.5, weight: .medium))
+                                .foregroundStyle(open ? theme.iconAccent : theme.textPrimary)
                         }
-                        .foregroundStyle(theme.accent)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
+                        .padding(.horizontal, 9)
+                        .frame(height: 28)
                         .background(
-                            Capsule().fill(theme.accent.opacity(store.isThemePickerOpen ? 0.22 : 0.13))
+                            controlShape.fill(open ? theme.iconAccent.opacity(0.12) : theme.subtleFill.opacity(0.75))
                         )
+                        .overlay(
+                            controlShape.strokeBorder(open ? theme.iconAccent.opacity(0.40) : theme.border, lineWidth: 1)
+                        )
+                        .contentShape(controlShape)
                     }
                     .buttonStyle(.plain)
-                    .help("Change theme or Light/Dark mode")
+                    .summonTooltip("Change theme or Light/Dark mode")
                     .accessibilityLabel("Theme and appearance switcher, current theme \(theme.theme.name)")
 
                     Button(action: onOpenSettings) {
                         Image(systemName: "gearshape")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(theme.textSecondary)
-                            .frame(width: 22, height: 22)
-                            .contentShape(Circle())
+                            .font(.system(size: 12.5, weight: .medium))
                     }
-                    .buttonStyle(.plain)
-                    .help("Open Settings")
+                    .buttonStyle(SummonGhostIconButtonStyle(size: 28))
+                    .summonTooltip("Open Settings")
                     .accessibilityLabel("Settings")
 
                     // Direct build: quick 1-click Accessibility setup pill when Auto-Paste is enabled but not yet granted
@@ -431,25 +729,29 @@ private struct OverlayTopChromeLayer: View {
                                 Image(systemName: "hand.raised.fill")
                                     .font(.system(size: 10.5, weight: .semibold))
                                 Text("Enable Auto-Paste")
-                                    .font(.system(size: 11, weight: .semibold))
+                                    .font(LumenFontRegistry.uiFont(size: 11, weight: .semibold))
                             }
                             .foregroundStyle(.orange)
                             .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(Capsule().fill(Color.orange.opacity(0.14)))
+                            .frame(height: 28)
+                            .background(controlShape.fill(Color.orange.opacity(0.12)))
+                            .overlay(controlShape.strokeBorder(Color.orange.opacity(0.32), lineWidth: 1))
                         }
                         .buttonStyle(.plain)
-                        .help("Grant macOS Accessibility permission so clicking a card automatically pastes (⌘V) into the app underneath")
+                        .summonTooltip(
+                            "Enable Auto-Paste (⌘V)",
+                            subtitle: "Grant Accessibility permission so clicking a card pastes straight into your active app"
+                        )
                     }
 
-                    // Direct Quit / App menu right in the HUD pill (always reachable even on notched MacBooks)
+                    // Direct Quit / App menu right in the HUD bar (always reachable even on notched MacBooks)
                     Menu {
                         if store.accountUIState != .signedOut {
                             Text(store.syncStatus.statusLine)
                             if store.hasSyncAttentionIndicator {
                                 Button("Review in Settings…", action: onOpenSettings)
                             } else if store.canRunCloudSync {
-                                Button("Sync Now") {
+                                Button("Sync to the Cloud Now") {
                                     Task { await store.syncCoordinator.syncNow() }
                                 }
                             }
@@ -470,158 +772,394 @@ private struct OverlayTopChromeLayer: View {
                             set: { store.updateShowInDock($0) }
                         ))
                         Divider()
+                        if store.hudBarOrigin != nil {
+                            Button("Reset Control Bar Position") {
+                                store.commitHudBarOrigin(nil)
+                            }
+                            Divider()
+                        }
                         Button("Quit Summon", role: .destructive) {
                             NSApp.terminate(nil)
                         }
                     } label: {
                         ZStack(alignment: .topTrailing) {
                             Image(systemName: "ellipsis")
-                                .font(.system(size: 11.5, weight: .semibold))
+                                .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(theme.textSecondary)
-                                .frame(width: 22, height: 22)
-                                .contentShape(Circle())
+                                .frame(width: 28, height: 28)
+                                .contentShape(controlShape)
                             if store.hasSyncAttentionIndicator {
                                 Circle()
                                     .fill(Color.orange)
                                     .frame(width: 6, height: 6)
-                                    .offset(x: -1, y: 1)
+                                    .offset(x: -3, y: 4)
                             }
                         }
                     }
                     .menuStyle(.borderlessButton)
                     .menuIndicator(.hidden)
                     .fixedSize()
-                    .help(store.hasSyncAttentionIndicator ? "App menu (sync attention needed)" : "App menu")
+                    .summonTooltip(store.hasSyncAttentionIndicator ? "App menu (sync attention needed)" : "App menu")
                     .accessibilityLabel("Summon menu")
                     .accessibilityValue(store.hasSyncAttentionIndicator ? "Sync attention needed" : "")
                 }
-                .padding(.horizontal, 13)
-                .padding(.vertical, 6)
-                .adaptiveGlassControl(cornerRadius: 999)
-
-                Spacer()
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
-
-            if store.isResolvingCopy {
-                HStack(spacing: 8) {
-                    ProgressView()
-                        .controlSize(.small)
-                    Text("Preparing snippet text…")
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(theme.textPrimary)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .adaptiveGlassControl(cornerRadius: 999)
-            }
-
-            if let toast = store.copiedToast {
-                let willAutoPaste = AutoPasteService.isSupportedInBuild
-                    && store.settings.autoPasteEnabled
-                    && AutoPasteService.hasAccessibilityPermission
-                HStack(spacing: 7) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(theme.accent)
-                    Text("\(willAutoPaste ? "Pasting" : "Copied") “\(UnicodeDisplayLimiter.truncate(toast.cardTitle, maxGraphemes: 32))”")
-                        .font(.system(size: 13, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
-                        .foregroundStyle(theme.textPrimary)
-                }
-                .padding(.horizontal, 15)
-                .padding(.vertical, 8)
-                .adaptiveGlassControl(cornerRadius: 999)
-                .accessibilityLabel("\(willAutoPaste ? "Pasting" : "Copied") \(toast.cardTitle)")
-            }
-
-            if let undoToast = store.undoRestoreToast {
-                HStack(spacing: 10) {
-                    Image(systemName: "clock.arrow.circlepath")
-                        .foregroundStyle(theme.accent)
-                    Text(undoToast.message)
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(theme.textPrimary)
-                    Button("Undo") {
-                        store.undoLastRevisionRestore()
+                .padding(.horizontal, 6)
+                .padding(.vertical, 5)
+                .frame(minHeight: 38)
+                .adaptiveGlassControl(cornerRadius: LumenTokens.radiusHud)
+                .background(
+                    GeometryReader { geo in
+                        Color.clear
+                            .onAppear {
+                                updateMeasuredBarSize(geo.size)
+                            }
+                            .onChange(of: geo.size) { _, newSize in
+                                updateMeasuredBarSize(newSize)
+                            }
                     }
-                    .controlSize(.small)
-                    .buttonStyle(.borderedProminent)
-                    .tint(theme.accent)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .adaptiveGlassControl(cornerRadius: 999)
-            }
+                )
+            } // PositionOffsetShell
 
-            if let errorBanner = store.errorBanner {
-                HStack(spacing: 10) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                    Text(errorBanner)
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(theme.textPrimary)
-                        .lineLimit(3)
-                    if store.persistenceError != nil {
-                        Button("Retry Save") {
-                            store.retrySave()
+            // 2. Centered Status Pills, Auto-Profile Badge, Toasts & Error Banners
+            VStack(spacing: 8) {
+                if store.isResolvingCopy {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text("Preparing snippet text…")
+                            .font(LumenFontRegistry.uiFont(size: 12, weight: .medium))
+                            .foregroundStyle(theme.textPrimary)
+                    }
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 7)
+                    .adaptiveGlassControl(cornerRadius: LumenTokens.radiusHud)
+                }
+
+                if store.isPeekingOverlay {
+                    HStack(spacing: 6) {
+                        Image(systemName: "eye")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(theme.iconAccent)
+                        Text("Peeking · release to hide")
+                            .font(LumenFontRegistry.uiFont(size: 12, weight: .semibold))
+                            .foregroundStyle(theme.textPrimary)
+                    }
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 7)
+                    .adaptiveGlassControl(cornerRadius: LumenTokens.radiusHud)
+                }
+
+                if store.isProfileLocked || !(store.autoSwitchedAppName ?? "").isEmpty {
+                    HStack(spacing: 7) {
+                        if store.isProfileLocked {
+                            Image(systemName: "lock.fill")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(.orange)
+                        } else {
+                            InstalledAppIconView(
+                                bundleId: store.autoSwitchedAppBundleId,
+                                fallbackSymbol: "sparkles",
+                                size: 15
+                            )
                         }
-                        .controlSize(.small)
-                        .buttonStyle(.borderedProminent)
+                        Text(
+                            store.isProfileLocked
+                                ? "Profile Locked"
+                                : "Auto · \(store.autoSwitchedAppName ?? "")"
+                        )
+                            .font(LumenFontRegistry.uiFont(size: 11.5, weight: .medium))
+                            .foregroundStyle(theme.textPrimary)
+                        Button {
+                            store.isProfileLocked.toggle()
+                        } label: {
+                            Label(store.isProfileLocked ? "Unlock" : "Lock Profile", systemImage: store.isProfileLocked ? "lock.open" : "lock.fill")
+                                .font(LumenFontRegistry.uiFont(size: 11, weight: .semibold))
+                                .foregroundStyle(store.isProfileLocked ? .orange : theme.iconAccent)
+                        }
+                        .buttonStyle(.plain)
+                        .summonTooltip(store.isProfileLocked ? "Resume automatic app profile switching" : "Keep this profile active while switching apps")
                     }
-                    Button {
-                        store.errorBanner = nil
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(theme.textSecondary)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Dismiss notice")
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .adaptiveGlassControl(cornerRadius: LumenTokens.radiusHud)
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
-                .frame(maxWidth: 580)
-                .contentPanelSurface(cornerRadius: 12, elevation: 14)
-            }
 
-            Spacer()
+                if let toast = store.copiedToast {
+                    let willAutoPaste = AutoPasteService.isSupportedInBuild
+                        && store.settings.autoPasteEnabled
+                        && AutoPasteService.hasAccessibilityPermission
+                    let displayMessage = toast.customMessage
+                        ?? "\(willAutoPaste ? "Pasting" : "Copied") “\(UnicodeDisplayLimiter.truncate(toast.cardTitle, maxGraphemes: 32))”"
+                    HStack(spacing: 7) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundStyle(theme.iconAccent)
+                        Text(displayMessage)
+                            .font(LumenFontRegistry.uiFont(size: 12.5, weight: .semibold))
+                            .foregroundStyle(theme.textPrimary)
+                            .lineLimit(2)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .adaptiveGlassControl(cornerRadius: LumenTokens.radiusHud)
+                    .accessibilityLabel(toast.customMessage ?? "\(willAutoPaste ? "Pasting" : "Copied") \(toast.cardTitle)")
+                }
+
+                if let undoToast = store.undoRestoreToast {
+                    HStack(spacing: 10) {
+                        Image(systemName: "clock.arrow.circlepath")
+                            .foregroundStyle(theme.iconAccent)
+                        Text(undoToast.message)
+                            .font(LumenFontRegistry.uiFont(size: 12, weight: .medium))
+                            .foregroundStyle(theme.textPrimary)
+                        Button("Undo") {
+                            store.undoLastRevisionRestore()
+                        }
+                        .buttonStyle(SummonPrimaryButtonStyle(compact: true))
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 7)
+                    .adaptiveGlassControl(cornerRadius: LumenTokens.radiusHud)
+                }
+
+                if let errorBanner = store.errorBanner {
+                    DismissibleNoticeBannerView(
+                        message: errorBanner,
+                        token: store.errorBannerToken,
+                        durationSeconds: store.errorBannerDurationSeconds,
+                        showRetrySave: store.persistenceError != nil,
+                        onRetrySave: { store.retrySave() },
+                        onDismiss: { store.errorBanner = nil }
+                    )
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .top)
+            .padding(.top, 56)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .frame(width: usableSize.width, height: usableSize.height, alignment: .topLeading)
+    }
+
+    private func updateMeasuredBarSize(_ size: CGSize) {
+        guard size.width > 80, size.height > 20 else { return }
+        if abs(store.hudBarMeasuredSize.width - size.width) > 1 || abs(store.hudBarMeasuredSize.height - size.height) > 1 {
+            DispatchQueue.main.async {
+                store.hudBarMeasuredSize = size
+            }
+        }
     }
 }
 
-// MARK: - Floating In-Canvas Theme Studio Layer & Modals Layer
+/// Auto-dismissing notice banner featuring a smoothly shrinking countdown bar (10s default)
+/// plus an immediate `×` close button so transient notices never linger indefinitely.
+private struct DismissibleNoticeBannerView: View {
+    let message: String
+    let token: UUID
+    let durationSeconds: Double?
+    let showRetrySave: Bool
+    let onRetrySave: () -> Void
+    let onDismiss: () -> Void
 
-private struct OverlayThemeStudioPopoverLayer: View {
-    let store: CanvasStore
-    let onOpenSettings: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var remainingFraction: CGFloat = 1.0
+    @Environment(\.resolvedTheme) private var theme
 
     var body: some View {
-        Group {
-            if store.isThemePickerOpen {
-                ZStack(alignment: .topLeading) {
-                    // Tap-outside catcher (never fires on slider drag-release that started inside the panel!)
-                    Color.black.opacity(0.001)
-                        .ignoresSafeArea()
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            store.isThemePickerOpen = false
-                        }
-
-                    OverlayThemeQuickPopoverView(store: store, onOpenSettings: onOpenSettings)
-                        .contentPanelSurface(cornerRadius: 16, elevation: 24)
-                        .padding(.leading, 16)
-                        .padding(.top, 50)
+        HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+            Text(message)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(theme.textPrimary)
+                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
+            if showRetrySave {
+                Button("Retry Save", action: onRetrySave)
+                    .buttonStyle(SummonPrimaryButtonStyle(compact: true))
+            }
+            Button(action: onDismiss) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(theme.textSecondary)
+                    .frame(width: 20, height: 20)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .summonTooltip("Close now")
+            .accessibilityLabel("Dismiss notice")
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 9)
+        .padding(.bottom, durationSeconds != nil ? 12 : 9)
+        .overlay(alignment: .bottom) {
+            if durationSeconds != nil {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule()
+                            .fill(theme.textTertiary.opacity(0.18))
+                        Capsule()
+                            .fill(Color.orange.opacity(0.78))
+                            .frame(width: max(0, geo.size.width * remainingFraction))
+                    }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .transition(.opacity)
+                .frame(height: 2.5)
+                .padding(.horizontal, 10)
+                .padding(.bottom, 4)
+                .allowsHitTesting(false)
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.04), value: store.isThemePickerOpen)
+        .frame(maxWidth: 580)
+        .contentPanelSurface(cornerRadius: 12, elevation: 14)
+        .onAppear {
+            startCountdownIfNeeded()
+        }
+        .onChange(of: token) { _, _ in
+            startCountdownIfNeeded()
+        }
+    }
+
+    private func startCountdownIfNeeded() {
+        remainingFraction = 1.0
+        guard let durationSeconds, durationSeconds > 0 else { return }
+        DispatchQueue.main.async {
+            withAnimation(.linear(duration: durationSeconds)) {
+                remainingFraction = 0.0
+            }
+        }
     }
 }
+
+// MARK: - In-Overlay Anchored Dropdowns (Cards List, Profile Switcher & Theme Studio)
+
+private struct MasterListDropdownOverlayLayer: View {
+    let store: CanvasStore
+
+    var body: some View {
+        if store.isMasterListDropdownOpen {
+            let usable = store.usableCanvasSize
+            let bar = resolvedHudBarFrame(store: store, usableSize: usable)
+            let panelWidth: CGFloat = 356
+            let maxHeight = min(540, max(240, usable.height - 84))
+            let x = max(12, min(usable.width - panelWidth - 12, bar.midX - panelWidth / 2))
+            let belowY = bar.maxY + 8
+            let fitsBelow = (belowY + min(maxHeight, 320) <= usable.height - 12)
+            let y: CGFloat = fitsBelow
+                ? belowY
+                : max(12, bar.minY - min(maxHeight, 440) - 8)
+            let availableHeight = fitsBelow
+                ? min(maxHeight, max(200, usable.height - belowY - 12))
+                : min(maxHeight, max(200, bar.minY - 20))
+
+            ZStack(alignment: .topLeading) {
+                Color.black.opacity(0.001)
+                    .ignoresSafeArea()
+                    .trackOverlayFocusSurface(.none, layerPriority: 52)
+                    .onTapGesture {
+                        store.isMasterListDropdownOpen = false
+                        if store.focusedSurface == .masterList || store.focusedSurface == .modal {
+                            store.clearFocusedSurface()
+                        }
+                    }
+
+                MasterListDropdownView(store: store, maxHeight: availableHeight)
+                    .trackOverlayFocusSurface(.masterList, layerPriority: 54)
+                    .offset(x: x, y: y)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+    }
+}
+
+private struct ProfileSwitcherOverlayLayer: View {
+    let store: CanvasStore
+
+    var body: some View {
+        if store.isProfileSwitcherOpen {
+            let usable = store.usableCanvasSize
+            let popoverWidth: CGFloat = 248
+            let estimatedHeight: CGFloat = 310
+            let anchorOrigin: CGPoint = {
+                switch store.profileSwitcherAnchor {
+                case .topHudPill:
+                    let bar = resolvedHudBarFrame(store: store, usableSize: usable)
+                    let x = max(12, min(usable.width - popoverWidth - 12, bar.minX + 20))
+                    let belowY = bar.maxY + 8
+                    let y = (belowY + estimatedHeight <= usable.height - 12)
+                        ? belowY
+                        : max(12, bar.minY - estimatedHeight - 8)
+                    return CGPoint(x: x, y: y)
+                case .masterList:
+                    let masterFrame = GeometryAdapter.adaptedMasterListFrame(
+                        stored: store.activeProfile.masterListFrame.cgRect,
+                        usableSize: usable
+                    )
+                    let x = max(12, min(usable.width - popoverWidth - 12, masterFrame.minX + 12))
+                    let belowY = masterFrame.minY + 48
+                    let y = (belowY + estimatedHeight <= usable.height - 12)
+                        ? belowY
+                        : max(12, usable.height - estimatedHeight - 12)
+                    return CGPoint(x: x, y: y)
+                }
+            }()
+
+            ZStack(alignment: .topLeading) {
+                Color.black.opacity(0.001)
+                    .ignoresSafeArea()
+                    .trackOverlayFocusSurface(.none, layerPriority: 52)
+                    .onTapGesture {
+                        store.isProfileSwitcherOpen = false
+                        if store.focusedSurface == .modal {
+                            store.clearFocusedSurface()
+                        }
+                    }
+
+                ProfileSwitcherPopoverView(store: store)
+                    .trackOverlayFocusSurface(.modal, layerPriority: 54)
+                    .offset(x: anchorOrigin.x, y: anchorOrigin.y)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+    }
+}
+
+private struct ThemePickerOverlayLayer: View {
+    let store: CanvasStore
+    let onOpenSettings: () -> Void
+
+    var body: some View {
+        if store.isThemePickerOpen {
+            let usable = store.usableCanvasSize
+            let bar = resolvedHudBarFrame(store: store, usableSize: usable)
+            let popoverWidth = min(448, max(320, usable.width - 32))
+            let maxHeight = min(640, max(280, usable.height - 72))
+            let x = max(12, min(usable.width - popoverWidth - 12, bar.midX - popoverWidth / 2))
+            let belowY = bar.maxY + 8
+            let y: CGFloat = (belowY + 340 <= usable.height - 12)
+                ? belowY
+                : max(12, bar.minY - min(maxHeight, 440) - 8)
+
+            ZStack(alignment: .topLeading) {
+                Color.black.opacity(0.001)
+                    .ignoresSafeArea()
+                    .trackOverlayFocusSurface(.none, layerPriority: 52)
+                    .onTapGesture {
+                        store.isThemePickerOpen = false
+                        if store.focusedSurface == .modal {
+                            store.clearFocusedSurface()
+                        }
+                    }
+
+                OverlayThemeQuickPopoverView(store: store, onOpenSettings: onOpenSettings)
+                    .frame(width: popoverWidth)
+                    .frame(maxHeight: maxHeight)
+                    .contentPanelSurface(cornerRadius: 16, elevation: 24, isFocused: true)
+                    .trackOverlayFocusSurface(.modal, layerPriority: 54)
+                    .offset(x: x, y: y)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+    }
+}
+
+// MARK: - Modals Layer
 
 private struct OverlayModalsLayer: View {
     let store: CanvasStore
@@ -635,9 +1173,8 @@ private struct OverlayModalsLayer: View {
                 } content: {
                     CardTypePickerModalView(
                         store: store,
-                        onSelectType: { selectedType in
+                        onCreatedCard: { _ in
                             store.isNewCardTypePickerOpen = false
-                            _ = store.tryCreateCard(ofType: selectedType, openInEditor: true)
                         },
                         onDismiss: {
                             store.isNewCardTypePickerOpen = false
@@ -667,24 +1204,36 @@ private struct OverlayModalsLayer: View {
             }
 
             if let blockedParents = store.deleteBlockedParents {
-                modalScrim {
+                let blockedId = store.deleteBlockedCardId ?? store.editingCardId
+                let blockedTitle: String = {
+                    if let blockedId, let card = store.card(by: blockedId) {
+                        let trimmed = card.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                        return trimmed.isEmpty ? card.cardType.displayName : trimmed
+                    }
+                    return "this card"
+                }()
+                modalScrim(scrimOpacity: 0.58) {
                     store.deleteBlockedParents = nil
+                    store.deleteBlockedCardId = nil
                 } content: {
                     DeleteBlockedModalView(
-                        cardTitle: store.editingCard?.title ?? "this card",
+                        cardTitle: blockedTitle,
                         parents: blockedParents,
                         onOpenParent: { parentId in
                             store.deleteBlockedParents = nil
+                            store.deleteBlockedCardId = nil
                             store.openEditor(for: parentId, pushCurrentToBackStack: true)
                         },
                         onHideInstead: {
-                            if let cardId = store.editingCardId {
-                                store.setDedicatedVisibility(cardId: cardId, isVisible: false)
+                            if let blockedId {
+                                store.setDedicatedVisibility(cardId: blockedId, isVisible: false)
                             }
                             store.deleteBlockedParents = nil
+                            store.deleteBlockedCardId = nil
                         },
                         onDismiss: {
                             store.deleteBlockedParents = nil
+                            store.deleteBlockedCardId = nil
                         }
                     )
                 }
@@ -692,7 +1241,7 @@ private struct OverlayModalsLayer: View {
 
             if let confirmCardId = store.deleteConfirmationCardId,
                let targetCard = store.card(by: confirmCardId) {
-                modalScrim {
+                modalScrim(scrimOpacity: 0.58) {
                     store.deleteConfirmationCardId = nil
                 } content: {
                     DeleteCardConfirmationModalView(
@@ -747,6 +1296,48 @@ private struct OverlayModalsLayer: View {
                 }
             }
 
+            if store.isQuickJumpOpen {
+                modalScrim {
+                    store.isQuickJumpOpen = false
+                } content: {
+                    QuickJumpModalView(
+                        store: store,
+                        onPinCard: { cardId in
+                            store.onTogglePinCard?(cardId)
+                        },
+                        onDismiss: {
+                            store.isQuickJumpOpen = false
+                        }
+                    )
+                }
+            }
+
+            if let filler = store.activeFillerSession {
+                modalScrim {
+                    store.activeFillerSession = nil
+                } content: {
+                    InlineMergeTagFillerPopover(session: filler, store: store)
+                }
+            }
+
+            if let launcherCardId = store.pendingLauncherConfirmCardId,
+               let launcherCard = store.card(by: launcherCardId) {
+                modalScrim {
+                    store.pendingLauncherConfirmCardId = nil
+                } content: {
+                    LauncherConfirmModalView(
+                        card: launcherCard,
+                        onLaunch: {
+                            store.pendingLauncherConfirmCardId = nil
+                            store.executeLauncherCard(cardId: launcherCard.id)
+                        },
+                        onCancel: {
+                            store.pendingLauncherConfirmCardId = nil
+                        }
+                    )
+                }
+            }
+
             if let limitKind = store.activeBasicLimitPrompt {
                 modalScrim {
                     store.activeBasicLimitPrompt = nil
@@ -760,6 +1351,41 @@ private struct OverlayModalsLayer: View {
                         },
                         onDismiss: {
                             store.activeBasicLimitPrompt = nil
+                        }
+                    )
+                }
+            }
+
+            if store.isStarterBoardsGalleryOpen || store.shouldShowFirstRunOnboarding {
+                modalScrim {
+                    store.markOnboardingCompleted()
+                    store.isStarterBoardsGalleryOpen = false
+                } content: {
+                    OnboardingStarterBoardView(
+                        store: store,
+                        isFirstRun: !store.isStarterBoardsGalleryOpen && store.shouldShowFirstRunOnboarding,
+                        onOpenSettings: onOpenSettings,
+                        onDismiss: {
+                            store.markOnboardingCompleted()
+                            store.isStarterBoardsGalleryOpen = false
+                        }
+                    )
+                }
+            }
+
+            if let externalImport = store.pendingExternalImportPayload {
+                modalScrim {
+                    store.pendingExternalImportPayload = nil
+                } content: {
+                    ImportPreviewSheet(
+                        store: store,
+                        payload: externalImport,
+                        onCompleted: { res in
+                            store.pendingExternalImportPayload = nil
+                            store.showToast("Imported \(res.importedCardCount) cards")
+                        },
+                        onDismiss: {
+                            store.pendingExternalImportPayload = nil
                         }
                     )
                 }
@@ -788,14 +1414,18 @@ private struct OverlayModalsLayer: View {
 
     @ViewBuilder
     private func modalScrim<Content: View>(
+        surface: OverlayFocusedSurface = .modal,
+        scrimOpacity: Double = 0.24,
         onDismiss: @escaping () -> Void,
         @ViewBuilder content: () -> Content
     ) -> some View {
         ZStack {
-            Color.black.opacity(0.22)
+            Color.black.opacity(scrimOpacity)
                 .ignoresSafeArea()
+                .trackOverlayFocusSurface(.none, layerPriority: 55)
                 .onTapGesture(perform: onDismiss)
             content()
+                .trackOverlayFocusSurface(surface, layerPriority: 60)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -807,25 +1437,46 @@ private struct DeleteCardConfirmationModalView: View {
     let card: Card
     let onConfirm: () -> Void
     let onCancel: () -> Void
+    @Environment(\.resolvedTheme) private var theme
 
     var body: some View {
+        let trimmed = card.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let headline = trimmed.isEmpty ? "Delete this \(card.cardType.displayName)?" : "Delete “\(trimmed)”?"
         VStack(alignment: .leading, spacing: 14) {
-            Label("Delete “\(card.title)”?", systemImage: "trash")
-                .font(.system(size: 15, weight: .semibold))
-            Text("This removes the card and its canvas layout from this profile. Referenced child cards remain intact.")
-                .font(.system(size: 12.5))
-                .foregroundStyle(.secondary)
-            HStack {
+            HStack(spacing: 10) {
+                Image(systemName: "trash.fill")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.red)
+                    .frame(width: 28, height: 28)
+                    .background(
+                        RoundedRectangle(cornerRadius: LumenTokens.radiusControl, style: .continuous)
+                            .fill(Color.red.opacity(theme.isDark ? 0.18 : 0.10))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: LumenTokens.radiusControl, style: .continuous)
+                            .strokeBorder(Color.red.opacity(0.28), lineWidth: 1)
+                    )
+                Text(headline)
+                    .font(LumenFontRegistry.displayFont(size: 15, traits: theme.traits, weight: .semibold))
+                    .foregroundStyle(theme.textPrimary)
+                    .lineLimit(2)
+            }
+            Text("This removes the card and its canvas layout from this profile. Referenced child cards remain intact, and you can restore it from History & Trash.")
+                .font(LumenFontRegistry.uiFont(size: 12.5))
+                .foregroundStyle(theme.textSecondary)
+            HStack(spacing: 8) {
                 Spacer()
                 Button("Cancel", action: onCancel)
+                    .buttonStyle(SummonSecondaryButtonStyle())
+                    .keyboardShortcut(.cancelAction)
                 Button("Delete Card", role: .destructive, action: onConfirm)
-                    .buttonStyle(.borderedProminent)
-                    .tint(.red)
+                    .buttonStyle(SummonDestructiveButtonStyle())
+                    .keyboardShortcut(.defaultAction)
             }
         }
         .padding(18)
-        .frame(width: 360)
-        .contentPanelSurface(cornerRadius: 16, elevation: 22)
+        .frame(width: 380)
+        .contentPanelSurface(cornerRadius: max(10, theme.traits.panelCornerRadius), elevation: 26, isFocused: true)
     }
 }
 
@@ -839,39 +1490,47 @@ private struct DeleteBlockedModalView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("Cannot Delete Referenced Card", systemImage: "exclamationmark.triangle.fill")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.orange)
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                Text("Cannot Delete Referenced Card")
+                    .font(LumenFontRegistry.displayFont(size: 15, traits: theme.traits, weight: .semibold))
+                    .foregroundStyle(theme.textPrimary)
+            }
 
             Text("“\(cardTitle)” is referenced by \(parents.count) \(parents.count == 1 ? "card" : "cards"). Remove or replace those references first, or hide its dedicated card from the canvas instead.")
-                .font(.system(size: 12.5))
-                .foregroundStyle(.secondary)
+                .font(LumenFontRegistry.uiFont(size: 12.5))
+                .foregroundStyle(theme.textSecondary)
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 5) {
                     ForEach(parents) { entry in
                         Button {
                             onOpenParent(entry.parentCard.id)
                         } label: {
                             HStack {
                                 Text(entry.parentCard.title)
-                                    .font(.system(size: 13, weight: .medium))
-                                    .foregroundStyle(.primary)
+                                    .font(LumenFontRegistry.uiFont(size: 12.5, weight: .medium))
+                                    .foregroundStyle(theme.textPrimary)
                                 if entry.occurrenceCount > 1 {
                                     Text("×\(entry.occurrenceCount)")
-                                        .font(.system(size: 11, weight: .semibold))
-                                        .foregroundStyle(theme.accent)
+                                        .font(LumenFontRegistry.monoFont(size: 10.5, weight: .semibold))
+                                        .foregroundStyle(theme.iconAccent)
                                 }
                                 Spacer()
                                 Text("Open")
-                                    .font(.system(size: 11.5))
-                                    .foregroundStyle(theme.accent)
+                                    .font(LumenFontRegistry.monoFont(size: 11, weight: .medium))
+                                    .foregroundStyle(theme.iconAccent)
                             }
                             .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
+                            .padding(.vertical, 7)
                             .background(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(Color.primary.opacity(0.05))
+                                RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                                    .fill(theme.subtleFill)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                                    .strokeBorder(theme.border, lineWidth: 1)
                             )
                         }
                         .buttonStyle(.plain)
@@ -880,15 +1539,59 @@ private struct DeleteBlockedModalView: View {
             }
             .frame(maxHeight: 160)
 
-            HStack {
+            HStack(spacing: 8) {
                 Button("Hide Dedicated Card", action: onHideInstead)
+                    .buttonStyle(SummonSecondaryButtonStyle())
                 Spacer()
                 Button("Close", action: onDismiss)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(SummonPrimaryButtonStyle())
             }
         }
         .padding(18)
         .frame(width: 420)
-        .contentPanelSurface(cornerRadius: 16, elevation: 22)
+        .contentPanelSurface(cornerRadius: max(10, theme.traits.panelCornerRadius), elevation: 22)
+    }
+}
+
+private struct LauncherConfirmModalView: View {
+    let card: Card
+    let onLaunch: () -> Void
+    let onCancel: () -> Void
+    @Environment(\.resolvedTheme) private var theme
+
+    var body: some View {
+        let target = card.typePayload.launcherPayload?.target ?? ""
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                LumenCardTypeIcon(cardType: .launcher, size: 15)
+                Text("Launch “\(card.title)”?")
+                    .font(LumenFontRegistry.displayFont(size: 15, traits: theme.traits, weight: .semibold))
+                    .foregroundStyle(theme.textPrimary)
+            }
+            Text("This launcher will open:\n\(target)")
+                .font(LumenFontRegistry.monoFont(size: 11.5, weight: .regular))
+                .foregroundStyle(theme.textSecondary)
+                .lineLimit(4)
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                        .fill(theme.subtleFill)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                        .strokeBorder(theme.border, lineWidth: 1)
+                )
+            HStack(spacing: 8) {
+                Spacer()
+                Button("Cancel", action: onCancel)
+                    .buttonStyle(SummonSecondaryButtonStyle())
+                Button("Launch", action: onLaunch)
+                    .buttonStyle(SummonPrimaryButtonStyle())
+            }
+        }
+        .padding(18)
+        .frame(width: 380)
+        .contentPanelSurface(cornerRadius: max(10, theme.traits.panelCornerRadius), elevation: 22)
     }
 }

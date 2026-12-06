@@ -1,58 +1,89 @@
 import SwiftUI
 import AppKit
 
-/// Movable, independently resizable floating master list containing every card in the active profile (§11, §2.3).
-struct MasterListView: View {
+/// Dropdown card list anchored to the top Control Bar (replaces the always-on-screen floating Master List).
+/// Supports live filtering, click-to-focus + canvas glow flash, canvas show/hide eye toggles, `+ Zone`, and `+ New`.
+struct MasterListDropdownView: View {
     let store: CanvasStore
-    let displayFrame: CGRect
+    let maxHeight: CGFloat
 
-    @State private var isDragging = false
-    @State private var dragStartOrigin: CGPoint?
-    @State private var rawDragOrigin: CGPoint?
-    @State private var liveOrigin: CGPoint?
-
-    @State private var isResizing = false
-    @State private var resizeStartFrame: CGRect?
-    @State private var activeResizeEdge: ResizeEdge?
-    @State private var lastResizeDelta: CGSize = .zero
-    @State private var liveFrame: CGRect?
-
+    @State private var searchQuery: String = ""
+    @FocusState private var isSearchFocused: Bool
     @Environment(\.resolvedTheme) private var theme
-    @Environment(\.colorSchemeContrast) private var contrast
 
-    private var currentFrame: CGRect {
-        if let liveFrame { return liveFrame }
-        return CGRect(
-            origin: liveOrigin ?? displayFrame.origin,
-            size: displayFrame.size
-        )
+    private var filteredCards: [Card] {
+        let trimmed = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let all = store.activeProfileCardsSorted
+        guard !trimmed.isEmpty else { return all }
+        return all.filter { card in
+            card.title.lowercased().contains(trimmed)
+                || card.cardDescription.lowercased().contains(trimmed)
+                || card.cardType.displayName.lowercased().contains(trimmed)
+        }
     }
 
     var body: some View {
-        let frame = currentFrame
         let scale = store.settings.readingTextScale
+        let cards = filteredCards
+        let totalCount = store.activeProfileCardsSorted.count
 
-        ZStack(alignment: .topLeading) {
-            VStack(spacing: 0) {
-                // Header: adaptive glass navigation surface + drag area + Profile Switcher + New Card (§6.1, §11)
-                headerBar(scale: scale)
+        VStack(spacing: 0) {
+            // Header bar with title, count, + Zone, and + New Card
+            headerBar(scale: scale, totalCount: totalCount)
 
-                Divider()
-                    .opacity(theme.isDark ? 0.5 : 0.7)
+            // Instant filter input
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(theme.textTertiary)
+                TextField("Filter cards in \(store.activeProfile.name)…", text: $searchQuery)
+                    .textFieldStyle(.plain)
+                    .font(LumenFontRegistry.uiFont(size: 12.5))
+                    .foregroundStyle(theme.textPrimary)
+                    .focused($isSearchFocused)
+                if !searchQuery.isEmpty {
+                    Button {
+                        searchQuery = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(theme.textTertiary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .summonInputWell(isFocused: isSearchFocused, horizontalPadding: 9, verticalPadding: 6)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 8)
 
-                // Scrollable virtualized card list preserving per-profile scroll position (§11, §14.2)
-                if store.activeProfileCardsSorted.isEmpty {
-                    emptyProfileState(scale: scale)
-                } else {
-                    ScrollView(.vertical, showsIndicators: true) {
-                        LazyVStack(alignment: .leading, spacing: 2) {
-                            ForEach(store.activeProfileCardsSorted) { card in
-                                MasterListRowView(card: card, store: store)
-                            }
+            Divider().overlay(theme.border)
+
+            // Scrollable virtualized card list preserving per-profile scroll position when unfiltered
+            if totalCount == 0 {
+                emptyProfileState(scale: scale)
+                    .frame(height: 184)
+            } else if cards.isEmpty {
+                VStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 20))
+                        .foregroundStyle(theme.textTertiary)
+                    Text("No cards match “\(searchQuery)”")
+                        .font(AppTypography.secondary(scale))
+                        .foregroundStyle(theme.textSecondary)
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: 120)
+            } else {
+                ScrollView(.vertical, showsIndicators: true) {
+                    LazyVStack(alignment: .leading, spacing: 2) {
+                        ForEach(cards) { card in
+                            MasterListRowView(card: card, store: store)
                         }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 6)
-                        .background(
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
+                    .background {
+                        if searchQuery.isEmpty {
                             ScrollPositionBridge(
                                 profileId: store.activeProfileId,
                                 savedOffset: store.activeProfile.masterListScrollOffset,
@@ -60,211 +91,112 @@ struct MasterListView: View {
                                     store.commitMasterListScrollOffset(newOffset)
                                 }
                             )
-                        )
+                        }
                     }
                 }
+                .frame(maxHeight: max(180, maxHeight - 104))
             }
-            .frame(width: frame.width, height: frame.height)
-            .contentPanelSurface(elevation: 20)
-
-            // Native macOS 8-edge & corner invisible window resize perimeter (with Shift-to-grid snap)
-            EdgeResizeOverlay(
-                onResizeChanged: { edge, delta in
-                    if !isResizing {
-                        isResizing = true
-                        resizeStartFrame = frame
-                        activeResizeEdge = edge
-                    }
-                    lastResizeDelta = delta
-                    applyMasterResize(edge: edge, delta: delta, shiftHeld: NSEvent.modifierFlags.contains(.shift))
-                },
-                onResizeEnded: { _ in
-                    if let finalFrame = liveFrame {
-                        store.commitMasterListFrame(finalFrame)
-                    }
-                    isResizing = false
-                    resizeStartFrame = nil
-                    activeResizeEdge = nil
-                    liveFrame = nil
-                    store.activeSnapPoint = nil
-                    store.isShiftSnappingActive = false
-                }
-            )
         }
-        .frame(width: frame.width, height: frame.height)
-        .onChange(of: store.isShiftSnappingActive) { _, shiftHeld in
-            if isDragging, let raw = rawDragOrigin {
-                let snapped = shiftHeld ? GeometryAdapter.snapToGrid(raw) : raw
-                let clamped = GeometryAdapter.clampedDragOrigin(
-                    snapped,
-                    size: currentFrame.size,
-                    usableSize: store.usableCanvasSize
-                )
-                liveOrigin = clamped
-                store.activeSnapPoint = shiftHeld ? clamped : nil
-            } else if isResizing, let edge = activeResizeEdge {
-                applyMasterResize(edge: edge, delta: lastResizeDelta, shiftHeld: shiftHeld)
+        .frame(width: 356)
+        .fixedSize(horizontal: false, vertical: true)
+        .contentPanelSurface(cornerRadius: max(10, theme.traits.panelCornerRadius), elevation: 26, isFocused: true)
+        .onDisappear {
+            if store.highlightedCardId != nil {
+                store.highlightedCardId = nil
             }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Master list for profile \(store.activeProfile.name)")
-        .offset(x: frame.minX, y: frame.minY)
+        .accessibilityLabel("Cards list for profile \(store.activeProfile.name)")
     }
 
-    // MARK: - Header & Profile Switcher (§2.3, §11)
+    // MARK: - Header
 
     @ViewBuilder
-    private func headerBar(scale: ReadingTextScale) -> some View {
+    private func headerBar(scale: ReadingTextScale, totalCount: Int) -> some View {
         HStack(spacing: 8) {
-            // Active profile switcher button (clicking does NOT start a drag)
+            HStack(spacing: 6) {
+                Image(systemName: "rectangle.stack")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(theme.iconAccent)
+                Text("Cards")
+                    .font(AppTypography.title(scale, traits: theme.traits))
+                    .foregroundStyle(theme.textPrimary)
+                Text("\(totalCount)")
+                    .font(LumenFontRegistry.monoFont(size: 10.5, weight: .medium))
+                    .foregroundStyle(theme.textSecondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1.5)
+                    .background(
+                        RoundedRectangle(cornerRadius: LumenTokens.radiusChip, style: .continuous)
+                            .fill(theme.subtleFill)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: LumenTokens.radiusChip, style: .continuous)
+                            .strokeBorder(theme.border, lineWidth: 1)
+                    )
+            }
+
+            Spacer(minLength: 8)
+
+            // + Zone quick button (`EXP08b`)
             Button {
-                store.isProfileSwitcherOpen.toggle()
+                store.isMasterListDropdownOpen = false
+                _ = store.createSpatialZone()
             } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "square.stack.3d.up")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.secondary)
-                    Text(store.activeProfile.name)
-                        .font(AppTypography.title(scale, traits: theme.traits))
-                        .foregroundStyle(theme.textPrimary)
-                        .lineLimit(1)
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundStyle(theme.textSecondary)
+                HStack(spacing: 4) {
+                    Image(systemName: "rectangle.dashed")
+                        .font(.system(size: 10.5, weight: .medium))
+                    Text("Zone")
                 }
-                .padding(.horizontal, 9)
-                .padding(.vertical, 5)
-                .adaptiveGlassControl()
             }
-            .buttonStyle(.plain)
-            .layoutPriority(1)
-            .popover(isPresented: Binding(
-                get: { store.isProfileSwitcherOpen },
-                set: { store.isProfileSwitcherOpen = $0 }
-            ), arrowEdge: .bottom) {
-                ProfileSwitcherPopoverView(store: store)
-                    .applyAppTheme(store: store)
-            }
-            .help("Switch or manage profiles")
-            .accessibilityLabel("Profile switcher, active profile \(store.activeProfile.name)")
+            .buttonStyle(SummonSecondaryButtonStyle(compact: true))
+            .summonTooltip("New Spatial Zone", subtitle: "Create an organizing backdrop container on the canvas")
+            .accessibilityLabel("New Spatial Zone")
 
-            // Unoccupied draggable grip space (§11) — fixed height so it never steals vertical space from the card list
-            Color.clear
-                .frame(minWidth: 8, maxWidth: .infinity, minHeight: 28, maxHeight: 28)
-                .contentShape(Rectangle())
-                .gesture(masterListDragGesture(baseFrame: currentFrame))
-
-            // Single New Card action — opens Card Type selector (§6.5, §11)
+            // Single New Card action — opens unified Create New Card modal
             Button {
+                store.isMasterListDropdownOpen = false
                 store.isNewCardTypePickerOpen = true
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "plus")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 10.5, weight: .bold))
                     Text("New")
-                        .font(.system(size: 12, weight: .medium))
                 }
-                .foregroundStyle(theme.textPrimary)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 5)
-                .adaptiveGlassControl(cornerRadius: 8)
             }
-            .buttonStyle(.plain)
-            .layoutPriority(1)
-            .help("Create a new snippet card in \(store.activeProfile.name)")
+            .buttonStyle(SummonPrimaryButtonStyle(compact: true))
+            .summonTooltip("New Card", subtitle: "Create a new card in \(store.activeProfile.name)")
             .accessibilityLabel("New Card")
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(
-            theme.panelHeader.opacity(theme.effectiveMaterialStyle.usesFrostedBackdrop ? 0.42 : 0.96)
-                .gesture(masterListDragGesture(baseFrame: currentFrame))
-        )
+        .padding(.top, 11)
+        .padding(.bottom, 8)
     }
 
     @ViewBuilder
     private func emptyProfileState(scale: ReadingTextScale) -> some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 10) {
             Image(systemName: "square.on.square.dashed")
-                .font(.system(size: 28, weight: .light))
-                .foregroundStyle(.tertiary)
+                .font(.system(size: 26, weight: .light))
+                .foregroundStyle(theme.textTertiary)
             Text("No cards in \(store.activeProfile.name)")
-                .font(AppTypography.bodyMedium(scale))
-                .foregroundStyle(.primary)
-            Text("Create a snippet card to place on the canvas or keep in this list.")
-                .font(AppTypography.secondary(scale))
-                .foregroundStyle(.secondary)
+                .font(AppTypography.bodyMedium(scale, traits: theme.traits))
+                .foregroundStyle(theme.textPrimary)
+            Text("Create a card to place on the canvas or manage from this list.")
+                .font(AppTypography.secondary(scale, traits: theme.traits))
+                .foregroundStyle(theme.textSecondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 20)
             Button {
+                store.isMasterListDropdownOpen = false
                 store.isNewCardTypePickerOpen = true
             } label: {
                 Label("New Card", systemImage: "plus")
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.regular)
+            .buttonStyle(SummonPrimaryButtonStyle(compact: true))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(16)
-    }
-
-    // MARK: - Drag & Shift-Snap / Resize Gestures (§5.2, §11)
-
-    private func applyMasterResize(edge: ResizeEdge, delta: CGSize, shiftHeld: Bool) {
-        guard let start = resizeStartFrame else { return }
-        if store.isShiftSnappingActive != shiftHeld {
-            store.isShiftSnappingActive = shiftHeld
-        }
-        let resized = GeometryAdapter.resizedRect(
-            from: start,
-            edge: edge,
-            delta: delta,
-            minSize: Profile.minimumMasterListSize,
-            usableSize: store.usableCanvasSize,
-            snapToGrid: shiftHeld
-        )
-        liveFrame = resized
-        store.activeSnapPoint = shiftHeld ? GeometryAdapter.activeSnapGuidePoint(for: resized, edge: edge) : nil
-    }
-
-    private func masterListDragGesture(baseFrame: CGRect) -> some Gesture {
-        DragGesture(minimumDistance: 3, coordinateSpace: .named("canvasSpace"))
-            .onChanged { value in
-                if !isDragging {
-                    isDragging = true
-                    dragStartOrigin = baseFrame.origin
-                }
-                if let start = dragStartOrigin {
-                    let raw = CGPoint(
-                        x: start.x + value.translation.width,
-                        y: start.y + value.translation.height
-                    )
-                    rawDragOrigin = raw
-                    let shiftHeld = NSEvent.modifierFlags.contains(.shift)
-                    if store.isShiftSnappingActive != shiftHeld {
-                        store.isShiftSnappingActive = shiftHeld
-                    }
-                    let snapped = shiftHeld ? GeometryAdapter.snapToGrid(raw) : raw
-                    let clamped = GeometryAdapter.clampedDragOrigin(
-                        snapped,
-                        size: baseFrame.size,
-                        usableSize: store.usableCanvasSize
-                    )
-                    liveOrigin = clamped
-                    store.activeSnapPoint = shiftHeld ? clamped : nil
-                }
-            }
-            .onEnded { _ in
-                if let finalOrigin = liveOrigin {
-                    store.commitMasterListFrame(CGRect(origin: finalOrigin, size: baseFrame.size))
-                }
-                isDragging = false
-                dragStartOrigin = nil
-                rawDragOrigin = nil
-                liveOrigin = nil
-                store.activeSnapPoint = nil
-                store.isShiftSnappingActive = false
-            }
+        .padding(14)
     }
 }
 
@@ -364,16 +296,33 @@ private struct MasterListRowView: View {
         let scale = store.settings.readingTextScale
         let isEditing = (store.editingCardId == card.id)
         let isJustCopied = (store.copiedToast?.cardId == card.id)
-        let isRunning = store.isCardRunning(card)
+        let runtimeBadge = store.runtimeBadgeState(for: card)
+        let isRunning = (runtimeBadge == .running)
+        let isPinned = store.pinnedCardIds.contains(card.id)
         let glowColor = ColorPalette.color(fromHex: store.settings.runningGlowColorHex)
+        let displayTitle: String = {
+            let trimmed = card.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? "Untitled \(card.cardType.displayName)" : trimmed
+        }()
+        let aiProviderId: String? = {
+            switch card.cardType {
+            case .aiTask: return card.typePayload.aiTaskPayload?.providerId ?? "agent:claude-code"
+            case .aiChat: return card.typePayload.aiChatPayload?.providerId ?? "agent:claude-code"
+            default: return nil
+            }
+        }()
 
         HStack(alignment: .center, spacing: 8) {
-            // Clickable body activates the card (Copy/Paste, Run Terminal, or Open Browser)
+            // Clicking a card in the Cards dropdown focuses it and flashes its glow while keeping the list open
             Button {
-                store.activateCard(cardId: card.id, skipAutoPaste: NSEvent.modifierFlags.contains(.option))
+                if card.isDedicatedVisible {
+                    store.bringCardToFront(cardId: card.id)
+                    store.flashCardGlow(cardId: card.id)
+                    _ = store.focusSurface(.card(card.id))
+                }
             } label: {
                 HStack(alignment: .top, spacing: 8) {
-                    CardVisualBadgeView(card: card, imageStore: store.imageStore, style: .listRow)
+                    CardVisualBadgeView(card: card, store: store, style: .listRow)
                         .padding(.top, 2)
 
                     VStack(alignment: .leading, spacing: 2) {
@@ -382,16 +331,37 @@ private struct MasterListRowView: View {
                                 .font(.system(size: 10, weight: .semibold))
                                 .foregroundStyle(isRunning ? glowColor : theme.textTertiary)
 
-                            Text(card.title)
+                            if let aiProviderId {
+                                PlatformBrandLogoView(providerId: aiProviderId, size: 13)
+                            }
+
+                            Text(displayTitle)
                                 .font(AppTypography.bodyMedium(scale, traits: theme.traits))
-                                .foregroundStyle(theme.textPrimary)
+                                .foregroundStyle(card.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? theme.textSecondary : theme.textPrimary)
                                 .lineLimit(1)
 
-                            if isRunning {
+                            switch runtimeBadge {
+                            case .running:
                                 Circle()
                                     .fill(glowColor)
                                     .frame(width: 6, height: 6)
                                     .shadow(color: glowColor.opacity(0.75), radius: 3)
+                            case .needsInput:
+                                Text("Needs input")
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                    .foregroundStyle(.orange)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1)
+                                    .background(Capsule().fill(Color.orange.opacity(0.16)))
+                            case .finishedUnread:
+                                Text("✓ Ready")
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                    .foregroundStyle(.green)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1)
+                                    .background(Capsule().fill(Color.green.opacity(0.16)))
+                            case .idle:
+                                EmptyView()
                             }
 
                             if isJustCopied {
@@ -414,7 +384,7 @@ private struct MasterListRowView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(card.hasDescription ? "\(card.title)\n\(card.cardDescription)" : "Click to copy “\(card.title)”")
+            .summonTooltip(card.title, subtitle: card.hasDescription ? card.cardDescription : "Click to focus this card on the canvas")
 
             // Edit button: visible on hover/focus and always reachable by VoiceOver/keyboard (§11, §14.1)
             Button {
@@ -431,14 +401,14 @@ private struct MasterListRowView: View {
             }
             .buttonStyle(.plain)
             .opacity(isHovering || isRowFocused || isEditing ? 1.0 : 0.001)
-            .help("Edit “\(card.title)”")
+            .summonTooltip("Edit “\(card.title)”")
             .accessibilityLabel("Edit \(card.title)")
 
             if !store.isCardEffectivelySynced(card) {
                 Image(systemName: "icloud.slash")
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(theme.textTertiary)
-                    .help("Local Only — stays on this computer")
+                    .summonTooltip("Sync to the cloud (Off)", subtitle: "Stored locally on this Mac only")
                     .accessibilityLabel("Local Only")
             }
 
@@ -456,7 +426,7 @@ private struct MasterListRowView: View {
                     )
             }
             .buttonStyle(.plain)
-            .help(card.isDedicatedVisible ? "Hide dedicated card on canvas" : "Show dedicated card on canvas")
+            .summonTooltip(card.isDedicatedVisible ? "Hide from canvas" : "Show on canvas", subtitle: card.isDedicatedVisible ? "Keep in list only" : "Display dedicated card on canvas")
             .accessibilityLabel("Show dedicated card for \(card.title)")
             .accessibilityValue(card.isDedicatedVisible ? "Visible on canvas" : "List only")
         }
@@ -469,7 +439,7 @@ private struct MasterListRowView: View {
         .overlay(
             RoundedRectangle(cornerRadius: 9, style: .continuous)
                 .strokeBorder(
-                    isRowFocused || isEditing ? theme.accent.opacity(0.55) : Color.clear,
+                    isRowFocused || isEditing || store.focusedSurface == .card(card.id) ? theme.accent.opacity(0.55) : Color.clear,
                     lineWidth: 1.2
                 )
         )
@@ -485,13 +455,24 @@ private struct MasterListRowView: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(card.hasDescription ? "\(card.title). \(card.cardDescription)" : card.title)
         .contextMenu {
+            Button(isPinned ? "Unpin from Desktop" : "Pin to Desktop") {
+                store.onTogglePinCard?(card.id)
+            }
+            Button("Edit Card…") {
+                store.openEditor(for: card.id, pushCurrentToBackStack: false)
+            }
+            Divider()
             Button("Version History…") {
                 store.historyModalCardId = card.id
             }
-            Button(store.isCardSyncEnabled(card.id) ? "Turn Off Sync…" : "Turn On Sync") {
+            Button(store.isCardSyncEnabled(card.id) ? "Turn Off Cloud Sync…" : "Sync to the Cloud") {
                 store.requestToggleCardSync(cardId: card.id, enabled: !store.isCardSyncEnabled(card.id))
             }
             .disabled(!store.isProfileSyncEnabled(card.profileId))
+            Divider()
+            Button("Delete Card", role: .destructive) {
+                store.requestDeleteCard(cardId: card.id)
+            }
         }
     }
 
@@ -513,7 +494,7 @@ private struct MasterListRowView: View {
 
 // MARK: - Scrollable Keyboard-Navigable Profile Switcher Popover (§2.3)
 
-private struct ProfileSwitcherPopoverView: View {
+struct ProfileSwitcherPopoverView: View {
     let store: CanvasStore
     @State private var selectedIndex: Int = 0
     @FocusState private var isListFocused: Bool
@@ -523,9 +504,7 @@ private struct ProfileSwitcherPopoverView: View {
         let profiles = store.profiles
 
         VStack(alignment: .leading, spacing: 4) {
-            Text("Profiles")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.secondary)
+            SummonMonoEyebrow(text: "Profiles")
                 .padding(.horizontal, 10)
                 .padding(.top, 6)
 
@@ -541,22 +520,26 @@ private struct ProfileSwitcherPopoverView: View {
                             HStack(spacing: 8) {
                                 Image(systemName: isActive ? "checkmark" : "")
                                     .font(.system(size: 11, weight: .bold))
-                                    .foregroundStyle(theme.accent)
+                                    .foregroundStyle(theme.iconAccent)
                                     .frame(width: 14)
                                 Text(profile.name)
-                                    .font(.system(size: 13, weight: isActive ? .semibold : .regular))
-                                    .foregroundStyle(.primary)
+                                    .font(LumenFontRegistry.uiFont(size: 12.5, weight: isActive ? .semibold : .regular))
+                                    .foregroundStyle(theme.textPrimary)
                                     .lineLimit(1)
                                 Spacer()
                                 Text("\(store.cardCount(for: profile.id))")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(.secondary)
+                                    .font(LumenFontRegistry.monoFont(size: 10.5, weight: .medium))
+                                    .foregroundStyle(theme.textSecondary)
                             }
                             .padding(.horizontal, 8)
                             .padding(.vertical, 6)
                             .background(
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .fill(isSelected ? theme.accent.opacity(0.14) : Color.clear)
+                                RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                                    .fill(isSelected ? theme.subtleFill : Color.clear)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                                    .strokeBorder(isSelected ? theme.border : Color.clear, lineWidth: 1)
                             )
                             .contentShape(Rectangle())
                         }
@@ -570,14 +553,15 @@ private struct ProfileSwitcherPopoverView: View {
             }
             .frame(maxHeight: 210)
 
-            Divider()
+            Divider().overlay(theme.border)
 
             Button {
                 store.isProfileSwitcherOpen = false
                 store.isNewProfilePromptOpen = true
             } label: {
                 Label("New Profile…", systemImage: "plus")
-                    .font(.system(size: 12.5, weight: .medium))
+                    .font(LumenFontRegistry.uiFont(size: 12, weight: .medium))
+                    .foregroundStyle(theme.textPrimary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
@@ -590,7 +574,22 @@ private struct ProfileSwitcherPopoverView: View {
                 store.isProfileManagementOpen = true
             } label: {
                 Label("Manage Profiles…", systemImage: "slider.horizontal.3")
-                    .font(.system(size: 12.5, weight: .medium))
+                    .font(LumenFontRegistry.uiFont(size: 12, weight: .medium))
+                    .foregroundStyle(theme.textPrimary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                store.isProfileSwitcherOpen = false
+                store.isStarterBoardsGalleryOpen = true
+            } label: {
+                Label("Browse Starter Boards…", systemImage: "sparkles.rectangle.stack")
+                    .font(LumenFontRegistry.uiFont(size: 12, weight: .medium))
+                    .foregroundStyle(theme.iconAccent)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
@@ -599,8 +598,10 @@ private struct ProfileSwitcherPopoverView: View {
             .buttonStyle(.plain)
         }
         .padding(.vertical, 6)
-        .frame(width: 240)
+        .frame(width: 248)
+        .contentPanelSurface(cornerRadius: max(10, theme.traits.panelCornerRadius), elevation: 22)
         .focusable()
+        .focusEffectDisabled()
         .focused($isListFocused)
         .onAppear {
             if let activeIdx = profiles.firstIndex(where: { $0.id == store.activeProfileId }) {

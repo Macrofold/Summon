@@ -1,19 +1,26 @@
 import * as crypto from 'node:crypto';
 import type { Auth0ManagementService } from '../auth/auth0Management';
-import { assertFreshAuth, assertVerifiedEmail } from '../auth/jwtVerifier';
+import {
+  assertFreshAuth,
+  assertVerifiedEmail,
+  type JwtTokenVerifier
+} from '../auth/jwtVerifier';
 import type { DbPool } from '../db/pool';
 import { Errors } from '../http/errors';
-import { toIsoWholeSecond, type AuthIdentityRow, type AuthenticatedContext } from '../types';
+import { SYNC_QUOTAS, toIsoWholeSecond, type AuthIdentityRow, type AuthenticatedContext } from '../types';
 
 const ALLOWED_PROVIDERS = new Set(['auth0', 'google-oauth2', 'apple']);
 
 /**
  * `POST /v1/account/link-identity` — Explicitly links an additional sign-in method (Google, Apple,
- * or Email/Password) after verifying fresh authentication (`auth_time <= 5 min`) and verified email.
+ * or Email/Password) after verifying fresh primary authentication (`auth_time <= 5 min`), verified
+ * primary email, AND cryptographically verifying the secondary provider's signed JWT (`secondaryAccessToken`)
+ * via Auth0 JWKS so an attacker can never link another user's arbitrary `providerSub`.
  */
 export async function handleLinkIdentity(params: {
   db: DbPool;
   auth0: Auth0ManagementService;
+  verifyJwt: JwtTokenVerifier;
   ctx: AuthenticatedContext;
   body: Record<string, unknown>;
   now?: Date;
@@ -24,13 +31,33 @@ export async function handleLinkIdentity(params: {
   assertVerifiedEmail(params.ctx);
   assertFreshAuth(params.ctx, now.getTime());
 
-  const provider = typeof params.body.provider === 'string' ? params.body.provider.trim() : '';
-  const providerSub =
-    typeof params.body.providerSub === 'string' ? params.body.providerSub.trim() : '';
-  const email =
-    typeof params.body.email === 'string' && params.body.email.trim()
-      ? params.body.email.trim()
-      : params.ctx.email;
+  const secondaryToken =
+    typeof params.body.secondaryAccessToken === 'string'
+      ? params.body.secondaryAccessToken.trim()
+      : '';
+  if (!secondaryToken) {
+    throw Errors.badRequest(
+      'SECONDARY_TOKEN_REQUIRED',
+      'Linking a sign-in method requires a freshly verified secondaryAccessToken.'
+    );
+  }
+
+  const secondaryClaims = await params.verifyJwt(secondaryToken);
+  if (!secondaryClaims.emailVerified) {
+    throw Errors.forbidden(
+      'SECONDARY_EMAIL_UNVERIFIED',
+      'The secondary sign-in method must have a verified email address before linking.'
+    );
+  }
+  const secondaryAgeSeconds = Math.floor(now.getTime() / 1000) - secondaryClaims.authTimeSeconds;
+  if (secondaryAgeSeconds > SYNC_QUOTAS.FRESH_AUTH_MAX_AGE_SECONDS) {
+    throw Errors.freshAuthRequired();
+  }
+
+  const providerSub = secondaryClaims.sub.trim();
+  const pipeIndex = providerSub.indexOf('|');
+  const provider = pipeIndex > 0 ? providerSub.slice(0, pipeIndex) : '';
+  const email = secondaryClaims.email.trim() || params.ctx.email;
   const idpRefreshToken =
     typeof params.body.idpRefreshToken === 'string' && params.body.idpRefreshToken.trim()
       ? params.body.idpRefreshToken.trim()
@@ -39,13 +66,7 @@ export async function handleLinkIdentity(params: {
   if (!ALLOWED_PROVIDERS.has(provider) || !providerSub) {
     throw Errors.badRequest(
       'INVALID_IDENTITY',
-      'provider must be auth0, google-oauth2, or apple, and providerSub is required.'
-    );
-  }
-  if (providerSub.includes('|') && providerSub.slice(0, providerSub.indexOf('|')) !== provider) {
-    throw Errors.badRequest(
-      'PROVIDER_SUB_MISMATCH',
-      'providerSub prefix does not match provider.'
+      'Verified secondary identity must belong to auth0, google-oauth2, or apple.'
     );
   }
 

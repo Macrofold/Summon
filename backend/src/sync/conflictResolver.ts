@@ -385,7 +385,7 @@ export function evaluateRevisionCoalescing(input: CoalescingInput): CoalescingAc
   if (
     input.lastKind === 'auto' &&
     input.lastDeviceId !== null &&
-    input.lastDeviceId === input.newDeviceId &&
+    input.lastDeviceId.trim().toUpperCase() === input.newDeviceId.trim().toUpperCase() &&
     input.lastCreatedAtMs !== null &&
     input.newTimestampMs - input.lastCreatedAtMs < COALESCING_WINDOW_MS
   ) {
@@ -456,6 +456,13 @@ export function resolveCustomThemeMerge(params: {
     };
   }
 
+  // Both macOS and Windows clients send `changedFields: ["payload"]` for whole-theme saves;
+  // expand `"payload"` (or an empty list) to all theme payload keys + `"name"` so edits never silently drop.
+  const effectiveChangedFields =
+    params.incomingChangedFields.length === 0 || params.incomingChangedFields.includes('payload')
+      ? keys
+      : params.incomingChangedFields;
+
   const outcome = mergeEntityFields<Record<string, unknown>>({
     serverRecord: serverCombined,
     serverRev: params.serverRev,
@@ -464,7 +471,7 @@ export function resolveCustomThemeMerge(params: {
     serverFieldRevs: params.serverFieldRevs,
     incomingBaseRev: params.incomingBaseRev,
     incomingTimestampMs: params.incomingTimestampMs,
-    incomingChangedFields: params.incomingChangedFields.length > 0 ? params.incomingChangedFields : keys,
+    incomingChangedFields: effectiveChangedFields,
     incomingPatch: incomingCombined,
     fieldExtractors,
     fieldAppliers
@@ -501,5 +508,89 @@ export const ALL_CARD_FIELD_GROUPS: readonly CardFieldGroup[] = [
   'appearance',
   'frame',
   'terminalConfig',
-  'browserConfig'
+  'browserConfig',
+  'presets',
+  'typePayload'
 ] as const;
+
+export interface ChecklistItemShape {
+  id: string;
+  text: string;
+  isChecked: boolean;
+  defaultChecked?: boolean;
+  linkedCardId?: string | null;
+  updatedAtMs?: number;
+}
+
+/**
+ * Item-level Last-Write-Wins merge for concurrent Checklist `typePayload` edits across devices
+ * (`EXP02` / Wave 3 Design §3.1): preserves checking Item A on Mac + Item B on Windows without
+ * clobbering either check state, using ordering from the newer overall list edit.
+ */
+export function mergeChecklistTypePayloads(
+  serverPayload: Record<string, unknown>,
+  incomingPayload: Record<string, unknown>,
+  serverTsMs: number,
+  incomingTsMs: number
+): Record<string, unknown> {
+  const serverItems = Array.isArray(serverPayload.items)
+    ? (serverPayload.items as ChecklistItemShape[])
+    : [];
+  const incomingItems = Array.isArray(incomingPayload.items)
+    ? (incomingPayload.items as ChecklistItemShape[])
+    : [];
+
+  const serverById = new Map<string, ChecklistItemShape>();
+  for (const item of serverItems) {
+    if (item && typeof item.id === 'string') serverById.set(item.id.toUpperCase(), item);
+  }
+  const incomingById = new Map<string, ChecklistItemShape>();
+  for (const item of incomingItems) {
+    if (item && typeof item.id === 'string') incomingById.set(item.id.toUpperCase(), item);
+  }
+
+  const incomingWinsOrder = incomingTsMs >= serverTsMs;
+  const primaryList = incomingWinsOrder ? incomingItems : serverItems;
+  const secondaryList = incomingWinsOrder ? serverItems : incomingItems;
+  const orderedIds: string[] = [];
+  const seen = new Set<string>();
+  for (const item of [...primaryList, ...secondaryList]) {
+    if (!item || typeof item.id !== 'string') continue;
+    const key = item.id.toUpperCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      orderedIds.push(key);
+    }
+  }
+
+  const mergedItems: ChecklistItemShape[] = [];
+  for (const key of orderedIds) {
+    const s = serverById.get(key);
+    const inc = incomingById.get(key);
+    if (s && inc) {
+      const sUpdated = typeof s.updatedAtMs === 'number' ? s.updatedAtMs : serverTsMs;
+      const iUpdated = typeof inc.updatedAtMs === 'number' ? inc.updatedAtMs : incomingTsMs;
+      mergedItems.push(iUpdated >= sUpdated ? inc : s);
+    } else if (inc) {
+      // Keep incoming-only item only when incoming list edit is newer or item was added after server's edit
+      const iUpdated = typeof inc.updatedAtMs === 'number' ? inc.updatedAtMs : incomingTsMs;
+      if (incomingWinsOrder || iUpdated > serverTsMs) {
+        mergedItems.push(inc);
+      }
+    } else if (s) {
+      // Keep server-only item only when server list edit is newer or item was added after incoming baseline
+      const sUpdated = typeof s.updatedAtMs === 'number' ? s.updatedAtMs : serverTsMs;
+      if (!incomingWinsOrder || sUpdated > incomingTsMs) {
+        mergedItems.push(s);
+      }
+    }
+  }
+
+  const base = incomingWinsOrder
+    ? { ...serverPayload, ...incomingPayload }
+    : { ...incomingPayload, ...serverPayload };
+  return {
+    ...base,
+    items: mergedItems
+  };
+}

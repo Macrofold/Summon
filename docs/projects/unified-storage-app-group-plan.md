@@ -2,7 +2,7 @@
 
 | Status | Current progress | Last updated |
 | --- | --- | --- |
-| In progress | Implementation, 48/48 Release `-O` unit tests, automated App Store pre-flight and live unsigned Direct lock checks are complete; live signed cross-app verification (`STO02`) remains open pending an Apple Developer `TEAM_ID`. | 2026-11-28 |
+| In progress | Implementation, Release `-O` unit tests, automated App Store pre-flight and live unsigned Direct lock checks are complete; live signed cross-app verification (`STO02`) remains open pending an Apple Developer `TEAM_ID`. | 2026-12-04 00:56 EST |
 
 - **Owner:** Engineering
 - **Applies To:** `Summon` (Mac App Store, App-Sandboxed) & `SummonDirect` (Direct / Auto-Paste, Non-Sandboxed)

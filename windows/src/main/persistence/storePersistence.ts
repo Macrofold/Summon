@@ -11,12 +11,14 @@ import {
   LocalDeviceSettings,
   PortableStoreSnapshot,
   Profile,
+  SpatialZone,
   createDefaultLocalDeviceSettings,
   createFirstLaunchSnapshot,
   decodeCard,
   decodeLocalDeviceSettings,
   decodePortableSettings,
   decodeProfile,
+  decodeSpatialZone,
   seedLocalFromLegacyStoreRaw,
   serializeLocalDeviceSettings,
   serializePortableStoreSnapshot,
@@ -200,7 +202,19 @@ function parsePortableStoreRaw(raw: unknown): {
     }
   }
 
-  const knownRoot = new Set(['schemaVersion', 'profiles', 'cards', 'settings', 'drafts']);
+  const seenZoneIds = new Set<string>();
+  const zones: SpatialZone[] = [];
+  if (Array.isArray(obj.zones)) {
+    for (const rawZ of obj.zones) {
+      const z = decodeSpatialZone(rawZ);
+      if (z && seenProfileIds.has(z.profileId) && !seenZoneIds.has(z.id)) {
+        seenZoneIds.add(z.id);
+        zones.push(z);
+      }
+    }
+  }
+
+  const knownRoot = new Set(['schemaVersion', 'profiles', 'zones', 'cards', 'settings', 'drafts']);
   let unknownFields: Record<string, unknown> | undefined;
   for (const key of Object.keys(obj)) {
     if (!knownRoot.has(key)) {
@@ -213,6 +227,7 @@ function parsePortableStoreRaw(raw: unknown): {
     snapshot: {
       schemaVersion: CURRENT_SCHEMA_VERSION,
       profiles,
+      zones,
       cards,
       settings: decodePortableSettings(obj.settings),
       ...(unknownFields ? { _unknownFields: unknownFields } : {}),

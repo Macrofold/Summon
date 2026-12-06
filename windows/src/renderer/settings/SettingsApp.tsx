@@ -9,11 +9,56 @@ import {
 } from '../../shared/types';
 import { ExportModal, ImportPreviewModal } from '../components/ExchangeModals';
 import { IconGlyph } from '../components/IconGlyph';
+import { SummonBrandLockup, SummonKeycap } from '../components/SummonBrandMark';
 import { AccountSettingsTab } from '../components/SyncAndHistoryViews';
 import { ThemeStudio } from '../components/ThemeStudio';
+import { AISettingsTab } from './AISettingsTab';
 import { useCanvasStore } from '../store/useCanvasStore';
 
-type SettingsTab = 'appearance' | 'shortcut' | 'general' | 'storage' | 'account';
+type SettingsTab = 'appearance' | 'shortcut' | 'general' | 'ai' | 'storage' | 'account';
+
+const VALID_SETTINGS_TABS: ReadonlySet<SettingsTab> = new Set([
+  'appearance',
+  'shortcut',
+  'general',
+  'ai',
+  'storage',
+  'account',
+]);
+
+function readInitialSettingsTab(): SettingsTab {
+  if (typeof window === 'undefined') return 'appearance';
+  const param = new URLSearchParams(window.location.search).get('tab');
+  return param && VALID_SETTINGS_TABS.has(param as SettingsTab) ? (param as SettingsTab) : 'appearance';
+}
+
+const CODE_TO_ELECTRON_KEY: Record<string, string> = {
+  Space: 'Space',
+  Tab: 'Tab',
+  Enter: 'Return',
+  Backspace: 'Backspace',
+  Delete: 'Delete',
+  Insert: 'Insert',
+  Home: 'Home',
+  End: 'End',
+  PageUp: 'PageUp',
+  PageDown: 'PageDown',
+  ArrowUp: 'Up',
+  ArrowDown: 'Down',
+  ArrowLeft: 'Left',
+  ArrowRight: 'Right',
+  Semicolon: ';',
+  Equal: '=',
+  Comma: ',',
+  Minus: '-',
+  Period: '.',
+  Slash: '/',
+  Backquote: '`',
+  BracketLeft: '[',
+  Backslash: '\\',
+  BracketRight: ']',
+  Quote: "'",
+};
 
 function keyboardEventToElectronAccelerator(e: KeyboardEvent): string | null {
   if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return null;
@@ -24,10 +69,23 @@ function keyboardEventToElectronAccelerator(e: KeyboardEvent): string | null {
   if (e.metaKey) parts.push('Super');
   if (parts.length === 0) return null; // Require at least one modifier
 
-  let keyName = e.key;
-  if (e.code === 'Space' || keyName === ' ') keyName = 'Space';
-  else if (keyName.length === 1) keyName = keyName.toUpperCase();
-  else if (keyName.startsWith('Arrow')) keyName = keyName.replace('Arrow', '');
+  // Prefer physical `e.code` so Shift+punctuation (e.g. Ctrl+Shift+;) records `;` instead of shifted `:`
+  let keyName: string | null = null;
+  if (e.code && e.code in CODE_TO_ELECTRON_KEY) {
+    keyName = CODE_TO_ELECTRON_KEY[e.code];
+  } else if (/^Key([A-Z])$/.test(e.code)) {
+    keyName = e.code.slice(3);
+  } else if (/^Digit([0-9])$/.test(e.code)) {
+    keyName = e.code.slice(5);
+  } else if (/^F([1-9]|1[0-9]|2[0-4])$/.test(e.code)) {
+    keyName = e.code;
+  } else if (e.key.length === 1) {
+    keyName = e.key.toUpperCase();
+  } else if (e.key.startsWith('Arrow')) {
+    keyName = e.key.replace('Arrow', '');
+  } else {
+    keyName = e.key;
+  }
 
   parts.push(keyName);
   return parts.join('+');
@@ -42,7 +100,7 @@ export const SettingsApp: React.FC = () => {
   const hotkeyStatus = useCanvasStore((s) => s.hotkeyStatus);
   const mutate = useCanvasStore((s) => s.mutate);
 
-  const [tab, setTab] = useState<SettingsTab>('appearance');
+  const [tab, setTab] = useState<SettingsTab>(readInitialSettingsTab);
   const [recordingShortcut, setRecordingShortcut] = useState(false);
   const [liveHotkeyStatus, setLiveHotkeyStatus] = useState(hotkeyStatus);
   const [shells, setShells] = useState<AvailableShellInfo[]>([]);
@@ -66,6 +124,14 @@ export const SettingsApp: React.FC = () => {
   useEffect(() => {
     void window.summon.termListShells().then(setShells);
     void window.summon.updateGetStatus().then(setUpdateStatus).catch(() => null);
+    const unsubTab = window.summon.onSettingsSelectTab?.((nextTab) => {
+      if (VALID_SETTINGS_TABS.has(nextTab as SettingsTab)) {
+        setTab(nextTab as SettingsTab);
+      }
+    });
+    return () => {
+      unsubTab?.();
+    };
   }, []);
 
   useEffect(() => {
@@ -123,8 +189,8 @@ export const SettingsApp: React.FC = () => {
           flexShrink: 0,
         }}
       >
-        <div style={{ fontWeight: 700, fontSize: 15, padding: '4px 8px 12px', fontFamily: 'var(--font-title)' }}>
-          Summon Settings
+        <div style={{ padding: '4px 6px 14px', borderBottom: '1px solid var(--border)', marginBottom: 6 }}>
+          <SummonBrandLockup markSize={22} titleSize={15} badgeText="SETTINGS" />
         </div>
 
         {(
@@ -132,6 +198,7 @@ export const SettingsApp: React.FC = () => {
             { id: 'appearance', label: 'Themes & Appearance', icon: 'Palette' },
             { id: 'shortcut', label: 'Global Shortcut', icon: 'Command' },
             { id: 'general', label: 'General & Terminal', icon: 'SlidersHorizontal' },
+            { id: 'ai', label: 'AI & Agents', icon: 'Sparkles' },
             { id: 'storage', label: 'Privacy & Storage', icon: 'HardDrive' },
             { id: 'account', label: 'Account & Sync', icon: 'User' },
           ] as const
@@ -184,12 +251,15 @@ export const SettingsApp: React.FC = () => {
 
         {tab === 'appearance' && <ThemeStudio compact={false} />}
 
+        {tab === 'ai' && <AISettingsTab />}
+
         {tab === 'shortcut' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <h2 style={{ margin: 0, fontSize: 16 }}>Global Summon Shortcut</h2>
+          <div className="summon-section-card">
+            <span className="summon-eyebrow">Global Hotkey</span>
+            <h2 style={{ margin: 0, fontSize: 16, fontFamily: 'var(--font-title)' }}>Global Summon Shortcut</h2>
             <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)' }}>
               Press this shortcut anywhere on Windows to summon or dismiss your floating spatial canvas.
-              Default is <code>Control+Space</code>.
+              Default is <SummonKeycap label="Ctrl+Space" compact />.
             </p>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -197,20 +267,20 @@ export const SettingsApp: React.FC = () => {
                 type="button"
                 className={`summon-btn${recordingShortcut ? ' primary' : ''}`}
                 onClick={() => setRecordingShortcut((r) => !r)}
-                style={{ minWidth: 200, padding: '10px 14px', fontSize: 13.5 }}
+                style={{ minWidth: 210, padding: '9px 14px', fontSize: 13 }}
               >
                 {recordingShortcut
                   ? 'Press shortcut keys… (Esc to cancel)'
-                  : liveHotkeyStatus.accelerator}
+                  : <SummonKeycap label={liveHotkeyStatus.accelerator} />}
               </button>
               <span
+                className="summon-tag-pill"
                 style={{
-                  fontSize: 12,
-                  color: liveHotkeyStatus.registered ? '#34d399' : '#f87171',
-                  fontWeight: 600,
+                  color: liveHotkeyStatus.registered ? '#15803d' : '#dc2626',
+                  borderColor: liveHotkeyStatus.registered ? 'rgba(21,128,61,0.35)' : 'rgba(220,38,38,0.4)',
                 }}
               >
-                {liveHotkeyStatus.registered ? 'Active' : 'Conflict detected'}
+                {liveHotkeyStatus.registered ? 'ACTIVE' : 'CONFLICT'}
               </span>
             </div>
 
@@ -247,7 +317,9 @@ export const SettingsApp: React.FC = () => {
 
         {tab === 'general' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <h2 style={{ margin: 0, fontSize: 16 }}>General &amp; Windows Direct Integration</h2>
+            <div className="summon-section-card">
+              <span className="summon-eyebrow">System &amp; Clipboard</span>
+              <h2 style={{ margin: 0, fontSize: 16, fontFamily: 'var(--font-title)' }}>General &amp; Windows Direct Integration</h2>
 
             <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}>
               <input
@@ -307,8 +379,120 @@ export const SettingsApp: React.FC = () => {
               </div>
             </label>
 
-            <div style={{ borderTop: '1px solid var(--border)', paddingTop: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <h3 style={{ margin: 0, fontSize: 14.5 }}>Terminal Defaults (This PC)</h3>
+            </div>
+
+            <div className="summon-section-card">
+              <span className="summon-eyebrow">Flow Multipliers</span>
+              <h3 style={{ margin: 0, fontSize: 14.5, fontFamily: 'var(--font-title)' }}>Peek, Pinning &amp; Auto-Switch</h3>
+
+              <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={local.holdToPeekEnabled}
+                  onChange={(e) =>
+                    void mutate({
+                      type: 'updateLocalSettings',
+                      patch: { holdToPeekEnabled: e.target.checked },
+                    })
+                  }
+                  style={{ marginTop: 3 }}
+                />
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontWeight: 600 }}>Hold Global Shortcut to Peek (Zero Focus Theft)</div>
+                  <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                    Quick tap opens Summon interactively; holding past {local.holdToPeekThresholdMs ?? 550} ms peeks at your board
+                    without stealing focus from your active app and dismisses on key release.
+                  </div>
+                  {local.holdToPeekEnabled && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6 }}>
+                      <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>Hold threshold:</span>
+                      <input
+                        type="range"
+                        min={350}
+                        max={1000}
+                        step={50}
+                        value={local.holdToPeekThresholdMs ?? 550}
+                        onChange={(e) =>
+                          void mutate({
+                            type: 'updateLocalSettings',
+                            patch: { holdToPeekThresholdMs: Number(e.target.value) },
+                          })
+                        }
+                      />
+                      <span style={{ fontSize: 11.5, fontFamily: 'monospace' }}>{local.holdToPeekThresholdMs ?? 550} ms</span>
+                    </div>
+                  )}
+                </div>
+              </label>
+
+              <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={local.autoSwitchProfiles}
+                  onChange={(e) =>
+                    void mutate({
+                      type: 'updateLocalSettings',
+                      patch: { autoSwitchProfiles: e.target.checked },
+                    })
+                  }
+                  style={{ marginTop: 3 }}
+                />
+                <div>
+                  <div style={{ fontWeight: 600 }}>Auto-Switch Profile by Frontmost App</div>
+                  <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                    Automatically switches to the profile bound to your active app before the overlay appears.
+                    Press <strong>Ctrl+L</strong> in Quick-Jump to lock the current profile temporarily.
+                  </div>
+                </div>
+              </label>
+
+              <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={local.restorePinsOnLaunch}
+                  onChange={(e) =>
+                    void mutate({
+                      type: 'updateLocalSettings',
+                      patch: { restorePinsOnLaunch: e.target.checked },
+                    })
+                  }
+                  style={{ marginTop: 3 }}
+                />
+                <div>
+                  <div style={{ fontWeight: 600 }}>Restore Pinned Floating Cards on Launch</div>
+                  <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                    Reopens pinned Tear-Off cards (up to 6) in their saved screen positions when Summon starts.
+                  </div>
+                </div>
+              </label>
+
+              <div className="summon-advanced-well">
+                <span className="summon-eyebrow">Advanced</span>
+                <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(local.developerMode)}
+                    onChange={(e) =>
+                      void mutate({
+                        type: 'updateLocalSettings',
+                        patch: { developerMode: e.target.checked },
+                      })
+                    }
+                    style={{ marginTop: 3 }}
+                  />
+                  <div>
+                    <div style={{ fontWeight: 600 }}>Developer Mode</div>
+                    <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                      Shows advanced diagnostics such as Raw Log view toggles inside AI chat and task windows.
+                    </div>
+                  </div>
+                </label>
+              </div>
+            </div>
+
+            <div className="summon-section-card">
+              <span className="summon-eyebrow">Terminal</span>
+              <h3 style={{ margin: 0, fontSize: 14.5, fontFamily: 'var(--font-title)' }}>Terminal Defaults (This PC)</h3>
 
               <label style={{ display: 'flex', flexDirection: 'column', gap: 5, maxWidth: 340 }}>
                 <span style={{ fontSize: 12, fontWeight: 600 }}>Default Terminal Shell</span>
@@ -353,10 +537,11 @@ export const SettingsApp: React.FC = () => {
               </label>
             </div>
 
-            <div style={{ borderTop: '1px solid var(--border)', paddingTop: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div className="summon-section-card">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
                 <div>
-                  <div style={{ fontWeight: 600, fontSize: 13.5 }}>App Updates</div>
+                  <span className="summon-eyebrow">Updates</span>
+                  <div style={{ fontWeight: 600, fontSize: 13.5, marginTop: 2 }}>App Updates</div>
                   <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
                     {updateStatus?.message ||
                       (updateStatus?.enabled
@@ -397,55 +582,60 @@ export const SettingsApp: React.FC = () => {
         )}
 
         {tab === 'storage' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <h2 style={{ margin: 0, fontSize: 16 }}>Local-First Storage &amp; Cross-OS Transfer</h2>
-            <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)' }}>
-              All profiles, cards, themes, version history, and 30-day trash live locally in{' '}
-              <code>summon.sqlite</code> with zero telemetry or background network calls. Machine-local settings and
-              per-PC terminal overrides stay separate from portable workspace data and <code>.summon.json</code> exports.
-            </p>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div className="summon-section-card">
+              <span className="summon-eyebrow">Local-First Storage</span>
+              <h2 style={{ margin: 0, fontSize: 16, fontFamily: 'var(--font-title)' }}>Local-First Storage &amp; Cross-OS Transfer</h2>
+              <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                All profiles, cards, themes, version history, and 30-day trash live locally in{' '}
+                <code>summon.sqlite</code> with zero telemetry or background network calls. Machine-local settings and
+                per-PC terminal overrides stay separate from portable workspace data and <code>.summon.json</code> exports.
+              </p>
 
-            <div
-              style={{
-                padding: 12,
-                borderRadius: 10,
-                background: 'var(--bg-subtle)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 10,
-              }}
-            >
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>Data Folder</div>
-                <div style={{ fontFamily: 'monospace', fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {health.storagePath || '%LOCALAPPDATA%\\Summon'}
+              <div
+                style={{
+                  padding: 12,
+                  borderRadius: 9,
+                  background: 'var(--bg-subtle)',
+                  border: '1px solid var(--border)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                }}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>Data Folder</div>
+                  <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11.5, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {health.storagePath || '%LOCALAPPDATA%\\Summon'}
+                  </div>
                 </div>
+                <button
+                  type="button"
+                  className="summon-btn"
+                  onClick={() => void window.summon.revealStorageFolder()}
+                >
+                  Open in Explorer
+                </button>
               </div>
-              <button
-                type="button"
-                className="summon-btn"
-                onClick={() => void window.summon.revealStorageFolder()}
-              >
-                Open in Explorer
-              </button>
+
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="summon-btn primary"
+                  onClick={() => setExportScope({ kind: 'workspace' })}
+                >
+                  Export Full Workspace (.summon.json)…
+                </button>
+                <button type="button" className="summon-btn" onClick={() => void handleImportClick()}>
+                  Import .summon.json…
+                </button>
+              </div>
             </div>
 
-            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                className="summon-btn primary"
-                onClick={() => setExportScope({ kind: 'workspace' })}
-              >
-                Export Full Workspace (.summon.json)…
-              </button>
-              <button type="button" className="summon-btn" onClick={() => void handleImportClick()}>
-                Import .summon.json…
-              </button>
-            </div>
-
-            <div style={{ borderTop: '1px solid var(--border)', paddingTop: 14 }}>
-              <h3 style={{ margin: '0 0 6px', fontSize: 14 }}>Embedded Browser Data</h3>
+            <div className="summon-advanced-well">
+              <span className="summon-eyebrow">Browser Cache</span>
+              <h3 style={{ margin: 0, fontSize: 14, fontFamily: 'var(--font-title)' }}>Embedded Browser Data</h3>
               <p style={{ margin: '0 0 10px', fontSize: 12, color: 'var(--text-secondary)' }}>
                 Browser cards share an isolated persistent Chromium session stored locally on this PC (never exported).
               </p>

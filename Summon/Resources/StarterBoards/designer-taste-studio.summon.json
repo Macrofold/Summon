@@ -1,0 +1,460 @@
+{
+  "format": "summon-export",
+  "exportVersion": 1,
+  "schemaVersion": 1,
+  "exportScope": "profile",
+  "exportedAt": "2026-12-06T12:00:00Z",
+  "sourcePlatform": "macos",
+  "sanitized": true,
+  "profiles": [
+    {
+      "id": "D045887C-D7DD-54E8-BC02-1C0A74E28649",
+      "name": "Designer",
+      "createdAt": "2026-12-06T12:00:00Z",
+      "creationOrder": 0,
+      "masterListFrame": {
+        "x": 1060,
+        "y": 56,
+        "width": 320,
+        "height": 520
+      },
+      "masterListScrollOffset": 0,
+      "appBindings": []
+    }
+  ],
+  "zones": [
+    {
+      "id": "2700311C-6094-5703-A436-CCAF76D0C7B7",
+      "profileId": "D045887C-D7DD-54E8-BC02-1C0A74E28649",
+      "title": "Brand System",
+      "tint": "rose",
+      "expandedFrame": {
+        "x": 32,
+        "y": 56,
+        "width": 780,
+        "height": 312
+      },
+      "collapsedFrame": {
+        "x": 32,
+        "y": 56,
+        "width": 200,
+        "height": 52
+      },
+      "isMinimized": false,
+      "minimizedCardIds": [],
+      "zIndex": 1,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "6431E8C9-7916-5BB2-ADF0-56CECC210741",
+      "profileId": "D045887C-D7DD-54E8-BC02-1C0A74E28649",
+      "title": "Critique & Export",
+      "tint": "neutral",
+      "expandedFrame": {
+        "x": 32,
+        "y": 384,
+        "width": 780,
+        "height": 340
+      },
+      "collapsedFrame": {
+        "x": 32,
+        "y": 384,
+        "width": 200,
+        "height": 52
+      },
+      "isMinimized": false,
+      "minimizedCardIds": [],
+      "zIndex": 2,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    }
+  ],
+  "cards": [
+    {
+      "id": "5BA8B2DB-13D4-542A-A7A6-3EBB1013158E",
+      "profileId": "D045887C-D7DD-54E8-BC02-1C0A74E28649",
+      "cardType": "scratchpad",
+      "title": "Brand palette",
+      "cardDescription": "Locked reference table of hex tokens. Hold shortcut to peek over artwork.",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "markdown": "| Token | Hex | Role |\n| --- | --- | --- |\n| Cobalt | `#3D3BF3` | Primary |\n| Coral | `#FF6B57` | Accent |\n| Warm Gold | `#FFC93C` | Highlight |\n| Ink | `#1B1B1F` | Type |\n| Oat | `#F6F3EE` | Canvas |",
+        "isLocked": true
+      },
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 48,
+        "y": 96,
+        "width": 260,
+        "height": 256
+      },
+      "zIndex": 1,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "7DE0F0AB-A4CB-58C0-8D45-C75C8A3A4218",
+      "profileId": "D045887C-D7DD-54E8-BC02-1C0A74E28649",
+      "cardType": "scratchpad",
+      "title": "Type pairing",
+      "cardDescription": "Display, body, and accent rules settled once.",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "markdown": "| Role | Spec |\n| --- | --- |\n| Display | Newsreader Medium |\n| Body | Geist 14 / 21 |\n| Labels | Geist Mono 11 |",
+        "isLocked": true
+      },
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 324,
+        "y": 96,
+        "width": 232,
+        "height": 256
+      },
+      "zIndex": 2,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "CB99A540-458B-5AF1-BAF3-BF2187098C63",
+      "profileId": "D045887C-D7DD-54E8-BC02-1C0A74E28649",
+      "cardType": "file_board",
+      "title": "Logo files",
+      "cardDescription": "Drag the right SVG or lockup straight onto the artboard.",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "viewMode": "grid",
+        "defaultStorageMode": "managed",
+        "items": []
+      },
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 572,
+        "y": 96,
+        "width": 224,
+        "height": 256
+      },
+      "zIndex": 3,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "FFE44105-9922-50C0-8FD1-A62A9E319CE4",
+      "profileId": "D045887C-D7DD-54E8-BC02-1C0A74E28649",
+      "cardType": "ai_task",
+      "title": "Critique this layout",
+      "cardDescription": "Paste a description or notes and get structured hierarchy, spacing, and contrast feedback.",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "providerId": "agent:claude-code",
+        "modelId": "sonnet",
+        "promptSegments": [
+          {
+            "type": "text",
+            "text": "Critique this layout for visual hierarchy, spacing rhythm, typography, and WCAG AA contrast:\n{{multiline: Layout Notes or Paste}}"
+          }
+        ],
+        "systemInstructions": "",
+        "rememberLastUsedInputs": true,
+        "notifyMode": "finished_or_input",
+        "deliveryMode": "open_window_live",
+        "workingDirectory": "~",
+        "worktreeMode": "direct",
+        "baseBranch": "main",
+        "branchPattern": "summon/task-{slug}-{ts}",
+        "copyUntrackedEnv": true,
+        "setupCommand": "",
+        "permissionMode": "interactive"
+      },
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 48,
+        "y": 424,
+        "width": 260,
+        "height": 148
+      },
+      "zIndex": 4,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "7B9C3E6A-409F-55A2-9EAC-1084D099E752",
+      "profileId": "D045887C-D7DD-54E8-BC02-1C0A74E28649",
+      "cardType": "ai_chat",
+      "title": "Name this colour",
+      "cardDescription": "Quick partner for naming colours, styles, and design tokens.",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "providerId": "agent:claude-code",
+        "modelId": "default",
+        "workingDirectory": "~",
+        "worktreeMode": "off",
+        "baseBranch": "main",
+        "copyUntrackedEnv": true,
+        "initialPrompt": "Suggest five editorial names for a warm off-white canvas colour.",
+        "notifyOnIdlePrompt": true
+      },
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 324,
+        "y": 424,
+        "width": 232,
+        "height": 148
+      },
+      "zIndex": 5,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "EE1AB47E-A15F-558E-A31E-2117DD3C961D",
+      "profileId": "D045887C-D7DD-54E8-BC02-1C0A74E28649",
+      "cardType": "checklist",
+      "title": "Print-ready",
+      "cardDescription": "Same checks before every file goes to print or handoff.",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "outputSeparator": "markdown_bullets",
+        "items": [
+          {
+            "id": "1D1409FD-4DB1-5492-9793-64CF004329F4",
+            "text": "3 mm bleed set",
+            "isChecked": true,
+            "defaultChecked": true,
+            "linkedCardId": null,
+            "updatedAtMs": 1796558400000
+          },
+          {
+            "id": "FF3AEEC3-8455-55FC-958F-FEB07EFEF706",
+            "text": "Contrast AA verified",
+            "isChecked": true,
+            "defaultChecked": true,
+            "linkedCardId": null,
+            "updatedAtMs": 1796558400000
+          },
+          {
+            "id": "0C8699C8-D09D-5479-B5C7-E2FC05B03F2D",
+            "text": "Fonts outlined",
+            "isChecked": false,
+            "defaultChecked": false,
+            "linkedCardId": null,
+            "updatedAtMs": 1796558400000
+          },
+          {
+            "id": "6286C361-2C49-5544-AC15-11766520139B",
+            "text": "Proofread aloud",
+            "isChecked": false,
+            "defaultChecked": false,
+            "linkedCardId": null,
+            "updatedAtMs": 1796558400000
+          }
+        ]
+      },
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 572,
+        "y": 424,
+        "width": 224,
+        "height": 280
+      },
+      "zIndex": 6,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "A07E59F9-DC35-51E0-BE54-42D27F67AA0D",
+      "profileId": "D045887C-D7DD-54E8-BC02-1C0A74E28649",
+      "cardType": "snippet",
+      "title": "Client feedback reply",
+      "cardDescription": "Tone-selectable response referencing your brand palette.",
+      "segments": [
+        {
+          "type": "text",
+          "text": "Hi {{Client}}, thanks for the notes on {{Deliverable}} ({{select: Tone | *Warm, Direct, Concise}}). Updated file attached using:\n"
+        },
+        {
+          "type": "reference",
+          "reference": {
+            "occurrenceId": "72A4448F-B39D-5B45-8E6C-3436483AD358",
+            "targetCardId": "5BA8B2DB-13D4-542A-A7A6-3EBB1013158E"
+          }
+        }
+      ],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": null,
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 48,
+        "y": 588,
+        "width": 320,
+        "height": 116
+      },
+      "zIndex": 7,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "70C63906-D98E-5202-955F-7533142A022F",
+      "profileId": "D045887C-D7DD-54E8-BC02-1C0A74E28649",
+      "cardType": "launcher",
+      "title": "Open Figma",
+      "cardDescription": "Jump straight to your active Figma workspace.",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "kind": "url",
+        "target": "https://www.figma.com",
+        "shortcutInputSegments": [],
+        "confirmBeforeLaunch": false,
+        "dismissOverlayOnLaunch": true
+      },
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 384,
+        "y": 588,
+        "width": 172,
+        "height": 116
+      },
+      "zIndex": 8,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    }
+  ],
+  "appearance": null,
+  "customThemes": [],
+  "embeddedAssets": {},
+  "embeddedVaultAssets": {}
+}

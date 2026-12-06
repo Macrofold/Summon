@@ -121,100 +121,124 @@ struct CardEditorView: View {
                             // 5. Appearance controls (§6.2, §6.3, §6.4, §6.5, §7.1)
                             appearanceSection(scale: scale)
 
-                            // 5.5 Dynamic Placeholders & Presets controls (`EXP01`)
+                            // 5.5 Dynamic Placeholders & Presets + Cloud Sync in Lumen hairline / dashed advanced well
                             if card.cardType == .snippet || card.cardType == .terminal || card.cardType == .browser || card.cardType == .launcher || card.cardType == .aiTask || card.cardType == .macro {
-                                VStack(alignment: .leading, spacing: 8) {
+                                if card.cardType != .macro {
                                     HStack {
-                                        Text("Placeholders & Presets")
-                                            .font(.system(size: 11.5 * scale.multiplier, weight: .semibold))
-                                            .foregroundStyle(.secondary)
+                                        SummonMonoEyebrow(text: "Dynamic Variables & Presets")
                                         Spacer()
                                         if !card.presets.isEmpty {
-                                            Text("\(card.presets.count) saved")
-                                                .font(.system(size: 11 * scale.multiplier))
-                                                .foregroundStyle(.secondary)
+                                            SummonTagPill(text: "\(card.presets.count) presets")
                                         }
-                                        if card.cardType != .macro {
-                                            Menu("Insert {{…}}") {
-                                                Button("Text Variable  {{Field}}") { insertPlaceholderSyntax("{{Field}}") }
-                                                Button("Default Value  {{Field=value}}") { insertPlaceholderSyntax("{{Field=default}}") }
-                                                Button("Multi-Line Block  {{multiline: Notes}}") { insertPlaceholderSyntax("{{multiline: Notes}}") }
-                                                Button("Dropdown  {{select: Tone | *Warm, Direct}}") { insertPlaceholderSyntax("{{select: Tone | *Warm, Direct}}") }
-                                                Button("Toggle Clause  {{toggle+: Tests | Include tests.}}") { insertPlaceholderSyntax("{{toggle+: Tests | Include tests.}}") }
-                                                Button("Optional  {{optional: Reviewer}}") { insertPlaceholderSyntax("{{optional: Reviewer}}") }
+                                        Menu {
+                                            Button("Text Variable  {{Field}}") { insertPlaceholderSyntax("{{Field}}") }
+                                            Button("Default Value  {{Field=value}}") { insertPlaceholderSyntax("{{Field=default}}") }
+                                            Button("Multi-Line Block  {{multiline: Notes}}") { insertPlaceholderSyntax("{{multiline: Notes}}") }
+                                            Button("Dropdown  {{select: Tone | *Warm, Direct}}") { insertPlaceholderSyntax("{{select: Tone | *Warm, Direct}}") }
+                                            Button("Toggle Clause  {{toggle+: Tests | Include tests.}}") { insertPlaceholderSyntax("{{toggle+: Tests | Include tests.}}") }
+                                            Button("Optional  {{optional: Reviewer}}") { insertPlaceholderSyntax("{{optional: Reviewer}}") }
+                                            Divider()
+                                            Button("Clipboard  {{clipboard}}") { insertPlaceholderSyntax("{{clipboard}}") }
+                                            Button("Today's Date  {{date}}") { insertPlaceholderSyntax("{{date}}") }
+                                            Button("Relative Date  {{date:+3 business days | MMM D}}") { insertPlaceholderSyntax("{{date:+3 business days | MMM D}}") }
+                                            Button("Active App  {{active_app}}") { insertPlaceholderSyntax("{{active_app}}") }
+                                            if card.cardType == .terminal {
                                                 Divider()
-                                                Button("Clipboard  {{clipboard}}") { insertPlaceholderSyntax("{{clipboard}}") }
-                                                Button("Today's Date  {{date}}") { insertPlaceholderSyntax("{{date}}") }
-                                                Button("Relative Date  {{date:+3 business days | MMM D}}") { insertPlaceholderSyntax("{{date:+3 business days | MMM D}}") }
-                                                Button("Active App  {{active_app}}") { insertPlaceholderSyntax("{{active_app}}") }
-                                                if card.cardType == .terminal {
-                                                    Divider()
-                                                    Button("Shell-Safe Quote  {{shellquote: Arg}}") { insertPlaceholderSyntax("{{shellquote: Arg}}") }
-                                                }
-                                                if card.cardType == .browser || card.cardType == .launcher {
-                                                    Divider()
-                                                    Button("URL Encode  {{urlencode: Query}}") { insertPlaceholderSyntax("{{urlencode: Query}}") }
-                                                }
+                                                Button("Shell-Safe Quote  {{shellquote: Arg}}") { insertPlaceholderSyntax("{{shellquote: Arg}}") }
                                             }
-                                            .menuStyle(.borderlessButton)
-                                            .fixedSize()
+                                            if card.cardType == .browser || card.cardType == .launcher {
+                                                Divider()
+                                                Button("URL Encode  {{urlencode: Query}}") { insertPlaceholderSyntax("{{urlencode: Query}}") }
+                                            }
+                                        } label: {
+                                            HStack(spacing: 4) {
+                                                Text("Insert {{…}}")
+                                                    .font(LumenFontRegistry.monoFont(size: 11, weight: .medium))
+                                                Image(systemName: "chevron.down")
+                                                    .font(.system(size: 8.5, weight: .semibold))
+                                            }
+                                            .foregroundStyle(theme.iconAccent)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 4)
+                                            .background(
+                                                RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                                                    .fill(theme.panelSurface)
+                                            )
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                                                    .stroke(theme.iconAccent.opacity(0.65), style: StrokeStyle(lineWidth: 1, dash: [3, 2.5]))
+                                            )
+                                        }
+                                        .menuStyle(.borderlessButton)
+                                        .menuIndicator(.hidden)
+                                        .fixedSize()
+                                    }
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 8)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: LumenTokens.radiusControl, style: .continuous)
+                                            .fill(theme.subtleFill)
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: LumenTokens.radiusControl, style: .continuous)
+                                            .strokeBorder(theme.border, lineWidth: 1)
+                                    )
+                                }
+                            }
+
+                            // 6. Advanced Options (Placeholders behavior & Cloud Sync) in Lumen dashed well (collapsed by default)
+                            let workspaceSynced = store.isProfileSyncEnabled(card.profileId)
+                            let supportsPlaceholders = card.cardType == .snippet || card.cardType == .terminal || card.cardType == .browser || card.cardType == .launcher || card.cardType == .aiTask || card.cardType == .macro
+                            SummonAdvancedDisclosureWell(
+                                title: "Advanced · Placeholders & Cloud Sync",
+                                subtitle: workspaceSynced
+                                    ? (store.isCardSyncEnabled(card.id) ? "Cloud Sync on" : "Local only")
+                                    : "Cloud Sync off for profile",
+                                initiallyExpanded: false
+                            ) {
+                                VStack(alignment: .leading, spacing: 9) {
+                                    if supportsPlaceholders {
+                                        Toggle(isOn: Binding(
+                                            get: { store.isRememberLastUsedEnabled(for: card) },
+                                            set: { store.setRememberLastUsedInputs(cardId: card.id, enabled: $0) }
+                                        )) {
+                                            Text("Remember last used placeholder values on this Mac")
+                                                .font(AppTypography.bodyMedium(scale, traits: theme.traits))
+                                        }
+                                        .toggleStyle(.switch)
+
+                                        Toggle(isOn: Binding(
+                                            get: { store.isPlaceholdersDisabled(for: card) },
+                                            set: { store.setDisablePlaceholders(cardId: card.id, disabled: $0) }
+                                        )) {
+                                            Text("Disable {{…}} placeholders on this card")
+                                                .font(AppTypography.bodyMedium(scale, traits: theme.traits))
+                                        }
+                                        .toggleStyle(.switch)
+
+                                        Divider().overlay(theme.border)
+                                    }
+
+                                    Toggle(isOn: Binding(
+                                        get: { workspaceSynced && store.isCardSyncEnabled(card.id) },
+                                        set: { store.requestToggleCardSync(cardId: card.id, enabled: $0) }
+                                    )) {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text("Sync this card to the cloud")
+                                                .font(AppTypography.bodyMedium(scale, traits: theme.traits))
+                                            Text(workspaceSynced
+                                                 ? "Included in Cloud Sync across your devices."
+                                                 : "Cloud sync is off for this profile.")
+                                                .font(LumenFontRegistry.uiFont(size: 11 * scale.multiplier))
+                                                .foregroundStyle(theme.textSecondary)
                                         }
                                     }
-
-                                    Toggle(isOn: Binding(
-                                        get: { store.isRememberLastUsedEnabled(for: card) },
-                                        set: { store.setRememberLastUsedInputs(cardId: card.id, enabled: $0) }
-                                    )) {
-                                        Text("Remember last used placeholder values on this Mac")
-                                            .font(AppTypography.bodyMedium(scale))
-                                    }
                                     .toggleStyle(.switch)
-
-                                    Toggle(isOn: Binding(
-                                        get: { store.isPlaceholdersDisabled(for: card) },
-                                        set: { store.setDisablePlaceholders(cardId: card.id, disabled: $0) }
-                                    )) {
-                                        Text("Disable {{…}} placeholders on this card")
-                                            .font(AppTypography.bodyMedium(scale))
-                                    }
-                                    .toggleStyle(.switch)
+                                    .disabled(!workspaceSynced)
                                 }
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 9)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .fill(Color.primary.opacity(0.035))
-                                )
                             }
 
-                            // 6. Sync to the cloud toggle (canvas visibility toggling lives in the Cards list dropdown)
-                            let workspaceSynced = store.isProfileSyncEnabled(card.profileId)
-                            VStack(spacing: 8) {
-                                Toggle(isOn: Binding(
-                                    get: { workspaceSynced && store.isCardSyncEnabled(card.id) },
-                                    set: { store.requestToggleCardSync(cardId: card.id, enabled: $0) }
-                                )) {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text("Sync this card to the cloud")
-                                            .font(AppTypography.bodyMedium(scale))
-                                        Text(workspaceSynced
-                                             ? "Included in Cloud Sync across your devices."
-                                             : "Cloud sync is off for this profile.")
-                                            .font(.system(size: 11.5 * scale.multiplier))
-                                            .foregroundStyle(.secondary)
-                                    }
-                                }
-                                .toggleStyle(.switch)
-                                .disabled(!workspaceSynced)
-                            }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 9)
-                            .background(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .fill(Color.primary.opacity(0.035))
-                            )
-
-                            Divider()
+                            Divider().overlay(theme.border)
 
                             // 7. Delete card action (§7.1, §13.2)
                             HStack {
@@ -222,10 +246,8 @@ struct CardEditorView: View {
                                     store.requestDeleteCard(cardId: card.id)
                                 } label: {
                                     Label("Delete Card", systemImage: "trash")
-                                        .font(.system(size: 12.5, weight: .medium))
                                 }
-                                .buttonStyle(.bordered)
-                                .tint(.red)
+                                .buttonStyle(SummonDestructiveButtonStyle(compact: true))
 
                                 Spacer()
 
@@ -233,9 +255,10 @@ struct CardEditorView: View {
                                     TokenMetricsFooterView(card: card, store: store)
                                 }
 
-                                Text("Changes save automatically")
-                                    .font(.system(size: 11.5))
-                                    .foregroundStyle(.tertiary)
+                                Text("SAVES AUTOMATICALLY")
+                                    .font(LumenFontRegistry.monoFont(size: 9.5, weight: .medium))
+                                    .tracking(0.5)
+                                    .foregroundStyle(theme.textTertiary)
                             }
                         }
                         .padding(16)
@@ -286,22 +309,29 @@ struct CardEditorView: View {
             .accessibilityLabel("Back to \(prevCard.title)")
             }
 
-            // Draggable header label + immutable Card Type pill (entire header bar is draggable via FloatingOverlayWindow!)
-            HStack(spacing: 7) {
+            // Draggable header label + immutable Lumen Card Type tag (entire header bar is draggable via FloatingOverlayWindow!)
+            HStack(spacing: 8) {
                 Text("Edit Card")
                     .font(AppTypography.title(scale, traits: theme.traits))
                     .foregroundStyle(theme.textPrimary)
 
                 HStack(spacing: 4) {
-                    Image(systemName: card.cardType.badgeIconName)
-                        .font(.system(size: 10, weight: .semibold))
-                    Text(card.cardType.displayName)
-                        .font(.system(size: 10.5, weight: .semibold))
+                    LumenCardTypeIcon(cardType: card.cardType, size: 11.5)
+                    Text(card.cardType.displayName.uppercased())
+                        .font(LumenFontRegistry.monoFont(size: 9.5, weight: .medium))
+                        .tracking(0.5)
                 }
-                .foregroundStyle(theme.accent)
+                .foregroundStyle(theme.iconAccent)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 2.5)
-                .background(Capsule().fill(theme.accent.opacity(0.13)))
+                .background(
+                    RoundedRectangle(cornerRadius: LumenTokens.radiusChip, style: .continuous)
+                        .fill(theme.iconAccent.opacity(theme.isDark ? 0.16 : 0.10))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: LumenTokens.radiusChip, style: .continuous)
+                        .strokeBorder(theme.iconAccent.opacity(0.32), lineWidth: 1)
+                )
                 .summonTooltip("Card type is fixed", subtitle: "Create a new card to choose a different type")
 
                 // Honest persistence status indicator (§7.2: never claims saved when persistence failed!)

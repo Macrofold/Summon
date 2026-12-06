@@ -671,12 +671,12 @@ struct AIChatMessageRowView: View {
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(theme.accent.opacity(theme.isDark ? 0.14 : 0.09))
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(theme.subtleFill)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder(theme.accent.opacity(theme.isDark ? 0.24 : 0.16), lineWidth: 0.75)
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(theme.iconAccent.opacity(theme.isDark ? 0.35 : 0.28), lineWidth: 1)
         )
         .onHover { isHoveringMessage = $0 }
     }

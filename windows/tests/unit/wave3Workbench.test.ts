@@ -337,8 +337,8 @@ describe('Wave 3 Workbench Cards & Spatial Zones', () => {
     expect(getReferencedAssetIds(fbCard).has(sha)).toBe(true);
   });
 
-  it('EXP10: all 5 bundled Starter Board .summon.json templates pass strict cross-OS import inspection', () => {
-    expect(STARTER_BOARDS).toHaveLength(5);
+  it('EXP10: all 8 bundled Lumen role Starter Board .summon.json templates pass strict cross-OS import inspection', () => {
+    expect(STARTER_BOARDS).toHaveLength(8);
     const starterDir = path.resolve(__dirname, '../../resources/starter-boards');
     for (const board of STARTER_BOARDS) {
       const fullPath = path.join(starterDir, board.filename);

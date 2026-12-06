@@ -3,10 +3,24 @@ import SwiftUI
 @testable import Summon
 
 final class ThemeCatalogTests: XCTestCase {
-    // Verify we have a rich, diverse catalog of 18 unique themes across all 4 categories
+    // Verify we have all 27 unique themes: 9 clean Lumen Design System themes first, followed by 18 Classic themes
     func testThemeCatalogCompletenessAndUniqueness() {
         let themes = ThemeCatalog.allThemes
-        XCTAssertEqual(themes.count, 18)
+        XCTAssertEqual(themes.count, 27)
+        XCTAssertEqual(ThemeCatalog.lumenThemes.count, 9)
+        XCTAssertEqual(ThemeCatalog.classicThemes.count, 18)
+        XCTAssertEqual(Array(themes.prefix(9)).map(\.id), ThemeCatalog.lumenThemes.map(\.id))
+        XCTAssertEqual(Array(themes.dropFirst(9)).map(\.id), ThemeCatalog.classicThemes.map(\.id))
+        XCTAssertEqual(ThemeCatalog.defaultThemeId, "lumen")
+
+        // Verify Clean Flat default and cursor-follow pointer sheen eligibility on gradient/glass finishes
+        XCTAssertEqual(ThemeCatalog.lumen.traits.materialStyle, .cleanFlat)
+        XCTAssertFalse(ThemeMaterialStyle.cleanFlat.supportsPointerSheen)
+        XCTAssertTrue(ThemeMaterialStyle.clearGlass.supportsPointerSheen)
+        XCTAssertTrue(ThemeMaterialStyle.frostedGlass.supportsPointerSheen)
+        XCTAssertTrue(ThemeMaterialStyle.luminousGlass.supportsPointerSheen)
+        XCTAssertTrue(ThemeMaterialStyle.prismGlass.supportsPointerSheen)
+        XCTAssertTrue(ThemeMaterialStyle.industrialMatte.supportsPointerSheen)
 
         let ids = Set(themes.map(\.id))
         XCTAssertEqual(ids.count, themes.count, "All theme IDs must be unique")
@@ -19,7 +33,7 @@ final class ThemeCatalogTests: XCTestCase {
             )
         }
 
-        // Unknown theme IDs fall back gracefully to Studio
+        // Unknown theme IDs fall back gracefully to Lumen default
         XCTAssertEqual(ThemeCatalog.theme(id: "nonexistent-theme").id, ThemeCatalog.defaultThemeId)
     }
 

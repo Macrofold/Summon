@@ -1,8 +1,8 @@
 # Feature Spec: Dual-Mode Themes, Surface Materiality, Backdrop Blur & Theme Studio
 
 - **Applies To:** macOS (App Store & Direct), Windows (Direct)
-- **Status:** Canonical Specification *(Implemented & automated-verified across macOS and Windows, including 11 paired Light/Dark adaptive card color presets, theme-derived glow & accent colors, and Open-Core tier gating toggled off until live billing activates — see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
-- **Last Updated:** `2026-12-04 00:56 EST`
+- **Status:** Canonical Specification *(Implemented & automated-verified across macOS and Windows, including the 9 clean Lumen Design System themes listed first, 18 preserved Classic themes directly below, 8 physical surface finishes with GPU cursor-follow sheen on gradient/glass finishes, 11 paired Light/Dark adaptive card color presets, bundled SIL OFL 1.1 typography, and Open-Core tier gating toggled off until live billing activates — see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
+- **Last Updated:** `2026-12-06 02:00 EST`
 - **Related Specs:** [Accessibility & Performance](../platform/accessibility-and-performance.md), [Card Creation & Type System](../workspace/card-creation-and-type-system.md), [Spatial Canvas & Layout](../workspace/spatial-canvas-and-layout.md), [JSON Import & Export](../storage/json-import-export.md), [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md)
 
 ---
@@ -23,33 +23,36 @@ Because Summon floats over the user's entire workspace dozens of times a day, it
 
 ---
 
-## 3. Built-In Theme Library (18 Dual-Mode Curated Themes)
+## 3. Built-In Theme Library (27 Dual-Mode Curated Themes: 9 Lumen First + 18 Classic Below)
 
-Every built-in theme defines **both a complete Light palette and a complete Dark palette** (all verified `≥ 4.5:1` WCAG 2.1 AA body-text contrast), plus its own signature surface material, title typography style, and corner geometry. Under Summon's Open-Core tier model ([Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md)), **4 curated themes** (**`Studio`**, **`Tokyo Night`**, **`Kyoto Washi`**, and **`Catppuccin`**) are included in **Basic (Free)**, while all **18+ curated themes** and custom **Theme Studio (`My Themes`)** editing unlock with **Pro**; every canvas card, zone, pinned window, and popover inherits its surfaces, borders, focus rings, and WCAG AA contrast from the active resolved theme:
+Every built-in theme defines **both a complete Light palette and a complete Dark palette** (all 54 palettes verified `≥ 4.5:1` WCAG 2.1 AA body-text contrast), plus its own signature surface material, bundled SIL OFL 1.1 display/body/mono typography, icon accent token (`iconAccentHex`), and corner geometry. In Theme Studio's **Theme Library → All** view, the **9 clean Lumen Design System themes** appear at the top with the **18 Classic themes** directly below them:
 
 | Category | Built-In Themes |
 | --- | --- |
-| **Editorial** | **Studio** *(Default)*, **Braun Swiss**, **Kyoto Washi**, **Monograph** |
-| **Classics** | **Catppuccin**, **Rosé Pine**, **Nord**, **Tokyo Night**, **Kanagawa**, **Gruvbox**, **Solarized**, **Dracula** |
-| **Nature** | **Everforest**, **Ayu Mirage**, **Coastal Mist** |
-| **Expressive** | **Monokai Pro**, **Synthwave ’84**, **Amber Terminal** |
+| **Lumen Design System (9 — Top)** | **Lumen** *(Default)*, **Golden Hour**, **Gridline**, **Billboard**, **Gallery**, **Daylight**, **Quiet Page**, **Compass**, **Elemental** |
+| **Editorial (Classic)** | **Studio**, **Braun Swiss**, **Kyoto Washi**, **Monograph** |
+| **Classics (Classic)** | **Catppuccin**, **Rosé Pine**, **Nord**, **Tokyo Night**, **Kanagawa**, **Gruvbox**, **Solarized**, **Dracula** |
+| **Nature (Classic)** | **Everforest**, **Ayu Mirage**, **Coastal Mist** |
+| **Expressive (Classic)** | **Monokai Pro**, **Synthwave ’84**, **Amber Terminal** |
 
 ---
 
-## 4. Physical Surface Materiality (7 Materials + Theme Auto)
+## 4. Physical Surface Materiality (8 Materials + Theme Auto & Cursor-Follow Sheen)
 
-Each theme pairs with a signature physical surface material, which the user can also override independently (`Theme Auto` or any of the 7 explicit materials):
+Each theme pairs with a signature physical surface material, which the user can also override independently (`Theme Auto` or any of the 8 explicit materials):
 
-| Material | Visual Character |
-| --- | --- |
-| **Clear Glass** | Ultra-translucent live frosted blur over the desktop with bright crystal specular top rims and light color glaze. |
-| **Frosted Glass** | Balanced translucent glass vibrancy with overhead sheen, soft dual shadows, and crisp readability. |
-| **Smoked Glass** | Deep smoked translucent glass with directional accent rim highlights and subtle atmospheric glow. |
-| **Tactile Paper** | Warm matte archival cotton-paper grain with quiet hairline ink borders and warm tactile elevation. |
-| **Machined Matte** | Anodized precision matte chassis with crisp machined top/bottom inner bevels. |
-| **Prism Glass** | Smoked translucent glass framed by an iridescent magenta-to-cyan gradient rim and neon ambient bloom. |
-| **CRT Phosphor** | Tactile hardware instrument surface with subtle horizontal micro-scanlines and phosphor edge luminescence. |
+| Material | Visual Character | Cursor-Follow Sheen |
+| --- | --- | --- |
+| **Clean Flat** *(Lumen Default)* | Pure crisp Lumen surface with 1 px hairline border, quiet ink typography, and clean ambient shadow (zero glass tint). | No |
+| **Clear Glass** | Ultra-translucent live frosted blur over the desktop with subtle slow gradient glaze and bright crystal specular rims. | Yes |
+| **Frosted Glass** | Balanced translucent glass vibrancy with slow gradient overhead sheen, soft dual shadows, and crisp readability. | Yes |
+| **Smoked Glass** | Deep smoked translucent glass with directional accent rim highlights and subtle atmospheric glow. | Yes |
+| **Tactile Paper** | Warm matte archival cotton-paper grain with quiet hairline ink borders and warm tactile elevation. | No |
+| **Machined Matte** | Anodized precision matte chassis with subtle metallic gradient and crisp machined top/bottom inner bevels. | Yes |
+| **Prism Glass** | Smoked translucent glass framed by an iridescent gradient rim and spectral ambient bloom. | Yes |
+| **CRT Phosphor** | Tactile hardware instrument surface with subtle horizontal micro-scanlines and phosphor edge luminescence. | No |
 
+- **GPU Cursor-Follow Sheen:** On the five slow-gradient/glass surface finishes (`Clear Glass`, `Frosted Glass`, `Smoked Glass`, `Prism Glass`, and `Machined Matte`), hovering a card tracks the cursor with a subtle specular sheen driven entirely by GPU layers (`CALayer` `CAGradientLayer` on macOS, CSS custom properties + radial gradient `::after` on Windows) with **zero SwiftUI/React per-pixel re-renders**. The sheen disables automatically while dragging cards, under OS **Reduce Motion**, and under OS **Reduce Transparency**.
 - When OS **Reduce Transparency** is enabled, translucent glass materials degrade gracefully to opaque high-legibility surfaces while retaining their borders, elevation, and color palettes.
 
 ---
@@ -84,7 +87,7 @@ To ensure Windows visual craft matches macOS smoothly without focus-loss grey-ou
   - **Soft Mist:** Delicate low-radius soft focus (`~6–10 px`) preserving readable layout structure underneath.
   - **Cinema Bokeh:** Wide, painterly optical blur (`~36–48 px`) melting background text into calm color gradients.
   - **Etched Glass:** Frosted blur (`~18–24 px`) layered with fine monochromatic sandblasted grain (`~3–6%` opacity).
-- **Consistent Material Rendering:** All 7 physical surface materials (`Clear Glass` through `CRT Phosphor`) preserve their exact borders, bevels, subtle paper grain, iridescent rim gradients, or scanlines across both macOS and Windows.
+- **Consistent Material Rendering:** All 8 physical surface materials (`Clean Flat` plus `Clear Glass` through `CRT Phosphor`) preserve their exact borders, bevels, cursor-follow sheen, subtle paper grain, iridescent rim gradients, or scanlines across both macOS and Windows.
 
 ---
 
@@ -108,23 +111,23 @@ Shared identically between **Settings → Themes & Appearance** (full size, 3-co
   - **`Change Theme`** → enters Browse view.
   - **`Edit Theme`** → enters Edit view.
   - **`Save` / `Save Theme…`** (shown whenever unsaved edits exist).
-- **My Themes Summary Card:** Shows count of user-saved custom themes (`"3 custom saved · 18 built-in"`) with 1-click jump to **My Themes** or **Theme Library**.
+- **My Themes Summary Card:** Shows count of user-saved custom themes (`"3 custom saved · 27 built-in"`) with 1-click jump to **My Themes** or **Theme Library**.
 
 ### 7.2 Route 2 — Edit Theme Panel
 Ordered from most frequently tuned to advanced, updating the live overlay instantaneously:
 1. **Sticky Header:** Back button, active theme title + `Custom`/`Modified`/`Saved` indicator, **`Revert`** (discards unsaved changes back to the base theme or saved custom theme), **`•••` menu** (for saved custom themes: `Save as Copy…`, `Rename…`, `Delete Theme`), and primary **`Save` / `Save Theme…`** button.
 2. **Backdrop Blur & Tint:** 6 Blur Style buttons, Blur Strength slider, Light Tint slider, Dark Tint slider.
-3. **Card Surface & Glow:** 8-option Surface Material picker (`Theme Auto` + 7 materials) and Glow & Highlight swatches + color picker.
+3. **Card Surface & Glow:** 9-option Surface Material picker (`Theme Auto` + `Clean Flat` + 7 tactile/glass materials, with a cursor-follow sheen indicator when a glass/gradient finish is active) and Glow & Highlight swatches + color picker.
 4. **Palette Colors (Independent Light / Dark Tabs):** Per-mode overrides with individual Reset buttons for:
    - **Accent Color** (buttons, active pills, selection indicators, modal text-input focus borders, and card-editor text selection highlights — native OS chrome outside themed surfaces respects the host OS System Accent Color with no hardcoded app-wide override)
    - **Panel Surface** (Master List, Card Editor, popovers)
    - **Backdrop Tint Color** (hue of the full-screen veil)
 5. **Shape & Typography:**
-   - **Corner Radius** slider (`4`–`22` pt, with Reset)
+   - **Corner Radius** slider (`3`–`22` pt, with Reset)
    - **Title Font** segmented picker (`System`, `Editorial` serif, `Rounded`, `Mono`)
 
 ### 7.3 Route 3 — Change Theme Browser (`My Themes` vs. `Theme Library`)
-- Segmented filter switching between **My Themes** (user-created saved themes) and **Theme Library** (all 18 built-in themes filterable by category: `All`, `Editorial`, `Classics`, `Nature`, `Expressive`).
+- Segmented filter switching between **My Themes** (user-created saved themes) and **Theme Library** (all 27 built-in themes filterable by category: `All` — grouped into **Lumen Design System · 9** on top and **Classic Themes · 18** directly below — plus `Lumen`, `Editorial`, `Classics`, `Nature`, `Expressive`).
 - Selecting any built-in or saved custom theme applies its full configuration cleanly and clears unsaved edit state.
 
 ### 7.4 Custom Themes Lifecycle ("My Themes")

@@ -474,8 +474,16 @@ struct ControlBarDragHandleView: NSViewRepresentable {
     }
 }
 
-/// Top-left card type corner badge (Copy/Paste, Terminal, Browser, etc.) with crisp brightness when focused,
-/// subtly dimmed appearance when unfocused, and an optional soft pulsating glow when actively running.
+/// Resolves the icon/chrome accent color for a card: uses the theme's signature `--icon` accent on
+/// default-surface cards (guaranteed WCAG AA >= 4.5:1) and falls back to the card's own high-contrast
+/// foreground color when the user chose a custom colored card preset.
+func cardEffectiveIconAccent(for card: Card, theme: ResolvedTheme, foregroundColor: Color) -> Color {
+    let usesThemeDefault = (card.colorPresetId == nil || card.colorPresetId == ColorPalette.themeDefault.id)
+    return usesThemeDefault ? theme.iconAccent : foregroundColor
+}
+
+/// Top-left Lumen card-type header (`[Icon] UPPERCASE TYPE`) on normal cards, or compact rounded icon badge
+/// on small tiles, with an optional soft pulsating glow when actively running.
 struct CardTypeCornerBadgeView: View {
     let cardType: CardType
     let foregroundColor: Color
@@ -483,57 +491,87 @@ struct CardTypeCornerBadgeView: View {
     let runningGlowHex: String
     var isFocused: Bool = false
     var compact: Bool = false
+    var showTypeLabel: Bool = false
+    var iconAccentColor: Color? = nil
 
     @State private var pulsePhase: Bool = false
+    @Environment(\.resolvedTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let glowColor = ColorPalette.color(fromHex: runningGlowHex)
-        let iconSize: CGFloat = compact ? 10 : 11.5
-        let boxSize: CGFloat = compact ? 20 : 24
-        let iconOpacity: Double = isFocused ? 0.98 : 0.40
-        let fillOpacity: Double = isFocused ? 0.16 : 0.05
-        let borderOpacity: Double = isFocused ? 0.32 : 0.08
+        let resolvedIconColor = iconAccentColor ?? theme.iconAccent
 
-        ZStack {
-            if isRunning {
-                // Soft, pulsating outer halo glow (steady when Reduce Motion is enabled)
-                Circle()
-                    .fill(glowColor.opacity(pulsePhase ? 0.55 : 0.22))
-                    .frame(width: boxSize + 6, height: boxSize + 6)
-                    .blur(radius: pulsePhase ? 7 : 4)
-                    .scaleEffect(pulsePhase ? 1.18 : 0.94)
+        if showTypeLabel && !compact {
+            HStack(spacing: 5) {
+                ZStack {
+                    if isRunning {
+                        Circle()
+                            .fill(glowColor.opacity(pulsePhase ? 0.50 : 0.20))
+                            .frame(width: 18, height: 18)
+                            .blur(radius: pulsePhase ? 5 : 3)
+                            .scaleEffect(pulsePhase ? 1.16 : 0.94)
+                    }
+                    LumenCardTypeIcon(
+                        cardType: cardType,
+                        size: 13,
+                        color: isRunning ? glowColor : resolvedIconColor.opacity(isFocused ? 1.0 : 0.88)
+                    )
+                }
+                .frame(width: 15, height: 15)
+
+                Text(cardType.displayName.uppercased())
+                    .font(LumenFontRegistry.monoFont(size: 10, weight: .medium))
+                    .tracking(0.7)
+                    .foregroundStyle(isRunning ? glowColor : foregroundColor.opacity(isFocused ? 0.78 : 0.58))
+                    .lineLimit(1)
             }
+            .onAppear { startPulseIfNeeded() }
+            .onChange(of: isRunning) { _, running in
+                if running { startPulseIfNeeded() } else { pulsePhase = false }
+            }
+            .allowsHitTesting(false)
+            .accessibilityLabel(isRunning ? "\(cardType.displayName), running" : cardType.displayName)
+        } else {
+            let iconSize: CGFloat = compact ? 10.5 : 12
+            let boxSize: CGFloat = compact ? 20 : 22
+            let corner: CGFloat = compact ? 5 : 6
 
-            Image(systemName: cardType.badgeIconName)
-                .font(.system(size: iconSize, weight: isFocused ? .bold : .medium))
-                .foregroundStyle(isRunning ? glowColor.opacity(isFocused ? 1.0 : 0.72) : foregroundColor.opacity(iconOpacity))
+            ZStack {
+                if isRunning {
+                    RoundedRectangle(cornerRadius: corner + 2, style: .continuous)
+                        .fill(glowColor.opacity(pulsePhase ? 0.50 : 0.20))
+                        .frame(width: boxSize + 5, height: boxSize + 5)
+                        .blur(radius: pulsePhase ? 6 : 3.5)
+                        .scaleEffect(pulsePhase ? 1.15 : 0.95)
+                }
+
+                LumenCardTypeIcon(
+                    cardType: cardType,
+                    size: iconSize,
+                    color: isRunning ? glowColor : resolvedIconColor.opacity(isFocused ? 1.0 : 0.76)
+                )
                 .frame(width: boxSize, height: boxSize)
                 .background(
-                    Circle()
-                        .fill(isRunning ? glowColor.opacity(isFocused ? 0.18 : 0.10) : foregroundColor.opacity(fillOpacity))
+                    RoundedRectangle(cornerRadius: corner, style: .continuous)
+                        .fill(isRunning ? glowColor.opacity(0.14) : foregroundColor.opacity(isFocused ? 0.08 : 0.04))
                 )
                 .overlay(
-                    Circle()
+                    RoundedRectangle(cornerRadius: corner, style: .continuous)
                         .strokeBorder(
-                            isRunning ? glowColor.opacity((pulsePhase ? 0.78 : 0.42) * (isFocused ? 1.0 : 0.65)) : foregroundColor.opacity(borderOpacity),
-                            lineWidth: isRunning ? 1.2 : (isFocused ? 1.0 : 0.7)
+                            isRunning ? glowColor.opacity(pulsePhase ? 0.75 : 0.40) : foregroundColor.opacity(isFocused ? 0.22 : 0.10),
+                            lineWidth: isRunning ? 1.15 : 0.85
                         )
                 )
-        }
-        .frame(width: boxSize, height: boxSize)
-        .onAppear {
-            startPulseIfNeeded()
-        }
-        .onChange(of: isRunning) { _, running in
-            if running {
-                startPulseIfNeeded()
-            } else {
-                pulsePhase = false
             }
+            .frame(width: boxSize, height: boxSize)
+            .onAppear { startPulseIfNeeded() }
+            .onChange(of: isRunning) { _, running in
+                if running { startPulseIfNeeded() } else { pulsePhase = false }
+            }
+            .allowsHitTesting(false)
+            .accessibilityLabel(isRunning ? "\(cardType.displayName), running" : cardType.displayName)
         }
-        .allowsHitTesting(false)
-        .accessibilityLabel(isRunning ? "\(cardType.displayName), running" : cardType.displayName)
     }
 
     private func startPulseIfNeeded() {
@@ -803,27 +841,33 @@ struct InstalledAppIconView: View {
     }
 }
 
-/// Provider pill showing the brand name immediately followed by its rounded-square platform logo
-/// (e.g., `Claude Code [Claude Logo]`) consistently across AI Quick Chat, AI Task, and Editor views.
+/// Provider pill showing the brand logo + name in clean Lumen hairline style
+/// consistently across AI Quick Chat, AI Task, and Editor views.
 struct ProviderBrandLabelView: View {
     let providerId: String
     let displayName: String
-    var logoSize: CGFloat = 16
-    var fontSize: CGFloat = 11.5
+    var logoSize: CGFloat = 15
+    var fontSize: CGFloat = 11
     @Environment(\.resolvedTheme) private var theme
 
     var body: some View {
         HStack(spacing: 5) {
+            PlatformBrandLogoView(providerId: providerId, size: logoSize)
             Text(displayName)
-                .font(.system(size: fontSize, weight: .semibold))
+                .font(LumenFontRegistry.monoFont(size: fontSize, weight: .medium))
                 .foregroundStyle(theme.textPrimary)
                 .lineLimit(1)
-            PlatformBrandLogoView(providerId: providerId, size: logoSize)
         }
         .padding(.horizontal, 7)
         .padding(.vertical, 3)
-        .background(Capsule().fill(theme.subtleFill.opacity(0.95)))
-        .overlay(Capsule().strokeBorder(theme.border.opacity(0.65), lineWidth: 0.7))
+        .background(
+            RoundedRectangle(cornerRadius: LumenTokens.radiusChip, style: .continuous)
+                .fill(theme.subtleFill)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: LumenTokens.radiusChip, style: .continuous)
+                .strokeBorder(theme.border, lineWidth: 1)
+        )
     }
 }
 
@@ -884,7 +928,9 @@ struct CardTopFocusHairline: View {
     }
 }
 
-/// Shared instant hover action veil (`Copy & Paste`, `Open`, `Run`, `Chat`, `Launch`) for header-only canvas & pinned cards.
+/// Shared instant hover action pill (`Copy & Paste`, `Open`, `Run`, `Chat`, `Launch`) for header-only canvas & pinned cards.
+/// Anchors cleanly at bottom-center on full cards so the Lumen card preview stays sharp and legible,
+/// or centers compactly on small tiles.
 struct CardHoverActionVeil: View {
     let symbol: String
     let label: String
@@ -895,31 +941,42 @@ struct CardHoverActionVeil: View {
     @Environment(\.resolvedTheme) private var theme
 
     var body: some View {
-        ZStack {
-            backgroundColor.opacity(0.62)
+        ZStack(alignment: isCompact ? .center : .bottom) {
+            if isCompact {
+                backgroundColor.opacity(0.55)
+            } else {
+                LinearGradient(
+                    colors: [
+                        Color.clear,
+                        backgroundColor.opacity(0.72),
+                        backgroundColor.opacity(0.94)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: 52)
+            }
 
-            HStack(spacing: 6) {
+            HStack(spacing: 5) {
                 Image(systemName: symbol)
-                    .font(.system(size: isCompact ? 13 : 15, weight: .semibold))
+                    .font(.system(size: isCompact ? 11.5 : 11, weight: .semibold))
                 if !isCompact {
                     Text(label)
-                        .font(.system(size: 12, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
+                        .font(LumenFontRegistry.uiFont(size: 11.5, weight: .semibold))
                         .lineLimit(1)
                 }
             }
-            .foregroundStyle(foregroundColor)
-            .padding(.horizontal, isCompact ? 9 : 13)
-            .padding(.vertical, isCompact ? 6 : 7)
+            .foregroundStyle(theme.accentText)
+            .padding(.horizontal, isCompact ? 8 : 11)
+            .padding(.vertical, isCompact ? 5 : 5.5)
             .background(
-                Capsule()
-                    .fill(backgroundColor.opacity(0.92))
-                    .shadow(color: Color.black.opacity(0.18), radius: 8, y: 2)
+                RoundedRectangle(cornerRadius: LumenTokens.radiusControl, style: .continuous)
+                    .fill(theme.accent)
+                    .shadow(color: Color.black.opacity(theme.isDark ? 0.34 : 0.16), radius: 8, y: 2)
             )
-            .overlay(
-                Capsule()
-                    .strokeBorder(foregroundColor.opacity(0.28), lineWidth: 1)
-            )
+            .padding(.bottom, isCompact ? 0 : 9)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: isCompact ? .center : .bottom)
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         .allowsHitTesting(false)
     }
@@ -964,12 +1021,12 @@ struct InlineEditableCardTitleView: View {
                 .padding(.vertical, 2.5)
                 .frame(minWidth: 68, maxWidth: maxFieldWidth)
                 .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(foregroundColor.opacity(0.10))
+                    RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                        .fill(foregroundColor.opacity(0.08))
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .strokeBorder(theme.accent.opacity(0.75), lineWidth: 1.2)
+                    RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                        .strokeBorder(theme.iconAccent.opacity(0.82), lineWidth: 1.2)
                 )
                 .focused($isFieldFocused)
                 .onSubmit {
@@ -1012,19 +1069,26 @@ struct InlineEditableCardTitleView: View {
                         beginEditing()
                     } label: {
                         Image(systemName: "pencil")
-                            .font(.system(size: 9.5, weight: .semibold))
-                            .foregroundStyle(foregroundColor.opacity(0.85))
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(foregroundColor.opacity(0.84))
                             .frame(width: 18, height: 18)
-                            .background(Circle().fill(foregroundColor.opacity(0.12)))
-                            .contentShape(Circle())
+                            .background(
+                                RoundedRectangle(cornerRadius: LumenTokens.radiusChip, style: .continuous)
+                                    .fill(foregroundColor.opacity(0.09))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: LumenTokens.radiusChip, style: .continuous)
+                                    .strokeBorder(foregroundColor.opacity(0.14), lineWidth: 0.75)
+                            )
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .highPriorityGesture(TapGesture().onEnded { beginEditing() })
                     .summonTooltip(trimmedTitle.isEmpty ? "Add title" : "Rename title")
                 }
             }
-            .padding(.horizontal, 4)
-            .padding(.vertical, 2)
+            .padding(.horizontal, 2)
+            .padding(.vertical, 1)
             .contentShape(Rectangle())
             .onHover { hovering in
                 isHoveringTitle = hovering
@@ -1049,8 +1113,9 @@ struct InlineEditableCardTitleView: View {
     }
 }
 
-/// Shared Header-Only card face layout (Text / Icon / Image, wide strip vs. centered vertical, hero Icon/Image
-/// when title is hidden) reused identically by both `DedicatedCardView` and `PinnedCardContentView`.
+/// Shared Header-Only card face layout reused identically by both `DedicatedCardView` and `PinnedCardContentView`.
+/// Renders authentic Lumen Design System card faces (display title + crisp type-specific preview wells)
+/// on standard cards while preserving compact tiles and Hero Icon / Hero Image modes.
 struct CardHeaderOnlyContentView: View {
     let card: Card
     let size: CGSize
@@ -1059,31 +1124,629 @@ struct CardHeaderOnlyContentView: View {
     let store: CanvasStore
     @Environment(\.resolvedTheme) private var theme
 
+    private var iconAccent: Color {
+        cardEffectiveIconAccent(for: card, theme: theme, foregroundColor: fgColor)
+    }
+
+    private var wellFill: Color {
+        let usesDefault = (card.colorPresetId == nil || card.colorPresetId == ColorPalette.themeDefault.id)
+        return usesDefault ? theme.subtleFill : fgColor.opacity(theme.isDark ? 0.08 : 0.05)
+    }
+
+    private var wellBorder: Color {
+        let usesDefault = (card.colorPresetId == nil || card.colorPresetId == ColorPalette.themeDefault.id)
+        return usesDefault ? theme.border : fgColor.opacity(0.18)
+    }
+
     var body: some View {
-        let padding: CGFloat = isCompact ? 10 : 18
-        let innerW = max(24, size.width - padding * 2)
-        let innerH = max(24, size.height - padding * 2)
-        let isWideStrip = size.width > size.height * 1.65 || size.height < 86
         let hasValidSymbol = card.labelMode == .icon && card.symbolName.map(SymbolCatalog.isSymbolAvailable) == true
         let resolvedImage: NSImage? = {
             guard card.labelMode == .image else { return nil }
             return card.imageAssetId.flatMap { store.cachedThumbnailOrLoadAsync(for: $0, maxPixelSize: 512) }
         }()
         let showTitle = card.showTitleOnCard || (!hasValidSymbol && resolvedImage == nil)
+        let useLumenStructuredFace = showTitle && !isCompact && size.width >= 158 && size.height >= 92
+
+        if useLumenStructuredFace {
+            lumenCardFace(hasValidSymbol: hasValidSymbol, resolvedImage: resolvedImage)
+        } else {
+            compactOrHeroFace(
+                hasValidSymbol: hasValidSymbol,
+                resolvedImage: resolvedImage,
+                showTitle: showTitle
+            )
+        }
+    }
+
+    // MARK: - Lumen Structured Card Face
+
+    @ViewBuilder
+    private func lumenCardFace(hasValidSymbol: Bool, resolvedImage: NSImage?) -> some View {
+        let hPad = LumenTokens.spaceCard
+        let topClearance: CGFloat = 30
+        let titleSize: CGFloat = size.width >= 240 ? 15.5 : 14
+
+        VStack(alignment: .leading, spacing: LumenTokens.spaceStack) {
+            // Card Display Title (with optional custom icon/image thumbnail when set by user)
+            HStack(spacing: 7) {
+                if hasValidSymbol, let sym = card.symbolName {
+                    Image(systemName: sym)
+                        .font(.system(size: 13, weight: .semibold))
+                        .symbolRenderingMode(.hierarchical)
+                        .foregroundStyle(iconAccent)
+                        .frame(width: 22, height: 22)
+                        .background(
+                            RoundedRectangle(cornerRadius: LumenTokens.radiusChip, style: .continuous)
+                                .fill(wellFill)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: LumenTokens.radiusChip, style: .continuous)
+                                .strokeBorder(wellBorder, lineWidth: 1)
+                        )
+                } else if let nsImg = resolvedImage {
+                    Image(nsImage: nsImg)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: 22, height: 22)
+                        .clipShape(RoundedRectangle(cornerRadius: LumenTokens.radiusChip, style: .continuous))
+                }
+
+                Text(card.displayShortTitle)
+                    .font(LumenFontRegistry.displayFont(size: titleSize, traits: theme.traits))
+                    .tracking(theme.traits.titleTracking * titleSize)
+                    .foregroundStyle(fgColor)
+                    .lineLimit(size.height < 118 ? 1 : 2)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            // Type-specific Lumen Preview Well
+            typeSpecificPreviewWell()
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        .padding(.top, topClearance)
+        .padding(.horizontal, hPad)
+        .padding(.bottom, hPad)
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
+        .clipped()
+    }
+
+    @ViewBuilder
+    private func typeSpecificPreviewWell() -> some View {
+        switch card.cardType {
+        case .snippet:
+            snippetPreviewWell()
+        case .terminal:
+            terminalPreviewWell()
+        case .browser:
+            browserPreviewWell()
+        case .aiTask:
+            aiTaskPreviewWell()
+        case .aiChat:
+            aiChatPreviewWell()
+        case .launcher:
+            launcherPreviewWell()
+        case .macro:
+            macroPreviewWell()
+        case .checklist, .scratchpad, .fileBoard:
+            genericDescriptionWell()
+        }
+    }
+
+    @ViewBuilder
+    private func snippetPreviewWell() -> some View {
+        let preview = snippetPreviewSummary()
+        VStack(alignment: .leading, spacing: 6) {
+            ZStack(alignment: .topTrailing) {
+                VStack(alignment: .leading, spacing: 5) {
+                    if !preview.excerpt.isEmpty {
+                        Text(preview.excerpt)
+                            .font(LumenFontRegistry.bodyFont(size: 11.5, traits: theme.traits))
+                            .foregroundStyle(fgColor.opacity(0.84))
+                            .lineLimit(size.height >= 165 ? 3 : 2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.trailing, 22)
+                    } else {
+                        Text("Click to copy snippet")
+                            .font(LumenFontRegistry.bodyFont(size: 11.5, traits: theme.traits))
+                            .foregroundStyle(fgColor.opacity(0.48))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+
+                    if !preview.tokens.isEmpty && size.height >= 122 {
+                        HStack(spacing: 4) {
+                            ForEach(Array(preview.tokens.prefix(3).enumerated()), id: \.offset) { _, token in
+                                SummonDashedTokenPill(text: token, tint: iconAccent)
+                            }
+                            if preview.tokens.count > 3 {
+                                Text("+\(preview.tokens.count - 3)")
+                                    .font(LumenFontRegistry.monoFont(size: 9.5, weight: .medium))
+                                    .foregroundStyle(fgColor.opacity(0.55))
+                            }
+                        }
+                        .lineLimit(1)
+                    }
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .background(
+                    RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                        .fill(wellFill)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                        .strokeBorder(wellBorder, lineWidth: 1)
+                )
+
+                // Subtle top-right copy indicator matching `.sm-copy`
+                Image(systemName: "doc.on.doc")
+                    .font(.system(size: 9.5, weight: .medium))
+                    .foregroundStyle(fgColor.opacity(0.52))
+                    .frame(width: 20, height: 20)
+                    .background(
+                        RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+                            .fill(theme.panelSurface.opacity(0.92))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+                            .strokeBorder(wellBorder, lineWidth: 0.9)
+                    )
+                    .padding(5)
+            }
+
+            if !card.presets.isEmpty && size.height >= 156 {
+                HStack(spacing: 4) {
+                    ForEach(card.presets.prefix(3)) { preset in
+                        Text(preset.name)
+                            .font(LumenFontRegistry.monoFont(size: 9.5, weight: .medium))
+                            .foregroundStyle(preset.isDefaultPreset ? iconAccent : fgColor.opacity(0.65))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(
+                                Capsule().fill(preset.isDefaultPreset ? iconAccent.opacity(0.11) : wellFill)
+                            )
+                            .overlay(
+                                Capsule().strokeBorder(preset.isDefaultPreset ? iconAccent.opacity(0.35) : wellBorder, lineWidth: 0.9)
+                            )
+                    }
+                }
+                .lineLimit(1)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func terminalPreviewWell() -> some View {
+        let cmd = card.terminalCommand.trimmingCharacters(in: .whitespacesAndNewlines)
+        let dir = card.terminalDirectory.trimmingCharacters(in: .whitespacesAndNewlines)
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 5) {
+                    Text("$")
+                        .font(LumenFontRegistry.monoFont(size: 11.5, weight: .semibold))
+                        .foregroundStyle(LumenTokens.termRun)
+                    Text(cmd.isEmpty ? "Open interactive shell" : cmd)
+                        .font(LumenFontRegistry.monoFont(size: 11.5, weight: .medium))
+                        .foregroundStyle(LumenTokens.termCmd)
+                        .lineLimit(size.height >= 132 ? 2 : 1)
+                        .truncationMode(.tail)
+                }
+                if !dir.isEmpty && size.height >= 118 {
+                    Text(dir)
+                        .font(LumenFontRegistry.monoFont(size: 9.5, weight: .regular))
+                        .foregroundStyle(LumenTokens.termText.opacity(0.75))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Image(systemName: "play.fill")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(LumenTokens.termOnRun)
+                .frame(width: 24, height: 24)
+                .background(Circle().fill(LumenTokens.termRun))
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 9)
+        .background(
+            RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                .fill(LumenTokens.termBg)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.10), lineWidth: 1)
+        )
+    }
+
+    @ViewBuilder
+    private func browserPreviewWell() -> some View {
+        let cleanURL = simplifiedURLDisplay(card.browserURL)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "globe")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(iconAccent)
+                Text(cleanURL)
+                    .font(LumenFontRegistry.monoFont(size: 10.5, weight: .medium))
+                    .foregroundStyle(fgColor.opacity(0.76))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 2)
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .background(Capsule().fill(wellFill))
+            .overlay(Capsule().strokeBorder(wellBorder, lineWidth: 1))
+
+            if size.height >= 134 {
+                VStack(alignment: .leading, spacing: 4) {
+                    if card.hasDescription {
+                        Text(card.cardDescription)
+                            .font(LumenFontRegistry.bodyFont(size: 11, traits: theme.traits))
+                            .foregroundStyle(fgColor.opacity(0.68))
+                            .lineLimit(2)
+                    } else {
+                        RoundedRectangle(cornerRadius: 2.5).fill(fgColor.opacity(0.10)).frame(width: 96, height: 6)
+                        RoundedRectangle(cornerRadius: 2.5).fill(fgColor.opacity(0.06)).frame(maxWidth: .infinity, maxHeight: 6)
+                    }
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .background(
+                    RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                        .fill(wellFill.opacity(0.65))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                        .strokeBorder(wellBorder, lineWidth: 1)
+                )
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func aiTaskPreviewWell() -> some View {
+        let payload = card.typePayload.aiTaskPayload ?? AITaskPayload()
+        let modelLabel = payload.modelId.isEmpty ? friendlyProviderLabel(payload.providerId) : payload.modelId
+        let promptPreview = previewText(from: payload.promptSegments)
+
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 5) {
+                Text(modelLabel)
+                    .font(LumenFontRegistry.monoFont(size: 9.5, weight: .medium))
+                    .foregroundStyle(fgColor.opacity(0.75))
+                    .lineLimit(1)
+                    .padding(.horizontal, 6.5)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(wellFill))
+                    .overlay(Capsule().strokeBorder(wellBorder, lineWidth: 0.9))
+
+                if payload.worktreeMode == .isolatedWorktree {
+                    Text("Worktree")
+                        .font(LumenFontRegistry.monoFont(size: 9, weight: .medium))
+                        .foregroundStyle(iconAccent)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(iconAccent.opacity(0.10)))
+                        .overlay(Capsule().strokeBorder(iconAccent.opacity(0.30), lineWidth: 0.9))
+                }
+                Spacer(minLength: 0)
+            }
+
+            HStack(alignment: .bottom, spacing: 6) {
+                Text(promptPreview.isEmpty ? "Run AI task…" : promptPreview)
+                    .font(LumenFontRegistry.bodyFont(size: 11.5, traits: theme.traits))
+                    .foregroundStyle(fgColor.opacity(promptPreview.isEmpty ? 0.50 : 0.80))
+                    .lineLimit(size.height >= 150 ? 2 : 1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                Image(systemName: "play.fill")
+                    .font(.system(size: 9.5, weight: .bold))
+                    .foregroundStyle(theme.accentText)
+                    .frame(width: 22, height: 22)
+                    .background(Circle().fill(theme.accent))
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 7)
+            .background(
+                RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                    .fill(wellFill)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                    .strokeBorder(wellBorder, lineWidth: 1)
+            )
+        }
+    }
+
+    @ViewBuilder
+    private func aiChatPreviewWell() -> some View {
+        let payload = card.typePayload.aiChatPayload ?? AIChatPayload()
+        let runState = store.aiTaskManager.state(for: card.id)
+        let modelLabel = payload.modelId.isEmpty ? friendlyProviderLabel(payload.providerId) : payload.modelId
+        let latestUser = runState.messages.last(where: { $0.role == "user" && !$0.markdown.isEmpty })?.markdown
+            ?? payload.initialPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        let latestAI = runState.messages.last(where: { $0.role == "assistant" && !$0.markdown.isEmpty })?.markdown
+            ?? runState.lastCompletedMarkdown
+
+        VStack(alignment: .leading, spacing: 5) {
+            Text(modelLabel)
+                .font(LumenFontRegistry.monoFont(size: 9.5, weight: .medium))
+                .foregroundStyle(fgColor.opacity(0.75))
+                .lineLimit(1)
+                .padding(.horizontal, 6.5)
+                .padding(.vertical, 2)
+                .background(Capsule().fill(wellFill))
+                .overlay(Capsule().strokeBorder(wellBorder, lineWidth: 0.9))
+
+            // Clean Lumen chat bubbles (NEVER styled like a terminal)
+            VStack(alignment: .leading, spacing: 4) {
+                if !latestUser.isEmpty {
+                    HStack {
+                        Spacer(minLength: 18)
+                        Text(latestUser)
+                            .font(LumenFontRegistry.bodyFont(size: 11, traits: theme.traits))
+                            .foregroundStyle(theme.accentText)
+                            .lineLimit(1)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(theme.accent)
+                            )
+                    }
+                }
+                if size.height >= 132 || latestUser.isEmpty {
+                    Text(latestAI.isEmpty ? "Ask a question…" : latestAI)
+                        .font(LumenFontRegistry.bodyFont(size: 11, traits: theme.traits))
+                        .foregroundStyle(fgColor.opacity(latestAI.isEmpty ? 0.55 : 0.84))
+                        .lineLimit(size.height >= 155 ? 2 : 1)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(wellFill)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(wellBorder, lineWidth: 1)
+                        )
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func launcherPreviewWell() -> some View {
+        let payload = card.typePayload.launcherPayload ?? LauncherPayload()
+        let targetText = payload.target.trimmingCharacters(in: .whitespacesAndNewlines)
+        let displayTarget = targetText.isEmpty ? "Configure target" : targetText
+
+        HStack(spacing: 7) {
+            if payload.kind == .openTarget && targetText.contains(".") && !targetText.contains("/") {
+                InstalledAppIconView(bundleId: targetText, fallbackSymbol: "app.badge.fill", size: 15)
+                    .foregroundStyle(iconAccent)
+            } else {
+                Image(systemName: launcherIcon(for: payload.kind))
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(iconAccent)
+            }
+
+            Text(displayTarget)
+                .font(LumenFontRegistry.bodyFont(size: 11.5, traits: theme.traits, weight: .medium))
+                .foregroundStyle(fgColor.opacity(0.86))
+                .lineLimit(1)
+                .truncationMode(.middle)
+
+            Spacer(minLength: 4)
+
+            Text(payload.kind.displayName.uppercased())
+                .font(LumenFontRegistry.monoFont(size: 9, weight: .medium))
+                .foregroundStyle(fgColor.opacity(0.55))
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 8)
+        .background(
+            RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                .fill(wellFill)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                .strokeBorder(wellBorder, lineWidth: 1)
+        )
+    }
+
+    @ViewBuilder
+    private func macroPreviewWell() -> some View {
+        let steps = card.typePayload.macroPayload?.steps ?? []
+        let maxVisible = size.height >= 165 ? 3 : 2
+
+        VStack(alignment: .leading, spacing: 5) {
+            if steps.isEmpty {
+                Text("Add steps in editor")
+                    .font(LumenFontRegistry.bodyFont(size: 11, traits: theme.traits))
+                    .foregroundStyle(fgColor.opacity(0.52))
+            } else {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(Array(steps.prefix(maxVisible).enumerated()), id: \.element.id) { idx, step in
+                        HStack(spacing: 6) {
+                            Text("\(idx + 1)")
+                                .font(LumenFontRegistry.monoFont(size: 9.5, weight: .semibold))
+                                .foregroundStyle(theme.accentText)
+                                .frame(width: 16, height: 16)
+                                .background(Circle().fill(iconAccent))
+                            Text(macroStepSummary(step))
+                                .font(LumenFontRegistry.bodyFont(size: 11, traits: theme.traits))
+                                .foregroundStyle(fgColor.opacity(0.84))
+                                .lineLimit(1)
+                        }
+                    }
+                }
+
+                if size.height >= 140 {
+                    HStack {
+                        Spacer()
+                        Text("Run all \(steps.count) \(steps.count == 1 ? "step" : "steps")")
+                            .font(LumenFontRegistry.uiFont(size: 11, weight: .semibold))
+                            .foregroundStyle(theme.accentText)
+                        Spacer()
+                    }
+                    .padding(.vertical, 5)
+                    .background(
+                        RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                            .fill(theme.accent)
+                    )
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func genericDescriptionWell() -> some View {
+        if card.hasDescription {
+            Text(card.cardDescription)
+                .font(LumenFontRegistry.bodyFont(size: 11.5, traits: theme.traits))
+                .foregroundStyle(fgColor.opacity(0.72))
+                .lineLimit(2)
+        }
+    }
+
+    // MARK: - Preview Helpers
+
+    private func snippetPreviewSummary() -> (excerpt: String, tokens: [String]) {
+        var textParts: [String] = []
+        var tokens: [String] = []
+        var seenTokens: Set<String> = []
+        var charBudget = 0
+
+        for seg in card.segments {
+            switch seg {
+            case .text(let s):
+                let collapsed = s.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+                if !collapsed.isEmpty && charBudget < 260 {
+                    textParts.append(collapsed)
+                    charBudget += collapsed.count
+                }
+                if !card.typePayload.disablePlaceholders && tokens.count < 6 {
+                    let slice = s.count > 400 ? String(s.prefix(400)) : s
+                    let parsed = PlaceholderEngine.parse(slice, disabled: false)
+                    for field in parsed.fields {
+                        let tag = "{\(field.displayLabel)}"
+                        if seenTokens.insert(tag).inserted {
+                            tokens.append(tag)
+                        }
+                    }
+                }
+            case .reference(let ref):
+                if let target = store.cardsById[ref.targetCardId] {
+                    let refLabel = "@\(target.displayShortTitle)"
+                    if seenTokens.insert(refLabel).inserted {
+                        tokens.insert(refLabel, at: 0)
+                    }
+                    if charBudget < 260 {
+                        textParts.append(refLabel)
+                        charBudget += refLabel.count
+                    }
+                }
+            }
+        }
+
+        let excerpt = textParts.joined(separator: " ")
+        return (excerpt, tokens)
+    }
+
+    private func previewText(from segments: [ContentSegment]) -> String {
+        var out: [String] = []
+        var budget = 0
+        for seg in segments where budget < 220 {
+            switch seg {
+            case .text(let s):
+                let clean = s.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+                if !clean.isEmpty {
+                    out.append(clean)
+                    budget += clean.count
+                }
+            case .reference(let ref):
+                if let target = store.cardsById[ref.targetCardId] {
+                    out.append("@\(target.displayShortTitle)")
+                    budget += target.displayShortTitle.count + 1
+                }
+            }
+        }
+        return out.joined(separator: " ")
+    }
+
+    private func simplifiedURLDisplay(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "https://" }
+        if let url = URL(string: trimmed), let host = url.host, !host.isEmpty {
+            let path = url.path == "/" ? "" : url.path
+            return host + path
+        }
+        return trimmed
+    }
+
+    private func friendlyProviderLabel(_ providerId: String) -> String {
+        let low = providerId.lowercased()
+        if low.contains("claude") || low.contains("anthropic") { return "Claude" }
+        if low.contains("openai") || low.contains("codex") { return "OpenAI" }
+        if low.contains("gemini") || low.contains("google") { return "Gemini" }
+        if low.contains("ollama") { return "Ollama" }
+        if low.contains("apple") { return "Apple AI" }
+        return "AI"
+    }
+
+    private func launcherIcon(for kind: LauncherKind) -> String {
+        switch kind {
+        case .url: return "safari"
+        case .appleShortcut: return "bolt.fill"
+        case .openTarget: return "folder.fill"
+        case .systemPreset: return "sparkles.rectangle.stack"
+        }
+    }
+
+    private func macroStepSummary(_ step: MacroStep) -> String {
+        if let targetId = step.targetCardId, let target = store.cardsById[targetId] {
+            return target.displayShortTitle
+        }
+        switch step.kind {
+        case .delay: return "Wait \(String(format: "%.1fs", step.delaySeconds))"
+        case .switchProfile:
+            if let pid = step.targetProfileId, let prof = store.profiles.first(where: { $0.id == pid }) {
+                return "Switch to \(prof.name)"
+            }
+            return "Switch profile"
+        default:
+            return step.kind.rawValue.capitalized
+        }
+    }
+
+    // MARK: - Compact & Hero Icon/Image Modes
+
+    @ViewBuilder
+    private func compactOrHeroFace(hasValidSymbol: Bool, resolvedImage: NSImage?, showTitle: Bool) -> some View {
+        let padding: CGFloat = isCompact ? 10 : 16
+        let innerW = max(24, size.width - padding * 2)
+        let innerH = max(24, size.height - padding * 2)
+        let isWideStrip = size.width > size.height * 1.65 || size.height < 86
 
         Group {
             if hasValidSymbol, let sym = card.symbolName {
                 if showTitle {
                     if isWideStrip {
-                        HStack(spacing: isCompact ? 7 : 11) {
-                            iconGlyph(sym, size: min(26, max(16, innerH * 0.48)), withBadge: !isCompact)
+                        HStack(spacing: isCompact ? 7 : 10) {
+                            iconGlyph(sym, size: min(24, max(15, innerH * 0.45)), withBadge: !isCompact)
                             titleText(innerW: innerW - 36, innerH: innerH, alignment: .leading)
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
                     } else {
-                        let iconSize = min(36, max(20, innerH * 0.30))
-                        VStack(spacing: isCompact ? 5 : 9) {
-                            iconGlyph(sym, size: iconSize, withBadge: innerH >= 100)
+                        let iconSize = min(34, max(18, innerH * 0.30))
+                        VStack(spacing: isCompact ? 5 : 8) {
+                            iconGlyph(sym, size: iconSize, withBadge: innerH >= 96)
                             titleText(innerW: innerW, innerH: innerH * 0.45, alignment: .center)
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
@@ -1093,19 +1756,19 @@ struct CardHeaderOnlyContentView: View {
                     Image(systemName: sym)
                         .font(.system(size: heroSize, weight: .regular))
                         .symbolRenderingMode(.hierarchical)
-                        .foregroundStyle(fgColor)
+                        .foregroundStyle(iconAccent)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
                 }
             } else if let nsImg = resolvedImage {
                 if showTitle {
                     if isWideStrip {
-                        let thumbSide = min(48, max(22, innerH * 0.78))
+                        let thumbSide = min(46, max(22, innerH * 0.76))
                         HStack(spacing: 10) {
                             Image(nsImage: nsImg)
                                 .resizable()
                                 .aspectRatio(contentMode: .fit)
                                 .frame(width: thumbSide, height: thumbSide)
-                                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                .clipShape(RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous))
                             titleText(innerW: innerW - thumbSide - 10, innerH: innerH, alignment: .leading)
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
@@ -1116,7 +1779,7 @@ struct CardHeaderOnlyContentView: View {
                                 .resizable()
                                 .aspectRatio(contentMode: .fit)
                                 .frame(maxWidth: innerW * 0.85, maxHeight: maxImgH)
-                                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                .clipShape(RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous))
                             titleText(innerW: innerW, innerH: innerH * 0.36, alignment: .center)
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
@@ -1126,7 +1789,7 @@ struct CardHeaderOnlyContentView: View {
                         .resizable()
                         .aspectRatio(contentMode: .fit)
                         .frame(maxWidth: innerW * 0.90, maxHeight: innerH * 0.88)
-                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: LumenTokens.radiusControl, style: .continuous))
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
                 }
             } else {
@@ -1140,21 +1803,25 @@ struct CardHeaderOnlyContentView: View {
     @ViewBuilder
     private func iconGlyph(_ symbolName: String, size: CGFloat, withBadge: Bool) -> some View {
         if withBadge {
-            let boxSize = size + 16
+            let boxSize = size + 14
             Image(systemName: symbolName)
                 .font(.system(size: size, weight: .medium))
                 .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(fgColor)
+                .foregroundStyle(iconAccent)
                 .frame(width: boxSize, height: boxSize)
                 .background(
-                    RoundedRectangle(cornerRadius: min(12, boxSize * 0.28), style: .continuous)
-                        .fill(fgColor.opacity(0.09))
+                    RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                        .fill(wellFill)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                        .strokeBorder(wellBorder, lineWidth: 1)
                 )
         } else {
             Image(systemName: symbolName)
                 .font(.system(size: size, weight: .medium))
                 .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(fgColor)
+                .foregroundStyle(iconAccent)
         }
     }
 
@@ -1167,12 +1834,13 @@ struct CardHeaderOnlyContentView: View {
     ) -> some View {
         let baseSize: CGFloat = {
             if isCompact { return 12.5 }
-            if emphasized { return min(18, max(14.5, innerW * 0.072)) }
-            return min(15.5, max(13, innerW * 0.065))
+            if emphasized { return min(17, max(14, innerW * 0.070)) }
+            return min(15, max(13, innerW * 0.062))
         }()
 
         Text(card.displayShortTitle)
-            .font(.system(size: baseSize, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
+            .font(LumenFontRegistry.displayFont(size: baseSize, traits: theme.traits))
+            .tracking(theme.traits.titleTracking * baseSize)
             .foregroundStyle(fgColor)
             .multilineTextAlignment(alignment)
             .lineLimit(innerH < 44 ? 1 : (emphasized ? 3 : 2))
@@ -1247,7 +1915,7 @@ struct FloatingOverlayWindow<Header: View, BodyContent: View>: View {
                 }
                 .frame(width: size.width, height: size.height)
                 .contentPanelSurface(
-                    cornerRadius: cornerRadius ?? max(14, theme.traits.panelCornerRadius),
+                    cornerRadius: cornerRadius ?? max(8, theme.traits.panelCornerRadius),
                     elevation: elevation,
                     isFocused: isFocused
                 )

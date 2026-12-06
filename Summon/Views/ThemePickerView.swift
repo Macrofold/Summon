@@ -66,32 +66,28 @@ struct StyleHoverInspectorBar: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: detail.symbolName)
-                    .font(.system(size: 11.5, weight: .semibold))
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(detail.accentColor)
 
                 Text(detail.title)
-                    .font(.system(size: 12, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
+                    .font(LumenFontRegistry.displayFont(size: 12.5, traits: theme.traits, weight: .semibold))
                     .foregroundStyle(theme.textPrimary)
                     .lineLimit(1)
 
                 if let badge = detail.subtitleBadge {
-                    Text(badge)
-                        .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundStyle(detail.accentColor)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1.5)
-                        .background(Capsule().fill(detail.accentColor.opacity(0.13)))
+                    SummonTagPill(text: badge, tintColor: detail.accentColor)
                 }
 
                 Spacer(minLength: 4)
 
-                Text(isHoveredPreview ? "Previewing" : "Active")
-                    .font(.system(size: 9.5, weight: .medium))
+                Text(isHoveredPreview ? "PREVIEW" : "ACTIVE")
+                    .font(LumenFontRegistry.monoFont(size: 9.5, weight: .medium))
+                    .tracking(0.5)
                     .foregroundStyle(theme.textTertiary)
             }
 
             Text(detail.description)
-                .font(.system(size: 11))
+                .font(LumenFontRegistry.uiFont(size: 11.5))
                 .foregroundStyle(theme.textSecondary)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -99,39 +95,41 @@ struct StyleHoverInspectorBar: View {
             HStack(spacing: 5) {
                 ForEach(detail.tags, id: \.self) { tag in
                     Text(tag)
-                        .font(.system(size: 9.5, weight: .medium))
-                        .foregroundStyle(theme.textPrimary.opacity(0.86))
+                        .font(LumenFontRegistry.monoFont(size: 9.5, weight: .medium))
+                        .foregroundStyle(theme.textPrimary.opacity(0.84))
                         .padding(.horizontal, 6.5)
                         .padding(.vertical, 2)
                         .background(
-                            Capsule().fill(theme.subtleFill)
+                            RoundedRectangle(cornerRadius: LumenTokens.radiusChip, style: .continuous)
+                                .fill(theme.panelSurface)
                         )
                         .overlay(
-                            Capsule().strokeBorder(theme.border.opacity(0.7), lineWidth: 0.6)
+                            RoundedRectangle(cornerRadius: LumenTokens.radiusChip, style: .continuous)
+                                .strokeBorder(theme.border, lineWidth: 1)
                         )
                 }
                 Spacer(minLength: 0)
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 11)
+        .padding(.vertical, 9)
         .frame(maxWidth: .infinity, minHeight: 74, alignment: .topLeading)
         .background(
-            RoundedRectangle(cornerRadius: max(8, theme.traits.controlCornerRadius), style: .continuous)
-                .fill(theme.inputBackground.opacity(theme.isDark ? 0.65 : 0.78))
+            RoundedRectangle(cornerRadius: LumenTokens.radiusControl, style: .continuous)
+                .fill(theme.subtleFill)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: max(8, theme.traits.controlCornerRadius), style: .continuous)
+            RoundedRectangle(cornerRadius: LumenTokens.radiusControl, style: .continuous)
                 .strokeBorder(
-                    isHoveredPreview ? detail.accentColor.opacity(0.45) : theme.border,
-                    lineWidth: isHoveredPreview ? 1.1 : 0.8
+                    isHoveredPreview ? detail.accentColor.opacity(0.50) : theme.border,
+                    lineWidth: 1
                 )
         )
     }
 }
 
-/// Preset-Sync Surface Effect selector showing the 7 physical finishes in two balanced rows.
-/// Selecting a theme automatically highlights its signature finish here; clicking any chip customizes it live.
+/// Preset-Sync Surface Effect selector showing all 8 physical finishes (Clean Flat + 4 Glass/Sheen + 3 Tactile)
+/// in two balanced 4-item rows. Selecting a theme automatically highlights its signature finish; clicking any chip customizes it live.
 struct SurfaceEffectPickerView: View {
     let activeMaterial: ThemeMaterialStyle
     let themeSignatureMaterial: ThemeMaterialStyle
@@ -142,18 +140,18 @@ struct SurfaceEffectPickerView: View {
     @State private var hoveredMaterial: ThemeMaterialStyle?
     @Environment(\.resolvedTheme) private var theme
 
-    private let glassRow: [ThemeMaterialStyle] = [.clearGlass, .frostedGlass, .luminousGlass, .prismGlass]
-    private let tactileRow: [ThemeMaterialStyle] = [.tactilePaper, .industrialMatte, .crtPhosphor]
+    private let primaryRow: [ThemeMaterialStyle] = [.cleanFlat, .clearGlass, .frostedGlass, .luminousGlass]
+    private let secondaryRow: [ThemeMaterialStyle] = [.prismGlass, .tactilePaper, .industrialMatte, .crtPhosphor]
 
     var body: some View {
-        VStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                ForEach(glassRow) { material in
+                ForEach(primaryRow) { material in
                     materialChip(material)
                 }
             }
             HStack(spacing: 6) {
-                ForEach(tactileRow) { material in
+                ForEach(secondaryRow) { material in
                     materialChip(material)
                 }
             }
@@ -165,35 +163,34 @@ struct SurfaceEffectPickerView: View {
         let isSelected = (activeMaterial == material)
         let isHovered = (hoveredMaterial == material)
         let isSignature = (material == themeSignatureMaterial)
+        let shape = RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
 
         Button {
             onSelect(material)
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: material.symbolName)
-                    .font(.system(size: compact ? 10 : 11, weight: .semibold))
+                    .font(.system(size: compact ? 9.5 : 10.5, weight: .semibold))
                 Text(compact ? compactLabel(for: material) : material.displayName)
-                    .font(.system(size: compact ? 10.5 : 11.5, weight: isSelected ? .semibold : .medium))
+                    .font(LumenFontRegistry.uiFont(size: compact ? 10 : 11, weight: isSelected ? .semibold : .medium))
                     .lineLimit(1)
             }
             .foregroundStyle(isSelected ? theme.accentText : theme.textPrimary)
             .frame(maxWidth: .infinity)
-            .padding(.horizontal, 6)
+            .padding(.horizontal, 5)
             .padding(.vertical, compact ? 5.5 : 6.5)
             .background(
-                RoundedRectangle(cornerRadius: max(6, theme.traits.controlCornerRadius - 1), style: .continuous)
-                    .fill(isSelected ? theme.accent : (isHovered ? theme.accent.opacity(0.12) : theme.subtleFill))
+                shape.fill(isSelected ? theme.accent : (isHovered ? theme.iconAccent.opacity(0.10) : theme.panelSurface))
             )
             .overlay(
-                RoundedRectangle(cornerRadius: max(6, theme.traits.controlCornerRadius - 1), style: .continuous)
-                    .strokeBorder(
-                        isSelected
-                            ? theme.accent
-                            : (isHovered
-                                ? theme.accent.opacity(0.45)
-                                : (isSignature ? theme.accent.opacity(0.32) : theme.border.opacity(0.75))),
-                        lineWidth: isSelected ? 1.2 : 0.8
-                    )
+                shape.strokeBorder(
+                    isSelected
+                        ? theme.accent
+                        : (isHovered
+                            ? theme.iconAccent.opacity(0.45)
+                            : (isSignature ? theme.iconAccent.opacity(0.35) : theme.border)),
+                    lineWidth: isSelected ? 1.2 : 1
+                )
             )
             .contentShape(Rectangle())
         }
@@ -207,20 +204,26 @@ struct SurfaceEffectPickerView: View {
                 onHoverChanged(nil)
             }
         }
-        .summonTooltip(material.displayName, subtitle: "\(material.detailedDescription) · \(material.tags.joined(separator: " • "))")
+        .summonTooltip(
+            material.displayName,
+            subtitle: material.supportsPointerSheen
+                ? "\(material.detailedDescription) · Includes subtle cursor-follow sheen."
+                : material.detailedDescription
+        )
         .accessibilityLabel("\(material.displayName). \(material.detailedDescription)")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private func compactLabel(for material: ThemeMaterialStyle) -> String {
         switch material {
+        case .cleanFlat: return "Clean Flat"
         case .clearGlass: return "Clear Glass"
         case .frostedGlass: return "Frosted"
         case .luminousGlass: return "Smoked"
         case .prismGlass: return "Prism"
-        case .tactilePaper: return "Tactile Paper"
-        case .industrialMatte: return "Machined Matte"
-        case .crtPhosphor: return "CRT Phosphor"
+        case .tactilePaper: return "Paper"
+        case .industrialMatte: return "Matte"
+        case .crtPhosphor: return "CRT"
         }
     }
 }
@@ -316,10 +319,10 @@ struct ThemePreviewCardView: View {
                         .strokeBorder(resolved.border, lineWidth: 0.8)
                 )
 
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 3.5) {
                     HStack(spacing: 5) {
                         Text(appTheme.name)
-                            .font(.system(size: compact ? 11.5 : 12.5, weight: .semibold, design: appTheme.traits.titleFont.swiftUIDesign))
+                            .font(LumenFontRegistry.displayFont(size: compact ? 12 : 13, traits: appTheme.traits))
                             .foregroundStyle(.primary)
                             .lineLimit(1)
 
@@ -327,7 +330,7 @@ struct ThemePreviewCardView: View {
 
                         HStack(spacing: 3) {
                             Circle()
-                                .fill(resolved.accent)
+                                .fill(resolved.iconAccent)
                                 .frame(width: 7, height: 7)
                             Circle()
                                 .fill(ColorPalette.color(fromHex: altPalette.panelSurfaceHex))
@@ -338,7 +341,7 @@ struct ThemePreviewCardView: View {
                         if isSelected {
                             Image(systemName: "checkmark.circle.fill")
                                 .font(.system(size: 11.5, weight: .semibold))
-                                .foregroundStyle(resolved.accent)
+                                .foregroundStyle(resolved.iconAccent)
                         }
                     }
 
@@ -347,33 +350,36 @@ struct ThemePreviewCardView: View {
                         Image(systemName: displayedMaterial.symbolName)
                             .font(.system(size: 8.5, weight: .semibold))
                         Text(isCustomized ? "\(displayedMaterial.displayName) · Custom" : displayedMaterial.displayName)
-                            .font(.system(size: 9.5, weight: .semibold))
+                            .font(LumenFontRegistry.monoFont(size: 9, weight: .medium))
                             .lineLimit(1)
                     }
-                    .foregroundStyle(resolved.accent)
+                    .foregroundStyle(resolved.iconAccent)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 1.5)
-                    .background(Capsule().fill(resolved.accent.opacity(0.12)))
+                    .background(
+                        RoundedRectangle(cornerRadius: LumenTokens.radiusChip, style: .continuous)
+                            .fill(resolved.iconAccent.opacity(0.11))
+                    )
 
                     if !compact {
                         Text(appTheme.tagline)
-                            .font(.system(size: 10.5))
+                            .font(LumenFontRegistry.uiFont(size: 10.5))
                             .foregroundStyle(.secondary)
                             .lineLimit(2)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
-            .padding(compact ? 7 : 9)
+            .padding(compact ? 8 : 10)
             .background(
                 RoundedRectangle(cornerRadius: cardRadius, style: .continuous)
-                    .fill(isSelected ? resolved.accent.opacity(0.11) : (isHovering ? Color.primary.opacity(0.06) : Color.primary.opacity(0.025)))
+                    .fill(isSelected ? resolved.iconAccent.opacity(0.08) : (isHovering ? Color.primary.opacity(0.04) : Color.primary.opacity(0.015)))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: cardRadius, style: .continuous)
                     .strokeBorder(
-                        isSelected ? resolved.accent : (isHovering ? resolved.accent.opacity(0.50) : Color.primary.opacity(0.10)),
-                        lineWidth: isSelected ? 2 : (isHovering ? 1.2 : 0.9)
+                        isSelected ? resolved.iconAccent : (isHovering ? resolved.iconAccent.opacity(0.50) : Color.primary.opacity(0.12)),
+                        lineWidth: isSelected ? 1.8 : 1
                     )
             )
         }
@@ -425,7 +431,9 @@ struct AppearanceModePickerView: View {
     @Environment(\.resolvedTheme) private var theme
 
     var body: some View {
-        HStack(spacing: 4) {
+        let outerRadius = LumenTokens.radiusControl
+        let innerRadius = max(5, outerRadius - 2)
+        HStack(spacing: 3) {
             ForEach(AppearancePreference.allCases, id: \.self) { pref in
                 let active = (selection == pref)
                 Button {
@@ -433,18 +441,23 @@ struct AppearanceModePickerView: View {
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: iconName(for: pref))
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.system(size: 10.5, weight: .semibold))
                         Text(pref.displayName)
-                            .font(.system(size: 12, weight: active ? .semibold : .medium))
+                            .font(LumenFontRegistry.uiFont(size: 12, weight: active ? .semibold : .medium))
                     }
-                    .foregroundStyle(active ? theme.accentText : theme.textPrimary)
+                    .foregroundStyle(active ? theme.textPrimary : theme.textSecondary)
                     .frame(maxWidth: .infinity)
                     .padding(.horizontal, 8)
-                    .padding(.vertical, 6)
+                    .padding(.vertical, 5.5)
                     .background(
-                        RoundedRectangle(cornerRadius: max(5, theme.traits.controlCornerRadius - 1), style: .continuous)
-                            .fill(active ? theme.accent : Color.clear)
+                        RoundedRectangle(cornerRadius: innerRadius, style: .continuous)
+                            .fill(active ? theme.panelSurface : Color.clear)
                     )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: innerRadius, style: .continuous)
+                            .strokeBorder(active ? theme.border : Color.clear, lineWidth: 1)
+                    )
+                    .shadow(color: active ? Color.black.opacity(theme.isDark ? 0.24 : 0.06) : .clear, radius: 2, y: 1)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -453,12 +466,12 @@ struct AppearanceModePickerView: View {
         }
         .padding(3)
         .background(
-            RoundedRectangle(cornerRadius: theme.traits.controlCornerRadius, style: .continuous)
+            RoundedRectangle(cornerRadius: outerRadius, style: .continuous)
                 .fill(theme.subtleFill)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: theme.traits.controlCornerRadius, style: .continuous)
-                .strokeBorder(theme.border, lineWidth: 0.8)
+            RoundedRectangle(cornerRadius: outerRadius, style: .continuous)
+                .strokeBorder(theme.border, lineWidth: 1)
         )
     }
 

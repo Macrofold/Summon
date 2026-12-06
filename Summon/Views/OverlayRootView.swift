@@ -517,13 +517,16 @@ private struct OverlayTopChromeLayer: View {
         let baseBarFrame = resolvedHudBarFrame(store: store, usableSize: usableSize)
 
         ZStack(alignment: .topLeading) {
-            // 1. Centered by default, freely draggable at 120 Hz via GPU-isolated PositionOffsetShell, persistent Control Bar
+            // 1. Centered by default, freely draggable at 120 Hz via GPU-isolated PositionOffsetShell, Lumen HUD Bar (`.sm-hud`)
             PositionOffsetShell(baseOrigin: baseBarFrame.origin, dragState: dragState) {
-                HStack(spacing: 10) {
+                let controlRadius = LumenTokens.radiusControl
+                let controlShape = RoundedRectangle(cornerRadius: controlRadius, style: .continuous)
+
+                HStack(spacing: 6) {
                     // Native AppKit drag grip handle: WindowServer `.pointingHand` cursor + pixel-1 instant drag + double-click center
                     ZStack {
                         Image(systemName: "line.3.horizontal")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.system(size: 10.5, weight: .semibold))
                             .foregroundStyle(theme.textTertiary)
                             .allowsHitTesting(false)
 
@@ -571,218 +574,246 @@ private struct OverlayTopChromeLayer: View {
                             }
                         )
                     }
-                    .frame(width: 22, height: 22)
+                    .frame(width: 22, height: 28)
                     .summonTooltip("Drag to move control bar", subtitle: "Double-click to center · Hold Shift to snap")
                     .accessibilityLabel("Move control bar")
 
-                Button {
-                    store.toggleProfileSwitcher(from: .topHudPill)
-                } label: {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(theme.accent)
-                            .frame(width: 6.5, height: 6.5)
-                        Text(store.activeProfile.name)
-                            .font(.system(size: 12, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
-                            .foregroundStyle(theme.textPrimary)
-                        Image(systemName: "chevron.up.chevron.down")
-                            .font(.system(size: 8.5, weight: .semibold))
-                            .foregroundStyle(theme.textSecondary)
-                    }
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(
-                        Capsule().fill(store.isProfileSwitcherOpen && store.profileSwitcherAnchor == .topHudPill
-                            ? theme.accent.opacity(0.14)
-                            : Color.clear)
-                    )
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .summonTooltip("Switch or manage profiles")
-                .accessibilityLabel("Profile switcher, active profile \(store.activeProfile.name)")
-
-                // Attached Cards List dropdown toggle (replaces always-visible floating Master List)
-                Button {
-                    store.toggleMasterListDropdown()
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "list.bullet.rectangle.portrait")
-                            .font(.system(size: 10.5, weight: .semibold))
-                        Text("Cards")
-                            .font(.system(size: 11.5, weight: .semibold))
-                        Text("\(store.activeProfileCardsSorted.count)")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(store.isMasterListDropdownOpen ? theme.accent : theme.textSecondary)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(Capsule().fill(theme.subtleFill))
-                    }
-                    .foregroundStyle(store.isMasterListDropdownOpen ? theme.accent : theme.textPrimary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(
-                        Capsule().fill(store.isMasterListDropdownOpen ? theme.accent.opacity(0.16) : theme.subtleFill.opacity(0.55))
-                    )
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .summonTooltip("Show all cards", subtitle: "Browse, filter, show/hide cards on canvas, or add a zone")
-                .accessibilityLabel("Cards list dropdown, \(store.activeProfileCardsSorted.count) cards")
-
-                // Quick 1-click New Card trigger right on the control bar
-                Button {
-                    store.isMasterListDropdownOpen = false
-                    store.isProfileSwitcherOpen = false
-                    store.isThemePickerOpen = false
-                    store.isNewCardTypePickerOpen = true
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 11.5, weight: .bold))
-                        .foregroundStyle(theme.accent)
-                        .frame(width: 22, height: 22)
-                        .background(Circle().fill(theme.accent.opacity(0.14)))
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .summonTooltip("New Card", subtitle: "Create a new card in \(store.activeProfile.name)")
-                .accessibilityLabel("New Card")
-
-                Text("•")
-                    .foregroundStyle(theme.textTertiary)
-
-                Text("\(KeyCodeTranslator.displayString(for: store.settings.shortcut)) or Esc")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(theme.textSecondary)
-
-                // Quick live Theme, Surface Effect & Light/Dark/System Switcher right on the floating canvas
-                Button {
-                    store.toggleThemePicker()
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: theme.effectiveMaterialStyle.symbolName)
-                            .font(.system(size: 10.5, weight: .semibold))
-                        Text(store.activeThemeDisplayName)
-                            .font(.system(size: 11, weight: .medium))
-                    }
-                    .foregroundStyle(theme.accent)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(
-                        Capsule().fill(theme.accent.opacity(store.isThemePickerOpen ? 0.22 : 0.13))
-                    )
-                }
-                .buttonStyle(.plain)
-                .summonTooltip("Change theme or Light/Dark mode")
-                .accessibilityLabel("Theme and appearance switcher, current theme \(theme.theme.name)")
-
-                Button(action: onOpenSettings) {
-                    Image(systemName: "gearshape")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(theme.textSecondary)
-                        .frame(width: 22, height: 22)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .summonTooltip("Open Settings")
-                .accessibilityLabel("Settings")
-
-                // Direct build: quick 1-click Accessibility setup pill when Auto-Paste is enabled but not yet granted
-                if AutoPasteService.isSupportedInBuild && store.settings.autoPasteEnabled && !AutoPasteService.hasAccessibilityPermission {
+                    // Role / Profile switcher pill (`.sm-hud-role`) with Summon foil-key logo mark
                     Button {
-                        AutoPasteService.requestAccessibilityPermission(openSystemSettings: true)
+                        store.toggleProfileSwitcher(from: .topHudPill)
                     } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "hand.raised.fill")
-                                .font(.system(size: 10.5, weight: .semibold))
-                            Text("Enable Auto-Paste")
-                                .font(.system(size: 11, weight: .semibold))
+                        let active = store.isProfileSwitcherOpen && store.profileSwitcherAnchor == .topHudPill
+                        HStack(spacing: 6) {
+                            SummonLogoKeyMark(size: 16, showFoilEdge: false)
+                            Text(store.activeProfile.name)
+                                .font(LumenFontRegistry.uiFont(size: 12, weight: .semibold))
+                                .foregroundStyle(theme.textPrimary)
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.system(size: 8.5, weight: .semibold))
+                                .foregroundStyle(theme.textSecondary)
                         }
-                        .foregroundStyle(.orange)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Capsule().fill(Color.orange.opacity(0.14)))
+                        .padding(.horizontal, 9)
+                        .frame(height: 28)
+                        .background(
+                            controlShape.fill(active ? theme.iconAccent.opacity(0.12) : theme.subtleFill)
+                        )
+                        .overlay(
+                            controlShape.strokeBorder(active ? theme.iconAccent.opacity(0.42) : theme.border, lineWidth: 1)
+                        )
+                        .contentShape(controlShape)
                     }
                     .buttonStyle(.plain)
-                    .summonTooltip(
-                        "Enable Auto-Paste (⌘V)",
-                        subtitle: "Grant Accessibility permission so clicking a card pastes straight into your active app"
-                    )
-                }
+                    .summonTooltip("Switch or manage profiles")
+                    .accessibilityLabel("Profile switcher, active profile \(store.activeProfile.name)")
 
-                // Direct Quit / App menu right in the HUD pill (always reachable even on notched MacBooks)
-                Menu {
-                    if store.accountUIState != .signedOut {
-                        Text(store.syncStatus.statusLine)
-                        if store.hasSyncAttentionIndicator {
-                            Button("Review in Settings…", action: onOpenSettings)
-                        } else if store.canRunCloudSync {
-                            Button("Sync to the Cloud Now") {
-                                Task { await store.syncCoordinator.syncNow() }
+                    // Primary Lumen "+ New card" CTA (`.sm-hud-new`)
+                    Button {
+                        store.isMasterListDropdownOpen = false
+                        store.isProfileSwitcherOpen = false
+                        store.isThemePickerOpen = false
+                        store.isNewCardTypePickerOpen = true
+                    } label: {
+                        HStack(spacing: 4.5) {
+                            Image(systemName: "plus")
+                                .font(.system(size: 10.5, weight: .bold))
+                            Text("New card")
+                                .font(LumenFontRegistry.uiFont(size: 12, weight: .semibold))
+                        }
+                        .foregroundStyle(theme.accentText)
+                        .padding(.horizontal, 10)
+                        .frame(height: 28)
+                        .background(controlShape.fill(theme.accent))
+                        .contentShape(controlShape)
+                    }
+                    .buttonStyle(.plain)
+                    .summonTooltip("New Card", subtitle: "Create a new card in \(store.activeProfile.name)")
+                    .accessibilityLabel("New Card")
+
+                    // Attached Cards List dropdown toggle
+                    Button {
+                        store.toggleMasterListDropdown()
+                    } label: {
+                        let open = store.isMasterListDropdownOpen
+                        HStack(spacing: 5) {
+                            Image(systemName: "list.bullet.rectangle.portrait")
+                                .font(.system(size: 10.5, weight: .medium))
+                            Text("Cards")
+                                .font(LumenFontRegistry.uiFont(size: 12, weight: .medium))
+                            Text("\(store.activeProfileCardsSorted.count)")
+                                .font(LumenFontRegistry.monoFont(size: 10, weight: .medium))
+                                .foregroundStyle(open ? theme.iconAccent : theme.textSecondary)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                        .fill(open ? theme.iconAccent.opacity(0.14) : theme.panelSurface)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                        .strokeBorder(open ? theme.iconAccent.opacity(0.30) : theme.border, lineWidth: 0.75)
+                                )
+                        }
+                        .foregroundStyle(open ? theme.iconAccent : theme.textPrimary)
+                        .padding(.horizontal, 8.5)
+                        .frame(height: 28)
+                        .background(
+                            controlShape.fill(open ? theme.iconAccent.opacity(0.10) : theme.subtleFill.opacity(0.70))
+                        )
+                        .overlay(
+                            controlShape.strokeBorder(open ? theme.iconAccent.opacity(0.38) : theme.border, lineWidth: 1)
+                        )
+                        .contentShape(controlShape)
+                    }
+                    .buttonStyle(.plain)
+                    .summonTooltip("Show all cards", subtitle: "Browse, filter, show/hide cards on canvas, or add a zone")
+                    .accessibilityLabel("Cards list dropdown, \(store.activeProfileCardsSorted.count) cards")
+
+                    Rectangle()
+                        .fill(theme.border)
+                        .frame(width: 1, height: 16)
+                        .padding(.horizontal, 2)
+
+                    // Tactile Summon shortcut keycap
+                    SummonKeycapView(
+                        label: KeyCodeTranslator.displayString(for: store.settings.shortcut),
+                        height: 21,
+                        showFoilEdge: true
+                    )
+                    .summonTooltip("Global shortcut", subtitle: "Press \(KeyCodeTranslator.displayString(for: store.settings.shortcut)) or Esc to hide Summon")
+
+                    // Quick live Theme, Surface Effect & Light/Dark/System Switcher right on the floating canvas
+                    Button {
+                        store.toggleThemePicker()
+                    } label: {
+                        let open = store.isThemePickerOpen
+                        HStack(spacing: 5.5) {
+                            Circle()
+                                .fill(theme.iconAccent)
+                                .frame(width: 6.5, height: 6.5)
+                            Text(store.activeThemeDisplayName)
+                                .font(LumenFontRegistry.uiFont(size: 11.5, weight: .medium))
+                                .foregroundStyle(open ? theme.iconAccent : theme.textPrimary)
+                        }
+                        .padding(.horizontal, 9)
+                        .frame(height: 28)
+                        .background(
+                            controlShape.fill(open ? theme.iconAccent.opacity(0.12) : theme.subtleFill.opacity(0.75))
+                        )
+                        .overlay(
+                            controlShape.strokeBorder(open ? theme.iconAccent.opacity(0.40) : theme.border, lineWidth: 1)
+                        )
+                        .contentShape(controlShape)
+                    }
+                    .buttonStyle(.plain)
+                    .summonTooltip("Change theme or Light/Dark mode")
+                    .accessibilityLabel("Theme and appearance switcher, current theme \(theme.theme.name)")
+
+                    Button(action: onOpenSettings) {
+                        Image(systemName: "gearshape")
+                            .font(.system(size: 12.5, weight: .medium))
+                    }
+                    .buttonStyle(SummonGhostIconButtonStyle(size: 28))
+                    .summonTooltip("Open Settings")
+                    .accessibilityLabel("Settings")
+
+                    // Direct build: quick 1-click Accessibility setup pill when Auto-Paste is enabled but not yet granted
+                    if AutoPasteService.isSupportedInBuild && store.settings.autoPasteEnabled && !AutoPasteService.hasAccessibilityPermission {
+                        Button {
+                            AutoPasteService.requestAccessibilityPermission(openSystemSettings: true)
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "hand.raised.fill")
+                                    .font(.system(size: 10.5, weight: .semibold))
+                                Text("Enable Auto-Paste")
+                                    .font(LumenFontRegistry.uiFont(size: 11, weight: .semibold))
+                            }
+                            .foregroundStyle(.orange)
+                            .padding(.horizontal, 8)
+                            .frame(height: 28)
+                            .background(controlShape.fill(Color.orange.opacity(0.12)))
+                            .overlay(controlShape.strokeBorder(Color.orange.opacity(0.32), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .summonTooltip(
+                            "Enable Auto-Paste (⌘V)",
+                            subtitle: "Grant Accessibility permission so clicking a card pastes straight into your active app"
+                        )
+                    }
+
+                    // Direct Quit / App menu right in the HUD bar (always reachable even on notched MacBooks)
+                    Menu {
+                        if store.accountUIState != .signedOut {
+                            Text(store.syncStatus.statusLine)
+                            if store.hasSyncAttentionIndicator {
+                                Button("Review in Settings…", action: onOpenSettings)
+                            } else if store.canRunCloudSync {
+                                Button("Sync to the Cloud Now") {
+                                    Task { await store.syncCoordinator.syncNow() }
+                                }
+                            }
+                            Divider()
+                        }
+                        Button("History & Trash…") {
+                            store.isWorkspaceTrashOpen = true
+                        }
+                        Button("Settings…", action: onOpenSettings)
+                        if AutoPasteService.isSupportedInBuild {
+                            Toggle("Auto-Paste into Active App", isOn: Binding(
+                                get: { store.settings.autoPasteEnabled },
+                                set: { store.updateAutoPasteEnabled($0) }
+                            ))
+                        }
+                        Toggle("Show App in Dock", isOn: Binding(
+                            get: { store.settings.showInDock },
+                            set: { store.updateShowInDock($0) }
+                        ))
+                        Divider()
+                        if store.hudBarOrigin != nil {
+                            Button("Reset Control Bar Position") {
+                                store.commitHudBarOrigin(nil)
+                            }
+                            Divider()
+                        }
+                        Button("Quit Summon", role: .destructive) {
+                            NSApp.terminate(nil)
+                        }
+                    } label: {
+                        ZStack(alignment: .topTrailing) {
+                            Image(systemName: "ellipsis")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(theme.textSecondary)
+                                .frame(width: 28, height: 28)
+                                .contentShape(controlShape)
+                            if store.hasSyncAttentionIndicator {
+                                Circle()
+                                    .fill(Color.orange)
+                                    .frame(width: 6, height: 6)
+                                    .offset(x: -3, y: 4)
                             }
                         }
-                        Divider()
                     }
-                    Button("History & Trash…") {
-                        store.isWorkspaceTrashOpen = true
-                    }
-                    Button("Settings…", action: onOpenSettings)
-                    if AutoPasteService.isSupportedInBuild {
-                        Toggle("Auto-Paste into Active App", isOn: Binding(
-                            get: { store.settings.autoPasteEnabled },
-                            set: { store.updateAutoPasteEnabled($0) }
-                        ))
-                    }
-                    Toggle("Show App in Dock", isOn: Binding(
-                        get: { store.settings.showInDock },
-                        set: { store.updateShowInDock($0) }
-                    ))
-                    Divider()
-                    if store.hudBarOrigin != nil {
-                        Button("Reset Control Bar Position") {
-                            store.commitHudBarOrigin(nil)
-                        }
-                        Divider()
-                    }
-                    Button("Quit Summon", role: .destructive) {
-                        NSApp.terminate(nil)
-                    }
-                } label: {
-                    ZStack(alignment: .topTrailing) {
-                        Image(systemName: "ellipsis")
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(theme.textSecondary)
-                            .frame(width: 22, height: 22)
-                            .contentShape(Circle())
-                        if store.hasSyncAttentionIndicator {
-                            Circle()
-                                .fill(Color.orange)
-                                .frame(width: 6, height: 6)
-                                .offset(x: -1, y: 1)
-                        }
-                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .summonTooltip(store.hasSyncAttentionIndicator ? "App menu (sync attention needed)" : "App menu")
+                    .accessibilityLabel("Summon menu")
+                    .accessibilityValue(store.hasSyncAttentionIndicator ? "Sync attention needed" : "")
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .summonTooltip(store.hasSyncAttentionIndicator ? "App menu (sync attention needed)" : "App menu")
-                .accessibilityLabel("Summon menu")
-                .accessibilityValue(store.hasSyncAttentionIndicator ? "Sync attention needed" : "")
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .adaptiveGlassControl(cornerRadius: 999)
-            .background(
-                GeometryReader { geo in
-                    Color.clear
-                        .onAppear {
-                            updateMeasuredBarSize(geo.size)
-                        }
-                        .onChange(of: geo.size) { _, newSize in
-                            updateMeasuredBarSize(newSize)
-                        }
-                }
-            )
+                .padding(.horizontal, 6)
+                .padding(.vertical, 5)
+                .frame(minHeight: 38)
+                .adaptiveGlassControl(cornerRadius: LumenTokens.radiusHud)
+                .background(
+                    GeometryReader { geo in
+                        Color.clear
+                            .onAppear {
+                                updateMeasuredBarSize(geo.size)
+                            }
+                            .onChange(of: geo.size) { _, newSize in
+                                updateMeasuredBarSize(newSize)
+                            }
+                    }
+                )
             } // PositionOffsetShell
 
             // 2. Centered Status Pills, Auto-Profile Badge, Toasts & Error Banners
@@ -792,33 +823,33 @@ private struct OverlayTopChromeLayer: View {
                         ProgressView()
                             .controlSize(.small)
                         Text("Preparing snippet text…")
-                            .font(.system(size: 12.5, weight: .medium))
+                            .font(LumenFontRegistry.uiFont(size: 12, weight: .medium))
                             .foregroundStyle(theme.textPrimary)
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .adaptiveGlassControl(cornerRadius: 999)
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 7)
+                    .adaptiveGlassControl(cornerRadius: LumenTokens.radiusHud)
                 }
 
                 if store.isPeekingOverlay {
                     HStack(spacing: 6) {
                         Image(systemName: "eye")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(theme.accent)
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(theme.iconAccent)
                         Text("Peeking · release to hide")
-                            .font(.system(size: 12.5, weight: .semibold))
+                            .font(LumenFontRegistry.uiFont(size: 12, weight: .semibold))
                             .foregroundStyle(theme.textPrimary)
                     }
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, 13)
                     .padding(.vertical, 7)
-                    .adaptiveGlassControl(cornerRadius: 999)
+                    .adaptiveGlassControl(cornerRadius: LumenTokens.radiusHud)
                 }
 
                 if store.isProfileLocked || !(store.autoSwitchedAppName ?? "").isEmpty {
                     HStack(spacing: 7) {
                         if store.isProfileLocked {
                             Image(systemName: "lock.fill")
-                                .font(.system(size: 11, weight: .semibold))
+                                .font(.system(size: 10.5, weight: .semibold))
                                 .foregroundStyle(.orange)
                         } else {
                             InstalledAppIconView(
@@ -832,21 +863,21 @@ private struct OverlayTopChromeLayer: View {
                                 ? "Profile Locked"
                                 : "Auto · \(store.autoSwitchedAppName ?? "")"
                         )
-                            .font(.system(size: 11.5, weight: .medium))
+                            .font(LumenFontRegistry.uiFont(size: 11.5, weight: .medium))
                             .foregroundStyle(theme.textPrimary)
                         Button {
                             store.isProfileLocked.toggle()
                         } label: {
                             Label(store.isProfileLocked ? "Unlock" : "Lock Profile", systemImage: store.isProfileLocked ? "lock.open" : "lock.fill")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(store.isProfileLocked ? .orange : theme.accent)
+                                .font(LumenFontRegistry.uiFont(size: 11, weight: .semibold))
+                                .foregroundStyle(store.isProfileLocked ? .orange : theme.iconAccent)
                         }
                         .buttonStyle(.plain)
                         .summonTooltip(store.isProfileLocked ? "Resume automatic app profile switching" : "Keep this profile active while switching apps")
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
-                    .adaptiveGlassControl(cornerRadius: 999)
+                    .adaptiveGlassControl(cornerRadius: LumenTokens.radiusHud)
                 }
 
                 if let toast = store.copiedToast {
@@ -857,36 +888,34 @@ private struct OverlayTopChromeLayer: View {
                         ?? "\(willAutoPaste ? "Pasting" : "Copied") “\(UnicodeDisplayLimiter.truncate(toast.cardTitle, maxGraphemes: 32))”"
                     HStack(spacing: 7) {
                         Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(theme.accent)
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundStyle(theme.iconAccent)
                         Text(displayMessage)
-                            .font(.system(size: 13, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
+                            .font(LumenFontRegistry.uiFont(size: 12.5, weight: .semibold))
                             .foregroundStyle(theme.textPrimary)
                             .lineLimit(2)
                     }
-                    .padding(.horizontal, 15)
+                    .padding(.horizontal, 14)
                     .padding(.vertical, 8)
-                    .adaptiveGlassControl(cornerRadius: 999)
+                    .adaptiveGlassControl(cornerRadius: LumenTokens.radiusHud)
                     .accessibilityLabel(toast.customMessage ?? "\(willAutoPaste ? "Pasting" : "Copied") \(toast.cardTitle)")
                 }
 
                 if let undoToast = store.undoRestoreToast {
                     HStack(spacing: 10) {
                         Image(systemName: "clock.arrow.circlepath")
-                            .foregroundStyle(theme.accent)
+                            .foregroundStyle(theme.iconAccent)
                         Text(undoToast.message)
-                            .font(.system(size: 12.5, weight: .medium))
+                            .font(LumenFontRegistry.uiFont(size: 12, weight: .medium))
                             .foregroundStyle(theme.textPrimary)
                         Button("Undo") {
                             store.undoLastRevisionRestore()
                         }
-                        .controlSize(.small)
-                        .buttonStyle(.borderedProminent)
-                        .tint(theme.accent)
+                        .buttonStyle(SummonPrimaryButtonStyle(compact: true))
                     }
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .adaptiveGlassControl(cornerRadius: 999)
+                    .padding(.vertical, 7)
+                    .adaptiveGlassControl(cornerRadius: LumenTokens.radiusHud)
                 }
 
                 if let errorBanner = store.errorBanner {
@@ -940,8 +969,7 @@ private struct DismissibleNoticeBannerView: View {
                 .fixedSize(horizontal: false, vertical: true)
             if showRetrySave {
                 Button("Retry Save", action: onRetrySave)
-                    .controlSize(.small)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(SummonPrimaryButtonStyle(compact: true))
             }
             Button(action: onDismiss) {
                 Image(systemName: "xmark")
@@ -1405,6 +1433,7 @@ private struct DeleteCardConfirmationModalView: View {
     let card: Card
     let onConfirm: () -> Void
     let onCancel: () -> Void
+    @Environment(\.resolvedTheme) private var theme
 
     var body: some View {
         let trimmed = card.title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1412,30 +1441,38 @@ private struct DeleteCardConfirmationModalView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
                 Image(systemName: "trash.fill")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.red)
                     .frame(width: 28, height: 28)
-                    .background(Circle().fill(Color.red))
+                    .background(
+                        RoundedRectangle(cornerRadius: LumenTokens.radiusControl, style: .continuous)
+                            .fill(Color.red.opacity(theme.isDark ? 0.18 : 0.10))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: LumenTokens.radiusControl, style: .continuous)
+                            .strokeBorder(Color.red.opacity(0.28), lineWidth: 1)
+                    )
                 Text(headline)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(LumenFontRegistry.displayFont(size: 15, traits: theme.traits, weight: .semibold))
+                    .foregroundStyle(theme.textPrimary)
                     .lineLimit(2)
             }
             Text("This removes the card and its canvas layout from this profile. Referenced child cards remain intact, and you can restore it from History & Trash.")
-                .font(.system(size: 12.5))
-                .foregroundStyle(.secondary)
-            HStack {
+                .font(LumenFontRegistry.uiFont(size: 12.5))
+                .foregroundStyle(theme.textSecondary)
+            HStack(spacing: 8) {
                 Spacer()
                 Button("Cancel", action: onCancel)
+                    .buttonStyle(SummonSecondaryButtonStyle())
                     .keyboardShortcut(.cancelAction)
                 Button("Delete Card", role: .destructive, action: onConfirm)
-                    .buttonStyle(.borderedProminent)
-                    .tint(.red)
+                    .buttonStyle(SummonDestructiveButtonStyle())
                     .keyboardShortcut(.defaultAction)
             }
         }
         .padding(18)
-        .frame(width: 376)
-        .contentPanelSurface(cornerRadius: 16, elevation: 26, isFocused: true)
+        .frame(width: 380)
+        .contentPanelSurface(cornerRadius: max(10, theme.traits.panelCornerRadius), elevation: 26, isFocused: true)
     }
 }
 
@@ -1449,39 +1486,47 @@ private struct DeleteBlockedModalView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("Cannot Delete Referenced Card", systemImage: "exclamationmark.triangle.fill")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.orange)
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                Text("Cannot Delete Referenced Card")
+                    .font(LumenFontRegistry.displayFont(size: 15, traits: theme.traits, weight: .semibold))
+                    .foregroundStyle(theme.textPrimary)
+            }
 
             Text("“\(cardTitle)” is referenced by \(parents.count) \(parents.count == 1 ? "card" : "cards"). Remove or replace those references first, or hide its dedicated card from the canvas instead.")
-                .font(.system(size: 12.5))
-                .foregroundStyle(.secondary)
+                .font(LumenFontRegistry.uiFont(size: 12.5))
+                .foregroundStyle(theme.textSecondary)
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 5) {
                     ForEach(parents) { entry in
                         Button {
                             onOpenParent(entry.parentCard.id)
                         } label: {
                             HStack {
                                 Text(entry.parentCard.title)
-                                    .font(.system(size: 13, weight: .medium))
-                                    .foregroundStyle(.primary)
+                                    .font(LumenFontRegistry.uiFont(size: 12.5, weight: .medium))
+                                    .foregroundStyle(theme.textPrimary)
                                 if entry.occurrenceCount > 1 {
                                     Text("×\(entry.occurrenceCount)")
-                                        .font(.system(size: 11, weight: .semibold))
-                                        .foregroundStyle(theme.accent)
+                                        .font(LumenFontRegistry.monoFont(size: 10.5, weight: .semibold))
+                                        .foregroundStyle(theme.iconAccent)
                                 }
                                 Spacer()
                                 Text("Open")
-                                    .font(.system(size: 11.5))
-                                    .foregroundStyle(theme.accent)
+                                    .font(LumenFontRegistry.monoFont(size: 11, weight: .medium))
+                                    .foregroundStyle(theme.iconAccent)
                             }
                             .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
+                            .padding(.vertical, 7)
                             .background(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(Color.primary.opacity(0.05))
+                                RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                                    .fill(theme.subtleFill)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                                    .strokeBorder(theme.border, lineWidth: 1)
                             )
                         }
                         .buttonStyle(.plain)
@@ -1490,16 +1535,17 @@ private struct DeleteBlockedModalView: View {
             }
             .frame(maxHeight: 160)
 
-            HStack {
+            HStack(spacing: 8) {
                 Button("Hide Dedicated Card", action: onHideInstead)
+                    .buttonStyle(SummonSecondaryButtonStyle())
                 Spacer()
                 Button("Close", action: onDismiss)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(SummonPrimaryButtonStyle())
             }
         }
         .padding(18)
         .frame(width: 420)
-        .contentPanelSurface(cornerRadius: 16, elevation: 22)
+        .contentPanelSurface(cornerRadius: max(10, theme.traits.panelCornerRadius), elevation: 22)
     }
 }
 
@@ -1507,25 +1553,41 @@ private struct LauncherConfirmModalView: View {
     let card: Card
     let onLaunch: () -> Void
     let onCancel: () -> Void
+    @Environment(\.resolvedTheme) private var theme
 
     var body: some View {
         let target = card.typePayload.launcherPayload?.target ?? ""
         VStack(alignment: .leading, spacing: 14) {
-            Label("Launch “\(card.title)”?", systemImage: "arrow.up.forward.app")
-                .font(.system(size: 15, weight: .semibold))
+            HStack(spacing: 8) {
+                LumenCardTypeIcon(cardType: .launcher, size: 15)
+                Text("Launch “\(card.title)”?")
+                    .font(LumenFontRegistry.displayFont(size: 15, traits: theme.traits, weight: .semibold))
+                    .foregroundStyle(theme.textPrimary)
+            }
             Text("This launcher will open:\n\(target)")
-                .font(.system(size: 12.5))
-                .foregroundStyle(.secondary)
+                .font(LumenFontRegistry.monoFont(size: 11.5, weight: .regular))
+                .foregroundStyle(theme.textSecondary)
                 .lineLimit(4)
-            HStack {
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                        .fill(theme.subtleFill)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                        .strokeBorder(theme.border, lineWidth: 1)
+                )
+            HStack(spacing: 8) {
                 Spacer()
                 Button("Cancel", action: onCancel)
+                    .buttonStyle(SummonSecondaryButtonStyle())
                 Button("Launch", action: onLaunch)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(SummonPrimaryButtonStyle())
             }
         }
         .padding(18)
         .frame(width: 380)
-        .contentPanelSurface(cornerRadius: 16, elevation: 22)
+        .contentPanelSurface(cornerRadius: max(10, theme.traits.panelCornerRadius), elevation: 22)
     }
 }

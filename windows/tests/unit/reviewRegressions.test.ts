@@ -46,10 +46,10 @@ afterEach(() => {
 });
 
 describe('Review regression guards (Windows)', () => {
-  it('validates all 5 bundled starter boards for canonical provider IDs, syntax, and comfortable card heights', () => {
+  it('validates all 8 bundled starter boards for canonical provider IDs, syntax, and comfortable card heights', () => {
     const boardsDir = path.resolve(__dirname, '../../resources/starter-boards');
     const files = fs.readdirSync(boardsDir).filter((f) => f.endsWith('.summon.json')).sort();
-    expect(files.length).toBe(5);
+    expect(files.length).toBe(8);
 
     for (const file of files) {
       const payload = inspectImportBytes(fs.readFileSync(path.join(boardsDir, file)));

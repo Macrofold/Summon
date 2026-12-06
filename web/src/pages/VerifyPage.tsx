@@ -1,3 +1,5 @@
+import { SummonLogoMark } from '../App';
+
 interface VerifyPageProps {
   onNavigate: (path: string) => void;
 }
@@ -7,10 +9,8 @@ export function VerifyPage({ onNavigate }: VerifyPageProps) {
     <main className="centered-page">
       <section className="auth-card" aria-labelledby="verify-heading">
         <div className="brand-mark">
-          <span className="brand-dot" aria-hidden="true">
-            S
-          </span>
-          <span>Summon</span>
+          <SummonLogoMark />
+          <span>summon</span>
         </div>
 
         <div className="stack-sm">

@@ -40,3 +40,20 @@ Summon builds on the following open-source libraries. Full license texts are inc
 | [jose](https://github.com/panva/jose) | MIT | OIDC / JWT verification (JWKS) |
 | [esbuild](https://github.com/evanw/esbuild) | MIT | Lambda bundle compilation |
 | [React, React DOM & Vite](https://github.com/facebook/react) | MIT | Hosted Web Account Portal (`web/`) |
+
+## Bundled Typography (macOS, Windows & Web)
+
+All bundled typefaces are licensed under the **SIL Open Font License, Version 1.1** (full license text bundled in `Summon/Resources/Fonts/FONT-LICENSES.txt`, `windows/src/renderer/assets/fonts/FONT-LICENSES.txt`, and `web/src/assets/fonts/FONT-LICENSES.txt`):
+
+| Typeface | License | Role in Lumen Design System |
+| --- | --- | --- |
+| Geist & Geist Mono | SIL OFL 1.1 | Primary UI, body, and uppercase monospace labels |
+| Space Grotesk | SIL OFL 1.1 | Lowercase `summon` brand wordmark |
+| Fraunces & Nunito | SIL OFL 1.1 | Golden Hour theme display & body typography |
+| JetBrains Mono | SIL OFL 1.1 | Gridline theme display typography |
+| Unbounded | SIL OFL 1.1 | Billboard theme display typography |
+| Syne | SIL OFL 1.1 | Gallery theme display typography |
+| Instrument Sans | SIL OFL 1.1 | Daylight theme display typography |
+| Newsreader | SIL OFL 1.1 | Quiet Page theme display & reading typography |
+| Crimson Pro | SIL OFL 1.1 | Compass theme display typography |
+| Cinzel | SIL OFL 1.1 | Elemental theme display typography |

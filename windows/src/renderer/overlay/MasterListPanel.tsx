@@ -12,6 +12,7 @@ import { SEARCH_TIER_LABEL, searchIndexedCards } from '../../shared/searchEngine
 import { CARD_TYPE_META, MIN_MASTER_LIST_SIZE, StoredRect } from '../../shared/types';
 import { IconGlyph } from '../components/IconGlyph';
 import { PlatformBrandBadge } from '../components/InstantTooltip';
+import { SummonLogoKeyMark } from '../components/SummonBrandMark';
 import { useCanvasStore } from '../store/useCanvasStore';
 import { useResolvedTheme } from '../theme/ThemeProvider';
 import { EdgeResizeOverlay } from './EdgeResizeOverlay';
@@ -195,6 +196,7 @@ export const MasterListPanel: React.FC = () => {
         onPointerCancel={cancelDrag}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <SummonLogoKeyMark size={22} />
           <select
             aria-label="Active Profile"
             value={activeProfileId}
@@ -429,8 +431,19 @@ export const MasterListPanel: React.FC = () => {
                         width: 22,
                         height: 22,
                         borderRadius: 6,
-                        background: resolveCardColors(card, resolvedTheme.isDark).backgroundHex,
-                        color: resolveCardColors(card, resolvedTheme.isDark).foregroundHex,
+                        background: resolveCardColors(card, resolvedTheme.isDark, {
+                          lightBg: resolvedTheme.theme.light.panelSurfaceHex,
+                          lightFg: resolvedTheme.theme.light.textPrimaryHex,
+                          darkBg: resolvedTheme.theme.dark.panelSurfaceHex,
+                          darkFg: resolvedTheme.theme.dark.textPrimaryHex,
+                        }).backgroundHex,
+                        color: resolveCardColors(card, resolvedTheme.isDark, {
+                          lightBg: resolvedTheme.theme.light.panelSurfaceHex,
+                          lightFg: resolvedTheme.theme.light.textPrimaryHex,
+                          darkBg: resolvedTheme.theme.dark.panelSurfaceHex,
+                          darkFg: resolvedTheme.theme.dark.textPrimaryHex,
+                        }).foregroundHex,
+                        border: '1px solid var(--border)',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',

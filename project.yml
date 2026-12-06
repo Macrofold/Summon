@@ -55,7 +55,11 @@ targets:
           - "Resources/Summon.unsigned.entitlements"
           - "Resources/SummonDirect.unsigned.entitlements"
           - "Resources/StarterBoards"
+          - "Resources/Fonts"
       - path: Summon/Resources/StarterBoards
+        type: folder
+        buildPhase: resources
+      - path: Summon/Resources/Fonts
         type: folder
         buildPhase: resources
     settings:
@@ -102,7 +106,11 @@ targets:
           - "Resources/Summon.unsigned.entitlements"
           - "Resources/SummonDirect.unsigned.entitlements"
           - "Resources/StarterBoards"
+          - "Resources/Fonts"
       - path: Summon/Resources/StarterBoards
+        type: folder
+        buildPhase: resources
+      - path: Summon/Resources/Fonts
         type: folder
         buildPhase: resources
     settings:

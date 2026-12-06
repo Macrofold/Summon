@@ -528,8 +528,8 @@ struct ScratchpadCardBodyView: View {
                     }
                 } label: {
                     Image(systemName: locked ? "lock.fill" : "lock.open")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(locked ? theme.accent : foregroundColor.opacity(0.68))
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(locked ? theme.iconAccent : foregroundColor.opacity(0.65))
                 }
                 .buttonStyle(.plain)
                 .summonTooltip(locked ? "Unlock note" : "Lock note (Read-Only)")
@@ -549,8 +549,8 @@ struct ScratchpadCardBodyView: View {
                     }
                 } label: {
                     Image(systemName: copiedCheckmark ? "checkmark" : "doc.on.doc")
-                        .font(.system(size: 10.5, weight: copiedCheckmark ? .bold : .regular))
-                        .foregroundStyle(copiedCheckmark ? Color.green : foregroundColor.opacity(0.74))
+                        .font(.system(size: 10, weight: copiedCheckmark ? .bold : .regular))
+                        .foregroundStyle(copiedCheckmark ? Color.green : foregroundColor.opacity(0.72))
                         .contentTransition(.symbolEffect(.replace))
                         .symbolEffect(.bounce, value: copiedCheckmark)
                 }
@@ -569,17 +569,19 @@ struct ScratchpadCardBodyView: View {
                     }
                 } label: {
                     HStack(spacing: 1.5) {
-                        Text("M")
-                            .font(.system(size: 9, weight: .bold, design: .rounded))
-                        Image(systemName: "arrow.down")
-                            .font(.system(size: 7.5, weight: .bold))
+                        Text("MD")
+                            .font(LumenFontRegistry.monoFont(size: 8.5, weight: .semibold))
                     }
                     .foregroundStyle(showRawMarkdown ? theme.accentText : foregroundColor.opacity(0.72))
-                    .padding(.horizontal, 4.5)
+                    .padding(.horizontal, 5)
                     .padding(.vertical, 1.5)
                     .background(
-                        RoundedRectangle(cornerRadius: 4, style: .continuous)
-                            .fill(showRawMarkdown ? theme.accent : foregroundColor.opacity(0.10))
+                        RoundedRectangle(cornerRadius: LumenTokens.radiusChip, style: .continuous)
+                            .fill(showRawMarkdown ? theme.accent : foregroundColor.opacity(0.07))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: LumenTokens.radiusChip, style: .continuous)
+                            .strokeBorder(showRawMarkdown ? Color.clear : foregroundColor.opacity(0.14), lineWidth: 0.8)
                     )
                 }
                 .buttonStyle(.plain)
@@ -591,17 +593,19 @@ struct ScratchpadCardBodyView: View {
                 Spacer()
 
                 if locked {
-                    Text("Read-Only")
-                        .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundStyle(foregroundColor.opacity(0.6))
+                    Text("READ-ONLY")
+                        .font(LumenFontRegistry.monoFont(size: 9, weight: .medium))
+                        .tracking(0.5)
+                        .foregroundStyle(foregroundColor.opacity(0.55))
                 } else if showRawMarkdown {
-                    Text("Raw Markdown")
-                        .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                    Text("RAW MD")
+                        .font(LumenFontRegistry.monoFont(size: 9, weight: .medium))
+                        .tracking(0.5)
                         .foregroundStyle(foregroundColor.opacity(0.55))
                 }
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3.5)
+            .padding(.horizontal, LumenTokens.spaceCard)
+            .padding(.vertical, 4)
 
             // Calm Contextual Formatting Toolbar (shown only while focused & unlocked)
             if !locked && (showPermanentToolbar || isFocused) {
@@ -677,8 +681,7 @@ struct ScratchpadCardBodyView: View {
                         get: { linkState.url },
                         set: { linkPopoverState = (linkState.rawRange, linkState.label, $0) }
                     ))
-                    .textFieldStyle(.roundedBorder)
-                    .controlSize(.small)
+                    .summonInputWell(horizontalPadding: 8, verticalPadding: 4)
                     .focused($isLinkFieldFocused)
                     .onAppear { isLinkFieldFocused = true }
                     .onSubmit { insertPendingLink(linkState) }
@@ -687,18 +690,18 @@ struct ScratchpadCardBodyView: View {
                     Button("Apply") {
                         insertPendingLink(linkState)
                     }
-                    .controlSize(.small)
+                    .buttonStyle(SummonPrimaryButtonStyle(compact: true))
 
                     if !showRawMarkdown && activeFormatting.link {
                         Button("Remove") {
                             webController.applyLink(url: "")
                             linkPopoverState = nil
                         }
-                        .controlSize(.small)
+                        .buttonStyle(SummonDestructiveButtonStyle(compact: true))
                     }
 
                     Button("Cancel") { linkPopoverState = nil }
-                        .controlSize(.small)
+                        .buttonStyle(SummonSecondaryButtonStyle(compact: true))
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)

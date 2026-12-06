@@ -58,7 +58,7 @@ struct AIQuickChatWindowView: View {
             subOrder: store.floatingWindowZOrderIndex(for: .aiChatWindow(card.id)),
             baseFrame: adaptedFrame,
             minSize: AIChatPayload.minimumExpandedSize,
-            cornerRadius: 15,
+            cornerRadius: max(10, theme.traits.panelCornerRadius),
             elevation: 26,
             margin: 12,
             onCommitFrame: { finalFrame in
@@ -190,8 +190,7 @@ struct AIQuickChatWindowView: View {
                                 Button("Start New Session") {
                                     Task { await requestEndOrRestart(restartAfter: true) }
                                 }
-                                .buttonStyle(.borderedProminent)
-                                .controlSize(.small)
+                                .buttonStyle(SummonPrimaryButtonStyle(compact: true))
                             }
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .padding(24)

@@ -31,10 +31,11 @@ struct IconPickerPopoverView: View {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(theme.textTertiary)
                 TextField("Search icons (e.g. code, review, note)…", text: $searchQuery)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 13))
+                    .font(LumenFontRegistry.uiFont(size: 13))
+                    .foregroundStyle(theme.textPrimary)
                     .focused($isSearchFocused)
                     .onSubmit {
                         if items.indices.contains(focusedIndex) {
@@ -46,22 +47,13 @@ struct IconPickerPopoverView: View {
                         searchQuery = ""
                     } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(theme.textTertiary)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Clear icon search")
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(
-                RoundedRectangle(cornerRadius: theme.traits.controlCornerRadius, style: .continuous)
-                    .fill(theme.inputBackground)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: theme.traits.controlCornerRadius, style: .continuous)
-                    .strokeBorder(theme.border, lineWidth: 1)
-            )
+            .summonInputWell(isFocused: isSearchFocused)
 
             // Curated categories (§6.3)
             ScrollView(.horizontal, showsIndicators: false) {
@@ -73,13 +65,17 @@ struct IconPickerPopoverView: View {
                             focusedIndex = 0
                         } label: {
                             Text(category.rawValue)
-                                .font(.system(size: 11.5, weight: isActive ? .semibold : .regular))
+                                .font(LumenFontRegistry.uiFont(size: 11, weight: isActive ? .semibold : .medium))
                                 .foregroundStyle(isActive ? theme.accentText : theme.textPrimary)
                                 .padding(.horizontal, 9)
                                 .padding(.vertical, 4)
                                 .background(
-                                    Capsule()
+                                    RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
                                         .fill(isActive ? theme.accent : theme.subtleFill)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                                        .strokeBorder(isActive ? Color.clear : theme.border, lineWidth: 1)
                                 )
                         }
                         .buttonStyle(.plain)
@@ -181,13 +177,13 @@ struct IconPickerPopoverView: View {
                 Spacer()
 
                 Button("Cancel", action: onCancel)
+                    .buttonStyle(SummonSecondaryButtonStyle(compact: true))
                     .keyboardShortcut(.cancelAction)
-                    .controlSize(.small)
             }
         }
         .padding(12)
         .frame(width: 344)
-        .contentPanelSurface(cornerRadius: 14, elevation: 16)
+        .contentPanelSurface(cornerRadius: max(10, theme.traits.panelCornerRadius), elevation: 16)
         .onAppear {
             if let current = selectedSymbolName,
                let idx = items.firstIndex(where: { $0.name == current }) {

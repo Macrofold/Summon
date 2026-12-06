@@ -174,7 +174,6 @@ struct EmbeddedReferenceInlineView: View {
         let resolved = card?.resolvedColors(for: theme)
         let bgColor = resolved.map { ColorPalette.color(fromHex: $0.backgroundHex) } ?? Color(nsColor: .controlBackgroundColor)
         let fgColor = resolved.map { ColorPalette.color(fromHex: $0.foregroundHex) } ?? Color.primary
-        let borderColor = resolved.map { ColorPalette.subtleBorderColor(forBackgroundHex: $0.backgroundHex, increasedContrast: false) } ?? Color.red.opacity(0.6)
         let scale = store.settings.readingTextScale
 
         HStack(alignment: .center, spacing: 8) {
@@ -232,12 +231,15 @@ struct EmbeddedReferenceInlineView: View {
         .padding(.horizontal, 9)
         .padding(.vertical, 5)
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
                 .fill(bgColor)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(borderColor, lineWidth: 1)
+            RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                .stroke(
+                    card == nil ? Color.red.opacity(0.65) : theme.iconAccent.opacity(0.65),
+                    style: StrokeStyle(lineWidth: 1, dash: [3.5, 2.5])
+                )
         )
         .onHover { hovering in
             isHovering = hovering

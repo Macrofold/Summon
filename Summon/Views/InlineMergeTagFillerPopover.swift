@@ -170,7 +170,7 @@ struct InlineMergeTagFillerPopover: View {
             footerBar
         }
         .frame(minWidth: 460, idealWidth: 560, maxWidth: 640)
-        .contentPanelSurface(cornerRadius: 16, elevation: 24)
+        .contentPanelSurface(cornerRadius: max(10, theme.traits.panelCornerRadius), elevation: 24, isFocused: true)
         .onKeyPress(.escape) {
             if session.isSavingPreset {
                 session.isSavingPreset = false
@@ -189,11 +189,10 @@ struct InlineMergeTagFillerPopover: View {
 
     private var headerBar: some View {
         HStack(spacing: 10) {
-            Image(systemName: session.cardType.badgeIconName)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(theme.accent)
+            LumenCardTypeIcon(cardType: session.cardType, size: 14)
             Text(session.cardTitle)
-                .font(.system(size: 14, weight: .semibold))
+                .font(LumenFontRegistry.displayFont(size: 14.5, traits: theme.traits, weight: .semibold))
+                .foregroundStyle(theme.textPrimary)
                 .lineLimit(1)
 
             Spacer(minLength: 8)
@@ -296,21 +295,22 @@ struct InlineMergeTagFillerPopover: View {
     private var savePresetBar: some View {
         HStack(spacing: 8) {
             TextField("Preset name (e.g. Staging Deploy)…", text: $session.newPresetName)
-                .textFieldStyle(.roundedBorder)
-                .font(.system(size: 12))
+                .textFieldStyle(.plain)
+                .font(LumenFontRegistry.uiFont(size: 12))
+                .foregroundStyle(theme.textPrimary)
+                .summonInputWell(horizontalPadding: 8, verticalPadding: 5)
                 .onSubmit(commitNewPreset)
             Button("Save", action: commitNewPreset)
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
+                .buttonStyle(SummonPrimaryButtonStyle(compact: true))
                 .disabled(session.newPresetName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             Button("Cancel") {
                 session.isSavingPreset = false
             }
-            .controlSize(.small)
+            .buttonStyle(SummonSecondaryButtonStyle(compact: true))
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
-        .background(Color.primary.opacity(0.03))
+        .background(theme.subtleFill)
     }
 
     private var footerBar: some View {
@@ -318,24 +318,22 @@ struct InlineMergeTagFillerPopover: View {
             if let warnKey = session.emptyWarningKey,
                let field = session.document.fieldsByKey[warnKey] {
                 Label("“\(field.displayLabel)” is empty — press Enter again to leave blank", systemImage: "info.circle")
-                    .font(.system(size: 11.5))
+                    .font(LumenFontRegistry.uiFont(size: 11.5))
                     .foregroundStyle(.orange)
                     .lineLimit(1)
             } else {
                 Text("Tab to jump · ↓ recent · ⌘↵ submits multiline · Esc cancels")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
+                    .font(LumenFontRegistry.monoFont(size: 10, weight: .regular))
+                    .foregroundStyle(theme.textSecondary)
                     .lineLimit(1)
             }
             Spacer()
             Button("Cancel", action: session.onCancel)
-                .controlSize(.regular)
+                .buttonStyle(SummonSecondaryButtonStyle())
             Button(session.primaryActionLabel) {
                 session.attemptSubmit(skipAutoPaste: NSEvent.modifierFlags.contains(.option))
             }
-            .buttonStyle(.borderedProminent)
-            .tint(theme.accent)
-            .controlSize(.regular)
+            .buttonStyle(SummonPrimaryButtonStyle())
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)

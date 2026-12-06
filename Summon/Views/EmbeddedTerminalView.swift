@@ -43,7 +43,7 @@ struct EmbeddedTerminalView: NSViewRepresentable {
 
     private static func containerBackgroundColor(isDark: Bool) -> NSColor {
         isDark
-            ? NSColor(calibratedRed: 0.085, green: 0.095, blue: 0.130, alpha: 1.0)
+            ? NSColor(srgbRed: 14.0 / 255.0, green: 17.0 / 255.0, blue: 22.0 / 255.0, alpha: 1.0) // Lumen --term-bg #0E1116
             : NSColor(calibratedRed: 0.97, green: 0.97, blue: 0.98, alpha: 1.0)
     }
 
@@ -209,14 +209,14 @@ struct MiniTerminalPreviewView: View {
         .padding(.vertical, 7)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(SwiftUI.Color(red: 0.085, green: 0.095, blue: 0.130).opacity(0.96))
+            RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                .fill(LumenTokens.termBg)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
                 .strokeBorder(
-                    isRunning ? glowColor.opacity(0.55) : SwiftUI.Color.white.opacity(0.12),
-                    lineWidth: isRunning ? 1.1 : 0.75
+                    isRunning ? glowColor.opacity(0.60) : SwiftUI.Color.white.opacity(0.12),
+                    lineWidth: isRunning ? 1.1 : 1
                 )
         )
         .clipped()

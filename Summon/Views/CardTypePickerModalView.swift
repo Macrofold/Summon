@@ -165,10 +165,10 @@ struct CardTypePickerModalView: View {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("New Card")
-                        .font(.system(size: 15, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
+                        .font(LumenFontRegistry.displayFont(size: 16, traits: theme.traits, weight: .semibold))
                         .foregroundStyle(theme.textPrimary)
                     Text("Choose a card type for \(store.activeProfile.name)")
-                        .font(.system(size: 11.5))
+                        .font(LumenFontRegistry.uiFont(size: 11.5))
                         .foregroundStyle(theme.textSecondary)
                         .lineLimit(1)
                 }
@@ -182,7 +182,7 @@ struct CardTypePickerModalView: View {
 
                     TextField("Filter…", text: $query)
                         .textFieldStyle(.plain)
-                        .font(.system(size: 12.5))
+                        .font(LumenFontRegistry.uiFont(size: 12.5))
                         .foregroundStyle(theme.textPrimary)
                         .frame(width: 132)
                         .focused($isSearchFocused)
@@ -203,25 +203,13 @@ struct CardTypePickerModalView: View {
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.horizontal, 9)
-                .padding(.vertical, 6)
-                .background(
-                    RoundedRectangle(cornerRadius: max(7, theme.traits.controlCornerRadius - 1), style: .continuous)
-                        .fill(theme.inputBackground.opacity(theme.isDark ? 0.72 : 0.88))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: max(7, theme.traits.controlCornerRadius - 1), style: .continuous)
-                        .strokeBorder(theme.border, lineWidth: 0.9)
-                )
+                .summonInputWell(isFocused: isSearchFocused, horizontalPadding: 9, verticalPadding: 6)
 
                 Button(action: onDismiss) {
                     Image(systemName: "xmark")
                         .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(theme.textSecondary)
-                        .frame(width: 24, height: 24)
-                        .background(Circle().fill(theme.subtleFill))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SummonGhostIconButtonStyle(size: 26))
                 .accessibilityLabel("Cancel new card")
             }
 
@@ -475,14 +463,14 @@ struct CardTypePickerModalView: View {
             // Footer: Cancel + Create Card
             HStack(spacing: 10) {
                 Button("Cancel", action: onDismiss)
-                    .controlSize(.regular)
+                    .buttonStyle(SummonSecondaryButtonStyle())
 
                 Spacer()
 
                 HStack(spacing: 4) {
                     keycap("⌘↵")
                     Text("Create")
-                        .font(.system(size: 10.5))
+                        .font(LumenFontRegistry.monoFont(size: 10, weight: .regular))
                         .foregroundStyle(theme.textTertiary)
                 }
 
@@ -490,18 +478,15 @@ struct CardTypePickerModalView: View {
                     submitCreateCard(ofType: type)
                 } label: {
                     Label("Create \(type.displayName)", systemImage: "plus")
-                        .font(.system(size: 12.5, weight: .semibold))
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(theme.accent)
-                .controlSize(.regular)
+                .buttonStyle(SummonPrimaryButtonStyle())
                 .keyboardShortcut(.return, modifiers: .command)
             }
         }
         .padding(18)
         .frame(width: modalWidth)
         .fixedSize(horizontal: false, vertical: true)
-        .contentPanelSurface(cornerRadius: max(16, theme.traits.panelCornerRadius), elevation: 26, isFocused: true)
+        .contentPanelSurface(cornerRadius: max(10, theme.traits.panelCornerRadius), elevation: 26, isFocused: true)
     }
 
     @ViewBuilder
@@ -640,11 +625,11 @@ struct CardTypePickerModalView: View {
                 if aiProviderId.hasPrefix("agent:") {
                     HStack(spacing: 6) {
                         TextField("Working directory (~)", text: $aiWorkingDirectory)
-                            .textFieldStyle(.roundedBorder)
+                            .summonInputWell()
                         Button("Choose…") {
                             pickDirectory { path in aiWorkingDirectory = TerminalPathNormalizer.normalizeForStorage(path) }
                         }
-                        .controlSize(.small)
+                        .buttonStyle(SummonSecondaryButtonStyle(compact: true))
                     }
                     Picker("Isolation", selection: $aiWorktreeMode) {
                         ForEach(AITaskWorktreeMode.allCases, id: \.self) { m in
@@ -704,11 +689,11 @@ struct CardTypePickerModalView: View {
                 }
                 HStack(spacing: 6) {
                     TextField("Working directory (~)", text: $aiWorkingDirectory)
-                        .textFieldStyle(.roundedBorder)
+                        .summonInputWell()
                     Button("Choose…") {
                         pickDirectory { path in aiWorkingDirectory = TerminalPathNormalizer.normalizeForStorage(path) }
                     }
-                    .controlSize(.small)
+                    .buttonStyle(SummonSecondaryButtonStyle(compact: true))
                 }
                 Toggle("Start each session in an isolated Git worktree", isOn: Binding(
                     get: { aiChatWorktreeMode == .isolatedWorktree },
@@ -716,7 +701,7 @@ struct CardTypePickerModalView: View {
                 ))
                 .toggleStyle(.switch)
                 TextField("Optional kickoff prompt or /command", text: $aiChatInitialPrompt)
-                    .textFieldStyle(.roundedBorder)
+                    .summonInputWell()
             }
             .padding(10)
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.035)))
@@ -805,7 +790,7 @@ struct CardTypePickerModalView: View {
                 } else {
                     HStack(spacing: 6) {
                         TextField(launcherKind == .url ? "https://..." : (launcherKind == .appleShortcut ? "Exact Shortcut name" : "~/Projects or /Applications/App.app"), text: $launcherTarget)
-                            .textFieldStyle(.roundedBorder)
+                            .summonInputWell()
                         if launcherKind == .openTarget {
                             Button("Choose…") {
                                 let panel = NSOpenPanel()
@@ -816,7 +801,7 @@ struct CardTypePickerModalView: View {
                                     launcherTarget = TerminalPathNormalizer.normalizeForStorage(url.path)
                                 }
                             }
-                            .controlSize(.small)
+                            .buttonStyle(SummonSecondaryButtonStyle(compact: true))
                         }
                     }
                 }

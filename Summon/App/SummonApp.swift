@@ -33,6 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        LumenFontRegistry.registerBundledFontsIfNeeded()
         // Keep app out of Dock so floating overlays layer over full-screen Spaces cleanly (§4.1, §4.3)
         NSApp.setActivationPolicy(.accessory)
         installStandardMainMenu()

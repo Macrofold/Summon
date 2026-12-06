@@ -83,33 +83,40 @@ struct DedicatedCardView: View {
                             isFocused: isFocused
                         )
                     } else if showInlineScratchpad || showInlineChecklist || showInlineFileBoard {
-                        VStack(spacing: 0) {
-                            // Centered inline-editable title header (hover reveals pen icon; empty optional titles stay uncluttered until hovered).
-                            ZStack {
-                                cardDragHitOverlay(activateOnClick: false)
+                        let hasTitle = !card.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        VStack(alignment: .leading, spacing: 0) {
+                            // Top Lumen header drag bar (clears top-left `[Icon] TYPE` badge & top-right Pin/Edit controls)
+                            cardDragHitOverlay(activateOnClick: false)
+                                .frame(height: isCompact ? 24 : 28)
+                                .contentShape(Rectangle())
+                                .onHover { isHoveringFocusBar = $0 }
 
+                            // Crisp left-aligned inline-editable title in theme's display font
+                            // (hides cleanly when blank & unhovered so blank-title notes stay clutter-free)
+                            if hasTitle || isHoveringFocusBar || isEditingTitle {
                                 InlineEditableCardTitleView(
                                     title: card.title,
                                     placeholder: "Add title…",
                                     foregroundColor: fgColor,
-                                    font: .system(size: 12.5, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign),
-                                    alignment: .center,
+                                    font: LumenFontRegistry.displayFont(size: 14, traits: theme.traits),
+                                    alignment: .leading,
                                     lineLimit: 1,
-                                    maxFieldWidth: max(80, size.width - 104),
+                                    maxFieldWidth: max(80, size.width - 28),
                                     isParentHeaderHovered: isHoveringFocusBar,
                                     showEmptyHintOnHover: true,
                                     allowEmptyCommit: allowsBlankTitle,
-                                    opacityWhenIdle: isFocused ? 1.0 : 0.78,
+                                    opacityWhenIdle: isFocused ? 1.0 : 0.92,
                                     isEditing: $isEditingTitle,
                                     onCommit: { store.updateCardTitle(cardId: card.id, rawInput: $0) }
                                 )
-                                .padding(.horizontal, 42)
+                                .padding(.horizontal, LumenTokens.spaceCard)
+                                .padding(.bottom, 5)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                                .onHover { isHoveringFocusBar = $0 }
                             }
-                            .frame(height: isCompact ? 30 : 34)
-                            .contentShape(Rectangle())
-                            .onHover { isHoveringFocusBar = $0 }
 
-                            Divider().opacity(0.22)
+                            Divider().overlay(fgColor.opacity(0.10))
 
                             if showInlineScratchpad {
                                 ScratchpadCardBodyView(card: card, store: store, foregroundColor: fgColor, showPermanentToolbar: false)
@@ -128,7 +135,7 @@ struct DedicatedCardView: View {
                                         title: card.title,
                                         placeholder: "Card title…",
                                         foregroundColor: fgColor,
-                                        font: .system(size: isCompact ? 12.5 : 14.5, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign),
+                                        font: LumenFontRegistry.displayFont(size: isCompact ? 13 : 15, traits: theme.traits),
                                         alignment: .center,
                                         lineLimit: 1,
                                         maxFieldWidth: max(80, size.width - 32),
@@ -191,12 +198,19 @@ struct DedicatedCardView: View {
                                                 Image(systemName: "pencil")
                                                     .font(.system(size: 8.5, weight: .semibold))
                                                 Text("Rename")
-                                                    .font(.system(size: 9.5, weight: .semibold))
+                                                    .font(LumenFontRegistry.monoFont(size: 9.5, weight: .medium))
                                             }
                                             .foregroundStyle(fgColor.opacity(0.84))
-                                            .padding(.horizontal, 6)
+                                            .padding(.horizontal, 6.5)
                                             .padding(.vertical, 2)
-                                            .background(Capsule().fill(fgColor.opacity(0.10)))
+                                            .background(
+                                                RoundedRectangle(cornerRadius: LumenTokens.radiusChip, style: .continuous)
+                                                    .fill(fgColor.opacity(0.08))
+                                            )
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: LumenTokens.radiusChip, style: .continuous)
+                                                    .strokeBorder(fgColor.opacity(0.14), lineWidth: 0.8)
+                                            )
                                         }
                                         .buttonStyle(.plain)
                                         .highPriorityGesture(TapGesture().onEnded {
@@ -270,38 +284,35 @@ struct DedicatedCardView: View {
                     )
                 }
 
-                // 3. Top-left Card Type corner badge + AI platform logo (brighter when focused, subtly faded when unfocused)
+                // 3. Top-left Lumen Card Type header (`[Icon] UPPERCASE TYPE`) + AI platform logo & status tags
                 let runtimeBadge = store.runtimeBadgeState(for: card)
-                HStack(spacing: 4) {
+                let showLumenTypeHeader = !isCompact && size.width >= 158
+                let effectiveIconColor = cardEffectiveIconAccent(for: card, theme: theme, foregroundColor: fgColor)
+                HStack(spacing: 5) {
                     CardTypeCornerBadgeView(
                         cardType: card.cardType,
                         foregroundColor: fgColor,
                         isRunning: isRunning,
                         runningGlowHex: runtimeBadge == .needsInput ? "#F59E0B" : store.settings.runningGlowColorHex,
                         isFocused: isFocused,
-                        compact: isCompact
+                        compact: isCompact,
+                        showTypeLabel: showLumenTypeHeader,
+                        iconAccentColor: effectiveIconColor
                     )
                     if let aiProviderId = cardAIProviderId {
-                        PlatformBrandLogoView(providerId: aiProviderId, size: isCompact ? 15 : 18)
-                            .opacity(isFocused ? 1.0 : 0.68)
+                        PlatformBrandLogoView(providerId: aiProviderId, size: isCompact ? 14 : 15)
+                            .opacity(isFocused ? 1.0 : 0.78)
                     }
                     if runtimeBadge == .needsInput && !isCompact {
-                        Text("Needs input")
-                            .font(.system(size: 9.5, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1.5)
-                            .background(Capsule().fill(Color.orange))
+                        SummonTagPill(text: "Needs input", tintColor: .orange)
                     } else if runtimeBadge == .finishedUnread && !isCompact {
-                        Text("✓ Ready")
-                            .font(.system(size: 9.5, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1.5)
-                            .background(Capsule().fill(theme.accent))
+                        SummonTagPill(text: "Ready", icon: "checkmark", tintColor: effectiveIconColor)
+                    } else if card.cardType == .scratchpad && card.typePayload.scratchpadPayload?.isLocked == true && !isCompact {
+                        SummonTagPill(text: "Locked")
                     }
                 }
-                .padding(isCompact ? 5 : 8)
+                .padding(.top, isCompact ? 5 : 8)
+                .padding(.leading, isCompact ? 5 : LumenTokens.spaceCard)
 
                 // 4. Top-right controls: Mini-Terminal actions (Pop-Out / Hide / Stop), Browser (↗), Pin & Edit buttons
                 HStack(spacing: 5) {
@@ -508,16 +519,16 @@ struct DedicatedCardView: View {
         isDestructive: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
-        let size: CGFloat = isCompact ? 20 : 23
+        let size: CGFloat = isCompact ? 20 : 22
+        let shape = RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: isCompact ? 9 : 10, weight: .semibold))
-                .foregroundStyle(isDestructive ? Color.red.opacity(0.92) : fgColor.opacity(0.90))
+                .foregroundStyle(isDestructive ? Color.red.opacity(0.92) : fgColor.opacity(0.86))
                 .frame(width: size, height: size)
-                .background(Circle().fill(bgColor.opacity(0.88)))
-                .overlay(Circle().strokeBorder((isDestructive ? Color.red : fgColor).opacity(0.24), lineWidth: 0.9))
-                .shadow(color: Color.black.opacity(0.12), radius: 3, y: 1)
-                .contentShape(Circle())
+                .background(shape.fill(bgColor.opacity(0.94)))
+                .overlay(shape.strokeBorder((isDestructive ? Color.red : fgColor).opacity(0.20), lineWidth: 1))
+                .contentShape(shape)
         }
         .buttonStyle(.plain)
         .highPriorityGesture(TapGesture().onEnded(action))
@@ -527,18 +538,18 @@ struct DedicatedCardView: View {
 
     @ViewBuilder
     private func openInSystemBrowserButton(isCompact: Bool) -> some View {
-        let size: CGFloat = isCompact ? 21 : 25
+        let size: CGFloat = isCompact ? 20 : 23
+        let shape = RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
         Button {
             store.browserManager.openInSystemBrowser(card: card)
         } label: {
             Image(systemName: "arrow.up.right")
-                .font(.system(size: isCompact ? 9.5 : 11, weight: .semibold))
-                .foregroundStyle(fgColor.opacity(0.85))
+                .font(.system(size: isCompact ? 9.5 : 10.5, weight: .semibold))
+                .foregroundStyle(fgColor.opacity(0.84))
                 .frame(width: size, height: size)
-                .background(Circle().fill(bgColor.opacity(0.86)))
-                .overlay(Circle().strokeBorder(fgColor.opacity(0.20), lineWidth: 0.9))
-                .shadow(color: Color.black.opacity(0.10), radius: 3, y: 1)
-                .contentShape(Circle())
+                .background(shape.fill(bgColor.opacity(0.94)))
+                .overlay(shape.strokeBorder(fgColor.opacity(0.18), lineWidth: 1))
+                .contentShape(shape)
         }
         .buttonStyle(.plain)
         .highPriorityGesture(TapGesture().onEnded {
@@ -550,18 +561,19 @@ struct DedicatedCardView: View {
 
     @ViewBuilder
     private func pinButton(isCompact: Bool) -> some View {
-        let size: CGFloat = isCompact ? 21 : 25
+        let size: CGFloat = isCompact ? 20 : 23
+        let shape = RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
         Button {
             store.onTogglePinCard?(card.id)
         } label: {
             Image(systemName: "pin")
-                .font(.system(size: isCompact ? 9.5 : 11, weight: .semibold))
-                .foregroundStyle(fgColor.opacity(0.92))
+                .font(.system(size: isCompact ? 9.5 : 10.5, weight: .semibold))
+                .foregroundStyle(fgColor.opacity(0.88))
                 .frame(width: size, height: size)
-                .background(Circle().fill(bgColor.opacity(0.88)))
-                .overlay(Circle().strokeBorder(fgColor.opacity(0.22), lineWidth: 1))
-                .shadow(color: Color.black.opacity(0.14), radius: 4, y: 1.5)
-                .contentShape(Circle())
+                .background(shape.fill(bgColor.opacity(0.94)))
+                .overlay(shape.strokeBorder(fgColor.opacity(0.18), lineWidth: 1))
+                .shadow(color: Color.black.opacity(0.08), radius: 3, y: 1)
+                .contentShape(shape)
         }
         .buttonStyle(.plain)
         .highPriorityGesture(TapGesture().onEnded {
@@ -573,18 +585,19 @@ struct DedicatedCardView: View {
 
     @ViewBuilder
     private func editButton(isCompact: Bool) -> some View {
-        let size: CGFloat = isCompact ? 21 : 25
+        let size: CGFloat = isCompact ? 20 : 23
+        let shape = RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
         Button {
             store.openEditor(for: card.id, pushCurrentToBackStack: false)
         } label: {
             Image(systemName: "pencil")
-                .font(.system(size: isCompact ? 9.5 : 11, weight: .semibold))
-                .foregroundStyle(fgColor.opacity(0.92))
+                .font(.system(size: isCompact ? 9.5 : 10.5, weight: .semibold))
+                .foregroundStyle(fgColor.opacity(0.88))
                 .frame(width: size, height: size)
-                .background(Circle().fill(bgColor.opacity(0.88)))
-                .overlay(Circle().strokeBorder(fgColor.opacity(0.22), lineWidth: 1))
-                .shadow(color: Color.black.opacity(0.14), radius: 4, y: 1.5)
-                .contentShape(Circle())
+                .background(shape.fill(bgColor.opacity(0.94)))
+                .overlay(shape.strokeBorder(fgColor.opacity(0.18), lineWidth: 1))
+                .shadow(color: Color.black.opacity(0.08), radius: 3, y: 1)
+                .contentShape(shape)
         }
         .buttonStyle(.plain)
         .highPriorityGesture(TapGesture().onEnded {
@@ -609,42 +622,42 @@ struct DedicatedCardView: View {
         let glowColor = ColorPalette.color(fromHex: store.settings.runningGlowColorHex)
 
         VStack(alignment: .leading, spacing: 6) {
-            // Draggable & clickable top header strip (centered inline-editable title with safe clearance from corner badge & right buttons)
-            ZStack {
-                cardDragHitOverlay(activateOnClick: false)
+            // Draggable top bar clearing top-left type badge & top-right mini-terminal buttons
+            cardDragHitOverlay(activateOnClick: false)
+                .frame(height: isCompact ? 20 : 24)
+                .contentShape(Rectangle())
+                .onHover { isHoveringFocusBar = $0 }
 
-                HStack(spacing: 6) {
-                    InlineEditableCardTitleView(
-                        title: card.title,
-                        placeholder: card.cardType.defaultTitle,
-                        foregroundColor: fgColor,
-                        font: .system(size: 12.5, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign),
-                        alignment: .center,
-                        lineLimit: 1,
-                        maxFieldWidth: max(70, size.width - (isCompact ? 116 : 168)),
-                        isParentHeaderHovered: isHoveringFocusBar,
-                        showEmptyHintOnHover: false,
-                        allowEmptyCommit: false,
-                        opacityWhenIdle: isFocused ? 1.0 : 0.78,
-                        isEditing: $isEditingTitle,
-                        onCommit: { store.updateCardTitle(cardId: card.id, rawInput: $0) }
-                    )
+            HStack(spacing: 6) {
+                InlineEditableCardTitleView(
+                    title: card.title,
+                    placeholder: card.cardType.defaultTitle,
+                    foregroundColor: fgColor,
+                    font: LumenFontRegistry.displayFont(size: 13.5, traits: theme.traits),
+                    alignment: .leading,
+                    lineLimit: 1,
+                    maxFieldWidth: max(70, size.width - 64),
+                    isParentHeaderHovered: isHoveringFocusBar,
+                    showEmptyHintOnHover: false,
+                    allowEmptyCommit: false,
+                    opacityWhenIdle: isFocused ? 1.0 : 0.88,
+                    isEditing: $isEditingTitle,
+                    onCommit: { store.updateCardTitle(cardId: card.id, rawInput: $0) }
+                )
 
-                    if isRunning, let proc = session.runningProcessName {
-                        Text(proc)
-                            .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(glowColor)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1.5)
-                            .background(Capsule().fill(glowColor.opacity(0.16)))
-                            .lineLimit(1)
-                            .allowsHitTesting(false)
-                    }
+                Spacer(minLength: 4)
+
+                if isRunning, let proc = session.runningProcessName {
+                    Text(proc)
+                        .font(LumenFontRegistry.monoFont(size: 9.5, weight: .medium))
+                        .foregroundStyle(glowColor)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1.5)
+                        .background(Capsule().fill(glowColor.opacity(0.16)))
+                        .lineLimit(1)
+                        .allowsHitTesting(false)
                 }
-                .padding(.leading, isCompact ? 30 : 38)
-                .padding(.trailing, isCompact ? 74 : 112)
             }
-            .frame(height: isCompact ? 28 : 32)
             .contentShape(Rectangle())
             .onHover { isHoveringFocusBar = $0 }
 
@@ -865,12 +878,15 @@ struct FloatingCardDescriptionView: View {
             gap: 10
         )
 
-        let corner = max(10, theme.traits.controlCornerRadius + 2)
-        VStack(alignment: .leading, spacing: 4) {
+        let corner: CGFloat = 7
+        let tipBg = theme.isDark ? ColorPalette.color(fromHex: "#20242D") : LumenTokens.tipBgLight
+        let tipBorder = theme.isDark ? Color.white.opacity(0.14) : Color.white.opacity(0.08)
+
+        VStack(alignment: .leading, spacing: 3) {
             if showTitleHeader {
                 Text(card.title)
-                    .font(.system(size: 12 * scale.multiplier, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
-                    .foregroundStyle(theme.textPrimary)
+                    .font(LumenFontRegistry.uiFont(size: 12 * scale.multiplier, weight: .semibold))
+                    .foregroundStyle(LumenTokens.tipInkLight)
                     .lineLimit(1)
             }
             if hasDesc {
@@ -883,18 +899,18 @@ struct FloatingCardDescriptionView: View {
                 }
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
         .frame(width: popoverRect.width, height: popoverRect.height, alignment: .topLeading)
-        // Lightweight GPU surface + path shadow (avoids allocating a fresh NSVisualEffectView blur layer on every card hover!)
+        // Lumen dark hover caption callout (`--tip-bg: #0E0F12`, `--tip-ink: #FFFFFF`, `7 px` radius)
         .background(
             RoundedRectangle(cornerRadius: corner, style: .continuous)
-                .fill(theme.panelSurface.opacity(0.96))
-                .shadow(color: Color.black.opacity(theme.isDark ? 0.38 : 0.14), radius: 12, y: 5)
+                .fill(tipBg)
+                .shadow(color: Color.black.opacity(theme.isDark ? 0.44 : 0.24), radius: 14, y: 6)
         )
         .overlay(
             RoundedRectangle(cornerRadius: corner, style: .continuous)
-                .strokeBorder(theme.border.opacity(0.85), lineWidth: 1)
+                .strokeBorder(tipBorder, lineWidth: 1)
                 .allowsHitTesting(false)
         )
         .allowsHitTesting(isLongScrollable)
@@ -911,8 +927,8 @@ struct FloatingCardDescriptionView: View {
     @ViewBuilder
     private func descriptionText(scale: ReadingTextScale) -> some View {
         Text(card.cardDescription)
-            .font(AppTypography.secondary(scale, traits: theme.traits))
-            .foregroundStyle(theme.textSecondary)
+            .font(LumenFontRegistry.uiFont(size: 12 * scale.multiplier, weight: .regular))
+            .foregroundStyle(LumenTokens.tipInkLight.opacity(0.92))
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)

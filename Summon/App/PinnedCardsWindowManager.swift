@@ -723,32 +723,38 @@ private struct PinnedCardContentView: View {
                                 isCompact: isCompact
                             )
                         } else {
-                            VStack(spacing: 0) {
-                                // Identical centered inline-editable title header matching Summon canvas cards
-                                ZStack {
-                                    PinnedWindowDragHeaderView()
+                            let hasTitle = !card.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            VStack(alignment: .leading, spacing: 0) {
+                                // Top Lumen drag bar clearing `[Icon] TYPE` + `PINNED` tag & right controls
+                                PinnedWindowDragHeaderView()
+                                    .frame(height: isCompact ? 24 : 28)
+                                    .contentShape(Rectangle())
+                                    .onHover { isHoveringFocusBar = $0 }
+
+                                if hasTitle || isHoveringFocusBar || isEditingTitle {
                                     InlineEditableCardTitleView(
                                         title: card.title,
                                         placeholder: "Add title…",
                                         foregroundColor: fgColor,
-                                        font: .system(size: 12.5, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign),
-                                        alignment: .center,
+                                        font: LumenFontRegistry.displayFont(size: 14, traits: theme.traits),
+                                        alignment: .leading,
                                         lineLimit: 1,
-                                        maxFieldWidth: max(80, geo.size.width - 104),
+                                        maxFieldWidth: max(80, geo.size.width - 28),
                                         isParentHeaderHovered: isHoveringFocusBar,
                                         showEmptyHintOnHover: true,
                                         allowEmptyCommit: allowsBlankTitle,
-                                        opacityWhenIdle: isPanelFocused ? 1.0 : 0.78,
+                                        opacityWhenIdle: isPanelFocused ? 1.0 : 0.90,
                                         isEditing: $isEditingTitle,
                                         onCommit: { store.updateCardTitle(cardId: card.id, rawInput: $0) }
                                     )
-                                    .padding(.horizontal, 42)
+                                    .padding(.horizontal, LumenTokens.spaceCard)
+                                    .padding(.bottom, 5)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(Rectangle())
+                                    .onHover { isHoveringFocusBar = $0 }
                                 }
-                                .frame(height: isCompact ? 30 : 34)
-                                .contentShape(Rectangle())
-                                .onHover { isHoveringFocusBar = $0 }
 
-                                Divider().opacity(0.22)
+                                Divider().overlay(fgColor.opacity(0.10))
 
                                 pinnedBody(for: card, fgColor: fgColor, bgColor: bgColor)
                                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -776,39 +782,48 @@ private struct PinnedCardContentView: View {
                         )
                     }
 
-                    // 2. Top-left Card Type corner badge + AI platform brand mark (exact same position & styling as Summon!)
-                    HStack(spacing: 4) {
+                    // 2. Top-left Lumen Card Type header + PINNED tag + AI brand mark
+                    let showLumenTypeHeader = !isCompact && geo.size.width >= 158
+                    let effectiveIconColor = cardEffectiveIconAccent(for: card, theme: theme, foregroundColor: fgColor)
+                    HStack(spacing: 5) {
                         CardTypeCornerBadgeView(
                             cardType: card.cardType,
                             foregroundColor: fgColor,
                             isRunning: isRunning,
                             runningGlowHex: store.settings.runningGlowColorHex,
                             isFocused: isPanelFocused || isHovering,
-                            compact: isCompact
+                            compact: isCompact,
+                            showTypeLabel: showLumenTypeHeader,
+                            iconAccentColor: effectiveIconColor
                         )
                         if let aiProviderId = cardAIProviderId(for: card) {
-                            PlatformBrandLogoView(providerId: aiProviderId, size: isCompact ? 15 : 18)
-                                .opacity((isPanelFocused || isHovering) ? 1.0 : 0.72)
+                            PlatformBrandLogoView(providerId: aiProviderId, size: isCompact ? 14 : 15)
+                                .opacity((isPanelFocused || isHovering) ? 1.0 : 0.78)
+                        }
+                        if !isCompact && geo.size.width >= 210 {
+                            SummonTagPill(text: "Pinned")
                         }
                     }
-                    .padding(isCompact ? 5 : 8)
+                    .padding(.top, isCompact ? 5 : 8)
+                    .padding(.leading, isCompact ? 5 : LumenTokens.spaceCard)
 
-                    // 3. Top-right hover-only buttons matching Summon's Browser ↗ / Pin / Edit layout
+                    // 3. Top-right hover-only Lumen hairline buttons
                     if (isHovering || card.cardType == .browser) && !isEditingTitle {
                         HStack(spacing: 5) {
                             Spacer()
                             if card.cardType == .browser {
-                                let size: CGFloat = isCompact ? 21 : 25
+                                let size: CGFloat = isCompact ? 20 : 23
+                                let shape = RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
                                 Button {
                                     store.browserManager.openInSystemBrowser(card: card)
                                 } label: {
                                     Image(systemName: "arrow.up.right")
-                                        .font(.system(size: isCompact ? 9.5 : 11, weight: .semibold))
-                                        .foregroundStyle(fgColor.opacity(0.85))
+                                        .font(.system(size: isCompact ? 9.5 : 10.5, weight: .semibold))
+                                        .foregroundStyle(fgColor.opacity(0.84))
                                         .frame(width: size, height: size)
-                                        .background(Circle().fill(bgColor.opacity(0.86)))
-                                        .overlay(Circle().strokeBorder(fgColor.opacity(0.20), lineWidth: 0.9))
-                                        .contentShape(Circle())
+                                        .background(shape.fill(bgColor.opacity(0.94)))
+                                        .overlay(shape.strokeBorder(fgColor.opacity(0.18), lineWidth: 1))
+                                        .contentShape(shape)
                                 }
                                 .buttonStyle(.plain)
                                 .summonTooltip("Open in default system browser")
@@ -887,19 +902,20 @@ private struct PinnedCardContentView: View {
 
     @ViewBuilder
     private func pinnedHeaderControls(card: Card, fgColor: Color, bgColor: Color, isCompact: Bool) -> some View {
-        let size: CGFloat = isCompact ? 21 : 25
+        let size: CGFloat = isCompact ? 20 : 23
+        let shape = RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
         HStack(spacing: 5) {
             Button {
                 manager.unpinCard(cardId: cardId)
             } label: {
                 Image(systemName: "pin.slash")
-                    .font(.system(size: isCompact ? 9.5 : 11, weight: .semibold))
-                    .foregroundStyle(fgColor.opacity(0.92))
+                    .font(.system(size: isCompact ? 9.5 : 10.5, weight: .semibold))
+                    .foregroundStyle(fgColor.opacity(0.88))
                     .frame(width: size, height: size)
-                    .background(Circle().fill(bgColor.opacity(0.88)))
-                    .overlay(Circle().strokeBorder(fgColor.opacity(0.22), lineWidth: 1))
-                    .shadow(color: Color.black.opacity(0.14), radius: 4, y: 1.5)
-                    .contentShape(Circle())
+                    .background(shape.fill(bgColor.opacity(0.94)))
+                    .overlay(shape.strokeBorder(fgColor.opacity(0.18), lineWidth: 1))
+                    .shadow(color: Color.black.opacity(0.08), radius: 3, y: 1)
+                    .contentShape(shape)
             }
             .buttonStyle(.plain)
             .summonTooltip("Unpin card", subtitle: "Returns this card to the Summon canvas")
@@ -909,13 +925,13 @@ private struct PinnedCardContentView: View {
                 store.openEditor(for: card.id, pushCurrentToBackStack: false)
             } label: {
                 Image(systemName: "pencil")
-                    .font(.system(size: isCompact ? 9.5 : 11, weight: .semibold))
-                    .foregroundStyle(fgColor.opacity(0.92))
+                    .font(.system(size: isCompact ? 9.5 : 10.5, weight: .semibold))
+                    .foregroundStyle(fgColor.opacity(0.88))
                     .frame(width: size, height: size)
-                    .background(Circle().fill(bgColor.opacity(0.88)))
-                    .overlay(Circle().strokeBorder(fgColor.opacity(0.22), lineWidth: 1))
-                    .shadow(color: Color.black.opacity(0.14), radius: 4, y: 1.5)
-                    .contentShape(Circle())
+                    .background(shape.fill(bgColor.opacity(0.94)))
+                    .overlay(shape.strokeBorder(fgColor.opacity(0.18), lineWidth: 1))
+                    .shadow(color: Color.black.opacity(0.08), radius: 3, y: 1)
+                    .contentShape(shape)
             }
             .buttonStyle(.plain)
             .summonTooltip("Edit “\(card.title)”")

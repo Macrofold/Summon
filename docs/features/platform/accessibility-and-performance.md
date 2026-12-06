@@ -51,7 +51,7 @@ Summon MUST observe and adapt immediately (without requiring a restart) to:
 - Scales readable text across the Card Editor, Master List, `@` Mention Picker results, Hover Descriptions, and Settings **without altering saved card dimensions or spatial layout positions on the canvas**.
 
 ### 2.5 Color Contrast Guarantees
-- All **18 built-in themes** MUST pass **WCAG 2.1 AA** contrast ratios (`≥ 4.5:1` for primary body text on panels/inputs, `≥ 3:1` for large text and UI boundaries) in **both Light and Dark modes**.
+- All **27 built-in themes** (9 Lumen Design System themes + 18 Classic themes) MUST pass **WCAG 2.1 AA** contrast ratios (`≥ 4.5:1` for primary body text on panels/inputs, `≥ 3:1` for large text and UI boundaries) in **both Light and Dark modes**.
 - All **10 curated card color presets** (`Porcelain` through `Forest`) pass WCAG AA text contrast between background and foreground colors.
 - When a user selects custom card background/foreground hex colors whose contrast ratio falls below `4.5:1`, the Card Editor displays an honest, non-blocking **Low Contrast** indicator (showing the ratio) without preventing the user from choosing their preferred color.
 

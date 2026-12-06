@@ -115,8 +115,9 @@ export const AISettingsTab: React.FC = () => {
       )}
 
       {/* 1. Subscription CLI Agents */}
-      <div style={{ padding: 12, borderRadius: 10, border: '1px solid var(--border)', background: 'var(--bg-subtle)', display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <div style={{ fontWeight: 700, fontSize: 13 }}>1. Subscription CLI Agents (Native Windows + WSL)</div>
+      <div className="summon-section-card">
+        <span className="summon-eyebrow">CLI Agents</span>
+        <div style={{ fontWeight: 700, fontSize: 13.5, fontFamily: 'var(--font-title)' }}>Subscription CLI Agents (Native Windows + WSL)</div>
         {(snapshot?.detectedCLIAgents ?? []).map((agent) => (
           <div key={agent.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, paddingTop: 4, borderTop: '1px solid var(--border)' }}>
             <div>

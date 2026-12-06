@@ -245,14 +245,14 @@ struct TokenMetricsFooterView: View {
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                     TextField("None", text: $budgetDraft)
-                        .textFieldStyle(.roundedBorder)
+                        .summonInputWell(horizontalPadding: 7, verticalPadding: 4)
                         .frame(width: 78)
                     Button("Set") {
                         let parsed = Int(budgetDraft.trimmingCharacters(in: .whitespacesAndNewlines))
                         let limit = (parsed ?? 0) > 0 ? parsed : nil
                         store.setTokenBudgetWarning(cardId: card.id, limit: limit)
                     }
-                    .controlSize(.small)
+                    .buttonStyle(SummonSecondaryButtonStyle(compact: true))
                 }
 
                 if rep.total.hasApproximatePlaceholders {
@@ -403,7 +403,7 @@ struct AITaskEditorSectionView: View {
 
                 HStack(spacing: 8) {
                     TextField("Working directory (~)", text: $workingDirText)
-                        .textFieldStyle(.roundedBorder)
+                        .summonInputWell()
                         .onChange(of: workingDirText) { _, val in
                             let normalized = TerminalPathNormalizer.normalizeForStorage(val)
                             guard !isHydrating, normalized != payload.workingDirectory else { return }
@@ -415,6 +415,7 @@ struct AITaskEditorSectionView: View {
                             mutatePayload { $0.workingDirectory = workingDirText }
                         }
                     }
+                    .buttonStyle(SummonSecondaryButtonStyle(compact: true))
                 }
 
                 Picker("Isolation", selection: Binding(
@@ -429,13 +430,13 @@ struct AITaskEditorSectionView: View {
                 if payload.worktreeMode == .isolatedWorktree {
                     HStack(spacing: 8) {
                         TextField("Base branch (main)", text: $baseBranchText)
-                            .textFieldStyle(.roundedBorder)
+                            .summonInputWell()
                             .onChange(of: baseBranchText) { _, val in
                                 guard !isHydrating, val != payload.baseBranch else { return }
                                 mutatePayload { $0.baseBranch = val }
                             }
                         TextField("Branch pattern", text: $branchPatternText)
-                            .textFieldStyle(.roundedBorder)
+                            .summonInputWell()
                             .onChange(of: branchPatternText) { _, val in
                                 guard !isHydrating, val != payload.branchPattern else { return }
                                 mutatePayload { $0.branchPattern = val }
@@ -447,7 +448,7 @@ struct AITaskEditorSectionView: View {
                     ))
                     .toggleStyle(.switch)
                     TextField("Optional post-worktree setup command (e.g. npm ci --prefer-offline)", text: $setupCommandText)
-                        .textFieldStyle(.roundedBorder)
+                        .summonInputWell()
                         .onChange(of: setupCommandText) { _, val in
                             guard !isHydrating, val != payload.setupCommand else { return }
                             mutatePayload { $0.setupCommand = val }
@@ -617,7 +618,7 @@ struct AIChatEditorSectionView: View {
 
             HStack(spacing: 8) {
                 TextField("Working directory (~)", text: $workingDirText)
-                    .textFieldStyle(.roundedBorder)
+                    .summonInputWell()
                     .onChange(of: workingDirText) { _, val in
                         let normalized = TerminalPathNormalizer.normalizeForStorage(val)
                         guard !isHydrating, normalized != payload.workingDirectory else { return }
@@ -633,6 +634,7 @@ struct AIChatEditorSectionView: View {
                         mutatePayload { $0.workingDirectory = workingDirText }
                     }
                 }
+                .buttonStyle(SummonSecondaryButtonStyle(compact: true))
             }
 
             Toggle("Start each session in an isolated Git worktree", isOn: Binding(
@@ -643,7 +645,7 @@ struct AIChatEditorSectionView: View {
 
             if payload.worktreeMode == .isolatedWorktree {
                 TextField("Base branch (main)", text: $baseBranchText)
-                    .textFieldStyle(.roundedBorder)
+                    .summonInputWell()
                     .onChange(of: baseBranchText) { _, val in
                         guard !isHydrating, val != payload.baseBranch else { return }
                         mutatePayload { $0.baseBranch = val }
@@ -656,7 +658,7 @@ struct AIChatEditorSectionView: View {
             }
 
             TextField("Optional initial kickoff prompt or /command", text: $initialPromptText)
-                .textFieldStyle(.roundedBorder)
+                .summonInputWell()
                 .onChange(of: initialPromptText) { _, val in
                     guard !isHydrating, val != payload.initialPrompt else { return }
                     mutatePayload { $0.initialPrompt = val }

@@ -38,7 +38,7 @@ struct MasterListDropdownView: View {
                     .foregroundStyle(theme.textTertiary)
                 TextField("Filter cards in \(store.activeProfile.name)…", text: $searchQuery)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 12.5))
+                    .font(LumenFontRegistry.uiFont(size: 12.5))
                     .foregroundStyle(theme.textPrimary)
                     .focused($isSearchFocused)
                 if !searchQuery.isEmpty {
@@ -52,21 +52,11 @@ struct MasterListDropdownView: View {
                     .buttonStyle(.plain)
                 }
             }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 6)
-            .background(
-                RoundedRectangle(cornerRadius: max(7, theme.traits.controlCornerRadius - 1), style: .continuous)
-                    .fill(theme.inputBackground.opacity(theme.isDark ? 0.72 : 0.88))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: max(7, theme.traits.controlCornerRadius - 1), style: .continuous)
-                    .strokeBorder(theme.border, lineWidth: 0.85)
-            )
+            .summonInputWell(isFocused: isSearchFocused, horizontalPadding: 9, verticalPadding: 6)
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
 
-            Divider()
-                .opacity(theme.isDark ? 0.5 : 0.7)
+            Divider().overlay(theme.border)
 
             // Scrollable virtualized card list preserving per-profile scroll position when unfiltered
             if totalCount == 0 {
@@ -109,7 +99,7 @@ struct MasterListDropdownView: View {
         }
         .frame(width: 356)
         .fixedSize(horizontal: false, vertical: true)
-        .contentPanelSurface(cornerRadius: 15, elevation: 26, isFocused: true)
+        .contentPanelSurface(cornerRadius: max(10, theme.traits.panelCornerRadius), elevation: 26, isFocused: true)
         .onDisappear {
             if store.highlightedCardId != nil {
                 store.highlightedCardId = nil
@@ -127,16 +117,23 @@ struct MasterListDropdownView: View {
             HStack(spacing: 6) {
                 Image(systemName: "rectangle.stack")
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(theme.accent)
+                    .foregroundStyle(theme.iconAccent)
                 Text("Cards")
                     .font(AppTypography.title(scale, traits: theme.traits))
                     .foregroundStyle(theme.textPrimary)
                 Text("\(totalCount)")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(LumenFontRegistry.monoFont(size: 10.5, weight: .medium))
                     .foregroundStyle(theme.textSecondary)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 1.5)
-                    .background(Capsule().fill(theme.subtleFill))
+                    .background(
+                        RoundedRectangle(cornerRadius: LumenTokens.radiusChip, style: .continuous)
+                            .fill(theme.subtleFill)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: LumenTokens.radiusChip, style: .continuous)
+                            .strokeBorder(theme.border, lineWidth: 1)
+                    )
             }
 
             Spacer(minLength: 8)
@@ -148,16 +145,11 @@ struct MasterListDropdownView: View {
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "rectangle.dashed")
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.system(size: 10.5, weight: .medium))
                     Text("Zone")
-                        .font(.system(size: 11.5, weight: .medium))
                 }
-                .foregroundStyle(theme.textSecondary)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4.5)
-                .adaptiveGlassControl(cornerRadius: 8)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SummonSecondaryButtonStyle(compact: true))
             .summonTooltip("New Spatial Zone", subtitle: "Create an organizing backdrop container on the canvas")
             .accessibilityLabel("New Spatial Zone")
 
@@ -168,16 +160,11 @@ struct MasterListDropdownView: View {
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "plus")
-                        .font(.system(size: 11.5, weight: .semibold))
+                        .font(.system(size: 10.5, weight: .bold))
                     Text("New")
-                        .font(.system(size: 11.5, weight: .semibold))
                 }
-                .foregroundStyle(theme.accentText)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 4.5)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(theme.accent))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SummonPrimaryButtonStyle(compact: true))
             .summonTooltip("New Card", subtitle: "Create a new card in \(store.activeProfile.name)")
             .accessibilityLabel("New Card")
         }
@@ -191,13 +178,13 @@ struct MasterListDropdownView: View {
         VStack(spacing: 10) {
             Image(systemName: "square.on.square.dashed")
                 .font(.system(size: 26, weight: .light))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(theme.textTertiary)
             Text("No cards in \(store.activeProfile.name)")
-                .font(AppTypography.bodyMedium(scale))
-                .foregroundStyle(.primary)
+                .font(AppTypography.bodyMedium(scale, traits: theme.traits))
+                .foregroundStyle(theme.textPrimary)
             Text("Create a card to place on the canvas or manage from this list.")
-                .font(AppTypography.secondary(scale))
-                .foregroundStyle(.secondary)
+                .font(AppTypography.secondary(scale, traits: theme.traits))
+                .foregroundStyle(theme.textSecondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 20)
             Button {
@@ -206,8 +193,7 @@ struct MasterListDropdownView: View {
             } label: {
                 Label("New Card", systemImage: "plus")
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.regular)
+            .buttonStyle(SummonPrimaryButtonStyle(compact: true))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(14)
@@ -518,9 +504,7 @@ struct ProfileSwitcherPopoverView: View {
         let profiles = store.profiles
 
         VStack(alignment: .leading, spacing: 4) {
-            Text("Profiles")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(theme.textSecondary)
+            SummonMonoEyebrow(text: "Profiles")
                 .padding(.horizontal, 10)
                 .padding(.top, 6)
 
@@ -536,22 +520,26 @@ struct ProfileSwitcherPopoverView: View {
                             HStack(spacing: 8) {
                                 Image(systemName: isActive ? "checkmark" : "")
                                     .font(.system(size: 11, weight: .bold))
-                                    .foregroundStyle(theme.accent)
+                                    .foregroundStyle(theme.iconAccent)
                                     .frame(width: 14)
                                 Text(profile.name)
-                                    .font(.system(size: 13, weight: isActive ? .semibold : .regular))
+                                    .font(LumenFontRegistry.uiFont(size: 12.5, weight: isActive ? .semibold : .regular))
                                     .foregroundStyle(theme.textPrimary)
                                     .lineLimit(1)
                                 Spacer()
                                 Text("\(store.cardCount(for: profile.id))")
-                                    .font(.system(size: 11))
+                                    .font(LumenFontRegistry.monoFont(size: 10.5, weight: .medium))
                                     .foregroundStyle(theme.textSecondary)
                             }
                             .padding(.horizontal, 8)
                             .padding(.vertical, 6)
                             .background(
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .fill(isSelected ? theme.accent.opacity(0.14) : Color.clear)
+                                RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                                    .fill(isSelected ? theme.subtleFill : Color.clear)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                                    .strokeBorder(isSelected ? theme.border : Color.clear, lineWidth: 1)
                             )
                             .contentShape(Rectangle())
                         }
@@ -565,14 +553,14 @@ struct ProfileSwitcherPopoverView: View {
             }
             .frame(maxHeight: 210)
 
-            Divider()
+            Divider().overlay(theme.border)
 
             Button {
                 store.isProfileSwitcherOpen = false
                 store.isNewProfilePromptOpen = true
             } label: {
                 Label("New Profile…", systemImage: "plus")
-                    .font(.system(size: 12.5, weight: .medium))
+                    .font(LumenFontRegistry.uiFont(size: 12, weight: .medium))
                     .foregroundStyle(theme.textPrimary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 10)
@@ -586,7 +574,7 @@ struct ProfileSwitcherPopoverView: View {
                 store.isProfileManagementOpen = true
             } label: {
                 Label("Manage Profiles…", systemImage: "slider.horizontal.3")
-                    .font(.system(size: 12.5, weight: .medium))
+                    .font(LumenFontRegistry.uiFont(size: 12, weight: .medium))
                     .foregroundStyle(theme.textPrimary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 10)
@@ -600,8 +588,8 @@ struct ProfileSwitcherPopoverView: View {
                 store.isStarterBoardsGalleryOpen = true
             } label: {
                 Label("Browse Starter Boards…", systemImage: "sparkles.rectangle.stack")
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(theme.accent)
+                    .font(LumenFontRegistry.uiFont(size: 12, weight: .medium))
+                    .foregroundStyle(theme.iconAccent)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
@@ -611,7 +599,7 @@ struct ProfileSwitcherPopoverView: View {
         }
         .padding(.vertical, 6)
         .frame(width: 248)
-        .contentPanelSurface(cornerRadius: 13, elevation: 22)
+        .contentPanelSurface(cornerRadius: max(10, theme.traits.panelCornerRadius), elevation: 22)
         .focusable()
         .focusEffectDisabled()
         .focused($isListFocused)

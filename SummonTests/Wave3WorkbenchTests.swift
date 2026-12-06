@@ -346,8 +346,8 @@ final class Wave3WorkbenchTests: XCTestCase {
     // MARK: - EXP10 Bundled Starter Boards Validation & Safe Import
 
     @MainActor
-    func testAll5BundledStarterBoardsValidateAndInstallSafely() throws {
-        XCTAssertEqual(StarterBoardCatalog.allBoards.count, 5)
+    func testAll8BundledStarterBoardsValidateAndInstallSafely() throws {
+        XCTAssertEqual(StarterBoardCatalog.allBoards.count, 8)
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("summon-starter-test-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
         let store = CanvasStore(persistence: CanvasStorePersistence(baseDirectory: dir))
@@ -359,13 +359,19 @@ final class Wave3WorkbenchTests: XCTestCase {
             XCTAssertLessThanOrEqual(payload.envelope.cards.count, 11, "\(board.id) must contain 8-11 cards")
             XCTAssertEqual(payload.envelope.zones.count, 2, "\(board.id) should showcase Spatial Zones")
             XCTAssertTrue(payload.envelope.sanitized)
+            XCTAssertEqual(ThemeCatalog.theme(id: board.themeId).id, board.themeId, "\(board.id) paired theme must exist")
         }
 
-        let installResult = StarterBoardCatalog.installStarterBoard(StarterBoardCatalog.allBoards[0], into: store)
+        let installResult = StarterBoardCatalog.installStarterBoard(
+            StarterBoardCatalog.allBoards[0],
+            into: store,
+            applyBoardTheme: true
+        )
         switch installResult {
         case .success(let res):
-            XCTAssertEqual(res.importedCardCount, 10)
+            XCTAssertEqual(res.importedCardCount, 9)
             XCTAssertTrue(store.hasCompletedOnboarding)
+            XCTAssertEqual(store.settings.themeId, "gridline")
         case .failure(let err):
             XCTFail("Installing Starter Board failed: \(err)")
         }

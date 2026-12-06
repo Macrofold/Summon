@@ -95,7 +95,7 @@ struct ExportWorkspaceSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Label(scopeTitle, systemImage: "square.and.arrow.up")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(LumenFontRegistry.displayFont(size: 15.5, traits: theme.traits, weight: .semibold))
                     .foregroundStyle(theme.textPrimary)
                 Spacer()
                 Button {
@@ -103,80 +103,83 @@ struct ExportWorkspaceSheet: View {
                 } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 24, height: 24)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SummonGhostIconButtonStyle(size: 26))
                 .accessibilityLabel("Close Export Options")
             }
 
             Text(scopeSummaryText)
-                .font(.system(size: 12))
+                .font(LumenFontRegistry.uiFont(size: 12))
                 .foregroundStyle(theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
 
             VStack(alignment: .leading, spacing: 9) {
                 Toggle("Sanitize personal paths for sharing", isOn: $options.sanitizeForSharing)
-                    .font(.system(size: 12.5, weight: .medium))
+                    .font(LumenFontRegistry.uiFont(size: 12.5, weight: .medium))
 
                 Text("Clears local Terminal working directories before exporting. Without this option, home-folder paths export cleanly as ~/… for Mac ↔ Windows portability.")
-                    .font(.system(size: 11))
+                    .font(LumenFontRegistry.uiFont(size: 11))
                     .foregroundStyle(theme.textSecondary)
                     .padding(.leading, 20)
 
                 if options.sanitizeForSharing {
                     VStack(alignment: .leading, spacing: 6) {
                         Toggle("Also clear Terminal commands", isOn: $options.clearTerminalCommands)
-                            .font(.system(size: 12))
+                            .font(LumenFontRegistry.uiFont(size: 12))
                         Toggle("Also clear localhost & private network Browser URLs", isOn: $options.clearPrivateBrowserURLs)
-                            .font(.system(size: 12))
+                            .font(LumenFontRegistry.uiFont(size: 12))
                         Toggle("Also strip saved placeholder presets", isOn: $options.stripPresets)
-                            .font(.system(size: 12))
+                            .font(LumenFontRegistry.uiFont(size: 12))
                     }
                     .padding(.leading, 20)
                     .padding(.top, 2)
                 }
 
-                Divider().opacity(0.5)
+                Divider().overlay(theme.border)
 
                 Toggle("Omit label images (text-only JSON)", isOn: $options.omitImages)
-                    .font(.system(size: 12.5, weight: .medium))
+                    .font(LumenFontRegistry.uiFont(size: 12.5, weight: .medium))
                 Text("Useful for compact Git diffs. Leave off to bundle custom card PNGs inside one portable .summon.json file.")
-                    .font(.system(size: 11))
+                    .font(LumenFontRegistry.uiFont(size: 11))
                     .foregroundStyle(theme.textSecondary)
                     .padding(.leading, 20)
             }
             .padding(12)
             .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: LumenTokens.radiusControl, style: .continuous)
                     .fill(theme.subtleFill)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: LumenTokens.radiusControl, style: .continuous)
+                    .strokeBorder(theme.border, lineWidth: 1)
             )
 
             if let errorMessage {
                 Text(errorMessage)
-                    .font(.system(size: 11.5))
+                    .font(LumenFontRegistry.uiFont(size: 11.5))
                     .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            HStack {
+            HStack(spacing: 8) {
                 if isExporting {
                     ProgressView()
                         .controlSize(.small)
                     Text("Preparing export…")
-                        .font(.system(size: 11.5))
+                        .font(LumenFontRegistry.uiFont(size: 11.5))
                         .foregroundStyle(theme.textSecondary)
                 }
                 Spacer()
                 Button("Cancel") {
                     onDismiss()
                 }
+                .buttonStyle(SummonSecondaryButtonStyle())
                 .disabled(isExporting)
 
                 Button("Export…") {
                     performExport()
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(SummonPrimaryButtonStyle())
                 .disabled(isExporting)
             }
         }
@@ -473,14 +476,22 @@ struct ImportPreviewSheet: View {
                 Button("Cancel") {
                     onDismiss()
                 }
+                .buttonStyle(SummonSecondaryButtonStyle())
                 .disabled(isImporting)
 
-                Button(mode == .replaceWorkspace ? "Replace Workspace" : "Import") {
-                    performCommit()
+                if mode == .replaceWorkspace {
+                    Button("Replace Workspace") {
+                        performCommit()
+                    }
+                    .buttonStyle(SummonDestructiveButtonStyle())
+                    .disabled(isImporting)
+                } else {
+                    Button("Import") {
+                        performCommit()
+                    }
+                    .buttonStyle(SummonPrimaryButtonStyle())
+                    .disabled(isImporting)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(mode == .replaceWorkspace ? .red : theme.accent)
-                .disabled(isImporting)
             }
         }
         .padding(18)

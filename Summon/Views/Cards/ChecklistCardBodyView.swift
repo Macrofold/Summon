@@ -27,18 +27,24 @@ struct ChecklistCardBodyView: View {
         let items = payload.items
         let checkedCount = items.filter(\.isChecked).count
         let allComplete = !items.isEmpty && checkedCount == items.count
+        let checkAccent = cardEffectiveIconAccent(for: card, theme: theme, foregroundColor: foregroundColor)
         let showBlankAddRow = items.count < ChecklistPayload.maxItems
             && (items.isEmpty || isHoveringAddZone || isEditingNewRow || isQuickAddFocused || !quickAddText.isEmpty)
 
         VStack(spacing: 0) {
-            // Compact Progress & Reset Bar
+            // Compact Lumen Progress & Reset Bar
             HStack(spacing: 6) {
                 Text("\(checkedCount)/\(items.count)")
-                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(allComplete ? Color.white : foregroundColor.opacity(0.8))
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 1.5)
-                    .background(Capsule().fill(allComplete ? theme.accent : foregroundColor.opacity(0.10)))
+                    .font(LumenFontRegistry.monoFont(size: 10, weight: .medium))
+                    .foregroundStyle(allComplete ? theme.accentText : foregroundColor.opacity(0.76))
+                    .padding(.horizontal, 6.5)
+                    .padding(.vertical, 2)
+                    .background(
+                        Capsule().fill(allComplete ? theme.accent : foregroundColor.opacity(0.07))
+                    )
+                    .overlay(
+                        Capsule().strokeBorder(allComplete ? Color.clear : foregroundColor.opacity(0.14), lineWidth: 0.9)
+                    )
 
                 Spacer()
 
@@ -47,20 +53,22 @@ struct ChecklistCardBodyView: View {
                         resetToDefaultsWithUndo()
                     } label: {
                         Image(systemName: "arrow.counterclockwise")
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(foregroundColor.opacity(0.75))
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(foregroundColor.opacity(0.68))
+                            .frame(width: 20, height: 20)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .summonTooltip("Reset checklist to defaults")
                 }
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
+            .padding(.horizontal, LumenTokens.spaceCard)
+            .padding(.vertical, 4)
 
             if undoResetSnapshot != nil {
                 HStack(spacing: 6) {
                     Text("Checklist reset")
-                        .font(.system(size: 10.5, weight: .medium))
+                        .font(LumenFontRegistry.uiFont(size: 11, weight: .medium))
                     Spacer()
                     Button("Undo") {
                         if let prev = undoResetSnapshot {
@@ -71,35 +79,48 @@ struct ChecklistCardBodyView: View {
                             store.updateCardTypePayload(cardId: card.id, typePayload: .checklist(next))
                         }
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.mini)
+                    .buttonStyle(SummonPrimaryButtonStyle(compact: true))
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(theme.accent.opacity(0.14))
+                .padding(.horizontal, LumenTokens.spaceCard)
+                .padding(.vertical, 4)
+                .background(theme.subtleFill)
             }
 
             // Virtualized Checklist Rows (`LazyVStack` handles up to 200 items effortlessly)
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 4) {
+                LazyVStack(alignment: .leading, spacing: LumenTokens.spaceList) {
                     ForEach(items) { item in
                         let linkedCard = item.linkedCardId.flatMap { store.cardsById[$0] }
                         let displayText = item.text.isEmpty ? (linkedCard?.title ?? "Untitled item") : item.text
                         let isRowHovered = hoveredItemId == item.id
 
-                        HStack(alignment: .top, spacing: 6) {
+                        HStack(alignment: .top, spacing: 7) {
                             Button {
                                 toggleItem(item.id)
                             } label: {
-                                Image(systemName: item.isChecked ? "checkmark.square.fill" : "square")
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(item.isChecked ? theme.accent : foregroundColor.opacity(0.7))
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                        .fill(item.isChecked ? checkAccent : Color.clear)
+                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                        .strokeBorder(
+                                            item.isChecked ? checkAccent : foregroundColor.opacity(0.32),
+                                            lineWidth: 1.25
+                                        )
+                                    if item.isChecked {
+                                        Image(systemName: "checkmark")
+                                            .font(.system(size: 8.5, weight: .bold))
+                                            .foregroundStyle(theme.accentText)
+                                    }
+                                }
+                                .frame(width: 13.5, height: 13.5)
+                                .padding(.top, 2)
+                                .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
 
                             Text(displayText)
-                                .font(.system(size: 12))
-                                .foregroundStyle(item.isChecked ? foregroundColor.opacity(0.55) : foregroundColor)
+                                .font(LumenFontRegistry.bodyFont(size: 12.5, traits: theme.traits))
+                                .foregroundStyle(item.isChecked ? foregroundColor.opacity(0.50) : foregroundColor)
                                 .strikethrough(item.isChecked)
                                 .lineLimit(2)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -116,11 +137,18 @@ struct ChecklistCardBodyView: View {
                                     }
                                 } label: {
                                     Text("@")
-                                        .font(.system(size: 10, weight: .bold))
-                                        .foregroundStyle(theme.accent)
-                                        .padding(.horizontal, 4)
+                                        .font(LumenFontRegistry.monoFont(size: 10, weight: .semibold))
+                                        .foregroundStyle(checkAccent)
+                                        .padding(.horizontal, 4.5)
                                         .padding(.vertical, 1)
-                                        .background(Capsule().fill(theme.accent.opacity(0.14)))
+                                        .background(
+                                            RoundedRectangle(cornerRadius: LumenTokens.radiusChip, style: .continuous)
+                                                .fill(checkAccent.opacity(0.11))
+                                        )
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: LumenTokens.radiusChip, style: .continuous)
+                                                .stroke(checkAccent.opacity(0.45), style: StrokeStyle(lineWidth: 0.9, dash: [2.5, 2]))
+                                        )
                                 }
                                 .buttonStyle(.plain)
                                 .summonTooltip("Run @\(linkedCard.title)", subtitle: "⌥+Click to edit")
@@ -138,11 +166,12 @@ struct ChecklistCardBodyView: View {
                                     deleteItem(item.id)
                                 } label: {
                                     Image(systemName: "xmark")
-                                        .font(.system(size: 9.5, weight: .semibold))
+                                        .font(.system(size: 9, weight: .semibold))
                                         .foregroundStyle(foregroundColor.opacity(0.58))
                                         .frame(width: 16, height: 16)
                                         .background(
-                                            Circle().fill(foregroundColor.opacity(0.10))
+                                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                                .fill(foregroundColor.opacity(0.08))
                                         )
                                 }
                                 .buttonStyle(.plain)
@@ -151,10 +180,10 @@ struct ChecklistCardBodyView: View {
                             }
                         }
                         .padding(.horizontal, 8)
-                        .padding(.vertical, 2.5)
+                        .padding(.vertical, 3)
                         .background(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(isRowHovered ? foregroundColor.opacity(0.05) : Color.clear)
+                            RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                                .fill(isRowHovered ? foregroundColor.opacity(0.045) : Color.clear)
                         )
                         .contentShape(Rectangle())
                         .onHover { hovering in
@@ -170,14 +199,14 @@ struct ChecklistCardBodyView: View {
                     if items.count < ChecklistPayload.maxItems {
                         ZStack(alignment: .topLeading) {
                             if showBlankAddRow {
-                                HStack(alignment: .center, spacing: 6) {
-                                    Image(systemName: "square")
-                                        .font(.system(size: 13))
-                                        .foregroundStyle(foregroundColor.opacity(0.42))
+                                HStack(alignment: .center, spacing: 7) {
+                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                        .strokeBorder(foregroundColor.opacity(0.28), lineWidth: 1.2)
+                                        .frame(width: 13.5, height: 13.5)
 
                                     TextField("New item…", text: $quickAddText)
                                         .textFieldStyle(.plain)
-                                        .font(.system(size: 12))
+                                        .font(LumenFontRegistry.bodyFont(size: 12.5, traits: theme.traits))
                                         .foregroundStyle(foregroundColor)
                                         .focused($isQuickAddFocused)
                                         .onSubmit {
@@ -190,10 +219,14 @@ struct ChecklistCardBodyView: View {
                                         }
                                 }
                                 .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
+                                .padding(.vertical, 4)
                                 .background(
-                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                        .fill(foregroundColor.opacity(isQuickAddFocused ? 0.06 : 0.035))
+                                    RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                                        .fill(foregroundColor.opacity(isQuickAddFocused ? 0.06 : 0.03))
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                                        .strokeBorder(isQuickAddFocused ? checkAccent.opacity(0.55) : foregroundColor.opacity(0.10), lineWidth: 1)
                                 )
                             } else {
                                 Color.clear
@@ -213,6 +246,7 @@ struct ChecklistCardBodyView: View {
                         }
                     }
                 }
+                .padding(.horizontal, 4)
                 .padding(.vertical, 4)
             }
             .onChange(of: isQuickAddFocused) { _, focused in

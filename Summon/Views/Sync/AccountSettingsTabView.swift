@@ -124,8 +124,7 @@ struct AccountSettingsTabView: View {
                             await store.syncCoordinator.beginInteractiveSignIn()
                         }
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(theme.accent)
+                    .buttonStyle(SummonPrimaryButtonStyle())
                 }
                 .padding(.top, 2)
 
@@ -170,8 +169,7 @@ struct AccountSettingsTabView: View {
                             await store.syncCoordinator.bootstrapAccountAndSync(triggerFirstSignInChecks: true)
                         }
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(theme.accent)
+                    .buttonStyle(SummonPrimaryButtonStyle())
 
                     Button(resendCooldownSeconds > 0 ? "Resend in \(resendCooldownSeconds)s" : "Resend Email") {
                         startResendCooldown()
@@ -183,6 +181,7 @@ struct AccountSettingsTabView: View {
                             }
                         }
                     }
+                    .buttonStyle(SummonSecondaryButtonStyle())
                     .disabled(resendCooldownSeconds > 0)
 
                     Spacer()
@@ -190,11 +189,12 @@ struct AccountSettingsTabView: View {
                     Button("Delete Account…", role: .destructive) {
                         isDeleteAccountSheetOpen = true
                     }
-                    .controlSize(.small)
+                    .buttonStyle(SummonSecondaryButtonStyle(compact: true))
 
                     Button("Sign Out") {
                         Task { await store.syncCoordinator.signOutCurrentDevice() }
                     }
+                    .buttonStyle(SummonSecondaryButtonStyle(compact: true))
                 }
             }
             .padding(16)
@@ -346,9 +346,7 @@ struct AccountSettingsTabView: View {
                     Button("Delete Account…", role: .destructive) {
                         isDeleteAccountSheetOpen = true
                     }
-                    .buttonStyle(.bordered)
-                    .tint(.red)
-                    .controlSize(.small)
+                    .buttonStyle(SummonDestructiveButtonStyle(compact: true))
                 }
             }
             .padding(.top, 10)
@@ -411,8 +409,7 @@ struct AccountSettingsTabView: View {
                                     )
                                 }
                             }
-                            .buttonStyle(.borderedProminent)
-                            .tint(theme.accent)
+                            .buttonStyle(SummonPrimaryButtonStyle())
                             .disabled(billing.isPurchasing)
                         }
                     }
@@ -429,7 +426,7 @@ struct AccountSettingsTabView: View {
                                 )
                             }
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(SummonSecondaryButtonStyle())
                         .disabled(billing.isPurchasing)
 
                         Button(monthlyProduct.map { "Cloud Sync Monthly (\($0.displayPrice))" } ?? "Cloud Sync Monthly") {
@@ -441,6 +438,7 @@ struct AccountSettingsTabView: View {
                                 )
                             }
                         }
+                        .buttonStyle(SummonSecondaryButtonStyle())
                         .disabled(billing.isPurchasing)
 
                         Button("Restore Purchases") {
@@ -448,6 +446,7 @@ struct AccountSettingsTabView: View {
                                 _ = await billing.restorePurchases()
                             }
                         }
+                        .buttonStyle(SummonSecondaryButtonStyle())
                     }
                 }
 
@@ -468,14 +467,14 @@ struct AccountSettingsTabView: View {
                             NSWorkspace.shared.open(url)
                         }
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(theme.accent)
+                    .buttonStyle(SummonPrimaryButtonStyle())
 
                     Button("Export Cloud Backup (.summon.json)") {
                         if let url = URL(string: "https://account.getsummon.app/data") {
                             NSWorkspace.shared.open(url)
                         }
                     }
+                    .buttonStyle(SummonSecondaryButtonStyle())
                 }
                 #endif
             }
@@ -503,12 +502,12 @@ struct AccountSettingsTabView: View {
                 Button("Sign In Again") {
                     Task { await store.syncCoordinator.beginInteractiveSignIn() }
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(theme.accent)
+                .buttonStyle(SummonPrimaryButtonStyle())
 
                 Button("Sign Out Locally") {
                     Task { await store.syncCoordinator.signOutCurrentDevice() }
                 }
+                .buttonStyle(SummonSecondaryButtonStyle())
             }
         }
         .padding(18)
@@ -596,11 +595,11 @@ struct AccountSettingsTabView: View {
                         HStack(spacing: 6) {
                             if isCurrent && isRenamingDevice {
                                 TextField("Device name", text: $deviceNameDraft)
-                                    .textFieldStyle(.roundedBorder)
+                                    .summonInputWell(horizontalPadding: 8, verticalPadding: 4)
                                     .frame(maxWidth: 200)
                                     .onSubmit { commitDeviceRename() }
                                 Button("Save") { commitDeviceRename() }
-                                    .controlSize(.small)
+                                    .buttonStyle(SummonPrimaryButtonStyle(compact: true))
                             } else {
                                 Text(device.deviceName)
                                     .font(.system(size: 13, weight: .medium))
@@ -741,20 +740,21 @@ private struct DeleteAccountConfirmationSheet: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("Type DELETE to confirm:")
-                    .font(.system(size: 12, weight: .medium))
+                    .font(LumenFontRegistry.uiFont(size: 12, weight: .medium))
                 TextField("DELETE", text: $confirmText)
-                    .textFieldStyle(.roundedBorder)
+                    .summonInputWell()
             }
 
             if let errorMessage {
                 Text(errorMessage)
-                    .font(.system(size: 11.5))
+                    .font(LumenFontRegistry.uiFont(size: 11.5))
                     .foregroundStyle(.red)
             }
 
             HStack {
                 Spacer()
                 Button("Cancel", action: onDismiss)
+                    .buttonStyle(SummonSecondaryButtonStyle())
                 Button(isDeleting ? "Deleting…" : "Permanently Delete Account", role: .destructive) {
                     isDeleting = true
                     errorMessage = nil
@@ -769,8 +769,7 @@ private struct DeleteAccountConfirmationSheet: View {
                         }
                     }
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.red)
+                .buttonStyle(SummonDestructiveButtonStyle())
                 .disabled(confirmText != "DELETE" || isDeleting)
             }
         }

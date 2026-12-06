@@ -1,0 +1,541 @@
+{
+  "format": "summon-export",
+  "exportVersion": 1,
+  "schemaVersion": 1,
+  "exportScope": "profile",
+  "exportedAt": "2026-12-06T12:00:00Z",
+  "sourcePlatform": "macos",
+  "sanitized": true,
+  "profiles": [
+    {
+      "id": "8ED0EE0C-C273-5976-A854-9D7D9AC9ED4D",
+      "name": "Leader",
+      "createdAt": "2026-12-06T12:00:00Z",
+      "creationOrder": 0,
+      "masterListFrame": {
+        "x": 1060,
+        "y": 56,
+        "width": 320,
+        "height": 520
+      },
+      "masterListScrollOffset": 0,
+      "appBindings": []
+    }
+  ],
+  "zones": [
+    {
+      "id": "741C39E1-B840-5B70-ABA6-CE0D5D251456",
+      "profileId": "8ED0EE0C-C273-5976-A854-9D7D9AC9ED4D",
+      "title": "Priorities & Schedule",
+      "tint": "amber",
+      "expandedFrame": {
+        "x": 32,
+        "y": 56,
+        "width": 780,
+        "height": 356
+      },
+      "collapsedFrame": {
+        "x": 32,
+        "y": 56,
+        "width": 200,
+        "height": 52
+      },
+      "isMinimized": false,
+      "minimizedCardIds": [],
+      "zIndex": 1,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "1930D722-FA78-5AB9-B119-3C110CD984A1",
+      "profileId": "8ED0EE0C-C273-5976-A854-9D7D9AC9ED4D",
+      "title": "Decisions & Updates",
+      "tint": "neutral",
+      "expandedFrame": {
+        "x": 32,
+        "y": 428,
+        "width": 780,
+        "height": 316
+      },
+      "collapsedFrame": {
+        "x": 32,
+        "y": 428,
+        "width": 200,
+        "height": 52
+      },
+      "isMinimized": false,
+      "minimizedCardIds": [],
+      "zIndex": 2,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    }
+  ],
+  "cards": [
+    {
+      "id": "62D0DF39-24C2-579A-90D2-C2078675E921",
+      "profileId": "8ED0EE0C-C273-5976-A854-9D7D9AC9ED4D",
+      "cardType": "browser",
+      "title": "Today",
+      "cardDescription": "Your calendar at a glance before walking into the next room.",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://calendar.google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": null,
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 48,
+        "y": 96,
+        "width": 248,
+        "height": 160
+      },
+      "zIndex": 1,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "9BB32426-64EA-58EA-8E7C-5A53FFE513C0",
+      "profileId": "8ED0EE0C-C273-5976-A854-9D7D9AC9ED4D",
+      "cardType": "checklist",
+      "title": "Top 3 this week",
+      "cardDescription": "Pin it so your three priorities stay visible on your desktop.",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "outputSeparator": "markdown_bullets",
+        "items": [
+          {
+            "id": "1C8A4F5B-2A3E-516C-89E3-A69DB9A92B9A",
+            "text": "Close the design hire",
+            "isChecked": true,
+            "defaultChecked": true,
+            "linkedCardId": null,
+            "updatedAtMs": 1796558400000
+          },
+          {
+            "id": "A15FCC0D-67F2-5FFF-A798-31336F16B58E",
+            "text": "Pilot review",
+            "isChecked": false,
+            "defaultChecked": false,
+            "linkedCardId": null,
+            "updatedAtMs": 1796558400000
+          },
+          {
+            "id": "60DC34EB-A0C3-501A-A4C1-7B9473306A79",
+            "text": "Budget draft to the board",
+            "isChecked": false,
+            "defaultChecked": false,
+            "linkedCardId": null,
+            "updatedAtMs": 1796558400000
+          }
+        ]
+      },
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 312,
+        "y": 96,
+        "width": 236,
+        "height": 160
+      },
+      "zIndex": 2,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "275BA5A8-277E-584E-AF70-3C8C43E4C3CB",
+      "profileId": "8ED0EE0C-C273-5976-A854-9D7D9AC9ED4D",
+      "cardType": "checklist",
+      "title": "Before I decide",
+      "cardDescription": "The same four questions before every big call.",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "outputSeparator": "markdown_bullets",
+        "items": [
+          {
+            "id": "FD2715D5-BF95-5B9F-873E-08608F54DC15",
+            "text": "Who is affected?",
+            "isChecked": true,
+            "defaultChecked": true,
+            "linkedCardId": null,
+            "updatedAtMs": 1796558400000
+          },
+          {
+            "id": "1FD50A66-5A78-54B1-B86F-9F0138888199",
+            "text": "What is reversible?",
+            "isChecked": true,
+            "defaultChecked": true,
+            "linkedCardId": null,
+            "updatedAtMs": 1796558400000
+          },
+          {
+            "id": "6B7F69B3-0E9F-5D23-A5C6-4A7F8957F909",
+            "text": "What would change my mind?",
+            "isChecked": false,
+            "defaultChecked": false,
+            "linkedCardId": null,
+            "updatedAtMs": 1796558400000
+          },
+          {
+            "id": "8690D3BD-B1EE-5A7A-A4A1-BAAC3F06EA29",
+            "text": "Who disagrees, and why?",
+            "isChecked": false,
+            "defaultChecked": false,
+            "linkedCardId": null,
+            "updatedAtMs": 1796558400000
+          }
+        ]
+      },
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 564,
+        "y": 96,
+        "width": 232,
+        "height": 160
+      },
+      "zIndex": 3,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "030115C1-5A35-5046-AA83-FE59D731950B",
+      "profileId": "8ED0EE0C-C273-5976-A854-9D7D9AC9ED4D",
+      "cardType": "snippet",
+      "title": "My Zoom link",
+      "cardDescription": "Click to copy your room link into any message.",
+      "segments": [
+        {
+          "type": "text",
+          "text": "Join my room: {{Zoom Link=https://zoom.us/my/room}}"
+        }
+      ],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": null,
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 48,
+        "y": 272,
+        "width": 248,
+        "height": 124
+      },
+      "zIndex": 4,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "D84274A8-C3CC-50D8-B4E7-AE36421F7CED",
+      "profileId": "8ED0EE0C-C273-5976-A854-9D7D9AC9ED4D",
+      "cardType": "snippet",
+      "title": "Weekly update",
+      "cardDescription": "Fill the blanks, pick the audience preset, copy.",
+      "segments": [
+        {
+          "type": "text",
+          "text": "Shipped: {{shipped}}\nAt risk: {{risk}}\nNeed from {{audience=the team}}: {{ask}}"
+        }
+      ],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [
+        {
+          "id": "E78D3C61-4A3D-521C-B725-D409A13B7F0E",
+          "name": "Board",
+          "values": {
+            "audience": "the board"
+          },
+          "isDefaultPreset": false
+        },
+        {
+          "id": "94314294-2C14-5DE4-9809-30CE6DE12D33",
+          "name": "Team",
+          "values": {
+            "audience": "the team"
+          },
+          "isDefaultPreset": true
+        }
+      ],
+      "typePayload": null,
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 312,
+        "y": 272,
+        "width": 484,
+        "height": 124
+      },
+      "zIndex": 5,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "84A3FB93-3C89-56B5-90DF-7885091F56D8",
+      "profileId": "8ED0EE0C-C273-5976-A854-9D7D9AC9ED4D",
+      "cardType": "scratchpad",
+      "title": "Decision log",
+      "cardDescription": "Write the call and the reason while it is fresh.",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "markdown": "- **Hiring:** open the second design role (roadmap risk > runway cost)\n- **Pricing:** hold until after the pilot\n- **Cadence:** cut recurring meetings by 25%",
+        "isLocked": false
+      },
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 48,
+        "y": 468,
+        "width": 260,
+        "height": 256
+      },
+      "zIndex": 6,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "ADE32E50-EEA8-5ED0-8763-6669C730592C",
+      "profileId": "8ED0EE0C-C273-5976-A854-9D7D9AC9ED4D",
+      "cardType": "ai_task",
+      "title": "Summarise this thread",
+      "cardDescription": "Paste a long thread. Get the decision needed, the options, and who disagrees.",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "providerId": "agent:claude-code",
+        "modelId": "sonnet",
+        "promptSegments": [
+          {
+            "type": "text",
+            "text": "Summarise this thread into: (1) Decision needed, (2) Options on the table, (3) Who disagrees and why:\n{{multiline: Paste Thread}}"
+          }
+        ],
+        "systemInstructions": "",
+        "rememberLastUsedInputs": true,
+        "notifyMode": "finished_or_input",
+        "deliveryMode": "open_window_live",
+        "workingDirectory": "~",
+        "worktreeMode": "direct",
+        "baseBranch": "main",
+        "branchPattern": "summon/task-{slug}-{ts}",
+        "copyUntrackedEnv": true,
+        "setupCommand": "",
+        "permissionMode": "interactive"
+      },
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 324,
+        "y": 468,
+        "width": 224,
+        "height": 122
+      },
+      "zIndex": 7,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "DCCB3AC5-3F2A-5244-8247-C65F6A3468B5",
+      "profileId": "8ED0EE0C-C273-5976-A854-9D7D9AC9ED4D",
+      "cardType": "ai_task",
+      "title": "Argue the other side",
+      "cardDescription": "Type what you are about to decide and get the strongest case against it.",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "providerId": "agent:claude-code",
+        "modelId": "sonnet",
+        "promptSegments": [
+          {
+            "type": "text",
+            "text": "I am about to decide: {{Decision}}. Make the sharpest, most honest case against it."
+          }
+        ],
+        "systemInstructions": "",
+        "rememberLastUsedInputs": true,
+        "notifyMode": "finished_or_input",
+        "deliveryMode": "open_window_live",
+        "workingDirectory": "~",
+        "worktreeMode": "direct",
+        "baseBranch": "main",
+        "branchPattern": "summon/task-{slug}-{ts}",
+        "copyUntrackedEnv": true,
+        "setupCommand": "",
+        "permissionMode": "interactive"
+      },
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 324,
+        "y": 602,
+        "width": 224,
+        "height": 122
+      },
+      "zIndex": 8,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "4BD395C5-0A48-5B76-BB54-244364D6BE17",
+      "profileId": "8ED0EE0C-C273-5976-A854-9D7D9AC9ED4D",
+      "cardType": "file_board",
+      "title": "Board pack",
+      "cardDescription": "Deck, financials, and forecast ready in one drag.",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "viewMode": "grid",
+        "defaultStorageMode": "managed",
+        "items": []
+      },
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 564,
+        "y": 468,
+        "width": 232,
+        "height": 256
+      },
+      "zIndex": 9,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    }
+  ],
+  "appearance": null,
+  "customThemes": [],
+  "embeddedAssets": {},
+  "embeddedVaultAssets": {}
+}

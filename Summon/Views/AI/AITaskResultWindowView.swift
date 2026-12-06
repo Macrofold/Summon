@@ -129,7 +129,7 @@ struct AITaskResultWindowView: View {
             subOrder: store.floatingWindowZOrderIndex(for: .aiTaskWindow(card.id)),
             baseFrame: adaptedFrame,
             minSize: CGSize(width: 540, height: 400),
-            cornerRadius: 15,
+            cornerRadius: max(10, theme.traits.panelCornerRadius),
             elevation: 26,
             margin: 12,
             onCommitFrame: { finalFrame in
@@ -624,22 +624,18 @@ struct AITaskResultWindowView: View {
                     Button("Deny") {
                         store.aiTaskManager.respondToApproval(cardId: card.id, requestId: approval.id, allow: false)
                     }
-                    .controlSize(.small)
+                    .buttonStyle(SummonSecondaryButtonStyle(compact: true))
 
                     Button("Approve") {
                         store.aiTaskManager.respondToApproval(cardId: card.id, requestId: approval.id, allow: true)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.orange)
-                    .controlSize(.small)
+                    .buttonStyle(SummonPrimaryButtonStyle(compact: true))
 
                     if totalPending > 1 {
                         Button("Approve All (\(totalPending))") {
                             store.aiTaskManager.respondToAllApprovals(cardId: card.id, allow: true)
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(theme.accent)
-                        .controlSize(.small)
+                        .buttonStyle(SummonPrimaryButtonStyle(compact: true))
                     }
                 }
 

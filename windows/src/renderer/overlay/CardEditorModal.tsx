@@ -149,7 +149,12 @@ export const CardEditorModal: React.FC = () => {
   if (!editingCardId || !card) return null;
 
   const activeFrame = liveFrame ?? adapted;
-  const resolvedColors = resolveCardColors(card, resolvedTheme.isDark);
+  const resolvedColors = resolveCardColors(card, resolvedTheme.isDark, {
+    lightBg: resolvedTheme.theme.light.panelSurfaceHex,
+    lightFg: resolvedTheme.theme.light.textPrimaryHex,
+    darkBg: resolvedTheme.theme.dark.panelSurfaceHex,
+    darkFg: resolvedTheme.theme.dark.textPrimaryHex,
+  });
   const lowContrast = isLowContrast(resolvedColors.foregroundHex, resolvedColors.backgroundHex);
   const optionalTitle =
     card.cardType === 'scratchpad' || card.cardType === 'checklist' || card.cardType === 'file_board';

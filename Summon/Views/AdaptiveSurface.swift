@@ -474,6 +474,10 @@ private struct ThemeMaterialRimOverlay: View {
 
         ZStack {
             switch material {
+            case .cleanFlat:
+                // Quiet 1 px Lumen hairline border with no milky specular glow
+                shape.strokeBorder(stroke, lineWidth: lineW)
+
             case .clearGlass:
                 // Bright crystal glass rim light + luminous top refraction edge
                 shape.strokeBorder(
@@ -584,6 +588,9 @@ private struct ThemeMaterialTextureLayer: View {
 
     var body: some View {
         switch materialStyle {
+        case .cleanFlat:
+            EmptyView()
+
         case .tactilePaper:
             Image(nsImage: SurfaceTextureCache.paperGrain)
                 .resizable(resizingMode: .tile)
@@ -655,13 +662,18 @@ struct AdaptiveGlassControlModifier: ViewModifier {
             content
                 .background(
                     ZStack {
-                        theme.panelHeader
+                        material == .cleanFlat ? theme.panelSurface : theme.panelHeader
                         ThemeMaterialTextureLayer(materialStyle: material, isDark: theme.isDark)
                     }
                     .clipShape(shape)
                 )
                 .overlay(ThemeMaterialRimOverlay(cornerRadius: radius, theme: theme, increasedContrast: contrast == .increased))
-                .shadow(color: Color.black.opacity(theme.isDark ? 0.30 : 0.08), radius: 10, x: 0, y: 4)
+                .shadow(
+                    color: Color.black.opacity(material == .cleanFlat ? (theme.isDark ? 0.42 : 0.14) : (theme.isDark ? 0.30 : 0.08)),
+                    radius: material == .cleanFlat ? 14 : 10,
+                    x: 0,
+                    y: material == .cleanFlat ? 6 : 4
+                )
         } else if #available(macOS 26.0, *) {
             let tintAlpha: Double = material == .clearGlass
                 ? (theme.isDark ? 0.16 : 0.22)
@@ -718,6 +730,8 @@ struct ContentPanelSurfaceModifier: ViewModifier {
                 return theme.isDark ? 0.54 : 0.60
             case .luminousGlass, .prismGlass:
                 return theme.isDark ? 0.64 : 0.70
+            case .cleanFlat:
+                return 1.0
             case .tactilePaper, .industrialMatte, .crtPhosphor:
                 return 0.985
             }
@@ -783,6 +797,7 @@ struct ThemedCardSurfaceModifier: ViewModifier {
 
     @Environment(\.resolvedTheme) private var theme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
 
     func body(content: Content) -> some View {
@@ -791,6 +806,7 @@ struct ThemedCardSurfaceModifier: ViewModifier {
         let isCardDark = ColorPalette.relativeLuminance(ofHex: backgroundHex) < 0.35
         let material = theme.effectiveMaterialStyle
         let useFrosted = !reduceTransparency && material.usesFrostedBackdrop
+        let usePointerSheen = material.supportsPointerSheen && !reduceMotion
 
         // Cards sit over the full-screen BackdropBlurLayer & frosted Spatial Zones. Avoiding per-card
         // NSVisualEffectView eliminates N separate WindowServer GPU backdrop-blur passes during open/close,
@@ -823,23 +839,33 @@ struct ThemedCardSurfaceModifier: ViewModifier {
                                 y: 10
                             )
                     } else if isFocused {
-                        // Unmistakable deep dual-layer macOS focus elevation shadow on the focused card.
+                        // Unmistakable deep dual-layer elevation shadow on the focused card.
                         shape
                             .fill(bgColor.opacity(fillOpacity))
                             .shadow(
-                                color: Color.black.opacity(theme.isDark ? 0.42 : 0.18),
+                                color: Color.black.opacity(theme.isDark ? 0.42 : 0.16),
                                 radius: 6,
                                 x: 0,
                                 y: 3
                             )
                             .shadow(
-                                color: Color.black.opacity(theme.isDark ? 0.62 : 0.34),
-                                radius: 28,
+                                color: Color.black.opacity(theme.isDark ? 0.62 : 0.30),
+                                radius: 26,
                                 x: 0,
-                                y: 13
+                                y: 12
+                            )
+                    } else if material == .cleanFlat {
+                        // Lumen stage elevation: crisp floating shadow at rest, lifted shadow on hover.
+                        shape
+                            .fill(bgColor.opacity(fillOpacity))
+                            .shadow(
+                                color: Color.black.opacity(isHovered ? (theme.isDark ? 0.44 : 0.20) : (theme.isDark ? 0.30 : 0.13)),
+                                radius: isHovered ? 18 : 12,
+                                x: 0,
+                                y: isHovered ? 9 : 5
                             )
                     } else {
-                        // Subtle flat resting elevation on unfocused cards so the focused card pops immediately.
+                        // Subtle resting elevation on unfocused cards so the focused card pops immediately.
                         shape
                             .fill(bgColor.opacity(fillOpacity))
                             .shadow(
@@ -853,16 +879,37 @@ struct ThemedCardSurfaceModifier: ViewModifier {
                         .clipShape(shape)
                 }
             )
+            .overlay {
+                if usePointerSheen {
+                    PointerSheenOverlayView(
+                        isEnabled: !isDragging,
+                        isDarkSurface: isCardDark,
+                        cornerRadius: cornerRadius,
+                        mode: material == .prismGlass ? .prismFoil : .specular,
+                        accentNSColor: theme.iconAccentNSColor
+                    )
+                    .allowsHitTesting(false)
+                }
+            }
             .overlay(cardBorderOverlay(shape: shape, isCardDark: isCardDark, material: material))
     }
 
     @ViewBuilder
     private func cardBorderOverlay(shape: RoundedRectangle, isCardDark: Bool, material: ThemeMaterialStyle) -> some View {
         if isJustCopied {
-            shape.strokeBorder(theme.accent.opacity(0.85), lineWidth: 1.75)
+            shape.strokeBorder(theme.iconAccent.opacity(0.90), lineWidth: 1.75)
         } else {
             ZStack {
                 switch material {
+                case .cleanFlat:
+                    let usesThemeSurface = ColorPalette.normalizeHex(backgroundHex) == ColorPalette.normalizeHex(theme.palette.panelSurfaceHex)
+                    shape.strokeBorder(
+                        usesThemeSurface
+                            ? theme.borderColor(increasedContrast: contrast == .increased)
+                            : ColorPalette.subtleBorderColor(forBackgroundHex: backgroundHex, increasedContrast: contrast == .increased),
+                        lineWidth: contrast == .increased ? 1.5 : 1
+                    )
+
                 case .clearGlass:
                     shape.strokeBorder(
                         LinearGradient(
@@ -1144,6 +1191,7 @@ struct SummonTooltipCaretShape: Shape {
 }
 
 /// Shared styled tooltip bubble card reused by both `SummonTooltipOverlayHost` and desktop pinned-card tooltips.
+/// Follows Lumen's crisp dark hover tip (`tip-bg` `#0E0F12`, `tip-ink` `#FFFFFF`, `7 px` radius).
 struct SummonTooltipBubbleContent: View {
     let title: String
     let subtitle: String?
@@ -1152,15 +1200,18 @@ struct SummonTooltipBubbleContent: View {
     @Environment(\.resolvedTheme) private var theme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
+        let tipBg = theme.isDark ? ColorPalette.color(fromHex: "#1C1F26") : LumenTokens.tipBgLight
+        let tipBorder = theme.isDark ? ColorPalette.color(fromHex: "#343946") : Color.white.opacity(0.12)
+
+        VStack(alignment: .leading, spacing: 2.5) {
             Text(title)
-                .font(.system(size: 11.5, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
-                .foregroundStyle(theme.textPrimary)
+                .font(LumenFontRegistry.uiFont(size: 11.5, weight: .semibold))
+                .foregroundStyle(LumenTokens.tipInkLight)
                 .fixedSize(horizontal: false, vertical: true)
             if let subtitle, !subtitle.isEmpty {
                 Text(subtitle)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(theme.textSecondary)
+                    .font(LumenFontRegistry.uiFont(size: 10.5))
+                    .foregroundStyle(Color.white.opacity(0.76))
                     .lineSpacing(1.5)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -1170,15 +1221,15 @@ struct SummonTooltipBubbleContent: View {
         .frame(maxWidth: maxWidth, alignment: .leading)
         .fixedSize(horizontal: true, vertical: true)
         .background(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(theme.panelSurface)
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(tipBg)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .strokeBorder(theme.accent.opacity(0.45), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(tipBorder, lineWidth: 1)
         )
         .shadow(
-            color: includeShadow ? Color.black.opacity(theme.isDark ? 0.44 : 0.16) : .clear,
+            color: includeShadow ? Color.black.opacity(theme.isDark ? 0.50 : 0.26) : .clear,
             radius: includeShadow ? 12 : 0,
             y: includeShadow ? 5 : 0
         )
@@ -1222,11 +1273,14 @@ struct SummonTooltipOverlayHost: View {
                 ? min(containerSize.height - measuredH - 10, tip.anchorRect.maxY + gap)
                 : max(10, tip.anchorRect.minY - measuredH - gap)
 
+            let tipBg = theme.isDark ? ColorPalette.color(fromHex: "#1C1F26") : LumenTokens.tipBgLight
+            let tipBorder = theme.isDark ? ColorPalette.color(fromHex: "#343946") : Color.white.opacity(0.12)
+
             VStack(alignment: .leading, spacing: 0) {
                 if placeBelow {
                     SummonTooltipCaretShape(pointsDown: false)
-                        .fill(theme.panelSurface)
-                        .overlay(SummonTooltipCaretShape(pointsDown: false).stroke(theme.accent.opacity(0.45), lineWidth: 1))
+                        .fill(tipBg)
+                        .overlay(SummonTooltipCaretShape(pointsDown: false).stroke(tipBorder, lineWidth: 1))
                         .frame(width: caretW, height: caretH)
                         .offset(x: caretX - caretW / 2, y: 1)
                         .zIndex(1)
@@ -1236,8 +1290,8 @@ struct SummonTooltipOverlayHost: View {
 
                 if !placeBelow {
                     SummonTooltipCaretShape(pointsDown: true)
-                        .fill(theme.panelSurface)
-                        .overlay(SummonTooltipCaretShape(pointsDown: true).stroke(theme.accent.opacity(0.45), lineWidth: 1))
+                        .fill(tipBg)
+                        .overlay(SummonTooltipCaretShape(pointsDown: true).stroke(tipBorder, lineWidth: 1))
                         .frame(width: caretW, height: caretH)
                         .offset(x: caretX - caretW / 2, y: -1)
                         .zIndex(1)
@@ -1336,29 +1390,30 @@ private struct OverlayFocusRegionBridge: NSViewRepresentable {
     }
 }
 
-/// Consistent macOS typography helpers respecting both Reading Text Scale and active Theme font personality (§6.1, §14.1).
+/// Consistent macOS typography helpers respecting both Reading Text Scale and active Lumen/Theme typography (§6.1, §14.1).
+@MainActor
 enum AppTypography {
-    static func title(_ scale: ReadingTextScale = .standard, traits: ThemeStyleTraits = ThemeCatalog.studio.traits) -> Font {
-        .system(size: 14.5 * scale.multiplier, weight: .semibold, design: traits.titleFont.swiftUIDesign)
+    static func title(_ scale: ReadingTextScale = .standard, traits: ThemeStyleTraits = ThemeCatalog.lumen.traits) -> Font {
+        LumenFontRegistry.displayFont(size: 15 * scale.multiplier, traits: traits)
     }
 
-    static func body(_ scale: ReadingTextScale = .standard, traits: ThemeStyleTraits = ThemeCatalog.studio.traits) -> Font {
-        .system(size: 13 * scale.multiplier, weight: .regular, design: traits.bodyFont.swiftUIDesign)
+    static func body(_ scale: ReadingTextScale = .standard, traits: ThemeStyleTraits = ThemeCatalog.lumen.traits) -> Font {
+        LumenFontRegistry.bodyFont(size: 13 * scale.multiplier, traits: traits, weight: .regular)
     }
 
-    static func bodyMedium(_ scale: ReadingTextScale = .standard, traits: ThemeStyleTraits = ThemeCatalog.studio.traits) -> Font {
-        .system(size: 13 * scale.multiplier, weight: .medium, design: traits.bodyFont.swiftUIDesign)
+    static func bodyMedium(_ scale: ReadingTextScale = .standard, traits: ThemeStyleTraits = ThemeCatalog.lumen.traits) -> Font {
+        LumenFontRegistry.bodyFont(size: 13 * scale.multiplier, traits: traits, weight: .medium)
     }
 
-    static func secondary(_ scale: ReadingTextScale = .standard, traits: ThemeStyleTraits = ThemeCatalog.studio.traits) -> Font {
-        .system(size: 12 * scale.multiplier, weight: .regular, design: traits.bodyFont.swiftUIDesign)
+    static func secondary(_ scale: ReadingTextScale = .standard, traits: ThemeStyleTraits = ThemeCatalog.lumen.traits) -> Font {
+        LumenFontRegistry.uiFont(size: 12 * scale.multiplier, weight: .regular)
     }
 
-    static func caption(_ scale: ReadingTextScale = .standard, traits: ThemeStyleTraits = ThemeCatalog.studio.traits) -> Font {
-        .system(size: 11 * scale.multiplier, weight: .medium, design: traits.bodyFont.swiftUIDesign)
+    static func caption(_ scale: ReadingTextScale = .standard, traits: ThemeStyleTraits = ThemeCatalog.lumen.traits) -> Font {
+        LumenFontRegistry.monoFont(size: 10.5 * scale.multiplier, weight: .medium)
     }
 
     static func nsBodyFont(_ scale: ReadingTextScale = .standard) -> NSFont {
-        NSFont.systemFont(ofSize: 13 * scale.multiplier, weight: .regular)
+        LumenFontRegistry.nsBodyFont(size: 13 * scale.multiplier)
     }
 }

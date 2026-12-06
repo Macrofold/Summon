@@ -13,7 +13,7 @@
 
 ## 1. Purpose & Motivation
 
-Summon on Windows is a **first-class daily-driver companion** to Summon on macOS, delivering **full 1:1 product parity**—spatial canvas, composable Snippet cards with Auto-Paste, interactive Terminal cards with Windows shell support, persistent-cookie Browser cards, 18 dual-mode themes + Theme Studio, and portable JSON workspaces—while behaving like a native, idiomatic Windows utility rather than an awkward macOS port.
+Summon on Windows is a **first-class daily-driver companion** to Summon on macOS, delivering **full 1:1 product parity**—spatial canvas, composable Snippet cards with Auto-Paste, interactive Terminal cards with Windows shell support, persistent-cookie Browser cards, 27 dual-mode themes (9 Lumen + 18 Classic) + Theme Studio, and portable JSON workspaces—while behaving like a native, idiomatic Windows utility rather than an awkward macOS port.
 
 ---
 

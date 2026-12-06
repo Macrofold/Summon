@@ -72,7 +72,7 @@ struct VersionHistoryModalView: View {
             footerActionBar
         }
         .frame(minWidth: 680, idealWidth: 760, maxWidth: 960, minHeight: 460, idealHeight: 520, maxHeight: 680)
-        .contentPanelSurface(cornerRadius: 14, elevation: 24, isFocused: true)
+        .contentPanelSurface(cornerRadius: max(10, theme.traits.panelCornerRadius), elevation: 24, isFocused: true)
         .onAppear {
             store.sealActiveEditingRevisionIfNeeded()
             reloadRevisions()
@@ -103,14 +103,14 @@ struct VersionHistoryModalView: View {
                     .font(.system(size: 11.5))
                     .foregroundStyle(theme.textSecondary)
                 TextField("e.g. v1 — Production Baseline", text: $customVersionName)
-                    .textFieldStyle(.roundedBorder)
+                    .summonInputWell()
                     .onSubmit { commitNamingSheet(mode) }
                 HStack {
                     Spacer()
                     Button("Cancel") { namingSheetMode = nil }
+                        .buttonStyle(SummonSecondaryButtonStyle())
                     Button("Save") { commitNamingSheet(mode) }
-                        .buttonStyle(.borderedProminent)
-                        .tint(theme.accent)
+                        .buttonStyle(SummonPrimaryButtonStyle())
                         .disabled(customVersionName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
@@ -524,9 +524,7 @@ struct VersionHistoryModalView: View {
                     _ = store.restoreTrashItem(first)
                     trashedReferencesBanner.removeAll { $0.id == first.id }
                 }
-                .controlSize(.small)
-                .buttonStyle(.borderedProminent)
-                .tint(theme.accent)
+                .buttonStyle(SummonPrimaryButtonStyle(compact: true))
             }
         }
         .padding(.horizontal, 16)
@@ -558,6 +556,7 @@ struct VersionHistoryModalView: View {
                     copyFeedback = "Copied version text"
                 }
             }
+            .buttonStyle(SummonSecondaryButtonStyle(compact: true))
             .disabled(selectedRevision == nil)
 
             Button("Duplicate as New Card") {
@@ -566,11 +565,12 @@ struct VersionHistoryModalView: View {
                     onDismiss()
                 }
             }
+            .buttonStyle(SummonSecondaryButtonStyle(compact: true))
             .disabled(selectedRevision == nil)
 
             if let copyFeedback {
                 Text(copyFeedback)
-                    .font(.system(size: 11.5, weight: .medium))
+                    .font(LumenFontRegistry.uiFont(size: 11.5, weight: .medium))
                     .foregroundStyle(.green)
             }
 
@@ -580,6 +580,7 @@ struct VersionHistoryModalView: View {
                 customVersionName = ""
                 namingSheetMode = .newCurrentVersion
             }
+            .buttonStyle(SummonSecondaryButtonStyle(compact: true))
             .disabled(currentCard == nil)
 
             Button("Restore This Version") {
@@ -587,8 +588,7 @@ struct VersionHistoryModalView: View {
                     performRestore(rev, stripCycles: false)
                 }
             }
-            .buttonStyle(.borderedProminent)
-            .tint(theme.accent)
+            .buttonStyle(SummonPrimaryButtonStyle(compact: true))
             .disabled(selectedRevision == nil)
         }
         .padding(.horizontal, 16)

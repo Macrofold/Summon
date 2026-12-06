@@ -14,19 +14,22 @@ struct AISettingsTabView: View {
     @State private var newCustomArgs: String = "-p {prompt}"
     @State private var worktreeDirs: [URL] = []
     @State private var statusBanner: String? = nil
+    @Environment(\.resolvedTheme) private var theme
 
     private var registry: AIAgentRegistry { store.aiAgentRegistry }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                HStack {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("AI Models & Subscription Agents")
-                            .font(.system(size: 16, weight: .semibold))
-                        Text("Configure once here — every AI Task and AI Quick Chat card shares this unified picker. API keys stay strictly in macOS Keychain (never synced or exported).")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
+                        SummonMonoEyebrow(text: "AI & Subscription Agents")
+                        Text("AI Models & Providers")
+                            .font(LumenFontRegistry.displayFont(size: 16, traits: theme.traits, weight: .semibold))
+                            .foregroundStyle(theme.textPrimary)
+                        Text("Configure once here — every AI Task and AI Quick Chat card shares this unified picker. API keys stay strictly in macOS Keychain.")
+                            .font(LumenFontRegistry.uiFont(size: 12))
+                            .foregroundStyle(theme.textSecondary)
                     }
                     Spacer()
                     Button {
@@ -37,40 +40,52 @@ struct AISettingsTabView: View {
                     } label: {
                         Label(registry.isRefreshing ? "Scanning…" : "Refresh", systemImage: "arrow.clockwise")
                     }
+                    .buttonStyle(SummonSecondaryButtonStyle(compact: true))
                     .disabled(registry.isRefreshing)
                 }
 
                 if let statusBanner {
                     Text(statusBanner)
-                        .font(.system(size: 12, weight: .medium))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.12)))
+                        .font(LumenFontRegistry.uiFont(size: 12, weight: .medium))
+                        .foregroundStyle(theme.textPrimary)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 7)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                                .fill(theme.subtleFill)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                                .strokeBorder(theme.iconAccent.opacity(0.40), lineWidth: 1)
+                        )
                 }
 
                 // 1. Subscription CLI Agents
-                GroupBox("1. Subscription CLI Agents (Claude Code, Codex, Gemini CLI)") {
+                SummonSectionCard(
+                    eyebrow: "Subscription CLI Agents",
+                    title: "Claude Code, Codex & Gemini CLI"
+                ) {
                     VStack(alignment: .leading, spacing: 10) {
                         ForEach(registry.detectedCLIAgents) { agent in
                             HStack(spacing: 10) {
                                 Circle()
                                     .fill(badgeColor(for: agent.availability))
-                                    .frame(width: 9, height: 9)
+                                    .frame(width: 8, height: 8)
                                 PlatformBrandLogoView(providerId: agent.id, size: 20)
                                 VStack(alignment: .leading, spacing: 2) {
                                     HStack(spacing: 6) {
                                         Text(agent.name)
-                                            .font(.system(size: 13, weight: .semibold))
-                                        Text(badgeLabel(for: agent.availability))
-                                            .font(.system(size: 10.5, weight: .semibold))
-                                            .foregroundStyle(badgeColor(for: agent.availability))
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 1)
-                                            .background(Capsule().fill(badgeColor(for: agent.availability).opacity(0.14)))
+                                            .font(LumenFontRegistry.uiFont(size: 13, weight: .semibold))
+                                            .foregroundStyle(theme.textPrimary)
+                                        SummonTagPill(
+                                            text: badgeLabel(for: agent.availability),
+                                            tintColor: badgeColor(for: agent.availability)
+                                        )
                                     }
                                     Text(agent.statusDetail)
-                                        .font(.system(size: 11.5))
-                                        .foregroundStyle(.secondary)
+                                        .font(LumenFontRegistry.uiFont(size: 11.5))
+                                        .foregroundStyle(theme.textSecondary)
                                         .lineLimit(2)
                                 }
                                 Spacer()
@@ -79,15 +94,14 @@ struct AISettingsTabView: View {
                                     Button("Sign In…") {
                                         launchSignInInTerminal(command: agent.loginCommand)
                                     }
-                                    .buttonStyle(.borderedProminent)
-                                    .controlSize(.small)
+                                    .buttonStyle(SummonPrimaryButtonStyle(compact: true))
                                 } else if agent.availability == .notInstalled && !agent.isCustom {
                                     Button("Copy Install") {
                                         NSPasteboard.general.clearContents()
                                         NSPasteboard.general.setString(agent.installCommand, forType: .string)
                                         statusBanner = "Copied install command: \(agent.installCommand)"
                                     }
-                                    .controlSize(.small)
+                                    .buttonStyle(SummonSecondaryButtonStyle(compact: true))
                                 }
                                 if agent.isCustom {
                                     Button("Remove", role: .destructive) {
@@ -96,38 +110,49 @@ struct AISettingsTabView: View {
                                         statusBanner = "Removed custom CLI agent “\(agent.name)”."
                                         Task { await registry.refreshAll(customProfiles: store.customCLIAgents) }
                                     }
-                                    .controlSize(.small)
+                                    .buttonStyle(SummonDestructiveButtonStyle(compact: true))
                                 }
                                 #endif
                             }
                             if agent.id != registry.detectedCLIAgents.last?.id {
-                                Divider().opacity(0.35)
+                                Divider().overlay(theme.border)
                             }
                         }
 
                         #if DIRECT_DISTRIBUTION
-                        Divider().opacity(0.45)
-                        Text("Add Custom CLI Agent (Local Only)")
-                            .font(.system(size: 12, weight: .semibold))
-                        HStack(spacing: 8) {
-                            TextField("Name (e.g. Aider)", text: $newCustomName)
-                                .textFieldStyle(.roundedBorder)
-                            TextField("Executable (e.g. aider)", text: $newCustomExe)
-                                .textFieldStyle(.roundedBorder)
-                            TextField("Headless args ({prompt})", text: $newCustomArgs)
-                                .textFieldStyle(.roundedBorder)
-                            Button("Add") {
-                                addCustomCLIAgent()
+                        SummonAdvancedDisclosureWell(
+                            title: "Add Custom CLI Agent (Local Only)",
+                            subtitle: "Connect any local executable accepting {prompt}"
+                        ) {
+                            HStack(spacing: 8) {
+                                TextField("Name (e.g. Aider)", text: $newCustomName)
+                                    .textFieldStyle(.plain)
+                                    .font(LumenFontRegistry.uiFont(size: 12))
+                                    .summonInputWell(horizontalPadding: 8, verticalPadding: 5)
+                                TextField("Executable (e.g. aider)", text: $newCustomExe)
+                                    .textFieldStyle(.plain)
+                                    .font(LumenFontRegistry.monoFont(size: 11.5, weight: .regular))
+                                    .summonInputWell(horizontalPadding: 8, verticalPadding: 5)
+                                TextField("Args ({prompt})", text: $newCustomArgs)
+                                    .textFieldStyle(.plain)
+                                    .font(LumenFontRegistry.monoFont(size: 11.5, weight: .regular))
+                                    .summonInputWell(horizontalPadding: 8, verticalPadding: 5)
+                                Button("Add") {
+                                    addCustomCLIAgent()
+                                }
+                                .buttonStyle(SummonPrimaryButtonStyle(compact: true))
+                                .disabled(newCustomName.trimmingCharacters(in: .whitespaces).isEmpty || newCustomExe.trimmingCharacters(in: .whitespaces).isEmpty)
                             }
-                            .disabled(newCustomName.trimmingCharacters(in: .whitespaces).isEmpty || newCustomExe.trimmingCharacters(in: .whitespaces).isEmpty)
                         }
                         #endif
                     }
-                    .padding(8)
                 }
 
                 // 2. Direct API Key Providers (BYOK — Keychain Only)
-                GroupBox("2. API Key Providers (BYOK — Stored in macOS Keychain Only)") {
+                SummonSectionCard(
+                    eyebrow: "API Key Providers (BYOK)",
+                    title: "Stored in macOS Keychain Only"
+                ) {
                     VStack(alignment: .leading, spacing: 10) {
                         ForEach(BYOKProviderKind.allCases) { kind in
                             let configured = registry.configuredBYOKProviders.contains(kind.rawValue)
@@ -136,24 +161,25 @@ struct AISettingsTabView: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     HStack(spacing: 6) {
                                         Text(kind.displayName)
-                                            .font(.system(size: 13, weight: .semibold))
+                                            .font(LumenFontRegistry.uiFont(size: 13, weight: .semibold))
+                                            .foregroundStyle(theme.textPrimary)
                                         if configured {
-                                            Label("Key Saved", systemImage: "checkmark.seal.fill")
-                                                .font(.system(size: 11, weight: .medium))
-                                                .foregroundStyle(.green)
+                                            SummonTagPill(text: "Saved", icon: "checkmark", tintColor: .green)
                                         }
                                     }
                                     Text(kind.defaultModels.joined(separator: ", "))
-                                        .font(.system(size: 11))
-                                        .foregroundStyle(.secondary)
+                                        .font(LumenFontRegistry.monoFont(size: 10.5, weight: .regular))
+                                        .foregroundStyle(theme.textSecondary)
                                 }
                                 Spacer()
                                 SecureField(configured ? "•••••••• (replace key)" : "Paste API key…", text: Binding(
                                     get: { draftKeys[kind] ?? "" },
                                     set: { draftKeys[kind] = $0 }
                                 ))
-                                .textFieldStyle(.roundedBorder)
-                                .frame(width: 200)
+                                .textFieldStyle(.plain)
+                                .font(LumenFontRegistry.uiFont(size: 12))
+                                .summonInputWell(horizontalPadding: 8, verticalPadding: 5)
+                                .frame(width: 196)
 
                                 Button("Save") {
                                     let val = draftKeys[kind] ?? ""
@@ -164,6 +190,7 @@ struct AISettingsTabView: View {
                                         statusBanner = "Could not save \(kind.displayName) key to macOS Keychain. Check Keychain access permissions."
                                     }
                                 }
+                                .buttonStyle(SummonPrimaryButtonStyle(compact: true))
                                 .disabled((draftKeys[kind] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
                                 if configured {
@@ -171,96 +198,110 @@ struct AISettingsTabView: View {
                                         registry.removeAPIKey(for: kind)
                                         statusBanner = "Removed \(kind.displayName) key from Keychain."
                                     }
+                                    .buttonStyle(SummonDestructiveButtonStyle(compact: true))
                                 }
                             }
                         }
 
+                        Divider().overlay(theme.border)
+
                         HStack(spacing: 8) {
                             PlatformBrandLogoView(providerId: "openrouter", size: 16)
-                            Text("OpenRouter / Custom Base URL:")
-                                .font(.system(size: 12))
-                                .foregroundStyle(.secondary)
+                            Text("OpenRouter / Custom Base URL")
+                                .font(LumenFontRegistry.uiFont(size: 12, weight: .medium))
+                                .foregroundStyle(theme.textSecondary)
                             TextField("https://openrouter.ai/api/v1", text: $customOpenAIURLInput)
-                                .textFieldStyle(.roundedBorder)
+                                .textFieldStyle(.plain)
+                                .font(LumenFontRegistry.monoFont(size: 11.5, weight: .regular))
+                                .summonInputWell(horizontalPadding: 8, verticalPadding: 5)
                             Button("Apply") {
                                 registry.updateCustomOpenAIBaseURL(customOpenAIURLInput)
                                 statusBanner = "Updated custom OpenAI-compatible base URL."
                             }
+                            .buttonStyle(SummonSecondaryButtonStyle(compact: true))
                         }
                     }
-                    .padding(8)
                 }
 
                 // 3. On-Device Apple Intelligence & Local Ollama
-                GroupBox("3. Local Model Servers & On-Device Apple Intelligence") {
+                SummonSectionCard(
+                    eyebrow: "Local & On-Device",
+                    title: "Apple Intelligence & Ollama"
+                ) {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
                             PlatformBrandLogoView(providerId: "apple:foundation", size: 20)
                             Text("Apple Intelligence (Foundation Models)")
-                                .font(.system(size: 13, weight: .semibold))
+                                .font(LumenFontRegistry.uiFont(size: 13, weight: .semibold))
+                                .foregroundStyle(theme.textPrimary)
                             Spacer()
                             switch registry.appleIntelligenceStatus {
                             case .ready:
-                                Label("Ready (On-Device)", systemImage: "checkmark.circle.fill")
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(.green)
+                                SummonTagPill(text: "Ready (On-Device)", icon: "checkmark", tintColor: .green)
                             case .unavailable(let reason):
                                 Text(reason)
-                                    .font(.system(size: 11.5))
+                                    .font(LumenFontRegistry.uiFont(size: 11.5))
                                     .foregroundStyle(.orange)
                             case .hidden:
                                 Text("Requires macOS 26+ on Apple Silicon")
-                                    .font(.system(size: 11.5))
-                                    .foregroundStyle(.secondary)
+                                    .font(LumenFontRegistry.uiFont(size: 11.5))
+                                    .foregroundStyle(theme.textSecondary)
                             }
                         }
 
-                        Divider().opacity(0.35)
+                        Divider().overlay(theme.border)
 
                         HStack(spacing: 8) {
                             PlatformBrandLogoView(providerId: "ollama:", size: 20)
-                            Text("Ollama Server:")
-                                .font(.system(size: 12.5, weight: .semibold))
+                            Text("Ollama Server")
+                                .font(LumenFontRegistry.uiFont(size: 12.5, weight: .semibold))
+                                .foregroundStyle(theme.textPrimary)
                             TextField("http://127.0.0.1:11434", text: $ollamaURLInput)
-                                .textFieldStyle(.roundedBorder)
+                                .textFieldStyle(.plain)
+                                .font(LumenFontRegistry.monoFont(size: 11.5, weight: .regular))
+                                .summonInputWell(horizontalPadding: 8, verticalPadding: 5)
                             Button("Detect Models") {
                                 registry.updateOllamaBaseURL(ollamaURLInput)
                                 Task { await registry.refreshAll(customProfiles: store.customCLIAgents) }
                             }
+                            .buttonStyle(SummonSecondaryButtonStyle(compact: true))
                         }
                         if registry.ollamaModels.isEmpty {
                             Text("No local Ollama models detected at \(registry.ollamaBaseURL).")
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(.secondary)
+                                .font(LumenFontRegistry.uiFont(size: 11.5))
+                                .foregroundStyle(theme.textSecondary)
                         } else {
                             Text("Detected models: \(registry.ollamaModels.joined(separator: ", "))")
-                                .font(.system(size: 11.5))
+                                .font(LumenFontRegistry.monoFont(size: 11, weight: .medium))
                                 .foregroundStyle(.green)
                         }
                     }
-                    .padding(8)
                 }
 
                 // 4. Active Managed Git Worktrees (`OQ-AI-04`)
                 #if DIRECT_DISTRIBUTION
-                GroupBox("4. Active Summon Git Worktrees") {
+                SummonSectionCard(
+                    eyebrow: "Isolated Branches",
+                    title: "Active Summon Git Worktrees"
+                ) {
                     VStack(alignment: .leading, spacing: 8) {
                         if worktreeDirs.isEmpty {
                             Text("No active managed worktrees on disk.")
-                                .font(.system(size: 12))
-                                .foregroundStyle(.secondary)
+                                .font(LumenFontRegistry.uiFont(size: 12))
+                                .foregroundStyle(theme.textSecondary)
                         } else {
                             ForEach(worktreeDirs, id: \.path) { dir in
                                 HStack {
                                     Image(systemName: "arrow.triangle.branch")
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(theme.iconAccent)
                                     Text(dir.lastPathComponent)
-                                        .font(.system(size: 12, design: .monospaced))
+                                        .font(LumenFontRegistry.monoFont(size: 11.5, weight: .medium))
+                                        .foregroundStyle(theme.textPrimary)
                                     Spacer()
                                     Button("Reveal") {
                                         NSWorkspace.shared.activateFileViewerSelecting([dir])
                                     }
-                                    .controlSize(.small)
+                                    .buttonStyle(SummonSecondaryButtonStyle(compact: true))
                                     Button("Remove", role: .destructive) {
                                         Task {
                                             do {
@@ -272,16 +313,15 @@ struct AISettingsTabView: View {
                                             }
                                         }
                                     }
-                                    .controlSize(.small)
+                                    .buttonStyle(SummonDestructiveButtonStyle(compact: true))
                                 }
                             }
                         }
                     }
-                    .padding(8)
                 }
                 #endif
             }
-            .padding(16)
+            .padding(.bottom, 10)
         }
         .onAppear {
             ollamaURLInput = registry.ollamaBaseURL

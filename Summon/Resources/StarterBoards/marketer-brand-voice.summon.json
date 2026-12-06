@@ -1,0 +1,549 @@
+{
+  "format": "summon-export",
+  "exportVersion": 1,
+  "schemaVersion": 1,
+  "exportScope": "profile",
+  "exportedAt": "2026-12-06T12:00:00Z",
+  "sourcePlatform": "macos",
+  "sanitized": true,
+  "profiles": [
+    {
+      "id": "D9C989C6-CF53-51C2-AC1E-A03A2D80F26F",
+      "name": "Marketer",
+      "createdAt": "2026-12-06T12:00:00Z",
+      "creationOrder": 0,
+      "masterListFrame": {
+        "x": 1060,
+        "y": 56,
+        "width": 320,
+        "height": 520
+      },
+      "masterListScrollOffset": 0,
+      "appBindings": []
+    }
+  ],
+  "zones": [
+    {
+      "id": "51988E5F-E41C-562E-A4C5-209EB53CB838",
+      "profileId": "D9C989C6-CF53-51C2-AC1E-A03A2D80F26F",
+      "title": "Voice Library",
+      "tint": "blue",
+      "expandedFrame": {
+        "x": 32,
+        "y": 56,
+        "width": 780,
+        "height": 212
+      },
+      "collapsedFrame": {
+        "x": 32,
+        "y": 56,
+        "width": 200,
+        "height": 52
+      },
+      "isMinimized": false,
+      "minimizedCardIds": [],
+      "zIndex": 1,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "AEC86FF1-58BD-5B3F-9DF1-434DAF24708D",
+      "profileId": "D9C989C6-CF53-51C2-AC1E-A03A2D80F26F",
+      "title": "Campaigns & Assets",
+      "tint": "violet",
+      "expandedFrame": {
+        "x": 32,
+        "y": 284,
+        "width": 780,
+        "height": 424
+      },
+      "collapsedFrame": {
+        "x": 32,
+        "y": 284,
+        "width": 200,
+        "height": 52
+      },
+      "isMinimized": false,
+      "minimizedCardIds": [],
+      "zIndex": 2,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    }
+  ],
+  "cards": [
+    {
+      "id": "37A5800A-7561-564D-9BE8-EE5AEFE3A0BE",
+      "profileId": "D9C989C6-CF53-51C2-AC1E-A03A2D80F26F",
+      "cardType": "snippet",
+      "title": "Voice: Everyday",
+      "cardDescription": "House voice. Every rewrite and brief pulls it in via @Voice: Everyday.",
+      "segments": [
+        {
+          "type": "text",
+          "text": "Warm, direct, never cute. Short sentences. One idea per line. Plain words over buzzwords."
+        }
+      ],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": null,
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 48,
+        "y": 96,
+        "width": 240,
+        "height": 152
+      },
+      "zIndex": 1,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "61DE5AC3-BC46-51FA-B266-2F67F31B486A",
+      "profileId": "D9C989C6-CF53-51C2-AC1E-A03A2D80F26F",
+      "cardType": "snippet",
+      "title": "Voice: Social",
+      "cardDescription": "Guidelines for social posts and replies.",
+      "segments": [
+        {
+          "type": "text",
+          "text": "Dry, quick, conversational. One joke per post, never two. No hashtag clouds. Emoji only if a customer used one first."
+        }
+      ],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": null,
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 304,
+        "y": 96,
+        "width": 240,
+        "height": 152
+      },
+      "zIndex": 2,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "3C92D3C5-FC76-5807-8F15-54D7796568C2",
+      "profileId": "D9C989C6-CF53-51C2-AC1E-A03A2D80F26F",
+      "cardType": "snippet",
+      "title": "Voice: When We Mess Up",
+      "cardDescription": "For delays, outages, and apologies.",
+      "segments": [
+        {
+          "type": "text",
+          "text": "Say what happened in the first line. Say sorry once and mean it. No jokes. Give a clear date and a real person to contact."
+        }
+      ],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": null,
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 560,
+        "y": 96,
+        "width": 236,
+        "height": 152
+      },
+      "zIndex": 3,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "F3BB5246-FCCB-5AD9-8E6E-2437DBF411C9",
+      "profileId": "D9C989C6-CF53-51C2-AC1E-A03A2D80F26F",
+      "cardType": "ai_task",
+      "title": "Rewrite in our voice",
+      "cardDescription": "Paste a draft and press run. Comes back rewritten in your house voice.",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "providerId": "agent:claude-code",
+        "modelId": "sonnet",
+        "promptSegments": [
+          {
+            "type": "text",
+            "text": "Rewrite the draft below using this brand voice:\n"
+          },
+          {
+            "type": "reference",
+            "reference": {
+              "occurrenceId": "7D54210A-A0A3-538E-8D5F-E7C9CE5C89B2",
+              "targetCardId": "37A5800A-7561-564D-9BE8-EE5AEFE3A0BE"
+            }
+          },
+          {
+            "type": "text",
+            "text": "\n\nDraft:\n{{multiline: Paste Draft}}"
+          }
+        ],
+        "systemInstructions": "",
+        "rememberLastUsedInputs": true,
+        "notifyMode": "finished_or_input",
+        "deliveryMode": "open_window_live",
+        "workingDirectory": "~",
+        "worktreeMode": "direct",
+        "baseBranch": "main",
+        "branchPattern": "summon/task-{slug}-{ts}",
+        "copyUntrackedEnv": true,
+        "setupCommand": "",
+        "permissionMode": "interactive"
+      },
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 48,
+        "y": 324,
+        "width": 240,
+        "height": 168
+      },
+      "zIndex": 4,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "F2A7DE3B-78C3-535B-B9DE-C4846291E7E6",
+      "profileId": "D9C989C6-CF53-51C2-AC1E-A03A2D80F26F",
+      "cardType": "ai_task",
+      "title": "Generate ten subject lines",
+      "cardDescription": "Paste an email and choose a tone to get ten crisp subject lines.",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "providerId": "agent:claude-code",
+        "modelId": "sonnet",
+        "promptSegments": [
+          {
+            "type": "text",
+            "text": "Generate 10 email subject lines in a {{select: Tone | *Curious, Direct, Urgent, Playful}} tone for:\n{{multiline: Paste Email}}"
+          }
+        ],
+        "systemInstructions": "",
+        "rememberLastUsedInputs": true,
+        "notifyMode": "finished_or_input",
+        "deliveryMode": "open_window_live",
+        "workingDirectory": "~",
+        "worktreeMode": "direct",
+        "baseBranch": "main",
+        "branchPattern": "summon/task-{slug}-{ts}",
+        "copyUntrackedEnv": true,
+        "setupCommand": "",
+        "permissionMode": "interactive"
+      },
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 304,
+        "y": 324,
+        "width": 240,
+        "height": 168
+      },
+      "zIndex": 5,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "BA5CCF5A-19F8-51CA-BCBE-6CDD5FFBF675",
+      "profileId": "D9C989C6-CF53-51C2-AC1E-A03A2D80F26F",
+      "cardType": "ai_chat",
+      "title": "Campaign ideas",
+      "cardDescription": "Brainstorm angles with your brand voice already in mind.",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "providerId": "agent:claude-code",
+        "modelId": "default",
+        "workingDirectory": "~",
+        "worktreeMode": "off",
+        "baseBranch": "main",
+        "copyUntrackedEnv": true,
+        "initialPrompt": "Give me five sharp launch angles for our upcoming release.",
+        "notifyOnIdlePrompt": true
+      },
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 560,
+        "y": 324,
+        "width": 236,
+        "height": 168
+      },
+      "zIndex": 6,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "826FE5FB-1BA0-556B-8B98-DEF091AA814E",
+      "profileId": "D9C989C6-CF53-51C2-AC1E-A03A2D80F26F",
+      "cardType": "snippet",
+      "title": "Campaign brief",
+      "cardDescription": "Fill the blanks or pick a preset, then copy the finished brief.",
+      "segments": [
+        {
+          "type": "text",
+          "text": "Write a launch brief for {{product}} aimed at {{audience}}. Tone: {{select: Tone | *Warm, Bold, Direct}}. One promise, three proof points, one call to action.\n\nVoice:\n"
+        },
+        {
+          "type": "reference",
+          "reference": {
+            "occurrenceId": "D9CF4E77-2906-5CBD-86DE-71A3F9A0B149",
+            "targetCardId": "37A5800A-7561-564D-9BE8-EE5AEFE3A0BE"
+          }
+        }
+      ],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [
+        {
+          "id": "2DAD4F10-AA2C-567E-95C2-6F3F9435FE25",
+          "name": "Product Launch",
+          "values": {
+            "audience": "busy teams",
+            "tone": "Bold"
+          },
+          "isDefaultPreset": true
+        },
+        {
+          "id": "4BC4575A-10CC-5346-BF6C-012CC1D47885",
+          "name": "Social Push",
+          "values": {
+            "audience": "existing users",
+            "tone": "Warm"
+          },
+          "isDefaultPreset": false
+        }
+      ],
+      "typePayload": null,
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 48,
+        "y": 508,
+        "width": 240,
+        "height": 180
+      },
+      "zIndex": 7,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "2DE52D08-A073-5F8B-89AE-62BF072C1A91",
+      "profileId": "D9C989C6-CF53-51C2-AC1E-A03A2D80F26F",
+      "cardType": "checklist",
+      "title": "Launch day",
+      "cardDescription": "The same calm run-through every launch.",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "outputSeparator": "markdown_bullets",
+        "items": [
+          {
+            "id": "B6DBA45C-8203-54AC-8A67-CB00903E0A6A",
+            "text": "Blog live",
+            "isChecked": true,
+            "defaultChecked": true,
+            "linkedCardId": null,
+            "updatedAtMs": 1796558400000
+          },
+          {
+            "id": "C0E702ED-E597-5FEE-91C0-BF33C0DFFE52",
+            "text": "Email sent",
+            "isChecked": true,
+            "defaultChecked": true,
+            "linkedCardId": null,
+            "updatedAtMs": 1796558400000
+          },
+          {
+            "id": "8077FC5F-B688-5CFC-B2EE-56C552C4D4A3",
+            "text": "Social scheduled",
+            "isChecked": false,
+            "defaultChecked": false,
+            "linkedCardId": null,
+            "updatedAtMs": 1796558400000
+          },
+          {
+            "id": "FEC62F9E-B614-5F96-B6EC-8D3742394883",
+            "text": "Sales told",
+            "isChecked": false,
+            "defaultChecked": false,
+            "linkedCardId": null,
+            "updatedAtMs": 1796558400000
+          }
+        ]
+      },
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 304,
+        "y": 508,
+        "width": 240,
+        "height": 180
+      },
+      "zIndex": 8,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "6D96E907-ADA8-5907-ABE8-4D809045C3BB",
+      "profileId": "D9C989C6-CF53-51C2-AC1E-A03A2D80F26F",
+      "cardType": "file_board",
+      "title": "Logos and product shots",
+      "cardDescription": "Drag a logo straight into a deck or design file.",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "viewMode": "grid",
+        "defaultStorageMode": "managed",
+        "items": []
+      },
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 560,
+        "y": 508,
+        "width": 236,
+        "height": 180
+      },
+      "zIndex": 9,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    }
+  ],
+  "appearance": null,
+  "customThemes": [],
+  "embeddedAssets": {},
+  "embeddedVaultAssets": {}
+}

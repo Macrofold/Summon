@@ -77,16 +77,17 @@ private struct SpatialZoneItemView: View {
             browserManager: store.browserManager
         )
 
-        let cornerRadius: CGFloat = zone.isMinimized ? 14 : 16
+        let cornerRadius: CGFloat = zone.isMinimized
+            ? max(6, theme.traits.cardCornerRadius)
+            : max(8, theme.traits.panelCornerRadius)
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         let isFocused = isFocusedSurface
+        let isCleanFlat = theme.effectiveMaterialStyle == .cleanFlat
 
         ZStack(alignment: .topLeading) {
-            // 1. Uniform translucent frosted blurred Zone Surface (NO separate header bar — one cohesive surface).
-            //    Direct edition strips Apple's opaque ~65% gray fill/tone sublayers via OpticalBackdropBlurRepresentable
-            //    so behind-window desktop content is genuinely blurred through a light translucent frosted glass sheet.
+            // 1. Clean Lumen flat hairline frame OR translucent frosted blurred Zone Surface (for glass themes).
             ZStack {
-                if !reduceTransparency {
+                if !isCleanFlat && !reduceTransparency {
                     #if DIRECT_DISTRIBUTION
                     OpticalBackdropBlurRepresentable(
                         style: .clearFrost,
@@ -103,34 +104,46 @@ private struct SpatialZoneItemView: View {
                     )
                     #endif
                 }
-                theme.panelSurface.opacity(reduceTransparency ? 0.94 : (theme.isDark ? 0.14 : 0.18))
-                tintColor.opacity(zone.isMinimized ? (theme.isDark ? 0.18 : 0.12) : (theme.isDark ? 0.12 : 0.08))
-                // Delicate top specular frosted-glass catchlight
-                LinearGradient(
-                    colors: [
-                        Color.white.opacity(theme.isDark ? 0.09 : 0.28),
-                        Color.clear
-                    ],
-                    startPoint: .top,
-                    endPoint: .center
+                theme.panelSurface.opacity(
+                    isCleanFlat
+                        ? (zone.isMinimized ? 0.96 : (theme.isDark ? 0.48 : 0.62))
+                        : (reduceTransparency ? 0.94 : (theme.isDark ? 0.14 : 0.18))
                 )
-                .allowsHitTesting(false)
+                tintColor.opacity(
+                    zone.isMinimized
+                        ? (theme.isDark ? 0.14 : 0.08)
+                        : (theme.isDark ? 0.08 : 0.05)
+                )
+                if !isCleanFlat {
+                    // Delicate top specular frosted-glass catchlight
+                    LinearGradient(
+                        colors: [
+                            Color.white.opacity(theme.isDark ? 0.09 : 0.28),
+                            Color.clear
+                        ],
+                        startPoint: .top,
+                        endPoint: .center
+                    )
+                    .allowsHitTesting(false)
+                }
             }
             .clipShape(shape)
             .overlay {
                 if isFocused {
                     shape
                         .stroke(
-                            theme.accent.opacity(0.90),
-                            style: StrokeStyle(lineWidth: 1.8, lineCap: .round, dash: [3, 5])
+                            theme.iconAccent.opacity(0.90),
+                            style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [4, 4])
                         )
-                        .padding(0.9)
+                        .padding(0.75)
                         .allowsHitTesting(false)
                 } else {
                     shape
                         .strokeBorder(
-                            tintColor.opacity(zone.isMinimized ? 0.44 : 0.30),
-                            lineWidth: 1.1
+                            isCleanFlat
+                                ? (zone.tint == .neutral ? theme.border : tintColor.opacity(0.38))
+                                : tintColor.opacity(zone.isMinimized ? 0.44 : 0.30),
+                            lineWidth: 1.0
                         )
                         .allowsHitTesting(false)
                 }
@@ -275,14 +288,14 @@ private struct SpatialZoneItemView: View {
                 title: zone.title,
                 placeholder: "Zone title",
                 foregroundColor: theme.textPrimary,
-                font: .system(size: 11.5, weight: .semibold),
+                font: LumenFontRegistry.monoFont(size: 10.5, weight: .semibold),
                 alignment: .leading,
                 lineLimit: 1,
                 maxFieldWidth: 180,
                 isParentHeaderHovered: isHoveringHeader,
                 showEmptyHintOnHover: true,
                 allowEmptyCommit: false,
-                opacityWhenIdle: isFocusedSurface ? 0.98 : 0.62,
+                opacityWhenIdle: isFocusedSurface ? 0.98 : 0.72,
                 isEditing: $isEditingTitle,
                 onCommit: { newTitle in
                     var updated = zone
@@ -292,7 +305,7 @@ private struct SpatialZoneItemView: View {
             )
 
             Text("· \(memberCount)")
-                .font(.system(size: 10.5))
+                .font(LumenFontRegistry.monoFont(size: 10, weight: .medium))
                 .foregroundStyle(theme.textSecondary)
 
             Spacer(minLength: 48)

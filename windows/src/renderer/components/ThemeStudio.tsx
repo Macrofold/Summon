@@ -10,13 +10,18 @@ import {
   ALL_BACKDROP_BLUR_STYLES,
   ALL_MATERIAL_STYLES,
   ALL_THEMES,
+  AppTheme,
   BACKDROP_BLUR_META,
+  CLASSIC_THEMES,
+  LUMEN_THEMES,
   MATERIAL_STYLE_LABELS,
   THEME_CATEGORIES,
   ThemeCategory,
   defaultRunningGlowHexForTheme,
+  getIconAccentHex,
   getThemeById,
   getThemesInCategory,
+  supportsPointerSheen,
 } from '../../shared/themes';
 import {
   AppearancePreference,
@@ -595,21 +600,31 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
             </div>
           </div>
 
-          {/* Surface Materials (All 7 finishes + Theme Default) */}
+          {/* Surface Materials (All 8 finishes + Theme Default) */}
           <div style={cardBoxStyle}>
-            <strong style={{ fontSize: 12.5 }}>Surface Material (7 Finishes)</strong>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+              <strong style={{ fontSize: 12.5 }}>Surface Material (8 Finishes)</strong>
+              {supportsPointerSheen(resolved.effectiveMaterialStyle) && (
+                <span className="summon-tag-pill">Cursor Sheen</span>
+              )}
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6 }}>
               {(['themeDefault', ...ALL_MATERIAL_STYLES] as SurfaceEffectPreference[]).map((mat) => (
                 <button
                   key={mat}
                   type="button"
                   className={`summon-btn${settings.surfaceEffect === mat ? ' primary' : ''}`}
-                  style={{ fontSize: 11.5, padding: '4px 8px' }}
+                  style={{ fontSize: 11.5, padding: '5px 7px' }}
                   onClick={() => patchThemeEdit({ surfaceEffect: mat })}
                 >
                   {mat === 'themeDefault' ? 'Theme Default' : MATERIAL_STYLE_LABELS[mat]}
                 </button>
               ))}
+            </div>
+            <div style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.38 }}>
+              {supportsPointerSheen(resolved.effectiveMaterialStyle)
+                ? 'Slow gradient glass finish active — card surfaces respond to pointer movement with a subtle cursor-follow sheen.'
+                : 'Choose Clear, Frosted, Smoked, Prism, or Machined Matte for slow-gradient card surfaces with cursor-follow sheen.'}
             </div>
           </div>
 
@@ -706,8 +721,8 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
                 </span>
                 <input
                   type="range"
-                  min={4}
-                  max={24}
+                  min={3}
+                  max={22}
                   step={1}
                   value={settings.themeOverrides.cardCornerRadius ?? resolved.theme.traits.cardCornerRadius}
                   onChange={(e) => patchOverride({ cardCornerRadius: Number(e.target.value) }, 90)}
@@ -890,15 +905,10 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
                   </button>
                 ))}
               </div>
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: compact ? 'repeat(2, 1fr)' : 'repeat(auto-fill, minmax(175px, 1fr))',
-                  gap: 8,
-                }}
-              >
-                {visibleThemes.map((t) => {
+              {(() => {
+                const renderThemeTile = (t: AppTheme) => {
                   const selected = settings.themeId === t.id && !settings.hasUnsavedThemeEdits;
+                  const pal = resolved.isDark ? t.dark : t.light;
                   return (
                     <button
                       key={t.id}
@@ -907,27 +917,65 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
                       style={{
                         textAlign: 'left',
                         padding: 10,
-                        borderRadius: 10,
-                        border: selected ? '2px solid var(--accent)' : '1px solid var(--border)',
-                        background: 'var(--bg-subtle)',
+                        borderRadius: Math.max(6, Math.min(14, t.traits.cardCornerRadius)),
+                        border: selected ? '2px solid var(--icon-accent, var(--accent))' : '1px solid var(--border)',
+                        background: 'var(--bg-panel)',
                         display: 'flex',
                         flexDirection: 'column',
                         gap: 5,
                       }}
                     >
-                      <div style={{ display: 'flex', gap: 4 }}>
-                        <span style={{ width: 14, height: 14, borderRadius: 4, background: t.light.panelSurfaceHex, border: '1px solid rgba(0,0,0,0.15)' }} />
-                        <span style={{ width: 14, height: 14, borderRadius: 4, background: t.dark.panelSurfaceHex, border: '1px solid rgba(255,255,255,0.15)' }} />
-                        <span style={{ width: 14, height: 14, borderRadius: 4, background: t.dark.accentHex }} />
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                        <span style={{ width: 14, height: 14, borderRadius: 4, background: t.light.panelSurfaceHex, border: '1px solid rgba(0,0,0,0.16)' }} />
+                        <span style={{ width: 14, height: 14, borderRadius: 4, background: t.dark.panelSurfaceHex, border: '1px solid rgba(255,255,255,0.18)' }} />
+                        <span style={{ width: 14, height: 14, borderRadius: 4, background: getIconAccentHex(pal) }} />
+                        <span style={{ marginLeft: 'auto', fontSize: 9.5, fontFamily: 'var(--font-mono)', color: 'var(--text-tertiary)' }}>
+                          {MATERIAL_STYLE_LABELS[t.traits.materialStyle]}
+                        </span>
                       </div>
-                      <div style={{ fontWeight: 650, fontSize: 12.5 }}>{t.name}</div>
-                      <div style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.3 }}>
+                      <div
+                        style={{
+                          fontWeight: t.traits.titleWeight ?? 600,
+                          fontSize: 13,
+                          fontFamily: t.traits.customTitleFontFamily ?? 'var(--font-title)',
+                        }}
+                      >
+                        {t.name}
+                      </div>
+                      <div style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.32 }}>
                         {t.tagline}
                       </div>
                     </button>
                   );
-                })}
-              </div>
+                };
+
+                const gridStyle: React.CSSProperties = {
+                  display: 'grid',
+                  gridTemplateColumns: compact ? 'repeat(2, 1fr)' : 'repeat(auto-fill, minmax(175px, 1fr))',
+                  gap: 8,
+                };
+
+                if (category === 'All') {
+                  return (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                        <span className="summon-eyebrow">
+                          Lumen Design System · {LUMEN_THEMES.length}
+                        </span>
+                        <div style={gridStyle}>{LUMEN_THEMES.map(renderThemeTile)}</div>
+                      </div>
+                      <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12, display: 'flex', flexDirection: 'column', gap: 7 }}>
+                        <span className="summon-eyebrow">
+                          Classic Themes · {CLASSIC_THEMES.length}
+                        </span>
+                        <div style={gridStyle}>{CLASSIC_THEMES.map(renderThemeTile)}</div>
+                      </div>
+                    </div>
+                  );
+                }
+
+                return <div style={gridStyle}>{visibleThemes.map(renderThemeTile)}</div>;
+              })()}
             </>
           )}
         </div>

@@ -89,11 +89,12 @@ struct QuickJumpModalView: View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(theme.accent)
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundStyle(theme.iconAccent)
                 TextField("Jump to any card… (Enter runs, ⌘E edits, ⌘P pins)", text: $query)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 14.5))
+                    .font(LumenFontRegistry.uiFont(size: 14))
+                    .foregroundStyle(theme.textPrimary)
                     .focused($isSearchFocused)
                     .onSubmit {
                         if let entry = items[safe: selectedIndex] {
@@ -101,23 +102,23 @@ struct QuickJumpModalView: View {
                         }
                     }
 
-                Picker("", selection: $searchAllProfiles) {
-                    Text("Current").tag(false)
-                    Text("All Profiles").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 152)
+                SummonSegmentedControl(
+                    options: [false, true],
+                    selection: $searchAllProfiles,
+                    label: { $0 ? "All Profiles" : "Current" },
+                    compact: true
+                )
+                .frame(width: 158)
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, 11)
+            .padding(.vertical, 10)
 
-            Divider().opacity(0.4)
+            Divider().overlay(theme.border)
 
             if items.isEmpty {
                 Text("No matching cards")
-                    .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
+                    .font(LumenFontRegistry.uiFont(size: 13))
+                    .foregroundStyle(theme.textSecondary)
                     .frame(maxWidth: .infinity, minHeight: 120)
             } else {
                 ScrollViewReader { proxy in
@@ -129,10 +130,12 @@ struct QuickJumpModalView: View {
                                     execute(entry: entry, skipAutoPaste: NSEvent.modifierFlags.contains(.option))
                                 } label: {
                                     HStack(spacing: 10) {
-                                        Image(systemName: entry.card.cardType.badgeIconName)
-                                            .font(.system(size: 13, weight: .semibold))
-                                            .foregroundStyle(selected ? theme.accent : .secondary)
-                                            .frame(width: 20)
+                                        LumenCardTypeIcon(
+                                            cardType: entry.card.cardType,
+                                            size: 14,
+                                            color: selected ? theme.iconAccent : theme.textSecondary
+                                        )
+                                        .frame(width: 20)
 
                                         if entry.card.cardType == .aiTask || entry.card.cardType == .aiChat {
                                             let pid = entry.card.typePayload.aiTaskPayload?.providerId
@@ -141,16 +144,16 @@ struct QuickJumpModalView: View {
                                             PlatformBrandLogoView(providerId: pid, size: 15)
                                         }
 
-                                        VStack(alignment: .leading, spacing: 1) {
+                                        VStack(alignment: .leading, spacing: 1.5) {
                                             let trimmedTitle = entry.card.title.trimmingCharacters(in: .whitespacesAndNewlines)
                                             Text(trimmedTitle.isEmpty ? "Untitled \(entry.card.cardType.displayName)" : trimmedTitle)
-                                                .font(.system(size: 13, weight: .semibold))
-                                                .foregroundStyle(trimmedTitle.isEmpty ? .secondary : .primary)
+                                                .font(LumenFontRegistry.uiFont(size: 13, weight: .semibold))
+                                                .foregroundStyle(trimmedTitle.isEmpty ? theme.textSecondary : theme.textPrimary)
                                                 .lineLimit(1)
                                             if !entry.card.cardDescription.isEmpty {
                                                 Text(entry.card.cardDescription)
-                                                    .font(.system(size: 11))
-                                                    .foregroundStyle(.secondary)
+                                                    .font(LumenFontRegistry.uiFont(size: 11))
+                                                    .foregroundStyle(theme.textSecondary)
                                                     .lineLimit(1)
                                             }
                                         }
@@ -158,23 +161,23 @@ struct QuickJumpModalView: View {
                                         Spacer()
 
                                         if entry.isOtherProfile {
-                                            Text(entry.profileName)
-                                                .font(.system(size: 10.5, weight: .medium))
-                                                .foregroundStyle(.secondary)
-                                                .padding(.horizontal, 6)
-                                                .padding(.vertical, 2)
-                                                .background(Capsule().fill(Color.primary.opacity(0.06)))
+                                            SummonTagPill(text: entry.profileName)
                                         }
 
-                                        Text(entry.card.cardType.displayName)
-                                            .font(.system(size: 10.5))
-                                            .foregroundStyle(.tertiary)
+                                        Text(entry.card.cardType.displayName.uppercased())
+                                            .font(LumenFontRegistry.monoFont(size: 9.5, weight: .medium))
+                                            .tracking(0.5)
+                                            .foregroundStyle(theme.textTertiary)
                                     }
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 7)
                                     .background(
-                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                            .fill(selected ? theme.accent.opacity(0.14) : Color.clear)
+                                        RoundedRectangle(cornerRadius: LumenTokens.radiusControl, style: .continuous)
+                                            .fill(selected ? theme.subtleFill : Color.clear)
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: LumenTokens.radiusControl, style: .continuous)
+                                            .strokeBorder(selected ? theme.border : Color.clear, lineWidth: 1)
                                     )
                                 }
                                 .buttonStyle(.plain)
@@ -195,21 +198,20 @@ struct QuickJumpModalView: View {
                 }
             }
 
-            Divider().opacity(0.4)
+            Divider().overlay(theme.border)
             HStack(spacing: 12) {
                 Text("↵ Activate · ⌥↵ Copy · ⌘E Edit · ⌘P Pin · ⌘L Lock Profile")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
+                    .font(LumenFontRegistry.monoFont(size: 10.5, weight: .regular))
+                    .foregroundStyle(theme.textSecondary)
                 Spacer()
-                Text("Esc")
-                    .font(.system(size: 10.5, design: .monospaced))
-                    .foregroundStyle(.tertiary)
+                SummonKeycapView(label: "Esc", height: 19)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 7)
+            .background(theme.panelHeader)
         }
         .frame(width: 540)
-        .contentPanelSurface(cornerRadius: 15, elevation: 26, isFocused: true)
+        .contentPanelSurface(cornerRadius: max(10, theme.traits.panelCornerRadius), elevation: 26, isFocused: true)
         .onAppear {
             selectedIndex = 0
             cachedResults = recomputeResults()

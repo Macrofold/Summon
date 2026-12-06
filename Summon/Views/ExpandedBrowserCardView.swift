@@ -65,7 +65,7 @@ struct ExpandedBrowserCardView: View {
             subOrder: store.floatingWindowZOrderIndex(for: .expandedBrowser(card.id)),
             baseFrame: baseFrame,
             minSize: Card.minimumBrowserExpandedSize,
-            cornerRadius: max(14, theme.traits.panelCornerRadius),
+            cornerRadius: max(10, theme.traits.panelCornerRadius),
             elevation: 26,
             margin: 12,
             onCommitFrame: { finalFrame in

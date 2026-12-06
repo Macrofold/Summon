@@ -442,6 +442,7 @@ export type AppearancePreference = 'system' | 'light' | 'dark';
 export type ThemeFontStyle = 'system' | 'serif' | 'rounded' | 'monospaced';
 
 export type ThemeMaterialStyle =
+  | 'cleanFlat'
   | 'clearGlass'
   | 'frostedGlass'
   | 'luminousGlass'
@@ -888,6 +889,7 @@ const VALID_APPEARANCE_PREFS = new Set<string>(['system', 'light', 'dark']);
 const VALID_FONT_STYLES = new Set<string>(['system', 'serif', 'rounded', 'monospaced']);
 const VALID_SURFACE_EFFECTS = new Set<string>([
   'themeDefault',
+  'cleanFlat',
   'clearGlass',
   'frostedGlass',
   'luminousGlass',
@@ -941,13 +943,13 @@ const PORTABLE_SETTINGS_KNOWN_KEYS = new Set([
 export function createDefaultPortableSettings(): PortableSettings {
   return {
     appearancePreference: 'system',
-    themeId: 'studio',
+    themeId: 'lumen',
     surfaceEffect: 'themeDefault',
     backdropTintLight: DEFAULT_BACKDROP_TINT_LIGHT,
     backdropTintDark: DEFAULT_BACKDROP_TINT_DARK,
     backdropBlurStyle: DEFAULT_BACKDROP_BLUR_STYLE,
     backdropBlurIntensity: DEFAULT_BACKDROP_BLUR_INTENSITY,
-    runningGlowColorHex: DEFAULT_RUNNING_GLOW_COLOR_HEX,
+    runningGlowColorHex: '#4B55C8',
     themeOverrides: {},
     customThemes: [],
     hasUnsavedThemeEdits: false,

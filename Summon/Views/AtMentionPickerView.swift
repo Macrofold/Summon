@@ -6,6 +6,7 @@ struct AtMentionPickerView: View {
     let store: CanvasStore
     let onSelectCard: (Card) -> Void
     let onDismiss: () -> Void
+    @Environment(\.resolvedTheme) private var theme
 
     var body: some View {
         let scale = store.settings.readingTextScale
@@ -15,20 +16,22 @@ struct AtMentionPickerView: View {
             HStack(spacing: 6) {
                 Image(systemName: "at")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                Text(session.query.isEmpty ? "Insert card reference" : "Matching “\(session.query)”")
-                    .font(AppTypography.caption(scale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(theme.iconAccent)
+                Text(session.query.isEmpty ? "INSERT CARD REFERENCE" : "MATCHING “\(session.query)”")
+                    .font(LumenFontRegistry.monoFont(size: 10, weight: .medium))
+                    .tracking(0.5)
+                    .foregroundStyle(theme.textSecondary)
                     .lineLimit(1)
                 Spacer()
                 Text("\(session.results.count)")
-                    .font(AppTypography.caption(scale))
-                    .foregroundStyle(.tertiary)
+                    .font(LumenFontRegistry.monoFont(size: 10, weight: .medium))
+                    .foregroundStyle(theme.textTertiary)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
+            .background(theme.panelHeader)
 
-            Divider()
+            Divider().overlay(theme.border)
 
             if session.results.isEmpty {
                 HStack(spacing: 8) {
@@ -77,7 +80,7 @@ struct AtMentionPickerView: View {
             }
         }
         .frame(width: 340)
-        .contentPanelSurface(cornerRadius: 12, elevation: 14)
+        .contentPanelSurface(cornerRadius: max(10, theme.traits.panelCornerRadius), elevation: 14)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Card reference picker")
     }

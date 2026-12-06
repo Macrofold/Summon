@@ -29,32 +29,30 @@ struct WorkspaceTrashModalView: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 Text("History & Trash")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(LumenFontRegistry.displayFont(size: 15.5, traits: theme.traits, weight: .semibold))
                     .foregroundStyle(theme.textPrimary)
 
                 Spacer()
 
-                Picker("", selection: $activeTab) {
-                    Text("Recently Deleted").tag(Tab.trash)
-                    Text("Activity Log").tag(Tab.activity)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 240)
+                SummonSegmentedControl(
+                    options: [Tab.trash, Tab.activity],
+                    selection: $activeTab,
+                    label: { $0 == .trash ? "Recently Deleted" : "Activity Log" },
+                    compact: true
+                )
+                .frame(width: 248)
 
                 Button(action: onDismiss) {
                     Image(systemName: "xmark")
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(theme.textSecondary)
-                        .frame(width: 24, height: 24)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SummonGhostIconButtonStyle(size: 26))
                 .accessibilityLabel("Close History and Trash")
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
 
-            Divider().opacity(0.6)
+            Divider().overlay(theme.border)
 
             if activeTab == .trash {
                 trashTabContent
@@ -63,7 +61,7 @@ struct WorkspaceTrashModalView: View {
             }
         }
         .frame(width: 560, height: 440)
-        .contentPanelSurface(cornerRadius: 14, elevation: 22, isFocused: true)
+        .contentPanelSurface(cornerRadius: max(10, theme.traits.panelCornerRadius), elevation: 22, isFocused: true)
         .onAppear { reload() }
         .onDisappear { reloadTask?.cancel() }
         .alert("Empty Recently Deleted?", isPresented: $isConfirmingEmptyTrash) {
@@ -154,9 +152,7 @@ struct WorkspaceTrashModalView: View {
                 _ = store.restoreTrashItem(item)
                 reload()
             }
-            .controlSize(.small)
-            .buttonStyle(.borderedProminent)
-            .tint(theme.accent)
+            .buttonStyle(SummonPrimaryButtonStyle(compact: true))
 
             Button(role: .destructive) {
                 store.deleteTrashItemPermanently(item)
@@ -165,7 +161,7 @@ struct WorkspaceTrashModalView: View {
                 Image(systemName: "trash")
                     .font(.system(size: 11.5))
             }
-            .controlSize(.small)
+            .buttonStyle(SummonSecondaryButtonStyle(compact: true))
             .summonTooltip("Delete Permanently")
         }
         .padding(.horizontal, 12)

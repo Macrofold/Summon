@@ -6,8 +6,10 @@ import {
   ColorSchemeMode,
   FONT_FAMILY_MAP,
   ResolvedTheme,
+  getIconAccentHex,
   getThemeById,
   resolveTheme,
+  supportsPointerSheen,
 } from '../../shared/themes';
 import { PortableSettings, READING_TEXT_SCALE_MULTIPLIER } from '../../shared/types';
 
@@ -49,8 +51,9 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({
     const { palette, theme } = resolved;
     const scale = READING_TEXT_SCALE_MULTIPLIER[settings.readingTextScale] ?? 1.0;
 
+    const iconAccent = getIconAccentHex(palette);
     root.style.setProperty('--bg-panel', palette.panelSurfaceHex);
-    root.style.setProperty('--bg-panel-glass', hexToRgba(palette.panelSurfaceHex, reduceTransparency ? 0.98 : 0.84));
+    root.style.setProperty('--bg-panel-glass', hexToRgba(palette.panelSurfaceHex, reduceTransparency ? 0.98 : 0.86));
     root.style.setProperty('--bg-header', palette.panelHeaderHex);
     root.style.setProperty('--bg-input', palette.inputBackgroundHex);
     root.style.setProperty('--bg-subtle', palette.subtleFillHex);
@@ -61,20 +64,30 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({
     root.style.setProperty('--text-tertiary', palette.textTertiaryHex);
     root.style.setProperty('--accent', palette.accentHex);
     root.style.setProperty('--accent-text', palette.accentTextHex);
+    root.style.setProperty('--icon-accent', iconAccent);
+    root.style.setProperty('--icon-accent-soft', hexToRgba(iconAccent, resolved.isDark ? 0.16 : 0.08));
+    root.style.setProperty('--icon-accent-border', hexToRgba(iconAccent, resolved.isDark ? 0.42 : 0.34));
     root.style.setProperty('--glass-tint', hexToRgba(palette.glassTintHex, resolved.isDark ? 0.16 : 0.22));
     root.style.setProperty('--grid-dot', palette.gridDotHex);
     root.style.setProperty('--shadow-opacity', String(palette.shadowOpacity));
     root.style.setProperty('--radius-panel', `${theme.traits.panelCornerRadius}px`);
     root.style.setProperty('--radius-card', `${theme.traits.cardCornerRadius}px`);
     root.style.setProperty('--radius-control', `${theme.traits.controlCornerRadius}px`);
+    root.style.setProperty('--radius-well', '8px');
+    root.style.setProperty('--radius-chip', '6px');
+    root.style.setProperty('--radius-hud', '12px');
     root.style.setProperty('--border-width', `${highContrast ? Math.max(1.5, theme.traits.borderWidth) : theme.traits.borderWidth}px`);
-    root.style.setProperty('--font-title', FONT_FAMILY_MAP[theme.traits.titleFont]);
-    root.style.setProperty('--font-body', FONT_FAMILY_MAP[theme.traits.bodyFont]);
+    root.style.setProperty('--font-title', theme.traits.customTitleFontFamily ?? FONT_FAMILY_MAP[theme.traits.titleFont]);
+    root.style.setProperty('--font-body', theme.traits.customBodyFontFamily ?? FONT_FAMILY_MAP[theme.traits.bodyFont]);
+    root.style.setProperty('--font-mono', "'Geist Mono', 'JetBrains Mono', ui-monospace, monospace");
+    root.style.setProperty('--font-brand', "'Space Grotesk', 'Geist', system-ui, sans-serif");
+    root.style.setProperty('--title-weight', String(theme.traits.titleWeight ?? 600));
     root.style.setProperty('--text-scale', String(scale));
     root.style.setProperty('--glow-color', settings.runningGlowColorHex);
     root.style.setProperty('--glow-color-soft', hexToRgba(settings.runningGlowColorHex, 0.38));
     root.dataset.colorScheme = resolved.colorScheme;
     root.dataset.materialStyle = resolved.effectiveMaterialStyle;
+    root.dataset.pointerSheen = supportsPointerSheen(resolved.effectiveMaterialStyle) ? 'true' : 'false';
     root.dataset.reduceTransparency = reduceTransparency ? 'true' : 'false';
     root.dataset.highContrast = highContrast ? 'true' : 'false';
   }, [resolved, settings.readingTextScale, settings.runningGlowColorHex, reduceTransparency, highContrast]);

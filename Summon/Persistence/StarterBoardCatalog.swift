@@ -9,6 +9,7 @@ public struct StarterBoardDescriptor: Identifiable, Equatable, Hashable, Sendabl
     public let summary: String
     public let symbolName: String
     public let accentHex: String
+    public let themeId: String
 
     public init(
         id: String,
@@ -17,7 +18,8 @@ public struct StarterBoardDescriptor: Identifiable, Equatable, Hashable, Sendabl
         audience: String,
         summary: String,
         symbolName: String,
-        accentHex: String
+        accentHex: String,
+        themeId: String = ThemeCatalog.defaultThemeId
     ) {
         self.id = id
         self.filename = filename
@@ -26,55 +28,91 @@ public struct StarterBoardDescriptor: Identifiable, Equatable, Hashable, Sendabl
         self.summary = summary
         self.symbolName = symbolName
         self.accentHex = accentHex
+        self.themeId = themeId
     }
 }
 
 public enum StarterBoardCatalog {
     public static let allBoards: [StarterBoardDescriptor] = [
         StarterBoardDescriptor(
-            id: "ai-coding-cockpit",
-            filename: "ai-coding-cockpit.summon.json",
-            title: "AI Coding Cockpit",
-            audience: "AI Developers & Builders",
-            summary: "Composable @Persona + @CodingRules prompts, Review Focus checklist, AI Worktree Task, Quick Repo Chat, Dev Server terminal & localhost preview.",
-            symbolName: "cpu",
-            accentHex: "#3B82F6"
+            id: "builder-command-center",
+            filename: "builder-command-center.summon.json",
+            title: "Builder · Command Center",
+            audience: "Gridline Theme",
+            summary: "Review a PR in a worktree, Ask the repo, @Conventions-backed Implement a feature prompt, Dev Server, Local preview, and Release checklist.",
+            symbolName: "chevron.left.forwardslash.chevron.right",
+            accentHex: "#2D6CDF",
+            themeId: "gridline"
         ),
         StarterBoardDescriptor(
-            id: "visual-focus-daily-desk",
-            filename: "visual-focus-daily-desk.summon.json",
-            title: "Visual Focus & Daily Desk",
-            audience: "Visual Thinkers & Knowledge Workers",
-            summary: "Pin-ready Today's Top 3 checklist, Quick Brain Dump scratchpad, composable End-of-Day Summary, smart date follow-ups & keyboard cheat sheet.",
+            id: "life-game-plan",
+            filename: "life-game-plan.summon.json",
+            title: "Life · Game Plan",
+            audience: "Golden Hour Theme",
+            summary: "Today calendar, To-do & Groceries checklists, Family details scratchpad, For forms snippet, Summer photos drop shelf, and Dinner ideas AI chat.",
             symbolName: "sun.max",
-            accentHex: "#F59E0B"
+            accentHex: "#C9410C",
+            themeId: "golden-hour"
         ),
         StarterBoardDescriptor(
-            id: "designer-creator-brand-kit",
-            filename: "designer-creator-brand-kit.summon.json",
-            title: "Designer & Creator Brand Kit",
-            audience: "Designers, Creators & Agencies",
-            summary: "Locked Brand Color Tokens table, 1-click hex cards, Brand Assets File Board, tone-selectable client replies & Start Design Review macro.",
+            id: "marketer-brand-voice",
+            filename: "marketer-brand-voice.summon.json",
+            title: "Marketer · Brand Voice",
+            audience: "Billboard Theme",
+            summary: "Composable @Voice library (Everyday, Social, Incident), Rewrite in our voice & Subject Lines AI tasks, Campaign brief presets, Launch checklist & Logos.",
+            symbolName: "megaphone",
+            accentHex: "#2747F5",
+            themeId: "billboard"
+        ),
+        StarterBoardDescriptor(
+            id: "designer-taste-studio",
+            filename: "designer-taste-studio.summon.json",
+            title: "Designer · Taste Studio",
+            audience: "Gallery Theme",
+            summary: "Locked Brand palette & Type pairing tables, Logo files drop shelf, Critique this layout AI task, Name this colour chat, Print-ready checklist & Figma.",
             symbolName: "paintpalette",
-            accentHex: "#EC4899"
+            accentHex: "#A83B2A",
+            themeId: "gallery"
         ),
         StarterBoardDescriptor(
-            id: "indie-builder-founder-desk",
-            filename: "indie-builder-founder-desk.summon.json",
-            title: "Indie Builder & Founder Desk",
-            audience: "Founders, PMs & Solopreneurs",
-            summary: "Resettable Launch Checklist, composable Support Replies, clipboard GitHub Issue opener, Weekly Wins scratchpad & AI Polish Paragraph.",
-            symbolName: "rocket",
-            accentHex: "#14B8A6"
+            id: "seller-talk-tracks",
+            filename: "seller-talk-tracks.summon.json",
+            title: "Seller · Talk Tracks",
+            audience: "Daylight Theme",
+            summary: "Pin-ready Talk track, Prep for call macro, Discovery checklist, My Zoom link, Research a company & Summarise notes AI tasks, Follow-up presets & Deck.",
+            symbolName: "phone.fill",
+            accentHex: "#187A56",
+            themeId: "daylight"
         ),
         StarterBoardDescriptor(
-            id: "tabletop-gm-screen",
-            filename: "tabletop-gm-screen.summon.json",
-            title: "Tabletop GM Screen",
-            audience: "Game Masters & Worldbuilders",
-            summary: "Locked Rules Quick-Ref table, live Session Notes scratchpad, NPC Generator with presets, Session Prep checklist & World Map drop shelf.",
-            symbolName: "die.face.5",
-            accentHex: "#8B5CF6"
+            id: "writer-quiet-page",
+            filename: "writer-quiet-page.summon.json",
+            title: "Writer · Quiet Page",
+            audience: "Quiet Page Theme",
+            summary: "@House voice-linked Polish paragraph, Find the word AI chat, Synonyms by tone, Outline & Lines I am saving scratchpads, locked Style sheet & Revisions.",
+            symbolName: "pencil.line",
+            accentHex: "#6C4228",
+            themeId: "quiet-page"
+        ),
+        StarterBoardDescriptor(
+            id: "leader-next-decision",
+            filename: "leader-next-decision.summon.json",
+            title: "Leader · Next Decision",
+            audience: "Compass Theme",
+            summary: "Today calendar, pin-ready Top 3 this week, Decision log, Summarise this thread & Argue the other side AI tasks, Before I decide, Weekly update & Board pack.",
+            symbolName: "compass.drawing",
+            accentHex: "#B8860B",
+            themeId: "compass"
+        ),
+        StarterBoardDescriptor(
+            id: "gamer-quest-log",
+            filename: "gamer-quest-log.summon.json",
+            title: "Gamer · Quest Log",
+            audience: "Elemental Theme",
+            summary: "Boss wiki & Crafting recipes browsers, What is a good build? AI chat, Boss weakness task, Run notes, Before the Spire checklist, Materials & LFG snippet.",
+            symbolName: "gamecontroller",
+            accentHex: "#2D938B",
+            themeId: "elemental"
         ),
     ]
 
@@ -117,7 +155,8 @@ public enum StarterBoardCatalog {
     public static func installStarterBoardAsync(
         _ board: StarterBoardDescriptor,
         into store: CanvasStore,
-        bundle: Bundle = .main
+        bundle: Bundle = .main,
+        applyBoardTheme: Bool = false
     ) async -> Result<ImportCommitResult, Error> {
         let imageStore = store.imageStore
         let preparedResult: Result<(ValidatedImportPayload, StagedImportAssets), Error> = await Task.detached(priority: .userInitiated) {
@@ -147,6 +186,9 @@ public enum StarterBoardCatalog {
                     options: ImportOptions(mode: .importAsNewProfiles, importCustomThemes: true, applyImportedActiveTheme: false),
                     stagedAssets: mergedStaged
                 )
+                if applyBoardTheme {
+                    store.updateTheme(id: board.themeId)
+                }
                 store.markOnboardingCompleted()
                 store.isStarterBoardsGalleryOpen = false
                 store.showToast("Installed “\(board.title)” (\(result.importedCardCount) cards)")
@@ -162,7 +204,8 @@ public enum StarterBoardCatalog {
     public static func installStarterBoard(
         _ board: StarterBoardDescriptor,
         into store: CanvasStore,
-        bundle: Bundle = .main
+        bundle: Bundle = .main,
+        applyBoardTheme: Bool = false
     ) -> Result<ImportCommitResult, Error> {
         do {
             let payload = try loadValidatedPayload(for: board, bundle: bundle)
@@ -178,6 +221,9 @@ public enum StarterBoardCatalog {
                 options: ImportOptions(mode: .importAsNewProfiles, importCustomThemes: true, applyImportedActiveTheme: false),
                 stagedAssets: mergedStaged
             )
+            if applyBoardTheme {
+                store.updateTheme(id: board.themeId)
+            }
             store.markOnboardingCompleted()
             store.isStarterBoardsGalleryOpen = false
             store.showToast("Installed “\(board.title)” (\(result.importedCardCount) cards)")

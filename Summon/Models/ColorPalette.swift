@@ -49,15 +49,15 @@ public struct CardColorPreset: Identifiable, Equatable, Hashable, Sendable {
 }
 
 public enum ColorPalette {
-    /// Default adaptive off-white (Codex / Antigravity crisp paper) in Light mode & refined dark charcoal in Dark mode.
+    /// Default adaptive pure Lumen white (`#FFFFFF` / `#0E0F12`) in Light mode & Lumen Graphite (`#1C1F26` / `#F4F5F7`) in Dark mode.
     /// When `colorPresetId == "theme_default"`, cards dynamically follow the active theme's Light & Dark card defaults.
     public static let themeDefault = CardColorPreset(
         id: "theme_default",
         name: "Default",
-        backgroundHex: "#FAF9F7",
-        foregroundHex: "#1D1D1F",
-        darkBackgroundHex: "#23252C",
-        darkForegroundHex: "#ECEEF4"
+        backgroundHex: "#FFFFFF",
+        foregroundHex: "#0E0F12",
+        darkBackgroundHex: "#1C1F26",
+        darkForegroundHex: "#F4F5F7"
     )
 
     // Exact curated paired Light + Dark presets (every pair WCAG 2.1 AA >= 4.5:1 in BOTH Light and Dark modes)
@@ -80,18 +80,18 @@ public enum ColorPalette {
     public static let allPresetsWithDefault: [CardColorPreset] = [themeDefault] + presets
 
     public static let foregroundSwatches: [String] = [
-        "#1D1D1F", "#332F2A", "#253244", "#1E4036", "#3A4424", "#4A3928",
-        "#5B3328", "#592B3F", "#3E315E", "#ECEEF4", "#E9F3EC", "#FFFFFF"
+        "#0E0F12", "#3A1F2B", "#0B1020", "#14213D", "#12284C", "#1F1E1B",
+        "#5B3328", "#592B3F", "#3E315E", "#F4F5F7", "#F3EDE0", "#FFFFFF"
     ]
 
     public static let backgroundSwatches: [String] = [
-        "#FAF9F7", "#F5F2EC", "#E5EAF1", "#E0EDE9", "#E7EBD8", "#EFE4D1",
-        "#F4DFD4", "#F1DDE4", "#E7E0F2", "#23252C", "#242A38", "#181A1F"
+        "#FFFFFF", "#F5F6F8", "#FBF4EC", "#F1F4F9", "#EAF2FF", "#FAF8F3",
+        "#F4DFD4", "#F1DDE4", "#E7E0F2", "#1C1F26", "#262E2B", "#14181F"
     ]
 
     public static let darkBackgroundSwatches: [String] = [
-        "#23252C", "#1B1D23", "#272522", "#212A37", "#1C2F2A", "#262D1F",
-        "#2F271E", "#35231E", "#332029", "#282238", "#191E29", "#162C27"
+        "#1C1F26", "#111318", "#262E2B", "#151A22", "#162238", "#24211D",
+        "#3A2447", "#171C33", "#1F1F24", "#16233C", "#191E29", "#162C27"
     ]
 
     /// Derives a calm, legible dark-surface counterpart from any pastel/light hex while preserving hue character.

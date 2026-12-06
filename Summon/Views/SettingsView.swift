@@ -34,10 +34,32 @@ struct SettingsView: View {
 }
 
 private struct SettingsThemedContent: View {
+    private enum SettingsTab: String, CaseIterable, Identifiable {
+        case appearance = "Appearance"
+        case shortcut = "Shortcut"
+        case general = "General"
+        case ai = "AI & Agents"
+        case storage = "Storage"
+        case account = "Account"
+
+        var id: String { rawValue }
+        var icon: String {
+            switch self {
+            case .appearance: return "paintpalette"
+            case .shortcut: return "command"
+            case .general: return "slider.horizontal.3"
+            case .ai: return "sparkles"
+            case .storage: return "lock.shield"
+            case .account: return "person.crop.circle"
+            }
+        }
+    }
+
     let store: CanvasStore
     let hotKeyManager: GlobalHotKeyManager
     @Binding var loginItemError: String?
     @Binding var hasAccessibilityAccess: Bool
+    @State private var selectedTab: SettingsTab = .appearance
     @State private var isExportSheetOpen = false
     @State private var pendingImportPayload: ValidatedImportPayload?
     @State private var exchangeStatusMessage: String?
@@ -47,91 +69,139 @@ private struct SettingsThemedContent: View {
     @Environment(\.resolvedTheme) private var resolvedTheme
 
     var body: some View {
-        TabView {
-            ThemeStudioView(store: store)
-                .tabItem {
-                    Label("Themes & Appearance", systemImage: "paintpalette")
-                }
+        VStack(spacing: 0) {
+            // Lumen Settings Navigation Header: Summon Foil-Key Lockup + Crisp Hairline Tab Bar
+            HStack(spacing: 12) {
+                SummonBrandLockupView(markSize: 20, wordmarkSize: 15.5)
 
-            shortcutTab
-                .tabItem {
-                    Label("Shortcut", systemImage: "command")
-                }
+                Spacer(minLength: 8)
 
-            generalTab
-                .tabItem {
-                    Label("General", systemImage: "gearshape")
+                HStack(spacing: 4) {
+                    ForEach(SettingsTab.allCases) { tab in
+                        let active = (selectedTab == tab)
+                        let shape = RoundedRectangle(cornerRadius: LumenTokens.radiusControl, style: .continuous)
+                        Button {
+                            selectedTab = tab
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: tab.icon)
+                                    .font(.system(size: 11, weight: .medium))
+                                Text(tab.rawValue)
+                                    .font(LumenFontRegistry.uiFont(size: 12, weight: active ? .semibold : .medium))
+                            }
+                            .foregroundStyle(active ? resolvedTheme.textPrimary : resolvedTheme.textSecondary)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 6)
+                            .background(shape.fill(active ? resolvedTheme.panelSurface : Color.clear))
+                            .overlay(shape.strokeBorder(active ? resolvedTheme.border : Color.clear, lineWidth: 1))
+                            .shadow(color: active ? Color.black.opacity(resolvedTheme.isDark ? 0.20 : 0.05) : .clear, radius: 2, y: 1)
+                            .contentShape(shape)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(active ? .isSelected : [])
+                    }
                 }
+                .padding(3)
+                .background(
+                    RoundedRectangle(cornerRadius: LumenTokens.radiusControl + 2, style: .continuous)
+                        .fill(resolvedTheme.subtleFill)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: LumenTokens.radiusControl + 2, style: .continuous)
+                        .strokeBorder(resolvedTheme.border, lineWidth: 1)
+                )
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+            .background(resolvedTheme.panelHeader)
 
-            AISettingsTabView(store: store)
-                .tabItem {
-                    Label("AI & Agents", systemImage: "sparkles")
-                }
+            Divider().overlay(resolvedTheme.border)
 
-            privacyTab
-                .tabItem {
-                    Label("Privacy & Storage", systemImage: "lock.shield")
+            // Active Tab Body
+            Group {
+                switch selectedTab {
+                case .appearance:
+                    ThemeStudioView(store: store)
+                case .shortcut:
+                    shortcutTab
+                case .general:
+                    generalTab
+                case .ai:
+                    AISettingsTabView(store: store)
+                case .storage:
+                    privacyTab
+                case .account:
+                    AccountSettingsTabView(store: store)
                 }
-
-            AccountSettingsTabView(store: store)
-                .tabItem {
-                    Label("Account", systemImage: "person.crop.circle")
-                }
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .padding(20)
-        .frame(minWidth: 640, idealWidth: 700, minHeight: 580, idealHeight: 680)
+        .frame(minWidth: 680, idealWidth: 740, minHeight: 600, idealHeight: 700)
         .background(resolvedTheme.panelSurface)
     }
 
     // MARK: - Shortcut Tab (§4.1)
 
     private var shortcutTab: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Overlay Global Shortcut")
-                    .font(AppTypography.title(.standard, traits: resolvedTheme.traits))
-                    .foregroundStyle(resolvedTheme.textPrimary)
-                Text("Press this shortcut from any app to show or hide Summon.")
-                    .font(.system(size: 12))
-                    .foregroundStyle(resolvedTheme.textSecondary)
-            }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                SummonSectionCard(
+                    eyebrow: "Global Shortcut",
+                    title: "Summon Overlay Hotkey",
+                    subtitle: "Press this shortcut from any app to show or hide your floating board."
+                ) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack(spacing: 12) {
+                            SummonKeycapView(
+                                label: KeyCodeTranslator.displayString(for: store.settings.shortcut),
+                                height: 28,
+                                showFoilEdge: true
+                            )
 
-            HStack(spacing: 12) {
-                ShortcutRecorderControl(
-                    shortcut: store.settings.shortcut,
-                    onRecorded: { newShortcut in
-                        store.updateShortcut(newShortcut)
+                            ShortcutRecorderControl(
+                                shortcut: store.settings.shortcut,
+                                onRecorded: { newShortcut in
+                                    store.updateShortcut(newShortcut)
+                                }
+                            )
+
+                            Spacer()
+
+                            Button("Reset to ⌃Space") {
+                                store.updateShortcut(.defaultShortcut)
+                            }
+                            .buttonStyle(SummonSecondaryButtonStyle(compact: true))
+                            .disabled(store.settings.shortcut == .defaultShortcut)
+                        }
+
+                        statusBanner
+
+                        if let advisory = hotKeyManager.conflictAdvisory {
+                            HStack(alignment: .top, spacing: 8) {
+                                Image(systemName: "info.circle")
+                                    .foregroundStyle(resolvedTheme.textSecondary)
+                                    .padding(.top, 2)
+                                Text(advisory)
+                                    .font(LumenFontRegistry.uiFont(size: 11.5))
+                                    .foregroundStyle(resolvedTheme.textSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .padding(10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(
+                                RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                                    .fill(resolvedTheme.subtleFill)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                                    .strokeBorder(resolvedTheme.border, lineWidth: 1)
+                            )
+                        }
                     }
-                )
-
-                Button("Reset to ⌃Space") {
-                    store.updateShortcut(.defaultShortcut)
                 }
-                .disabled(store.settings.shortcut == .defaultShortcut)
             }
-
-            statusBanner
-
-            if let advisory = hotKeyManager.conflictAdvisory {
-                HStack(alignment: .top, spacing: 8) {
-                    Image(systemName: "info.circle")
-                        .foregroundStyle(resolvedTheme.textSecondary)
-                        .padding(.top, 2)
-                    Text(advisory)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(resolvedTheme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(10)
-                .background(
-                    RoundedRectangle(cornerRadius: resolvedTheme.traits.controlCornerRadius, style: .continuous)
-                        .fill(resolvedTheme.subtleFill)
-                )
-            }
-
-            Spacer()
         }
-        .padding(.top, 6)
     }
 
     @ViewBuilder
@@ -142,13 +212,18 @@ private struct SettingsThemedContent: View {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundStyle(.green)
                 Text("Registered globally as \(KeyCodeTranslator.displayString(for: shortcut))")
-                    .font(.system(size: 12.5, weight: .medium))
+                    .font(LumenFontRegistry.uiFont(size: 12, weight: .medium))
+                    .foregroundStyle(resolvedTheme.textPrimary)
             }
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: resolvedTheme.traits.controlCornerRadius, style: .continuous)
-                    .fill(Color.green.opacity(0.11))
+                RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                    .fill(Color.green.opacity(resolvedTheme.isDark ? 0.14 : 0.09))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                    .strokeBorder(Color.green.opacity(0.28), lineWidth: 1)
             )
 
         case .failed(_, _, let explanation):
@@ -157,20 +232,24 @@ private struct SettingsThemedContent: View {
                     .foregroundStyle(.orange)
                     .padding(.top, 2)
                 Text(explanation)
-                    .font(.system(size: 12))
+                    .font(LumenFontRegistry.uiFont(size: 12))
                     .foregroundStyle(resolvedTheme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: resolvedTheme.traits.controlCornerRadius, style: .continuous)
-                    .fill(Color.orange.opacity(0.14))
+                RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                    .fill(Color.orange.opacity(0.12))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                    .strokeBorder(Color.orange.opacity(0.30), lineWidth: 1)
             )
 
         case .unregistered:
             Text("No shortcut registered.")
-                .font(.system(size: 12))
+                .font(LumenFontRegistry.uiFont(size: 12))
                 .foregroundStyle(resolvedTheme.textSecondary)
         }
     }
@@ -178,191 +257,245 @@ private struct SettingsThemedContent: View {
     // MARK: - General Tab
 
     private var generalTab: some View {
-        Form {
-            Section("Startup") {
-                Toggle("Launch Summon at login", isOn: Binding(
-                    get: { store.settings.launchAtLogin },
-                    set: { newValue in
-                        switch LoginItemManager.setEnabled(newValue) {
-                        case .success:
-                            loginItemError = nil
-                            store.updateLaunchAtLogin(newValue)
-                        case .failure(let error):
-                            loginItemError = error.localizedDescription
-                        }
-                    }
-                ))
-                Text(LoginItemManager.statusDescription)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(resolvedTheme.textSecondary)
-
-                if let loginItemError {
-                    Text(loginItemError)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.orange)
-                }
-
-                Toggle("Show app icon in Dock", isOn: Binding(
-                    get: { store.settings.showInDock },
-                    set: { store.updateShowInDock($0) }
-                ))
-                Text("Helpful if your MacBook menu bar is crowded near the notch. Off keeps the app menu-bar only.")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(resolvedTheme.textSecondary)
-            }
-
-            Section("Hold-to-Peek, Pinning & Context Switching") {
-                Toggle("Hold global shortcut to Peek without stealing focus", isOn: Binding(
-                    get: { store.settings.holdToPeekEnabled },
-                    set: { store.updateHoldToPeek(enabled: $0, thresholdMs: store.settings.holdToPeekMs) }
-                ))
-                if store.settings.holdToPeekEnabled {
-                    HStack {
-                        Text("Hold threshold")
-                        Spacer()
-                        Slider(
-                            value: Binding(
-                                get: { Double(store.settings.holdToPeekMs) },
-                                set: { store.updateHoldToPeek(enabled: true, thresholdMs: Int($0)) }
-                            ),
-                            in: 350...1000,
-                            step: 50
-                        )
-                        .frame(width: 150)
-                        Text("\(store.settings.holdToPeekMs) ms")
-                            .font(.system(size: 12, design: .monospaced))
-                            .frame(width: 54, alignment: .trailing)
-                    }
-                }
-                Text("Quick tap opens Summon interactively; holding past the threshold shows the overlay non-key and dismisses when released without interrupting your active app.")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(resolvedTheme.textSecondary)
-
-                Toggle("Auto-switch profile for linked frontmost apps", isOn: Binding(
-                    get: { store.settings.autoSwitchProfiles },
-                    set: { store.updateAutoSwitchProfiles($0) }
-                ))
-
-                Toggle("Restore pinned cards on relaunch", isOn: Binding(
-                    get: { store.settings.restorePinsOnLaunch },
-                    set: { store.updateRestorePinsOnLaunch($0) }
-                ))
-            }
-
-            if AutoPasteService.isSupportedInBuild {
-                Section("Auto-Paste (Direct Build)") {
-                    Toggle("Paste automatically into active app", isOn: Binding(
-                        get: { store.settings.autoPasteEnabled },
-                        set: { store.updateAutoPasteEnabled($0) }
-                    ))
-                    Text("Clicking a card copies its resolved text, restores focus to your previous app, and presses ⌘V automatically. Hold ⌥+Click anytime to copy without pasting.")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(resolvedTheme.textSecondary)
-
-                    HStack(spacing: 10) {
-                        if hasAccessibilityAccess {
-                            Label("Accessibility granted — Auto-Paste active", systemImage: "checkmark.circle.fill")
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(.green)
-                        } else {
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack(spacing: 10) {
-                                    Label("Accessibility permission required for Auto-Paste", systemImage: "exclamationmark.triangle.fill")
-                                        .font(.system(size: 12, weight: .medium))
-                                        .foregroundStyle(.orange)
-                                    Spacer()
-                                    Button("Grant Access…") {
-                                        AutoPasteService.requestAccessibilityPermission(openSystemSettings: true)
-                                    }
-                                    .controlSize(.small)
-                                    Button("Refresh") {
-                                        hasAccessibilityAccess = AutoPasteService.hasAccessibilityPermission
-                                    }
-                                    .controlSize(.small)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                SummonSectionCard(eyebrow: "Startup", title: "Launch & Menu Bar") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Toggle(isOn: Binding(
+                            get: { store.settings.launchAtLogin },
+                            set: { newValue in
+                                switch LoginItemManager.setEnabled(newValue) {
+                                case .success:
+                                    loginItemError = nil
+                                    store.updateLaunchAtLogin(newValue)
+                                case .failure(let error):
+                                    loginItemError = error.localizedDescription
                                 }
-                                Text("Tip: On unsigned local builds, if the toggle is already ON in Accessibility, click ‘–’ to remove the old entry and click ‘+’ to re-add this app.")
-                                    .font(.system(size: 10.5))
+                            }
+                        )) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Launch Summon at login")
+                                    .font(LumenFontRegistry.uiFont(size: 12.5, weight: .medium))
+                                    .foregroundStyle(resolvedTheme.textPrimary)
+                                Text(LoginItemManager.statusDescription)
+                                    .font(LumenFontRegistry.uiFont(size: 11.5))
                                     .foregroundStyle(resolvedTheme.textSecondary)
                             }
                         }
-                    }
-                }
-            }
+                        .toggleStyle(.switch)
 
-            Section("Reading & Accessibility") {
-                Picker("Reading Text Size", selection: Binding(
-                    get: { store.settings.readingTextScale },
-                    set: { store.updateReadingTextScale($0) }
-                )) {
-                    ForEach(ReadingTextScale.allCases, id: \.self) { scale in
-                        Text(scale.displayName).tag(scale)
-                    }
-                }
-                .pickerStyle(.segmented)
-
-                Text("Enlarges text in the editor, master list, search results, and descriptions without changing saved card dimensions.")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(resolvedTheme.textSecondary)
-            }
-
-            Section("Developer") {
-                Toggle("Developer Mode", isOn: Binding(
-                    get: { store.settings.developerMode },
-                    set: { store.updateDeveloperMode($0) }
-                ))
-                Text("Reveals Raw AI Logs and diagnostic controls inside AI Chat and Task windows. Off by default for a clean experience.")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(resolvedTheme.textSecondary)
-            }
-
-            #if DIRECT_DISTRIBUTION
-            Section("Updates (Summon Direct)") {
-                let updater = SummonDirectUpdateService.shared
-                HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Current Version: \(updater.currentVersion)")
-                            .font(.system(size: 12.5, weight: .medium))
-                        switch updater.status {
-                        case .idle:
-                            Text("On-demand check against official GitHub Releases (no background telemetry).")
-                                .font(.system(size: 11))
-                                .foregroundStyle(resolvedTheme.textSecondary)
-                        case .checking:
-                            Text("Checking for updates…")
-                                .font(.system(size: 11))
-                                .foregroundStyle(resolvedTheme.textSecondary)
-                        case .upToDate(let current):
-                            Text("You’re up to date (v\(current)).")
-                                .font(.system(size: 11))
-                                .foregroundStyle(.green)
-                        case .updateAvailable(let version, let url):
-                            HStack(spacing: 6) {
-                                Text("Summon Direct v\(version) is available.")
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(resolvedTheme.accent)
-                                Button("Download Release ↗") {
-                                    NSWorkspace.shared.open(url)
-                                }
-                                .controlSize(.small)
-                            }
-                        case .failed(let msg):
-                            Text(msg)
-                                .font(.system(size: 11))
+                        if let loginItemError {
+                            Text(loginItemError)
+                                .font(LumenFontRegistry.uiFont(size: 11.5))
                                 .foregroundStyle(.orange)
                         }
+
+                        Divider().overlay(resolvedTheme.border)
+
+                        Toggle(isOn: Binding(
+                            get: { store.settings.showInDock },
+                            set: { store.updateShowInDock($0) }
+                        )) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Show app icon in Dock")
+                                    .font(LumenFontRegistry.uiFont(size: 12.5, weight: .medium))
+                                    .foregroundStyle(resolvedTheme.textPrimary)
+                                Text("Helpful if your MacBook menu bar is crowded near the notch. Off keeps the app menu-bar only.")
+                                    .font(LumenFontRegistry.uiFont(size: 11.5))
+                                    .foregroundStyle(resolvedTheme.textSecondary)
+                            }
+                        }
+                        .toggleStyle(.switch)
                     }
-                    Spacer()
-                    Button("Check for Updates…") {
-                        Task { await updater.checkForUpdates() }
+                }
+
+                SummonSectionCard(eyebrow: "Behavior", title: "Hold-to-Peek, Pinning & Context Switching") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Toggle(isOn: Binding(
+                            get: { store.settings.holdToPeekEnabled },
+                            set: { store.updateHoldToPeek(enabled: $0, thresholdMs: store.settings.holdToPeekMs) }
+                        )) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Hold global shortcut to Peek without stealing focus")
+                                    .font(LumenFontRegistry.uiFont(size: 12.5, weight: .medium))
+                                    .foregroundStyle(resolvedTheme.textPrimary)
+                                Text("Quick tap opens Summon interactively; holding past the threshold shows the board non-key and hides on release.")
+                                    .font(LumenFontRegistry.uiFont(size: 11.5))
+                                    .foregroundStyle(resolvedTheme.textSecondary)
+                            }
+                        }
+                        .toggleStyle(.switch)
+
+                        if store.settings.holdToPeekEnabled {
+                            HStack(spacing: 10) {
+                                Text("Hold threshold")
+                                    .font(LumenFontRegistry.uiFont(size: 12, weight: .medium))
+                                    .foregroundStyle(resolvedTheme.textSecondary)
+                                Spacer()
+                                Slider(
+                                    value: Binding(
+                                        get: { Double(store.settings.holdToPeekMs) },
+                                        set: { store.updateHoldToPeek(enabled: true, thresholdMs: Int($0)) }
+                                    ),
+                                    in: 350...1000,
+                                    step: 50
+                                )
+                                .frame(width: 160)
+                                Text("\(store.settings.holdToPeekMs) ms")
+                                    .font(LumenFontRegistry.monoFont(size: 11.5, weight: .medium))
+                                    .foregroundStyle(resolvedTheme.textPrimary)
+                                    .frame(width: 56, alignment: .trailing)
+                            }
+                            .padding(.top, 2)
+                        }
+
+                        Divider().overlay(resolvedTheme.border)
+
+                        Toggle("Auto-switch profile for linked frontmost apps", isOn: Binding(
+                            get: { store.settings.autoSwitchProfiles },
+                            set: { store.updateAutoSwitchProfiles($0) }
+                        ))
+                        .font(LumenFontRegistry.uiFont(size: 12.5, weight: .medium))
+                        .toggleStyle(.switch)
+
+                        Toggle("Restore pinned cards on relaunch", isOn: Binding(
+                            get: { store.settings.restorePinsOnLaunch },
+                            set: { store.updateRestorePinsOnLaunch($0) }
+                        ))
+                        .font(LumenFontRegistry.uiFont(size: 12.5, weight: .medium))
+                        .toggleStyle(.switch)
                     }
-                    .controlSize(.small)
-                    .disabled(updater.status == .checking)
+                }
+
+                if AutoPasteService.isSupportedInBuild {
+                    SummonSectionCard(
+                        eyebrow: "Direct Build",
+                        title: "Auto-Paste (⌘V)",
+                        subtitle: "Clicking a snippet copies its resolved text, restores focus to your previous app, and presses ⌘V automatically. Hold ⌥+Click anytime to copy without pasting."
+                    ) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Toggle("Paste automatically into active app", isOn: Binding(
+                                get: { store.settings.autoPasteEnabled },
+                                set: { store.updateAutoPasteEnabled($0) }
+                            ))
+                            .font(LumenFontRegistry.uiFont(size: 12.5, weight: .medium))
+                            .toggleStyle(.switch)
+
+                            if hasAccessibilityAccess {
+                                Label("Accessibility granted — Auto-Paste active", systemImage: "checkmark.circle.fill")
+                                    .font(LumenFontRegistry.uiFont(size: 12, weight: .medium))
+                                    .foregroundStyle(.green)
+                            } else {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    HStack(spacing: 8) {
+                                        Label("Accessibility permission required for Auto-Paste", systemImage: "exclamationmark.triangle.fill")
+                                            .font(LumenFontRegistry.uiFont(size: 12, weight: .medium))
+                                            .foregroundStyle(.orange)
+                                        Spacer()
+                                        Button("Grant Access…") {
+                                            AutoPasteService.requestAccessibilityPermission(openSystemSettings: true)
+                                        }
+                                        .buttonStyle(SummonPrimaryButtonStyle(compact: true))
+                                        Button("Refresh") {
+                                            hasAccessibilityAccess = AutoPasteService.hasAccessibilityPermission
+                                        }
+                                        .buttonStyle(SummonSecondaryButtonStyle(compact: true))
+                                    }
+                                    Text("Tip: On unsigned local builds, if the toggle is already ON in Accessibility, remove the old entry with ‘–’ and re-add this app.")
+                                        .font(LumenFontRegistry.uiFont(size: 11))
+                                        .foregroundStyle(resolvedTheme.textSecondary)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                SummonSectionCard(
+                    eyebrow: "Reading & Accessibility",
+                    title: "Reading Text Size",
+                    subtitle: "Enlarges text in the editor, master list, search results, and hover descriptions without changing saved card dimensions."
+                ) {
+                    SummonSegmentedControl(
+                        options: ReadingTextScale.allCases,
+                        selection: Binding(
+                            get: { store.settings.readingTextScale },
+                            set: { store.updateReadingTextScale($0) }
+                        ),
+                        label: { $0.displayName }
+                    )
+                }
+
+                #if DIRECT_DISTRIBUTION
+                SummonSectionCard(eyebrow: "Updates", title: "Summon Direct") {
+                    let updater = SummonDirectUpdateService.shared
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Version \(updater.currentVersion)")
+                                .font(LumenFontRegistry.monoFont(size: 12, weight: .medium))
+                                .foregroundStyle(resolvedTheme.textPrimary)
+                            switch updater.status {
+                            case .idle:
+                                Text("On-demand check against official GitHub Releases (zero background telemetry).")
+                                    .font(LumenFontRegistry.uiFont(size: 11.5))
+                                    .foregroundStyle(resolvedTheme.textSecondary)
+                            case .checking:
+                                Text("Checking for updates…")
+                                    .font(LumenFontRegistry.uiFont(size: 11.5))
+                                    .foregroundStyle(resolvedTheme.textSecondary)
+                            case .upToDate(let current):
+                                Text("You’re up to date (v\(current)).")
+                                    .font(LumenFontRegistry.uiFont(size: 11.5, weight: .medium))
+                                    .foregroundStyle(.green)
+                            case .updateAvailable(let version, let url):
+                                HStack(spacing: 8) {
+                                    Text("Summon Direct v\(version) is available.")
+                                        .font(LumenFontRegistry.uiFont(size: 11.5, weight: .semibold))
+                                        .foregroundStyle(resolvedTheme.iconAccent)
+                                    Button("Download Release ↗") {
+                                        NSWorkspace.shared.open(url)
+                                    }
+                                    .buttonStyle(SummonPrimaryButtonStyle(compact: true))
+                                }
+                            case .failed(let msg):
+                                Text(msg)
+                                    .font(LumenFontRegistry.uiFont(size: 11.5))
+                                    .foregroundStyle(.orange)
+                            }
+                        }
+                        Spacer()
+                        Button("Check for Updates…") {
+                            Task { await updater.checkForUpdates() }
+                        }
+                        .buttonStyle(SummonSecondaryButtonStyle(compact: true))
+                        .disabled(updater.status == .checking)
+                    }
+                }
+                #endif
+
+                // Lumen rule: Advanced controls live in a muted dashed well, collapsed by default
+                SummonAdvancedDisclosureWell(
+                    title: "Advanced · Developer Mode",
+                    subtitle: "Raw AI logs and diagnostic controls",
+                    initiallyExpanded: store.settings.developerMode
+                ) {
+                    Toggle(isOn: Binding(
+                        get: { store.settings.developerMode },
+                        set: { store.updateDeveloperMode($0) }
+                    )) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Enable Developer Mode")
+                                .font(LumenFontRegistry.uiFont(size: 12.5, weight: .medium))
+                                .foregroundStyle(resolvedTheme.textPrimary)
+                            Text("Reveals Raw AI Logs and diagnostic controls inside AI Chat and Task windows. Off by default.")
+                                .font(LumenFontRegistry.uiFont(size: 11.5))
+                                .foregroundStyle(resolvedTheme.textSecondary)
+                        }
+                    }
+                    .toggleStyle(.switch)
                 }
             }
-            #endif
+            .padding(.bottom, 10)
         }
-        .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
     }
 
     // MARK: - Privacy & Storage Tab
@@ -370,156 +503,141 @@ private struct SettingsThemedContent: View {
     private var privacyTab: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 10) {
-                    Image(systemName: "lock.shield.fill")
-                        .font(.system(size: 24))
-                        .foregroundStyle(resolvedTheme.accent)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Local-First & Sandboxed")
-                            .font(AppTypography.title(.standard, traits: resolvedTheme.traits))
-                            .foregroundStyle(resolvedTheme.textPrimary)
-                        Text("Works 100% locally without an account. Zero telemetry, zero background app scanning, and optional Pro Cloud Sync only when you sign in.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(resolvedTheme.textSecondary)
-                    }
-                }
-
-                Divider()
-
-                LabeledContent("Active Theme") {
-                    Text("\(store.activeTheme.name) (\(resolvedTheme.isDark ? "Dark" : "Light"))")
-                }
-                LabeledContent("Profiles") {
-                    Text("\(store.profiles.count)")
-                }
-                LabeledContent("Total Cards") {
-                    Text("\(store.totalCardCount)")
-                }
-                LabeledContent("Clipboard Behavior") {
-                    if AutoPasteService.isSupportedInBuild && store.settings.autoPasteEnabled {
-                        Text("Copies & auto-pastes ⌘V (Direct build)")
-                            .foregroundStyle(resolvedTheme.textSecondary)
-                    } else {
-                        Text("Writes only on explicit copy")
-                            .foregroundStyle(resolvedTheme.textSecondary)
-                    }
-                }
-                LabeledContent("Storage Mode") {
-                    Text(store.persistence.storageLocation.backingKind.displayName)
-                        .foregroundStyle(resolvedTheme.textSecondary)
-                }
-                LabeledContent("Workspace Folder") {
-                    HStack(spacing: 8) {
-                        Text(store.persistence.baseDirectory.path)
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(resolvedTheme.textSecondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .frame(maxWidth: 320, alignment: .trailing)
-
-                        Button("Reveal in Finder") {
-                            let target = FileManager.default.fileExists(atPath: store.persistence.databaseFileURL.path)
-                                ? store.persistence.databaseFileURL
-                                : store.persistence.baseDirectory
-                            NSWorkspace.shared.activateFileViewerSelecting([target])
-                        }
-                        .controlSize(.small)
-                    }
-                }
-                LabeledContent("Storage Health") {
-                    if let err = store.persistenceError {
-                        Text("Error: \(err)")
-                            .foregroundStyle(.orange)
-                    } else {
-                        Text("All changes saved locally")
-                            .foregroundStyle(.green)
-                    }
-                }
-
-                Divider()
-
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Import & Export (.summon.json)")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(resolvedTheme.textPrimary)
-                    Text("Back up your workspace or transfer profiles, cards, label images, and custom themes cleanly between macOS and Windows.")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(resolvedTheme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    HStack(spacing: 10) {
-                        Button {
-                            exchangeStatusMessage = nil
-                            exchangeErrorMessage = nil
-                            isExportSheetOpen = true
-                        } label: {
-                            Label("Export Workspace…", systemImage: "square.and.arrow.up")
-                        }
-
-                        Button {
-                            beginImportFromSettings()
-                        } label: {
-                            Label("Import…", systemImage: "square.and.arrow.down")
-                        }
-                    }
-
-                    if let exchangeStatusMessage {
-                        Label(exchangeStatusMessage, systemImage: "checkmark.circle.fill")
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(.green)
-                    }
-                    if let exchangeErrorMessage {
-                        Label(exchangeErrorMessage, systemImage: "exclamationmark.triangle.fill")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(.orange)
-                    }
-                }
-
-                Divider()
-
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Embedded Browser Data")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(resolvedTheme.textPrimary)
-                    Text("Browser cards share a persistent WebKit cookie & storage session on this Mac (never exported or synced).")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(resolvedTheme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    if isConfirmingClearBrowserData {
+                SummonSectionCard(
+                    eyebrow: "Privacy",
+                    title: "Local-First & Sandboxed",
+                    subtitle: "Works 100% locally without an account. Zero telemetry, zero background app scanning, and optional Pro Cloud Sync only when you sign in."
+                ) {
+                    VStack(spacing: 8) {
+                        storageMetricRow(label: "Active Theme", value: "\(store.activeTheme.name) (\(resolvedTheme.isDark ? "Dark" : "Light"))")
+                        Divider().overlay(resolvedTheme.border)
+                        storageMetricRow(label: "Profiles & Cards", value: "\(store.profiles.count) profiles · \(store.totalCardCount) cards")
+                        Divider().overlay(resolvedTheme.border)
+                        storageMetricRow(
+                            label: "Clipboard Behavior",
+                            value: (AutoPasteService.isSupportedInBuild && store.settings.autoPasteEnabled)
+                                ? "Copies & auto-pastes ⌘V (Direct build)"
+                                : "Writes only on explicit copy"
+                        )
+                        Divider().overlay(resolvedTheme.border)
+                        storageMetricRow(label: "Storage Mode", value: store.persistence.storageLocation.backingKind.displayName)
+                        Divider().overlay(resolvedTheme.border)
                         HStack(spacing: 8) {
-                            Text("Sign out of all Browser cards and clear cache?")
-                                .font(.system(size: 11.5, weight: .medium))
-                                .foregroundStyle(.red)
-                            Button("Confirm Clear", role: .destructive) {
-                                isConfirmingClearBrowserData = false
-                                BrowserSession.clearAllBrowsingData {
-                                    browserDataStatusMessage = "Browser cookies and cache cleared."
-                                }
+                            Text("Workspace Folder")
+                                .font(LumenFontRegistry.uiFont(size: 12, weight: .medium))
+                                .foregroundStyle(resolvedTheme.textSecondary)
+                            Spacer()
+                            Text(store.persistence.baseDirectory.path)
+                                .font(LumenFontRegistry.monoFont(size: 10.5, weight: .regular))
+                                .foregroundStyle(resolvedTheme.textSecondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .frame(maxWidth: 280, alignment: .trailing)
+                            Button("Reveal") {
+                                let target = FileManager.default.fileExists(atPath: store.persistence.databaseFileURL.path)
+                                    ? store.persistence.databaseFileURL
+                                    : store.persistence.baseDirectory
+                                NSWorkspace.shared.activateFileViewerSelecting([target])
                             }
-                            .controlSize(.small)
-                            Button("Cancel") {
-                                isConfirmingClearBrowserData = false
+                            .buttonStyle(SummonSecondaryButtonStyle(compact: true))
+                        }
+                        Divider().overlay(resolvedTheme.border)
+                        HStack {
+                            Text("Storage Health")
+                                .font(LumenFontRegistry.uiFont(size: 12, weight: .medium))
+                                .foregroundStyle(resolvedTheme.textSecondary)
+                            Spacer()
+                            if let err = store.persistenceError {
+                                Text("Error: \(err)")
+                                    .font(LumenFontRegistry.uiFont(size: 12, weight: .medium))
+                                    .foregroundStyle(.orange)
+                            } else {
+                                Label("All changes saved locally", systemImage: "checkmark.circle.fill")
+                                    .font(LumenFontRegistry.uiFont(size: 12, weight: .medium))
+                                    .foregroundStyle(.green)
                             }
-                            .controlSize(.small)
                         }
-                    } else {
-                        Button("Clear Browser Cookies & Cache…", role: .destructive) {
-                            browserDataStatusMessage = nil
-                            isConfirmingClearBrowserData = true
-                        }
-                    }
-
-                    if let browserDataStatusMessage {
-                        Label(browserDataStatusMessage, systemImage: "checkmark.circle.fill")
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(.green)
                     }
                 }
 
-                Spacer(minLength: 8)
+                SummonSectionCard(
+                    eyebrow: "Portability",
+                    title: "Import & Export (.summon.json)",
+                    subtitle: "Back up your workspace or transfer profiles, cards, label images, and custom themes cleanly between macOS and Windows."
+                ) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 8) {
+                            Button {
+                                exchangeStatusMessage = nil
+                                exchangeErrorMessage = nil
+                                isExportSheetOpen = true
+                            } label: {
+                                Label("Export Workspace…", systemImage: "square.and.arrow.up")
+                            }
+                            .buttonStyle(SummonPrimaryButtonStyle(compact: true))
+
+                            Button {
+                                beginImportFromSettings()
+                            } label: {
+                                Label("Import…", systemImage: "square.and.arrow.down")
+                            }
+                            .buttonStyle(SummonSecondaryButtonStyle(compact: true))
+                        }
+
+                        if let exchangeStatusMessage {
+                            Label(exchangeStatusMessage, systemImage: "checkmark.circle.fill")
+                                .font(LumenFontRegistry.uiFont(size: 11.5, weight: .medium))
+                                .foregroundStyle(.green)
+                        }
+                        if let exchangeErrorMessage {
+                            Label(exchangeErrorMessage, systemImage: "exclamationmark.triangle.fill")
+                                .font(LumenFontRegistry.uiFont(size: 11.5))
+                                .foregroundStyle(.orange)
+                        }
+                    }
+                }
+
+                SummonSectionCard(
+                    eyebrow: "Local WebKit",
+                    title: "Embedded Browser Data",
+                    subtitle: "Browser cards share a persistent WebKit cookie & storage session on this Mac (never exported or synced)."
+                ) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if isConfirmingClearBrowserData {
+                            HStack(spacing: 8) {
+                                Text("Sign out of all Browser cards and clear cache?")
+                                    .font(LumenFontRegistry.uiFont(size: 11.5, weight: .medium))
+                                    .foregroundStyle(.red)
+                                Spacer()
+                                Button("Cancel") {
+                                    isConfirmingClearBrowserData = false
+                                }
+                                .buttonStyle(SummonSecondaryButtonStyle(compact: true))
+                                Button("Confirm Clear", role: .destructive) {
+                                    isConfirmingClearBrowserData = false
+                                    BrowserSession.clearAllBrowsingData {
+                                        browserDataStatusMessage = "Browser cookies and cache cleared."
+                                    }
+                                }
+                                .buttonStyle(SummonDestructiveButtonStyle(compact: true))
+                            }
+                        } else {
+                            Button("Clear Browser Cookies & Cache…", role: .destructive) {
+                                browserDataStatusMessage = nil
+                                isConfirmingClearBrowserData = true
+                            }
+                            .buttonStyle(SummonDestructiveButtonStyle(compact: true))
+                        }
+
+                        if let browserDataStatusMessage {
+                            Label(browserDataStatusMessage, systemImage: "checkmark.circle.fill")
+                                .font(LumenFontRegistry.uiFont(size: 11.5, weight: .medium))
+                                .foregroundStyle(.green)
+                        }
+                    }
+                }
             }
-            .padding(.top, 6)
+            .padding(.bottom, 10)
         }
         .sheet(isPresented: $isExportSheetOpen) {
             ExportWorkspaceSheet(
@@ -558,6 +676,18 @@ private struct SettingsThemedContent: View {
                 )
                 .applyAppTheme(store: store)
             }
+        }
+    }
+
+    private func storageMetricRow(label: String, value: String) -> some View {
+        HStack {
+            Text(label)
+                .font(LumenFontRegistry.uiFont(size: 12, weight: .medium))
+                .foregroundStyle(resolvedTheme.textSecondary)
+            Spacer()
+            Text(value)
+                .font(LumenFontRegistry.monoFont(size: 11.5, weight: .regular))
+                .foregroundStyle(resolvedTheme.textPrimary)
         }
     }
 

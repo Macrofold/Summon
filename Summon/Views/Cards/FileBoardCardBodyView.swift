@@ -376,8 +376,7 @@ struct FileBoardCardBodyView: View {
                             oversizedURL.stopAccessingSecurityScopedResource()
                         }
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.mini)
+                    .buttonStyle(SummonPrimaryButtonStyle(compact: true))
                     Button("Dismiss") {
                         if oversizedPromptScopedAccess {
                             oversizedURL.stopAccessingSecurityScopedResource()
@@ -385,7 +384,7 @@ struct FileBoardCardBodyView: View {
                         oversizedPromptURL = nil
                         oversizedPromptScopedAccess = false
                     }
-                    .controlSize(.mini)
+                    .buttonStyle(SummonSecondaryButtonStyle(compact: true))
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
@@ -408,8 +407,7 @@ struct FileBoardCardBodyView: View {
                             undoClearItems = nil
                         }
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.mini)
+                    .buttonStyle(SummonPrimaryButtonStyle(compact: true))
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
@@ -505,21 +503,24 @@ struct FileBoardCardBodyView: View {
     @ViewBuilder
     private func fileGridTile(_ item: FileBoardItem) -> some View {
         let isSelected = selectedItemId == item.id
+        let tileAccent = cardEffectiveIconAccent(for: card, theme: theme, foregroundColor: foregroundColor)
+        let shape = RoundedRectangle(cornerRadius: LumenTokens.radiusChip, style: .continuous)
         VStack(spacing: 4) {
             Image(systemName: iconName(for: item))
-                .font(.system(size: 20))
-                .foregroundStyle(foregroundColor.opacity(0.85))
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(isSelected ? tileAccent : foregroundColor.opacity(0.82))
             Text(item.name)
-                .font(.system(size: 10.5, weight: .medium))
+                .font(LumenFontRegistry.uiFont(size: 10.5, weight: .medium))
                 .foregroundStyle(foregroundColor)
                 .lineLimit(1)
             Text(item.mode == .managed ? ByteCountFormatter.string(fromByteCount: item.byteSize, countStyle: .file) : (item.mode == .url ? "Link" : "Shortcut"))
-                .font(.system(size: 9))
+                .font(LumenFontRegistry.monoFont(size: 9, weight: .regular))
                 .foregroundStyle(foregroundColor.opacity(0.55))
         }
-        .padding(6)
+        .padding(7)
         .frame(maxWidth: .infinity)
-        .background(RoundedRectangle(cornerRadius: 7).fill(isSelected ? theme.accent.opacity(0.18) : foregroundColor.opacity(0.06)))
+        .background(shape.fill(isSelected ? tileAccent.opacity(0.14) : foregroundColor.opacity(0.045)))
+        .overlay(shape.strokeBorder(isSelected ? tileAccent.opacity(0.55) : foregroundColor.opacity(0.14), lineWidth: 1))
         .overlay(
             SingleItemDragOverlay(
                 cardSize: CGSize(width: card.frame.width, height: card.frame.height),
@@ -540,18 +541,20 @@ struct FileBoardCardBodyView: View {
     @ViewBuilder
     private func fileListRow(_ item: FileBoardItem) -> some View {
         let isSelected = selectedItemId == item.id
+        let tileAccent = cardEffectiveIconAccent(for: card, theme: theme, foregroundColor: foregroundColor)
+        let shape = RoundedRectangle(cornerRadius: LumenTokens.radiusChip, style: .continuous)
         HStack(spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: iconName(for: item))
-                    .font(.system(size: 12))
-                    .foregroundStyle(foregroundColor.opacity(0.8))
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(isSelected ? tileAccent : foregroundColor.opacity(0.78))
                 Text(item.name)
-                    .font(.system(size: 11.5))
+                    .font(LumenFontRegistry.uiFont(size: 11.5, weight: .medium))
                     .foregroundStyle(foregroundColor)
                     .lineLimit(1)
                 Spacer()
                 Text(item.mode == .managed ? ByteCountFormatter.string(fromByteCount: item.byteSize, countStyle: .file) : item.mode.rawValue)
-                    .font(.system(size: 10))
+                    .font(LumenFontRegistry.monoFont(size: 9.5, weight: .regular))
                     .foregroundStyle(foregroundColor.opacity(0.55))
             }
             .overlay(
@@ -577,9 +580,10 @@ struct FileBoardCardBodyView: View {
             }
             .buttonStyle(.plain)
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 4)
-        .background(RoundedRectangle(cornerRadius: 6).fill(isSelected ? theme.accent.opacity(0.18) : foregroundColor.opacity(0.05)))
+        .padding(.horizontal, 7)
+        .padding(.vertical, 5)
+        .background(shape.fill(isSelected ? tileAccent.opacity(0.14) : foregroundColor.opacity(0.045)))
+        .overlay(shape.strokeBorder(isSelected ? tileAccent.opacity(0.50) : foregroundColor.opacity(0.12), lineWidth: 1))
         .contextMenu { fileItemContextMenu(item) }
     }
 

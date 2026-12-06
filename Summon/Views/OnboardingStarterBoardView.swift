@@ -9,116 +9,152 @@ struct OnboardingStarterBoardView: View {
     let onDismiss: () -> Void
 
     @State private var installingBoardId: String? = nil
+    @State private var applyBoardTheme: Bool = true
     @Environment(\.resolvedTheme) private var theme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(isFirstRun ? "Welcome to Summon" : "Curated Starter Boards")
-                        .font(.system(size: 18, weight: .bold, design: theme.traits.titleFont.swiftUIDesign))
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 6) {
+                    if isFirstRun {
+                        SummonBrandLockupView(markSize: 22, wordmarkSize: 16.5)
+                    } else {
+                        SummonMonoEyebrow(text: "Starter Boards · \(StarterBoardCatalog.allBoards.count) Roles")
+                    }
+                    Text(isFirstRun ? "Pick a board to start in seconds" : "Curated Starter Boards")
+                        .font(LumenFontRegistry.displayFont(size: 18, traits: theme.traits, weight: .bold))
                         .foregroundStyle(theme.textPrimary)
-                    Text(
-                        isFirstRun
-                            ? "Press \(KeyCodeTranslator.displayString(for: store.settings.shortcut)) anytime to summon or hide. Pick a curated board to start in seconds, or begin blank."
-                            : "Install any starter template safely as a brand-new profile without modifying your existing boards."
-                    )
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(theme.textSecondary)
+                    HStack(spacing: 6) {
+                        if isFirstRun {
+                            Text("Press")
+                                .font(LumenFontRegistry.uiFont(size: 12))
+                                .foregroundStyle(theme.textSecondary)
+                            SummonKeycapView(
+                                label: KeyCodeTranslator.displayString(for: store.settings.shortcut),
+                                height: 20,
+                                showFoilEdge: true
+                            )
+                            Text("anytime to summon or hide, or start blank.")
+                                .font(LumenFontRegistry.uiFont(size: 12))
+                                .foregroundStyle(theme.textSecondary)
+                        } else {
+                            Text("Installs as a brand-new profile without modifying your existing boards.")
+                                .font(LumenFontRegistry.uiFont(size: 12))
+                                .foregroundStyle(theme.textSecondary)
+                        }
+                    }
                 }
                 Spacer()
                 Button(action: onDismiss) {
                     Image(systemName: "xmark")
                         .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(theme.textSecondary)
-                        .frame(width: 24, height: 24)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SummonGhostIconButtonStyle(size: 28))
                 .accessibilityLabel("Dismiss Starter Boards")
             }
 
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                ForEach(StarterBoardCatalog.allBoards) { board in
-                    starterTile(board)
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                    ForEach(StarterBoardCatalog.allBoards) { board in
+                        starterTile(board)
+                    }
                 }
+                .padding(.vertical, 2)
             }
+            .frame(maxHeight: 410)
 
-            Divider()
+            Divider().overlay(theme.border)
 
             HStack(spacing: 12) {
                 if isFirstRun {
-                    Button("Start With Blank Canvas") {
+                    Button("Start Blank") {
                         store.markOnboardingCompleted()
                         onDismiss()
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(SummonSecondaryButtonStyle(compact: true))
                 }
+
+                Toggle("Apply board’s paired theme", isOn: $applyBoardTheme)
+                    .toggleStyle(.checkbox)
+                    .font(LumenFontRegistry.uiFont(size: 11.5, weight: .medium))
+                    .foregroundStyle(theme.textSecondary)
 
                 #if DIRECT_DISTRIBUTION
                 if isFirstRun && !AutoPasteService.hasAccessibilityPermission {
                     Button {
                         AutoPasteService.requestAccessibilityPermission(openSystemSettings: true)
                     } label: {
-                        Label("Optional: Enable Auto-Paste", systemImage: "hand.raised")
-                            .font(.system(size: 11.5))
+                        Label("Enable Auto-Paste", systemImage: "hand.raised")
+                            .font(LumenFontRegistry.uiFont(size: 11.5, weight: .medium))
                     }
                     .buttonStyle(.plain)
-                    .foregroundStyle(theme.accent)
+                    .foregroundStyle(theme.iconAccent)
                 }
                 #endif
 
                 Spacer()
 
                 if isFirstRun && store.accountUIState == .signedOut {
-                    Button("Already have a Summon account? Sign in") {
+                    Button("Sign in…") {
                         store.markOnboardingCompleted()
                         onDismiss()
                         onOpenSettings()
                     }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(theme.textSecondary)
+                    .buttonStyle(SummonSecondaryButtonStyle(compact: true))
                 } else if !isFirstRun {
                     Button("Done", action: onDismiss)
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(SummonPrimaryButtonStyle(compact: true))
                 }
             }
         }
         .padding(20)
-        .frame(width: 680)
-        .contentPanelSurface(cornerRadius: 18, elevation: 24)
+        .frame(width: 720)
+        .contentPanelSurface(cornerRadius: max(12, theme.traits.panelCornerRadius), elevation: 24, isFocused: true)
     }
 
     private func starterTile(_ board: StarterBoardDescriptor) -> some View {
         let accent = ColorPalette.color(fromHex: board.accentHex)
         let isBusy = installingBoardId == board.id
+        let shape = RoundedRectangle(cornerRadius: max(8, min(14, theme.traits.cardCornerRadius)), style: .continuous)
 
         return Button {
             guard installingBoardId == nil else { return }
             installingBoardId = board.id
             Task { @MainActor in
-                let result = await StarterBoardCatalog.installStarterBoardAsync(board, into: store)
+                let result = await StarterBoardCatalog.installStarterBoardAsync(
+                    board,
+                    into: store,
+                    applyBoardTheme: applyBoardTheme
+                )
                 installingBoardId = nil
                 if case .success = result {
                     onDismiss()
                 }
             }
         } label: {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 7) {
                 HStack(spacing: 8) {
                     Image(systemName: board.symbolName)
-                        .font(.system(size: 13.5, weight: .semibold))
+                        .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(accent)
                         .frame(width: 26, height: 26)
-                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(accent.opacity(0.16)))
+                        .background(
+                            RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                                .fill(accent.opacity(theme.isDark ? 0.18 : 0.11))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                                .strokeBorder(accent.opacity(0.28), lineWidth: 1)
+                        )
 
                     VStack(alignment: .leading, spacing: 1) {
                         Text(board.title)
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(LumenFontRegistry.displayFont(size: 13.5, traits: theme.traits, weight: .semibold))
                             .foregroundStyle(theme.textPrimary)
                             .lineLimit(1)
-                        Text(board.audience)
-                            .font(.system(size: 10.5))
+                        Text(board.audience.uppercased())
+                            .font(LumenFontRegistry.monoFont(size: 9.5, weight: .medium))
+                            .tracking(0.5)
                             .foregroundStyle(theme.textSecondary)
                             .lineLimit(1)
                     }
@@ -126,28 +162,32 @@ struct OnboardingStarterBoardView: View {
                     if isBusy {
                         ProgressView().controlSize(.small)
                     } else {
-                        Image(systemName: "plus.circle.fill")
-                            .font(.system(size: 14))
-                            .foregroundStyle(accent.opacity(0.85))
+                        Image(systemName: "plus")
+                            .font(.system(size: 10.5, weight: .bold))
+                            .foregroundStyle(theme.textSecondary)
+                            .frame(width: 22, height: 22)
+                            .background(
+                                RoundedRectangle(cornerRadius: LumenTokens.radiusChip, style: .continuous)
+                                    .fill(theme.subtleFill)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: LumenTokens.radiusChip, style: .continuous)
+                                    .strokeBorder(theme.border, lineWidth: 1)
+                            )
                     }
                 }
 
                 Text(board.summary)
-                    .font(.system(size: 11))
+                    .font(LumenFontRegistry.uiFont(size: 11.5))
                     .foregroundStyle(theme.textSecondary)
-                    .lineLimit(3)
+                    .lineLimit(2)
                     .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(11)
+            .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color.primary.opacity(theme.isDark ? 0.06 : 0.04))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(accent.opacity(0.28), lineWidth: 1)
-            )
+            .background(shape.fill(theme.subtleFill.opacity(0.65)))
+            .overlay(shape.strokeBorder(theme.border, lineWidth: 1))
         }
         .buttonStyle(.plain)
     }

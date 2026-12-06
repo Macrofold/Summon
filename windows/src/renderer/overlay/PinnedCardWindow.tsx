@@ -356,22 +356,40 @@ export const PinnedCardWindow: React.FC<PinnedCardWindowProps> = ({ cardId }) =>
     card.cardType === 'ai_chat' || card.cardType === 'ai_task'
       ? ((card.typePayload as { providerId?: string } | null)?.providerId ?? null)
       : null;
-  const resolvedColors = resolveCardColors(card, resolvedTheme.isDark);
+  const resolvedColors = resolveCardColors(card, resolvedTheme.isDark, {
+    lightBg: resolvedTheme.theme.light.panelSurfaceHex,
+    lightFg: resolvedTheme.theme.light.textPrimaryHex,
+    darkBg: resolvedTheme.theme.dark.panelSurfaceHex,
+    darkFg: resolvedTheme.theme.dark.textPrimaryHex,
+  });
   const borderCss = subtleBorderCss(resolvedColors.backgroundHex, false);
 
   return (
     <div
+      className="dedicated-card"
       style={{
+        position: 'relative',
         width: '100vw',
         height: '100vh',
         display: 'flex',
         flexDirection: 'column',
         overflow: 'hidden',
         boxSizing: 'border-box',
-        borderRadius: 'var(--radius-card, 14px)',
+        borderRadius: 'var(--radius-card, 10px)',
         background: resolvedColors.backgroundHex,
         color: resolvedColors.foregroundHex,
         border: `1px solid ${borderCss}`,
+      }}
+      onPointerMove={(e) => {
+        if (document.documentElement.dataset.pointerSheen === 'true') {
+          const rect = e.currentTarget.getBoundingClientRect();
+          e.currentTarget.style.setProperty('--sheen-x', `${Math.round(e.clientX - rect.left)}px`);
+          e.currentTarget.style.setProperty('--sheen-y', `${Math.round(e.clientY - rect.top)}px`);
+          e.currentTarget.style.setProperty('--sheen-active', '1');
+        }
+      }}
+      onPointerLeave={(e) => {
+        e.currentTarget.style.setProperty('--sheen-active', '0');
       }}
     >
       {/* Draggable Floating Pin Header matching DedicatedCard visual parity */}

@@ -1,0 +1,536 @@
+{
+  "format": "summon-export",
+  "exportVersion": 1,
+  "schemaVersion": 1,
+  "exportScope": "profile",
+  "exportedAt": "2026-12-06T12:00:00Z",
+  "sourcePlatform": "macos",
+  "sanitized": true,
+  "profiles": [
+    {
+      "id": "429D2017-8377-5CFA-8C56-DF36843C48D9",
+      "name": "Seller",
+      "createdAt": "2026-12-06T12:00:00Z",
+      "creationOrder": 0,
+      "masterListFrame": {
+        "x": 1060,
+        "y": 56,
+        "width": 320,
+        "height": 520
+      },
+      "masterListScrollOffset": 0,
+      "appBindings": []
+    }
+  ],
+  "zones": [
+    {
+      "id": "F1B2E3C3-35D7-5E1D-B95F-5FE5446E4414",
+      "profileId": "429D2017-8377-5CFA-8C56-DF36843C48D9",
+      "title": "On the Call",
+      "tint": "teal",
+      "expandedFrame": {
+        "x": 32,
+        "y": 56,
+        "width": 780,
+        "height": 360
+      },
+      "collapsedFrame": {
+        "x": 32,
+        "y": 56,
+        "width": 200,
+        "height": 52
+      },
+      "isMinimized": false,
+      "minimizedCardIds": [],
+      "zIndex": 1,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "5FD16E50-C7F6-594C-88D1-856166377D10",
+      "profileId": "429D2017-8377-5CFA-8C56-DF36843C48D9",
+      "title": "Prep & Follow-Up",
+      "tint": "blue",
+      "expandedFrame": {
+        "x": 32,
+        "y": 432,
+        "width": 780,
+        "height": 328
+      },
+      "collapsedFrame": {
+        "x": 32,
+        "y": 432,
+        "width": 200,
+        "height": 52
+      },
+      "isMinimized": false,
+      "minimizedCardIds": [],
+      "zIndex": 2,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    }
+  ],
+  "cards": [
+    {
+      "id": "9EF167B3-7931-5065-A55B-C8B2F693F47C",
+      "profileId": "429D2017-8377-5CFA-8C56-DF36843C48D9",
+      "cardType": "scratchpad",
+      "title": "Talk track",
+      "cardDescription": "Pin this card so your call flow floats beside Zoom after Summon closes.",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "markdown": "1. Their goal this quarter\n2. What is slowing them down\n3. Show the one workflow\n4. Agree a next step and a date",
+        "isLocked": false
+      },
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 48,
+        "y": 96,
+        "width": 260,
+        "height": 304
+      },
+      "zIndex": 1,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "1ED5F681-056B-5031-86D0-692ECE2EB3DD",
+      "profileId": "429D2017-8377-5CFA-8C56-DF36843C48D9",
+      "cardType": "checklist",
+      "title": "Discovery",
+      "cardDescription": "Tick as you hear each answer on the call.",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "outputSeparator": "markdown_bullets",
+        "items": [
+          {
+            "id": "42EC829F-4493-5FEE-B5A6-89C757F4EFA1",
+            "text": "Budget confirmed",
+            "isChecked": true,
+            "defaultChecked": true,
+            "linkedCardId": null,
+            "updatedAtMs": 1796558400000
+          },
+          {
+            "id": "5335D61C-F898-5D7C-8552-EC5C4830A52D",
+            "text": "Timeline clear",
+            "isChecked": true,
+            "defaultChecked": true,
+            "linkedCardId": null,
+            "updatedAtMs": 1796558400000
+          },
+          {
+            "id": "E71D7FA4-ABC0-5C4E-8E2C-FD62936BAFBE",
+            "text": "Decision maker",
+            "isChecked": false,
+            "defaultChecked": false,
+            "linkedCardId": null,
+            "updatedAtMs": 1796558400000
+          },
+          {
+            "id": "EC0329A3-E9A0-542E-A690-A0334E1E2D8A",
+            "text": "Cost of doing nothing",
+            "isChecked": false,
+            "defaultChecked": false,
+            "linkedCardId": null,
+            "updatedAtMs": 1796558400000
+          }
+        ]
+      },
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 324,
+        "y": 96,
+        "width": 232,
+        "height": 172
+      },
+      "zIndex": 2,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "A1F6FC31-E77F-518C-AD5B-4A4B88C0863A",
+      "profileId": "429D2017-8377-5CFA-8C56-DF36843C48D9",
+      "cardType": "snippet",
+      "title": "My Zoom link",
+      "cardDescription": "Click to copy your standing video link into any chat or email.",
+      "segments": [
+        {
+          "type": "text",
+          "text": "Join my room: {{Zoom Link=https://zoom.us/my/room}}"
+        }
+      ],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": null,
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 572,
+        "y": 96,
+        "width": 224,
+        "height": 136
+      },
+      "zIndex": 3,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "2C11A964-D1F9-5467-A746-9B0CEC6CBDB2",
+      "profileId": "429D2017-8377-5CFA-8C56-DF36843C48D9",
+      "cardType": "macro",
+      "title": "Prep for call",
+      "cardDescription": "Opens the account page and pins your talk track in one click.",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "steps": [
+          {
+            "id": "C81CC43F-CC9E-5AE4-99BD-FBBB2BA5411D",
+            "kind": "card",
+            "targetCardId": "DCE355B4-042C-5EE7-85B1-767AE0D48FE6",
+            "aiRunMode": "wait",
+            "browserAction": "open",
+            "pinAction": "pin",
+            "delaySeconds": 0.5
+          },
+          {
+            "id": "566F7392-E994-5ECC-A5A7-D90B70AC2D84",
+            "kind": "pin_toggle",
+            "targetCardId": "9EF167B3-7931-5065-A55B-C8B2F693F47C",
+            "aiRunMode": "wait",
+            "browserAction": "open",
+            "pinAction": "pin",
+            "delaySeconds": 0.5
+          }
+        ],
+        "errorPolicy": "continue",
+        "dismissOverlayOnComplete": false
+      },
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 572,
+        "y": 248,
+        "width": 224,
+        "height": 152
+      },
+      "zIndex": 4,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "DCE355B4-042C-5EE7-85B1-767AE0D48FE6",
+      "profileId": "429D2017-8377-5CFA-8C56-DF36843C48D9",
+      "cardType": "browser",
+      "title": "Account page",
+      "cardDescription": "Signed in to your CRM, open beside the call.",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://app.hubspot.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": null,
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 324,
+        "y": 284,
+        "width": 232,
+        "height": 116
+      },
+      "zIndex": 5,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "1C43AB04-0C2D-550A-870E-47B8B4A61723",
+      "profileId": "429D2017-8377-5CFA-8C56-DF36843C48D9",
+      "cardType": "ai_task",
+      "title": "Research a company",
+      "cardDescription": "Type a company name and get a one-page pre-call brief.",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "providerId": "agent:claude-code",
+        "modelId": "sonnet",
+        "promptSegments": [
+          {
+            "type": "text",
+            "text": "Create a crisp one-page pre-call brief for {{Company Name}}: product, recent news, likely pain points, and three sharp discovery questions."
+          }
+        ],
+        "systemInstructions": "",
+        "rememberLastUsedInputs": true,
+        "notifyMode": "finished_or_input",
+        "deliveryMode": "open_window_live",
+        "workingDirectory": "~",
+        "worktreeMode": "direct",
+        "baseBranch": "main",
+        "branchPattern": "summon/task-{slug}-{ts}",
+        "copyUntrackedEnv": true,
+        "setupCommand": "",
+        "permissionMode": "interactive"
+      },
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 48,
+        "y": 472,
+        "width": 248,
+        "height": 148
+      },
+      "zIndex": 6,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "721E0665-B751-5091-BE62-FA60EA0AC34C",
+      "profileId": "429D2017-8377-5CFA-8C56-DF36843C48D9",
+      "cardType": "snippet",
+      "title": "Follow-up email",
+      "cardDescription": "Fill three blanks or pick a preset, then copy straight into mail.",
+      "segments": [
+        {
+          "type": "text",
+          "text": "Hi {{name}}, great talking today. As promised: {{next step}} by {{date:+2 business days | MMM D}}. I have attached the deck and case study we discussed."
+        }
+      ],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [
+        {
+          "id": "80E2F784-F247-5D1D-9F28-E89ACC55E74B",
+          "name": "Enterprise",
+          "values": {
+            "next step": "security review & pilot scope"
+          },
+          "isDefaultPreset": true
+        },
+        {
+          "id": "1B069414-8414-5F73-81C3-D408E8CBB2B6",
+          "name": "SMB",
+          "values": {
+            "next step": "trial link & onboarding call"
+          },
+          "isDefaultPreset": false
+        }
+      ],
+      "typePayload": null,
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 312,
+        "y": 472,
+        "width": 256,
+        "height": 148
+      },
+      "zIndex": 7,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "3B9BA258-B65D-565F-A7AB-3FA2B600F98B",
+      "profileId": "429D2017-8377-5CFA-8C56-DF36843C48D9",
+      "cardType": "ai_task",
+      "title": "Summarise my notes",
+      "cardDescription": "Paste raw call notes and get CRM-ready bullets: pain, budget, next step.",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "providerId": "agent:claude-code",
+        "modelId": "sonnet",
+        "promptSegments": [
+          {
+            "type": "text",
+            "text": "Summarise these raw call notes into CRM-ready bullets (Pain, Budget, Timeline, Next Step):\n{{multiline: Paste Notes}}"
+          }
+        ],
+        "systemInstructions": "",
+        "rememberLastUsedInputs": true,
+        "notifyMode": "finished_or_input",
+        "deliveryMode": "open_window_live",
+        "workingDirectory": "~",
+        "worktreeMode": "direct",
+        "baseBranch": "main",
+        "branchPattern": "summon/task-{slug}-{ts}",
+        "copyUntrackedEnv": true,
+        "setupCommand": "",
+        "permissionMode": "interactive"
+      },
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 584,
+        "y": 472,
+        "width": 212,
+        "height": 148
+      },
+      "zIndex": 8,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    },
+    {
+      "id": "E635EF68-5473-524A-BA16-3B776CBEB2F6",
+      "profileId": "429D2017-8377-5CFA-8C56-DF36843C48D9",
+      "cardType": "file_board",
+      "title": "Deck and case studies",
+      "cardDescription": "Drag the right PDF straight into your follow-up email.",
+      "segments": [],
+      "labelMode": "text",
+      "showTitleOnCard": true,
+      "symbolName": null,
+      "imageAssetId": null,
+      "terminalDirectory": "~",
+      "terminalCommand": "",
+      "terminalShell": null,
+      "showMiniTerminalOnCard": false,
+      "browserURL": "https://google.com",
+      "browserExpandedFrame": null,
+      "presets": [],
+      "typePayload": {
+        "viewMode": "grid",
+        "defaultStorageMode": "managed",
+        "items": []
+      },
+      "backgroundColorHex": "#FFFFFF",
+      "foregroundColorHex": "#0E0F12",
+      "darkBackgroundColorHex": "#1C1F26",
+      "darkForegroundColorHex": "#F4F5F7",
+      "colorPresetId": "theme_default",
+      "frame": {
+        "x": 48,
+        "y": 636,
+        "width": 748,
+        "height": 116
+      },
+      "zIndex": 9,
+      "isDedicatedVisible": true,
+      "hasBeenDisplayedOnCanvas": true,
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z"
+    }
+  ],
+  "appearance": null,
+  "customThemes": [],
+  "embeddedAssets": {},
+  "embeddedVaultAssets": {}
+}

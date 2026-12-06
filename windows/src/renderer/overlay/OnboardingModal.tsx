@@ -4,7 +4,9 @@
 
 import React, { useState } from 'react';
 import { STARTER_BOARDS, StarterBoardDescriptor } from '../../shared/starterBoards';
+import { defaultRunningGlowHexForTheme, getThemeById } from '../../shared/themes';
 import { IconGlyph } from '../components/IconGlyph';
+import { SummonBrandLockup, SummonKeycap } from '../components/SummonBrandMark';
 import { useCanvasStore } from '../store/useCanvasStore';
 
 interface OnboardingModalProps {
@@ -15,9 +17,11 @@ interface OnboardingModalProps {
 export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isFirstRun, onDismiss }) => {
   const shortcutAccel = useCanvasStore((s) => s.hotkeyStatus.accelerator || 'Ctrl+Space');
   const syncStatus = useCanvasStore((s) => s.syncStatus);
+  const mutate = useCanvasStore((s) => s.mutate);
   const showToast = useCanvasStore((s) => s.showToast);
   const dismissOnboarding = useCanvasStore((s) => s.dismissOnboarding);
   const [installingId, setInstallingId] = useState<string | null>(null);
+  const [applyBoardTheme, setApplyBoardTheme] = useState<boolean>(isFirstRun);
 
   const handleInstall = async (board: StarterBoardDescriptor) => {
     if (installingId) return;
@@ -27,6 +31,18 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isFirstRun, on
     if (!res.ok) {
       showToast(res.error ?? `Could not install ${board.title}.`, 'error');
       return;
+    }
+    if (applyBoardTheme) {
+      await mutate({
+        type: 'updatePortableSettings',
+        patch: {
+          themeId: board.themeId,
+          surfaceEffect: 'themeDefault',
+          runningGlowColorHex: defaultRunningGlowHexForTheme(board.themeId),
+          themeOverrides: {},
+          hasUnsavedThemeEdits: false,
+        },
+      });
     }
     dismissOnboarding();
     showToast(`Installed “${board.title}” (${res.result?.importedCardCount ?? 0} cards)`, 'info');
@@ -39,7 +55,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isFirstRun, on
         position: 'fixed',
         inset: 0,
         zIndex: 860,
-        background: 'rgba(0,0,0,0.42)',
+        background: 'rgba(14,15,18,0.44)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -55,11 +71,11 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isFirstRun, on
       <div
         className="summon-panel"
         style={{
-          width: 680,
+          width: 720,
           maxWidth: '94vw',
-          maxHeight: '86vh',
+          maxHeight: '88vh',
           overflowY: 'auto',
-          padding: 20,
+          padding: 22,
           display: 'flex',
           flexDirection: 'column',
           gap: 14,
@@ -67,14 +83,21 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isFirstRun, on
         onPointerDown={(e) => e.stopPropagation()}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
-          <div>
-            <div style={{ fontSize: 18, fontWeight: 700, fontFamily: 'var(--font-title)' }}>
-              {isFirstRun ? 'Welcome to Summon' : 'Curated Starter Boards'}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <SummonBrandLockup markSize={24} titleSize={16} badgeText={isFirstRun ? 'STARTER BOARDS' : 'GALLERY'} />
+            <div style={{ fontSize: 18, fontWeight: 700, fontFamily: 'var(--font-title)', letterSpacing: '-0.02em' }}>
+              {isFirstRun ? 'Start from a curated workspace' : 'Curated Starter Boards'}
             </div>
-            <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 3 }}>
-              {isFirstRun
-                ? `Press ${shortcutAccel} anytime to summon or hide. Pick a curated board to start in seconds, or begin blank.`
-                : 'Install any starter template safely as a brand-new profile without modifying your existing boards.'}
+            <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              {isFirstRun ? (
+                <>
+                  <span>Press</span>
+                  <SummonKeycap label={shortcutAccel} compact />
+                  <span>anytime to summon or hide. Pick any of the 8 role boards or start blank.</span>
+                </>
+              ) : (
+                <span>Install any starter template safely as a brand-new profile without modifying your existing boards.</span>
+              )}
             </div>
           </div>
           <button
@@ -89,9 +112,19 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isFirstRun, on
           </button>
         </div>
 
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--text-secondary)', cursor: 'pointer' }}>
+          <input
+            type="checkbox"
+            checked={applyBoardTheme}
+            onChange={(e) => setApplyBoardTheme(e.target.checked)}
+          />
+          <span>Apply each board&apos;s paired Lumen theme when installing</span>
+        </label>
+
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}>
           {STARTER_BOARDS.map((board) => {
             const busy = installingId === board.id;
+            const pairedTheme = getThemeById(board.themeId);
             return (
               <button
                 key={board.id}
@@ -101,8 +134,8 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isFirstRun, on
                 style={{
                   textAlign: 'left',
                   padding: 12,
-                  borderRadius: 12,
-                  border: `1px solid ${board.accentHex}44`,
+                  borderRadius: 10,
+                  border: '1px solid var(--border)',
                   background: 'var(--bg-subtle)',
                   color: 'var(--text-primary)',
                   display: 'flex',
@@ -114,10 +147,11 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isFirstRun, on
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <div
                     style={{
-                      width: 26,
-                      height: 26,
+                      width: 28,
+                      height: 28,
                       borderRadius: 7,
-                      background: `${board.accentHex}26`,
+                      background: `${board.accentHex}1F`,
+                      border: `1px solid ${board.accentHex}44`,
                       color: board.accentHex,
                       display: 'flex',
                       alignItems: 'center',
@@ -128,13 +162,18 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isFirstRun, on
                     <IconGlyph lucideName={board.iconName} size={14} />
                   </div>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 13, fontWeight: 650, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    <div style={{ fontSize: 13, fontWeight: 650, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontFamily: 'var(--font-title)' }}>
                       {board.title}
                     </div>
-                    <div style={{ fontSize: 10.5, color: 'var(--text-secondary)' }}>{board.audience}</div>
+                    <div style={{ fontSize: 10.5, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <span>{board.audience}</span>
+                      <span className="summon-tag-pill" style={{ padding: '0 5px', fontSize: 9.5 }}>
+                        {pairedTheme.name}
+                      </span>
+                    </div>
                   </div>
-                  <span style={{ fontSize: 11, fontWeight: 600, color: board.accentHex }}>
-                    {busy ? 'Installing…' : '+ Install'}
+                  <span style={{ fontSize: 11, fontWeight: 600, color: board.accentHex, fontFamily: 'var(--font-mono)' }}>
+                    {busy ? 'Installing…' : '+ Add'}
                   </span>
                 </div>
                 <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.38 }}>

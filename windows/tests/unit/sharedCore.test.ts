@@ -32,7 +32,7 @@ import {
   resolveEffectiveTerminalConfig,
   translateToWSLPath,
 } from '../../src/shared/terminalPathNormalizer';
-import { ALL_THEMES } from '../../src/shared/themes';
+import { ALL_THEMES, CLASSIC_THEMES, DEFAULT_THEME_ID, LUMEN_THEMES, supportsPointerSheen } from '../../src/shared/themes';
 import { segmentsToTiptapDoc, tiptapDocToSegments } from '../../src/shared/tiptapCodec';
 import {
   Card,
@@ -316,8 +316,16 @@ describe('Shared Domain Core (Cross-OS Parity)', () => {
     expect(resolved.isUnsupportedOnCurrentOS).toBe(true);
   });
 
-  it('audits WCAG 2.1 AA (>= 4.5:1) contrast across ALL 18 dual-mode themes (36 palettes) and 10 card presets', () => {
-    expect(ALL_THEMES).toHaveLength(18);
+  it('audits WCAG 2.1 AA (>= 4.5:1) contrast across ALL 27 dual-mode themes (9 Lumen first + 18 Classic below, 54 palettes) and 10 card presets', () => {
+    expect(LUMEN_THEMES).toHaveLength(9);
+    expect(CLASSIC_THEMES).toHaveLength(18);
+    expect(ALL_THEMES).toHaveLength(27);
+    expect(ALL_THEMES.slice(0, 9).map((t) => t.id)).toEqual(LUMEN_THEMES.map((t) => t.id));
+    expect(ALL_THEMES.slice(9).map((t) => t.id)).toEqual(CLASSIC_THEMES.map((t) => t.id));
+    expect(DEFAULT_THEME_ID).toBe('lumen');
+    expect(supportsPointerSheen('cleanFlat')).toBe(false);
+    expect(supportsPointerSheen('clearGlass')).toBe(true);
+    expect(supportsPointerSheen('prismGlass')).toBe(true);
     for (const theme of ALL_THEMES) {
       for (const [modeName, pal] of [
         ['light', theme.light],

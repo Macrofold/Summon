@@ -109,18 +109,21 @@ const HoverDescriptionLayer: React.FC = () => {
   if (!hoveredCardId || !hoverPopoverFrame || !hoveredCard) return null;
   return (
     <div
-      className="summon-panel"
       style={{
         position: 'fixed',
         left: hoverPopoverFrame.x,
         top: hoverPopoverFrame.y,
         width: hoverPopoverFrame.width,
-        padding: '8px 10px',
+        padding: '8px 11px',
         zIndex: 310,
         pointerEvents: 'none',
-        fontSize: 12,
-        lineHeight: 1.4,
-        color: 'var(--text-primary)',
+        fontSize: 11.5,
+        lineHeight: 1.42,
+        borderRadius: 7,
+        background: '#0E0F12',
+        color: '#FFFFFF',
+        border: '1px solid rgba(255, 255, 255, 0.14)',
+        boxShadow: '0 10px 28px rgba(14, 15, 18, 0.34)',
       }}
     >
       {hoveredCard.cardDescription}

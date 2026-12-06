@@ -123,7 +123,7 @@ private struct ChecklistEditorRow: View {
             .buttonStyle(.plain)
 
             TextField("Item text", text: Binding(get: { item.text }, set: { onChangeText($0) }))
-                .textFieldStyle(.roundedBorder)
+                .summonInputWell(horizontalPadding: 8, verticalPadding: 4)
 
             Menu {
                 Button("Plain Text (No @ Link)") {
@@ -223,9 +223,10 @@ private struct ChecklistEditorSection: View {
 
             HStack(spacing: 6) {
                 TextField("Add checklist item…", text: $newItemText)
-                    .textFieldStyle(.roundedBorder)
+                    .summonInputWell(horizontalPadding: 9, verticalPadding: 5)
                     .onSubmit { appendItem() }
                 Button("Add") { appendItem() }
+                    .buttonStyle(SummonSecondaryButtonStyle(compact: true))
                     .disabled(newItemText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || payload.items.count >= ChecklistPayload.maxItems)
             }
 
@@ -418,8 +419,7 @@ private struct LauncherEditorSection: View {
                 Button("Test Launch") {
                     store.activateCard(cardId: card.id)
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
+                .buttonStyle(SummonPrimaryButtonStyle(compact: true))
             }
 
             Picker("Kind", selection: Binding(
@@ -456,7 +456,7 @@ private struct LauncherEditorSection: View {
                         get: { payload.target },
                         set: { val in mutate { $0.target = val } }
                     ))
-                    .textFieldStyle(.roundedBorder)
+                    .summonInputWell()
 
                     if payload.kind == .openTarget {
                         Button("Choose…") {
@@ -554,8 +554,7 @@ private struct MacroEditorSection: View {
                 Button("Run Macro") {
                     store.activateCard(cardId: card.id)
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
+                .buttonStyle(SummonPrimaryButtonStyle(compact: true))
                 .disabled(payload.steps.isEmpty)
             }
 

@@ -14,47 +14,30 @@ struct NewProfileModalView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text("New Profile")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(LumenFontRegistry.displayFont(size: 15.5, traits: theme.traits, weight: .semibold))
+                    .foregroundStyle(theme.textPrimary)
                 Spacer()
                 Button {
                     onDismiss()
                 } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 24, height: 24)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SummonGhostIconButtonStyle(size: 26))
                 .accessibilityLabel("Close")
             }
 
             Text("Create an independent collection with its own cards and canvas layout.")
-                .font(.system(size: 12.5))
-                .foregroundStyle(.secondary)
+                .font(LumenFontRegistry.uiFont(size: 12.5))
+                .foregroundStyle(theme.textSecondary)
 
             VStack(alignment: .leading, spacing: 6) {
-                TextField("e.g. Open Legend, Avina, Work", text: $name)
+                TextField("e.g. Builder, Marketing, Life", text: $name)
                     .textFieldStyle(.plain)
                     .focusEffectDisabled()
-                    .font(.system(size: 13))
+                    .font(LumenFontRegistry.uiFont(size: 13))
                     .foregroundStyle(theme.textPrimary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(
-                        RoundedRectangle(cornerRadius: theme.traits.controlCornerRadius, style: .continuous)
-                            .fill(theme.inputBackground)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: theme.traits.controlCornerRadius, style: .continuous)
-                            .strokeBorder(
-                                isFieldFocused ? theme.accent : theme.border,
-                                lineWidth: isFieldFocused ? 1.75 : 1
-                            )
-                    )
-                    .shadow(
-                        color: isFieldFocused ? theme.accent.opacity(0.24) : .clear,
-                        radius: isFieldFocused ? 4 : 0
-                    )
+                    .summonInputWell(isFocused: isFieldFocused)
                     .focused($isFieldFocused)
                     .onSubmit {
                         submit()
@@ -65,26 +48,27 @@ struct NewProfileModalView: View {
 
                 if let validationMessage {
                     Text(validationMessage)
-                        .font(.system(size: 11.5))
+                        .font(LumenFontRegistry.uiFont(size: 11.5))
                         .foregroundStyle(.red)
                 }
             }
 
-            HStack {
+            HStack(spacing: 8) {
                 Spacer()
                 Button("Cancel") {
                     onDismiss()
                 }
+                .buttonStyle(SummonSecondaryButtonStyle())
                 Button("Create Profile") {
                     submit()
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(SummonPrimaryButtonStyle())
                 .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
         .padding(18)
         .frame(width: 360)
-        .contentPanelSurface(cornerRadius: 16, elevation: 22, isFocused: true)
+        .contentPanelSurface(cornerRadius: max(10, theme.traits.panelCornerRadius), elevation: 22, isFocused: true)
         .onAppear {
             DispatchQueue.main.async {
                 isFieldFocused = true
@@ -129,26 +113,23 @@ struct ManageProfilesModalView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text("Manage Profiles")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(LumenFontRegistry.displayFont(size: 15.5, traits: theme.traits, weight: .semibold))
+                    .foregroundStyle(theme.textPrimary)
                 Spacer()
                 Button {
                     onDismiss()
                     store.isStarterBoardsGalleryOpen = true
                 } label: {
                     Label("Browse Starter Boards…", systemImage: "sparkles.rectangle.stack")
-                        .font(.system(size: 11.5, weight: .medium))
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                .buttonStyle(SummonSecondaryButtonStyle(compact: true))
                 Button {
                     onDismiss()
                 } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 24, height: 24)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SummonGhostIconButtonStyle(size: 26))
                 .accessibilityLabel("Close Manage Profiles")
             }
 
@@ -157,31 +138,31 @@ struct ManageProfilesModalView: View {
                 let count = store.cardCount(for: toDelete.id)
                 VStack(alignment: .leading, spacing: 10) {
                     Label("Delete profile “\(toDelete.name)”?", systemImage: "exclamationmark.triangle.fill")
-                        .font(.system(size: 13.5, weight: .semibold))
+                        .font(LumenFontRegistry.uiFont(size: 13.5, weight: .semibold))
                         .foregroundStyle(.red)
                     Text("This permanently removes “\(toDelete.name)” and all \(count) \(count == 1 ? "card" : "cards") in it, including internal references and unused label images.")
                         .font(AppTypography.secondary(scale))
-                        .foregroundStyle(.primary)
-                    HStack {
+                        .foregroundStyle(theme.textPrimary)
+                    HStack(spacing: 8) {
                         Spacer()
                         Button("Cancel") {
                             pendingDeleteProfile = nil
                         }
+                        .buttonStyle(SummonSecondaryButtonStyle(compact: true))
                         Button("Delete Profile", role: .destructive) {
                             _ = store.deleteProfile(id: toDelete.id)
                             pendingDeleteProfile = nil
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(.red)
+                        .buttonStyle(SummonDestructiveButtonStyle(compact: true))
                     }
                 }
                 .padding(12)
                 .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    RoundedRectangle(cornerRadius: LumenTokens.radiusControl, style: .continuous)
                         .fill(Color.red.opacity(0.08))
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    RoundedRectangle(cornerRadius: LumenTokens.radiusControl, style: .continuous)
                         .strokeBorder(Color.red.opacity(0.32), lineWidth: 1)
                 )
             }
@@ -196,7 +177,7 @@ struct ManageProfilesModalView: View {
             }
             .frame(maxHeight: 240)
 
-            Divider()
+            Divider().overlay(theme.border)
 
             // Quick create row
             VStack(alignment: .leading, spacing: 6) {
@@ -204,21 +185,9 @@ struct ManageProfilesModalView: View {
                     TextField("New profile name…", text: $newProfileName)
                         .textFieldStyle(.plain)
                         .focusEffectDisabled()
-                        .font(.system(size: 13))
+                        .font(LumenFontRegistry.uiFont(size: 13))
                         .foregroundStyle(theme.textPrimary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(
-                            RoundedRectangle(cornerRadius: theme.traits.controlCornerRadius, style: .continuous)
-                                .fill(theme.inputBackground)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: theme.traits.controlCornerRadius, style: .continuous)
-                                .strokeBorder(
-                                    focusedInput == .newProfile ? theme.accent : theme.border,
-                                    lineWidth: focusedInput == .newProfile ? 1.75 : 1
-                                )
-                        )
+                        .summonInputWell(isFocused: focusedInput == .newProfile)
                         .focused($focusedInput, equals: .newProfile)
                         .onSubmit {
                             createQuickProfile()
@@ -229,11 +198,12 @@ struct ManageProfilesModalView: View {
                     Button("Add") {
                         createQuickProfile()
                     }
+                    .buttonStyle(SummonSecondaryButtonStyle(compact: true))
                     .disabled(newProfileName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
                 if let createError {
                     Text(createError)
-                        .font(.system(size: 11.5))
+                        .font(LumenFontRegistry.uiFont(size: 11.5))
                         .foregroundStyle(.red)
                 }
             }
@@ -241,24 +211,24 @@ struct ManageProfilesModalView: View {
             HStack {
                 if let exportStatusMessage {
                     Label(exportStatusMessage, systemImage: "checkmark.circle.fill")
-                        .font(.system(size: 11.5, weight: .medium))
+                        .font(LumenFontRegistry.uiFont(size: 11.5, weight: .medium))
                         .foregroundStyle(.green)
                         .lineLimit(1)
                 } else if store.profiles.count <= 1 {
                     Text("At least one profile must remain.")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
+                        .font(LumenFontRegistry.uiFont(size: 11.5))
+                        .foregroundStyle(theme.textSecondary)
                 }
                 Spacer()
                 Button("Done") {
                     onDismiss()
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(SummonPrimaryButtonStyle())
             }
         }
         .padding(18)
-        .frame(width: 440)
-        .contentPanelSurface(cornerRadius: 16, elevation: 22, isFocused: true)
+        .frame(width: 460)
+        .contentPanelSurface(cornerRadius: max(10, theme.traits.panelCornerRadius), elevation: 22, isFocused: true)
         .sheet(item: $exportingProfile) { profile in
             ExportWorkspaceSheet(
                 store: store,
@@ -307,13 +277,12 @@ struct ManageProfilesModalView: View {
                     Button("Save") {
                         commitRename(profileId: profile.id)
                     }
-                    .controlSize(.small)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(SummonPrimaryButtonStyle(compact: true))
                     Button("Cancel") {
                         renamingProfileId = nil
                         renameError = nil
                     }
-                    .controlSize(.small)
+                    .buttonStyle(SummonSecondaryButtonStyle(compact: true))
                 } else {
                     Button {
                         store.switchProfile(to: profile.id)

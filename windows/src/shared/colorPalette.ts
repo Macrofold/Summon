@@ -18,10 +18,10 @@ export interface RGBComponents {
 export const PRESET_THEME_DEFAULT: CardColorPreset = {
   id: 'theme_default',
   name: 'Default',
-  backgroundHex: '#FAF9F7',
-  foregroundHex: '#1D1D1F',
-  darkBackgroundHex: '#23252C',
-  darkForegroundHex: '#ECEEF4',
+  backgroundHex: '#FFFFFF',
+  foregroundHex: '#0E0F12',
+  darkBackgroundHex: '#1C1F26',
+  darkForegroundHex: '#F4F5F7',
 };
 
 export const PRESET_PORCELAIN: CardColorPreset = {
@@ -124,17 +124,17 @@ export const ALL_CARD_COLOR_PRESETS_WITH_DEFAULT: readonly CardColorPreset[] = [
 ];
 
 export const FOREGROUND_SWATCHES: readonly string[] = [
-  '#1D1D1F', '#332F2A', '#253244', '#1E4036', '#3A4424', '#4A3928',
-  '#5B3328', '#592B3F', '#3E315E', '#ECEEF4', '#E9F3EC', '#FFFFFF',
+  '#0E0F12', '#3A1F2B', '#0B1020', '#14213D', '#12284C', '#1F1E1B',
+  '#5B3328', '#592B3F', '#3E315E', '#F4F5F7', '#F3EDE0', '#FFFFFF',
 ];
 
 export const BACKGROUND_SWATCHES: readonly string[] = [
-  '#FAF9F7', '#F5F2EC', '#E5EAF1', '#E0EDE9', '#E7EBD8', '#EFE4D1',
-  '#F4DFD4', '#F1DDE4', '#E7E0F2', '#23252C', '#242A38', '#181A1F',
+  '#FFFFFF', '#F5F6F8', '#FBF4EC', '#F1F4F9', '#EAF2FF', '#FAF8F3',
+  '#F4DFD4', '#F1DDE4', '#E7E0F2', '#1C1F26', '#262E2B', '#14181F',
 ];
 
 export const DARK_BACKGROUND_SWATCHES: readonly string[] = [
-  '#23252C', '#1B1D23', '#272522', '#212A37', '#1C2F2A', '#262D1F',
+  '#1C1F26', '#15181F', '#272522', '#212A37', '#1C2F2A', '#262D1F',
   '#2F271E', '#35231E', '#332029', '#282238', '#191E29', '#162C27',
 ];
 
@@ -168,8 +168,8 @@ export function resolveCardColors(
   if (card.colorPresetId === PRESET_THEME_DEFAULT.id) {
     if (isDark) {
       return {
-        backgroundHex: card.darkBackgroundColorHex || themeDefaults?.darkBg || (PRESET_THEME_DEFAULT.darkBackgroundHex ?? '#23252C'),
-        foregroundHex: card.darkForegroundColorHex || themeDefaults?.darkFg || (PRESET_THEME_DEFAULT.darkForegroundHex ?? '#ECEEF4'),
+        backgroundHex: themeDefaults?.darkBg || (PRESET_THEME_DEFAULT.darkBackgroundHex ?? '#1C1F26'),
+        foregroundHex: themeDefaults?.darkFg || (PRESET_THEME_DEFAULT.darkForegroundHex ?? '#F4F5F7'),
       };
     }
     return {

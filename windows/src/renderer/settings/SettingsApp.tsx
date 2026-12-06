@@ -9,6 +9,7 @@ import {
 } from '../../shared/types';
 import { ExportModal, ImportPreviewModal } from '../components/ExchangeModals';
 import { IconGlyph } from '../components/IconGlyph';
+import { SummonBrandLockup, SummonKeycap } from '../components/SummonBrandMark';
 import { AccountSettingsTab } from '../components/SyncAndHistoryViews';
 import { ThemeStudio } from '../components/ThemeStudio';
 import { AISettingsTab } from './AISettingsTab';
@@ -188,8 +189,8 @@ export const SettingsApp: React.FC = () => {
           flexShrink: 0,
         }}
       >
-        <div style={{ fontWeight: 700, fontSize: 15, padding: '4px 8px 12px', fontFamily: 'var(--font-title)' }}>
-          Summon Settings
+        <div style={{ padding: '4px 6px 14px', borderBottom: '1px solid var(--border)', marginBottom: 6 }}>
+          <SummonBrandLockup markSize={22} titleSize={15} badgeText="SETTINGS" />
         </div>
 
         {(
@@ -253,11 +254,12 @@ export const SettingsApp: React.FC = () => {
         {tab === 'ai' && <AISettingsTab />}
 
         {tab === 'shortcut' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <h2 style={{ margin: 0, fontSize: 16 }}>Global Summon Shortcut</h2>
+          <div className="summon-section-card">
+            <span className="summon-eyebrow">Global Hotkey</span>
+            <h2 style={{ margin: 0, fontSize: 16, fontFamily: 'var(--font-title)' }}>Global Summon Shortcut</h2>
             <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)' }}>
               Press this shortcut anywhere on Windows to summon or dismiss your floating spatial canvas.
-              Default is <code>Control+Space</code>.
+              Default is <SummonKeycap label="Ctrl+Space" compact />.
             </p>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -265,20 +267,20 @@ export const SettingsApp: React.FC = () => {
                 type="button"
                 className={`summon-btn${recordingShortcut ? ' primary' : ''}`}
                 onClick={() => setRecordingShortcut((r) => !r)}
-                style={{ minWidth: 200, padding: '10px 14px', fontSize: 13.5 }}
+                style={{ minWidth: 210, padding: '9px 14px', fontSize: 13 }}
               >
                 {recordingShortcut
                   ? 'Press shortcut keys… (Esc to cancel)'
-                  : liveHotkeyStatus.accelerator}
+                  : <SummonKeycap label={liveHotkeyStatus.accelerator} />}
               </button>
               <span
+                className="summon-tag-pill"
                 style={{
-                  fontSize: 12,
-                  color: liveHotkeyStatus.registered ? '#34d399' : '#f87171',
-                  fontWeight: 600,
+                  color: liveHotkeyStatus.registered ? '#15803d' : '#dc2626',
+                  borderColor: liveHotkeyStatus.registered ? 'rgba(21,128,61,0.35)' : 'rgba(220,38,38,0.4)',
                 }}
               >
-                {liveHotkeyStatus.registered ? 'Active' : 'Conflict detected'}
+                {liveHotkeyStatus.registered ? 'ACTIVE' : 'CONFLICT'}
               </span>
             </div>
 
@@ -315,7 +317,9 @@ export const SettingsApp: React.FC = () => {
 
         {tab === 'general' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <h2 style={{ margin: 0, fontSize: 16 }}>General &amp; Windows Direct Integration</h2>
+            <div className="summon-section-card">
+              <span className="summon-eyebrow">System &amp; Clipboard</span>
+              <h2 style={{ margin: 0, fontSize: 16, fontFamily: 'var(--font-title)' }}>General &amp; Windows Direct Integration</h2>
 
             <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}>
               <input
@@ -375,8 +379,11 @@ export const SettingsApp: React.FC = () => {
               </div>
             </label>
 
-            <div style={{ borderTop: '1px solid var(--border)', paddingTop: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <h3 style={{ margin: 0, fontSize: 14.5 }}>Flow Multipliers (Peek, Pinning &amp; Auto-Switch)</h3>
+            </div>
+
+            <div className="summon-section-card">
+              <span className="summon-eyebrow">Flow Multipliers</span>
+              <h3 style={{ margin: 0, fontSize: 14.5, fontFamily: 'var(--font-title)' }}>Peek, Pinning &amp; Auto-Switch</h3>
 
               <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}>
                 <input
@@ -459,29 +466,33 @@ export const SettingsApp: React.FC = () => {
                 </div>
               </label>
 
-              <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={Boolean(local.developerMode)}
-                  onChange={(e) =>
-                    void mutate({
-                      type: 'updateLocalSettings',
-                      patch: { developerMode: e.target.checked },
-                    })
-                  }
-                  style={{ marginTop: 3 }}
-                />
-                <div>
-                  <div style={{ fontWeight: 600 }}>Developer Mode</div>
-                  <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                    Shows advanced diagnostics such as Raw Log view toggles inside AI chat and task windows.
+              <div className="summon-advanced-well">
+                <span className="summon-eyebrow">Advanced</span>
+                <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(local.developerMode)}
+                    onChange={(e) =>
+                      void mutate({
+                        type: 'updateLocalSettings',
+                        patch: { developerMode: e.target.checked },
+                      })
+                    }
+                    style={{ marginTop: 3 }}
+                  />
+                  <div>
+                    <div style={{ fontWeight: 600 }}>Developer Mode</div>
+                    <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                      Shows advanced diagnostics such as Raw Log view toggles inside AI chat and task windows.
+                    </div>
                   </div>
-                </div>
-              </label>
+                </label>
+              </div>
             </div>
 
-            <div style={{ borderTop: '1px solid var(--border)', paddingTop: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <h3 style={{ margin: 0, fontSize: 14.5 }}>Terminal Defaults (This PC)</h3>
+            <div className="summon-section-card">
+              <span className="summon-eyebrow">Terminal</span>
+              <h3 style={{ margin: 0, fontSize: 14.5, fontFamily: 'var(--font-title)' }}>Terminal Defaults (This PC)</h3>
 
               <label style={{ display: 'flex', flexDirection: 'column', gap: 5, maxWidth: 340 }}>
                 <span style={{ fontSize: 12, fontWeight: 600 }}>Default Terminal Shell</span>
@@ -526,10 +537,11 @@ export const SettingsApp: React.FC = () => {
               </label>
             </div>
 
-            <div style={{ borderTop: '1px solid var(--border)', paddingTop: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div className="summon-section-card">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
                 <div>
-                  <div style={{ fontWeight: 600, fontSize: 13.5 }}>App Updates</div>
+                  <span className="summon-eyebrow">Updates</span>
+                  <div style={{ fontWeight: 600, fontSize: 13.5, marginTop: 2 }}>App Updates</div>
                   <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
                     {updateStatus?.message ||
                       (updateStatus?.enabled
@@ -570,55 +582,60 @@ export const SettingsApp: React.FC = () => {
         )}
 
         {tab === 'storage' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <h2 style={{ margin: 0, fontSize: 16 }}>Local-First Storage &amp; Cross-OS Transfer</h2>
-            <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)' }}>
-              All profiles, cards, themes, version history, and 30-day trash live locally in{' '}
-              <code>summon.sqlite</code> with zero telemetry or background network calls. Machine-local settings and
-              per-PC terminal overrides stay separate from portable workspace data and <code>.summon.json</code> exports.
-            </p>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div className="summon-section-card">
+              <span className="summon-eyebrow">Local-First Storage</span>
+              <h2 style={{ margin: 0, fontSize: 16, fontFamily: 'var(--font-title)' }}>Local-First Storage &amp; Cross-OS Transfer</h2>
+              <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                All profiles, cards, themes, version history, and 30-day trash live locally in{' '}
+                <code>summon.sqlite</code> with zero telemetry or background network calls. Machine-local settings and
+                per-PC terminal overrides stay separate from portable workspace data and <code>.summon.json</code> exports.
+              </p>
 
-            <div
-              style={{
-                padding: 12,
-                borderRadius: 10,
-                background: 'var(--bg-subtle)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 10,
-              }}
-            >
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>Data Folder</div>
-                <div style={{ fontFamily: 'monospace', fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {health.storagePath || '%LOCALAPPDATA%\\Summon'}
+              <div
+                style={{
+                  padding: 12,
+                  borderRadius: 9,
+                  background: 'var(--bg-subtle)',
+                  border: '1px solid var(--border)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                }}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>Data Folder</div>
+                  <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11.5, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {health.storagePath || '%LOCALAPPDATA%\\Summon'}
+                  </div>
                 </div>
+                <button
+                  type="button"
+                  className="summon-btn"
+                  onClick={() => void window.summon.revealStorageFolder()}
+                >
+                  Open in Explorer
+                </button>
               </div>
-              <button
-                type="button"
-                className="summon-btn"
-                onClick={() => void window.summon.revealStorageFolder()}
-              >
-                Open in Explorer
-              </button>
+
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="summon-btn primary"
+                  onClick={() => setExportScope({ kind: 'workspace' })}
+                >
+                  Export Full Workspace (.summon.json)…
+                </button>
+                <button type="button" className="summon-btn" onClick={() => void handleImportClick()}>
+                  Import .summon.json…
+                </button>
+              </div>
             </div>
 
-            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                className="summon-btn primary"
-                onClick={() => setExportScope({ kind: 'workspace' })}
-              >
-                Export Full Workspace (.summon.json)…
-              </button>
-              <button type="button" className="summon-btn" onClick={() => void handleImportClick()}>
-                Import .summon.json…
-              </button>
-            </div>
-
-            <div style={{ borderTop: '1px solid var(--border)', paddingTop: 14 }}>
-              <h3 style={{ margin: '0 0 6px', fontSize: 14 }}>Embedded Browser Data</h3>
+            <div className="summon-advanced-well">
+              <span className="summon-eyebrow">Browser Cache</span>
+              <h3 style={{ margin: 0, fontSize: 14, fontFamily: 'var(--font-title)' }}>Embedded Browser Data</h3>
               <p style={{ margin: '0 0 10px', fontSize: 12, color: 'var(--text-secondary)' }}>
                 Browser cards share an isolated persistent Chromium session stored locally on this PC (never exported).
               </p>

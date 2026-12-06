@@ -35,9 +35,9 @@ The supplied `Summon Design System` and `summon-design-export` packages, plus `s
 - Life, Writer, and Designer each show one large app window over their scenic wallpaper. Gamer shows full-screen third-person fantasy RPG artwork beneath the Summon cards, with no desktop menu or app frame. All decorative desktops are now pre-rendered, lightly blurred images; the cards, captions, and controls remain sharp, live HTML. The backdrop stays softly blurred when the cards are hidden.
 - The desktop keeps the original loose card arrangement. At 900px and below, full-size cards form a horizontal strip with swipe, keyboard focus, and previous/next controls. Captions remain readable.
 - Control + Space or the shortcut keys show/hide the preview. Escape dismisses when focus is inside its cards. Hidden cards are inert, and focus returns to the visible toggle.
-- Below the hero: a summon walkthrough, five-part card explorer, working shared-snippet composition example, theme samples, local ownership, product status, planned pricing, and native disclosure-based FAQ.
+- Below the hero: a summon walkthrough, five-part card explorer, working shared-snippet composition example, theme samples, local ownership, pricing, and native disclosure-based FAQ.
 - Interactive website demonstrations are local examples. AI inputs, model choices, and card controls inside the hero illustrate the design; they do not invoke a provider or execute commands.
-- Product copy follows [`PRODUCT_IDEAS.md`](../PRODUCT_IDEAS.md), [feature specifications](../docs/features/README.md), and the [MVP plan](../docs/roadmap/mvp.md). Upcoming cards and launch pricing are labelled. Installer, billing, and release readiness retain their existing tracker owners.
+- Product copy follows [`PRODUCT_IDEAS.md`](../PRODUCT_IDEAS.md), [feature specifications](../docs/features/README.md), and the [MVP plan](../docs/roadmap/mvp.md). At Mike’s direction on December 6, the marketing page omits development-status labels, Later badges, the built-versus-planned section, and release-readiness disclaimers. This presentation decision does not change implementation status in the specifications or trackers. Installer, billing, and release readiness retain their existing tracker owners; the closing link still opens the project on GitHub.
 
 The original text foil/gold and several small-text colours were darkened for contrast. Decorative pastel foil remains intact. No native app theme, storage, account portal, or edition contract changed.
 
@@ -65,13 +65,19 @@ Initial Everything has matching media-specific preloads. Later selections fetch 
 
 Fonts are local Latin WOFF2 subsets with `font-display: swap`; [font sources and SIL licences](assets/FONT-LICENSES.txt) are included. The Everything composition uses multiple role fonts, so most fonts load initially: the expected eleven initial files total 279,488 bytes. Instrument Sans and true Newsreader italic load when used. The full thirteen-font set is 321,828 bytes. Only Geist is preloaded.
 
-Foil targets register once; role changes invalidate their cached geometry without scanning the document. Foil is event-driven, coalesces pointer events into one animation frame, caches geometry, and batches layout reads before style writes. Builder pixels use a tiny bitmap. The sun, rays, spiral, handshake, typing, gold gleam, and campfire run on deliberate hover or keyboard focus, with finite animation duration and static selected states. Offscreen or hidden-page effects stop; Reduce Motion and coarse pointers have static fallbacks. Stage sizing uses completed ResizeObserver measurements. There is no continuously running render loop, full-stage live backdrop filter, telemetry, or background network service.
+Everything’s selected button retains full-color foil when the pointer moves away; its gradient center stays within the button’s inner 25–75% to keep the spectrum visible. Reduced Motion and touch retain a static colored selection. Foil targets register once; role changes invalidate their cached geometry without scanning the document. Foil is event-driven, coalesces pointer events into one animation frame, caches geometry, and batches layout reads before style writes. Builder pixels use a tiny bitmap. The sun, rays, spiral, handshake, typing, gold gleam, and campfire run on deliberate hover or keyboard focus, with finite animation duration and static selected states. Offscreen or hidden-page effects stop; Reduce Motion and coarse pointers have static fallbacks. Stage sizing uses completed ResizeObserver measurements. There is no continuously running render loop, full-stage live backdrop filter, telemetry, or background network service.
+
+## Presentation update — December 6, 2026
+
+Removed development-status copy and all nine Later badges, replaced explorer statuses with card categories, and removed the built-versus-planned section with its unused styles and links. Everything’s selected foil remains colorful below and away from the pointer; browser inspection confirmed its saturation stays at 1 or above and its gradient center remains within 25–75%. Desktop (1440px) and phone (390px) layouts were visually checked, with no browser console errors.
+
+`npm run check` and `npm run build` pass. All **17 existing Playwright tests passed** with Playwright’s isolated Chrome Headless Shell 159.0.8154.6, including all-role accessibility, four responsive widths, and Reduce Motion. Installed Chrome 158 stalled before running assertions; that attempt was stopped, and a temporary config cleared its Chrome channel for the successful run. The maintained test configuration is unchanged. The current initial HTML/CSS/JavaScript payload is **35,612 bytes gzip**. Background assets are unchanged. The December 4 page-load and theme-switch measurements below are historical; this copy/CSS update was not re-benchmarked.
 
 ## Verification — December 4, 2026
 
-`npm run check` and `npm run build` pass. All 17 Playwright tests pass, including the all-role WCAG audit (nine themes). The current production HTML/CSS/JavaScript total **36,467 bytes gzip**, excluding fonts and imagery.
+`npm run check` and `npm run build` pass. All 17 Playwright tests pass, including the all-role WCAG audit (nine themes). The December 4 production HTML/CSS/JavaScript totaled **36,467 bytes gzip**, excluding fonts and imagery.
 
-[Current Lighthouse result](verification.json), Lighthouse 13.7.0 / Chrome 158 on the optimized local production build:
+[December 4 Lighthouse result](verification.json), Lighthouse 13.7.0 / Chrome 158 on the optimized local production build before the December 6 copy and button-color changes:
 
 | Simulated mobile measurement | Result |
 | --- | ---: |

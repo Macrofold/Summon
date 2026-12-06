@@ -151,45 +151,45 @@ document.addEventListener("keydown", (event) => {
 
 const examples = {
   snippet: [
-    "In the foundation",
+    "Reusable text",
     "Good words deserve a second use.",
     "Keep your prompts, replies, and recurring instructions in Snippet cards. Reference another snippet with @, and update the shared words in one place.",
     '<span class="sm-type">Snippet</span><h4 class="sm-title">A thoughtful review</h4><div class="example-well">Review this change using <span class="reference-pill">@Our standards</span>.<br><br>Be specific. Explain the tradeoffs. Start with the most useful finding.</div><span class="sm-type">One source. Every reference stays current.</span>',
   ],
   terminal: [
-    "In the Direct editions",
+    "Commands",
     "Your command line. In the right place.",
     "Keep a real terminal beside the work it supports. Start a dev server, check a build, or run your next command without hunting through terminal tabs.",
     '<span class="sm-type">Terminal · example</span><h4 class="sm-title">The local project</h4><div class="terminal-example"><span>~/projects/good-idea</span><br><b>$ npm run dev</b><br>Server ready.<br><br>Local: localhost:3000<br><b>▍</b></div>',
   ],
   browser: [
-    "In the foundation",
+    "Web pages",
     "The page you always come back to.",
     "Keep a persistent browser on your board. Your local preview, your documentation, or the reference you need while you work, without rebuilding a pile of tabs.",
     '<span class="sm-type">Browser · example</span><h4 class="sm-title">Project notes</h4><div class="browser-address">docs / getting-started</div><div class="browser-content"><h5>Pick up where you left off.</h5><p>The useful page, right beside the useful command.</p></div>',
   ],
   ai: [
-    "Planned expansion",
+    "AI & agents",
     "Give your AI the context once.",
-    "The plan: reusable AI tasks and quick chats with your preferred providers, local models, or coding-agent subscriptions. Bring the brief, the project, and the tools together in one card.",
-    '<span class="sm-type">AI task · concept preview</span><h4 class="sm-title">A second pair of eyes</h4><div class="example-well"><span class="reference-pill">@Our standards</span><br><br>Review the change. Look for what matters, and explain why.</div><span class="sm-select">Your preferred model</span>',
+    "Reusable AI tasks and quick chats with your preferred providers, local models, or coding-agent subscriptions. Bring the brief, the project, and the tools together in one card.",
+    '<span class="sm-type">AI task</span><h4 class="sm-title">A second pair of eyes</h4><div class="example-well"><span class="reference-pill">@Our standards</span><br><br>Review the change. Look for what matters, and explain why.</div><span class="sm-select">Your preferred model</span>',
   ],
   workbench: [
-    "Planned expansion",
+    "Everyday tools",
     "Make room for the rest of your day.",
-    "Notes, repeatable checklists, files, launchers, and multi-step macros are designed to share one board. Each card does a small job; together they become your way of working.",
-    '<span class="sm-type">Checklist · concept preview</span><h4 class="sm-title">Ready to share</h4><div class="example-well">☑ Make the useful thing<br>☑ Give it a little polish<br>☐ Send it to someone</div><span class="sm-type">Scratchpad · File board · Launcher · Macro</span>',
+    "Notes, repeatable checklists, files, launchers, and multi-step macros—all arranged on one board. Each card does a small job; together they become your way of working.",
+    '<span class="sm-type">Checklist</span><h4 class="sm-title">Ready to share</h4><div class="example-well">☑ Make the useful thing<br>☑ Give it a little polish<br>☐ Send it to someone</div><span class="sm-type">Scratchpad · File board · Launcher · Macro</span>',
   ],
 };
 document.querySelectorAll("[data-card]").forEach((button) =>
   button.addEventListener("click", () => {
-    const [status, title, description, example] = examples[button.dataset.card];
+    const [category, title, description, example] = examples[button.dataset.card];
     document
       .querySelectorAll("[data-card]")
       .forEach((item) =>
         item.setAttribute("aria-pressed", String(item === button)),
       );
-    document.querySelector("#card-status").textContent = status;
+    document.querySelector("#card-category").textContent = category;
     document.querySelector("#card-title").textContent = title;
     document.querySelector("#card-description").textContent = description;
     // Examples are static, authored site content; no visitor or remote HTML enters this boundary.

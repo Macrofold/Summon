@@ -78,7 +78,15 @@
 .sm .sm-tab:focus-visible .sm-camp { width: 20px; margin-right: 7px; }
 .sm .sm-tab-leader:hover { transform: none; }
 .sm .sm-tab-leader:not(.sm-effect-active) .sm-fx::after { opacity: 0; }
-.sm .sm-tab-lumen .sm-fx { filter: saturate(calc(.12 + var(--near, 0) * 1.2)); }
+.sm .sm-tab-lumen .sm-fx {
+  filter: saturate(calc(.12 + var(--near, 0) * 1.2));
+  /* Keep the full spectrum visible when proximity follows a pointer outside the tab. */
+  background-image: linear-gradient(125deg,rgba(255,255,255,.65),transparent 45%,rgba(255,255,255,.35) 80%),
+    conic-gradient(from 200deg at clamp(25%, var(--mx, 50%), 75%) clamp(25%, var(--my, 50%), 75%),
+      var(--foilhot-1),var(--foilhot-2),var(--foilhot-3),var(--foilhot-4),var(--foilhot-5),var(--foilhot-6),var(--foilhot-1));
+}
+/* Selection retains full color; proximity can still add the original hover boost. */
+.sm .sm-tab-lumen.sm-on .sm-fx { filter: saturate(max(1, calc(.12 + var(--near, 0) * 1.2))); }
 
 /* Key travel changes only a transform, so neighbouring content never shifts. */
 .sm .sm-key { transition: transform 120ms ease-out; }

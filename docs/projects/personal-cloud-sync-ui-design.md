@@ -33,20 +33,20 @@ Add **`Account`** (`person.crop.circle`) as the fifth tab in `SettingsView` (`Th
 
 Use a clean single-column `ScrollView` (`max-width: 560 pt` centered inside the `700 × 680` Settings window, `16 pt` vertical section spacing, hairline-bordered grouped cards with `10 pt` corner radius):
 
-1. **State 1 — Signed Out (Guest Mode):**
-   - **Hero Card:** Minimal mark + `"Back up and sync your workspaces"` heading, 2-line plain summary (`"Keep workspaces, cards, custom themes, and 90-day version history in sync across Mac and Windows. Includes a 14-day Pro free trial."`), primary **`Sign In or Create Account`** button (launches `auth.getsummon.app` via `ASWebAuthenticationSession` / system browser), and quiet caption `"Optional — Summon works 100% locally without an account."`
-   - **Plan Summary Strip:** Compact two-line usage meter showing current local Basic usage (`2 of 3 workspaces · 18 of 50 cards`) with no nag banners on the canvas.
+1. **State 1 — Signed Out (Guest Mode — `Summon Free`):**
+   - **Hero Card:** Minimal mark + `"Unlock unlimited workspaces or sync across computers"` heading, 2-line plain summary (`"Every local feature in Summon is free inside 1 workspace and 15 cards. Sign in to unlock Summon Pro ($29 once) or Personal Cloud Sync ($3.99/mo or $36/yr)."`), primary **`Sign In or Create Account`** button (launches `auth.getsummon.app` via `ASWebAuthenticationSession` / system browser), and quiet caption `"Optional — Summon Free works 100% locally without an account."`
+   - **Plan Summary Strip:** Compact usage meter showing current local `Summon Free` usage (`1 of 1 workspace · 9 of 15 cards`) with no nag banners on the canvas.
 
 2. **State 2 — Signed In, Verification Pending:**
    - **Identity Header:** Circular monogram/avatar (`36 pt`), display name, email, amber pill **`Verify Email`**.
-   - **Action Banner (hairline amber tint):** `"Check your inbox at alex@example.com and click the verification link to activate Cloud Sync and start your 14-day Pro trial."`
+   - **Action Banner (hairline amber tint):** `"Check your inbox at alex@example.com and click the verification link to enable multi-device Cloud Sync."` *(Note: if the user already purchased `$29` `Summon Pro`, local unlimited workspaces and cards are already active immediately.)*
    - **Inline Controls:** Primary **`I've Verified — Refresh`**, secondary **`Resend Email`** (shows `Resend in 48s` during 60 s cooldown), tertiary **`Sign Out`**.
 
-3. **State 3 — Signed In, Active (`Pro` or `14-Day Trial`):**
+3. **State 3 — Signed In, Active (`Cloud Sync` or `$29` `Summon Pro`):**
    - **Identity & Plan Card:**
-     - Left: `36 pt` avatar/monogram, display name, email, subtle plan pill (`Pro` or `Pro Trial · 11 days left`).
+     - Left: `36 pt` avatar/monogram, display name, email, subtle plan pill (`Cloud Sync` or `Summon Pro · Forever`).
      - Right: **`Manage Account ↗`** (opens `account.getsummon.app`; omitted or scoped to Apple subscription management in MAS billing context per Guideline 3.1.3(b)) + **`Sign Out`**.
-   - **Sync Status & Preferences Card:**
+   - **Sync Status & Preferences Card** *(rendered when `hasCloudSync == true`; when `proUnlockedPermanently && !hasCloudSync`, shows a quiet optional **`Add Personal Cloud Sync ($3.99/mo · $36/yr) ↗`** card instead)*:
      - Row 1: Quiet status line (`● Synced · Just now` | `Syncing 4 cards…` | `Offline · 2 edits queued` | amber action line with **Retry**) + compact **`Sync Now`** button.
      - Row 2 (Toggle, default **OFF**): **`Sync active appearance across computers`** — subtitle: `"Your saved My Themes always sync. Turn this on to also sync your active theme, blur, tint, and Light/Dark mode."`
      - Row 3: Slim storage bar (`14.2 MB of 2 GB used` · `3 workspaces · 48 cards`).
@@ -54,14 +54,14 @@ Use a clean single-column `ScrollView` (`max-width: 560 pt` centered inside the 
      - Clean rows (`44 pt` height): laptop/desktop icon, device name (`Alex's MacBook Pro` + subtle **`This Mac`** / **`This PC`** pill), secondary line (`Summon Direct 1.5 · macOS 15.7 · Synced 2m ago`), right-aligned hover/inline **`Rename`** (for current device) or **`Sign Out`** (for other devices).
      - Footer link when >1 device: **`Sign out all other devices`**.
    - **Danger & Recovery Footer (collapsed / quiet disclosure `Advanced & Danger Zone`):**
-     - **`Reset Local Sync Cache & Re-Sync`** (preserves `Local Only` workspaces) and destructive **`Delete Account…`** (opens in-app Delete Account confirmation sheet: pre-flight subscription notice → fresh re-auth → radio choice `Keep local copies on this computer [Recommended]` vs. `Also wipe local data` → type `DELETE` to enable red `Permanently Delete Account` button).
+     - **`Reset Local Sync Cache & Re-Sync`** (preserves `Local Only` workspaces) and destructive **`Delete Account…`** (opens in-app Delete Account confirmation sheet: pre-flight subscription / `$29` Pro forfeiture notice → fresh re-auth → radio choice `Keep local copies on this computer [Recommended]` vs. `Also wipe local data` → type `DELETE` to enable red `Permanently Delete Account` button).
 
-4. **State 4 — Signed In, Sync Paused (`Basic` / Lapsed Pro):**
-   - Same clean Identity Header with neutral **`Basic`** (or muted **`Plan Expired`**) pill.
-   - Calm info card: `"Cloud Sync is paused. All local workspaces and cards remain fully usable on this computer. Your cloud data stays archived and exportable until Feb 26, 2027."`
+4. **State 4 — Signed In on `Summon Free` or Lapsed `Cloud Sync` (Without `$29` Pro):**
+   - Same clean Identity Header with neutral **`Summon Free`** (or muted **`Sync Paused`**) pill.
+   - Calm info card (when `cloudArchiveUntil != nil`): `"Cloud Sync is paused. All local workspaces and cards remain fully usable on this computer. Your cloud data stays archived and exportable until Feb 26, 2027."`
    - Actions:
-     - **Mac App Store (`Summon`):** Native StoreKit 2 **`Upgrade to Pro`** button + **`Restore Purchases`** (zero external web-checkout links!).
-     - **Direct & Windows:** **`Upgrade to Pro ↗`** (opens `account.getsummon.app/billing`) + **`Export Cloud Backup (.summon.json)`**.
+     - **Mac App Store (`Summon`):** Native StoreKit 2 upgrade + **`Restore Purchases`** (zero external web-checkout links!).
+     - **Direct & Windows:** **`Unlock Summon Pro ($29) ↗`** + **`Subscribe to Cloud Sync ↗`** (opens `account.getsummon.app/billing`) + **`Export Cloud Backup (.summon.json)`** (when cloud archive exists).
 
 5. **State 5 — Session Expired / Revoked:**
    - Clean banner: `"Your session expired or was signed out from another device. Local edits are safe."` + primary **`Sign In Again`** button.
@@ -99,10 +99,10 @@ Triggered ONLY when turning Sync OFF on a workspace or card that already exists 
   2. **`Move to Local Only (remove from cloud)`** — `"Keeps “<Title>” here only and moves the cloud copy to 30-day Trash."` *(If referenced by synced cards, shows a 1-line inline amber advisory listing those parent cards.)*
 - **Footer:** `Cancel` (`Esc`) · Primary `Confirm`.
 
-### 3.3 First Sign-In Merge Modal (`440 pt` wide) & Basic Limit Sheet (`380 pt` wide)
+### 3.3 First Sign-In Merge Modal (`440 pt` wide) & `Summon Free` Limit Sheet (`380 pt` wide)
 - **First Sign-In Merge (Scenario C):** Shows exact summary strip (`This computer: 2 workspaces, 14 cards` · `Cloud account: 3 workspaces, 45 cards`), 3 selectable radio cards (**Merge Both [Recommended]**, **Keep Local as Local-Only + Download Cloud**, **Replace This Computer With Cloud** with automatic local backup note), and `Cancel` / `Continue`.
 - **Account Switch (Scenario D):** Defaults to **Start Clean for `<new-email>`** (safest against personal→work leakage) with explicit opt-in **Import & Merge Local Workspaces**.
-- **Basic Tier Limit Sheet:** Triggered only when trying to create card #51 or workspace #4 on Basic: calm headline `"You've reached the Basic limit (50 cards)"` (or `3 workspaces`), clear reassurance `"All your existing cards stay fully usable and exportable."`, and primary **`Upgrade to Pro`** (or **`Start 14-Day Free Trial`** if signed out) + `Not Now` (`Esc`).
+- **`Summon Free` Limit Sheet:** Triggered only when trying to create card `#16` or workspace `#2` on `Summon Free`: calm headline `"You've reached the Summon Free limit (15 cards)"` (or `"Summon Free includes 1 workspace"`), reassurance `"Every local feature is free up to 1 workspace and 15 cards, and all existing cards stay fully usable and exportable."`, primary **`Unlock Summon Pro — $29 One-Time`** (`account.getsummon.app/billing?checkout=pro_lifetime&source=desktop` on Direct/Windows), secondary **`Or Add Cloud Sync ($3.99/mo · $36/yr)`**, **`Already purchased? Sign in / Refresh`**, and `Not Now` (`Esc`).
 
 ---
 
@@ -177,5 +177,5 @@ Triggered ONLY when turning Sync OFF on a workspace or card that already exists 
    - **Overview:** Identity, display name edit, Basic/Pro/Trial status, storage usage bar, quick link to download `.summon.json` backup.
    - **Security & Sign-In Methods:** Connected providers list (`Email & Password`, `Google`, `Apple`) with re-auth-gated **Link / Add Password / Unlink** (disabled with tooltip on sole remaining method) and **Change Password**.
    - **Devices:** Full Signed-In Devices table (`Device`, `Platform & Edition`, `Last Synced`, **`Sign Out`**) + **`Sign Out All Other Devices`**.
-   - **Billing:** Plan details, 14-day trial countdown, **Upgrade to Pro** (Stripe Checkout) or **Manage Billing & Invoices** (Stripe Customer Portal), or read-only Apple App Store subscription indicator with link to Apple subscription management if subscribed via Mac App Store.
+   - **Billing:** Two-card layout for **`Summon Pro — $29 One-Time`** (`Buy Summon Pro` / `Unlocked Permanently ✓` + `View Receipt ↗`) and **`Personal Cloud Sync — $3.99/mo or $36/yr`** (`Annual $36/yr` + `Monthly $3.99/mo` / `Manage Billing & Invoices` via isolated `Summon Billing Portal`), `?checkout=<sku>` auto-handoff from `getsummon.app`, **`Open Summon`** (`summon://billing/refresh`) + OS download links, or read-only Apple App Store subscription indicator ([Cloud Hosting & Billing Plan §5](cloud-hosting-and-billing-launch-plan.md#5-public-marketing-site-getsummonapp--account-portal-web-bil04)).
    - **Data & Danger Zone:** **`Download Workspace Backup (.summon.json)`** and **`Delete Account…`** (re-auth gate + subscription warning + `DELETE` confirmation).

@@ -2,8 +2,8 @@
 
 - **Applies To:** macOS (App Store & Direct), Windows (Direct)
 - **Status:** Canonical Specification *(Implemented & automated-verified across macOS, Windows, and Cloud Sync backend; interactive desktop sign-off tracked in [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
-- **Last Updated:** `2026-12-04 00:56 EST`
-- **Tier:** **Overlay Quick-Jump (`⌘K` / `Ctrl+K`)** and **`⌘1`–`⌘9` / `Ctrl+1`–`Ctrl+9` Profile Hotkeys** are **Basic (Free)**; **Context-Aware Auto-Profile Switching** and **Spatial Zones** are **Pro** *(see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
+- **Last Updated:** `2026-12-06`
+- **Tier:** **All Tiers (Included in Summon Free)** — Spatial Zones, Overlay Quick-Jump (`⌘K` / `Ctrl+K`), Profile App Bindings, and `⌘1`–`⌘9` / `Ctrl+1`–`Ctrl+9` Profile Hotkeys are unlocked across all tiers (`Summon Free` includes `1` Workspace and `15` active Cards; `Summon Pro` and `Summon Cloud Sync` unlock Unlimited Workspaces so multi-workspace switching and per-app workspace morphing scale without caps — see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))
 - **Related Specs:** [Profiles & Master List](./profiles-and-master-list.md), [Spatial Canvas & Layout](./spatial-canvas-and-layout.md), [Overlay Lifecycle & Focus](../platform/overlay-lifecycle-and-focus.md), [Accessibility & Performance](../platform/accessibility-and-performance.md), [Local Storage & Unification](../storage/local-storage-and-unification.md)
 
 ## Maintained records
@@ -44,7 +44,7 @@ When the user summons Summon (or Hold-to-Peeks) while an external app `App X` is
    - **If NO profile binds `App X`:** Summon stays on the **last manually selected / fallback profile** (or the user's optional designated **"Default Fallback Profile"** in Settings)—so switching momentarily to Finder or Calculator never jarringly resets your board!
 3. **Manual Switch Never Fights You:** If Summon auto-switched to `"Coding"` over Cursor, and the user manually switches to `"Personal"` while the overlay is open, Summon stays on `"Personal"` for the rest of that invocation (and displays a subtle **`Auto · Cursor`** badge on the Profile Switcher whenever a profile was chosen automatically, with 1 click to **Lock** or jump to **Binding Settings**).
 
-### 2.3 Instant Keyboard Profile Switching (Basic — Free)
+### 2.3 Instant Keyboard Profile Switching
 While the Summon overlay is open (and keyboard focus is NOT inside a text input, terminal, or browser):
 - Pressing **`⌘1` through `⌘9` (macOS)** or **`Ctrl+1` through `Ctrl+9` (Windows)** switches instantaneously to the 1st–9th profile in profile order!
 - Pressing **`⌘[` / `⌘]` (macOS)** or **`Ctrl+[` / `Ctrl+]` (Windows)** cycles to the previous/next profile cleanly.
@@ -88,7 +88,7 @@ Zones use **natural spatial containment** (no rigid parent-child lock-in!):
 
 ---
 
-## 4. Overlay Quick-Jump (`⌘K` / `Ctrl+K`) — Basic (Free)
+## 4. Overlay Quick-Jump (`⌘K` / `Ctrl+K`)
 
 ### 4.1 Trigger & Scope
 While the Summon overlay is open (and focus is NOT inside a text input, unlocked Scratchpad editor, terminal, or browser—where `⌘K` / `Ctrl+K` performs its local editor or terminal shortcut, such as inserting a Scratchpad link):
@@ -103,7 +103,7 @@ While the Summon overlay is open (and focus is NOT inside a text input, unlocked
   - **`Enter`:** Executes the card's primary action immediately (copies/auto-pastes Snippet, opens Inline Merge-Tag Filler if interactive placeholders exist, runs Terminal if idle, expands Browser or AI Quick Chat, runs Launcher/Macro/AI Task, starts/pauses Timer). If the card is in another profile, switches smoothly to that profile (or copies directly without disrupting the current profile for Snippets!).
   - **`⌥+Enter` (macOS) / `Alt+Enter` (Windows):** Copies Snippet without Auto-Paste.
   - **`⌘E` / `Ctrl+E`:** Opens the card directly in the Shared Card Editor.
-  - **`⌘P` / `Ctrl+P`:** Pins / unpins the card (Pro).
+  - **`⌘P` / `Ctrl+P`:** Pins / unpins the card on screen.
   - **`⌘L` / `Ctrl+L` (Locate):** Closes Quick-Jump and spotlights the card on the canvas with a 1.5-second ambient target glow pulse (switching to its profile if needed, or revealing it in the Master List if hidden from canvas!).
   - **`Esc`:** Closes Quick-Jump and keeps the overlay open.
 

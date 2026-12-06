@@ -13,7 +13,7 @@ public struct Auth0Configuration: Sendable {
 
     public static let production = Auth0Configuration(
         domain: "auth.getsummon.app",
-        clientId: ProcessInfo.processInfo.environment["SUMMON_AUTH0_CLIENT_ID"] ?? "summon-desktop-client",
+        clientId: ProcessInfo.processInfo.environment["SUMMON_AUTH0_CLIENT_ID"] ?? "rvYEXnIQOAJMXlwsCNqoB117OH18IPSs",
         audience: "https://api.getsummon.app",
         callbackScheme: "summon",
         redirectURI: "summon://auth/callback"

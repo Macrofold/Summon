@@ -48,7 +48,9 @@ interface TestHarness {
   appleTransactions: Map<string, JWSTransactionDecodedPayload>;
   appleNotifications: Map<string, ResponseBodyV2DecodedPayload>;
   stripeEvents: Map<string, Stripe.Event>;
+  stripeReceiptUrls: Map<string, string>;
   idpRefreshTokens: Map<string, { appleRefreshToken?: string; googleRefreshToken?: string }>;
+  grantCloudSync(userId: string, durationDays?: number): void;
 }
 
 function createHarness(): TestHarness {
@@ -58,6 +60,7 @@ function createHarness(): TestHarness {
   const appleTransactions = new Map<string, JWSTransactionDecodedPayload>();
   const appleNotifications = new Map<string, ResponseBodyV2DecodedPayload>();
   const stripeEvents = new Map<string, Stripe.Event>();
+  const stripeReceiptUrls = new Map<string, string>();
   const idpRefreshTokens = new Map<string, { appleRefreshToken?: string; googleRefreshToken?: string }>();
   let currentNow = new Date('2026-11-29T12:00:00Z');
 
@@ -130,18 +133,18 @@ function createHarness(): TestHarness {
   };
 
   const stripe: StripeGateway = {
-    getPriceId: (interval) => (interval === 'annual' ? 'price_annual' : 'price_monthly'),
     createCheckoutSession: async (p) => ({
-      url: `https://checkout.stripe.test/${p.priceId}`,
-      sessionId: 'cs_test_123'
+      url: `https://checkout.stripe.test/${p.sku}`,
+      sessionId: `cs_test_${p.sku}`
     }),
     createPortalSession: async (p) => ({
       url: `https://billing.stripe.test/${p.customerId}`
     }),
+    getPaymentIntentReceiptUrl: async (piId) => stripeReceiptUrls.get(piId) ?? null,
     cancelSubscription: async (subId) => {
       calls.canceledStripeSubs.push(subId);
     },
-    verifyWebhookEvent: (rawBody, sig) => {
+    verifyWebhookEvent: async (rawBody, sig) => {
       if (sig !== 't=1,v1=valid') throw new Error('Bad Stripe signature');
       const evt = stripeEvents.get(rawBody);
       if (!evt) throw new Error('Unknown test event');
@@ -184,7 +187,41 @@ function createHarness(): TestHarness {
     appleTransactions,
     appleNotifications,
     stripeEvents,
+    stripeReceiptUrls,
     idpRefreshTokens,
+    grantCloudSync: (userId: string, durationDays = 30) => {
+      const periodEnd = new Date(currentNow.getTime() + durationDays * 24 * 60 * 60 * 1000);
+      const archiveUntil = new Date(periodEnd.getTime() + 90 * 24 * 60 * 60 * 1000);
+      const existing = db.state.entitlements.find(
+        (e) => e.user_id.toUpperCase() === userId.toUpperCase()
+      );
+      if (existing) {
+        existing.source = 'stripe';
+        existing.status = 'active';
+        existing.billing_interval = 'monthly';
+        existing.stripe_customer_id = existing.stripe_customer_id ?? `cus_${userId.slice(0, 8)}`;
+        existing.stripe_subscription_id = existing.stripe_subscription_id ?? `sub_${userId.slice(0, 8)}`;
+        existing.current_period_end = periodEnd.toISOString();
+        existing.cloud_archive_until = archiveUntil.toISOString();
+        existing.updated_at = currentNow.toISOString();
+      } else {
+        db.state.entitlements.push({
+          user_id: userId.toUpperCase(),
+          pro_unlocked_permanently: false,
+          stripe_pro_payment_intent_id: null,
+          source: 'stripe',
+          status: 'active',
+          billing_interval: 'monthly',
+          cancel_at_period_end: false,
+          stripe_customer_id: `cus_${userId.slice(0, 8)}`,
+          stripe_subscription_id: `sub_${userId.slice(0, 8)}`,
+          apple_original_transaction_id: null,
+          current_period_end: periodEnd.toISOString(),
+          cloud_archive_until: archiveUntil.toISOString(),
+          updated_at: currentNow.toISOString()
+        });
+      }
+    },
     setNow: (d) => {
       currentNow = d;
     },
@@ -217,7 +254,7 @@ function createHarness(): TestHarness {
 }
 
 describe('Summon Personal Cloud Sync Backend API', () => {
-  it('auto-starts a 14-day Pro trial on first verified /v1/me and blocks unverified sync writes', async () => {
+  it('starts every new account on Summon Free (no auto-trial), enforces orthogonal hasLocalPro vs hasCloudSync, and blocks unverified sync writes', async () => {
     const h = createHarness();
     const nowSec = Math.floor(new Date('2026-11-29T12:00:00Z').getTime() / 1000);
 
@@ -231,7 +268,11 @@ describe('Summon Personal Cloud Sync Backend API', () => {
 
     const unverifiedMe = await h.request({ method: 'GET', path: '/v1/me', token: 'tok-unverified' });
     expect(unverifiedMe.status).toBe(200);
-    expect((unverifiedMe.json.entitlement as Record<string, unknown>).plan).toBe('basic');
+    const unvEnt = unverifiedMe.json.entitlement as Record<string, unknown>;
+    expect(unvEnt.tier).toBe('free');
+    expect(unvEnt.hasLocalPro).toBe(false);
+    expect(unvEnt.hasCloudSync).toBe(false);
+    expect(unvEnt.proUnlockedPermanently).toBe(false);
 
     const unverifiedPush = await h.request({
       method: 'POST',
@@ -242,7 +283,7 @@ describe('Summon Personal Cloud Sync Backend API', () => {
     expect(unverifiedPush.status).toBe(403);
     expect((unverifiedPush.json.error as Record<string, unknown>).code).toBe('EMAIL_UNVERIFIED');
 
-    // Now verify email -> first verified /v1/me starts 14-day Pro trial automatically.
+    // Verify email -> remains on Summon Free (zero automatic 14-day countdown trial!).
     h.setClaims('tok-verified', {
       sub: 'auth0|u1',
       email: 'alex@example.com',
@@ -253,11 +294,42 @@ describe('Summon Personal Cloud Sync Backend API', () => {
 
     const verifiedMe = await h.request({ method: 'GET', path: '/v1/me', token: 'tok-verified' });
     expect(verifiedMe.status).toBe(200);
+    const userId = String((verifiedMe.json.user as Record<string, unknown>).id);
     const ent = verifiedMe.json.entitlement as Record<string, unknown>;
-    expect(ent.plan).toBe('pro');
-    expect(ent.source).toBe('trial');
-    expect(ent.status).toBe('active');
-    expect(ent.trialEndsAt).toBe('2026-12-13T12:00:00Z');
+    expect(ent.tier).toBe('free');
+    expect(ent.source).toBe('none');
+    expect(ent.status).toBe('inactive');
+    expect(ent.hasLocalPro).toBe(false);
+    expect(ent.hasCloudSync).toBe(false);
+    expect(ent.isSyncAllowed).toBe(false);
+
+    // Free verified user cannot sync without Cloud Sync subscription.
+    const freePush = await h.request({
+      method: 'POST',
+      path: '/v1/sync/push',
+      token: 'tok-verified',
+      body: { mutations: [] }
+    });
+    expect(freePush.status).toBe(402);
+    expect((freePush.json.error as Record<string, unknown>).code).toBe('PRO_REQUIRED');
+
+    // $29 Summon Pro unlocks local Pro permanently, while Cloud Sync stays strictly orthogonal!
+    const entRow = h.db.state.entitlements.find((e) => e.user_id === userId)!;
+    entRow.pro_unlocked_permanently = true;
+    const proOnlyMe = await h.request({ method: 'GET', path: '/v1/me', token: 'tok-verified' });
+    const proEnt = proOnlyMe.json.entitlement as Record<string, unknown>;
+    expect(proEnt.tier).toBe('pro');
+    expect(proEnt.hasLocalPro).toBe(true);
+    expect(proEnt.hasCloudSync).toBe(false);
+    expect(proEnt.isSyncAllowed).toBe(false);
+
+    const proOnlyPush = await h.request({
+      method: 'POST',
+      path: '/v1/sync/push',
+      token: 'tok-verified',
+      body: { mutations: [] }
+    });
+    expect(proOnlyPush.status).toBe(402);
   });
 
   it('registers devices, updates edition on switch, and rejects revoked devices with 401 SESSION_REVOKED', async () => {
@@ -357,7 +429,8 @@ describe('Summon Personal Cloud Sync Backend API', () => {
     const wsId = '10000000-0000-4000-8000-000000000001';
     const cardId = '20000000-0000-4000-8000-000000000001';
 
-    await h.request({ method: 'GET', path: '/v1/me', token: 'tok-sync' });
+    const syncMe = await h.request({ method: 'GET', path: '/v1/me', token: 'tok-sync' });
+    h.grantCloudSync(String((syncMe.json.user as Record<string, unknown>).id));
     await h.request({
       method: 'POST',
       path: '/v1/devices/register',
@@ -566,6 +639,7 @@ describe('Summon Personal Cloud Sync Backend API', () => {
     });
     const me = await h.request({ method: 'GET', path: '/v1/me', token: 'tok-q' });
     const userId = String((me.json.user as Record<string, unknown>).id);
+    h.grantCloudSync(userId);
 
     const hashA = 'a'.repeat(64);
     const hashB = 'b'.repeat(64);
@@ -723,6 +797,7 @@ describe('Summon Personal Cloud Sync Backend API', () => {
 
     const me = await h.request({ method: 'GET', path: '/v1/me', token: 'tok-lapse' });
     const userId = String((me.json.user as Record<string, unknown>).id);
+    h.grantCloudSync(userId, 14);
     const wsId = '50000000-0000-4000-8000-000000000001';
     const cardId = '50000000-0000-4000-8000-000000000002';
     const pngHash = 'd'.repeat(64);
@@ -927,7 +1002,8 @@ describe('Summon Personal Cloud Sync Backend API', () => {
     });
     expect(appleVerify.status).toBe(200);
     expect((appleVerify.json.entitlement as Record<string, unknown>).source).toBe('apple_iap');
-    expect((appleVerify.json.entitlement as Record<string, unknown>).plan).toBe('pro');
+    expect((appleVerify.json.entitlement as Record<string, unknown>).tier).toBe('cloud_sync');
+    expect((appleVerify.json.entitlement as Record<string, unknown>).hasCloudSync).toBe(true);
 
     // Apple Server Notification V2 EXPIRED webhook transitions to lapsed with 90-day archive.
     h.appleTransactions.set('jws-apple-expired', {
@@ -947,15 +1023,15 @@ describe('Summon Personal Cloud Sync Backend API', () => {
     expect(appleWebhook.status).toBe(200);
     expect(appleWebhook.json.updatedUserId).toBe(userId);
 
-    // 2. Stripe checkout & webhook re-activates unified Pro entitlement.
+    // 2. Stripe checkout & webhook re-activates unified Cloud Sync entitlement.
     const checkout = await h.request({
       method: 'POST',
       path: '/v1/billing/stripe/checkout',
       token: 'tok-fresh',
-      body: { interval: 'annual' }
+      body: { sku: 'cloud_sync_annual' }
     });
     expect(checkout.status).toBe(200);
-    expect(String(checkout.json.url)).toContain('price_annual');
+    expect(String(checkout.json.url)).toContain('cloud_sync_annual');
 
     const stripeRawBody = JSON.stringify({ id: 'evt_1' });
     h.stripeEvents.set(stripeRawBody, {
@@ -963,9 +1039,11 @@ describe('Summon Personal Cloud Sync Backend API', () => {
       type: 'checkout.session.completed',
       data: {
         object: {
+          mode: 'subscription',
+          payment_status: 'paid',
           customer: 'cus_123',
           subscription: 'sub_123',
-          metadata: { summon_user_id: userId }
+          metadata: { summon_user_id: userId, summon_sku: 'cloud_sync_annual' }
         }
       }
     } as unknown as Stripe.Event);
@@ -1093,19 +1171,25 @@ describe('Summon Personal Cloud Sync Backend API', () => {
     h.db.state.users.push(
       {
         id: uActive, email: 'a@x.com', email_normalized: 'a@x.com', email_verified: true,
-        display_name: 'A', trial_started_at: null, trial_ends_at: null,
+        display_name: 'A',
         storage_bytes_used: 3000, created_at: daysAgo(120), updated_at: daysAgo(1)
       },
       {
         id: uExpired, email: 'b@x.com', email_normalized: 'b@x.com', email_verified: true,
-        display_name: 'B', trial_started_at: daysAgo(120), trial_ends_at: daysAgo(106),
+        display_name: 'B',
         storage_bytes_used: 1000, created_at: daysAgo(120), updated_at: daysAgo(100)
       }
     );
     h.db.state.entitlements.push({
-      user_id: uExpired, plan: 'basic', source: 'trial', status: 'lapsed',
-      stripe_customer_id: null, stripe_subscription_id: null, apple_original_transaction_id: null,
+      user_id: uExpired, pro_unlocked_permanently: false, stripe_pro_payment_intent_id: null,
+      source: 'stripe', status: 'lapsed', billing_interval: 'monthly', cancel_at_period_end: false,
+      stripe_customer_id: 'cus_expired', stripe_subscription_id: 'sub_expired', apple_original_transaction_id: null,
       current_period_end: daysAgo(106), cloud_archive_until: daysAgo(10), updated_at: daysAgo(100)
+    });
+    h.db.state.processedStripeEvents.push({
+      event_id: 'evt_old_95d',
+      event_type: 'invoice.paid',
+      processed_at: daysAgo(95)
     });
     h.db.state.workspaces.push(
       {
@@ -1188,6 +1272,7 @@ describe('Summon Personal Cloud Sync Backend API', () => {
     expect(summary.purgedTrashWorkspaces).toBe(1);
     expect(summary.purgedExpiredArchives).toBe(1);
     expect(summary.prunedAppliedMutations).toBe(1);
+    expect(summary.prunedStripeEvents).toBe(1);
     expect(summary.purgedOrphanAssets).toBe(1);
 
     // Pinned revision and its referenced PNG (`revHash`) + live card PNG (`liveHash`) MUST survive!
@@ -1248,6 +1333,7 @@ describe('Summon Personal Cloud Sync Backend API', () => {
     expect(h.calls.verificationEmails).toEqual(['auth0|u-iso-1']);
 
     const me1 = await h.request({ method: 'GET', path: '/v1/me', token: 'tok-u1-fresh' });
+    h.grantCloudSync(String((me1.json.user as Record<string, unknown>).id));
     expect((me1.json.quota as Record<string, unknown>).storageBytesLimit).toBe(SYNC_QUOTAS.MAX_STORAGE_BYTES);
     expect(me1.json.cloudCardCount).toBe(0);
 
@@ -1305,7 +1391,8 @@ describe('Summon Personal Cloud Sync Backend API', () => {
     expect(freshReReg.status).toBe(200);
 
     // User 2 cannot hijack User 1's device ID or push cards into User 1's workspace.
-    await h.request({ method: 'GET', path: '/v1/me', token: 'tok-u2' });
+    const me2 = await h.request({ method: 'GET', path: '/v1/me', token: 'tok-u2' });
+    h.grantCloudSync(String((me2.json.user as Record<string, unknown>).id));
     const hijackDev = await h.request({
       method: 'POST',
       path: '/v1/devices/register',
@@ -1548,7 +1635,9 @@ describe('Summon Personal Cloud Sync Backend API', () => {
     expect(ordered.map((m) => m.operation)).toEqual(['upsert', 'delete', 'upsert']);
 
     // Bootstrap account and register devices A & B.
-    expect((await h.request({ method: 'GET', path: '/v1/me', token: 'tok-fresh' })).status).toBe(200);
+    const waveMe = await h.request({ method: 'GET', path: '/v1/me', token: 'tok-fresh' });
+    expect(waveMe.status).toBe(200);
+    h.grantCloudSync(String((waveMe.json.user as Record<string, unknown>).id));
     expect(
       (await h.request({
         method: 'POST',
@@ -1696,6 +1785,7 @@ describe('Summon Personal Cloud Sync Backend API', () => {
 
     const me = await h.request({ method: 'GET', path: '/v1/me', token: 'tok-tomb' });
     const userId = String((me.json.user as Record<string, unknown>).id);
+    h.grantCloudSync(userId);
     await h.request({
       method: 'POST',
       path: '/v1/devices/register',

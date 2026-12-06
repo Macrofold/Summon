@@ -385,23 +385,21 @@ final class Wave3WorkbenchTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: dir) }
 
         let store = CanvasStore(persistence: CanvasStorePersistence(baseDirectory: dir), enforcePlanLimits: true)
-        // Basic user is capped at 3 workspaces when enforcePlanLimits == true
+        // Free user is capped at 1 workspace when enforcePlanLimits == true
         XCTAssertFalse(store.hasLocalProEntitlement)
-        XCTAssertTrue(trySuccess(store.createProfile(named: "Work")))
-        XCTAssertTrue(trySuccess(store.createProfile(named: "Side")))
-        XCTAssertFalse(trySuccess(store.createProfile(named: "Blocked 4th")))
+        XCTAssertFalse(trySuccess(store.createProfile(named: "Blocked 2nd")))
 
         // $29 one-time Pro unlock (NO Cloud Sync subscription!) unlocks unlimited local workspaces while keeping Cloud Sync off
         store.syncMetadata.entitlement = EntitlementState(
-            plan: .basic,
+            tier: .pro,
+            proUnlockedPermanently: true,
             source: .stripe,
-            status: .lapsed,
-            proUnlockedPermanently: true
+            status: .lapsed
         )
         XCTAssertTrue(store.hasLocalProEntitlement)
         XCTAssertFalse(store.syncMetadata.entitlement.hasCloudSync)
         XCTAssertFalse(store.canRunCloudSync)
-        XCTAssertTrue(trySuccess(store.createProfile(named: "Unlocked 4th")))
+        XCTAssertTrue(trySuccess(store.createProfile(named: "Unlocked 2nd")))
     }
 
     // MARK: - Review Regression Guards
@@ -635,24 +633,25 @@ final class Wave3WorkbenchTests: XCTestCase {
         XCTAssertEqual(store.draftsByCardId[snippet.id]?.unfinishedTitle, "   ")
     }
 
-    func testOfflineTrialExpirationRevokesCloudSyncAndLocalPro() {
+    func testOfflineSubscriptionExpirationRevokesCloudSyncWhileHonoringPermanentPro() {
         let expired = EntitlementState(
-            plan: .pro,
-            source: .trial,
-            status: .active,
             proUnlockedPermanently: false,
-            serverHasLocalPro: true,
-            serverHasCloudSync: true,
-            trialEndsAt: Date(timeIntervalSinceNow: -3600)
+            source: .stripe,
+            status: .active,
+            currentPeriodEnd: Date(timeIntervalSinceNow: -3600)
         )
-        XCTAssertFalse(expired.isTrialActive)
+        XCTAssertEqual(expired.tier, .free)
         XCTAssertFalse(expired.hasCloudSync)
         XCTAssertFalse(expired.hasLocalPro)
-        XCTAssertNil(expired.remainingTrialDays)
 
-        // Expired trial still honors permanent $29 Pro unlock for local Pro while disabling Cloud Sync
-        var expiredWithPermanent = expired
-        expiredWithPermanent.proUnlockedPermanently = true
+        // Expired Cloud Sync still honors permanent $29 Pro unlock for local Pro while disabling Cloud Sync
+        let expiredWithPermanent = EntitlementState(
+            proUnlockedPermanently: true,
+            source: .stripe,
+            status: .active,
+            currentPeriodEnd: Date(timeIntervalSinceNow: -3600)
+        )
+        XCTAssertEqual(expiredWithPermanent.tier, .pro)
         XCTAssertFalse(expiredWithPermanent.hasCloudSync)
         XCTAssertTrue(expiredWithPermanent.hasLocalPro)
     }

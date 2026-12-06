@@ -57,6 +57,18 @@ public final class SyncCoordinator {
             guard let self else { return }
             try await self.verifyApplePurchaseOnServer(jws: jws)
         }
+        if authManager.hasStoredSession {
+            // Hydrate offline-truthful Account UI state immediately from cached SQLite entitlement
+            // so launching offline on a flight never displays "Signed Out" to a paid $29 Pro / Cloud Sync user.
+            let cachedEnt = store.syncMetadata.entitlement
+            if cachedEnt.hasCloudSync {
+                store.accountUIState = .activeCloudSync
+            } else if cachedEnt.hasLocalPro {
+                store.accountUIState = .localProOnly
+            } else {
+                store.accountUIState = .freeOrLapsed
+            }
+        }
         guard startBackgroundObservers else { return }
 
         billingManager.startObservingTransactions()
@@ -189,8 +201,60 @@ public final class SyncCoordinator {
         )
         store.applyUpdatedEntitlement(updatedEntitlement)
         // Only trigger an immediate sync when this device is already bound to the account and not awaiting Scenario C/D.
-        if updatedEntitlement.isProOrTrial && store.syncMetadata.ownerUserId != nil && store.pendingFirstSignIn == nil {
+        if updatedEntitlement.hasCloudSync && store.syncMetadata.ownerUserId != nil && store.pendingFirstSignIn == nil {
             await syncNow()
+        }
+    }
+
+    /// Handles `summon://billing/refresh` returned by `account.getsummon.app/billing?status=success`.
+    /// - Signed in: refreshes `/v1/me`, dismisses any open Free limit sheet, brings Summon forward, and shows confirmation toast.
+    /// - Guest mode (bought on web before signing into desktop): opens Settings → Account and launches PKCE sign-in
+    ///   with `isPresentingAuxiliaryModal` safely managed by `AuthSessionManager.signIn(...)`.
+    public func handleBillingRefreshDeepLink(
+        openSettingsAccountTab: @escaping @MainActor () -> NSWindow?,
+        revealSummonIfSignedIn: (@MainActor () -> Void)? = nil
+    ) async {
+        guard let store else { return }
+        store.hasPendingCheckoutInBrowser = false
+        store.activePlanLimitPrompt = nil
+
+        if authManager.hasStoredSession {
+            revealSummonIfSignedIn?()
+            await bootstrapAccountAndSync(triggerFirstSignInChecks: false)
+            let ent = store.syncMetadata.entitlement
+            if ent.hasCloudSync {
+                store.showBillingToast("Summon Cloud Sync active")
+            } else if ent.proUnlockedPermanently {
+                store.showBillingToast("Summon Pro unlocked permanently")
+            } else {
+                store.showBillingToast("Account status refreshed")
+            }
+        } else {
+            let anchor = openSettingsAccountTab()
+            await beginInteractiveSignIn(anchorWindow: anchor)
+            let ent = store.syncMetadata.entitlement
+            if ent.hasCloudSync {
+                store.showBillingToast("Summon Cloud Sync active")
+            } else if ent.proUnlockedPermanently {
+                store.showBillingToast("Summon Pro unlocked permanently")
+            }
+        }
+    }
+
+    /// Guarded app-focus fallback: ONLY calls `/v1/me` if the user explicitly launched external browser checkout
+    /// (`hasPendingCheckoutInBrowser == true`). Ordinary `⌃Space` summons trigger zero network calls.
+    public func refreshEntitlementOnFocusIfPendingCheckout() async {
+        guard let store, store.hasPendingCheckoutInBrowser else { return }
+        store.hasPendingCheckoutInBrowser = false
+        guard authManager.hasStoredSession else { return }
+        let wasLocalPro = store.syncMetadata.entitlement.hasLocalPro
+        let wasCloudSync = store.syncMetadata.entitlement.hasCloudSync
+        await bootstrapAccountAndSync(triggerFirstSignInChecks: false)
+        let ent = store.syncMetadata.entitlement
+        if !wasCloudSync && ent.hasCloudSync {
+            store.showBillingToast("Summon Cloud Sync active")
+        } else if !wasLocalPro && ent.proUnlockedPermanently {
+            store.showBillingToast("Summon Pro unlocked permanently")
         }
     }
 
@@ -220,11 +284,11 @@ public final class SyncCoordinator {
                 store.syncStatus = .attention("Verify your email to activate Cloud Sync")
                 return
             }
-            if !me.entitlement.isProOrTrial && StoreKitBillingManager.isMacAppStoreEdition {
+            if !me.entitlement.hasCloudSync && StoreKitBillingManager.isMacAppStoreEdition {
                 // Re-verify any active Mac App Store subscription purchased prior to signing in.
                 await billingManager.syncUnfinishedTransactionsIfNeeded()
             }
-            guard store.syncMetadata.entitlement.isProOrTrial else {
+            guard store.syncMetadata.entitlement.hasCloudSync else {
                 store.syncStatus = .idle
                 return
             }
@@ -660,7 +724,7 @@ public final class SyncCoordinator {
             case .emailUnverified:
                 store.markEmailVerificationPending()
             case .proRequired:
-                store.markSyncPausedBasic()
+                store.markSyncPausedFreeOrLapsed()
             case .quotaExceeded(let message):
                 store.syncStatus = .attention(message)
             case .rateLimited, .serverError, .networkError:

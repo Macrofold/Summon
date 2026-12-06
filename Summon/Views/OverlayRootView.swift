@@ -1338,19 +1338,31 @@ private struct OverlayModalsLayer: View {
                 }
             }
 
-            if let limitKind = store.activeBasicLimitPrompt {
+            if let limitKind = store.activePlanLimitPrompt {
                 modalScrim {
-                    store.activeBasicLimitPrompt = nil
+                    store.activePlanLimitPrompt = nil
                 } content: {
-                    BasicLimitModalView(
+                    PlanLimitModalView(
                         limitKind: limitKind,
-                        isSignedOut: store.accountUIState == .signedOut,
-                        onUpgrade: {
-                            store.activeBasicLimitPrompt = nil
+                        onOpenAccount: {
+                            store.activePlanLimitPrompt = nil
+                            store.requestedSettingsTab = .account
                             onOpenSettings()
                         },
+                        onUnlockProDirect: {
+                            store.activePlanLimitPrompt = nil
+                            #if DIRECT_DISTRIBUTION
+                            store.hasPendingCheckoutInBrowser = true
+                            if let url = URL(string: "https://account.getsummon.app/billing?checkout=pro_lifetime&source=desktop") {
+                                NSWorkspace.shared.open(url)
+                            }
+                            #else
+                            store.requestedSettingsTab = .account
+                            onOpenSettings()
+                            #endif
+                        },
                         onDismiss: {
-                            store.activeBasicLimitPrompt = nil
+                            store.activePlanLimitPrompt = nil
                         }
                     )
                 }
@@ -1389,6 +1401,10 @@ private struct OverlayModalsLayer: View {
                         }
                     )
                 }
+            }
+
+            if let billingToast = store.billingToastMessage {
+                BillingToastOverlayView(message: billingToast)
             }
 
             if let firstSignIn = store.pendingFirstSignIn {
@@ -1593,5 +1609,28 @@ private struct LauncherConfirmModalView: View {
         .padding(18)
         .frame(width: 380)
         .contentPanelSurface(cornerRadius: max(10, theme.traits.panelCornerRadius), elevation: 22)
+    }
+}
+
+private struct BillingToastOverlayView: View {
+    let message: String
+    @Environment(\.resolvedTheme) private var theme
+
+    var body: some View {
+        VStack {
+            Spacer()
+            HStack(spacing: 8) {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                Text(message)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(theme.textPrimary)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .contentPanelSurface(cornerRadius: 10, elevation: 14)
+            .padding(.bottom, 22)
+        }
+        .allowsHitTesting(false)
     }
 }

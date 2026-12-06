@@ -18,18 +18,20 @@ Technical architecture and stack design for portable storage, `.summon.json` imp
 
 ## Personal Cloud Sync & Version History Open Questions (`SYNC-OQ-*`)
 
-All product decisions (`SYNC-OQ-01`–`06`, `08`–`10`) and visual/component UI designs (`SYNC-OQ-07`) across [`docs/features/sync/`](../features/sync/README.md#6-decisions--open-design-items) are **resolved and designed** in:
-- [Personal Cloud Sync Technical Design](../projects/personal-cloud-sync-design.md) (`summon.sqlite` WAL `RP01`, AWS TypeScript/CDK backend, Auth0 Universal Login + decoupled RDS Postgres `users`, direct StoreKit 2 + Stripe billing, sync/conflict/history engines, and `EXP-SYNC-*` experiments)
+All product decisions (`SYNC-OQ-01`–`06`, `08`–`10`) and visual/component UI designs (`SYNC-OQ-07`) across [`docs/features/sync/`](../features/sync/README.md#6-decisions--open-design-items) and [`docs/features/distribution/`](../features/distribution/README.md#4-consolidated-decisions--open-questions) are **resolved and designed** in:
+- [Cloud Hosting & Billing Launch Plan](../projects/cloud-hosting-and-billing-launch-plan.md) *(Cloudflare Workers + Neon + R2 + Pages + Resend, `Summon Free` `1` workspace / `15` cards, `$29` one-time Pro, `$3.99/mo` & `$36/yr` Cloud Sync, Stripe Tax, isolated Billing Portal, and `?checkout=<sku>` public-website handoff)*
+- [Personal Cloud Sync Technical Design](../projects/personal-cloud-sync-design.md) (`summon.sqlite` WAL `RP01`, Auth0 Universal Login + decoupled PostgreSQL `users`, sync/conflict/history engines, and `EXP-SYNC-*` experiments)
 - [Personal Cloud Sync UI & Web Portal Design Blueprint](../projects/personal-cloud-sync-ui-design.md) *(resolves `SYNC-OQ-07` across Settings → Account, Sync badges & Option-B dialog, Merge modals, Version History drawer + `@`-ref diff, Trash, and `account.getsummon.app` / `auth.getsummon.app` in an OpenAI / Anthropic / Exa aesthetic)*
 
-No open product or design blockers remain across the v1.0–v1.5 foundation, Windows parity, or Personal Cloud Sync workstreams. Implementation and verification live in [Personal Cloud Sync Tracker](personal-cloud-sync.md) (`SYN03`–`SYN06`), including subjective human visual sign-off once rendered. The separate visual-language exploration below does not reopen those contracts.
+No open product or design blockers remain across the v1.0–v1.5 foundation, Windows parity, or Personal Cloud Sync & Billing workstreams. Implementation and verification live in [Personal Cloud Sync & Billing Tracker](personal-cloud-sync.md) (`SYN03`–`SYN06`, `BIL01`–`BIL06`), including subjective human visual sign-off once rendered. The separate visual-language exploration below does not reopen those contracts.
 
 ## Composable Expansion, AI/Agent Suite & Open-Core Distribution (`OQ-COMP-*`, `OQ-CARD-*`, `OQ-AI-*`, `OQ-FLOW-*`, `OQ-DIST-*`)
 
-All MVP product and technical design items across **Waves 1–3** (`OQ-COMP-01`–`04`, `OQ-AI-01`–`06`, `OQ-CARD-01`–`02`, `05`–`06`, `08`–`09`, `OQ-FLOW-01`–`06`, and `OQ-DIST-01`–`04`) are **resolved and fully designed** in:
+All MVP product and technical design items across **Waves 1–3 & Billing/Hosting** (`OQ-COMP-01`–`04`, `OQ-AI-01`–`06`, `OQ-CARD-01`–`02`, `05`–`06`, `08`–`09`, `OQ-FLOW-01`–`06`, and `OQ-DIST-01`–`06`) are **resolved and fully designed** in:
 - [Wave 1 Technical Design: Shared Polymorphic Schema, Inline Placeholders & Flow Multipliers](../projects/composable-foundation-and-wave1-design.md) *(resolves `OQ-COMP-01`–`02`, `OQ-FLOW-01`–`02`, and `EXP00` `type_payload_json` schema)*
 - [Wave 2 Technical Design: Unified AI & Subscription Agents, `AI Task`, `AI Quick Chat` & Token Metrics](../projects/ai-agents-and-wave2-design.md) *(resolves `OQ-AI-01`–`06` and `OQ-COMP-03`–`04`)*
-- [Wave 3 Technical Design: Workbench Cards, Spatial Zones, Starter Boards, Open-Source Prep & Billing](../projects/workbench-cards-and-wave3-design.md) *(resolves `OQ-CARD-01`–`02`, `05`–`06`, `08`–`09`, `OQ-FLOW-03`–`06`, and `OQ-DIST-01`–`04`: `$29` one-time Pro + `$3.99/mo` Cloud Sync, `Copyright © 2026 Macrofold`, and `Summon Direct`-first MVP release)*
+- [Wave 3 Technical Design: Workbench Cards, Spatial Zones, Starter Boards & Open-Source Prep](../projects/workbench-cards-and-wave3-design.md) *(resolves `OQ-CARD-01`–`02`, `05`–`06`, `08`–`09`, `OQ-FLOW-03`–`06`, and `OQ-DIST-02`–`04`)*
+- [Cloud Hosting & Billing Launch Plan](../projects/cloud-hosting-and-billing-launch-plan.md) *(resolves `OQ-DIST-01`, `OQ-DIST-05`, and `OQ-DIST-06`: `Summon Free` `1` workspace / `15` active cards with 100% local features unlocked & zero 14-day trial, `$29` one-time `Summon Pro`, `$3.99/mo` & `$36/yr` `Summon Cloud Sync`, Auth-first `?checkout=<sku>` public-website handoff, NY-first exclusive Stripe Tax, and Cloudflare + Neon stack)*
 
 **Zero open product or technical design blockers remain for MVP Waves 1–3.** Implementation checklists and isolated `EXP-*` verification gates are tracked in [Open-Source & Expansion Tracker](open-source-and-v2-expansion.md).
 

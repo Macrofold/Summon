@@ -1,28 +1,49 @@
 import Stripe from 'stripe';
 import type { BackendConfig } from '../config';
-import type { DbPool } from '../db/pool';
+import type { DbPool, QueryExecutor } from '../db/pool';
 import { Errors } from '../http/errors';
-import { upsertBillingEntitlement } from './entitlements';
-import type { AuthenticatedContext, EntitlementRow, EntitlementStatus, PlanTier } from '../types';
+import {
+  bindStripeCustomerId,
+  grantPermanentProEntitlement,
+  loadResolvedEntitlement,
+  revokePermanentProEntitlement,
+  upsertBillingEntitlement
+} from './entitlements';
+import {
+  SYNC_QUOTAS,
+  type AuthenticatedContext,
+  type BillingInterval,
+  type BillingSku,
+  type EntitlementRow,
+  type EntitlementStatus
+} from '../types';
 
-export type BillingSku = 'pro_lifetime' | 'cloud_sync_monthly' | 'cloud_sync_annual';
+const VALID_SKUS = new Set<BillingSku>([
+  'pro_lifetime',
+  'cloud_sync_monthly',
+  'cloud_sync_annual'
+]);
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export type { BillingSku };
 
 export interface StripeSecretConfig {
   secretKey: string;
   webhookSecret: string;
-  proLifetimePriceId?: string;
-  proMonthlyPriceId: string;
-  proAnnualPriceId: string;
+  proLifetimePriceId: string;
+  cloudSyncMonthlyPriceId: string;
+  cloudSyncAnnualPriceId: string;
+  billingPortalConfigId: string;
+  automaticTaxEnabled: boolean;
 }
 
 export interface StripeGateway {
   createCheckoutSession(params: {
     userId: string;
     email: string;
+    sku: BillingSku;
     customerId?: string | null;
-    priceId: string;
-    mode?: 'payment' | 'subscription';
-    sku?: BillingSku;
     successUrl: string;
     cancelUrl: string;
   }): Promise<{ url: string; sessionId: string }>;
@@ -30,72 +51,90 @@ export interface StripeGateway {
     customerId: string;
     returnUrl: string;
   }): Promise<{ url: string }>;
+  getPaymentIntentReceiptUrl(paymentIntentId: string): Promise<string | null>;
+  getChargeCustomerId?(chargeId: string): Promise<string | null>;
   cancelSubscription(subscriptionId: string): Promise<void>;
-  verifyWebhookEvent(rawBody: string, signature: string): Stripe.Event;
-  getPriceId(intervalOrSku: 'monthly' | 'annual' | BillingSku): string;
+  verifyWebhookEvent(rawBody: string, signature: string): Promise<Stripe.Event>;
 }
 
+/**
+ * Cloudflare Workers-compatible Stripe gateway using Fetch HTTP client and Web Crypto SubtleCrypto
+ * HMAC webhook verification (zero Node `https.request` sockets or synchronous crypto).
+ */
 export class ProductionStripeGateway implements StripeGateway {
   private readonly stripe: Stripe;
   private readonly secretConfig: StripeSecretConfig;
+  private readonly cryptoProvider: Stripe.CryptoProvider;
 
   constructor(secretConfig: StripeSecretConfig) {
     this.secretConfig = secretConfig;
-    this.stripe = new Stripe(secretConfig.secretKey);
+    this.stripe = new Stripe(secretConfig.secretKey, {
+      apiVersion: '2025-02-24.acacia' as Stripe.LatestApiVersion,
+      httpClient: Stripe.createFetchHttpClient()
+    });
+    this.cryptoProvider = Stripe.createSubtleCryptoProvider();
   }
 
-  getPriceId(intervalOrSku: 'monthly' | 'annual' | BillingSku): string {
-    if (intervalOrSku === 'pro_lifetime') {
-      const lifetimePrice = this.secretConfig.proLifetimePriceId?.trim();
-      if (!lifetimePrice || lifetimePrice === 'REPLACE_ME') {
-        throw Errors.internal('Stripe one-time Pro price ID (proLifetimePriceId) is not configured.');
-      }
-      return lifetimePrice;
+  private getPriceId(sku: BillingSku): string {
+    switch (sku) {
+      case 'pro_lifetime':
+        return this.secretConfig.proLifetimePriceId;
+      case 'cloud_sync_annual':
+        return this.secretConfig.cloudSyncAnnualPriceId;
+      case 'cloud_sync_monthly':
+        return this.secretConfig.cloudSyncMonthlyPriceId;
     }
-    const priceId =
-      intervalOrSku === 'annual' || intervalOrSku === 'cloud_sync_annual'
-        ? this.secretConfig.proAnnualPriceId?.trim()
-        : this.secretConfig.proMonthlyPriceId?.trim();
-    if (!priceId || priceId === 'REPLACE_ME') {
-      throw Errors.internal(`Stripe price ID for "${intervalOrSku}" is not configured.`);
-    }
-    return priceId;
   }
 
   async createCheckoutSession(params: {
     userId: string;
     email: string;
+    sku: BillingSku;
     customerId?: string | null;
-    priceId: string;
-    mode?: 'payment' | 'subscription';
-    sku?: BillingSku;
     successUrl: string;
     cancelUrl: string;
   }): Promise<{ url: string; sessionId: string }> {
-    const checkoutMode = params.mode ?? 'subscription';
-    const sku = params.sku ?? (checkoutMode === 'payment' ? 'pro_lifetime' : 'cloud_sync_monthly');
+    const isLifetime = params.sku === 'pro_lifetime';
+    const priceId = this.getPriceId(params.sku);
+
     const session = await this.stripe.checkout.sessions.create({
-      mode: checkoutMode,
+      mode: isLifetime ? 'payment' : 'subscription',
       customer: params.customerId ?? undefined,
       customer_email: params.customerId ? undefined : params.email,
-      ...(checkoutMode === 'payment' && !params.customerId ? { customer_creation: 'always' as const } : {}),
-      line_items: [{ price: params.priceId, quantity: 1 }],
-      success_url: params.successUrl,
-      cancel_url: params.cancelUrl,
+      // Always create a reusable Stripe Customer on first $29 purchase without enabling paid 0.4% invoice_creation.
+      customer_creation: !params.customerId && isLifetime ? 'always' : undefined,
+      customer_update: params.customerId ? { address: 'auto', name: 'auto' } : undefined,
+      line_items: [{ price: priceId, quantity: 1 }],
+      automatic_tax: { enabled: this.secretConfig.automaticTaxEnabled },
+      billing_address_collection: 'required',
+      tax_id_collection: { enabled: true },
+      allow_promotion_codes: true,
       client_reference_id: params.userId,
-      metadata: { summon_user_id: params.userId, summon_sku: sku },
-      ...(checkoutMode === 'subscription'
+      metadata: {
+        summon_user_id: params.userId,
+        summon_sku: params.sku
+      },
+      payment_intent_data: isLifetime
         ? {
-            subscription_data: {
-              metadata: { summon_user_id: params.userId, summon_sku: sku }
+            statement_descriptor: 'SUMMON PRO',
+            metadata: {
+              summon_user_id: params.userId,
+              summon_sku: params.sku
             }
           }
-        : {
-            payment_intent_data: {
-              metadata: { summon_user_id: params.userId, summon_sku: sku }
+        : undefined,
+      subscription_data: !isLifetime
+        ? {
+            metadata: {
+              summon_user_id: params.userId,
+              summon_sku: params.sku
             }
-          })
+          }
+        : undefined,
+      success_url: params.successUrl,
+      cancel_url: params.cancelUrl
     });
+
     if (!session.url) {
       throw Errors.internal('Stripe Checkout did not return a session URL.');
     }
@@ -108,26 +147,51 @@ export class ProductionStripeGateway implements StripeGateway {
   }): Promise<{ url: string }> {
     const session = await this.stripe.billingPortal.sessions.create({
       customer: params.customerId,
+      configuration: this.secretConfig.billingPortalConfigId || undefined,
       return_url: params.returnUrl
     });
     return { url: session.url };
+  }
+
+  async getPaymentIntentReceiptUrl(paymentIntentId: string): Promise<string | null> {
+    const pi = await this.stripe.paymentIntents.retrieve(paymentIntentId, {
+      expand: ['latest_charge']
+    });
+    const charge = pi.latest_charge;
+    if (charge && typeof charge !== 'string') {
+      return charge.receipt_url ?? null;
+    }
+    return null;
+  }
+
+  async getChargeCustomerId(chargeId: string): Promise<string | null> {
+    const charge = await this.stripe.charges.retrieve(chargeId);
+    return toStringId(charge.customer);
   }
 
   async cancelSubscription(subscriptionId: string): Promise<void> {
     await this.stripe.subscriptions.cancel(subscriptionId);
   }
 
-  verifyWebhookEvent(rawBody: string, signature: string): Stripe.Event {
-    return this.stripe.webhooks.constructEvent(
+  async verifyWebhookEvent(rawBody: string, signature: string): Promise<Stripe.Event> {
+    return this.stripe.webhooks.constructEventAsync(
       rawBody,
       signature,
-      this.secretConfig.webhookSecret
+      this.secretConfig.webhookSecret,
+      undefined,
+      this.cryptoProvider
     );
   }
 }
 
+export function isValidBillingSku(value: unknown): value is BillingSku {
+  return typeof value === 'string' && VALID_SKUS.has(value as BillingSku);
+}
+
 /**
- * `POST /v1/billing/stripe/checkout` — Creates a Stripe Checkout session for Web/Direct/Windows Pro upgrades.
+ * `POST /v1/billing/stripe/checkout` — Creates a multi-SKU Stripe Checkout session (`pro_lifetime`,
+ * `cloud_sync_monthly`, `cloud_sync_annual`) with pre-checkout duplicate-purchase guards.
+ * Intentionally allows unverified new sign-ups to pay immediately; Cloud Sync remains gated on email verification.
  */
 export async function handleCreateStripeCheckout(params: {
   db: DbPool;
@@ -135,60 +199,53 @@ export async function handleCreateStripeCheckout(params: {
   config: BackendConfig;
   ctx: AuthenticatedContext;
   body: Record<string, unknown>;
+  now?: Date;
 }): Promise<{ url: string; sessionId: string }> {
   const rawSku = params.body.sku;
-  const sku: BillingSku =
-    rawSku === 'pro_lifetime'
-      ? 'pro_lifetime'
-      : rawSku === 'cloud_sync_annual'
-        ? 'cloud_sync_annual'
-        : rawSku === 'cloud_sync_monthly'
-          ? 'cloud_sync_monthly'
-          : params.body.interval === 'annual'
-            ? 'cloud_sync_annual'
-            : 'cloud_sync_monthly';
-  const mode: 'payment' | 'subscription' = sku === 'pro_lifetime' ? 'payment' : 'subscription';
-  const entRes = await params.db.query<EntitlementRow>(
-    `/* query:entitlements.findByUserId */
-     SELECT * FROM entitlements WHERE user_id = $1`,
-    [params.ctx.userId]
-  );
-  const existing = entRes.rows[0];
-  if (sku === 'pro_lifetime' && existing?.pro_unlocked_permanently) {
+  if (!isValidBillingSku(rawSku)) {
+    throw Errors.badRequest(
+      'INVALID_BILLING_SKU',
+      'sku must be one of "pro_lifetime", "cloud_sync_monthly", or "cloud_sync_annual".'
+    );
+  }
+
+  const now = params.now ?? new Date();
+  const { row: existing, resolved } = await loadResolvedEntitlement(params.db, params.ctx.userId, now);
+
+  if (rawSku === 'pro_lifetime' && resolved.proUnlockedPermanently) {
     throw Errors.conflict(
       'PRO_ALREADY_UNLOCKED',
       'Summon Pro is already permanently unlocked on this account.'
     );
   }
-  if (mode === 'subscription' && existing?.source === 'apple_iap' && existing.status === 'active') {
-    throw Errors.conflict(
-      'APPLE_SUBSCRIPTION_ACTIVE',
-      'Your Cloud Sync subscription is currently managed via the Mac App Store.'
-    );
+  if (rawSku === 'cloud_sync_monthly' || rawSku === 'cloud_sync_annual') {
+    if (existing?.source === 'apple_iap' && resolved.hasCloudSync) {
+      throw Errors.conflict(
+        'APPLE_SUBSCRIPTION_ACTIVE',
+        'Your Cloud Sync subscription is currently managed via the Mac App Store.'
+      );
+    }
+    if (resolved.hasCloudSync) {
+      throw Errors.conflict(
+        'CLOUD_SYNC_ALREADY_ACTIVE',
+        'Summon Cloud Sync is already active on this account. Open the Billing Portal to switch intervals.'
+      );
+    }
   }
-
-  const priceLookupKey: 'monthly' | 'annual' | BillingSku =
-    rawSku === 'pro_lifetime' || rawSku === 'cloud_sync_monthly' || rawSku === 'cloud_sync_annual'
-      ? rawSku
-      : params.body.interval === 'annual'
-        ? 'annual'
-        : 'monthly';
 
   const origin = params.config.webPortalOrigin.replace(/\/$/, '');
   return params.stripe.createCheckoutSession({
     userId: params.ctx.userId,
     email: params.ctx.email,
+    sku: rawSku,
     customerId: existing?.stripe_customer_id ?? null,
-    priceId: params.stripe.getPriceId(priceLookupKey),
-    mode,
-    sku,
-    successUrl: `${origin}/billing?status=success&sku=${sku}`,
-    cancelUrl: `${origin}/billing?status=canceled`
+    successUrl: `${origin}/billing?status=success&sku=${rawSku}&session_id={CHECKOUT_SESSION_ID}`,
+    cancelUrl: `${origin}/billing?status=canceled&sku=${rawSku}`
   });
 }
 
 /**
- * `POST /v1/billing/stripe/portal` — Creates a Stripe Customer Portal session for managing invoices/cards.
+ * `POST /v1/billing/stripe/portal` — Opens Macrofold's isolated Summon Billing Portal (`bpc_*`).
  */
 export async function handleCreateStripePortal(params: {
   db: DbPool;
@@ -216,54 +273,190 @@ export async function handleCreateStripePortal(params: {
   });
 }
 
-function mapStripeSubscriptionStatus(
-  stripeStatus: string
-): { plan: PlanTier; status: EntitlementStatus } {
+/**
+ * `GET /v1/billing/stripe/pro-receipt` — Fetches a fresh hosted Stripe payment receipt URL on click
+ * for `$29` one-time `Summon Pro` buyers (`$0` extra Stripe invoicing fee; never expires in DB).
+ */
+export async function handleGetStripeProReceipt(params: {
+  db: DbPool;
+  stripe: StripeGateway;
+  ctx: AuthenticatedContext;
+}): Promise<{ receiptUrl: string }> {
+  const entRes = await params.db.query<EntitlementRow>(
+    `/* query:entitlements.findByUserId */
+     SELECT * FROM entitlements WHERE user_id = $1`,
+    [params.ctx.userId]
+  );
+  const row = entRes.rows[0];
+  if (!row?.pro_unlocked_permanently || !row.stripe_pro_payment_intent_id) {
+    throw Errors.notFound(
+      'NO_PRO_RECEIPT',
+      'No one-time Summon Pro receipt was found for this account.'
+    );
+  }
+  const receiptUrl = await params.stripe.getPaymentIntentReceiptUrl(
+    row.stripe_pro_payment_intent_id
+  );
+  if (!receiptUrl) {
+    throw Errors.notFound('RECEIPT_UNAVAILABLE', 'Stripe receipt URL is currently unavailable.');
+  }
+  return { receiptUrl };
+}
+
+function mapStripeSubscriptionStatus(stripeStatus: string): EntitlementStatus {
   switch (stripeStatus) {
     case 'active':
     case 'trialing':
-      return { plan: 'pro', status: 'active' };
+      return 'active';
     case 'past_due':
-      return { plan: 'pro', status: 'grace_period' };
+      return 'grace_period';
     case 'canceled':
     case 'unpaid':
     case 'incomplete_expired':
-      return { plan: 'basic', status: 'lapsed' };
+      return 'lapsed';
     default:
-      return { plan: 'basic', status: 'inactive' };
+      return 'inactive';
   }
 }
 
-async function resolveUserIdFromStripeRefs(
-  db: DbPool,
-  metadataUserId: string | undefined,
-  customerId: string | null,
-  subscriptionId: string | null
-): Promise<string | null> {
-  if (metadataUserId) {
-    return metadataUserId.toUpperCase();
+function extractSubscriptionInterval(sub: Stripe.Subscription): BillingInterval | null {
+  const recurringInterval = sub.items?.data?.[0]?.price?.recurring?.interval;
+  if (recurringInterval === 'year') return 'annual';
+  if (recurringInterval === 'month') return 'monthly';
+  const sku = sub.metadata?.summon_sku;
+  if (sku === 'cloud_sync_annual') return 'annual';
+  if (sku === 'cloud_sync_monthly') return 'monthly';
+  return null;
+}
+
+function extractSubscriptionPeriodEnd(sub: Stripe.Subscription): Date | null {
+  const topLevel = (sub as unknown as { current_period_end?: number }).current_period_end;
+  const itemLevel = (
+    sub.items?.data?.[0] as unknown as { current_period_end?: number } | undefined
+  )?.current_period_end;
+  const sec = typeof topLevel === 'number' ? topLevel : itemLevel;
+  return typeof sec === 'number' ? new Date(sec * 1000) : null;
+}
+
+function toStringId(ref: string | { id: string } | null | undefined): string | null {
+  if (!ref) return null;
+  return typeof ref === 'string' ? ref : ref.id ?? null;
+}
+
+async function resolveUserAndRowFromStripeRefs(
+  tx: QueryExecutor,
+  refs: {
+    metadataUserId?: string;
+    customerId?: string | null;
+    subscriptionId?: string | null;
+    paymentIntentId?: string | null;
   }
-  if (subscriptionId) {
-    const bySub = await db.query<EntitlementRow>(
+): Promise<{ userId: string | null; row: EntitlementRow | null }> {
+  if (refs.metadataUserId) {
+    const userId = refs.metadataUserId.toUpperCase();
+    const res = await tx.query<EntitlementRow>(
+      `/* query:entitlements.findByUserId */
+       SELECT * FROM entitlements WHERE user_id = $1`,
+      [userId]
+    );
+    return { userId, row: res.rows[0] ?? null };
+  }
+  if (refs.paymentIntentId) {
+    const byPi = await tx.query<EntitlementRow>(
+      `/* query:entitlements.findByStripeProPaymentIntentId */
+       SELECT * FROM entitlements WHERE stripe_pro_payment_intent_id = $1`,
+      [refs.paymentIntentId]
+    );
+    if (byPi.rows[0]) return { userId: byPi.rows[0].user_id, row: byPi.rows[0] };
+  }
+  if (refs.subscriptionId) {
+    const bySub = await tx.query<EntitlementRow>(
       `/* query:entitlements.findByStripeSubscriptionId */
        SELECT * FROM entitlements WHERE stripe_subscription_id = $1`,
-      [subscriptionId]
+      [refs.subscriptionId]
     );
-    if (bySub.rows[0]) return bySub.rows[0].user_id;
+    if (bySub.rows[0]) return { userId: bySub.rows[0].user_id, row: bySub.rows[0] };
   }
-  if (customerId) {
-    const byCust = await db.query<EntitlementRow>(
+  if (refs.customerId) {
+    const byCust = await tx.query<EntitlementRow>(
       `/* query:entitlements.findByStripeCustomerId */
        SELECT * FROM entitlements WHERE stripe_customer_id = $1`,
-      [customerId]
+      [refs.customerId]
     );
-    if (byCust.rows[0]) return byCust.rows[0].user_id;
+    if (byCust.rows[0]) return { userId: byCust.rows[0].user_id, row: byCust.rows[0] };
   }
+  return { userId: null, row: null };
+}
+
+async function applyPaidCheckoutSession(
+  tx: QueryExecutor,
+  session: Stripe.Checkout.Session,
+  now: Date
+): Promise<string | null> {
+  const customerId = toStringId(session.customer);
+  const subscriptionId = toStringId(session.subscription);
+  const paymentIntentId = toStringId(session.payment_intent);
+
+  const { userId, row } = await resolveUserAndRowFromStripeRefs(tx, {
+    metadataUserId: session.metadata?.summon_user_id ?? session.client_reference_id ?? undefined,
+    customerId,
+    subscriptionId,
+    paymentIntentId
+  });
+  if (!userId) return null;
+
+  if (session.payment_status !== 'paid') {
+    // Delayed payment method (bank redirect/SEPA): bind customer only and wait for async_payment_succeeded.
+    if (customerId) {
+      await bindStripeCustomerId(tx, userId, customerId, now);
+    }
+    return userId;
+  }
+
+  if (session.mode === 'payment') {
+    await grantPermanentProEntitlement(tx, {
+      userId,
+      stripeCustomerId: customerId,
+      stripeProPaymentIntentId: paymentIntentId,
+      now
+    });
+    return userId;
+  }
+
+  if (session.mode === 'subscription') {
+    // Out-of-order delivery guard: if `customer.subscription.*` or `invoice.paid` already recorded
+    // authoritative state for this exact subscription ID, never overwrite it with provisional estimates.
+    if (subscriptionId && row?.stripe_subscription_id === subscriptionId) {
+      if (customerId && !row.stripe_customer_id) {
+        await bindStripeCustomerId(tx, userId, customerId, now);
+      }
+      return userId;
+    }
+
+    const sku = session.metadata?.summon_sku;
+    const billingInterval: BillingInterval =
+      sku === 'cloud_sync_annual' ? 'annual' : 'monthly';
+    const provisionalDays = billingInterval === 'annual' ? 366 : 31;
+    await upsertBillingEntitlement(tx, {
+      userId,
+      source: 'stripe',
+      status: 'active',
+      billingInterval,
+      cancelAtPeriodEnd: false,
+      stripeCustomerId: customerId,
+      stripeSubscriptionId: subscriptionId,
+      currentPeriodEnd: new Date(now.getTime() + provisionalDays * DAY_MS),
+      now
+    });
+    return userId;
+  }
+
   return null;
 }
 
 /**
- * `POST /v1/billing/webhooks/stripe` — Verifies Stripe webhook signatures and upserts `entitlements`.
+ * `POST /v1/billing/webhooks/stripe` — Cryptographically verifies `Stripe-Signature`, deduplicates
+ * `event.id` in `processed_stripe_events`, and executes Summon's 10-event billing state machine.
  */
 export async function handleStripeWebhook(params: {
   db: DbPool;
@@ -271,249 +464,299 @@ export async function handleStripeWebhook(params: {
   rawBody: string;
   signatureHeader?: string;
   now?: Date;
-}): Promise<{ received: true; eventType: string; updatedUserId: string | null }> {
+}): Promise<{ received: true; duplicate?: true; eventType: string; updatedUserId: string | null }> {
   if (!params.signatureHeader) {
     throw Errors.badRequest('MISSING_STRIPE_SIGNATURE', 'Stripe-Signature header is required.');
   }
 
   let event: Stripe.Event;
   try {
-    event = params.stripe.verifyWebhookEvent(params.rawBody, params.signatureHeader);
+    event = await params.stripe.verifyWebhookEvent(params.rawBody, params.signatureHeader);
   } catch {
     throw Errors.badRequest('INVALID_STRIPE_SIGNATURE', 'Stripe webhook signature verification failed.');
   }
 
   const now = params.now ?? new Date();
+  let duplicate = false;
   let updatedUserId: string | null = null;
+  let subscriptionToCancelAfterTx: string | null = null;
 
-  if (
-    event.type === 'checkout.session.completed' ||
-    event.type === 'checkout.session.async_payment_succeeded'
-  ) {
-    const session = event.data.object as Stripe.Checkout.Session;
-    // Wait for async_payment_succeeded before granting access when payment_status is explicitly unpaid.
-    if (
-      event.type === 'checkout.session.completed' &&
-      session.payment_status !== undefined &&
-      session.payment_status !== 'paid' &&
-      session.payment_status !== 'no_payment_required'
-    ) {
-      return { received: true, eventType: event.type, updatedUserId: null };
-    }
-
-    const customerId = typeof session.customer === 'string' ? session.customer : session.customer?.id ?? null;
-    const subscriptionId =
-      typeof session.subscription === 'string' ? session.subscription : session.subscription?.id ?? null;
-    const paymentIntentId =
-      typeof session.payment_intent === 'string'
-        ? session.payment_intent
-        : session.payment_intent?.id ?? null;
-    const userId = await resolveUserIdFromStripeRefs(
-      params.db,
-      session.metadata?.summon_user_id ?? session.client_reference_id ?? undefined,
-      customerId,
-      subscriptionId
-    );
-    if (userId) {
-      const existingRes = await params.db.query<EntitlementRow>(
-        `/* query:entitlements.findByUserId */
-         SELECT * FROM entitlements WHERE user_id = $1`,
-        [userId]
-      );
-      const existing = existingRes.rows[0];
-      const isOneTimePro = session.mode === 'payment' || session.metadata?.summon_sku === 'pro_lifetime';
-      if (isOneTimePro) {
-        // $29 one-time Summon Pro unlock: preserve any existing Cloud Sync subscription status/period!
-        await upsertBillingEntitlement(params.db, {
-          userId,
-          plan: existing?.plan ?? 'basic',
-          source: existing?.source && existing.source !== 'none' ? existing.source : 'stripe',
-          status: existing?.status ?? 'inactive',
-          proUnlockedPermanently: true,
-          stripeCustomerId: customerId,
-          stripeSubscriptionId: existing?.stripe_subscription_id ?? null,
-          stripeProPaymentIntentId: paymentIntentId,
-          currentPeriodEnd: existing?.current_period_end ? new Date(existing.current_period_end) : null,
-          now
-        });
-        updatedUserId = userId;
-      } else {
-        // Never overwrite an active Mac App Store subscription with a stray Stripe checkout webhook.
-        if (
-          existing?.source === 'apple_iap' &&
-          (existing.status === 'active' || existing.status === 'grace_period')
-        ) {
-          return { received: true, eventType: event.type, updatedUserId: null };
-        }
-        // Preserve a further-future period end (e.g. annual subscription already set by customer.subscription.created).
-        const existingPeriodEnd = existing?.current_period_end ? new Date(existing.current_period_end) : null;
-        const fallbackPeriodEnd = new Date(now.getTime() + 31 * 24 * 60 * 60 * 1000);
-        const currentPeriodEnd =
-          existingPeriodEnd && existingPeriodEnd.getTime() > fallbackPeriodEnd.getTime()
-            ? existingPeriodEnd
-            : fallbackPeriodEnd;
-        await upsertBillingEntitlement(params.db, {
-          userId,
-          plan: 'pro',
-          source: 'stripe',
-          status: 'active',
-          stripeCustomerId: customerId,
-          stripeSubscriptionId: subscriptionId,
-          currentPeriodEnd,
-          now
-        });
-        updatedUserId = userId;
-      }
-    }
-  } else if (
-    event.type === 'customer.subscription.created' ||
-    event.type === 'customer.subscription.updated' ||
-    event.type === 'customer.subscription.deleted'
-  ) {
-    const sub = event.data.object as Stripe.Subscription;
-    const customerId = typeof sub.customer === 'string' ? sub.customer : sub.customer?.id ?? null;
-    const userId = await resolveUserIdFromStripeRefs(
-      params.db,
-      sub.metadata?.summon_user_id,
-      customerId,
-      sub.id
-    );
-    if (userId) {
-      const existingRes = await params.db.query<EntitlementRow>(
-        `/* query:entitlements.findByUserId */
-         SELECT * FROM entitlements WHERE user_id = $1`,
-        [userId]
-      );
-      const existing = existingRes.rows[0];
-      // Do not clobber an active Apple StoreKit subscription.
-      if (
-        existing?.source === 'apple_iap' &&
-        (existing.status === 'active' || existing.status === 'grace_period')
-      ) {
-        return { received: true, eventType: event.type, updatedUserId: null };
-      }
-      // Do not let a delayed deletion for an old subscription revoke a newer active subscription.
-      if (
-        event.type === 'customer.subscription.deleted' &&
-        existing?.stripe_subscription_id &&
-        existing.stripe_subscription_id !== sub.id &&
-        (existing.status === 'active' || existing.status === 'grace_period')
-      ) {
-        return { received: true, eventType: event.type, updatedUserId: null };
-      }
-
-      const mapped =
-        event.type === 'customer.subscription.deleted'
-          ? { plan: 'basic' as PlanTier, status: 'lapsed' as EntitlementStatus }
-          : mapStripeSubscriptionStatus(sub.status);
-      const periodEndSec = (sub as unknown as { current_period_end?: number }).current_period_end;
-      const currentPeriodEnd =
-        typeof periodEndSec === 'number'
-          ? new Date(periodEndSec * 1000)
-          : existing?.current_period_end
-            ? new Date(existing.current_period_end)
-            : null;
-      await upsertBillingEntitlement(params.db, {
-        userId,
-        plan: mapped.plan,
-        source: 'stripe',
-        status: mapped.status,
-        stripeCustomerId: customerId,
-        stripeSubscriptionId: sub.id,
-        currentPeriodEnd,
-        now
-      });
-      updatedUserId = userId;
-    }
-  } else if (event.type === 'invoice.payment_failed') {
-    const invoice = event.data.object as Stripe.Invoice;
-    // Never grant a 7-day Pro grace period when an initial checkout payment fails before activation.
-    if (invoice.billing_reason === 'subscription_create') {
-      return { received: true, eventType: event.type, updatedUserId: null };
-    }
-    const customerId = typeof invoice.customer === 'string' ? invoice.customer : invoice.customer?.id ?? null;
-    const subscriptionId =
-      typeof invoice.subscription === 'string' ? invoice.subscription : invoice.subscription?.id ?? null;
-    const userId = await resolveUserIdFromStripeRefs(
-      params.db,
-      undefined,
-      customerId,
-      subscriptionId
-    );
-    if (userId) {
-      const existingRes = await params.db.query<EntitlementRow>(
-        `/* query:entitlements.findByUserId */
-         SELECT * FROM entitlements WHERE user_id = $1`,
-        [userId]
-      );
-      const existing = existingRes.rows[0];
-      if (
-        existing?.source === 'apple_iap' &&
-        (existing.status === 'active' || existing.status === 'grace_period')
-      ) {
-        return { received: true, eventType: event.type, updatedUserId: null };
-      }
-      if (
-        existing?.stripe_subscription_id &&
-        subscriptionId &&
-        existing.stripe_subscription_id !== subscriptionId
-      ) {
-        return { received: true, eventType: event.type, updatedUserId: null };
-      }
-      // Keep the original 7-day grace deadline across payment retries so repeated failures cannot extend Pro forever.
-      const graceEnd =
-        existing?.status === 'grace_period' && existing.current_period_end
-          ? new Date(existing.current_period_end)
-          : new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
-      await upsertBillingEntitlement(params.db, {
-        userId,
-        plan: 'pro',
-        source: 'stripe',
-        status: 'grace_period',
-        stripeCustomerId: customerId,
-        stripeSubscriptionId: subscriptionId,
-        currentPeriodEnd: graceEnd,
-        now
-      });
-      updatedUserId = userId;
-    }
-  } else if (event.type === 'charge.refunded' || event.type === 'charge.dispute.created') {
-    const obj = event.data.object as Stripe.Charge | Stripe.Dispute;
-    const isFullRefund =
-      event.type === 'charge.dispute.created' ||
-      Boolean((obj as Stripe.Charge).refunded) ||
-      ((obj as Stripe.Charge).amount > 0 &&
-        (obj as Stripe.Charge).amount_refunded >= (obj as Stripe.Charge).amount);
-    const paymentIntentId =
-      typeof obj.payment_intent === 'string'
-        ? obj.payment_intent
-        : obj.payment_intent?.id ?? null;
-
-    if (isFullRefund && paymentIntentId) {
-      const entRes = await params.db.query<EntitlementRow>(
-        `/* query:entitlements.findByStripeProPaymentIntentId */
-         SELECT * FROM entitlements WHERE stripe_pro_payment_intent_id = $1`,
-        [paymentIntentId]
-      );
-      const existing = entRes.rows[0];
-      if (existing && existing.pro_unlocked_permanently) {
-        await upsertBillingEntitlement(params.db, {
-          userId: existing.user_id,
-          plan: existing.plan,
-          source: existing.source,
-          status: existing.status,
-          revokePermanentPro: true,
-          stripeCustomerId: existing.stripe_customer_id,
-          stripeSubscriptionId: existing.stripe_subscription_id,
-          appleOriginalTransactionId: existing.apple_original_transaction_id,
-          currentPeriodEnd: existing.current_period_end ? new Date(existing.current_period_end) : null,
-          cloudArchiveUntil: existing.cloud_archive_until ? new Date(existing.cloud_archive_until) : null,
-          now
-        });
-        updatedUserId = existing.user_id;
+  // Real Stripe `charge.dispute.created` payloads carry an unexpanded `dispute.charge` string ID (`ch_...`).
+  // Resolve the charge's Stripe customer BEFORE opening the DB transaction so subscription disputes match reliably.
+  let prefetchedDisputeCustomerId: string | null = null;
+  if (event.type === 'charge.dispute.created') {
+    const dispute = event.data.object as Stripe.Dispute;
+    if (dispute.charge && typeof dispute.charge !== 'string') {
+      prefetchedDisputeCustomerId = toStringId(dispute.charge.customer);
+    } else if (typeof dispute.charge === 'string' && params.stripe.getChargeCustomerId) {
+      try {
+        prefetchedDisputeCustomerId = await params.stripe.getChargeCustomerId(dispute.charge);
+      } catch {
+        prefetchedDisputeCustomerId = null;
       }
     }
   }
 
-  return { received: true, eventType: event.type, updatedUserId };
+  await params.db.withTransaction(async (tx) => {
+    const dedup = await tx.query<{ event_id: string }>(
+      `/* query:processed_stripe_events.insertIfNew */
+       INSERT INTO processed_stripe_events (event_id, event_type, processed_at)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (event_id) DO NOTHING
+       RETURNING event_id`,
+      [event.id, event.type, now.toISOString()]
+    );
+    if (dedup.rowCount === 0) {
+      duplicate = true;
+      return;
+    }
+
+    switch (event.type) {
+      case 'checkout.session.completed': {
+        const session = event.data.object as Stripe.Checkout.Session;
+        updatedUserId = await applyPaidCheckoutSession(tx, session, now);
+        break;
+      }
+
+      case 'checkout.session.async_payment_succeeded': {
+        const session = {
+          ...(event.data.object as Stripe.Checkout.Session),
+          payment_status: 'paid' as const
+        };
+        updatedUserId = await applyPaidCheckoutSession(tx, session, now);
+        break;
+      }
+
+      case 'checkout.session.async_payment_failed': {
+        // Never revoke existing entitlements when an unrelated async checkout attempt fails.
+        break;
+      }
+
+      case 'customer.subscription.created':
+      case 'customer.subscription.updated': {
+        const sub = event.data.object as Stripe.Subscription;
+        const customerId = toStringId(sub.customer);
+        const { userId, row } = await resolveUserAndRowFromStripeRefs(tx, {
+          metadataUserId: sub.metadata?.summon_user_id,
+          customerId,
+          subscriptionId: sub.id
+        });
+        if (!userId) break;
+
+        const mappedStatus = mapStripeSubscriptionStatus(sub.status);
+        // Stale-subscription guard: an old canceled sub must never clobber a newer active resubscription.
+        if (
+          row?.stripe_subscription_id &&
+          row.stripe_subscription_id !== sub.id &&
+          (row.status === 'active' || row.status === 'grace_period') &&
+          (mappedStatus === 'lapsed' || mappedStatus === 'inactive')
+        ) {
+          break;
+        }
+
+        const currentPeriodEnd = extractSubscriptionPeriodEnd(sub);
+        await upsertBillingEntitlement(tx, {
+          userId,
+          source: 'stripe',
+          status: mappedStatus,
+          billingInterval: extractSubscriptionInterval(sub),
+          cancelAtPeriodEnd: Boolean(sub.cancel_at_period_end),
+          stripeCustomerId: customerId,
+          stripeSubscriptionId: sub.id,
+          currentPeriodEnd,
+          now
+        });
+        updatedUserId = userId;
+        break;
+      }
+
+      case 'customer.subscription.deleted': {
+        const sub = event.data.object as Stripe.Subscription;
+        const customerId = toStringId(sub.customer);
+        const { userId, row } = await resolveUserAndRowFromStripeRefs(tx, {
+          metadataUserId: sub.metadata?.summon_user_id,
+          customerId,
+          subscriptionId: sub.id
+        });
+        if (!userId) break;
+
+        if (row?.stripe_subscription_id && row.stripe_subscription_id !== sub.id) {
+          break;
+        }
+
+        const periodEnd = extractSubscriptionPeriodEnd(sub) ?? now;
+        await upsertBillingEntitlement(tx, {
+          userId,
+          source: 'stripe',
+          status: 'lapsed',
+          billingInterval: extractSubscriptionInterval(sub),
+          cancelAtPeriodEnd: false,
+          stripeCustomerId: customerId,
+          stripeSubscriptionId: sub.id,
+          currentPeriodEnd: periodEnd,
+          now
+        });
+        updatedUserId = userId;
+        break;
+      }
+
+      case 'invoice.paid': {
+        const invoice = event.data.object as Stripe.Invoice;
+        const customerId = toStringId(invoice.customer);
+        const subscriptionId = toStringId(invoice.subscription);
+        if (!subscriptionId) break;
+
+        const { userId, row } = await resolveUserAndRowFromStripeRefs(tx, {
+          customerId,
+          subscriptionId
+        });
+        if (!userId) break;
+        if (row?.stripe_subscription_id && row.stripe_subscription_id !== subscriptionId) {
+          break;
+        }
+
+        // Use the maximum `period.end` across all invoice lines so Monthly <-> Annual proration
+        // invoices (which put the unused-time credit line first) never read an older period end.
+        let maxLinePeriodEndSec: number | null = null;
+        for (const line of invoice.lines?.data ?? []) {
+          const endSec = line.period?.end;
+          if (typeof endSec === 'number' && (maxLinePeriodEndSec === null || endSec > maxLinePeriodEndSec)) {
+            maxLinePeriodEndSec = endSec;
+          }
+        }
+        const currentPeriodEnd =
+          maxLinePeriodEndSec !== null
+            ? new Date(maxLinePeriodEndSec * 1000)
+            : row?.current_period_end
+              ? new Date(row.current_period_end)
+              : new Date(now.getTime() + 31 * DAY_MS);
+
+        await upsertBillingEntitlement(tx, {
+          userId,
+          source: 'stripe',
+          status: 'active',
+          stripeCustomerId: customerId,
+          stripeSubscriptionId: subscriptionId,
+          cancelAtPeriodEnd: row?.cancel_at_period_end ?? false,
+          currentPeriodEnd,
+          now
+        });
+        updatedUserId = userId;
+        break;
+      }
+
+      case 'invoice.payment_failed': {
+        const invoice = event.data.object as Stripe.Invoice;
+        // Declined card on initial signup must never grant a free 7-day grace window.
+        if (invoice.billing_reason === 'subscription_create') {
+          break;
+        }
+        const customerId = toStringId(invoice.customer);
+        const subscriptionId = toStringId(invoice.subscription);
+        const { userId, row } = await resolveUserAndRowFromStripeRefs(tx, {
+          customerId,
+          subscriptionId
+        });
+        if (!userId || !row) break;
+        if (row.stripe_subscription_id && subscriptionId && row.stripe_subscription_id !== subscriptionId) {
+          break;
+        }
+        // Only enter grace_period from active; repeated Smart Retries keep the original 7-day deadline.
+        if (row.status !== 'active') {
+          break;
+        }
+
+        const existingEnd = row.current_period_end ? new Date(row.current_period_end) : now;
+        const graceEnd = new Date(
+          Math.max(existingEnd.getTime(), now.getTime() + SYNC_QUOTAS.GRACE_PERIOD_DAYS * DAY_MS)
+        );
+        await upsertBillingEntitlement(tx, {
+          userId,
+          source: 'stripe',
+          status: 'grace_period',
+          stripeCustomerId: customerId,
+          stripeSubscriptionId: subscriptionId ?? row.stripe_subscription_id,
+          cancelAtPeriodEnd: row.cancel_at_period_end,
+          currentPeriodEnd: graceEnd,
+          now
+        });
+        updatedUserId = userId;
+        break;
+      }
+
+      case 'charge.refunded': {
+        const charge = event.data.object as Stripe.Charge;
+        const paymentIntentId = toStringId(charge.payment_intent);
+        if (!paymentIntentId) break;
+        const isFullRefund =
+          Boolean(charge.refunded) ||
+          (typeof charge.amount_refunded === 'number' &&
+            typeof charge.amount === 'number' &&
+            charge.amount > 0 &&
+            charge.amount_refunded >= charge.amount);
+        if (!isFullRefund) break;
+
+        const { userId, row } = await resolveUserAndRowFromStripeRefs(tx, { paymentIntentId });
+        if (userId && row?.stripe_pro_payment_intent_id === paymentIntentId) {
+          await revokePermanentProEntitlement(tx, userId, now);
+          updatedUserId = userId;
+        }
+        break;
+      }
+
+      case 'charge.dispute.created': {
+        const dispute = event.data.object as Stripe.Dispute;
+        const paymentIntentId = toStringId(dispute.payment_intent);
+        const chargeCustomerId =
+          prefetchedDisputeCustomerId ??
+          (dispute.charge && typeof dispute.charge !== 'string'
+            ? toStringId(dispute.charge.customer)
+            : null);
+
+        const { userId, row } = await resolveUserAndRowFromStripeRefs(tx, {
+          paymentIntentId,
+          customerId: chargeCustomerId
+        });
+        if (!userId || !row) break;
+
+        if (paymentIntentId && row.stripe_pro_payment_intent_id === paymentIntentId) {
+          await revokePermanentProEntitlement(tx, userId, now);
+          updatedUserId = userId;
+        }
+        if (
+          row.stripe_subscription_id &&
+          (row.status === 'active' || row.status === 'grace_period')
+        ) {
+          subscriptionToCancelAfterTx = row.stripe_subscription_id;
+          await upsertBillingEntitlement(tx, {
+            userId,
+            source: 'stripe',
+            status: 'lapsed',
+            cancelAtPeriodEnd: false,
+            stripeCustomerId: row.stripe_customer_id,
+            stripeSubscriptionId: row.stripe_subscription_id,
+            currentPeriodEnd: now,
+            now
+          });
+          updatedUserId = userId;
+        }
+        break;
+      }
+
+      default:
+        break;
+    }
+  });
+
+  if (subscriptionToCancelAfterTx) {
+    try {
+      await params.stripe.cancelSubscription(subscriptionToCancelAfterTx);
+    } catch {
+      // Best-effort Stripe subscription cancellation after DB revocation is committed.
+    }
+  }
+
+  return duplicate
+    ? { received: true, duplicate: true, eventType: event.type, updatedUserId: null }
+    : { received: true, eventType: event.type, updatedUserId };
 }

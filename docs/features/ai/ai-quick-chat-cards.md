@@ -2,8 +2,8 @@
 
 - **Applies To:** macOS (App Store & Direct — unified clean chat UI via BYOK/Ollama/Apple Intelligence on App Store + CLI coding agents on Direct), Windows Direct Edition
 - **Status:** Canonical Specification *(Implemented & automated-verified across macOS and Windows; live multi-CLI & interactive desktop sign-off tracked in [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
-- **Last Updated:** `2026-12-04 00:56 EST`
-- **Tier:** **Pro** *(with non-destructive downgrade guarantees; see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
+- **Last Updated:** `2026-12-06`
+- **Tier:** **All Tiers (Included in Summon Free)** *(within Free's `1` workspace / `15` active card capacity; local CLI coding agents require Direct editions; see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
 - **Related Specs:** [AI Models & Agent Settings](./ai-models-and-agent-settings.md), [AI Task Cards](./ai-task-cards.md), [Terminal Cards](../cards/terminal-cards.md), [Tear-Off Pinning & Hold-to-Peek](../workspace/tear-off-pinning-and-hold-to-peek.md), [Overlay Lifecycle & Focus](../platform/overlay-lifecycle-and-focus.md)
 - **Related Research:** [Community Workflow Research §2.3 (Quick-Entry Floating Agent Sessions)](../../research/desktop-agent-and-hud-workflows.md#23-finding-3--structured-clean-output-first-raw-terminal-always-one-click-away)
 

@@ -24,10 +24,17 @@ interface AppliedMutationRow {
   applied_at: string;
 }
 
+interface ProcessedStripeEventRow {
+  event_id: string;
+  event_type: string;
+  processed_at: string;
+}
+
 export interface InMemorySchemaState {
   users: UserRow[];
   authIdentities: AuthIdentityRow[];
   entitlements: EntitlementRow[];
+  processedStripeEvents: ProcessedStripeEventRow[];
   devices: DeviceRow[];
   workspaces: WorkspaceRow[];
   zones: ZoneRow[];
@@ -47,6 +54,7 @@ function createEmptyState(): InMemorySchemaState {
     users: [],
     authIdentities: [],
     entitlements: [],
+    processedStripeEvents: [],
     devices: [],
     workspaces: [],
     zones: [],
@@ -161,8 +169,6 @@ export class InMemoryDbPool implements DbPool {
           email_normalized: emailNorm,
           email_verified: Boolean(p[3]),
           display_name: String(p[4]),
-          trial_started_at: null,
-          trial_ends_at: null,
           storage_bytes_used: 0,
           created_at: String(p[5]),
           updated_at: String(p[5])
@@ -175,15 +181,6 @@ export class InMemoryDbPool implements DbPool {
         const u = this.state.users.find((x) => eqId(x.id, String(p[0])));
         if (!u) return [];
         u.email_verified = true;
-        u.updated_at = String(p[1]);
-        return [u];
-      }
-
-      case 'users.startTrial': {
-        const u = this.state.users.find((x) => eqId(x.id, String(p[0])) && !x.trial_started_at);
-        if (!u) return [];
-        u.trial_started_at = String(p[1]);
-        u.trial_ends_at = String(p[2]);
         u.updated_at = String(p[1]);
         return [u];
       }
@@ -284,9 +281,12 @@ export class InMemoryDbPool implements DbPool {
         if (existing) return [existing];
         const row: EntitlementRow = {
           user_id: String(p[0]),
-          plan: 'basic',
+          pro_unlocked_permanently: false,
+          stripe_pro_payment_intent_id: null,
           source: 'none',
           status: 'inactive',
+          billing_interval: null,
+          cancel_at_period_end: false,
           stripe_customer_id: null,
           stripe_subscription_id: null,
           apple_original_transaction_id: null,
@@ -298,51 +298,117 @@ export class InMemoryDbPool implements DbPool {
         return [row];
       }
 
-      case 'entitlements.activateTrial': {
-        const e = this.state.entitlements.find((x) => eqId(x.user_id, String(p[0])));
-        if (!e) return [];
-        e.plan = 'pro';
-        e.source = 'trial';
-        e.status = 'active';
-        e.current_period_end = String(p[1]);
-        e.cloud_archive_until = String(p[2]);
-        e.updated_at = String(p[3]);
-        return [e];
-      }
-
-      case 'entitlements.upsertBilling': {
+      case 'entitlements.grantPermanentPro': {
         const userId = String(p[0]);
-        const unlockPro = Boolean(p[10]);
-        const paymentIntentId = (p[11] as string | null | undefined) ?? null;
-        const revokePermanentPro = Boolean(p[12]);
-        const appleProTxId = (p[13] as string | null | undefined) ?? null;
+        const piId = (p[1] as string | null) ?? null;
+        const customerId = (p[2] as string | null) ?? null;
+        const updatedAt = String(p[3]);
         let row = this.state.entitlements.find((e) => eqId(e.user_id, userId));
         if (!row) {
           row = {
             user_id: userId,
-            plan: p[1] as EntitlementRow['plan'],
-            source: p[2] as EntitlementRow['source'],
-            status: p[3] as EntitlementRow['status'],
-            pro_unlocked_permanently: revokePermanentPro ? false : unlockPro,
-            stripe_customer_id: (p[4] as string | null) ?? null,
-            stripe_subscription_id: (p[5] as string | null) ?? null,
-            stripe_pro_payment_intent_id: revokePermanentPro ? null : paymentIntentId,
-            apple_original_transaction_id: (p[6] as string | null) ?? null,
-            apple_pro_original_transaction_id: revokePermanentPro ? null : appleProTxId,
-            current_period_end: (p[7] as string | null) ?? null,
-            cloud_archive_until: (p[8] as string | null) ?? null,
-            updated_at: String(p[9])
+            pro_unlocked_permanently: true,
+            stripe_pro_payment_intent_id: piId,
+            source: 'stripe',
+            status: 'inactive',
+            billing_interval: null,
+            cancel_at_period_end: false,
+            stripe_customer_id: customerId,
+            stripe_subscription_id: null,
+            apple_original_transaction_id: null,
+            current_period_end: null,
+            cloud_archive_until: null,
+            updated_at: updatedAt
           };
           this.state.entitlements.push(row);
         } else {
-          row.plan = p[1] as EntitlementRow['plan'];
-          row.source = p[2] as EntitlementRow['source'];
-          row.status = p[3] as EntitlementRow['status'];
+          row.pro_unlocked_permanently = true;
+          if (piId) row.stripe_pro_payment_intent_id = piId;
+          if (customerId) row.stripe_customer_id = customerId;
+          if (row.source === 'none') row.source = 'stripe';
+          row.updated_at = updatedAt;
+        }
+        return [row];
+      }
+
+      case 'entitlements.revokePermanentPro': {
+        const row = this.state.entitlements.find((e) => eqId(e.user_id, String(p[0])));
+        if (!row) return [];
+        row.pro_unlocked_permanently = false;
+        row.updated_at = String(p[1]);
+        return [row];
+      }
+
+      case 'entitlements.bindStripeCustomer': {
+        const userId = String(p[0]);
+        const customerId = String(p[1]);
+        const updatedAt = String(p[2]);
+        let row = this.state.entitlements.find((e) => eqId(e.user_id, userId));
+        if (!row) {
+          row = {
+            user_id: userId,
+            pro_unlocked_permanently: false,
+            stripe_pro_payment_intent_id: null,
+            source: 'none',
+            status: 'inactive',
+            billing_interval: null,
+            cancel_at_period_end: false,
+            stripe_customer_id: customerId,
+            stripe_subscription_id: null,
+            apple_original_transaction_id: null,
+            current_period_end: null,
+            cloud_archive_until: null,
+            updated_at: updatedAt
+          };
+          this.state.entitlements.push(row);
+        } else {
+          row.stripe_customer_id = row.stripe_customer_id ?? customerId;
+          row.updated_at = updatedAt;
+        }
+        return [row];
+      }
+
+      case 'entitlements.upsertBilling': {
+        const userId = String(p[0]);
+        const incomingArchive = (p[9] as string | null) ?? null;
+        const unlockPro = Boolean(p[11]);
+        const paymentIntentId = (p[12] as string | null | undefined) ?? null;
+        const revokePermanentPro = Boolean(p[13]);
+        const appleProTxId = (p[14] as string | null | undefined) ?? null;
+        let row = this.state.entitlements.find((e) => eqId(e.user_id, userId));
+        if (!row) {
+          row = {
+            user_id: userId,
+            pro_unlocked_permanently: revokePermanentPro ? false : unlockPro,
+            stripe_pro_payment_intent_id: revokePermanentPro ? null : paymentIntentId,
+            source: p[1] as EntitlementRow['source'],
+            status: p[2] as EntitlementRow['status'],
+            billing_interval: (p[3] as EntitlementRow['billing_interval']) ?? null,
+            cancel_at_period_end: Boolean(p[4]),
+            stripe_customer_id: (p[5] as string | null) ?? null,
+            stripe_subscription_id: (p[6] as string | null) ?? null,
+            apple_original_transaction_id: (p[7] as string | null) ?? null,
+            apple_pro_original_transaction_id: revokePermanentPro ? null : appleProTxId,
+            current_period_end: (p[8] as string | null) ?? null,
+            cloud_archive_until: incomingArchive,
+            updated_at: String(p[10])
+          };
+          this.state.entitlements.push(row);
+        } else {
+          row.source = p[1] as EntitlementRow['source'];
+          row.status = p[2] as EntitlementRow['status'];
+          if (p[3] !== null && p[3] !== undefined) {
+            row.billing_interval = p[3] as EntitlementRow['billing_interval'];
+          }
+          row.cancel_at_period_end = Boolean(p[4]);
           row.pro_unlocked_permanently = revokePermanentPro
             ? false
             : Boolean(row.pro_unlocked_permanently) || unlockPro;
-          if (p[4] !== null && p[4] !== undefined) row.stripe_customer_id = String(p[4]);
-          if (p[5] !== null && p[5] !== undefined) row.stripe_subscription_id = String(p[5]);
+          if (p[5] !== null && p[5] !== undefined) row.stripe_customer_id = String(p[5]);
+          if (p[6] !== null && p[6] !== undefined) row.stripe_subscription_id = String(p[6]);
+          if (p[7] !== null && p[7] !== undefined) {
+            row.apple_original_transaction_id = String(p[7]);
+          }
           if (revokePermanentPro) {
             row.stripe_pro_payment_intent_id = null;
             row.apple_pro_original_transaction_id = null;
@@ -350,12 +416,29 @@ export class InMemoryDbPool implements DbPool {
             if (paymentIntentId !== null) row.stripe_pro_payment_intent_id = paymentIntentId;
             if (appleProTxId !== null) row.apple_pro_original_transaction_id = appleProTxId;
           }
-          if (p[6] !== null && p[6] !== undefined) row.apple_original_transaction_id = String(p[6]);
-          row.current_period_end = (p[7] as string | null) ?? null;
-          if (p[8] !== null && p[8] !== undefined) row.cloud_archive_until = String(p[8]);
-          row.updated_at = String(p[9]);
+          row.current_period_end = (p[8] as string | null) ?? null;
+          if (incomingArchive) {
+            if (!row.cloud_archive_until || toMs(incomingArchive) > toMs(row.cloud_archive_until)) {
+              row.cloud_archive_until = incomingArchive;
+            }
+          }
+          row.updated_at = String(p[10]);
         }
         return [row];
+      }
+
+      case 'processed_stripe_events.insertIfNew': {
+        const eventId = String(p[0]);
+        if (this.state.processedStripeEvents.some((e) => e.event_id === eventId)) {
+          return [];
+        }
+        const row: ProcessedStripeEventRow = {
+          event_id: eventId,
+          event_type: String(p[1]),
+          processed_at: String(p[2])
+        };
+        this.state.processedStripeEvents.push(row);
+        return [{ event_id: eventId }];
       }
 
       // ── devices ──────────────────────────────────────────────────────────
@@ -1400,6 +1483,17 @@ export class InMemoryDbPool implements DbPool {
           (m) => !toDelete.includes(m)
         );
         return toDelete.map((m) => ({ mutation_id: m.mutation_id }));
+      }
+
+      case 'cleanup.pruneProcessedStripeEvents': {
+        const cutoff = toMs(String(p[0]));
+        const toDelete = this.state.processedStripeEvents.filter(
+          (e) => toMs(e.processed_at) < cutoff
+        );
+        this.state.processedStripeEvents = this.state.processedStripeEvents.filter(
+          (e) => !toDelete.includes(e)
+        );
+        return toDelete.map((e) => ({ event_id: e.event_id }));
       }
 
       case 'cleanup.findOrphanAssets': {

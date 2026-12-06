@@ -269,12 +269,13 @@ final class Wave2AIAgentsTests: XCTestCase {
         XCTAssertNil(decodedPrefs.ergonomics)
         XCTAssertEqual(decodedPrefs.serverRev, 7)
 
-        // 4. EntitlementState decodes server split flags (`hasLocalPro`, `hasCloudSync`, `hasStripeCustomer`)
-        let entJSON = Data(#"{"plan":"basic","source":"stripe","status":"inactive","proUnlockedPermanently":true,"hasLocalPro":true,"hasCloudSync":false,"hasStripeCustomer":true}"#.utf8)
+        // 4. EntitlementState decodes server split flags (`tier`, `hasLocalPro`, `hasCloudSync`, `proUnlockedPermanently`)
+        let entJSON = Data(#"{"tier":"pro","source":"stripe","status":"inactive","proUnlockedPermanently":true,"hasLocalPro":true,"hasCloudSync":false,"billingInterval":null,"cancelAtPeriodEnd":false}"#.utf8)
         let ent = try JSONDecoder().decode(EntitlementState.self, from: entJSON)
+        XCTAssertEqual(ent.tier, .pro)
         XCTAssertTrue(ent.hasLocalPro)
         XCTAssertFalse(ent.hasCloudSync)
-        XCTAssertTrue(ent.hasStripeCustomer)
+        XCTAssertTrue(ent.proUnlockedPermanently)
     }
 
     func testClaudeCodeStreamSessionParserDeduplicatesPartialMessagesAndArrayToolResults() {

@@ -1,0 +1,34 @@
+name = "summon-cloud-api"
+main = "src/worker.ts"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+minify = true
+
+routes = [
+  { pattern = "api.getsummon.app", custom_domain = true }
+]
+
+[triggers]
+crons = ["0 4 * * *"] # Daily 04:00 UTC: 90d revision prune, 30d Trash purge, 90d Stripe-event prune, R2 orphan GC
+
+[[r2_buckets]]
+binding = "ASSETS_BUCKET"
+bucket_name = "summon-sync-assets-prod"
+preview_bucket_name = "summon-sync-assets-dev"
+
+[vars]
+SUMMON_STAGE = "prod"
+AUTH0_DOMAIN = "auth.getsummon.app"
+AUTH0_AUDIENCE = "https://api.getsummon.app"
+WEB_PORTAL_ORIGIN = "https://account.getsummon.app"
+EMAIL_FROM = "Summon <no-reply@getsummon.app>"
+APPLE_BUNDLE_ID = "com.summon.app"
+APPLE_ENVIRONMENT = "PRODUCTION"
+R2_BUCKET_NAME = "summon-sync-assets-prod"
+
+# Non-secret Live Stripe catalog & isolated portal IDs (Macrofold acct_1UCmoZ7SewKYT3PX):
+STRIPE_PRO_LIFETIME_PRICE_ID = "price_1UiRmc7SewKYT3PX1Bgl15PX"
+STRIPE_CLOUD_SYNC_MONTHLY_PRICE_ID = "price_1UiRmh7SewKYT3PX02h04Bxe"
+STRIPE_CLOUD_SYNC_ANNUAL_PRICE_ID = "price_1UiSEB7SewKYT3PX7eivFXt8"
+STRIPE_BILLING_PORTAL_CONFIG_ID = "bpc_1UiRn47SewKYT3PXOUGWVCOL"
+STRIPE_AUTOMATIC_TAX_ENABLED = "true"

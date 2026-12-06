@@ -1,9 +1,65 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://getsummon.app/schemas/sync-wire-v1.schema.json",
-  "title": "Summon Personal Cloud Sync Wire Protocol v1",
+  "title": "Summon Personal Cloud Sync & Billing Wire Protocol v1",
   "type": "object",
   "$defs": {
+    "billingSku": {
+      "type": "string",
+      "enum": ["pro_lifetime", "cloud_sync_monthly", "cloud_sync_annual"]
+    },
+    "planTier": {
+      "type": "string",
+      "enum": ["free", "pro", "cloud_sync"]
+    },
+    "entitlementSource": {
+      "type": "string",
+      "enum": ["none", "stripe", "apple_iap"]
+    },
+    "entitlementStatus": {
+      "type": "string",
+      "enum": ["active", "grace_period", "lapsed", "inactive"]
+    },
+    "resolvedEntitlement": {
+      "type": "object",
+      "required": [
+        "tier",
+        "hasLocalPro",
+        "hasCloudSync",
+        "proUnlockedPermanently",
+        "source",
+        "status",
+        "billingInterval",
+        "cancelAtPeriodEnd",
+        "isSyncAllowed",
+        "isCloudExportAllowed",
+        "currentPeriodEnd",
+        "cloudArchiveUntil",
+        "limits"
+      ],
+      "properties": {
+        "tier": { "$ref": "#/$defs/planTier" },
+        "hasLocalPro": { "type": "boolean" },
+        "hasCloudSync": { "type": "boolean" },
+        "proUnlockedPermanently": { "type": "boolean" },
+        "source": { "$ref": "#/$defs/entitlementSource" },
+        "status": { "$ref": "#/$defs/entitlementStatus" },
+        "billingInterval": { "type": ["string", "null"], "enum": ["monthly", "annual", null] },
+        "cancelAtPeriodEnd": { "type": "boolean" },
+        "isSyncAllowed": { "type": "boolean" },
+        "isCloudExportAllowed": { "type": "boolean" },
+        "currentPeriodEnd": { "type": ["string", "null"], "format": "date-time" },
+        "cloudArchiveUntil": { "type": ["string", "null"], "format": "date-time" },
+        "limits": {
+          "type": "object",
+          "required": ["maxFreeWorkspaces", "maxFreeCards"],
+          "properties": {
+            "maxFreeWorkspaces": { "type": "integer", "const": 1 },
+            "maxFreeCards": { "type": "integer", "const": 15 }
+          }
+        }
+      }
+    },
     "entityType": {
       "type": "string",
       "enum": ["workspace", "zone", "card", "custom_theme", "preferences", "revision", "trash"]

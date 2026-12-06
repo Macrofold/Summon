@@ -1,0 +1,129 @@
+{
+  "version": 1,
+  "limits": {
+    "maxFreeWorkspaces": 1,
+    "maxFreeCards": 15
+  },
+  "capacityVectors": [
+    {
+      "id": "free-allows-card-15",
+      "hasLocalPro": false,
+      "enforcePlanLimits": true,
+      "activeWorkspaces": 1,
+      "activeCards": 14,
+      "addWorkspaces": 0,
+      "addCards": 1,
+      "expectedViolation": null
+    },
+    {
+      "id": "free-blocks-card-16",
+      "hasLocalPro": false,
+      "enforcePlanLimits": true,
+      "activeWorkspaces": 1,
+      "activeCards": 15,
+      "addWorkspaces": 0,
+      "addCards": 1,
+      "expectedViolation": "cards"
+    },
+    {
+      "id": "free-blocks-workspace-2",
+      "hasLocalPro": false,
+      "enforcePlanLimits": true,
+      "activeWorkspaces": 1,
+      "activeCards": 0,
+      "addWorkspaces": 1,
+      "addCards": 0,
+      "expectedViolation": "workspaces"
+    },
+    {
+      "id": "free-lapsed-over-cap-allows-zero-net-edits",
+      "hasLocalPro": false,
+      "enforcePlanLimits": true,
+      "activeWorkspaces": 4,
+      "activeCards": 80,
+      "addWorkspaces": 0,
+      "addCards": 0,
+      "expectedViolation": null
+    },
+    {
+      "id": "free-lapsed-over-cap-blocks-new-card",
+      "hasLocalPro": false,
+      "enforcePlanLimits": true,
+      "activeWorkspaces": 4,
+      "activeCards": 80,
+      "addWorkspaces": 0,
+      "addCards": 1,
+      "expectedViolation": "cards"
+    },
+    {
+      "id": "free-import-starter-board-into-empty-workspace-replaces-cleanly",
+      "hasLocalPro": false,
+      "enforcePlanLimits": true,
+      "activeWorkspaces": 0,
+      "activeCards": 0,
+      "addWorkspaces": 1,
+      "addCards": 10,
+      "expectedViolation": null
+    },
+    {
+      "id": "free-import-exceeding-15-cards-blocked",
+      "hasLocalPro": false,
+      "enforcePlanLimits": true,
+      "activeWorkspaces": 0,
+      "activeCards": 0,
+      "addWorkspaces": 1,
+      "addCards": 16,
+      "expectedViolation": "cards"
+    },
+    {
+      "id": "pro-lifetime-allows-unlimited-workspaces-and-cards",
+      "hasLocalPro": true,
+      "enforcePlanLimits": true,
+      "activeWorkspaces": 12,
+      "activeCards": 3000,
+      "addWorkspaces": 5,
+      "addCards": 500,
+      "expectedViolation": null
+    },
+    {
+      "id": "limits-disabled-allows-above-free-cap",
+      "hasLocalPro": false,
+      "enforcePlanLimits": false,
+      "activeWorkspaces": 3,
+      "activeCards": 100,
+      "addWorkspaces": 1,
+      "addCards": 10,
+      "expectedViolation": null
+    }
+  ],
+  "emptyDefaultReplacementVectors": [
+    {
+      "id": "single-empty-workspace-is-replaceable",
+      "profileCount": 1,
+      "activeCardCount": 0,
+      "zoneCount": 0,
+      "expectedReplaceable": true
+    },
+    {
+      "id": "single-workspace-with-card-not-replaceable",
+      "profileCount": 1,
+      "activeCardCount": 1,
+      "zoneCount": 0,
+      "expectedReplaceable": false
+    },
+    {
+      "id": "single-workspace-with-zone-not-replaceable",
+      "profileCount": 1,
+      "activeCardCount": 0,
+      "zoneCount": 1,
+      "expectedReplaceable": false
+    },
+    {
+      "id": "two-empty-workspaces-not-replaceable",
+      "profileCount": 2,
+      "activeCardCount": 0,
+      "zoneCount": 0,
+      "expectedReplaceable": false
+    }
+  ]
+}

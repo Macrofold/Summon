@@ -1,6 +1,4 @@
-import * as fs from 'node:fs';
-import { Pool, type PoolClient } from 'pg';
-import { loadJsonSecret, type BackendConfig } from '../config';
+import { Pool, neon } from '@neondatabase/serverless';
 
 export interface QueryResultLike<T = Record<string, unknown>> {
   rows: T[];
@@ -32,73 +30,43 @@ export async function acquireUserSyncLock(tx: QueryExecutor, userId: string): Pr
 }
 
 /**
- * Production PostgreSQL connection pool sized for AWS Lambda (`max: 2` per container)
- * with TLS enforcement matching RDS `rds.force_ssl = 1`.
+ * Request-scoped Neon Serverless PostgreSQL pool for Cloudflare Workers.
+ * Uses 1-RTT HTTP (`neon()`) for single-statement queries and opens a short-lived WebSocket `Pool`
+ * strictly for multi-statement transactions (`withTransaction`), always closed via `ctx.waitUntil(db.close())`
+ * so open sockets never cross Worker request boundaries.
  */
-export class PostgresDbPool implements DbPool {
-  private readonly pool: Pool;
+export class NeonDbPool implements DbPool {
+  private readonly connectionString: string;
+  private sqlHttp: ReturnType<typeof neon<false, true>> | null = null;
+  private wsPool: Pool | null = null;
 
-  constructor(pool: Pool) {
-    this.pool = pool;
+  constructor(connectionString: string) {
+    this.connectionString = connectionString;
   }
 
-  static async create(config: BackendConfig): Promise<PostgresDbPool> {
-    let user = config.dbUser ?? 'summon_admin';
-    let password = config.dbPassword ?? '';
-    let host = config.dbHost;
-    let port = config.dbPort;
-    let database = config.dbName;
-
-    if (config.dbSecretArn) {
-      const secret = await loadJsonSecret<{
-        username?: string;
-        password?: string;
-        host?: string;
-        port?: number;
-        dbname?: string;
-      }>(config.dbSecretArn, config.awsRegion);
-      user = secret.username ?? user;
-      password = secret.password ?? password;
-      host = secret.host ?? host;
-      port = secret.port ?? port;
-      database = secret.dbname ?? database;
+  private requireConnectionString(): string {
+    if (!this.connectionString) {
+      throw new Error('DATABASE_URL is not configured.');
     }
-
-    const sslConfig =
-      host === '127.0.0.1' || host === 'localhost'
-        ? false
-        : config.dbSslCaPath
-          ? { rejectUnauthorized: true, ca: fs.readFileSync(config.dbSslCaPath, 'utf8') }
-          : { rejectUnauthorized: true };
-
-    const pool = new Pool({
-      host,
-      port,
-      database,
-      user,
-      password,
-      max: 2,
-      idleTimeoutMillis: 30_000,
-      connectionTimeoutMillis: 10_000,
-      ssl: sslConfig
-    });
-
-    return new PostgresDbPool(pool);
+    return this.connectionString;
   }
 
   async query<T = Record<string, unknown>>(
     sql: string,
     params: unknown[] = []
   ): Promise<QueryResultLike<T>> {
-    const res = await this.pool.query(sql, params);
+    this.sqlHttp ??= neon(this.requireConnectionString(), { fullResults: true });
+    const res = await this.sqlHttp.query(sql, params);
+    const rows = (res.rows ?? []) as unknown as T[];
     return {
-      rows: res.rows as unknown as T[],
-      rowCount: res.rowCount ?? res.rows.length
+      rows,
+      rowCount: res.rowCount ?? rows.length
     };
   }
 
   async withTransaction<T>(fn: (tx: QueryExecutor) => Promise<T>): Promise<T> {
-    const client: PoolClient = await this.pool.connect();
+    this.wsPool ??= new Pool({ connectionString: this.requireConnectionString(), max: 1 });
+    const client = await this.wsPool.connect();
     try {
       await client.query('BEGIN');
       const executor: QueryExecutor = {
@@ -107,7 +75,10 @@ export class PostgresDbPool implements DbPool {
           params: unknown[] = []
         ): Promise<QueryResultLike<R>> => {
           const res = await client.query(sql, params);
-          return { rows: res.rows as unknown as R[], rowCount: res.rowCount ?? res.rows.length };
+          return {
+            rows: res.rows as unknown as R[],
+            rowCount: res.rowCount ?? res.rows.length
+          };
         }
       };
       const result = await fn(executor);
@@ -122,6 +93,10 @@ export class PostgresDbPool implements DbPool {
   }
 
   async close(): Promise<void> {
-    await this.pool.end();
+    if (this.wsPool) {
+      const poolToClose = this.wsPool;
+      this.wsPool = null;
+      await poolToClose.end();
+    }
   }
 }

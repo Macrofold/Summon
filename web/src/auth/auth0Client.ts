@@ -11,13 +11,13 @@ export interface StoredAuthSession {
   authTimeSeconds: number;
 }
 
-const SESSION_KEY = 'summon.web.auth.session.v1';
+export const SESSION_KEY = 'summon.web.auth.session.v1';
 const PKCE_KEY = 'summon.web.auth.pkce.v1';
 const LINK_PRIMARY_SESSION_KEY = 'summon.web.auth.link_primary.v1';
 
 export const AUTH0_CONFIG = {
   domain: import.meta.env.VITE_AUTH0_DOMAIN || 'auth.getsummon.app',
-  clientId: import.meta.env.VITE_AUTH0_CLIENT_ID || '',
+  clientId: import.meta.env.VITE_AUTH0_CLIENT_ID || 'MvZKYUKXsXQDocle5UWAPmjkNxQpb0Li',
   audience: import.meta.env.VITE_AUTH0_AUDIENCE || 'https://api.getsummon.app'
 };
 
@@ -59,10 +59,11 @@ function decodeJwtPayload(jwt: string): Record<string, unknown> {
 
 export function getStoredSession(): StoredAuthSession | null {
   try {
-    const raw = sessionStorage.getItem(SESSION_KEY);
+    const raw = localStorage.getItem(SESSION_KEY) ?? sessionStorage.getItem(SESSION_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as StoredAuthSession;
     if (!parsed.accessToken || parsed.expiresAtMs <= Date.now() + 5_000) {
+      localStorage.removeItem(SESSION_KEY);
       sessionStorage.removeItem(SESSION_KEY);
       return null;
     }
@@ -96,7 +97,7 @@ export async function startAuthorize(options?: {
 
   const mode = options?.mode ?? 'signin';
   if (mode === 'link') {
-    const existingPrimary = sessionStorage.getItem(SESSION_KEY);
+    const existingPrimary = localStorage.getItem(SESSION_KEY) ?? sessionStorage.getItem(SESSION_KEY);
     if (!existingPrimary) {
       throw new Error('You must be signed in before linking another sign-in method.');
     }
@@ -116,7 +117,7 @@ export async function startAuthorize(options?: {
       codeVerifier,
       state,
       mode,
-      returnTo: options?.returnTo ?? window.location.pathname
+      returnTo: options?.returnTo ?? `${window.location.pathname}${window.location.search}`
     })
   );
 
@@ -166,7 +167,7 @@ export async function handleAuthCallback(
 
   const restorePrimaryIfLinking = () => {
     if (primaryForLink) {
-      sessionStorage.setItem(SESSION_KEY, primaryForLink);
+      localStorage.setItem(SESSION_KEY, primaryForLink);
     }
   };
 
@@ -271,12 +272,14 @@ export async function handleAuthCallback(
     expiresAtMs: Date.now() + (data.expires_in ?? 900) * 1000,
     authTimeSeconds: claimAuthTime
   };
-  sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
+  localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+  sessionStorage.removeItem(SESSION_KEY);
 
   return { returnTo: pkce.returnTo || '/' };
 }
 
 export function logout(): void {
+  localStorage.removeItem(SESSION_KEY);
   sessionStorage.removeItem(SESSION_KEY);
   if (!isAuthConfigured()) {
     window.location.assign('/');

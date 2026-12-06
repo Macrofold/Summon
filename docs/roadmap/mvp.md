@@ -2,12 +2,12 @@
 
 | Status | Current progress | Last updated |
 | --- | --- | --- |
-| In progress | Waves 1–3 agent-verifiable MVP (`EXP00`–`EXP04`, `EXP06`–`EXP11`, `OSS01`–`OSS04`) and Pass-1 & Pass-2 cross-platform review hardening are implemented and verified across macOS (`96/96` Release `-O` XCTests, App Store + Direct Universal archives), Windows (`71/71` Vitest + Electron build), backend (`27/27` Vitest + CDK/app typecheck + Lambda build), and web portal on `feat/composable-mvp`; human/account/physical-hardware launch gates (`OSS05`, live Auth0/Stripe/Apple credentials, AWS RDS CA PEM bundling, live macOS/Windows desktop checks) remain open. | 2026-12-03 |
+| In progress | Waves 1–3 agent-verifiable MVP (`EXP00`–`EXP04`, `EXP06`–`EXP11`, `OSS01`–`OSS04`), Pass-1 & Pass-2 review hardening, TipTap Scratchpad (`EXP03`), Lumen Design System (`THM07`) + Marketing Site (`THM08`), and Open-Core `1/15` Free tier + Cloudflare/Neon/R2/Stripe billing (`BIL01`–`BIL05`) are implemented and unified on `main` across macOS, Windows, Cloudflare Workers + Neon + R2 backend, web portal, and `site/`; human/account/hardware launch gates (`OSS05`, `BIL06` additive Neon migration `002_composable_waves_1_3.sql` + Worker redeploy + live auth/checkout verification, physical macOS/Windows 10/11 desktop checks) remain open. | 2026-12-06 |
 
-- **Technical Architecture & Execution Plans:** [Wave 1 Design](../projects/composable-foundation-and-wave1-design.md) · [Wave 2 Design](../projects/ai-agents-and-wave2-design.md) · [Wave 3 Design](../projects/workbench-cards-and-wave3-design.md)
+- **Technical Architecture & Execution Plans:** [Wave 1 Design](../projects/composable-foundation-and-wave1-design.md) · [Wave 2 Design](../projects/ai-agents-and-wave2-design.md) · [Wave 3 Design](../projects/workbench-cards-and-wave3-design.md) · [Cloud Hosting & Billing Launch Plan](../projects/cloud-hosting-and-billing-launch-plan.md)
 - **Behavioral Specifications:** [`docs/features/`](../features/README.md) *(Note: feature specs define desired user behavior, inputs, and outcomes—not pixel styling or UI libraries; visual components inherit Summon's theme tokens during implementation)*
-- **Market, Domain, Licensing & Launch Strategy:** [Market, Licensing & Launch Research](../research/market-licensing-and-launch-strategy.md) · [Community Workflow Research](../research/desktop-agent-and-hud-workflows.md)
-- **Task & Launch Tracker:** [Open-Source & Expansion Tracker (`OSS01`–`OSS05`, `EXP00`–`EXP11`)](../maintainers/open-source-and-v2-expansion.md)
+- **Market, Hosting, Tax & Launch Strategy:** [Market, Licensing & Launch Research](../research/market-licensing-and-launch-strategy.md) · [Cloud Hosting & Stripe Tax Strategy](../research/cloud-hosting-and-stripe-tax-strategy.md) · [Community Workflow Research](../research/desktop-agent-and-hud-workflows.md)
+- **Task & Launch Trackers:** [Open-Source & Expansion Tracker (`OSS01`–`OSS05`, `EXP00`–`EXP11`)](../maintainers/open-source-and-v2-expansion.md) · [Personal Cloud Sync & Billing Tracker (`SYN01`–`SYN06`, `BIL01`–`BIL06`)](../maintainers/personal-cloud-sync.md)
 - **Open Decisions:** [Needs Design & Open Decisions](../maintainers/needs-design.md) *(0 open MVP blockers)*
 
 ---
@@ -27,14 +27,14 @@ Before Wave 1 began, the repository shipped the baseline foundation below across
 
 1. **Open-Source Licensing (`Apache 2.0`):**
    - Full monorepo (`Summon/`, `windows/`, `backend/`, `web/`, `docs/`) released publicly under **Apache License 2.0**, reserving the **Summon** name, app icon, and official signed builds under Apache 2.0 Section 6 ([Open-Core Tiers & Entitlements](../features/distribution/open-core-tiers-and-entitlements.md)).
-2. **Simple, Developer-Friendly Pricing (`OQ-DIST-01` Resolved):**
-   - **Summon Basic (`$0` — Free Forever, No Account Required):** Core `< 150 ms` spatial canvas, up to `3` Workspaces and `50` cards, `Snippet` (`@` composition), `Terminal` (Direct/Windows), `Browser`, Rich-Markdown `Scratchpad` (+ Read-Only Cheat Sheet Lock), standalone `Checklist`, `⌘K` / `Ctrl+K` Quick-Jump, 4 dual-mode themes (*Studio*, *Tokyo Night*, *Kyoto Washi*, *Catppuccin*), Starter Boards, and full `.summon.json` export/import.
-   - **Summon Pro (`$29` One-Time Unlock, with 14-Day Free Trial):** Unlocks **100% of local Pro features permanently** with zero recurring subscription—unlimited Workspaces & cards, Inline Merge-Tag Placeholders + Saved Presets + Last Used, `AI Task` & `AI Quick Chat` cards, `550 ms` Hold-to-Peek, Tear-Off Pinning, App Auto-Profile Switching, Spatial Zones, Conditional `@` Checklists, `File Board`, `Launcher`, `Macro`, all 18+ Themes + Theme Studio, and Live Token Counter.
-   - **Personal Cloud Sync (`$3.99/month` Optional Add-On):** Optional recurring subscription for automatic multi-computer **Personal Cloud Sync** + **90-day Cloud Version History & Synced Trash** across macOS and Windows.
-   - *Pre-Billing Launch Guardrail:* Live Auth0, Stripe, and App Store Connect credentials can be wired in Wave 3 when turning on paid checkout; never enforce a dead-end card/workspace cap in public builds before live checkout is active.
+2. **Simple, Developer-Friendly Pricing (`OQ-DIST-01`–`06` Resolved — Zero Feature Locks, Zero Countdown Trial):**
+   - **Summon Free (`$0` — Free Forever, No Account Required, No 14-Day Trial):** Unlocks **100% of local features** inside **`1` Workspace (Profile) and `15` active Cards** — every card type (`Snippet`, `Terminal`, `Browser`, `AI Task`, `AI Quick Chat`, `Scratchpad`, `Checklist`, `File Board`, `Launcher`, `Macro`), `@` composition, Inline Merge-Tag Placeholders + Saved Presets + Last Used, `550 ms` Hold-to-Peek, Tear-Off Pinning, Spatial Zones, Quick-Jump (`⌘K`/`Ctrl+K`), Starter Boards, `.summon.json` export/import, and all 18+ Themes + Theme Studio (`My Themes`).
+   - **Summon Pro (`$29` One-Time Unlock, Plus Applicable Tax):** Permanently unlocks **Unlimited Workspaces & Unlimited Local Cards** across macOS and Windows with zero recurring subscription (durable offline once activated; survives any future Cloud Sync cancellation).
+   - **Summon Cloud Sync (`$3.99/month` or `$36/year` Optional Subscription, Plus Applicable Tax):** Automatic multi-computer **Personal Cloud Sync** (`2 GB` vault), **90-day Cloud Version History**, and synced 30-day Trash across macOS and Windows — and includes unlimited workspaces & cards for as long as the subscription remains active ([Billing, Public Checkout, Stripe Tax & Customer Portal](../features/distribution/billing-checkout-and-portal.md)).
+   - *Cloud Stack & Pre-Billing Guardrail:* Hosted on **Cloudflare Workers + Neon Serverless PostgreSQL + Cloudflare R2 + Cloudflare Pages + Resend** (`$0/mo` early → `~$5/mo` at scale; [Cloud Hosting & Billing Launch Plan](../projects/cloud-hosting-and-billing-launch-plan.md)); never enforce a dead-end cap in public builds before live checkout is active.
 3. **Polymorphic `type_payload_json` Database & Sync Architecture:**
-   - Rather than adding 35+ nullable SQL columns across macOS SQLite, Windows SQLite, and AWS Postgres for new card types, store card-type-specific properties in **one versioned `type_payload_json` column** on `cards` (plus a `zones` table for Spatial Zones).
-   - **Why:** Zero AWS Postgres schema migrations when adding or evolving card types, clean solo maintenance, and safe forward compatibility—allowing macOS-first shipping per wave while Windows/Cloud Sync preserves newer card payloads intact without data loss.
+   - Rather than adding 35+ nullable SQL columns across macOS SQLite, Windows SQLite, and Neon PostgreSQL for new card types, store card-type-specific properties in **one versioned `type_payload_json` column** on `cards` (plus a `zones` table for Spatial Zones).
+   - **Why:** Zero PostgreSQL schema migrations when adding or evolving card types, clean solo maintenance, and safe forward compatibility—allowing macOS-first shipping per wave while Windows/Cloud Sync preserves newer card payloads intact without data loss.
 4. **Simple `Scratchpad` Editor Boundary:**
    - `Scratchpad` cards stay a fast, clean rich-Markdown note editor (with contextual formatting buttons + 1-click Read-Only Cheat Sheet Lock `🔒`). Other cards (`Snippet`, `AI Task`) can pull in `@MyScratchpad`, while `Scratchpad` itself does not embed nested `@Card` chips inside its WYSIWYG body.
 5. **MVP Card Lineup Capped at 10 High-Conviction Types:**
@@ -74,7 +74,7 @@ Build and ship in three self-contained waves rather than one mega-branch. Every 
    - Off-main-thread estimated token counter with per-child breakdown in the Card Editor, plus referencing `@TerminalCard` (last `N` ANSI-stripped lines) and `@AITaskCard` (latest final answer) inside Snippets and downstream AI Tasks ([Composable Card Outputs & Token Metrics](../features/composition/composable-outputs-and-token-metrics.md)).
 
 ### Wave 3 — Workspace Cards, Spatial Zones, Open-Source Prep & Billing Launch
-*Goal: Complete the everyday spatial workbench, curated onboarding, public Apache 2.0 repo readiness, and live `$29` / `$3.99/mo` checkout.*
+*Goal: Complete the everyday spatial workbench, curated onboarding, public Apache 2.0 repo readiness, Cloudflare + Neon cloud deployment, and live `$29` / `$3.99/mo` / `$36/yr` checkout.*
 
 1. **Rich-Markdown `Scratchpad` Cards (`scratchpad` — `EXP03`):**
    - Inline rich-Markdown notes (bold, italics, bullet/numbered lists, headings, inline checkboxes, code blocks, links, tables + contextual formatting bar) and 1-click **Read-Only Cheat Sheet Lock (`🔒`)** ([Scratchpad & Reference Cards §2](../features/cards/scratchpad-and-reference-cards.md#2-rich-markdown-scratchpad-cards-cardtype--scratchpad)).
@@ -87,9 +87,9 @@ Build and ship in three self-contained waves rather than one mega-branch. Every 
 5. **`Launcher` & Composable `Macro` Cards (`launcher`, `macro` — `EXP04`):**
    - 1-click URL/deep-link/Apple Shortcut/app/folder launchers and multi-step Macros chaining existing cards (including parallel or sequential `AI Task` runs) with unified up-front placeholder prompting ([Launcher & Macro Cards](../features/cards/launcher-and-macro-cards.md)).
 6. **First-Run Welcome & Curated `.summon.json` Starter Boards (`EXP10`):**
-   - Zero-account welcome card + bundled Starter Boards + `.summon.json` double-click import ([Onboarding & Starter Boards](../features/workspace/onboarding-and-starter-boards.md)).
-7. **Public Open-Source Launch & Live Billing Switch-On (`OSS01`–`OSS05`, `EXP11`, `SYN04`–`SYN06`):**
-   - License copyright/NOTICE (`OSS01`), public `README.md` (`OSS02`), community docs & CI (`OSS03`–`OSS05`), local Basic vs. Pro feature gating (`EXP11`), and live Auth0 + Stripe (`$29` one-time Pro + `$3.99/mo` Cloud Sync) production wiring.
+   - Zero-account welcome card + bundled Starter Boards (replacing an empty sole default workspace so `8–10`-card boards fit cleanly inside `Summon Free`'s `1` workspace / `15` cards) + `.summon.json` double-click import ([Onboarding & Starter Boards](../features/workspace/onboarding-and-starter-boards.md)).
+7. **Public Open-Source Launch, Cloudflare + Neon Hosting & Live Billing Switch-On (`OSS01`–`OSS05`, `EXP11`, `BIL01`–`BIL06`):**
+   - License copyright/NOTICE (`OSS01`), public `README.md` (`OSS02`), community docs & CI (`OSS03`–`OSS05`), Cloudflare Workers + Neon + R2 + Pages + Resend migration (`BIL01`), `Summon Free` (`1` workspace / `15` cards) + `$29` one-time Pro + `$3.99/mo` & `$36/yr` Cloud Sync + Stripe Tax + `?checkout=<sku>` public-website handoff (`BIL02`–`BIL06`, [Cloud Hosting & Billing Launch Plan](../projects/cloud-hosting-and-billing-launch-plan.md)).
 
 ---
 

@@ -14,10 +14,13 @@ export function DataDangerPage({ profile }: DataDangerPageProps) {
   const [error, setError] = useState<string | null>(null);
 
   const freshAuth = !isAuthConfigured() || isFreshAuthActive();
-  const hasCloudSync = Boolean(profile.entitlement.hasCloudSync ?? profile.entitlement.isSyncAllowed);
-  const hasPermanentPro = Boolean(profile.entitlement.proUnlockedPermanently);
-  const hasAppleSub = profile.entitlement.source === 'apple_iap' && hasCloudSync;
-  const hasStripeSub = profile.entitlement.source === 'stripe' && hasCloudSync;
+  const hasAppleSub =
+    profile.entitlement.source === 'apple_iap' && profile.entitlement.hasCloudSync;
+  const hasStripeSub =
+    profile.entitlement.source === 'stripe' && profile.entitlement.hasCloudSync;
+  const hasLifetimePro = profile.entitlement.proUnlockedPermanently;
+  const canExportCloudBackup =
+    profile.entitlement.isCloudExportAllowed || profile.cloudWorkspaceCount > 0;
 
   async function handleExport() {
     setExporting(true);
@@ -88,7 +91,12 @@ export function DataDangerPage({ profile }: DataDangerPageProps) {
           <button
             type="button"
             className="btn"
-            disabled={exporting}
+            disabled={exporting || !canExportCloudBackup}
+            title={
+              !canExportCloudBackup
+                ? 'No synced cloud backup is stored on this account yet.'
+                : undefined
+            }
             onClick={() => void handleExport()}
           >
             {exporting ? 'Preparing Backup…' : 'Download Backup'}
@@ -134,11 +142,12 @@ export function DataDangerPage({ profile }: DataDangerPageProps) {
           </div>
         )}
 
-        {hasPermanentPro && (
+        {hasLifetimePro && (
           <div className="banner banner-amber">
             <span>
-              Your permanent $29 Summon Pro license is tied to this account. Deleting your account
-              permanently removes your cloud license record.
+              Deleting your account permanently forfeits your one-time <strong>Summon Pro ($29)</strong>{' '}
+              unlock attached to this account. If you only want to stop syncing, cancel Cloud Sync on
+              the Billing tab instead.
             </span>
           </div>
         )}

@@ -69,6 +69,11 @@ import {
   normalizeSegments,
 } from '../shared/types';
 import { PRESET_THEME_DEFAULT, getCardColorPreset, normalizeHex } from '../shared/colorPalette';
+import {
+  evaluatePlanCapacity,
+  formatPlanLimitError,
+  shouldReplaceEmptySingleWorkspace,
+} from '../shared/planCapacityPolicy';
 import { ImageAssetStore } from './persistence/imageAssetStore';
 import { StorePersistence } from './persistence/storePersistence';
 import {
@@ -78,8 +83,6 @@ import {
 } from './persistence/workspaceExchange';
 import { SummonSqliteStore } from './sync/sqliteStore';
 
-const BASIC_MAX_WORKSPACES = 3;
-const BASIC_MAX_CARDS = 50;
 const TRASH_RETENTION_MS = 30 * 86_400_000;
 const ZONE_SYNC_FIELD_GROUPS = ['title', 'tint', 'frame', 'minimized'] as const;
 
@@ -89,9 +92,10 @@ export type HealthListener = (health: StoreHealthState) => void;
 export interface WorkspaceControllerHooks {
   /** Unified SQLite WAL store (`summon.sqlite`). When supplied, all workspace mutations persist directly to SQLite. */
   sqliteStore?: SummonSqliteStore;
-  /** Enforces Basic 3-workspace / 50-card creation/import/restore caps when not Pro-entitled (default false for tests, true in app runtime). */
+  /** Enforces Summon Free 1-workspace / 15-card creation/import/restore caps when `!hasLocalPro()` (default false for tests, true in packaged releases). */
   enforcePlanLimits?: boolean;
-  isProEntitled?: () => boolean;
+  hasLocalPro?: () => boolean;
+  hasCloudSync?: () => boolean;
   isSyncOutboxEnabled?: () => boolean;
   onTerminateTerminal?: (cardId: string) => void;
   onCloseBrowser?: (cardId: string) => void;
@@ -462,8 +466,8 @@ export class WorkspaceController {
     if (!trimmed) {
       return { ok: false, error: 'Profile name cannot be empty.' };
     }
-    const planErr = this.checkBasicPlanLimits(this.profiles.length + 1, this.totalCardCount);
-    if (planErr) return { ok: false, error: planErr };
+    const planErr = this.checkPlanCapacity({ addWorkspaces: 1 });
+    if (planErr) return { ok: false, error: planErr.message, planLimitViolation: planErr.violation };
 
     const maxOrder = this.profiles.reduce((max, p) => Math.max(max, p.creationOrder), -1);
     const profile: Profile = {
@@ -817,8 +821,8 @@ export class WorkspaceController {
     const activeProfile = this.profiles.find((p) => p.id === this.activeProfileId);
     if (!activeProfile) return { ok: false, error: 'No active profile.' };
 
-    const planErr = this.checkBasicPlanLimits(this.profiles.length, this.totalCardCount + 1);
-    if (planErr) return { ok: false, error: planErr };
+    const planErr = this.checkPlanCapacity({ addCards: 1 });
+    if (planErr) return { ok: false, error: planErr.message, planLimitViolation: planErr.violation };
 
     const profileCardCount = this.cardCountByProfile.get(activeProfile.id) ?? 0;
     const maxZ = this.maxZByProfile.get(activeProfile.id) ?? 0;
@@ -1641,8 +1645,8 @@ export class WorkspaceController {
     if (!item) return { ok: false, error: 'Deleted item not found or expired.' };
 
     if (item.itemType === 'card') {
-      const planErr = this.checkBasicPlanLimits(this.profiles.length, this.totalCardCount + 1);
-      if (planErr) return { ok: false, error: planErr };
+      const planErr = this.checkPlanCapacity({ addCards: 1 });
+      if (planErr) return { ok: false, error: planErr.message, planLimitViolation: planErr.violation };
       let parsed: unknown;
       try {
         parsed = JSON.parse(item.snapshotJSON);
@@ -1706,11 +1710,11 @@ export class WorkspaceController {
       .map(decodeCard)
       .filter((c): c is Card => c !== null);
 
-    const planErr = this.checkBasicPlanLimits(
-      this.profiles.length + 1,
-      this.totalCardCount + decodedCards.length
-    );
-    if (planErr) return { ok: false, error: planErr };
+    const planErr = this.checkPlanCapacity({
+      addWorkspaces: 1,
+      addCards: decodedCards.length,
+    });
+    if (planErr) return { ok: false, error: planErr.message, planLimitViolation: planErr.violation };
 
     const newProfileId = this.profiles.some((p) => p.id === decodedProfile.id)
       ? newUpperUUID()
@@ -1823,26 +1827,38 @@ export class WorkspaceController {
   ): ImportCommitResult {
     const { envelope } = payload;
 
-    // Validate mode eligibility & Basic plan limits BEFORE staging any embedded PNG files to disk
+    // Validate mode eligibility & Summon Free plan limits BEFORE staging any embedded PNG files to disk
     if (options.mode === 'replaceWorkspace' && !payload.summary.canReplaceWorkspace) {
       throw new WorkspaceExchangeError(
         'invalidFormat',
         'Replace Entire Workspace is only available for full workspace exports.'
       );
     }
-    const resultingProfiles =
-      options.mode === 'replaceWorkspace'
-        ? envelope.profiles.length
+    const replacesEmptyDefault =
+      options.mode === 'importAsNewProfiles' &&
+      Boolean(this.hooks.enforcePlanLimits) &&
+      !Boolean(this.hooks.hasLocalPro?.()) &&
+      envelope.profiles.length === 1 &&
+      shouldReplaceEmptySingleWorkspace({
+        profileCount: this.profiles.length,
+        activeCardCount: this.totalCardCount,
+      });
+    const preflightPlanErr =
+      options.mode === 'replaceWorkspace' || replacesEmptyDefault
+        ? this.checkPlanCapacity({
+            activeWorkspaces: 0,
+            activeCards: 0,
+            addWorkspaces: envelope.profiles.length,
+            addCards: envelope.cards.length,
+          })
         : options.mode === 'addIntoActiveProfile'
-          ? this.profiles.length
-          : this.profiles.length + envelope.profiles.length;
-    const resultingCards =
-      options.mode === 'replaceWorkspace'
-        ? envelope.cards.length
-        : this.totalCardCount + envelope.cards.length;
-    const preflightPlanErr = this.checkBasicPlanLimits(resultingProfiles, resultingCards);
+          ? this.checkPlanCapacity({ addWorkspaces: 0, addCards: envelope.cards.length })
+          : this.checkPlanCapacity({
+              addWorkspaces: envelope.profiles.length,
+              addCards: envelope.cards.length,
+            });
     if (preflightPlanErr) {
-      throw new WorkspaceExchangeError('invalidFormat', preflightPlanErr);
+      throw new WorkspaceExchangeError('invalidFormat', preflightPlanErr.message);
     }
 
     // Stage 3A: Sanitize & stage all embedded PNGs + File Board Managed Vault files
@@ -2198,9 +2214,16 @@ export class WorkspaceController {
       };
     }
 
-    // Default Mode: importAsNewProfiles
-    const existingProfileNames = new Set(this.profiles.map((p) => p.name.trim().toLowerCase()));
-    let nextOrder = this.profiles.reduce((m, p) => Math.max(m, p.creationOrder), -1) + 1;
+    // Default Mode: importAsNewProfiles (replaces single empty default board cleanly in place on Summon Free)
+    const replacedPlaceholderId =
+      replacesEmptyDefault && this.profiles.length === 1 ? this.profiles[0].id : null;
+    if (replacedPlaceholderId) {
+      this.cardIdsByProfile.delete(replacedPlaceholderId);
+      this.maxZByProfile.delete(replacedPlaceholderId);
+    }
+    const survivingProfiles = replacedPlaceholderId ? [] : this.profiles;
+    const existingProfileNames = new Set(survivingProfiles.map((p) => p.name.trim().toLowerCase()));
+    let nextOrder = survivingProfiles.reduce((m, p) => Math.max(m, p.creationOrder), -1) + 1;
     const profileIdMap = new Map<string, string>();
     const createdProfiles: Profile[] = [];
 
@@ -2253,7 +2276,7 @@ export class WorkspaceController {
       insertedCards.push(cloned);
     }
 
-    this.profiles = [...this.profiles, ...createdProfiles];
+    this.profiles = [...survivingProfiles, ...createdProfiles];
     this.portableSettings = nextSettings;
     const firstImportedProfileId = createdProfiles[0]?.id ?? this.activeProfileId;
     this.activeProfileId = firstImportedProfileId;
@@ -2261,6 +2284,9 @@ export class WorkspaceController {
 
     if (this.sqlite) {
       this.sqlite.runInTransaction(() => {
+        if (replacedPlaceholderId) {
+          this.sqlite!.deleteProfileRow(replacedPlaceholderId);
+        }
         for (const p of createdProfiles) {
           this.sqlite!.upsertProfileRow(p);
           this.enqueueSyncMutation(
@@ -2441,16 +2467,21 @@ export class WorkspaceController {
     this.imageStore.pruneUnusedAssets(referenced);
   }
 
-  private checkBasicPlanLimits(nextWorkspaceCount: number, nextCardCount: number): string | null {
-    if (!this.hooks.enforcePlanLimits) return null;
-    if (this.hooks.isProEntitled?.()) return null;
-    if (nextWorkspaceCount > BASIC_MAX_WORKSPACES) {
-      return `Basic includes up to ${BASIC_MAX_WORKSPACES} workspaces. Unlock Summon Pro ($29 one-time) or Personal Cloud Sync ($3.99/mo) for unlimited workspaces.`;
-    }
-    if (nextCardCount > BASIC_MAX_CARDS) {
-      return `Basic includes up to ${BASIC_MAX_CARDS} cards across your workspaces. Unlock Summon Pro ($29 one-time) or Personal Cloud Sync ($3.99/mo) for unlimited cards.`;
-    }
-    return null;
+  private checkPlanCapacity(params: {
+    activeWorkspaces?: number;
+    activeCards?: number;
+    addWorkspaces?: number;
+    addCards?: number;
+  }): { violation: 'workspaces' | 'cards'; message: string } | null {
+    const violation = evaluatePlanCapacity({
+      hasLocalPro: Boolean(this.hooks.hasLocalPro?.()),
+      enforcePlanLimits: Boolean(this.hooks.enforcePlanLimits),
+      activeWorkspaces: params.activeWorkspaces ?? this.profiles.length,
+      activeCards: params.activeCards ?? this.totalCardCount,
+      addWorkspaces: params.addWorkspaces ?? 0,
+      addCards: params.addCards ?? 0,
+    });
+    return violation ? { violation, message: formatPlanLimitError(violation) } : null;
   }
 
   private recordRevisionIfApplicable(
@@ -2459,7 +2490,13 @@ export class WorkspaceController {
     label: string | null
   ): CardRevisionRecord | null {
     if (!this.sqlite) return null;
-    return this.sqlite.recordCardRevision(card, kind, label, Boolean(this.hooks.isProEntitled?.()));
+    return this.sqlite.recordCardRevision(
+      card,
+      kind,
+      label,
+      Boolean(this.hooks.hasLocalPro?.()),
+      Boolean(this.hooks.hasCloudSync?.())
+    );
   }
 
   private recordActivity(

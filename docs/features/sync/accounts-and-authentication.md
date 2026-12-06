@@ -22,11 +22,11 @@ Every installation of Summon is always in exactly one of the following account s
 
 | State | Description | Local Editing? | Cloud Sync? | Visible UI Indicator |
 | --- | --- | --- | --- | --- |
-| **Signed Out (Guest Mode)** | Default state on fresh install. Zero cloud connection; 100% local. | Full | Off | Settings → Account shows **Sign In / Create Account** card. No nag banners on the canvas. |
-| **Signed In — Verification Pending** | User completed Email/Password sign-up but has not yet confirmed their email address. | Full | Paused until verified | Settings → Account shows *"Verify your email (`alex@example.com`) to activate Sync"* with **I've Verified — Refresh**, **Resend Email**, and **Change Email** actions. |
-| **Signed In — Sync Paused (Basic / Permanent Pro Only / Lapsed)** | Authenticated, verified account without an active Cloud Sync subscription (after the 14-day trial ends, on a `$29` one-time local Pro unlock alone, or after cancelling Cloud Sync). | Full (all existing local data stays 100% usable; a `$29` one-time Pro unlock keeps all local Pro features permanently, while Basic caps gate only *new* cards past 50 / workspaces past 3) | Paused | Settings → Account shows account identity, local Pro/Basic status, and Subscribe to Cloud Sync (`$3.99/mo`) action (plus read-only `.summon.json` export of any archived cloud data for at least 90 days after lapse). |
-| **Signed In — Active (Pro / 14-Day Trial)** | Authenticated, verified account with active **Pro** entitlement (or active 14-day free trial). Sync operates according to workspace/widget settings. | Full | Active | Settings → Account displays user name/email, avatar/initial, plan/trial status, linked sign-in methods, sync summary, and Signed-In Devices list. |
-| **Session Expired / Revoked** | Refresh session expired, password was reset elsewhere, or this computer was remotely signed out from another device or the Web Account Portal. | Full (local data stays intact!) | Paused | Subtle non-blocking banner in Settings → Account and top-HUD `•••` menu: *"Sign in again to resume Sync."* |
+| **Signed Out (Guest Mode)** | Default state on fresh install. Zero cloud connection; 100% local (`1` workspace / `15` cards, all local features unlocked). | Full | Off | Settings → Account shows **Sign In / Create Account** card. No nag banners on the canvas. |
+| **Signed In — Verification Pending** | User completed Email/Password sign-up (and may have already purchased `$29` Pro or Cloud Sync at checkout) but has not yet confirmed their email address. | Full (including `$29` Pro unlimited unlock if purchased) | Paused until verified | Settings → Account shows *"Verify your email (`alex@example.com`) to activate Sync"* with **I've Verified — Refresh**, **Resend Email**, and **Change Email** actions. |
+| **Signed In — Local Only (`Free` / `$29 Pro` / `Sync Lapsed`)** | Authenticated account without an active `Cloud Sync` subscription (either on Free `1 workspace / 15 cards`, owning permanent `$29` `Summon Pro`, or after `Cloud Sync` lapsed). | Full (unlimited if `$29` Pro owned; otherwise existing local data stays 100% usable and Free caps gate only *new* cards past `15` / workspaces past `1`) | Off / Paused | Settings → Account shows account identity, current local tier (`Free` or `Summon Pro`), **Subscribe to Cloud Sync (`$3.99/mo` · `$36/yr`)** action, and read-only `.summon.json` export of any archived cloud data for at least `90` days after lapse. |
+| **Signed In — Sync Active (`Cloud Sync` Subscribed)** | Authenticated, verified account with active `Cloud Sync` subscription (`$3.99/mo` or `$36/yr`, including 7-day payment-retry grace period). Sync operates according to workspace/widget settings. | Full (unlimited workspaces & cards included while active) | Active | Settings → Account displays user name/email, avatar/initial, plan status, linked sign-in methods, sync summary, and Signed-In Devices list. |
+| **Session Expired / Revoked** | Refresh session expired, password was reset elsewhere, or this computer was remotely signed out from another device or the Web Account Portal. | Full (local data & verified `$29` Pro cache stay intact!) | Paused | Subtle non-blocking banner in Settings → Account and top-HUD `•••` menu: *"Sign in again to resume Sync."* |
 
 ---
 
@@ -38,7 +38,7 @@ Summon uses a **single unified hosted sign-in flow** (`https://auth.getsummon.ap
 2. **Continue with Google**
 3. **Sign in with Apple** *(displayed with visual prominence equal to Google Sign-In across macOS, Windows, and the Web Account Portal for Apple Guideline 4.8 compliance and seamless cross-OS parity)*
 
-Brand-new verified accounts automatically start a **14-day Pro free trial** so users can immediately test multi-computer Cloud Sync and Version History before deciding whether to subscribe.
+Summon has **no expiring 14-day countdown trial**: users try 100% of local features freely forever inside `1` Workspace and `15` Cards without an account, and sign in whenever they are ready to purchase `$29` `Summon Pro` or subscribe to `Cloud Sync` (`$3.99/mo` or `$36/yr`).
 
 ### 3.1 Email & Password Sign-Up Flow
 
@@ -58,7 +58,7 @@ Brand-new verified accounts automatically start a **14-day Pro free trial** so u
 #### Verification Flow
 1. Submitting valid sign-up inputs on the hosted sign-in page creates a pending account, returns cleanly to Summon, and immediately sends a verification email containing a clickable verification link (`https://account.getsummon.app/verify`).
 2. Verification links expire after **24 hours** (with a rate-limited **Resend Email** button in Settings → Account, cooldown `60 seconds`).
-3. While verification is pending, the user may dismiss Settings and continue using Summon locally with zero disruption; cloud sync (and the 14-day Pro trial) activates automatically the instant the email is verified.
+3. While verification is pending, the user may dismiss Settings, use Summon locally with zero disruption, and even complete a `$29` `Summon Pro` or `Cloud Sync` purchase on `account.getsummon.app`; multi-device cloud sync data transmission activates automatically the instant the email is verified.
 
 #### Anti-Enumeration Behavior on Sign-Up
 - If a user attempts to sign up with an email address that **already** belongs to an existing account:
@@ -173,15 +173,15 @@ A lightweight hosted **Web Account Portal** at **`https://account.getsummon.app`
 | Forgot Password / Reset Password | Handled in hosted sign-in (`auth.getsummon.app`) | Secure password reset form |
 | Change Password & Manage Linked Sign-In Methods | Deep links or inline controls | Full self-service management |
 | View & Remotely Sign Out Devices | Full list + remote sign-out | Full list + remote sign-out (crucial if a computer is lost/stolen) |
-| Subscription / Billing Management | Direct & Windows: direct link to Web Account Portal *(Mac App Store, if published post-MVP: native StoreKit 2 IAP only)* | Stripe checkout & billing portal (`$29` one-time Summon Pro + `$3.99/mo` Cloud Sync), receipts, and plan changes |
+| Subscription / Billing Management | Direct & Windows: direct link to Web Account Portal *(Mac App Store, if published post-MVP: native StoreKit 2 IAP only)* | Stripe checkout & isolated Summon Billing Portal (`$29` one-time Summon Pro + `$3.99/mo` or `$36/yr` Cloud Sync), tax-exclusive invoicing/receipts, and `$3.99/mo` ↔ `$36/yr` switching ([Billing, Checkout & Portal](../distribution/billing-checkout-and-portal.md)) |
 | Account Data Export (`.summon.json`) | Local export ([JSON Import & Export](../storage/json-import-export.md)) | Self-service downloadable `.summon.json` archive (identical canonical schema) |
 | **Delete Account** | **Required in-app entry** (Apple Guideline 5.1.1(v)) | Also available on web |
 
-- **Open-Core Plans, Trial & Entitlements (Full Matrix in [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md)):**
-  - **Basic (`$0` Free, no account required):** Full local Summon core experience with up to **3 workspaces**, **50 cards total** across all workspaces, 4 curated dual-mode themes, core card types (`Snippet`, `Terminal` [Direct/Win], `Browser`, rich-Markdown `Scratchpad` incl. Cheat Sheet Lock, standalone `Checklist`), Quick-Jump, and full `.summon.json` export/import.
-  - **Summon Pro (`$29` One-Time Unlock · 14-day automatic free trial):** Permanently unlocks all local Pro features forever—unlimited workspaces & cards, all 18+ themes + Theme Studio, Inline Merge-Tag Placeholders & Presets, conditional `@` checklists & cross-type `@` composition, `AI Task`, `AI Quick Chat`, `File Board`, `Launcher`, and `Macro` cards, Hold-to-Peek, Tear-Off Pinning, Auto-Profile Switching, and Spatial Zones.
-  - **Personal Cloud Sync (`$3.99/month` Optional Add-On):** Unlocks automatic multi-device Cloud Sync, 90-day rolling Cloud Version History, and synced 30-day Trash across all signed-in macOS and Windows computers.
-  - **Non-Destructive Guarantee:** Ending a trial or cancelling `$3.99/mo` Cloud Sync never revokes `$29` local Pro features or locks users out of existing workspaces, cards, or `.summon.json` exports.
+- **Open-Core Plans & Orthogonal Entitlements (Full Matrix in [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md) and [Billing, Checkout & Portal](../distribution/billing-checkout-and-portal.md)):**
+  - **Summon Free (`$0` Forever, no account required, no time-based trial):** **100% of local features unlocked**—every card type (`Snippet`, `Terminal`, `Browser`, `Scratchpad`, `Checklist`, `AI Task`, `AI Quick Chat`, `File Board`, `Launcher`, `Macro`), Inline Merge-Tag Placeholders & Presets, Hold-to-Peek, Tear-Off Pinning, Spatial Zones, all 18+ themes + Theme Studio, Starter Boards, and `.summon.json` export/import—within **`1` Workspace and `15` active Cards**.
+  - **Summon Pro (`$29` One-Time Perpetual Unlock):** Permanently unlocks **Unlimited Workspaces & Unlimited Local Cards forever** across macOS and Windows (`$0/mo`, 100% offline-capable once verified).
+  - **Personal Cloud Sync (`$3.99/month` or `$36/year` Optional Subscription):** Unlocks automatic multi-device Cloud Sync, 90-day rolling Cloud Version History, and synced 30-day Trash across all signed-in macOS and Windows computers—plus Unlimited Workspaces & Cards for as long as the subscription remains active.
+  - **Non-Destructive Guarantee:** Cancelling Cloud Sync never revokes `$29` `Summon Pro` or locks users out of existing workspaces, cards, or `.summon.json` exports.
 
 ---
 

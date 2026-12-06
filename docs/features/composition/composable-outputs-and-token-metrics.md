@@ -2,7 +2,7 @@
 
 - **Applies To:** macOS (App Store & Direct), Windows (Direct)
 - **Status:** Canonical Specification *(Implemented & automated-verified across macOS and Windows; interactive desktop sign-off tracked in [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
-- **Tier:** Snippet-to-Snippet `@` composition & basic char/word counts are **Basic (Free)**; cross-type composable outputs (`Checklist`, `Scratchpad`, `Terminal` output, `AI Task` chaining) and AI Token Budget badges are **Pro** *(see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
+- **Tier:** **All Tiers (Included in Summon Free)** — every `@` composable output type and live token/word/character counter is unlocked in `Summon Free` inside its `1` Workspace and `15` active Cards *(see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
 - **Related Specs:** [Dynamic Variables & Live System Tokens](./dynamic-variables-and-tokens.md), [AI Task Cards](../ai/ai-task-cards.md), [Snippet Cards & Composition](../cards/snippet-cards-and-composition.md), [Checklist Cards](../cards/checklist-cards.md), [Scratchpad & Reference Cards](../cards/scratchpad-and-reference-cards.md), [Terminal Cards](../cards/terminal-cards.md)
 
 ## Maintained records

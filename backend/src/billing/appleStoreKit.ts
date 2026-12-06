@@ -1,8 +1,7 @@
-import {
-  Environment,
-  SignedDataVerifier,
-  type JWSTransactionDecodedPayload,
-  type ResponseBodyV2DecodedPayload
+import type {
+  JWSTransactionDecodedPayload,
+  ResponseBodyV2DecodedPayload,
+  SignedDataVerifier
 } from '@apple/app-store-server-library';
 import type { DbPool } from '../db/pool';
 import { Errors } from '../http/errors';
@@ -16,9 +15,9 @@ import {
   isValidUuid,
   normalizeUuid,
   type AuthenticatedContext,
+  type BillingInterval,
   type EntitlementRow,
   type EntitlementStatus,
-  type PlanTier,
   type UserRow
 } from '../types';
 
@@ -29,9 +28,17 @@ export interface AppleBillingVerifier {
 
 /**
  * Production StoreKit 2 JWS verifier backed by `@apple/app-store-server-library` (`SignedDataVerifier`).
+ * Constructed lazily on first Apple IAP call so cold Worker boots skip certificate setup until needed.
  */
 export class StoreKitSignedDataVerifier implements AppleBillingVerifier {
-  private readonly verifier: SignedDataVerifier;
+  private readonly params: {
+    appleRootCAs: Buffer[];
+    enableOnlineChecks?: boolean;
+    environment: 'PRODUCTION' | 'SANDBOX';
+    bundleId: string;
+    appAppleId?: number;
+  };
+  private verifier: SignedDataVerifier | null = null;
 
   constructor(params: {
     appleRootCAs: Buffer[];
@@ -40,23 +47,41 @@ export class StoreKitSignedDataVerifier implements AppleBillingVerifier {
     bundleId: string;
     appAppleId?: number;
   }) {
-    const env =
-      params.environment === 'PRODUCTION' ? Environment.PRODUCTION : Environment.SANDBOX;
-    this.verifier = new SignedDataVerifier(
-      params.appleRootCAs,
-      params.enableOnlineChecks ?? true,
-      env,
-      params.bundleId,
-      params.appAppleId
-    );
+    this.params = params;
+  }
+
+  private async getVerifier(): Promise<SignedDataVerifier> {
+    if (!this.verifier) {
+      if (this.params.appleRootCAs.length === 0) {
+        throw new Error('APPLE_STOREKIT_CONFIG_JSON root CAs are not configured.');
+      }
+      // Load dynamically inside a request handler because `@apple/app-store-server-library`
+      // pulls in `jsrsasign`, which seeds randomness at module evaluation time and triggers
+      // Cloudflare Workers global-scope validation error 10021 if imported statically.
+      const { Environment, SignedDataVerifier: AppleSignedDataVerifier } = await import(
+        '@apple/app-store-server-library'
+      );
+      const env =
+        this.params.environment === 'PRODUCTION' ? Environment.PRODUCTION : Environment.SANDBOX;
+      this.verifier = new AppleSignedDataVerifier(
+        this.params.appleRootCAs,
+        this.params.enableOnlineChecks ?? true,
+        env,
+        this.params.bundleId,
+        this.params.appAppleId
+      );
+    }
+    return this.verifier;
   }
 
   async verifyTransaction(signedTransactionInfo: string): Promise<JWSTransactionDecodedPayload> {
-    return this.verifier.verifyAndDecodeTransaction(signedTransactionInfo);
+    const verifier = await this.getVerifier();
+    return verifier.verifyAndDecodeTransaction(signedTransactionInfo);
   }
 
   async verifyNotification(signedPayload: string): Promise<ResponseBodyV2DecodedPayload> {
-    return this.verifier.verifyAndDecodeNotification(signedPayload);
+    const verifier = await this.getVerifier();
+    return verifier.verifyAndDecodeNotification(signedPayload);
   }
 }
 
@@ -85,29 +110,35 @@ function deriveAppleEntitlementState(
   tx: JWSTransactionDecodedPayload,
   notificationType: string | undefined,
   now: Date
-): { plan: PlanTier; status: EntitlementStatus; currentPeriodEnd: Date | null } {
+): { status: EntitlementStatus; billingInterval: BillingInterval | null; currentPeriodEnd: Date | null } {
   const expiresDate = typeof tx.expiresDate === 'number' ? new Date(tx.expiresDate) : null;
+  const productId = (tx.productId ?? '').toLowerCase();
+  const billingInterval: BillingInterval | null = productId.includes('annual')
+    ? 'annual'
+    : productId.includes('month')
+      ? 'monthly'
+      : null;
   const isRevoked =
     typeof tx.revocationDate === 'number' ||
     notificationType === 'REVOKE' ||
     notificationType === 'REFUND';
 
   if (isRevoked) {
-    return { plan: 'basic', status: 'lapsed', currentPeriodEnd: expiresDate ?? now };
+    return { status: 'lapsed', billingInterval, currentPeriodEnd: expiresDate ?? now };
   }
 
   if (notificationType === 'DID_FAIL_TO_RENEW') {
-    return { plan: 'pro', status: 'grace_period', currentPeriodEnd: expiresDate };
+    return { status: 'grace_period', billingInterval, currentPeriodEnd: expiresDate };
   }
 
   if (notificationType === 'EXPIRED' || notificationType === 'GRACE_PERIOD_EXPIRED') {
-    return { plan: 'basic', status: 'lapsed', currentPeriodEnd: expiresDate ?? now };
+    return { status: 'lapsed', billingInterval, currentPeriodEnd: expiresDate ?? now };
   }
 
   const active = expiresDate === null || expiresDate.getTime() > now.getTime();
   return {
-    plan: active ? 'pro' : 'basic',
     status: active ? 'active' : 'lapsed',
+    billingInterval,
     currentPeriodEnd: expiresDate
   };
 }
@@ -185,9 +216,10 @@ export async function handleAppleVerifyTransaction(params: {
     const isRevoked = typeof decoded.revocationDate === 'number';
     row = await upsertBillingEntitlement(params.db, {
       userId: params.ctx.userId,
-      plan: existing?.plan ?? 'basic',
       source: existing?.source && existing.source !== 'none' ? existing.source : 'apple_iap',
       status: existing?.status ?? 'inactive',
+      billingInterval: existing?.billing_interval ?? null,
+      cancelAtPeriodEnd: Boolean(existing?.cancel_at_period_end),
       proUnlockedPermanently: !isRevoked,
       revokePermanentPro: isRevoked,
       appleProOriginalTransactionId: originalTransactionId,
@@ -197,9 +229,9 @@ export async function handleAppleVerifyTransaction(params: {
   } else {
     row = await upsertBillingEntitlement(params.db, {
       userId: params.ctx.userId,
-      plan: state.plan,
       source: 'apple_iap',
       status: state.status,
+      billingInterval: state.billingInterval,
       appleOriginalTransactionId: originalTransactionId,
       currentPeriodEnd: state.currentPeriodEnd,
       now
@@ -300,9 +332,10 @@ export async function handleAppleWebhook(params: {
       notificationType === 'REFUND';
     await upsertBillingEntitlement(params.db, {
       userId,
-      plan: existing?.plan ?? 'basic',
       source: existing?.source && existing.source !== 'none' ? existing.source : 'apple_iap',
       status: existing?.status ?? 'inactive',
+      billingInterval: existing?.billing_interval ?? null,
+      cancelAtPeriodEnd: Boolean(existing?.cancel_at_period_end),
       proUnlockedPermanently: !isRevoked,
       revokePermanentPro: isRevoked,
       appleProOriginalTransactionId: originalTransactionId,
@@ -320,9 +353,9 @@ export async function handleAppleWebhook(params: {
     }
     await upsertBillingEntitlement(params.db, {
       userId,
-      plan: state.plan,
       source: 'apple_iap',
       status: state.status,
+      billingInterval: state.billingInterval,
       appleOriginalTransactionId: originalTransactionId,
       currentPeriodEnd: state.currentPeriodEnd,
       now

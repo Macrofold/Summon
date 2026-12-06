@@ -34,27 +34,6 @@ struct SettingsView: View {
 }
 
 private struct SettingsThemedContent: View {
-    private enum SettingsTab: String, CaseIterable, Identifiable {
-        case appearance = "Appearance"
-        case shortcut = "Shortcut"
-        case general = "General"
-        case ai = "AI & Agents"
-        case storage = "Storage"
-        case account = "Account"
-
-        var id: String { rawValue }
-        var icon: String {
-            switch self {
-            case .appearance: return "paintpalette"
-            case .shortcut: return "command"
-            case .general: return "slider.horizontal.3"
-            case .ai: return "sparkles"
-            case .storage: return "lock.shield"
-            case .account: return "person.crop.circle"
-            }
-        }
-    }
-
     let store: CanvasStore
     let hotKeyManager: GlobalHotKeyManager
     @Binding var loginItemError: String?
@@ -136,6 +115,18 @@ private struct SettingsThemedContent: View {
             }
             .padding(20)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        .onAppear {
+            if let requested = store.requestedSettingsTab {
+                selectedTab = requested
+                store.requestedSettingsTab = nil
+            }
+        }
+        .onChange(of: store.requestedSettingsTab) { _, nextTab in
+            if let nextTab {
+                selectedTab = nextTab
+                store.requestedSettingsTab = nil
+            }
         }
         .frame(minWidth: 680, idealWidth: 740, minHeight: 600, idealHeight: 700)
         .background(resolvedTheme.panelSurface)

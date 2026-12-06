@@ -7,11 +7,10 @@ import {
   handleAppleWebhook,
   type AppleBillingVerifier
 } from '../src/billing/appleStoreKit';
-import { computeResolvedEntitlement, ensureInitialTrialIfEligible } from '../src/billing/entitlements';
+import { computeResolvedEntitlement, ensureEntitlementRow } from '../src/billing/entitlements';
 import {
   handleCreateStripeCheckout,
   handleStripeWebhook,
-  ProductionStripeGateway,
   type BillingSku,
   type StripeGateway
 } from '../src/billing/stripeBilling';
@@ -32,24 +31,22 @@ import { SYNC_QUOTAS, type AuthenticatedContext, type UserRow } from '../src/typ
 
 function makeFakeStripe(eventsByRawBody: Map<string, Stripe.Event>): {
   gateway: StripeGateway;
-  checkoutCalls: Array<{ mode?: string; sku?: BillingSku; priceId: string }>;
+  checkoutCalls: Array<{ sku: BillingSku }>;
 } {
-  const checkoutCalls: Array<{ mode?: string; sku?: BillingSku; priceId: string }> = [];
+  const checkoutCalls: Array<{ sku: BillingSku }> = [];
   const gateway: StripeGateway = {
-    getPriceId(sku) {
-      if (sku === 'pro_lifetime') return 'price_pro_29_onetime';
-      if (sku === 'cloud_sync_annual' || sku === 'annual') return 'price_sync_annual';
-      return 'price_sync_399_monthly';
-    },
     async createCheckoutSession(params) {
-      checkoutCalls.push({ mode: params.mode, sku: params.sku, priceId: params.priceId });
+      checkoutCalls.push({ sku: params.sku });
       return { url: `https://checkout.stripe.test/${params.sku}`, sessionId: 'cs_test_1' };
     },
     async createPortalSession() {
       return { url: 'https://billing.stripe.test/portal' };
     },
+    async getPaymentIntentReceiptUrl() {
+      return 'https://pay.stripe.test/receipts/test';
+    },
     async cancelSubscription() {},
-    verifyWebhookEvent(rawBody) {
+    async verifyWebhookEvent(rawBody) {
       const ev = eventsByRawBody.get(rawBody);
       if (!ev) throw new Error('Invalid sig');
       return ev;
@@ -59,7 +56,7 @@ function makeFakeStripe(eventsByRawBody: Map<string, Stripe.Event>): {
 }
 
 describe('EXP11: $29 One-Time Summon Pro + $3.99/mo Cloud Sync Entitlement Split', () => {
-  it('creates payment checkout for pro_lifetime, subscription checkout for cloud_sync_monthly, and preserves permanent Pro after sync cancellation', async () => {
+  it('creates checkout for pro_lifetime and cloud_sync_monthly, and preserves permanent Pro after sync cancellation', async () => {
     const db = new InMemoryDbPool();
     const userId = '11111111-1111-4111-8111-111111111111';
     const user: UserRow = {
@@ -68,8 +65,6 @@ describe('EXP11: $29 One-Time Summon Pro + $3.99/mo Cloud Sync Entitlement Split
       email_normalized: 'builder@example.com',
       email_verified: true,
       display_name: 'Builder',
-      trial_started_at: '2026-01-01T00:00:00Z',
-      trial_ends_at: '2026-01-15T00:00:00Z',
       storage_bytes_used: 0,
       created_at: '2026-01-01T00:00:00Z',
       updated_at: '2026-01-01T00:00:00Z'
@@ -91,7 +86,7 @@ describe('EXP11: $29 One-Time Summon Pro + $3.99/mo Cloud Sync Entitlement Split
       deviceName: 'Test Mac'
     };
 
-    // 1. Checkout for $29 one-time Pro unlock uses mode: 'payment'
+    // 1. Checkout for $29 one-time Pro unlock
     const proCheckout = await handleCreateStripeCheckout({
       db,
       stripe: gateway,
@@ -100,18 +95,16 @@ describe('EXP11: $29 One-Time Summon Pro + $3.99/mo Cloud Sync Entitlement Split
       body: { sku: 'pro_lifetime' }
     });
     expect(proCheckout.url).toContain('pro_lifetime');
-    expect(checkoutCalls[0]).toEqual({
-      mode: 'payment',
-      sku: 'pro_lifetime',
-      priceId: 'price_pro_29_onetime'
-    });
+    expect(checkoutCalls[0]).toEqual({ sku: 'pro_lifetime' });
 
     // 2. Webhook completes $29 one-time payment -> hasLocalPro = true, hasCloudSync = false!
     events.set('ev_pro', {
+      id: 'evt_pro_1',
       type: 'checkout.session.completed',
       data: {
         object: {
           mode: 'payment',
+          payment_status: 'paid',
           customer: 'cus_123',
           payment_intent: 'pi_pro_29',
           metadata: { summon_user_id: userId, summon_sku: 'pro_lifetime' }
@@ -132,12 +125,13 @@ describe('EXP11: $29 One-Time Summon Pro + $3.99/mo Cloud Sync Entitlement Split
       db.state.entitlements.find((e) => e.user_id === userId),
       new Date('2026-02-01T00:00:00Z')
     );
+    expect(ent.tier).toBe('pro');
     expect(ent.proUnlockedPermanently).toBe(true);
     expect(ent.hasLocalPro).toBe(true);
     expect(ent.hasCloudSync).toBe(false);
     expect(ent.isSyncAllowed).toBe(false);
 
-    // 3. Checkout for $3.99/mo Cloud Sync uses mode: 'subscription'
+    // 3. Checkout for $3.99/mo Cloud Sync
     await handleCreateStripeCheckout({
       db,
       stripe: gateway,
@@ -145,18 +139,16 @@ describe('EXP11: $29 One-Time Summon Pro + $3.99/mo Cloud Sync Entitlement Split
       ctx,
       body: { sku: 'cloud_sync_monthly' }
     });
-    expect(checkoutCalls[1]).toEqual({
-      mode: 'subscription',
-      sku: 'cloud_sync_monthly',
-      priceId: 'price_sync_399_monthly'
-    });
+    expect(checkoutCalls[1]).toEqual({ sku: 'cloud_sync_monthly' });
 
     // 4. Activate Cloud Sync subscription -> BOTH hasLocalPro and hasCloudSync are true
     events.set('ev_sync_start', {
+      id: 'evt_sync_start_1',
       type: 'checkout.session.completed',
       data: {
         object: {
           mode: 'subscription',
+          payment_status: 'paid',
           customer: 'cus_123',
           subscription: 'sub_sync_399',
           metadata: { summon_user_id: userId, summon_sku: 'cloud_sync_monthly' }
@@ -177,6 +169,7 @@ describe('EXP11: $29 One-Time Summon Pro + $3.99/mo Cloud Sync Entitlement Split
       db.state.entitlements.find((e) => e.user_id === userId),
       new Date('2026-02-05T00:00:00Z')
     );
+    expect(ent.tier).toBe('cloud_sync');
     expect(ent.proUnlockedPermanently).toBe(true);
     expect(ent.hasLocalPro).toBe(true);
     expect(ent.hasCloudSync).toBe(true);
@@ -184,6 +177,7 @@ describe('EXP11: $29 One-Time Summon Pro + $3.99/mo Cloud Sync Entitlement Split
 
     // 5. Cancel Cloud Sync subscription -> hasCloudSync becomes false, but proUnlockedPermanently & hasLocalPro REMAIN TRUE!
     events.set('ev_sync_cancel', {
+      id: 'evt_sync_cancel_1',
       type: 'customer.subscription.deleted',
       data: {
         object: {
@@ -208,11 +202,11 @@ describe('EXP11: $29 One-Time Summon Pro + $3.99/mo Cloud Sync Entitlement Split
       db.state.entitlements.find((e) => e.user_id === userId),
       new Date('2026-03-10T00:00:00Z')
     );
+    expect(ent.tier).toBe('pro');
     expect(ent.hasCloudSync).toBe(false);
     expect(ent.isSyncAllowed).toBe(false);
     expect(ent.proUnlockedPermanently).toBe(true);
     expect(ent.hasLocalPro).toBe(true);
-    expect(ent.hasStripeCustomer).toBe(true);
 
     // 6. Duplicate $29 Pro purchase is rejected with 409 PRO_ALREADY_UNLOCKED
     await expect(
@@ -227,6 +221,7 @@ describe('EXP11: $29 One-Time Summon Pro + $3.99/mo Cloud Sync Entitlement Split
 
     // 7. Full refund on the one-time Pro payment revokes proUnlockedPermanently cleanly
     events.set('ev_pro_refund', {
+      id: 'evt_pro_refund_1',
       type: 'charge.refunded',
       data: {
         object: {
@@ -251,19 +246,12 @@ describe('EXP11: $29 One-Time Summon Pro + $3.99/mo Cloud Sync Entitlement Split
       db.state.entitlements.find((e) => e.user_id === userId),
       new Date('2026-03-15T00:00:00Z')
     );
+    expect(ent.tier).toBe('free');
     expect(ent.proUnlockedPermanently).toBe(false);
     expect(ent.hasLocalPro).toBe(false);
   });
 
-  it('fails fast when proLifetimePriceId is missing, gates async unpaid sessions, and tolerates already-canceled Stripe sub on account deletion', async () => {
-    const prodStripe = new ProductionStripeGateway({
-      secretKey: 'sk_test_123',
-      webhookSecret: 'whsec_123',
-      proMonthlyPriceId: 'price_monthly',
-      proAnnualPriceId: 'price_annual'
-    });
-    expect(() => prodStripe.getPriceId('pro_lifetime')).toThrow(/proLifetimePriceId/);
-
+  it('gates async unpaid sessions and tolerates already-canceled Stripe sub on account deletion', async () => {
     const db = new InMemoryDbPool();
     const userId = '33333333-3333-4333-8333-333333333333';
     const now = new Date('2026-04-01T12:00:00Z');
@@ -273,8 +261,6 @@ describe('EXP11: $29 One-Time Summon Pro + $3.99/mo Cloud Sync Entitlement Split
       email_normalized: 'async@example.com',
       email_verified: true,
       display_name: 'Async User',
-      trial_started_at: '2026-01-01T00:00:00Z',
-      trial_ends_at: '2026-01-15T00:00:00Z',
       storage_bytes_used: 0,
       created_at: '2026-01-01T00:00:00Z',
       updated_at: '2026-01-01T00:00:00Z'
@@ -284,8 +270,9 @@ describe('EXP11: $29 One-Time Summon Pro + $3.99/mo Cloud Sync Entitlement Split
     const events = new Map<string, Stripe.Event>();
     const { gateway } = makeFakeStripe(events);
 
-    // Async payment (payment_status: 'unpaid') must NOT unlock Pro on checkout.session.completed
+    // Async payment (payment_status: 'unpaid') binds customer without unlocking Pro on checkout.session.completed
     events.set('ev_unpaid', {
+      id: 'evt_unpaid_1',
       type: 'checkout.session.completed',
       data: {
         object: {
@@ -305,10 +292,11 @@ describe('EXP11: $29 One-Time Summon Pro + $3.99/mo Cloud Sync Entitlement Split
       signatureHeader: 'sig_ok',
       now
     });
-    expect(db.state.entitlements.find((e) => e.user_id === userId)).toBeUndefined();
+    expect(db.state.entitlements.find((e) => e.user_id === userId)?.pro_unlocked_permanently).toBe(false);
 
     // Once checkout.session.async_payment_succeeded fires, Pro unlocks permanently
     events.set('ev_async_paid', {
+      id: 'evt_async_paid_1',
       type: 'checkout.session.async_payment_succeeded',
       data: {
         object: {
@@ -402,19 +390,20 @@ describe('EXP11: $29 One-Time Summon Pro + $3.99/mo Cloud Sync Entitlement Split
       email_normalized: 'sync@example.com',
       email_verified: true,
       display_name: 'Sync Tester',
-      trial_started_at: '2026-04-25T00:00:00Z',
-      trial_ends_at: '2026-05-09T00:00:00Z',
       storage_bytes_used: SYNC_QUOTAS.MAX_STORAGE_BYTES - 1_200,
       created_at: '2026-04-25T00:00:00Z',
       updated_at: '2026-04-25T00:00:00Z'
     });
     db.state.entitlements.push({
       user_id: userId,
-      plan: 'pro',
-      source: 'trial',
+      pro_unlocked_permanently: false,
+      stripe_pro_payment_intent_id: null,
+      source: 'stripe',
       status: 'active',
-      stripe_customer_id: null,
-      stripe_subscription_id: null,
+      billing_interval: 'monthly',
+      cancel_at_period_end: false,
+      stripe_customer_id: 'cus_sync',
+      stripe_subscription_id: 'sub_sync',
       apple_original_transaction_id: null,
       current_period_end: '2026-05-09T00:00:00Z',
       cloud_archive_until: '2026-08-07T00:00:00Z',
@@ -636,8 +625,6 @@ describe('EXP11: $29 One-Time Summon Pro + $3.99/mo Cloud Sync Entitlement Split
       email_normalized: 'hardened@example.com',
       email_verified: true,
       display_name: 'Hardened',
-      trial_started_at: null,
-      trial_ends_at: null,
       storage_bytes_used: 0,
       created_at: now.toISOString(),
       updated_at: now.toISOString()
@@ -656,7 +643,7 @@ describe('EXP11: $29 One-Time Summon Pro + $3.99/mo Cloud Sync Entitlement Split
       deviceName: 'Mac Studio'
     };
 
-    // H4: Separate Apple Pro lifetime tx ID vs Cloud Sync subscription tx ID + 14-day trial not forfeited after Pro purchase
+    // H4: Separate Apple Pro lifetime tx ID vs Cloud Sync subscription tx ID
     const appleVerifier: AppleBillingVerifier = {
       verifyTransaction: async (jws) => JSON.parse(jws),
       verifyNotification: async (jws) => JSON.parse(jws)
@@ -676,12 +663,9 @@ describe('EXP11: $29 One-Time Summon Pro + $3.99/mo Cloud Sync Entitlement Split
         })
       }
     });
-    // First verified /v1/me still grants the 14-day Cloud Sync trial even after $29 Pro was unlocked first!
-    const { entitlement: postTrialEnt } = await ensureInitialTrialIfEligible(db, user, now);
-    expect(postTrialEnt.source).toBe('trial');
-    expect(postTrialEnt.status).toBe('active');
-    expect(postTrialEnt.pro_unlocked_permanently).toBe(true);
-    expect(postTrialEnt.apple_pro_original_transaction_id).toBe('apple_pro_tx_1');
+    const postEnsureEnt = await ensureEntitlementRow(db, userId, now);
+    expect(postEnsureEnt.pro_unlocked_permanently).toBe(true);
+    expect(postEnsureEnt.apple_pro_original_transaction_id).toBe('apple_pro_tx_1');
 
     // Buying Apple Cloud Sync stores its subscription tx ID separately without clobbering apple_pro_original_transaction_id
     await handleAppleVerifyTransaction({
@@ -735,6 +719,7 @@ describe('EXP11: $29 One-Time Summon Pro + $3.99/mo Cloud Sync Entitlement Split
     const eventCreatedSec = Math.floor(now.getTime() / 1000);
     const annualEndSec = eventCreatedSec + 365 * 24 * 60 * 60;
     stripeEvents.set('ev_fail_initial', {
+      id: 'evt_fail_initial_1',
       type: 'invoice.payment_failed',
       created: eventCreatedSec,
       data: { object: { customer: 'cus_s', subscription: 'sub_s', billing_reason: 'subscription_create' } }
@@ -749,11 +734,13 @@ describe('EXP11: $29 One-Time Summon Pro + $3.99/mo Cloud Sync Entitlement Split
     expect(failInitialRes.updatedUserId).toBeNull();
 
     stripeEvents.set('ev_cs_annual', {
+      id: 'evt_cs_annual_1',
       type: 'checkout.session.completed',
       created: eventCreatedSec,
       data: {
         object: {
           mode: 'subscription',
+          payment_status: 'paid',
           customer: 'cus_s',
           subscription: 'sub_annual',
           metadata: { summon_user_id: uStripe, summon_sku: 'cloud_sync_annual' }
@@ -761,6 +748,7 @@ describe('EXP11: $29 One-Time Summon Pro + $3.99/mo Cloud Sync Entitlement Split
       }
     } as unknown as Stripe.Event);
     stripeEvents.set('ev_sub_annual', {
+      id: 'evt_sub_annual_1',
       type: 'customer.subscription.created',
       created: eventCreatedSec,
       data: {
@@ -779,17 +767,24 @@ describe('EXP11: $29 One-Time Summon Pro + $3.99/mo Cloud Sync Entitlement Split
     expect(new Date(stripeEnt.current_period_end!).getTime()).toBe(annualEndSec * 1000);
 
     // Repeated renewal invoice.payment_failed keeps the original 7-day grace deadline instead of extending forever
-    stripeEvents.set('ev_fail_renew', {
+    stripeEvents.set('ev_fail_renew_1', {
+      id: 'evt_fail_renew_1',
       type: 'invoice.payment_failed',
       created: eventCreatedSec + 100,
       data: { object: { customer: 'cus_s', subscription: 'sub_annual', billing_reason: 'subscription_cycle' } }
     } as unknown as Stripe.Event);
-    await handleStripeWebhook({ db, stripe: gateway, rawBody: 'ev_fail_renew', signatureHeader: 'sig_ok', now });
+    stripeEvents.set('ev_fail_renew_2', {
+      id: 'evt_fail_renew_2',
+      type: 'invoice.payment_failed',
+      created: eventCreatedSec + 200,
+      data: { object: { customer: 'cus_s', subscription: 'sub_annual', billing_reason: 'subscription_cycle' } }
+    } as unknown as Stripe.Event);
+    await handleStripeWebhook({ db, stripe: gateway, rawBody: 'ev_fail_renew_1', signatureHeader: 'sig_ok', now });
     const firstGraceEnd = db.state.entitlements.find((e) => e.user_id === uStripe)!.current_period_end;
     await handleStripeWebhook({
       db,
       stripe: gateway,
-      rawBody: 'ev_fail_renew',
+      rawBody: 'ev_fail_renew_2',
       signatureHeader: 'sig_ok',
       now: new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000)
     });
@@ -1082,28 +1077,31 @@ describe('EXP11: $29 One-Time Summon Pro + $3.99/mo Cloud Sync Entitlement Split
     expect(String(spilledExport.downloadUrl)).toContain(`exports/${userId}/`);
     expect(Number(spilledExport.byteSize)).toBeGreaterThan(4 * 1024 * 1024);
 
-    // H5: Expired 14-day active trial past cloud_archive_until is purged by nightlyCleanup along with user_preferences
-    const uExpiredTrial = '55555555-5555-4555-8555-555555555553';
+    // H5: Expired lapsed Cloud Sync archive past cloud_archive_until is purged by nightlyCleanup along with user_preferences
+    const uExpiredArchive = '55555555-5555-4555-8555-555555555553';
     db.state.users.push({
       ...user,
-      id: uExpiredTrial,
-      email: 'expiredtrial@example.com',
-      email_normalized: 'expiredtrial@example.com'
+      id: uExpiredArchive,
+      email: 'expiredarchive@example.com',
+      email_normalized: 'expiredarchive@example.com'
     });
     db.state.entitlements.push({
-      user_id: uExpiredTrial,
-      plan: 'pro',
-      source: 'trial',
-      status: 'active',
-      stripe_customer_id: null,
-      stripe_subscription_id: null,
+      user_id: uExpiredArchive,
+      pro_unlocked_permanently: false,
+      stripe_pro_payment_intent_id: null,
+      source: 'stripe',
+      status: 'lapsed',
+      billing_interval: 'monthly',
+      cancel_at_period_end: false,
+      stripe_customer_id: 'cus_expired',
+      stripe_subscription_id: 'sub_expired',
       apple_original_transaction_id: null,
       current_period_end: new Date(now.getTime() - 100 * 24 * 60 * 60 * 1000).toISOString(),
       cloud_archive_until: new Date(now.getTime() - 5 * 24 * 60 * 60 * 1000).toISOString(),
       updated_at: now.toISOString()
     });
     db.state.userPreferences.push({
-      user_id: uExpiredTrial,
+      user_id: uExpiredArchive,
       ergonomics: { snapToGrid: true },
       active_appearance: {},
       shortcuts_by_os: {},
@@ -1111,8 +1109,8 @@ describe('EXP11: $29 One-Time Summon Pro + $3.99/mo Cloud Sync Entitlement Split
       field_timestamps: {},
       updated_at: now.toISOString()
     });
-    const trialPurge = await runNightlyCleanup({ db, storage, now });
-    expect(trialPurge.purgedExpiredArchives).toBe(1);
-    expect(db.state.userPreferences.some((p) => p.user_id === uExpiredTrial)).toBe(false);
+    const archivePurge = await runNightlyCleanup({ db, storage, now });
+    expect(archivePurge.purgedExpiredArchives).toBe(1);
+    expect(db.state.userPreferences.some((p) => p.user_id === uExpiredArchive)).toBe(false);
   });
 });

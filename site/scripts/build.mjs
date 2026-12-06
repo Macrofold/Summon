@@ -32,6 +32,11 @@ for (const file of [...files, "assets", "stages"])
     filter: (source) => source !== join(root, 'assets/wallpapers'),
   });
 
+// Copy standalone static legal/brand assets (e.g. `/privacy` and `/summon-icon.png`) into the deploy root.
+for (const publicFile of ["privacy.html", "summon-icon.png"]) {
+  await cp(join(root, "public", publicFile), join(output, publicFile));
+}
+
 // One stylesheet avoids serial render-blocking requests. Only comments are removed;
 // selectors and declarations remain in their authored cascade order.
 const css = (

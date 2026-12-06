@@ -2,7 +2,7 @@
 
 - **Applies To:** macOS (App Store & Direct), Windows (Direct)
 - **Status:** Canonical Specification *(Implemented & automated-verified across macOS, Windows, and shared placeholder golden vectors; interactive desktop sign-off tracked in [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
-- **Tier:** **Pro** *(with non-destructive downgrade guarantees; see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
+- **Tier:** **All Tiers (Included in Summon Free)** *(see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
 - **Related Specs:** [Composable Card Outputs & Token Metrics](./composable-outputs-and-token-metrics.md), [AI Task Cards](../ai/ai-task-cards.md), [Snippet Cards & Composition](../cards/snippet-cards-and-composition.md), [Terminal Cards](../cards/terminal-cards.md), [Browser Cards](../cards/browser-cards.md), [Launcher & Macro Cards](../cards/launcher-and-macro-cards.md), [Overlay Lifecycle & Focus](../platform/overlay-lifecycle-and-focus.md)
 - **Related Research:** [Community Workflow Research §3.3](../../research/desktop-agent-and-hud-workflows.md#33-finding-7--inline-mad-libs-tag-pills--preset-switching)
 
@@ -166,5 +166,5 @@ Inside the Shared Card Editor (for Snippets, AI Tasks, Terminals, Browsers, and 
 
 | ID | Topic | Status | Decision |
 | --- | --- | --- | --- |
-| `OQ-COMP-01` | Existing `{{placeholder}}` cards & saved Presets after trial/entitlement change | **Resolved** | Non-destructive: existing cards and already-saved Presets continue resolving cleanly; authoring *new* placeholders or *new* Presets badges calmly as Pro ([Wave 1 Design](../../projects/composable-foundation-and-wave1-design.md)). |
+| `OQ-COMP-01` | Availability of `{{placeholder}}` cards & saved Presets across tiers | **Resolved** | Unlocked across **all tiers including Summon Free** (zero placeholder/Preset authoring gates; Free gates only total capacity at `1` workspace / `15` active cards per [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md)). |
 | `OQ-COMP-02` | Maximum distinct interactive placeholders & saved Presets per card | **Resolved** | Soft cap at `50` distinct interactive keys per run and `25` saved Presets per card ([Wave 1 Design §3.2](../../projects/composable-foundation-and-wave1-design.md#32-placeholder-tokenizer--ast-summonengineplaceholderengineswift--windowssrcsharedplaceholderenginets)). |

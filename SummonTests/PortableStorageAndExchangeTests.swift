@@ -470,9 +470,9 @@ final class PortableStorageAndExchangeTests: XCTestCase {
         let reloaded = CanvasStore(persistence: CanvasStorePersistence(baseDirectory: chainDir))
         XCTAssertTrue(reloaded.settings.customThemes.contains(where: { $0.name == "Linear Theme" }))
 
-        // Verify Basic tier pre-staging plan check catches over-cap imports before staging images
+        // Verify Summon Free pre-staging plan check catches over-cap imports before staging images
         reloaded.enforcePlanLimits = true
-        reloaded.syncMetadata.entitlement = EntitlementState(plan: .basic, source: .none, status: .inactive)
+        reloaded.syncMetadata.entitlement = EntitlementState()
         XCTAssertNotNil(reloaded.importPlanLimitViolation(for: inspected, mode: .importAsNewProfiles))
     }
 
@@ -487,8 +487,12 @@ final class PortableStorageAndExchangeTests: XCTestCase {
             emailVerified: true,
             displayName: "Pro"
         )
-        store.accountUIState = .activePro
-        store.syncMetadata.entitlement = EntitlementState(plan: .pro, source: .stripe, status: .active)
+        store.accountUIState = .activeCloudSync
+        store.syncMetadata.entitlement = EntitlementState(
+            source: .stripe,
+            status: .active,
+            currentPeriodEnd: Date().addingTimeInterval(86_400 * 30)
+        )
 
         let oldProfileId = store.activeProfileId
         let oldCard = store.createCard(ofType: .snippet, openInEditor: false)

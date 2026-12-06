@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { portalApi, type AccountProfile } from './api/client';
 import {
+  SESSION_KEY,
   getAccessToken,
   handleAuthCallback,
   isAuthConfigured,
@@ -24,28 +25,84 @@ const NAV_ITEMS = [
   { path: '/data', label: 'Data & Danger Zone' }
 ] as const;
 
+function checkoutHeading(search: string): { title: string; subtitle: string } | null {
+  const sku = new URLSearchParams(search).get('checkout');
+  switch (sku) {
+    case 'pro_lifetime':
+      return {
+        title: 'Sign in to unlock Summon Pro ($29 one-time)',
+        subtitle:
+          'Create or sign in to your Summon account so your permanent Pro unlock attaches cleanly to your devices.'
+      };
+    case 'cloud_sync_annual':
+      return {
+        title: 'Sign in to subscribe to Cloud Sync ($36/year)',
+        subtitle:
+          'Create or sign in to your Summon account to enable cross-device sync and 90-day Version History.'
+      };
+    case 'cloud_sync_monthly':
+      return {
+        title: 'Sign in to subscribe to Cloud Sync ($3.99/month)',
+        subtitle:
+          'Create or sign in to your Summon account to enable cross-device sync and 90-day Version History.'
+      };
+    default:
+      return null;
+  }
+}
+
 export function App() {
   const [pathname, setPathname] = useState<string>(() => window.location.pathname || '/');
+  const [search, setSearch] = useState<string>(() => window.location.search || '');
   const [profile, setProfile] = useState<AccountProfile | null>(null);
   const [profileRefreshTick, setProfileRefreshTick] = useState(0);
   const [isPreview, setIsPreview] = useState(false);
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
 
-  const navigate = useCallback((nextPath: string, preserveError = false) => {
-    if (window.location.pathname !== nextPath) {
-      window.history.pushState({}, '', nextPath);
+  const navigate = useCallback((nextUrl: string, preserveError = false) => {
+    const parsed = new URL(nextUrl, window.location.origin);
+    const nextPath = parsed.pathname || '/';
+    const nextSearch = parsed.search || '';
+    const full = `${nextPath}${nextSearch}`;
+    if (`${window.location.pathname}${window.location.search}` !== full) {
+      window.history.pushState({}, '', full);
     }
     if (!preserveError) {
       setAuthError(null);
     }
     setPathname(nextPath);
+    setSearch(nextSearch);
+  }, []);
+
+  const replaceUrl = useCallback((nextUrl: string) => {
+    const parsed = new URL(nextUrl, window.location.origin);
+    const nextPath = parsed.pathname || '/';
+    const nextSearch = parsed.search || '';
+    const full = `${nextPath}${nextSearch}`;
+    if (`${window.location.pathname}${window.location.search}` !== full) {
+      window.history.replaceState({}, '', full);
+    }
+    setPathname(nextPath);
+    setSearch(nextSearch);
   }, []);
 
   useEffect(() => {
-    const onPopState = () => setPathname(window.location.pathname || '/');
+    const onPopState = () => {
+      setPathname(window.location.pathname || '/');
+      setSearch(window.location.search || '');
+    };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === SESSION_KEY && !e.newValue) {
+        setProfile(null);
+      }
+    };
     window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      window.removeEventListener('storage', onStorage);
+    };
   }, []);
 
   useEffect(() => {
@@ -116,6 +173,8 @@ export function App() {
   }
 
   if (isAuthConfigured() && !getAccessToken() && !loading) {
+    const checkoutCopy = pathname === '/billing' ? checkoutHeading(search) : null;
+    const returnTo = `${pathname}${search}`;
     return (
       <main className="centered-page">
         <section className="auth-card">
@@ -125,10 +184,13 @@ export function App() {
             <span className="brand-badge">Account</span>
           </div>
           <div className="stack-sm">
-            <h1 className="page-title">Sign in to manage your account</h1>
+            <h1 className="page-title">
+              {checkoutCopy ? checkoutCopy.title : 'Sign in to manage your account'}
+            </h1>
             <p className="muted">
-              Manage linked sign-in methods, active devices, billing, and portable workspace
-              backups.
+              {checkoutCopy
+                ? checkoutCopy.subtitle
+                : 'Manage linked sign-in methods, active devices, billing, and portable workspace backups.'}
             </p>
           </div>
           {authError && (
@@ -140,7 +202,7 @@ export function App() {
             type="button"
             className="btn btn-primary"
             style={{ width: '100%' }}
-            onClick={() => void startAuthorize({ returnTo: pathname })}
+            onClick={() => void startAuthorize({ returnTo })}
           >
             Sign In or Create Account
           </button>
@@ -248,7 +310,12 @@ export function App() {
         ) : pathname === '/devices' ? (
           <DevicesPage />
         ) : pathname === '/billing' ? (
-          <BillingPage profile={profile} />
+          <BillingPage
+            profile={profile}
+            search={search}
+            onProfileChange={setProfile}
+            onReplaceUrl={replaceUrl}
+          />
         ) : pathname === '/data' ? (
           <DataDangerPage profile={profile} />
         ) : (

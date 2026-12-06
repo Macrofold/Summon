@@ -12,16 +12,17 @@ export interface NightlyCleanupSummary {
   purgedTrashWorkspaces: number;
   purgedExpiredArchives: number;
   prunedAppliedMutations: number;
+  prunedStripeEvents: number;
   purgedOrphanAssets: number;
 }
 
 /**
- * EventBridge scheduled nightly cleanup job:
+ * Cloudflare Workers Cron Trigger (`0 4 * * *`) nightly cleanup job:
  * 1. Prunes unpinned `card_revisions` older than 90 days (never touches pinned Named Versions).
  * 2. Purges Trash cards and workspaces older than 30 days.
  * 3. Purges cloud data for lapsed subscriptions whose 90-day `cloud_archive_until` window has elapsed.
- * 4. Prunes `applied_mutations` idempotency rows older than 7 days.
- * 5. Garbage-collects orphan S3 PNG assets unreferenced by any card OR any surviving revision snapshot.
+ * 4. Prunes `applied_mutations` (> 7 days) and `processed_stripe_events` (> 90 days).
+ * 5. Garbage-collects orphan R2 PNG assets unreferenced by any card OR any surviving revision snapshot.
  */
 export async function runNightlyCleanup(params: {
   db: DbPool;
@@ -167,8 +168,7 @@ export async function runNightlyCleanup(params: {
     );
   }
 
-  // 3. Purge expired 90-day read-only lapse archives (including expired 14-day trials whose status stayed 'active' in RDS)
-  // while leaving the Basic account and any permanent $29 Pro unlock intact.
+  // 3. Purge expired 90-day read-only lapse archives while leaving the Summon Free / permanent Pro account intact.
   const expiredArchiveUsers = await params.db.query<{ user_id: string }>(
     `/* query:cleanup.findExpiredLapseArchiveUsers */
      SELECT user_id FROM entitlements
@@ -215,7 +215,7 @@ export async function runNightlyCleanup(params: {
       );
       await tx.query(
         `/* query:cleanup.markArchivePurged */
-         UPDATE entitlements SET plan = 'basic', status = 'inactive', cloud_archive_until = NULL, updated_at = $2
+         UPDATE entitlements SET status = 'inactive', cloud_archive_until = NULL, updated_at = $2
          WHERE user_id = $1`,
         [row.user_id, now.toISOString()]
       );
@@ -227,16 +227,24 @@ export async function runNightlyCleanup(params: {
     });
   }
 
-  // 4. Prune idempotency log older than 7 days.
+  // 4. Prune idempotency logs (`applied_mutations` > 7d, `processed_stripe_events` > 90d).
   const prunedMutations = await params.db.query<{ mutation_id: string }>(
     `/* query:cleanup.pruneAppliedMutations */
      DELETE FROM applied_mutations WHERE applied_at < $1 RETURNING mutation_id`,
     [mutationCutoff.toISOString()]
   );
 
-  // 5. Garbage-collect orphan assets unreferenced by any surviving card (label image OR File Board vault) OR revision snapshot.
-  // Uses a set-based CTE + 1-hour upload grace window so in-flight presigned uploads are never deleted before card sync lands.
-  // Reads canonical `assetSha256` (with `vaultAssetHash` fallback) so macOS & Windows File Board vault assets are preserved.
+  const stripeEventCutoff = new Date(
+    now.getTime() - SYNC_QUOTAS.STRIPE_EVENTS_RETENTION_DAYS * DAY_MS
+  );
+  const prunedStripeEvents = await params.db.query<{ event_id: string }>(
+    `/* query:cleanup.pruneProcessedStripeEvents */
+     DELETE FROM processed_stripe_events WHERE processed_at < $1 RETURNING event_id`,
+    [stripeEventCutoff.toISOString()]
+  );
+
+  // 5. Garbage-collect orphan R2 assets unreferenced by any surviving card (label image OR File Board vault)
+  // OR revision snapshot, with a 1-hour upload grace window so in-flight presigned uploads never race.
   const orphanGraceCutoff = new Date(now.getTime() - ORPHAN_ASSET_GRACE_MS);
   const orphanAssets = await params.db.query<AssetRow>(
     `/* query:cleanup.findOrphanAssets */
@@ -314,6 +322,7 @@ export async function runNightlyCleanup(params: {
     purgedTrashWorkspaces: purgedWorkspaces.rows.length,
     purgedExpiredArchives: expiredArchiveUsers.rows.length,
     prunedAppliedMutations: prunedMutations.rows.length,
+    prunedStripeEvents: prunedStripeEvents.rows.length,
     purgedOrphanAssets
   };
 }

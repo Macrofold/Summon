@@ -1,6 +1,5 @@
-import { DecryptCommand, EncryptCommand, KMSClient } from '@aws-sdk/client-kms';
 import { SignJWT, importPKCS8 } from 'jose';
-import { loadJsonSecret, type BackendConfig } from '../config';
+import type { BackendConfig } from '../config';
 
 export interface AppleRevocationCredentials {
   teamId: string;
@@ -32,7 +31,7 @@ export interface Auth0ManagementService {
   sendVerificationEmail(auth0UserId: string): Promise<void>;
   deleteUser(auth0UserId: string): Promise<void>;
   encryptToken(plaintext: string): Promise<string>;
-  decryptToken(ciphertextBase64: string): Promise<string>;
+  decryptToken(ciphertext: string): Promise<string>;
 }
 
 /**
@@ -54,15 +53,51 @@ export async function mintAppleClientSecretJwt(
     .sign(privateKey);
 }
 
+/**
+ * Encrypts sensitive IdP refresh tokens at rest using Web Crypto `AES-256-GCM`
+ * with a fresh 12-byte random IV (`v1:<iv_base64>:<ciphertext_base64>`).
+ */
+export async function encryptTokenWithAesGcm(
+  plaintext: string,
+  keyBase64: string
+): Promise<string> {
+  const rawKey = Buffer.from(keyBase64, 'base64');
+  if (rawKey.byteLength !== 32) {
+    throw new Error('TOKEN_ENCRYPTION_KEY_BASE64 must decode to exactly 32 bytes (256-bit key).');
+  }
+  const cryptoKey = await crypto.subtle.importKey('raw', rawKey, 'AES-GCM', false, ['encrypt']);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const encoded = new TextEncoder().encode(plaintext);
+  const cipherBuf = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, cryptoKey, encoded);
+  return `v1:${Buffer.from(iv).toString('base64')}:${Buffer.from(cipherBuf).toString('base64')}`;
+}
+
+export async function decryptTokenWithAesGcm(
+  encodedPayload: string,
+  keyBase64: string
+): Promise<string> {
+  const parts = encodedPayload.split(':');
+  if (parts.length !== 3 || parts[0] !== 'v1') {
+    throw new Error('Invalid AES-GCM encrypted token format.');
+  }
+  const rawKey = Buffer.from(keyBase64, 'base64');
+  if (rawKey.byteLength !== 32) {
+    throw new Error('TOKEN_ENCRYPTION_KEY_BASE64 must decode to exactly 32 bytes (256-bit key).');
+  }
+  const cryptoKey = await crypto.subtle.importKey('raw', rawKey, 'AES-GCM', false, ['decrypt']);
+  const iv = Buffer.from(parts[1], 'base64');
+  const ciphertext = Buffer.from(parts[2], 'base64');
+  const plainBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, cryptoKey, ciphertext);
+  return new TextDecoder().decode(plainBuf);
+}
+
 export class ProductionAuth0ManagementService implements Auth0ManagementService {
   private readonly config: BackendConfig;
-  private readonly kms: KMSClient;
   private readonly fetchImpl: typeof fetch;
   private cachedM2mToken: { token: string; expiresAtMs: number } | null = null;
 
   constructor(config: BackendConfig, fetchImpl: typeof fetch = fetch) {
     this.config = config;
-    this.kms = new KMSClient({ region: config.awsRegion });
     this.fetchImpl = fetchImpl;
   }
 
@@ -71,23 +106,18 @@ export class ProductionAuth0ManagementService implements Auth0ManagementService 
       return this.cachedM2mToken.token;
     }
 
-    if (!this.config.auth0M2mSecretArn) {
-      throw new Error('AUTH0_M2M_SECRET_ARN is not configured.');
+    if (!this.config.auth0M2mClientId || !this.config.auth0M2mClientSecret) {
+      throw new Error('AUTH0_M2M_CLIENT_ID and AUTH0_M2M_CLIENT_SECRET are not configured.');
     }
-
-    const secret = await loadJsonSecret<{ clientId: string; clientSecret: string }>(
-      this.config.auth0M2mSecretArn,
-      this.config.awsRegion
-    );
 
     const response = await this.fetchImpl(`https://${this.config.auth0Domain}/oauth/token`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         grant_type: 'client_credentials',
-        client_id: secret.clientId,
-        client_secret: secret.clientSecret,
-        audience: `https://${this.config.auth0Domain}/api/v2/`
+        client_id: this.config.auth0M2mClientId,
+        client_secret: this.config.auth0M2mClientSecret,
+        audience: `https://${this.config.auth0CanonicalDomain}/api/v2/`
       })
     });
 
@@ -176,13 +206,12 @@ export class ProductionAuth0ManagementService implements Auth0ManagementService 
   }
 
   async revokeAppleRefreshToken(refreshToken: string): Promise<void> {
-    if (!this.config.appleSecretArn) {
-      throw new Error('APPLE_SECRET_ARN is not configured.');
+    if (!this.config.appleRevocationCredentialsJson) {
+      throw new Error('APPLE_REVOCATION_CREDENTIALS_JSON is not configured.');
     }
-    const creds = await loadJsonSecret<AppleRevocationCredentials>(
-      this.config.appleSecretArn,
-      this.config.awsRegion
-    );
+    const creds = JSON.parse(
+      this.config.appleRevocationCredentialsJson
+    ) as AppleRevocationCredentials;
     const clientSecret = await mintAppleClientSecretJwt(creds);
     const params = new URLSearchParams({
       client_id: creds.clientId,
@@ -224,39 +253,16 @@ export class ProductionAuth0ManagementService implements Auth0ManagementService 
   }
 
   async encryptToken(plaintext: string): Promise<string> {
-    if (!this.config.kmsKeyId) {
-      if (process.env.NODE_ENV === 'test' || process.env.VITEST === 'true') {
-        return Buffer.from(plaintext, 'utf8').toString('base64');
-      }
-      throw new Error('KMS_KEY_ID is required to encrypt stored OAuth refresh tokens.');
+    if (!this.config.tokenEncryptionKeyBase64) {
+      throw new Error('TOKEN_ENCRYPTION_KEY_BASE64 is not configured.');
     }
-    const out = await this.kms.send(
-      new EncryptCommand({
-        KeyId: this.config.kmsKeyId,
-        Plaintext: Buffer.from(plaintext, 'utf8')
-      })
-    );
-    if (!out.CiphertextBlob) {
-      throw new Error('KMS Encrypt returned empty CiphertextBlob.');
-    }
-    return Buffer.from(out.CiphertextBlob).toString('base64');
+    return encryptTokenWithAesGcm(plaintext, this.config.tokenEncryptionKeyBase64);
   }
 
-  async decryptToken(ciphertextBase64: string): Promise<string> {
-    if (!this.config.kmsKeyId) {
-      if (process.env.NODE_ENV === 'test' || process.env.VITEST === 'true') {
-        return Buffer.from(ciphertextBase64, 'base64').toString('utf8');
-      }
-      throw new Error('KMS_KEY_ID is required to decrypt stored OAuth refresh tokens.');
+  async decryptToken(ciphertext: string): Promise<string> {
+    if (!this.config.tokenEncryptionKeyBase64) {
+      throw new Error('TOKEN_ENCRYPTION_KEY_BASE64 is not configured.');
     }
-    const out = await this.kms.send(
-      new DecryptCommand({
-        CiphertextBlob: Buffer.from(ciphertextBase64, 'base64')
-      })
-    );
-    if (!out.Plaintext) {
-      throw new Error('KMS Decrypt returned empty Plaintext.');
-    }
-    return Buffer.from(out.Plaintext).toString('utf8');
+    return decryptTokenWithAesGcm(ciphertext, this.config.tokenEncryptionKeyBase64);
   }
 }

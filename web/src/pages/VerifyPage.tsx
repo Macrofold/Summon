@@ -21,8 +21,8 @@ export function VerifyPage({ onNavigate }: VerifyPageProps) {
             Email verified — you can return to Summon now
           </h1>
           <p className="muted">
-            Your email address is confirmed. Personal Cloud Sync and your 14-day Pro free trial are
-            ready across macOS and Windows.
+            Your email address is confirmed. Your Summon account is ready for Personal Cloud Sync
+            across macOS and Windows.
           </p>
         </div>
 

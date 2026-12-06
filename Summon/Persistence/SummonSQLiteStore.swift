@@ -110,7 +110,7 @@ public final class SummonSQLiteStore {
     private func migrateSchemaIfNeeded() throws {
         let version = try db.userVersion()
         if version >= Self.currentSchemaVersion {
-            // Idempotently ensure composable v1 tables/columns/indexes exist on local dev stores.
+            // Idempotently ensure composable v1 tables/columns/indexes and orthogonal entitlement columns exist on local stores.
             try ensureDevV1ExtensionsExist()
             return
         }
@@ -228,11 +228,12 @@ public final class SummonSQLiteStore {
                 developer_mode                    INTEGER NOT NULL DEFAULT 0,
                 sync_cursor                       INTEGER NOT NULL DEFAULT 0,
                 last_synced_at_ms                 INTEGER,
-                cached_plan                       TEXT NOT NULL DEFAULT 'basic',
+                cached_tier                       TEXT NOT NULL DEFAULT 'free',
                 cached_pro_unlocked               INTEGER NOT NULL DEFAULT 0,
-                cached_trial_ends_at_ms           INTEGER,
                 cached_entitlement_status         TEXT NOT NULL DEFAULT 'inactive',
                 cached_entitlement_source         TEXT NOT NULL DEFAULT 'none',
+                cached_billing_interval           TEXT,
+                cached_cancel_at_period_end       INTEGER NOT NULL DEFAULT 0,
                 cached_period_end_ms              INTEGER,
                 cached_archive_until_ms           INTEGER
             );
@@ -373,7 +374,10 @@ public final class SummonSQLiteStore {
         try ensureColumn("local_device_state", "custom_cli_agents_json", "TEXT NOT NULL DEFAULT '[]'")
         try ensureColumn("local_device_state", "has_completed_onboarding", "INTEGER NOT NULL DEFAULT 0")
         try ensureColumn("local_device_state", "developer_mode", "INTEGER NOT NULL DEFAULT 0")
+        try ensureColumn("local_device_state", "cached_tier", "TEXT NOT NULL DEFAULT 'free'")
         try ensureColumn("local_device_state", "cached_pro_unlocked", "INTEGER NOT NULL DEFAULT 0")
+        try ensureColumn("local_device_state", "cached_billing_interval", "TEXT")
+        try ensureColumn("local_device_state", "cached_cancel_at_period_end", "INTEGER NOT NULL DEFAULT 0")
         try ensureColumn("card_local_overrides", "bookmarks_by_key_json", "TEXT NOT NULL DEFAULT '{}'")
         try ensureColumn("card_local_overrides", "last_placeholder_values_json", "TEXT NOT NULL DEFAULT '{}'")
         try ensureColumn("card_local_overrides", "recent_placeholder_values_json", "TEXT NOT NULL DEFAULT '{}'")
@@ -671,8 +675,10 @@ public final class SummonSQLiteStore {
                    default_terminal_shell, terminal_ctrl_c_copies_selected, last_selected_profile_id,
                    hold_to_peek_enabled, hold_to_peek_ms, peek_shortcuts_by_os_json,
                    auto_switch_profiles, restore_pins_on_launch, custom_cli_agents_json, has_completed_onboarding,
-                   sync_cursor, last_synced_at_ms, cached_plan, cached_pro_unlocked, cached_trial_ends_at_ms,
-                   cached_entitlement_status, cached_entitlement_source, cached_period_end_ms, cached_archive_until_ms,
+                   sync_cursor, last_synced_at_ms, cached_tier, cached_pro_unlocked,
+                   cached_entitlement_status, cached_entitlement_source,
+                   cached_billing_interval, cached_cancel_at_period_end,
+                   cached_period_end_ms, cached_archive_until_ms,
                    developer_mode
             FROM local_device_state WHERE singleton_id = 1;
             """) { stmt in
@@ -700,14 +706,15 @@ public final class SummonSQLiteStore {
             let hasCompletedOnboarding = SQLiteDatabase.columnBool(stmt, index: 16)
             let syncCursor = SQLiteDatabase.columnInt64(stmt, index: 17) ?? 0
             let lastSyncedMs = SQLiteDatabase.columnInt64(stmt, index: 18)
-            let plan = AccountPlan(rawValue: SQLiteDatabase.columnString(stmt, index: 19) ?? "basic") ?? .basic
+            let _ = SQLiteDatabase.columnString(stmt, index: 19) // cached_tier (derived live on boot)
             let proUnlocked = SQLiteDatabase.columnBool(stmt, index: 20)
-            let trialEndsMs = SQLiteDatabase.columnInt64(stmt, index: 21)
-            let entStatus = EntitlementStatus(rawValue: SQLiteDatabase.columnString(stmt, index: 22) ?? "inactive") ?? .inactive
-            let entSource = EntitlementSource(rawValue: SQLiteDatabase.columnString(stmt, index: 23) ?? "none") ?? .none
-            let periodEndMs = SQLiteDatabase.columnInt64(stmt, index: 24)
-            let archiveUntilMs = SQLiteDatabase.columnInt64(stmt, index: 25)
-            let developerMode = SQLiteDatabase.columnBool(stmt, index: 26)
+            let entStatus = EntitlementStatus(rawValue: SQLiteDatabase.columnString(stmt, index: 21) ?? "inactive") ?? .inactive
+            let entSource = EntitlementSource(rawValue: SQLiteDatabase.columnString(stmt, index: 22) ?? "none") ?? .none
+            let billingInterval = SQLiteDatabase.columnString(stmt, index: 23).flatMap(BillingInterval.init(rawValue:))
+            let cancelAtPeriodEnd = SQLiteDatabase.columnBool(stmt, index: 24)
+            let periodEndMs = SQLiteDatabase.columnInt64(stmt, index: 25)
+            let archiveUntilMs = SQLiteDatabase.columnInt64(stmt, index: 26)
+            let developerMode = SQLiteDatabase.columnBool(stmt, index: 27)
 
             let local = LocalDeviceSettings(
                 schemaVersion: LocalDeviceSettings.currentSchemaVersion,
@@ -737,11 +744,14 @@ public final class SummonSQLiteStore {
                 syncCursor: syncCursor,
                 lastSyncedAtMs: lastSyncedMs,
                 entitlement: EntitlementState(
-                    plan: plan,
+                    // Derive live `tier` from `proUnlockedPermanently` + `currentPeriodEnd > now` so an
+                    // offline-expired Cloud Sync subscription never retains a stale `.cloudSync` tier on boot.
+                    tier: nil,
+                    proUnlockedPermanently: proUnlocked,
                     source: entSource,
                     status: entStatus,
-                    proUnlockedPermanently: proUnlocked,
-                    trialEndsAt: trialEndsMs.map(Self.date(fromMs:)),
+                    billingInterval: billingInterval,
+                    cancelAtPeriodEnd: cancelAtPeriodEnd,
                     currentPeriodEnd: periodEndMs.map(Self.date(fromMs:)),
                     cloudArchiveUntil: archiveUntilMs.map(Self.date(fromMs:))
                 )
@@ -1506,10 +1516,12 @@ public final class SummonSQLiteStore {
                     default_terminal_shell, terminal_ctrl_c_copies_selected, last_selected_profile_id,
                     hold_to_peek_enabled, hold_to_peek_ms, peek_shortcuts_by_os_json,
                     auto_switch_profiles, restore_pins_on_launch, custom_cli_agents_json, has_completed_onboarding,
-                    sync_cursor, last_synced_at_ms, cached_plan, cached_pro_unlocked, cached_trial_ends_at_ms,
-                    cached_entitlement_status, cached_entitlement_source, cached_period_end_ms, cached_archive_until_ms,
+                    sync_cursor, last_synced_at_ms, cached_tier, cached_pro_unlocked,
+                    cached_entitlement_status, cached_entitlement_source,
+                    cached_billing_interval, cached_cancel_at_period_end,
+                    cached_period_end_ms, cached_archive_until_ms,
                     developer_mode
-                ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(singleton_id) DO UPDATE SET
                     device_id = excluded.device_id,
                     owner_user_id = excluded.owner_user_id,
@@ -1530,11 +1542,12 @@ public final class SummonSQLiteStore {
                     has_completed_onboarding = excluded.has_completed_onboarding,
                     sync_cursor = excluded.sync_cursor,
                     last_synced_at_ms = excluded.last_synced_at_ms,
-                    cached_plan = excluded.cached_plan,
+                    cached_tier = excluded.cached_tier,
                     cached_pro_unlocked = excluded.cached_pro_unlocked,
-                    cached_trial_ends_at_ms = excluded.cached_trial_ends_at_ms,
                     cached_entitlement_status = excluded.cached_entitlement_status,
                     cached_entitlement_source = excluded.cached_entitlement_source,
+                    cached_billing_interval = excluded.cached_billing_interval,
+                    cached_cancel_at_period_end = excluded.cached_cancel_at_period_end,
                     cached_period_end_ms = excluded.cached_period_end_ms,
                     cached_archive_until_ms = excluded.cached_archive_until_ms,
                     developer_mode = excluded.developer_mode;
@@ -1558,11 +1571,12 @@ public final class SummonSQLiteStore {
                 .integer(local.hasCompletedOnboarding ? 1 : 0),
                 .integer(meta.syncCursor),
                 meta.lastSyncedAtMs.map(SQLiteValue.integer) ?? .null,
-                .text(meta.entitlement.plan.rawValue),
+                .text(meta.entitlement.tier.rawValue),
                 .integer(meta.entitlement.proUnlockedPermanently ? 1 : 0),
-                meta.entitlement.trialEndsAt.map { .integer(Self.ms(from: $0)) } ?? .null,
                 .text(meta.entitlement.status.rawValue),
                 .text(meta.entitlement.source.rawValue),
+                meta.entitlement.billingInterval.map { .text($0.rawValue) } ?? .null,
+                .integer(meta.entitlement.cancelAtPeriodEnd ? 1 : 0),
                 meta.entitlement.currentPeriodEnd.map { .integer(Self.ms(from: $0)) } ?? .null,
                 meta.entitlement.cloudArchiveUntil.map { .integer(Self.ms(from: $0)) } ?? .null,
                 .integer(local.developerMode ? 1 : 0)
@@ -1624,11 +1638,12 @@ public final class SummonSQLiteStore {
                 shortcut_local_override = ?,
                 sync_cursor = ?,
                 last_synced_at_ms = ?,
-                cached_plan = ?,
+                cached_tier = ?,
                 cached_pro_unlocked = ?,
-                cached_trial_ends_at_ms = ?,
                 cached_entitlement_status = ?,
                 cached_entitlement_source = ?,
+                cached_billing_interval = ?,
+                cached_cancel_at_period_end = ?,
                 cached_period_end_ms = ?,
                 cached_archive_until_ms = ?
             WHERE singleton_id = 1;
@@ -1638,11 +1653,12 @@ public final class SummonSQLiteStore {
             .integer(meta.shortcutLocalOverride ? 1 : 0),
             .integer(meta.syncCursor),
             meta.lastSyncedAtMs.map(SQLiteValue.integer) ?? .null,
-            .text(meta.entitlement.plan.rawValue),
+            .text(meta.entitlement.tier.rawValue),
             .integer(meta.entitlement.proUnlockedPermanently ? 1 : 0),
-            meta.entitlement.trialEndsAt.map { .integer(Self.ms(from: $0)) } ?? .null,
             .text(meta.entitlement.status.rawValue),
             .text(meta.entitlement.source.rawValue),
+            meta.entitlement.billingInterval.map { .text($0.rawValue) } ?? .null,
+            .integer(meta.entitlement.cancelAtPeriodEnd ? 1 : 0),
             meta.entitlement.currentPeriodEnd.map { .integer(Self.ms(from: $0)) } ?? .null,
             meta.entitlement.cloudArchiveUntil.map { .integer(Self.ms(from: $0)) } ?? .null
         ])

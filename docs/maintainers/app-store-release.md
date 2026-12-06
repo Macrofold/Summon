@@ -18,10 +18,10 @@ Automated pre-flight verification (`REL01`) and submission-doc reconciliation (`
 
 ### `REL02` — Apple Developer Signing, Privacy Policy Hosting and Upload
 - [ ] **Open — Human/account-gated (requires Apple Developer Program enrollment & `TEAM_ID`).**
-  - [ ] Sign in under **Xcode → Settings → Accounts** and confirm 10-char `TEAM_ID` and registered Bundle ID (`com.summon.app` or custom).
+  - [ ] Complete Apple Developer Program Organization enrollment for **Macrofold LLC** (`Enrollment ID: S3HM6AH8A5`, submitted with D-U-N-S `149141406`; Apple requested photo ID, sole-member verification, and NY Articles of Organization on `2026-12-06`), pay `$99/yr` once approved, sign in under **Xcode → Settings → Accounts**, and confirm 10-char `TEAM_ID` and registered Bundle ID (`com.summon.app` or custom).
   - [ ] Run `./scripts/release_app_store.sh --team-id <TEAM_ID> --upload` (or Archive → Validate App → Distribute in Xcode Organizer) and confirm `${TEAM_ID}.com.summon.shared` assertion passes.
   - [ ] Complete [`STO02`](storage-and-unification.md#sto02--live-signed-cross-app-app-group-verification) signed cross-app App Group check alongside signed `SummonDirect`.
-  - [ ] Host `AppStore/Metadata/privacy_policy.html` at a public HTTPS URL and enter listing copy, Privacy Policy URL, Nutrition Label (`Data Collection: No`, `Tracking: No`), Review Notes and 4 screenshots in App Store Connect.
+  - [ ] Enter listing copy, Privacy Policy URL (`https://getsummon.app/privacy` — live on Cloudflare `2026-12-06` from `AppStore/Metadata/privacy_policy.html`), Nutrition Label (`Data Collection: No`, `Tracking: No`), Review Notes and 4 screenshots in App Store Connect.
 
 ### `REL03` — Pre-Submission Human macOS Interactive Checks
 - [ ] **Open — Human verification on physical macOS environments.**

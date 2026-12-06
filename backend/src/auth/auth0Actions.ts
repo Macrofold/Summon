@@ -57,6 +57,7 @@ export function evaluatePreHijackingPolicy(input: {
     provider: string;
     providerSub: string;
     emailVerified: boolean;
+    hasPaidEntitlement?: boolean;
   }>;
 }): PreHijackingDecision {
   const otherProviderMatches = input.existingSameEmailUsers.filter(
@@ -66,12 +67,12 @@ export function evaluatePreHijackingPolicy(input: {
     return { action: 'allow' };
   }
 
-  const verifiedOther = otherProviderMatches.find((u) => u.emailVerified);
-  if (verifiedOther) {
-    // Never silently merge across providers — require explicit password/primary login + link confirmation.
+  const protectedOther = otherProviderMatches.find((u) => u.emailVerified || u.hasPaidEntitlement);
+  if (protectedOther) {
+    // Never silently merge or overwrite an existing verified OR paid account.
     return {
       action: 'require_explicit_link',
-      existingUserId: verifiedOther.userId,
+      existingUserId: protectedOther.userId,
       errorCode: 'account_link_required'
     };
   }
@@ -135,7 +136,7 @@ exports.onExecutePreUserRegistration = async (event, api) => {
 /**
  * Deployable Auth0 Post-Login Action source (Node 22).
  * Injects Summon custom claims (`email`, `email_verified`, `auth_time`) into the access JWT
- * so the API Lambda verifies email & 5-minute fresh auth locally in RAM without calling /userinfo.
+ * so the Cloudflare Worker API verifies email & 5-minute fresh auth locally without calling /userinfo.
  */
 export const AUTH0_POST_LOGIN_ACTION_JS = `
 exports.onExecutePostLogin = async (event, api) => {

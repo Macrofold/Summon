@@ -7,16 +7,21 @@ public enum CardSyncMode: String, Codable, CaseIterable, Hashable, Sendable {
     case localOnly = "local_only"
 }
 
-public enum AccountPlan: String, Codable, CaseIterable, Hashable, Sendable {
-    case basic
+public enum PlanTier: String, Codable, CaseIterable, Hashable, Sendable {
+    case free
     case pro
+    case cloudSync = "cloud_sync"
 }
 
 public enum EntitlementSource: String, Codable, CaseIterable, Hashable, Sendable {
     case none
-    case trial
     case appleIAP = "apple_iap"
     case stripe
+}
+
+public enum BillingInterval: String, Codable, CaseIterable, Hashable, Sendable {
+    case monthly
+    case annual
 }
 
 public enum EntitlementStatus: String, Codable, CaseIterable, Hashable, Sendable {
@@ -26,115 +31,164 @@ public enum EntitlementStatus: String, Codable, CaseIterable, Hashable, Sendable
     case inactive
 }
 
+/// Orthogonal entitlement state mirroring `ResolvedEntitlement` in `shared/sync-contract/sync-wire-v1.schema.json`:
+/// - `hasLocalPro`: unlocks unlimited local workspaces/cards and 500 local card revisions (granted by `$29` permanent Pro OR active Cloud Sync).
+/// - `hasCloudSync`: unlocks cross-device Cloud Sync, 90-day cloud Version History, and 200 pinned Named Versions.
+/// Cancelling or lapsing Cloud Sync never clears `proUnlockedPermanently`.
 public struct EntitlementState: Codable, Equatable, Hashable, Sendable {
-    public var plan: AccountPlan
+    public var tier: PlanTier
+    public var hasLocalPro: Bool
+    public var hasCloudSync: Bool
+    public var proUnlockedPermanently: Bool
     public var source: EntitlementSource
     public var status: EntitlementStatus
-    public var proUnlockedPermanently: Bool
-    public var hasStripeCustomer: Bool
-    public var serverHasLocalPro: Bool?
-    public var serverHasCloudSync: Bool?
-    public var trialEndsAt: Date?
+    public var billingInterval: BillingInterval?
+    public var cancelAtPeriodEnd: Bool
     public var currentPeriodEnd: Date?
     public var cloudArchiveUntil: Date?
 
-    private enum CodingKeys: String, CodingKey {
-        case plan, source, status, proUnlockedPermanently, hasStripeCustomer
-        case serverHasLocalPro = "hasLocalPro"
-        case serverHasCloudSync = "hasCloudSync"
-        case trialEndsAt, currentPeriodEnd, cloudArchiveUntil
-    }
-
     public init(
-        plan: AccountPlan = .basic,
+        tier: PlanTier? = nil,
+        hasLocalPro: Bool? = nil,
+        hasCloudSync: Bool? = nil,
+        proUnlockedPermanently: Bool = false,
         source: EntitlementSource = .none,
         status: EntitlementStatus = .inactive,
-        proUnlockedPermanently: Bool = false,
-        hasStripeCustomer: Bool = false,
-        serverHasLocalPro: Bool? = nil,
-        serverHasCloudSync: Bool? = nil,
-        trialEndsAt: Date? = nil,
+        billingInterval: BillingInterval? = nil,
+        cancelAtPeriodEnd: Bool = false,
         currentPeriodEnd: Date? = nil,
-        cloudArchiveUntil: Date? = nil
+        cloudArchiveUntil: Date? = nil,
+        now: Date = Date()
     ) {
-        self.plan = plan
+        let periodValid = currentPeriodEnd.map { $0 > now } ?? true
+        let computedCloudSync = hasCloudSync ?? (
+            (source == .stripe || source == .appleIAP)
+                && (status == .active || status == .gracePeriod)
+                && periodValid
+        )
+        let computedLocalPro = hasLocalPro ?? (proUnlockedPermanently || computedCloudSync)
+        let computedTier: PlanTier = tier ?? (computedCloudSync ? .cloudSync : (computedLocalPro ? .pro : .free))
+
+        self.tier = computedTier
+        self.hasLocalPro = computedLocalPro
+        self.hasCloudSync = computedCloudSync
+        self.proUnlockedPermanently = proUnlockedPermanently
         self.source = source
         self.status = status
-        self.proUnlockedPermanently = proUnlockedPermanently
-        self.hasStripeCustomer = hasStripeCustomer
-        self.serverHasLocalPro = serverHasLocalPro
-        self.serverHasCloudSync = serverHasCloudSync
-        self.trialEndsAt = trialEndsAt
+        self.billingInterval = billingInterval
+        self.cancelAtPeriodEnd = cancelAtPeriodEnd
         self.currentPeriodEnd = currentPeriodEnd
         self.cloudArchiveUntil = cloudArchiveUntil
     }
 
+    private enum CodingKeys: String, CodingKey {
+        case tier
+        case hasLocalPro
+        case hasCloudSync
+        case proUnlockedPermanently
+        case source
+        case status
+        case billingInterval
+        case cancelAtPeriodEnd
+        case currentPeriodEnd
+        case cloudArchiveUntil
+    }
+
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.plan = try c.decodeIfPresent(AccountPlan.self, forKey: .plan) ?? .basic
-        self.source = try c.decodeIfPresent(EntitlementSource.self, forKey: .source) ?? .none
-        self.status = try c.decodeIfPresent(EntitlementStatus.self, forKey: .status) ?? .inactive
-        self.proUnlockedPermanently = try c.decodeIfPresent(Bool.self, forKey: .proUnlockedPermanently) ?? false
-        self.hasStripeCustomer = try c.decodeIfPresent(Bool.self, forKey: .hasStripeCustomer) ?? false
-        self.serverHasLocalPro = try c.decodeIfPresent(Bool.self, forKey: .serverHasLocalPro)
-        self.serverHasCloudSync = try c.decodeIfPresent(Bool.self, forKey: .serverHasCloudSync)
-        self.trialEndsAt = try c.decodeIfPresent(Date.self, forKey: .trialEndsAt)
-        self.currentPeriodEnd = try c.decodeIfPresent(Date.self, forKey: .currentPeriodEnd)
-        self.cloudArchiveUntil = try c.decodeIfPresent(Date.self, forKey: .cloudArchiveUntil)
-    }
+        let decodedProPermanent = (try? c.decode(Bool.self, forKey: .proUnlockedPermanently)) ?? false
+        let decodedSource = (try? c.decode(EntitlementSource.self, forKey: .source)) ?? .none
+        let decodedStatus = (try? c.decode(EntitlementStatus.self, forKey: .status)) ?? .inactive
+        let decodedInterval = try? c.decodeIfPresent(BillingInterval.self, forKey: .billingInterval)
+        let decodedCancel = (try? c.decode(Bool.self, forKey: .cancelAtPeriodEnd)) ?? false
+        let decodedPeriodEnd = try? c.decodeIfPresent(Date.self, forKey: .currentPeriodEnd)
+        let decodedArchiveUntil = try? c.decodeIfPresent(Date.self, forKey: .cloudArchiveUntil)
+        let decodedHasCloudSync = try? c.decodeIfPresent(Bool.self, forKey: .hasCloudSync)
+        let decodedHasLocalPro = try? c.decodeIfPresent(Bool.self, forKey: .hasLocalPro)
+        let decodedTier = try? c.decodeIfPresent(PlanTier.self, forKey: .tier)
 
-    public var isTrialActive: Bool {
-        source == .trial && (trialEndsAt.map { $0 > Date() } ?? false)
-    }
-
-    /// True whenever Personal Cloud Sync ($3.99/mo subscription or active 14-day trial) is active.
-    public var hasCloudSync: Bool {
-        if source == .trial && !isTrialActive {
-            return false
-        }
-        if let serverHasCloudSync {
-            return serverHasCloudSync
-        }
-        if isTrialActive { return true }
-        return plan == .pro && (status == .active || status == .gracePeriod)
-    }
-
-    /// True whenever local Pro features ($29 one-time unlock, active trial, or active Cloud Sync) are unlocked.
-    public var hasLocalPro: Bool {
-        if source == .trial && !isTrialActive {
-            return proUnlockedPermanently
-        }
-        if let serverHasLocalPro {
-            return serverHasLocalPro || proUnlockedPermanently
-        }
-        return proUnlockedPermanently || hasCloudSync
-    }
-
-    /// Compatibility helper used by Cloud Sync and plan-limit checks.
-    public var isProOrTrial: Bool {
-        hasCloudSync
-    }
-
-    public var remainingTrialDays: Int? {
-        guard source == .trial, let trialEndsAt, trialEndsAt > Date() else { return nil }
-        let seconds = trialEndsAt.timeIntervalSinceNow
-        return max(1, Int(ceil(seconds / 86_400.0)))
+        self.init(
+            tier: decodedTier,
+            hasLocalPro: decodedHasLocalPro,
+            hasCloudSync: decodedHasCloudSync,
+            proUnlockedPermanently: decodedProPermanent,
+            source: decodedSource,
+            status: decodedStatus,
+            billingInterval: decodedInterval,
+            cancelAtPeriodEnd: decodedCancel,
+            currentPeriodEnd: decodedPeriodEnd,
+            cloudArchiveUntil: decodedArchiveUntil
+        )
     }
 }
 
-public enum BasicLimitKind: Equatable, Hashable, Sendable {
+public enum PlanLimitKind: Equatable, Hashable, Sendable {
     case workspaces(limit: Int)
     case cards(limit: Int)
-
-    public static let maxBasicWorkspaces = 3
-    public static let maxBasicCards = 50
 
     public var headline: String {
         switch self {
         case .workspaces(let limit):
-            return "You've reached the Basic limit (\(limit) workspaces)"
+            return "You've reached the Summon Free limit (\(limit) \(limit == 1 ? "workspace" : "workspaces"))"
         case .cards(let limit):
-            return "You've reached the Basic limit (\(limit) cards)"
+            return "You've reached the Summon Free limit (\(limit) cards)"
+        }
+    }
+}
+
+/// Pure World capacity policy verified identically across macOS and Windows against
+/// `shared/sync-contract/plan-capacity-vectors.json`.
+/// Zero feature, card-type, theme, or appearance gates — capacity limits apply ONLY to total active workspaces & cards.
+public enum PlanCapacityPolicy {
+    public static let maxFreeWorkspaces = 1
+    public static let maxFreeCards = 15
+
+    public static func evaluate(
+        hasLocalPro: Bool,
+        enforcePlanLimits: Bool,
+        activeWorkspaces: Int,
+        activeCards: Int,
+        addWorkspaces: Int = 0,
+        addCards: Int = 0
+    ) -> PlanLimitKind? {
+        guard enforcePlanLimits && !hasLocalPro else { return nil }
+        if addWorkspaces > 0 && activeWorkspaces + addWorkspaces > maxFreeWorkspaces {
+            return .workspaces(limit: maxFreeWorkspaces)
+        }
+        if addCards > 0 && activeCards + addCards > maxFreeCards {
+            return .cards(limit: maxFreeCards)
+        }
+        return nil
+    }
+
+    /// True when the local workspace holds only a single empty default board so importing a 1-workspace
+    /// Starter Board or `.summon.json` replaces it cleanly in place under the 1-workspace Free cap.
+    public static func shouldReplaceEmptySingleWorkspace(
+        profileCount: Int,
+        activeCardCount: Int,
+        zoneCount: Int = 0
+    ) -> Bool {
+        profileCount == 1 && activeCardCount == 0 && zoneCount == 0
+    }
+}
+
+public enum SettingsTab: String, CaseIterable, Identifiable, Hashable, Sendable {
+    case appearance = "Appearance"
+    case shortcut = "Shortcut"
+    case general = "General"
+    case ai = "AI & Agents"
+    case storage = "Storage"
+    case account = "Account"
+
+    public var id: String { rawValue }
+    public var icon: String {
+        switch self {
+        case .appearance: return "paintpalette"
+        case .shortcut: return "command"
+        case .general: return "slider.horizontal.3"
+        case .ai: return "sparkles"
+        case .storage: return "lock.shield"
+        case .account: return "person.crop.circle"
         }
     }
 }
@@ -144,8 +198,9 @@ public enum BasicLimitKind: Equatable, Hashable, Sendable {
 public enum AccountUIState: Equatable, Sendable {
     case signedOut
     case verificationPending
-    case activePro
-    case syncPausedBasic
+    case activeCloudSync
+    case localProOnly
+    case freeOrLapsed
     case sessionExpired
 }
 

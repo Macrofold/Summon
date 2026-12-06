@@ -35,7 +35,7 @@ extension CanvasStore {
 
     public var canRunCloudSync: Bool {
         guard let user = signedInUser, user.emailVerified else { return false }
-        guard accountUIState == .activePro else { return false }
+        guard accountUIState == .activeCloudSync else { return false }
         return syncMetadata.entitlement.hasCloudSync
     }
 
@@ -212,9 +212,10 @@ extension CanvasStore {
             pendingRevisions.removeAll()
         }
         if !pendingRevisionPruneCardIds.isEmpty {
-            let isPro = syncMetadata.entitlement.hasLocalPro
-            let keepCount = isPro ? 500 : VersionHistoryRecorder.basicLocalRetentionCount
-            let maxAgeMs: Int64? = isPro ? (90 * 86_400 * 1000) : nil
+            let hasLocalPro = syncMetadata.entitlement.hasLocalPro
+            let hasCloudSync = syncMetadata.entitlement.hasCloudSync
+            let keepCount = hasLocalPro ? 500 : VersionHistoryRecorder.basicLocalRetentionCount
+            let maxAgeMs: Int64? = hasCloudSync ? (90 * 86_400 * 1000) : nil
             batch.pruneUnpinnedRevisionsForCardIds = pendingRevisionPruneCardIds.map { ($0, keepCount, maxAgeMs) }
             pendingRevisionPruneCardIds.removeAll()
         }
@@ -611,7 +612,7 @@ extension CanvasStore {
     }
 
     @discardableResult
-    public func duplicateRevisionAsNewCard(_ revision: CardRevisionRecord) -> Result<Card, BasicLimitReachedError> {
+    public func duplicateRevisionAsNewCard(_ revision: CardRevisionRecord) -> Result<Card, PlanLimitReachedError> {
         switch tryCreateCard(ofType: revision.snapshot.cardType, openInEditor: false) {
         case .failure(let err):
             return .failure(err)
@@ -680,8 +681,14 @@ extension CanvasStore {
         let decoder = Self.compactDecoder
         switch item.itemType {
         case .card:
-            if enforcePlanLimits && !hasLocalProEntitlement && totalCardCount >= BasicLimitKind.maxBasicCards {
-                activeBasicLimitPrompt = .cards(limit: BasicLimitKind.maxBasicCards)
+            if let violation = PlanCapacityPolicy.evaluate(
+                hasLocalPro: syncMetadata.entitlement.hasLocalPro,
+                enforcePlanLimits: enforcePlanLimits,
+                activeWorkspaces: profiles.count,
+                activeCards: totalCardCount,
+                addCards: 1
+            ) {
+                activePlanLimitPrompt = violation
                 return false
             }
             guard let restored = try? decoder.decode(Card.self, from: Data(item.snapshotJSON.utf8)) else {
@@ -713,15 +720,16 @@ extension CanvasStore {
             guard let bundle = try? decoder.decode(TrashProfileBundle.self, from: Data(item.snapshotJSON.utf8)) else {
                 return false
             }
-            if enforcePlanLimits && !hasLocalProEntitlement {
-                if profiles.count + 1 > BasicLimitKind.maxBasicWorkspaces {
-                    activeBasicLimitPrompt = .workspaces(limit: BasicLimitKind.maxBasicWorkspaces)
-                    return false
-                }
-                if totalCardCount + bundle.cards.count > BasicLimitKind.maxBasicCards {
-                    activeBasicLimitPrompt = .cards(limit: BasicLimitKind.maxBasicCards)
-                    return false
-                }
+            if let violation = PlanCapacityPolicy.evaluate(
+                hasLocalPro: syncMetadata.entitlement.hasLocalPro,
+                enforcePlanLimits: enforcePlanLimits,
+                activeWorkspaces: profiles.count,
+                activeCards: totalCardCount,
+                addWorkspaces: 1,
+                addCards: bundle.cards.count
+            ) {
+                activePlanLimitPrompt = violation
+                return false
             }
             guard !profiles.contains(where: { $0.id == bundle.profile.id }) else { return false }
             var restoredProfile = bundle.profile
@@ -1126,30 +1134,52 @@ extension CanvasStore {
 
     // MARK: - SyncCoordinator State Transitions, Hydration & Remote Delta Application
 
+    private func resolvedAccountUIState(user: AccountUserProfile, entitlement: EntitlementState) -> AccountUIState {
+        if !user.emailVerified {
+            return .verificationPending
+        }
+        if entitlement.hasCloudSync {
+            return .activeCloudSync
+        }
+        if entitlement.hasLocalPro {
+            return .localProOnly
+        }
+        return .freeOrLapsed
+    }
+
     public func applyBootstrapResponse(_ me: AccountBootstrapResponse) {
         signedInUser = me.user
         linkedIdentities = me.identities
         syncQuota = me.quota
         syncMetadata.entitlement = me.entitlement
         dirtySyncMetaOnlyFlag = true
-
-        if !me.user.emailVerified {
-            accountUIState = .verificationPending
-        } else if me.entitlement.isProOrTrial {
-            accountUIState = .activePro
-        } else {
-            accountUIState = .syncPausedBasic
+        if me.entitlement.hasLocalPro {
+            activePlanLimitPrompt = nil
         }
+        accountUIState = resolvedAccountUIState(user: me.user, entitlement: me.entitlement)
         markDirtyAndCommitAsync(portable: false, local: true)
     }
 
     public func applyUpdatedEntitlement(_ entitlement: EntitlementState) {
         syncMetadata.entitlement = entitlement
         dirtySyncMetaOnlyFlag = true
-        if let user = signedInUser, user.emailVerified {
-            accountUIState = entitlement.isProOrTrial ? .activePro : .syncPausedBasic
+        if entitlement.hasLocalPro {
+            activePlanLimitPrompt = nil
+        }
+        if let user = signedInUser {
+            accountUIState = resolvedAccountUIState(user: user, entitlement: entitlement)
         }
         markDirtyAndCommitAsync(portable: false, local: true)
+    }
+
+    public func showBillingToast(_ message: String) {
+        billingToastTask?.cancel()
+        billingToastMessage = message
+        billingToastTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            guard let self, !Task.isCancelled else { return }
+            self.billingToastMessage = nil
+        }
     }
 
     public func bindOwnerUserId(_ userId: String) {
@@ -1204,10 +1234,21 @@ extension CanvasStore {
         syncStatus = .attention("Verify your email to activate Cloud Sync")
     }
 
-    public func markSyncPausedBasic() {
-        accountUIState = .syncPausedBasic
-        syncMetadata.entitlement.plan = .basic
-        syncMetadata.entitlement.status = .lapsed
+    public func markSyncPausedFreeOrLapsed() {
+        let proPermanent = syncMetadata.entitlement.proUnlockedPermanently
+        syncMetadata.entitlement = EntitlementState(
+            tier: proPermanent ? .pro : .free,
+            hasLocalPro: proPermanent,
+            hasCloudSync: false,
+            proUnlockedPermanently: proPermanent,
+            source: syncMetadata.entitlement.source,
+            status: .lapsed,
+            billingInterval: syncMetadata.entitlement.billingInterval,
+            cancelAtPeriodEnd: false,
+            currentPeriodEnd: syncMetadata.entitlement.currentPeriodEnd,
+            cloudArchiveUntil: syncMetadata.entitlement.cloudArchiveUntil
+        )
+        accountUIState = proPermanent ? .localProOnly : .freeOrLapsed
         dirtySyncMetaOnlyFlag = true
         syncStatus = .idle
         markDirtyAndCommitAsync(portable: false, local: true)
@@ -1221,9 +1262,14 @@ extension CanvasStore {
         accountErrorMessage = nil
         syncStatus = .idle
         pendingFirstSignIn = nil
+        hasPendingCheckoutInBrowser = false
+        // Signing out clears cached Pro entitlement on this device while preserving all local workspaces and cards intact.
+        syncMetadata.entitlement = EntitlementState()
+        dirtySyncMetaOnlyFlag = true
         if !keepLocalData {
             resetWorkspaceToFreshLocal()
         }
+        markDirtyAndCommitAsync(portable: !keepLocalData, local: true)
     }
 
     public func handleCompletedAccountDeletion(wipeLocalData: Bool) {

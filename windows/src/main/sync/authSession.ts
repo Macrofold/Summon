@@ -27,7 +27,7 @@ export interface SafeStorageLike {
 
 export const DEFAULT_WINDOWS_AUTH_CONFIG: WindowsAuthConfig = {
   domain: 'auth.getsummon.app',
-  clientId: process.env.SUMMON_AUTH0_CLIENT_ID ?? 'summon-desktop-client',
+  clientId: process.env.SUMMON_AUTH0_CLIENT_ID ?? 'rvYEXnIQOAJMXlwsCNqoB117OH18IPSs',
   audience: 'https://api.getsummon.app',
 };
 
@@ -72,7 +72,8 @@ export class WindowsAuthSessionManager {
   private readonly fetchImpl: typeof fetch;
   private inFlightRefreshPromise: Promise<string> | null = null;
   /** In-memory cache preventing repeated synchronous disk reads + DPAPI decrypts on hot mutation paths. */
-  private cachedSession: StoredWindowsSession | null | undefined = undefined;
+  private sessionCacheLoaded = false;
+  private cachedSession: StoredWindowsSession | null = null;
 
   constructor(opts: {
     baseDirectory: string;
@@ -88,10 +89,15 @@ export class WindowsAuthSessionManager {
     this.fetchImpl = opts.fetchImpl ?? fetch;
   }
 
+  /**
+   * Loads the current session from an in-memory cache after first disk read so hot-path checks
+   * (`isSignedInAndCloudSync`, overlay summons, edits) never perform synchronous disk/DPAPI I/O.
+   */
   public loadSession(): StoredWindowsSession | null {
-    if (this.cachedSession !== undefined) {
-      return this.cachedSession;
+    if (this.sessionCacheLoaded) {
+      return this.cachedSession ? { ...this.cachedSession } : null;
     }
+    this.sessionCacheLoaded = true;
     if (!fs.existsSync(this.sessionFilePath)) {
       this.cachedSession = null;
       return null;
@@ -102,9 +108,8 @@ export class WindowsAuthSessionManager {
         this.safeStorage && this.safeStorage.isEncryptionAvailable()
           ? this.safeStorage.decryptString(raw)
           : raw.toString('utf8');
-      const parsed = JSON.parse(jsonText) as StoredWindowsSession;
-      this.cachedSession = parsed;
-      return parsed;
+      this.cachedSession = JSON.parse(jsonText) as StoredWindowsSession;
+      return { ...this.cachedSession };
     } catch {
       this.cachedSession = null;
       return null;
@@ -119,12 +124,14 @@ export class WindowsAuthSessionManager {
         : Buffer.from(jsonText, 'utf8');
     fs.mkdirSync(path.dirname(this.sessionFilePath), { recursive: true, mode: 0o700 });
     fs.writeFileSync(this.sessionFilePath, payload, { mode: 0o600 });
-    this.cachedSession = session;
+    this.cachedSession = { ...session };
+    this.sessionCacheLoaded = true;
   }
 
   public clearSession(): void {
     this.inFlightRefreshPromise = null;
     this.cachedSession = null;
+    this.sessionCacheLoaded = true;
     if (fs.existsSync(this.sessionFilePath)) {
       fs.unlinkSync(this.sessionFilePath);
     }

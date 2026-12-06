@@ -1,4 +1,3 @@
-import { SESClient, SendEmailCommand } from '@aws-sdk/client-ses';
 import type { Auth0ManagementService } from '../auth/auth0Management';
 import { assertFreshAuth } from '../auth/jwtVerifier';
 import type { StripeGateway } from '../billing/stripeBilling';
@@ -12,39 +11,53 @@ export interface EmailNotificationService {
   sendAccountDeletedConfirmation(toEmail: string, displayName: string): Promise<void>;
 }
 
-export class SesEmailNotificationService implements EmailNotificationService {
-  private readonly ses: SESClient;
-  private readonly senderEmail: string;
+/**
+ * Sends transactional account confirmation emails via Resend's HTTP API (`no-reply@getsummon.app`).
+ */
+export class ResendEmailNotificationService implements EmailNotificationService {
+  private readonly apiKey: string | undefined;
+  private readonly fromAddress: string;
+  private readonly fetchImpl: typeof fetch;
 
-  constructor(config: BackendConfig) {
-    this.ses = new SESClient({ region: config.awsRegion });
-    this.senderEmail = config.sesSenderEmail;
+  constructor(config: BackendConfig, fetchImpl: typeof fetch = fetch) {
+    this.apiKey = config.resendApiKey;
+    this.fromAddress = config.emailFrom;
+    this.fetchImpl = fetchImpl;
   }
 
   async sendAccountDeletedConfirmation(toEmail: string, displayName: string): Promise<void> {
+    if (!this.apiKey) {
+      throw new Error('RESEND_API_KEY is not configured.');
+    }
     const greeting = displayName ? `Hi ${displayName},` : 'Hello,';
-    await this.ses.send(
-      new SendEmailCommand({
-        Source: this.senderEmail,
-        Destination: { ToAddresses: [toEmail] },
-        Message: {
-          Subject: { Data: 'Your Summon account has been permanently deleted' },
-          Body: {
-            Text: {
-              Data: [
-                greeting,
-                '',
-                'Your Summon account and all cloud-synced workspaces, cards, custom themes, label images, and version history have been permanently deleted.',
-                '',
-                'If you subscribed through the Mac App Store, please make sure to cancel your subscription in Apple Account Settings if you have not already done so.',
-                '',
-                '— The Summon Team'
-              ].join('\n')
-            }
-          }
-        }
+    const text = [
+      greeting,
+      '',
+      'Your Summon account and all cloud-synced workspaces, cards, custom themes, label images, and version history have been permanently deleted.',
+      '',
+      'Any active Summon Cloud Sync Stripe subscription has been canceled, and any permanent Summon Pro license attached to this account has been closed.',
+      '',
+      'If you subscribed through the Mac App Store, please make sure to cancel your subscription in Apple Account Settings if you have not already done so.',
+      '',
+      '— The Summon Team'
+    ].join('\n');
+
+    const res = await this.fetchImpl('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${this.apiKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        from: this.fromAddress,
+        to: [toEmail],
+        subject: 'Your Summon account has been permanently deleted',
+        text
       })
-    );
+    });
+    if (!res.ok) {
+      throw new Error(`Resend email delivery failed with status ${res.status}.`);
+    }
   }
 }
 
@@ -61,8 +74,8 @@ export interface DeleteAccountResult {
 /**
  * `DELETE /v1/account` — Permanent Account Deletion (Apple Guideline 5.1.1(v)).
  * Requires fresh re-authentication (`auth_time <= 5 min`) and `{ confirm: "DELETE" }`.
- * Cancels Stripe subscriptions, revokes Apple/Google OAuth refresh tokens, purges S3 `users/<id>/`,
- * cascades RDS deletion from `users`, deletes Auth0 users, and emails a final confirmation via SES.
+ * Cancels Stripe Cloud Sync subscriptions, revokes Apple/Google OAuth refresh tokens, purges R2
+ * `users/<id>/`, cascades PostgreSQL deletion from `users`, deletes Auth0 users, and emails confirmation.
  */
 export async function handleDeleteAccount(params: {
   db: DbPool;
@@ -85,16 +98,18 @@ export async function handleDeleteAccount(params: {
   }
 
   const userId = params.ctx.userId;
-  const identitiesRes = await params.db.query<AuthIdentityRow>(
-    `/* query:auth_identities.listByUser */
-     SELECT * FROM auth_identities WHERE user_id = $1 ORDER BY created_at ASC`,
-    [userId]
-  );
-  const entRes = await params.db.query<EntitlementRow>(
-    `/* query:entitlements.findByUserId */
-     SELECT * FROM entitlements WHERE user_id = $1`,
-    [userId]
-  );
+  const [identitiesRes, entRes] = await Promise.all([
+    params.db.query<AuthIdentityRow>(
+      `/* query:auth_identities.listByUser */
+       SELECT * FROM auth_identities WHERE user_id = $1 ORDER BY created_at ASC`,
+      [userId]
+    ),
+    params.db.query<EntitlementRow>(
+      `/* query:entitlements.findByUserId */
+       SELECT * FROM entitlements WHERE user_id = $1`,
+      [userId]
+    )
+  ]);
 
   // 1. Cancel any recorded Stripe subscription regardless of cached source/status so retrying/lapsed
   // subscriptions never keep billing after deletion; tolerate already-canceled / 404 responses cleanly.
@@ -138,7 +153,7 @@ export async function handleDeleteAccount(params: {
           revokedGoogleToken = true;
         }
       } catch {
-        // An already-expired or remotely revoked IdP refresh token must never block Guideline 5.1.1(v) deletion.
+        // An already-expired or remotely revoked IdP refresh token must never block deletion.
       }
     }
   }
@@ -159,7 +174,7 @@ export async function handleDeleteAccount(params: {
     }
   }
 
-  // 3. Purge all user assets (`users/<userId>/`) and any temporary exports (`exports/<userId>/`).
+  // 3. Purge all user assets (`users/<userId>/`) and any temporary exports (`exports/<userId>/`) in R2.
   const upperUserId = userId.toUpperCase();
   const [userAssetKeys, tempExportKeys] = await Promise.all([
     params.storage.listKeysByPrefix(`users/${upperUserId}/`),
@@ -168,7 +183,7 @@ export async function handleDeleteAccount(params: {
   const s3Keys = Array.from(new Set([...userAssetKeys, ...tempExportKeys]));
   const purgedS3Objects = s3Keys.length > 0 ? await params.storage.deleteKeys(s3Keys) : 0;
 
-  // 4. Cascade-delete `users` row in PostgreSQL (removes devices, workspaces, cards, revisions, etc.).
+  // 4. Cascade-delete `users` row in PostgreSQL (removes entitlements, devices, workspaces, cards, revisions).
   await params.db.query(
     `/* query:users.deleteById */
      DELETE FROM users WHERE id = $1`,
@@ -182,7 +197,7 @@ export async function handleDeleteAccount(params: {
     deletedAuth0Users += 1;
   }
 
-  // 6. Send final SES confirmation email (best-effort after irreversible data deletion succeeds).
+  // 6. Send final Resend confirmation email (best-effort after irreversible deletion succeeds).
   let confirmationEmailSent = false;
   if (params.ctx.email) {
     try {

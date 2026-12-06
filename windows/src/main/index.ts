@@ -16,6 +16,7 @@ import {
   systemPreferences,
 } from 'electron';
 import { IPC_CHANNELS } from '../shared/ipcContract';
+import { extractSummonDeepLinkFromArgv } from '../shared/planCapacityPolicy';
 import { DEFAULT_WINDOWS_ACCELERATOR } from '../shared/types';
 import { AutoPasteService } from './autoPasteService';
 import { BackdropBlurService } from './backdropBlurService';
@@ -245,9 +246,47 @@ function handlePotentialWorkspaceFileArgs(argv: string[]): void {
   }
 }
 
+// Register `summon://` protocol handler cleanly for both packaged Windows installs and dev mode
+if (process.defaultApp && process.argv.length >= 2) {
+  app.setAsDefaultProtocolClient('summon', process.execPath, [path.resolve(process.argv[1])]);
+} else {
+  app.setAsDefaultProtocolClient('summon');
+}
+
+function handleSummonDeepLink(urlString: string): void {
+  if (!syncCoordinator) return;
+  void syncCoordinator.handleDeepLinkUrl(urlString, {
+    openSettings: (tab) => settingsWindow?.open(tab),
+    revealApp: () => {
+      const existingSettings = settingsWindow?.getWindow();
+      if (existingSettings && existingSettings.isVisible()) {
+        settingsWindow?.open('account');
+      } else {
+        overlay?.show(getOwnHwnds());
+      }
+    },
+  });
+}
+
 app.on('second-instance', (_event, argv) => {
+  const deepLink = extractSummonDeepLinkFromArgv(argv);
+  if (deepLink) {
+    handleSummonDeepLink(deepLink);
+    return;
+  }
   overlay?.show(getOwnHwnds());
   handlePotentialWorkspaceFileArgs(argv);
+});
+
+app.on('open-url', (event, url) => {
+  event.preventDefault();
+  handleSummonDeepLink(url);
+});
+
+app.on('browser-window-focus', () => {
+  if (syncCoordinator?.hasPendingCheckoutInBrowser) {
+    void syncCoordinator.refreshEntitlementOnFocusIfPendingCheckout();
+  }
 });
 
 app.whenReady().then(() => {
@@ -282,11 +321,14 @@ app.whenReady().then(() => {
     },
   });
 
+  const enforcePlanLimits =
+    app.isPackaged || process.env.SUMMON_SIMULATE_TIER?.toLowerCase() === 'free';
   workspace = new WorkspaceController(persistence, imageStore, {
     sqliteStore,
-    enforcePlanLimits: process.env.FEATURE_ENFORCE_PAID_GATES === 'true',
-    isProEntitled: () => syncCoordinator?.isProEntitled() ?? false,
-    isSyncOutboxEnabled: () => syncCoordinator?.isSignedInAndPro() ?? false,
+    enforcePlanLimits,
+    hasLocalPro: () => syncCoordinator?.hasLocalPro() ?? false,
+    hasCloudSync: () => syncCoordinator?.hasCloudSync() ?? false,
+    isSyncOutboxEnabled: () => syncCoordinator?.isSignedInAndCloudSync() ?? false,
     onTerminateTerminal: (cardId) => terminalManager?.terminate(cardId),
     onCloseBrowser: (cardId) => browserManager?.close(cardId),
     onStopAITask: (cardId) => aiTaskManagerRef?.stopRun(cardId),
@@ -545,19 +587,23 @@ app.whenReady().then(() => {
   tray.on('click', () => overlay?.toggle(getOwnHwnds()));
   rebuildTrayMenu();
 
-  // Background Personal Cloud Sync lifecycle: startup bootstrap, 45s heartbeat, and sleep-wake recovery
-  if (authManager.loadSession()) {
+  // Background Personal Cloud Sync lifecycle: startup bootstrap, 45s heartbeat, sleep-wake & cold-start deep link
+  const initialDeepLink = extractSummonDeepLinkFromArgv(process.argv);
+  if (initialDeepLink) {
+    handleSummonDeepLink(initialDeepLink);
+  } else if (authManager.loadSession()) {
     void syncCoordinator.bootstrapAndSync();
   }
   syncHeartbeatTimer = setInterval(() => {
-    if (syncCoordinator?.isSignedInAndPro()) {
+    if (syncCoordinator?.isSignedInAndCloudSync()) {
       void syncCoordinator.syncNow();
     }
   }, 45_000);
   syncHeartbeatTimer.unref?.();
   powerMonitor.on('resume', () => {
-    if (authManager.loadSession()) {
-      void syncCoordinator?.bootstrapAndSync();
+    // Only wake-sync accounts with active Cloud Sync (zero background network bursts for offline $29 Pro / Free users).
+    if (syncCoordinator?.isSignedInAndCloudSync()) {
+      void syncCoordinator.syncNow();
     }
   });
 

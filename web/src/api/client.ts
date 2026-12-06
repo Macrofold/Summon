@@ -1,5 +1,8 @@
 import { getAccessToken, isAuthConfigured } from '../auth/auth0Client';
 
+export type BillingSku = 'pro_lifetime' | 'cloud_sync_monthly' | 'cloud_sync_annual';
+export type PlanTier = 'free' | 'pro' | 'cloud_sync';
+
 export interface AccountProfile {
   user: {
     id: string;
@@ -16,20 +19,22 @@ export interface AccountProfile {
     createdAt: string;
   }>;
   entitlement: {
-    plan: 'basic' | 'pro';
-    source: 'none' | 'trial' | 'apple_iap' | 'stripe';
+    tier: PlanTier;
+    hasLocalPro: boolean;
+    hasCloudSync: boolean;
+    proUnlockedPermanently: boolean;
+    source: 'none' | 'apple_iap' | 'stripe';
     status: 'active' | 'grace_period' | 'lapsed' | 'inactive';
-    proUnlockedPermanently?: boolean;
-    hasLocalPro?: boolean;
-    hasCloudSync?: boolean;
-    hasStripeCustomer?: boolean;
-    isProOrTrial: boolean;
+    billingInterval: 'monthly' | 'annual' | null;
+    cancelAtPeriodEnd: boolean;
     isSyncAllowed: boolean;
     isCloudExportAllowed: boolean;
-    trialStartedAt: string | null;
-    trialEndsAt: string | null;
     currentPeriodEnd: string | null;
     cloudArchiveUntil: string | null;
+    limits: {
+      maxFreeWorkspaces: 1;
+      maxFreeCards: 15;
+    };
   };
   quota: {
     storageBytesUsed: number;
@@ -54,9 +59,14 @@ export interface SignedInDevice {
   isCurrentDevice: boolean;
 }
 
-export const API_BASE_URL =
-  (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ||
-  'https://api.getsummon.app/v1';
+function normalizeApiBaseUrl(raw: string | undefined): string {
+  const trimmed = (raw || 'https://api.getsummon.app/v1').trim().replace(/\/+$/, '');
+  return trimmed.endsWith('/v1') ? trimmed : `${trimmed}/v1`;
+}
+
+export const API_BASE_URL = normalizeApiBaseUrl(
+  import.meta.env.VITE_API_BASE_URL as string | undefined
+);
 
 export function isLiveApiMode(): boolean {
   return isAuthConfigured() && Boolean(getAccessToken());
@@ -90,20 +100,22 @@ const DEMO_PROFILE: AccountProfile = {
     }
   ],
   entitlement: {
-    plan: 'pro',
-    source: 'trial',
-    status: 'active',
+    tier: 'free',
+    hasLocalPro: false,
+    hasCloudSync: false,
     proUnlockedPermanently: false,
-    hasLocalPro: true,
-    hasCloudSync: true,
-    hasStripeCustomer: false,
-    isProOrTrial: true,
-    isSyncAllowed: true,
-    isCloudExportAllowed: true,
-    trialStartedAt: '2026-11-18T14:20:00Z',
-    trialEndsAt: '2026-12-02T14:20:00Z',
-    currentPeriodEnd: '2026-12-02T14:20:00Z',
-    cloudArchiveUntil: '2027-03-02T14:20:00Z'
+    source: 'none',
+    status: 'inactive',
+    billingInterval: null,
+    cancelAtPeriodEnd: false,
+    isSyncAllowed: false,
+    isCloudExportAllowed: false,
+    currentPeriodEnd: null,
+    cloudArchiveUntil: null,
+    limits: {
+      maxFreeWorkspaces: 1,
+      maxFreeCards: 15
+    }
   },
   quota: {
     storageBytesUsed: 14_890_000,
@@ -269,13 +281,11 @@ export const portalApi = {
     );
   },
 
-  async createStripeCheckout(
-    sku: 'pro_lifetime' | 'cloud_sync_monthly' | 'cloud_sync_annual'
-  ): Promise<{ url: string }> {
+  async createStripeCheckout(sku: BillingSku): Promise<{ url: string; sessionId?: string }> {
     if (!isLiveApiMode()) {
       throw new Error('Connect live API and Auth0 credentials to launch Stripe Checkout.');
     }
-    return apiRequest<{ url: string }>('/billing/stripe/checkout', {
+    return apiRequest<{ url: string; sessionId?: string }>('/billing/stripe/checkout', {
       method: 'POST',
       body: JSON.stringify({ sku })
     });
@@ -289,6 +299,13 @@ export const portalApi = {
       method: 'POST',
       body: JSON.stringify({})
     });
+  },
+
+  async getProReceiptUrl(): Promise<{ receiptUrl: string }> {
+    if (!isLiveApiMode()) {
+      throw new Error('Connect live API and Auth0 credentials to view your Stripe receipt.');
+    }
+    return apiRequest<{ receiptUrl: string }>('/billing/stripe/pro-receipt');
   },
 
   async exportWorkspaceBackup(): Promise<Record<string, unknown>> {

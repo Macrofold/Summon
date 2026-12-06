@@ -8,8 +8,6 @@ CREATE TABLE users (
     email_normalized     TEXT NOT NULL UNIQUE,
     email_verified       BOOLEAN NOT NULL DEFAULT FALSE,
     display_name         TEXT NOT NULL DEFAULT '',
-    trial_started_at     TIMESTAMPTZ,
-    trial_ends_at        TIMESTAMPTZ,
     storage_bytes_used   BIGINT NOT NULL DEFAULT 0,
     created_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at           TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -22,31 +20,39 @@ CREATE TABLE auth_identities (
     provider                TEXT NOT NULL,          -- 'auth0' | 'google-oauth2' | 'apple'
     provider_sub            TEXT NOT NULL,          -- Full Auth0 user_id e.g. 'google-oauth2|123...'
     email                   TEXT,
-    apple_refresh_token_enc TEXT,                   -- KMS-encrypted Apple/Google refresh token for Guideline 5.1.1(v) revocation
+    apple_refresh_token_enc TEXT,                   -- AES-256-GCM encrypted Apple/Google refresh token for Guideline 5.1.1(v) revocation
     created_at              TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (provider, provider_sub)
 );
 CREATE INDEX idx_auth_identities_user ON auth_identities(user_id);
 
--- Unified StoreKit 2 + Stripe + 14-day Trial entitlement (one authoritative row per user)
+-- Unified StoreKit 2 + Stripe orthogonal entitlement (one authoritative row per user)
 CREATE TABLE entitlements (
-    user_id                       UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-    plan                          TEXT NOT NULL DEFAULT 'basic',    -- 'basic' | 'pro'
-    source                        TEXT NOT NULL DEFAULT 'none',     -- 'none' | 'trial' | 'apple_iap' | 'stripe'
-    status                        TEXT NOT NULL DEFAULT 'inactive', -- 'active' | 'grace_period' | 'lapsed' | 'inactive'
-    pro_unlocked_permanently      BOOLEAN NOT NULL DEFAULT FALSE,
-    stripe_customer_id            TEXT UNIQUE,
-    stripe_subscription_id        TEXT UNIQUE,
-    stripe_pro_payment_intent_id  TEXT UNIQUE,
-    apple_original_transaction_id TEXT UNIQUE,
+    user_id                           UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    pro_unlocked_permanently          BOOLEAN NOT NULL DEFAULT FALSE,   -- True forever after $29 Summon Pro purchase
+    stripe_pro_payment_intent_id      TEXT UNIQUE,                      -- PaymentIntent ID (`pi_...`) for fresh receipt lookup & refund checks
+    source                            TEXT NOT NULL DEFAULT 'none',     -- 'none' | 'apple_iap' | 'stripe'
+    status                            TEXT NOT NULL DEFAULT 'inactive', -- Cloud Sync status: 'active' | 'grace_period' | 'lapsed' | 'inactive'
+    billing_interval                  TEXT,                             -- 'monthly' | 'annual' | NULL
+    cancel_at_period_end              BOOLEAN NOT NULL DEFAULT FALSE,
+    stripe_customer_id                TEXT UNIQUE,
+    stripe_subscription_id            TEXT UNIQUE,
+    apple_original_transaction_id     TEXT UNIQUE,
     apple_pro_original_transaction_id TEXT UNIQUE,
-    current_period_end            TIMESTAMPTZ,
-    cloud_archive_until           TIMESTAMPTZ,                      -- >= current_period_end + 90 days on lapse
-    updated_at                    TIMESTAMPTZ NOT NULL DEFAULT now()
+    current_period_end                TIMESTAMPTZ,
+    cloud_archive_until               TIMESTAMPTZ,                      -- >= current_period_end + 90 days on Cloud Sync lapse
+    updated_at                        TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE INDEX idx_entitlements_lapsed_archive
-    ON entitlements(cloud_archive_until)
+CREATE INDEX idx_entitlements_lapsed_archive ON entitlements(cloud_archive_until)
     WHERE status = 'lapsed' AND cloud_archive_until IS NOT NULL;
+
+-- Durable Stripe webhook event deduplication (pruned after 90 days by nightlyCleanup)
+CREATE TABLE processed_stripe_events (
+    event_id      TEXT PRIMARY KEY,
+    event_type    TEXT NOT NULL,
+    processed_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_processed_stripe_events_processed_at ON processed_stripe_events(processed_at);
 
 CREATE TABLE devices (
     id                   UUID PRIMARY KEY,                          -- Client-generated stable device UUID

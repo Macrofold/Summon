@@ -203,6 +203,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         instanceLock?.release()
     }
 
+    func applicationDidBecomeActive(_ notification: Notification) {
+        guard let store, store.hasPendingCheckoutInBrowser else { return }
+        Task { @MainActor in
+            await store.syncCoordinator.refreshEntitlementOnFocusIfPendingCheckout()
+        }
+    }
+
     func application(_ application: NSApplication, open urls: [URL]) {
         guard store != nil else {
             pendingOpenURLs.append(contentsOf: urls)
@@ -219,6 +226,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
                 if url.host == "auth" && url.path.contains("verified") {
                     Task { @MainActor in
                         await store.syncCoordinator.bootstrapAccountAndSync(triggerFirstSignInChecks: true)
+                    }
+                } else if url.host == "billing" && url.path.contains("refresh") {
+                    Task { @MainActor [weak self] in
+                        await store.syncCoordinator.handleBillingRefreshDeepLink(
+                            openSettingsAccountTab: { [weak self] in
+                                self?.openSettingsWindow(initialTab: .account)
+                                return self?.settingsWindow
+                            },
+                            revealSummonIfSignedIn: { [weak self] in
+                                guard let self else { return }
+                                if let existingSettings = self.settingsWindow, existingSettings.isVisible {
+                                    self.openSettingsWindow(initialTab: .account)
+                                } else if let overlay = self.overlayController, !overlay.isOverlayShown {
+                                    overlay.showOverlay()
+                                } else {
+                                    NSApp.activate(ignoringOtherApps: true)
+                                }
+                            }
+                        )
                     }
                 }
                 continue
@@ -338,8 +364,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
 
     // MARK: - Settings Window
 
-    func openSettingsWindow() {
+    func openSettingsWindow(initialTab: SettingsTab? = nil) {
         guard let store, let hotKeyManager else { return }
+        if let initialTab {
+            store.requestedSettingsTab = initialTab
+        }
 
         if let existing = settingsWindow {
             applyAppAppearance(store.settings.appearancePreference)

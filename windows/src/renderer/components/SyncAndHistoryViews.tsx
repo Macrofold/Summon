@@ -131,12 +131,23 @@ export const AccountSettingsTab: React.FC<{
           <div style={cardStyle}>
             <h2 style={{ margin: 0, fontSize: 16 }}>Back up and sync your workspaces</h2>
             <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-              Keep workspaces, cards, custom themes, and 90-day version history in sync across Mac and Windows.
-              Includes a 14-day Pro free trial.
+              Keep workspaces, cards, custom themes, and 90-day version history in sync across Mac and Windows,
+              or unlock unlimited local workspaces permanently with Summon Pro.
             </p>
-            <div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button type="button" className="summon-btn primary" disabled={busy} onClick={() => void handleSignIn()}>
                 {busy ? 'Opening Browser…' : 'Sign In or Create Account'}
+              </button>
+              <button
+                type="button"
+                className="summon-btn"
+                onClick={() =>
+                  void window.summon.browserOpenExternal(
+                    'https://account.getsummon.app/billing?checkout=pro_lifetime&source=desktop'
+                  )
+                }
+              >
+                Unlock Summon Pro — $29
               </button>
             </div>
             <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
@@ -144,9 +155,9 @@ export const AccountSettingsTab: React.FC<{
             </span>
           </div>
           <div style={cardStyle}>
-            <strong style={{ fontSize: 12.5 }}>Local Basic Plan Usage</strong>
+            <strong style={{ fontSize: 12.5 }}>Summon Free Local Usage</strong>
             <span style={{ fontSize: 12, fontFamily: 'monospace', color: 'var(--text-secondary)' }}>
-              {profileCount} of 3 workspaces · {cardCount} of 50 cards
+              {profileCount} of 1 workspace · {cardCount} of 15 cards
             </span>
           </div>
         </>
@@ -155,7 +166,7 @@ export const AccountSettingsTab: React.FC<{
           <div style={cardStyle}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
               <div>
-                <div style={{ fontWeight: 600, fontSize: 14, display: 'flex', alignItems: 'center', gap: 6 }}>
+                <div style={{ fontWeight: 600, fontSize: 14, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                   <span>{status.displayName || status.email || 'Summon Account'}</span>
                   <span
                     style={{
@@ -166,15 +177,17 @@ export const AccountSettingsTab: React.FC<{
                       border: '1px solid var(--border)',
                     }}
                   >
-                    {status.proUnlockedPermanently && status.hasCloudSync
-                      ? 'Pro Lifetime + Cloud Sync'
-                      : status.trialDaysLeft
-                        ? `Cloud Sync Trial · ${status.trialDaysLeft}d left`
-                        : status.proUnlockedPermanently
-                          ? 'Pro Lifetime · Local'
-                          : status.hasCloudSync || status.plan === 'pro'
-                            ? 'Cloud Sync + Pro'
-                            : 'Basic (Free)'}
+                    {status.hasCloudSync
+                      ? status.entitlementStatus === 'grace_period'
+                        ? 'Cloud Sync · Grace Period'
+                        : status.billingInterval === 'annual'
+                          ? 'Cloud Sync · Annual'
+                          : 'Cloud Sync'
+                      : status.proUnlockedPermanently
+                        ? 'Summon Pro'
+                        : status.entitlementStatus === 'lapsed'
+                          ? 'Sync Lapsed · Free'
+                          : 'Summon Free'}
                   </span>
                 </div>
                 {status.email && (
@@ -219,7 +232,9 @@ export const AccountSettingsTab: React.FC<{
             <div style={{ ...cardStyle, borderColor: '#f59e0b' }}>
               <div style={{ fontSize: 13, fontWeight: 600 }}>Verify your email to enable Personal Cloud Sync</div>
               <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                Your edits continue saving locally. Once verified, Sync starts automatically.
+                {status.proUnlockedPermanently
+                  ? 'Summon Pro is already unlocked locally on this PC. Verify your email when you are ready to start Cloud Sync.'
+                  : 'Your edits continue saving locally. Once verified, Cloud Sync is ready whenever you subscribe.'}
               </div>
               <div style={{ display: 'flex', gap: 8 }}>
                 <button
@@ -240,32 +255,78 @@ export const AccountSettingsTab: React.FC<{
           <div style={cardStyle}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
               <span style={{ fontSize: 13, fontWeight: 500 }}>{status.syncLine}</span>
-              <button type="button" className="summon-btn" disabled={busy} onClick={() => void handleSyncNow()}>
-                Sync Now
-              </button>
+              {status.hasCloudSync && (
+                <button type="button" className="summon-btn" disabled={busy} onClick={() => void handleSyncNow()}>
+                  Sync Now
+                </button>
+              )}
             </div>
 
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, cursor: 'pointer' }}>
-              <input
-                type="checkbox"
-                checked={status.syncActiveAppearance}
-                onChange={async (e) => {
-                  const next = await window.summon.syncSetActiveAppearance(e.target.checked);
-                  setStatus(next);
-                }}
-              />
-              Sync active appearance across computers (My Themes always sync)
-            </label>
+            {status.hasCloudSync && (
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={status.syncActiveAppearance}
+                  onChange={async (e) => {
+                    const next = await window.summon.syncSetActiveAppearance(e.target.checked);
+                    setStatus(next);
+                  }}
+                />
+                Sync active appearance across computers (My Themes always sync)
+              </label>
+            )}
 
-            {status.accountState === 'syncPausedBasic' && (
-              <div>
-                <button
-                  type="button"
-                  className="summon-btn primary"
-                  onClick={() => void window.summon.browserOpenExternal('https://account.getsummon.app/billing')}
-                >
-                  Unlock Pro ($29) or Cloud Sync ($3.99/mo) ↗
-                </button>
+            {status.accountState === 'localProOnly' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                  Summon Pro is permanently unlocked — unlimited local workspaces, unlimited cards, and 500 local
+                  revisions per card with no recurring fee.
+                </div>
+                <div>
+                  <button
+                    type="button"
+                    className="summon-btn"
+                    onClick={() =>
+                      void window.summon.browserOpenExternal(
+                        'https://account.getsummon.app/billing?source=desktop'
+                      )
+                    }
+                  >
+                    Add Personal Cloud Sync ($3.99/mo · $36/yr) ↗
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {status.accountState === 'freeOrLapsed' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <span style={{ fontSize: 12, fontFamily: 'monospace', color: 'var(--text-secondary)' }}>
+                  Usage: {profileCount} of 1 workspace · {cardCount} of 15 cards
+                </span>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="summon-btn primary"
+                    onClick={() =>
+                      void window.summon.browserOpenExternal(
+                        'https://account.getsummon.app/billing?checkout=pro_lifetime&source=desktop'
+                      )
+                    }
+                  >
+                    Unlock Summon Pro — $29 ↗
+                  </button>
+                  <button
+                    type="button"
+                    className="summon-btn"
+                    onClick={() =>
+                      void window.summon.browserOpenExternal(
+                        'https://account.getsummon.app/billing?source=desktop'
+                      )
+                    }
+                  >
+                    Subscribe Cloud Sync ($3.99/mo · $36/yr) ↗
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -276,6 +337,9 @@ export const AccountSettingsTab: React.FC<{
                 <div style={{ fontSize: 13, fontWeight: 600 }}>Delete Summon Account</div>
                 <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
                   Removes your cloud account and synced copies. Local workspaces on this PC are never deleted.
+                  {status.proUnlockedPermanently
+                    ? ' Warning: deleting your account permanently forfeits your one-time Summon Pro ($29) unlock.'
+                    : ''}
                 </div>
               </div>
               {!confirmDeleteAccount && (

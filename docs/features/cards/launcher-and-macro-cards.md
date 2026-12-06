@@ -2,7 +2,7 @@
 
 - **Applies To:** macOS (App Store & Direct), Windows (Direct)
 - **Status:** Canonical Specification *(Implemented & automated-verified across macOS and Windows; interactive desktop sign-off tracked in [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
-- **Tier:** **Pro** *(with non-destructive downgrade guarantees; see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
+- **Tier:** **All Tiers (Included in Summon Free)** *(within Free's `1` workspace / `15` active card capacity; see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
 - **Related Specs:** [Card Creation & Type System](../workspace/card-creation-and-type-system.md), [Dynamic Placeholders, Inline Merge-Tag Filler & Presets](../composition/dynamic-variables-and-tokens.md), [AI Task Cards](../ai/ai-task-cards.md), [Terminal Cards](./terminal-cards.md), [Browser Cards](./browser-cards.md), [Tear-Off Pinning & Hold-to-Peek](../workspace/tear-off-pinning-and-hold-to-peek.md), [JSON Import & Export](../storage/json-import-export.md)
 
 ## Maintained records

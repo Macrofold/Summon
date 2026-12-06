@@ -26,8 +26,8 @@ Press one global shortcut (`⌃Space` on macOS, `Ctrl+Space` on Windows) from an
   - **Tear-Off Pinning** with adjustable opacity, `Option`/`Alt` click-through unlock, and screen-sharing capture hide.
   - **Dual-Shape Minimizable Spatial Zones** with 120 Hz GPU group drag and pass-through interiors.
   - **Pre-Paint App-Aware Auto-Profile Switching**, `⌘1`–`⌘9` / `Ctrl+1`–`9` profile hotkeys, and `⌘K` / `Ctrl+K` Quick-Jump.
-- **5 Built-In Curated Starter Boards (`.summon.json`):**
-  - *AI Coding Cockpit*, *Visual Focus & Daily Desk*, *Designer & Creator Brand Kit*, *Indie Builder & Founder Desk*, and *Tabletop GM Screen* — install in 1 click on first run with zero account wall.
+- **8 Built-In Role Starter Boards (`.summon.json`):**
+  - *Builder*, *Life*, *Marketer*, *Designer*, *Seller*, *Writer*, *Leader*, and *Gamer* — paired to the 9 Lumen themes and installable in 1 click on first run with zero account wall.
 - **Local-First & Portable:**
   - Everything lives locally in SQLite + content-addressed assets (`assets/` & `vault/`). Export/import single-file `.summon.json` workspaces across macOS and Windows anytime.
 
@@ -39,9 +39,9 @@ Summon's entire codebase — macOS app, Windows app, Cloud Sync backend, and web
 
 | Edition / Plan | Price | What's Included |
 | --- | --- | --- |
-| **Summon Basic** | **Free forever** | Local-only storage, up to 3 workspaces & 50 cards, Snippets, Terminal *(Direct)*, Browser, Scratchpads, Checklists, Quick-Jump (`⌘K`/`Ctrl+K`), 4 curated themes, Starter Boards, full `.summon.json` export/import. |
-| **Summon Pro** | **$29 one-time** | Unlocks unlimited workspaces & cards, Launcher, Macro, File Board, AI Task & AI Quick Chat cards, Git Worktree orchestration, Hold-to-Peek, Tear-Off Pinning, Spatial Zones, App Auto-Switching, Inline Placeholders & Presets, all 18+ curated themes + Theme Studio, and Live Token Counter across macOS & Windows permanently. |
-| **Summon Cloud Sync** *(optional)* | **$3.99 / month** | Cross-device macOS + Windows cloud sync, 2 GB cloud asset storage, 90-day Version History & 30-day Trash. Includes Pro features while active; cancelling Cloud Sync never revokes a purchased one-time Pro unlock. |
+| **Summon Free** | **Free forever** | Local-only storage, up to **1 workspace & 15 active cards**, and **100% of local features unlocked** — all 10 card types (Terminal & CLI Agents on Direct editions), Inline Placeholders & Presets, Hold-to-Peek, Tear-Off Pinning, Spatial Zones, all 27 dual-mode themes + Theme Studio, 8 Starter Boards, and full `.summon.json` export/import. |
+| **Summon Pro** | **$29 one-time** | Permanently unlocks **unlimited local workspaces & cards** and up to **500 local revisions per card** across macOS & Windows — 100% offline with no recurring fee. |
+| **Summon Cloud Sync** *(optional)* | **$3.99 / month** *(or **$36 / year**)* | Cross-device macOS + Windows cloud sync, 2 GB cloud asset storage, 90-day Version History & synced 30-day Trash. Includes unlimited local workspaces & cards while active; cancelling Cloud Sync never revokes a purchased one-time Pro unlock. |
 
 Building from source for your own use unlocks local features cleanly with no login wall. Official signed, notarized App Store / Direct releases and hosted Cloud Sync fund ongoing development.
 
@@ -54,10 +54,10 @@ Building from source for your own use unlocks local features cleanly with no log
 | [`Summon/`](Summon/) & [`project.yml`](project.yml) | Native macOS app (Swift 6, SwiftUI + AppKit) with dual targets: `Summon` (App Store sandboxed) & `SummonDirect` (unsandboxed direct distribution) |
 | [`SummonTests/`](SummonTests/) | macOS XCTest suite & isolated performance benchmarks |
 | [`windows/`](windows/) | Native Windows desktop app (Electron + TypeScript + React + Zustand + ConPTY + Koffi Win32) |
-| [`backend/`](backend/) | AWS Lambda (API Gateway HTTP API v2) + AWS CDK + PostgreSQL + S3 + KMS + SES + Auth0 + Stripe + StoreKit 2 Personal Cloud Sync & Billing API |
-| [`web/`](web/) | React account, billing & device management web portal |
-| [`site/`](site/) | Standalone Lumen marketing website with 9 interactive role previews, self-hosted fonts & verification scripts ([guide](site/README.md)) |
-| [`shared/`](shared/) | Cross-OS JSON wire schemas, sync conflict vectors, placeholder vectors & `.summon.json` golden fixtures |
+| [`backend/`](backend/) | Cloudflare Workers + Neon Serverless PostgreSQL + Cloudflare R2 + Resend + Auth0 + Stripe + StoreKit 2 Personal Cloud Sync & Billing API |
+| [`web/`](web/) | React account, billing & device management web portal (`account.getsummon.app`) |
+| [`site/`](site/) | Standalone Lumen marketing website (`getsummon.app`, including `/privacy`) with 9 interactive role previews, self-hosted fonts & verification scripts ([guide](site/README.md)) |
+| [`shared/`](shared/) | Cross-OS JSON wire schemas, sync conflict vectors, capacity policy vectors, placeholder vectors & `.summon.json` golden fixtures |
 | [`docs/`](docs/) | Feature specifications, technical designs, roadmap & release guides |
 
 ---

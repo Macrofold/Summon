@@ -28,3 +28,17 @@ This register tracks accepted v1 Summon architectural and product policies that 
 - **Why revisit:** Layer sublayer names (`backdrop`, `fill`, `tone`, `Chameleon`) are AppKit internals that could change in future macOS releases; conversely, newer macOS SDKs (macOS 26+) may expose public continuous optical glass/blur controls that achieve the same visual clarity cleanly on both editions.
 - **Review trigger:** Any macOS OS update that alters `NSVisualEffectView` layer structure, or availability of a public macOS API offering equivalent tint-free variable frosted blur for Mac App Store builds.
 - **Decision authority:** Engineering (with visual verification by Mike).
+
+## RP05 — Neon Serverless PostgreSQL scale-to-zero vs. always-on compute / Hyperdrive
+
+- **Current accepted target (`2026-12-03`):** [`docs/projects/cloud-hosting-and-billing-launch-plan.md`](../projects/cloud-hosting-and-billing-launch-plan.md) and [`docs/research/cloud-hosting-and-stripe-tax-strategy.md`](../research/cloud-hosting-and-stripe-tax-strategy.md) run Summon's cloud PostgreSQL database on **Neon Serverless PostgreSQL** (`aws-us-east-1`, `@neondatabase/serverless` HTTP/WebSocket pooler) with automatic scale-to-zero after inactivity so early hosting costs stay `$0/mo` with zero VPC/NAT maintenance.
+- **Why revisit:** Waking a cold Neon compute after idle periods adds a one-time `~300–500 ms` latency spike on background sync or `/v1/me` (never affecting `< 150 ms` local overlay summon). At sustained global sync traffic, keeping 1 small compute warm (`0.25 CU`) or enabling Cloudflare Hyperdrive connection pooling removes cold database wakeups altogether.
+- **Review trigger:** Exceeding Neon Free tier (`100 CU-hrs/mo` or `0.5 GB` storage), p95 `/v1/me` or `/v1/billing/stripe/checkout` latency exceeding `500 ms` due to cold starts, or launching v2.0 real-time Multiplayer.
+- **Decision authority:** Mike + Engineering.
+
+## RP06 — Stripe Tax NY-first + Threshold Monitoring vs. EU OSS / UK VAT / Merchant of Record
+
+- **Current accepted target (`2026-12-03`):** [`docs/features/distribution/billing-checkout-and-portal.md`](../features/distribution/billing-checkout-and-portal.md) and [`docs/research/cloud-hosting-and-stripe-tax-strategy.md`](../research/cloud-hosting-and-stripe-tax-strategy.md) use direct **Stripe Billing + Stripe Tax** (`tax_behavior: exclusive` across `$29` Pro, `$3.99/mo`, and `$36/yr` Cloud Sync), registering initially in Macrofold's home state (**New York** Certificate of Authority) while monitoring other US state economic nexus thresholds (`$100k` revenue or `200` transactions/yr) and international B2C sales in Stripe Tax Threshold Monitoring.
+- **Why revisit:** Crossing `200` annual transactions in additional US states (`~17` monthly `$3.99/mo` subscribers in a 200-transaction state) or reaching meaningful UK/EU consumer volume requires either registering in those jurisdictions (e.g., single EU Non-Union OSS return + UK HMRC VAT, or automated filing via TaxJar/Numeral) OR switching international/all web checkout to **Stripe Managed Payments** (`3.5%` Merchant of Record fee on top of standard card processing, where Stripe files global taxes and handles disputes on Macrofold's behalf).
+- **Review trigger:** Approaching `80%` of any US state's economic nexus threshold in Stripe Dashboard (`Settings → Tax → Thresholds`), exceeding `~$5k–$10k/yr` in combined UK/EU B2C sales, or founder preference to trade `+3.5%` margin for zero multi-jurisdiction tax returns via Stripe Managed Payments.
+- **Decision authority:** Mike.

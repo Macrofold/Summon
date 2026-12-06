@@ -2,8 +2,8 @@
 
 - **Applies To:** macOS (App Store & Direct), Windows (Direct)
 - **Status:** Canonical Specification *(`Scratchpad` (§2) implemented & automated-verified across macOS and Windows (`EXP03`); `Reference` (§3, `Color Swatch Palette` & `Zoomable Image`) is **Deferred Post-MVP** — see [MVP Rollout Plan](../../roadmap/mvp.md) & [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
-- **Last Updated:** `2026-12-06 01:22 EST`
-- **Tier:** `Scratchpad` cards (including Read-Only Cheat Sheet Lock) and `Reference` (`Reference Image` mode) are **Basic (Free)**; `Reference` **`Color Swatch Palette`** mode and referencing `@Scratchpad` inside parent prompts are **Pro** *(see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
+- **Last Updated:** `2026-12-06`
+- **Tier:** **All Tiers (Included in Summon Free)** *(`Scratchpad` + `@Scratchpad` composition in MVP; `Reference` deferred post-MVP — see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
 - **Related Specs:** [Card Creation & Type System](../workspace/card-creation-and-type-system.md), [Spatial Canvas & Layout](../workspace/spatial-canvas-and-layout.md), [Composable Card Outputs & Token Metrics](../composition/composable-outputs-and-token-metrics.md), [Tear-Off Pinning & Hold-to-Peek](../workspace/tear-off-pinning-and-hold-to-peek.md), [Overlay Lifecycle & Focus](../platform/overlay-lifecycle-and-focus.md)
 - **Related Research:** [Community Workflow Research §3.1 (Single Rich-Markdown Scratchpad vs. Split Note Types)](../../research/desktop-agent-and-hud-workflows.md#31-finding-5--one-fast-rich-markdown-scratchpad-beats-split-note-vs-cheat-sheet-types)
 
@@ -77,7 +77,7 @@ Built for designers, front-end engineers, and brand/content creators:
   - Clicking **any individual swatch** copies its color value in the active format, flashes `✓ #4F46E5` on that tile, and respects Auto-Paste (`⌥+Click` / `Alt+Click` copies without Auto-Paste; optional per-card toggle `"Keep overlay open after swatch copy"` for multi-color sampling).
 - **Bulk Import in Editor:** Paste CSS custom properties, Tailwind config snippets, or hex lists to populate an entire palette in 1 click!
 
-### 3.2 Sub-Mode B: Zoomable Reference Image (`image` — Basic)
+### 3.2 Sub-Mode B: Zoomable Reference Image (`image`)
 Built for architecture diagrams, UI mockups, keyboard layout graphics, camera framing guides, and tabletop maps:
 - Validated through Summon's **Image Sanitization Pipeline** (still raster images only, `≤ 25 MB` input, `≤ 16,384 px`, `≤ 64 MP`, EXIF stripped, SHA-256 deduplicated PNG—downsampled gently to **`≤ 2,048 px`** max dimension so fine diagram labels stay razor-sharp on Retina/4K displays!).
 - Supports native file picker, drag-and-drop, or **`⌘V` / `Ctrl+V` clipboard screenshot paste** inside the Card Editor, plus optional caption and accessibility Alt Text.

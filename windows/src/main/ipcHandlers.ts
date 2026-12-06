@@ -330,9 +330,12 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
 
   ipcMain.handle(IPC_CHANNELS.BROWSER_CLEAR_DATA, () => ctx.browser.clearBrowsingData());
 
-  ipcMain.handle(IPC_CHANNELS.BROWSER_OPEN_EXTERNAL, (_e, url: string) =>
-    ctx.browser.openExternal(url)
-  );
+  ipcMain.handle(IPC_CHANNELS.BROWSER_OPEN_EXTERNAL, (_e, url: string) => {
+    if (typeof url === 'string' && url.startsWith('https://account.getsummon.app')) {
+      ctx.sync?.markPendingCheckoutInBrowser();
+    }
+    return ctx.browser.openExternal(url);
+  });
 
   ipcMain.handle(IPC_CHANNELS.BROWSER_SET_OCCLUDED, (_e, occluded: boolean) =>
     ctx.browser.setOccluded(Boolean(occluded))

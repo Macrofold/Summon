@@ -57,12 +57,13 @@ export interface LocalSyncDeviceMetadata {
   shortcutLocalOverride: boolean;
   syncCursor: number;
   lastSyncedAtMs: number | null;
-  cachedPlan: 'basic' | 'pro';
-  cachedProUnlocked?: boolean;
-  cachedTrialEndsAtMs: number | null;
+  cachedTier: 'free' | 'pro' | 'cloud_sync';
+  cachedProUnlocked: boolean;
   cachedEntitlementStatus: 'active' | 'grace_period' | 'lapsed' | 'inactive';
-  cachedEntitlementSource: 'none' | 'trial' | 'apple_iap' | 'stripe';
-  cachedPeriodEndMs?: number | null;
+  cachedEntitlementSource: 'none' | 'apple_iap' | 'stripe';
+  cachedBillingInterval: 'monthly' | 'annual' | null;
+  cachedCancelAtPeriodEnd: boolean;
+  cachedPeriodEndMs: number | null;
   cachedArchiveUntilMs: number | null;
 }
 
@@ -192,11 +193,12 @@ CREATE TABLE IF NOT EXISTS local_device_state (
   developer_mode                  INTEGER NOT NULL DEFAULT 0,
   sync_cursor                     INTEGER NOT NULL DEFAULT 0,
   last_synced_at_ms               INTEGER,
-  cached_plan                     TEXT NOT NULL DEFAULT 'basic',
+  cached_tier                     TEXT NOT NULL DEFAULT 'free',
   cached_pro_unlocked             INTEGER NOT NULL DEFAULT 0,
-  cached_trial_ends_at_ms         INTEGER,
   cached_entitlement_status       TEXT NOT NULL DEFAULT 'inactive',
   cached_entitlement_source       TEXT NOT NULL DEFAULT 'none',
+  cached_billing_interval         TEXT,
+  cached_cancel_at_period_end     INTEGER NOT NULL DEFAULT 0,
   cached_period_end_ms            INTEGER,
   cached_archive_until_ms         INTEGER
 );
@@ -461,7 +463,10 @@ export class SummonSqliteStore {
     ensureCol('local_device_state', 'custom_cli_agents_json', "TEXT NOT NULL DEFAULT '[]'");
     ensureCol('local_device_state', 'has_completed_onboarding', 'INTEGER NOT NULL DEFAULT 0');
     ensureCol('local_device_state', 'developer_mode', 'INTEGER NOT NULL DEFAULT 0');
+    ensureCol('local_device_state', 'cached_tier', "TEXT NOT NULL DEFAULT 'free'");
     ensureCol('local_device_state', 'cached_pro_unlocked', 'INTEGER NOT NULL DEFAULT 0');
+    ensureCol('local_device_state', 'cached_billing_interval', 'TEXT');
+    ensureCol('local_device_state', 'cached_cancel_at_period_end', 'INTEGER NOT NULL DEFAULT 0');
     ensureCol('local_device_state', 'cached_period_end_ms', 'INTEGER');
     ensureCol('card_local_overrides', 'bookmarks_by_key_json', "TEXT NOT NULL DEFAULT '{}'");
     ensureCol('card_local_overrides', 'last_placeholder_values_json', "TEXT NOT NULL DEFAULT '{}'");
@@ -1337,17 +1342,28 @@ export class SummonSqliteStore {
         shortcutLocalOverride: false,
         syncCursor: 0,
         lastSyncedAtMs: null,
-        cachedPlan: 'basic',
+        cachedTier: 'free',
         cachedProUnlocked: false,
-        cachedTrialEndsAtMs: null,
         cachedEntitlementStatus: 'inactive',
         cachedEntitlementSource: 'none',
+        cachedBillingInterval: null,
+        cachedCancelAtPeriodEnd: false,
         cachedPeriodEndMs: null,
         cachedArchiveUntilMs: null,
       };
       // Do not permanently cache an unsaved generated deviceId until written
       return fresh;
     }
+
+    const rawTier = String(r.cached_tier ?? 'free');
+    const cachedTier: LocalSyncDeviceMetadata['cachedTier'] =
+      rawTier === 'pro' || rawTier === 'cloud_sync' ? rawTier : 'free';
+    const rawSource = String(r.cached_entitlement_source ?? 'none');
+    const cachedEntitlementSource: LocalSyncDeviceMetadata['cachedEntitlementSource'] =
+      rawSource === 'apple_iap' || rawSource === 'stripe' ? rawSource : 'none';
+    const rawInterval = r.cached_billing_interval ? String(r.cached_billing_interval) : null;
+    const cachedBillingInterval: LocalSyncDeviceMetadata['cachedBillingInterval'] =
+      rawInterval === 'monthly' || rawInterval === 'annual' ? rawInterval : null;
 
     const loaded: LocalSyncDeviceMetadata = {
       deviceId: String(r.device_id),
@@ -1356,11 +1372,12 @@ export class SummonSqliteStore {
       shortcutLocalOverride: Number(r.shortcut_local_override) !== 0,
       syncCursor: Number(r.sync_cursor ?? 0),
       lastSyncedAtMs: r.last_synced_at_ms != null ? Number(r.last_synced_at_ms) : null,
-      cachedPlan: String(r.cached_plan ?? 'basic') as 'basic' | 'pro',
+      cachedTier,
       cachedProUnlocked: Number(r.cached_pro_unlocked ?? 0) !== 0,
-      cachedTrialEndsAtMs: r.cached_trial_ends_at_ms != null ? Number(r.cached_trial_ends_at_ms) : null,
       cachedEntitlementStatus: String(r.cached_entitlement_status ?? 'inactive') as LocalSyncDeviceMetadata['cachedEntitlementStatus'],
-      cachedEntitlementSource: String(r.cached_entitlement_source ?? 'none') as LocalSyncDeviceMetadata['cachedEntitlementSource'],
+      cachedEntitlementSource,
+      cachedBillingInterval,
+      cachedCancelAtPeriodEnd: Number(r.cached_cancel_at_period_end ?? 0) !== 0,
       cachedPeriodEndMs: r.cached_period_end_ms != null ? Number(r.cached_period_end_ms) : null,
       cachedArchiveUntilMs: r.cached_archive_until_ms != null ? Number(r.cached_archive_until_ms) : null,
     };
@@ -1375,20 +1392,23 @@ export class SummonSqliteStore {
     this.stmt(`
       INSERT INTO local_device_state (
         singleton_id, device_id, owner_user_id, shortcuts_by_os_json, shortcut_local_override,
-        sync_cursor, last_synced_at_ms, cached_plan, cached_pro_unlocked, cached_trial_ends_at_ms,
-        cached_entitlement_status, cached_entitlement_source, cached_period_end_ms, cached_archive_until_ms
-      ) VALUES (1, ?, ?, '{}', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        sync_cursor, last_synced_at_ms, cached_tier, cached_pro_unlocked,
+        cached_entitlement_status, cached_entitlement_source,
+        cached_billing_interval, cached_cancel_at_period_end,
+        cached_period_end_ms, cached_archive_until_ms
+      ) VALUES (1, ?, ?, '{}', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(singleton_id) DO UPDATE SET
         device_id = excluded.device_id,
         owner_user_id = excluded.owner_user_id,
         shortcut_local_override = excluded.shortcut_local_override,
         sync_cursor = excluded.sync_cursor,
         last_synced_at_ms = excluded.last_synced_at_ms,
-        cached_plan = excluded.cached_plan,
+        cached_tier = excluded.cached_tier,
         cached_pro_unlocked = excluded.cached_pro_unlocked,
-        cached_trial_ends_at_ms = excluded.cached_trial_ends_at_ms,
         cached_entitlement_status = excluded.cached_entitlement_status,
         cached_entitlement_source = excluded.cached_entitlement_source,
+        cached_billing_interval = excluded.cached_billing_interval,
+        cached_cancel_at_period_end = excluded.cached_cancel_at_period_end,
         cached_period_end_ms = excluded.cached_period_end_ms,
         cached_archive_until_ms = excluded.cached_archive_until_ms;
     `).run(
@@ -1397,12 +1417,13 @@ export class SummonSqliteStore {
       meta.shortcutLocalOverride ? 1 : 0,
       meta.syncCursor,
       meta.lastSyncedAtMs,
-      meta.cachedPlan,
+      meta.cachedTier,
       meta.cachedProUnlocked ? 1 : 0,
-      meta.cachedTrialEndsAtMs,
       meta.cachedEntitlementStatus,
       meta.cachedEntitlementSource,
-      meta.cachedPeriodEndMs ?? null,
+      meta.cachedBillingInterval,
+      meta.cachedCancelAtPeriodEnd ? 1 : 0,
+      meta.cachedPeriodEndMs,
       meta.cachedArchiveUntilMs
     );
     this.stmt('UPDATE portable_settings SET sync_active_appearance = ? WHERE singleton_id = 1;').run(
@@ -1806,7 +1827,8 @@ export class SummonSqliteStore {
     card: Card,
     kind: CardRevisionRecord['revisionKind'] = 'auto',
     label: string | null = null,
-    isPro = false
+    hasLocalPro = false,
+    hasCloudSync = false
   ): CardRevisionRecord | null {
     const deviceId = this.getDeviceId();
     const snapshot = makeCardRevisionSnapshot(card);
@@ -1853,7 +1875,7 @@ export class SummonSqliteStore {
     };
     this.upsertRevision(record);
     if (action === 'insert_new') {
-      this.pruneRevisionsForCard(card.id, isPro);
+      this.pruneRevisionsForCard(card.id, hasLocalPro, hasCloudSync);
     }
     return record;
   }
@@ -2007,15 +2029,9 @@ export class SummonSqliteStore {
     return true;
   }
 
-  /** Enforces Basic 30-revision cap and Pro 90-day unpinned retention matching macOS `VersionHistoryRecorder`. */
-  public pruneRevisionsForCard(cardId: string, isPro: boolean): void {
-    if (isPro) {
-      const cutoffMs = Date.now() - 90 * 86_400_000;
-      this.db
-        .prepare('DELETE FROM card_revisions WHERE card_id = ? AND is_pinned = 0 AND created_at_ms < ?;')
-        .run(cardId, cutoffMs);
-      return;
-    }
+  /** Enforces orthogonal revision pruning matching macOS (`keepCount = hasLocalPro ? 500 : 30`, `maxAge = hasCloudSync ? 90d : none`). */
+  public pruneRevisionsForCard(cardId: string, hasLocalPro: boolean, hasCloudSync = false): void {
+    const keepCount = hasLocalPro ? 500 : 30;
     this.db
       .prepare(`
         DELETE FROM card_revisions
@@ -2023,10 +2039,16 @@ export class SummonSqliteStore {
           SELECT id FROM card_revisions
           WHERE card_id = ? AND is_pinned = 0
           ORDER BY created_at_ms DESC
-          LIMIT 30
+          LIMIT ?
         );
       `)
-      .run(cardId, cardId);
+      .run(cardId, cardId, keepCount);
+    if (hasCloudSync) {
+      const cutoffMs = Date.now() - 90 * 86_400_000;
+      this.db
+        .prepare('DELETE FROM card_revisions WHERE card_id = ? AND is_pinned = 0 AND created_at_ms < ?;')
+        .run(cardId, cutoffMs);
+    }
   }
 
   public getTrashItemById(id: string): TrashItemRecord | null {
@@ -2254,8 +2276,9 @@ export class SummonSqliteStore {
         hold_to_peek_enabled, hold_to_peek_ms, peek_shortcuts_by_os_json,
         auto_switch_profiles, restore_pins_on_launch, custom_cli_agents_json, has_completed_onboarding, developer_mode,
         sync_cursor, last_synced_at_ms,
-        cached_plan, cached_pro_unlocked, cached_trial_ends_at_ms, cached_entitlement_status, cached_entitlement_source, cached_period_end_ms, cached_archive_until_ms
-      ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        cached_tier, cached_pro_unlocked, cached_entitlement_status, cached_entitlement_source,
+        cached_billing_interval, cached_cancel_at_period_end, cached_period_end_ms, cached_archive_until_ms
+      ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(singleton_id) DO UPDATE SET
         device_id = excluded.device_id,
         owner_user_id = excluded.owner_user_id,
@@ -2277,11 +2300,12 @@ export class SummonSqliteStore {
         developer_mode = excluded.developer_mode,
         sync_cursor = excluded.sync_cursor,
         last_synced_at_ms = excluded.last_synced_at_ms,
-        cached_plan = excluded.cached_plan,
+        cached_tier = excluded.cached_tier,
         cached_pro_unlocked = excluded.cached_pro_unlocked,
-        cached_trial_ends_at_ms = excluded.cached_trial_ends_at_ms,
         cached_entitlement_status = excluded.cached_entitlement_status,
         cached_entitlement_source = excluded.cached_entitlement_source,
+        cached_billing_interval = excluded.cached_billing_interval,
+        cached_cancel_at_period_end = excluded.cached_cancel_at_period_end,
         cached_period_end_ms = excluded.cached_period_end_ms,
         cached_archive_until_ms = excluded.cached_archive_until_ms;
     `).run(
@@ -2305,12 +2329,13 @@ export class SummonSqliteStore {
       local.developerMode ? 1 : 0,
       meta.syncCursor,
       meta.lastSyncedAtMs,
-      meta.cachedPlan,
+      meta.cachedTier,
       meta.cachedProUnlocked ? 1 : 0,
-      meta.cachedTrialEndsAtMs,
       meta.cachedEntitlementStatus,
       meta.cachedEntitlementSource,
-      meta.cachedPeriodEndMs ?? null,
+      meta.cachedBillingInterval,
+      meta.cachedCancelAtPeriodEnd ? 1 : 0,
+      meta.cachedPeriodEndMs,
       meta.cachedArchiveUntilMs
     );
   }

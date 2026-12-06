@@ -2,7 +2,7 @@
 
 - **Applies To:** macOS (App Store & Direct), Windows (Direct)
 - **Status:** Canonical Specification *(Implemented & automated-verified across macOS and Windows with 8 bundled role `.summon.json` Starter Boards paired to the Lumen themes; signed Finder/Explorer double-click verification tracked in [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
-- **Tier:** **Basic (Free)** — every user (Guest/Basic or Pro) can install curated Starter Boards during first-run onboarding or anytime later from Settings / Profile Switcher *(Starter Boards using Pro card types stay 100% inspectable/runnable in Basic preview or activate seamlessly during the 14-day Pro trial; see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
+- **Tier:** **All Tiers (Included in Summon Free)** — every user can install curated Starter Boards (`1` workspace, `8–9` cards) during first-run onboarding or anytime later *(replaces an empty default workspace in place so it stays within Free's `1` workspace / `15` card limit with `6–7` free card slots remaining; see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
 - **Related Specs:** [JSON Import & Export](../storage/json-import-export.md), [Profiles & Master List](./profiles-and-master-list.md), [Overlay Lifecycle & Focus](../platform/overlay-lifecycle-and-focus.md), [Card Creation & Type System](./card-creation-and-type-system.md), [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md)
 
 ## Maintained records
@@ -55,8 +55,10 @@ All curated Starter Boards are bundled locally inside the app (zero internet req
 ## 4. Installing Additional Starter Boards Later (Starter Gallery)
 
 - Accessible anytime from **Profile Switcher → Browse Starter Boards…** or **Settings → Privacy & Storage → Starter Boards**.
-- Clicking **Install Board** on any template ALWAYS uses Summon's safe **`Import as New Profile`** mode (never overwrites existing profiles or cards!), creating cleanly remapped UUIDs and switching directly into the newly installed profile.
-- **Basic Tier Cap Interaction:** If installing a Starter Board would exceed Basic's 3-workspace or 50-card creation limit, Summon displays a clear, honest preview explaining how many cards the board contains and offers either **Start 14-Day Free Pro Trial** or **Manage Existing Profiles**—never silently truncating half a board!
+- **Empty Single Workspace Replacement:** When the user currently has `1` workspace with `0` active cards (such as a fresh install or cleared board), clicking **Install Board** replaces that empty workspace in place—leaving `1` workspace and `8–10` cards (`5–7` free card slots remaining on Summon Free!).
+- **Non-Empty Workspace & Free Tier Cap Interaction:** When the user already has non-empty cards:
+  - With **Summon Pro (`$29`)** or active **Cloud Sync**: installs cleanly via **`Import as New Profile`** (never overwriting existing profiles or cards).
+  - On **Summon Free (`1` workspace / `15` cards)**: if `activeCards + starterBoardCards <= 15`, offers **Add to Current Workspace** alongside **Unlock Summon Pro ($29 One-Time) to Install as Separate Workspace**; if `activeCards + starterBoardCards > 15`, offers **Replace Current Workspace** (with confirmation & Trash safety) or **Unlock Summon Pro ($29 One-Time)**—never silently truncating half a board!
 
 ---
 
@@ -80,5 +82,5 @@ All curated Starter Boards are bundled locally inside the app (zero internet req
 
 | ID | Topic | Status | Decision |
 | --- | --- | --- | --- |
-| `OQ-FLOW-05` | How Starter Boards containing Pro-tier card types behave for a Basic (signed-out) user during first-run onboarding | **Resolved** | Each Starter Board has `8–11` cards (`≪ 50` Basic cap); Basic's non-destructive contract allows installing and running any Starter Board immediately on first launch ([Wave 3 Design §7.1](../../projects/workbench-cards-and-wave3-design.md#71-bundled-starter-boards--double-click-summonjson-oq-flow-05--oq-flow-06-resolved)). |
+| `OQ-FLOW-05` | How Starter Boards behave for a Summon Free (`1` workspace / `15` cards) user during first-run onboarding | **Resolved** | Each Starter Board has `1` workspace and `8–10` cards (`<= 15`), all local card types are unlocked on Free, and installing onto an empty single workspace replaces the blank default workspace in place so total workspaces stay `1` ([Open-Core Tiers & Entitlements §3.2](../distribution/open-core-tiers-and-entitlements.md#32-action-by-action-behavior-at-the-free-boundary)). |
 | `OQ-FLOW-06` | Registering OS file association for `.summon.json` double-click import on macOS and Windows | **Resolved** | Exported UTI `app.getsummon.workspace` in `Info.plist` (macOS) + `fileAssociations` in `electron-builder.yml` (Windows) routing straight to Summon's non-destructive Import Preview Modal ([Wave 3 Design §7.1](../../projects/workbench-cards-and-wave3-design.md#71-bundled-starter-boards--double-click-summonjson-oq-flow-05--oq-flow-06-resolved)). |

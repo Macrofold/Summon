@@ -96,7 +96,12 @@ AppStore/ExportOptions.local.plist
 *.provisionprofile
 .env
 .env.local
+.env.development
+.env.production
 .env.*.local
+.dev.vars
+.dev.vars.*
+.wrangler/
 store.json
 store.json.bak
 local.json

@@ -160,6 +160,7 @@ export interface CanvasMirrorState {
   exportModalScope: ExportScope | null;
   importModalPayload: ValidatedImportPayload | null;
   deleteConfirmCardId: string | null;
+  activePlanLimitPrompt: 'workspaces' | 'cards' | null;
   bannerToast: BannerToast | null;
 
   // Actions
@@ -207,6 +208,7 @@ export interface CanvasMirrorState {
   setExportModalScope: (scope: ExportScope | null) => void;
   setImportModalPayload: (payload: ValidatedImportPayload | null) => void;
   setDeleteConfirmCardId: (cardId: string | null) => void;
+  setActivePlanLimitPrompt: (violation: 'workspaces' | 'cards' | null) => void;
   refreshSyncStatus: () => Promise<void>;
 
   setBrowserFindOpen: (cardId: string, open: boolean) => void;
@@ -581,6 +583,7 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
   exportModalScope: null,
   importModalPayload: null,
   deleteConfirmCardId: null,
+  activePlanLimitPrompt: null,
   bannerToast: null,
 
   bootstrap: async () => {
@@ -600,7 +603,19 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
           reduceTransparency: Boolean(ap.reduceTransparency),
         })
       );
-      api.onSyncStatusChanged((st) => set({ syncStatus: st }));
+      api.onSyncStatusChanged((st) => {
+        const prev = get().syncStatus;
+        set({ syncStatus: st });
+        if (!st) return;
+        if (st.hasLocalPro && get().activePlanLimitPrompt) {
+          get().setActivePlanLimitPrompt(null);
+        }
+        if (prev && !prev.hasCloudSync && st.hasCloudSync) {
+          get().showToast('Summon Cloud Sync active', 'info');
+        } else if (prev && !prev.hasLocalPro && st.proUnlockedPermanently) {
+          get().showToast('Summon Pro unlocked permanently', 'info');
+        }
+      });
       api.onOverlayShown((payload) => {
         if (document.activeElement instanceof HTMLElement) {
           document.activeElement.blur();
@@ -641,6 +656,7 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
           isPeekingOverlay: false,
           themePopoverOpen: false,
           trashModalOpen: false,
+          activePlanLimitPrompt: null,
           shiftHeld: false,
           activeSnapGuide: null,
           hoveredCardId: null,
@@ -965,8 +981,12 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
 
   mutate: async (cmd) => {
     const res = await window.summon.mutate(cmd);
-    if (!res.ok && res.error) {
-      get().showToast(res.error, 'error');
+    if (!res.ok) {
+      if (res.planLimitViolation) {
+        get().setActivePlanLimitPrompt(res.planLimitViolation);
+      } else if (res.error) {
+        get().showToast(res.error, 'error');
+      }
     }
     return res;
   },
@@ -1565,6 +1585,11 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
     void get().syncBrowserOcclusion();
   },
 
+  setActivePlanLimitPrompt: (violation) => {
+    set({ activePlanLimitPrompt: violation });
+    void get().syncBrowserOcclusion();
+  },
+
   setBrowserFindOpen: (cardId, open) => {
     set((s) => ({
       browserFindOpenByCardId: { ...s.browserFindOpenByCardId, [cardId]: open },
@@ -1715,6 +1740,7 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
         s.importModalPayload ||
         s.deleteConfirmCardId ||
         s.pendingLauncherConfirmCardId ||
+        s.activePlanLimitPrompt ||
         s.browserClearConfirmCardId
     );
     if (shouldOcclude === lastOccludedState) return;
@@ -1973,9 +1999,13 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
       s.setQuickJumpOpen(false);
       return true;
     }
-    // 1. Destructive confirmations (delete card / clear browser data / launcher confirm)
+    // 1. Destructive confirmations & plan limit modal (launcher confirm / Summon Free cap / delete card / clear browser data)
     if (s.pendingLauncherConfirmCardId) {
       s.setPendingLauncherConfirmCardId(null);
+      return true;
+    }
+    if (s.activePlanLimitPrompt) {
+      s.setActivePlanLimitPrompt(null);
       return true;
     }
     if (s.deleteConfirmCardId) {

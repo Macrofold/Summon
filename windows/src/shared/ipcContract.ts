@@ -116,6 +116,7 @@ export type WorkspaceMutation =
 export interface WorkspaceMutationResult {
   ok: boolean;
   error?: string;
+  planLimitViolation?: 'workspaces' | 'cards';
   createdCardId?: string;
   createdProfileId?: string;
 }
@@ -442,14 +443,25 @@ export interface WindowsSyncDeviceInfo {
 }
 
 export interface WindowsSyncStatusSnapshot {
-  accountState: 'signedOut' | 'verificationPending' | 'activePro' | 'syncPausedBasic' | 'sessionExpired';
+  accountState:
+    | 'signedOut'
+    | 'verificationPending'
+    | 'activeCloudSync'
+    | 'localProOnly'
+    | 'freeOrLapsed'
+    | 'sessionExpired';
   email: string | null;
   displayName: string | null;
-  plan: 'basic' | 'pro';
-  proUnlockedPermanently?: boolean;
-  hasLocalPro?: boolean;
-  hasCloudSync?: boolean;
-  trialDaysLeft: number | null;
+  tier: 'free' | 'pro' | 'cloud_sync';
+  hasLocalPro: boolean;
+  hasCloudSync: boolean;
+  proUnlockedPermanently: boolean;
+  entitlementSource: 'none' | 'apple_iap' | 'stripe';
+  entitlementStatus: 'active' | 'grace_period' | 'lapsed' | 'inactive';
+  billingInterval: 'monthly' | 'annual' | null;
+  cancelAtPeriodEnd: boolean;
+  currentPeriodEnd: string | null;
+  cloudArchiveUntil: string | null;
   syncLine: string;
   syncActiveAppearance: boolean;
   storageBytesUsed: number;

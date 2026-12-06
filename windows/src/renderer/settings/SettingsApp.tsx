@@ -26,10 +26,19 @@ const VALID_SETTINGS_TABS: ReadonlySet<SettingsTab> = new Set([
   'account',
 ]);
 
+function readTabFromHash(): SettingsTab | null {
+  if (typeof window === 'undefined') return null;
+  const raw = window.location.hash.replace(/^#/, '').trim() as SettingsTab;
+  return VALID_SETTINGS_TABS.has(raw) ? raw : null;
+}
+
 function readInitialSettingsTab(): SettingsTab {
   if (typeof window === 'undefined') return 'appearance';
   const param = new URLSearchParams(window.location.search).get('tab');
-  return param && VALID_SETTINGS_TABS.has(param as SettingsTab) ? (param as SettingsTab) : 'appearance';
+  if (param && VALID_SETTINGS_TABS.has(param as SettingsTab)) {
+    return param as SettingsTab;
+  }
+  return readTabFromHash() ?? 'appearance';
 }
 
 const CODE_TO_ELECTRON_KEY: Record<string, string> = {
@@ -116,6 +125,15 @@ export const SettingsApp: React.FC = () => {
     message: string | null;
   } | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+
+  useEffect(() => {
+    const onHashChange = () => {
+      const next = readTabFromHash();
+      if (next) setTab(next);
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
 
   useEffect(() => {
     setLiveHotkeyStatus(hotkeyStatus);

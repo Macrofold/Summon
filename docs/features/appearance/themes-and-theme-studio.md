@@ -1,8 +1,8 @@
 # Feature Spec: Dual-Mode Themes, Surface Materiality, Backdrop Blur & Theme Studio
 
 - **Applies To:** macOS (App Store & Direct), Windows (Direct)
-- **Status:** Canonical Specification *(Implemented & automated-verified across macOS and Windows, including the 9 clean Lumen Design System themes listed first, 18 preserved Classic themes directly below, 8 physical surface finishes with GPU cursor-follow sheen on gradient/glass finishes, 11 paired Light/Dark adaptive card color presets, bundled SIL OFL 1.1 typography, and Open-Core tier gating toggled off until live billing activates — see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
-- **Last Updated:** `2026-12-06 02:00 EST`
+- **Status:** Canonical Specification *(Implemented & automated-verified across macOS and Windows, including the 9 clean Lumen Design System themes listed first, 18 preserved Classic themes directly below, 8 physical surface finishes with GPU cursor-follow sheen on gradient/glass finishes, 11 paired Light/Dark adaptive card color presets, and 13 bundled SIL OFL 1.1 typography families — all 27 themes, Theme Studio, and backdrop blur are unlocked across all tiers including Summon Free; see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
+- **Last Updated:** `2026-12-06`
 - **Related Specs:** [Accessibility & Performance](../platform/accessibility-and-performance.md), [Card Creation & Type System](../workspace/card-creation-and-type-system.md), [Spatial Canvas & Layout](../workspace/spatial-canvas-and-layout.md), [JSON Import & Export](../storage/json-import-export.md), [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md)
 
 ---
@@ -25,7 +25,7 @@ Because Summon floats over the user's entire workspace dozens of times a day, it
 
 ## 3. Built-In Theme Library (27 Dual-Mode Curated Themes: 9 Lumen First + 18 Classic Below)
 
-Every built-in theme defines **both a complete Light palette and a complete Dark palette** (all 54 palettes verified `≥ 4.5:1` WCAG 2.1 AA body-text contrast), plus its own signature surface material, bundled SIL OFL 1.1 display/body/mono typography, icon accent token (`iconAccentHex`), and corner geometry. In Theme Studio's **Theme Library → All** view, the **9 clean Lumen Design System themes** appear at the top with the **18 Classic themes** directly below them:
+Every built-in theme defines **both a complete Light palette and a complete Dark palette** (all 54 palettes verified `≥ 4.5:1` WCAG 2.1 AA body-text contrast), plus its own signature surface material, bundled SIL OFL 1.1 display/body/mono typography, icon accent token (`iconAccentHex`), and corner geometry. All **27 built-in themes** and custom **Theme Studio (`My Themes`)** editing are 100% unlocked in **Summon Free** ([Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md)). In Theme Studio's **Theme Library → All** view, the **9 clean Lumen Design System themes** appear at the top with the **18 Classic themes** directly below them:
 
 | Category | Built-In Themes |
 | --- | --- |

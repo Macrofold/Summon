@@ -1,0 +1,11 @@
+name = "summon-marketing-site"
+compatibility_date = "2026-11-01"
+
+routes = [
+  { pattern = "getsummon.app/*", zone_name = "getsummon.app" },
+  { pattern = "www.getsummon.app/*", zone_name = "getsummon.app" }
+]
+
+[assets]
+directory = "./dist"
+html_handling = "drop-trailing-slash"

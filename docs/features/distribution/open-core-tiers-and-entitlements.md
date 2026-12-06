@@ -1,97 +1,143 @@
-# Feature Spec: Open-Core Tiers, Entitlements & Open-Source Distribution
+# Feature Spec: Open-Core Tiers, Capacity Limits, Entitlements & Open-Source Distribution
 
-- **Applies To:** macOS (`Summon Direct` & `Summon` App Store), Windows (`Summon Windows`), Hosted Web Account Portal (`https://account.getsummon.app`), and Public Open-Source Repository (`Macrofold/Summon`)
-- **Status:** Canonical Specification *(`$29` one-time Pro + `$3.99/mo` Cloud Sync entitlement split implemented & automated-verified across macOS, Windows, backend, and web portal with runtime paid gates toggled off until live Auth0/Stripe/App Store Connect keys are provisioned — see [MVP Rollout Plan](../../roadmap/mvp.md) & [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md))*
-- **Related Specs:** [MVP Rollout Plan](../../roadmap/mvp.md), [Accounts & Authentication](../sync/accounts-and-authentication.md), [Personal Cloud Sync](../sync/personal-cloud-sync.md), [Version History](../sync/version-history.md), [Themes & Theme Studio](../appearance/themes-and-theme-studio.md), [Onboarding & Starter Boards](../workspace/onboarding-and-starter-boards.md), [JSON Import & Export](../storage/json-import-export.md)
+- **Parent Suite:** [Distribution, Open-Core Tiers & Billing](./README.md)
+- **Applies To:** macOS (`Summon Direct` & optional `Summon` App Store), Windows (`Summon Windows`), Public Marketing Website (`https://getsummon.app`), Hosted Web Account Portal (`https://account.getsummon.app`), and Public Open-Source Repository (`Macrofold/Summon`)
+- **Status:** Canonical Specification *(`BIL01`–`BIL05` runtime implementation complete & automated-verified across macOS, Windows, Cloudflare + Neon backend, and web portal; remaining live cloud/auth/checkout verification tracked under `BIL06` in [Cloud Hosting & Billing Plan](../../projects/cloud-hosting-and-billing-launch-plan.md))*
+- **Related Specs:** [Billing, Checkout & Portal](./billing-checkout-and-portal.md), [Accounts & Authentication](../sync/accounts-and-authentication.md), [Personal Cloud Sync](../sync/personal-cloud-sync.md), [Version History](../sync/version-history.md), [Onboarding & Starter Boards](../workspace/onboarding-and-starter-boards.md), [JSON Import & Export](../storage/json-import-export.md)
 
 ## Maintained records
 
-- Technical Design: [Wave 3: Workbench Cards, Spatial Zones & Billing Design](../../projects/workbench-cards-and-wave3-design.md)
-- Implementation & TODOs: [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md) (`OSS01`–`OSS05`, `EXP11`) · [Personal Cloud Sync Tracker](../../maintainers/personal-cloud-sync.md)
-- Open Questions: [Needs Design & Open Decisions](../../maintainers/needs-design.md) *(all `OQ-DIST-*` resolved)*
+- Technical Design & Project Plan: [Cloud Hosting & Billing Launch Plan](../../projects/cloud-hosting-and-billing-launch-plan.md)
+- Implementation & TODOs: [Open-Source & Expansion Tracker](../../maintainers/open-source-and-v2-expansion.md) (`EXP11`, `OSS01`–`OSS05`) · [Personal Cloud Sync & Billing Tracker](../../maintainers/personal-cloud-sync.md) (`SYN04`–`SYN06`, `BIL01`–`BIL06`)
+- Supporting Research: [Cloud Hosting & Stripe Tax Strategy](../../research/cloud-hosting-and-stripe-tax-strategy.md) · [Market, Licensing & Launch Strategy](../../research/market-licensing-and-launch-strategy.md)
 
 ---
 
-## 1. Purpose & Philosophy
+## 1. Purpose & Product Philosophy
 
-Summon follows a **community-first, transparent Open-Core model**:
-1. **100% Public Open-Source Codebase (Apache 2.0):** The full monorepo (`Summon/`, `windows/`, `backend/`, `web/`, and documentation) is licensed under **Apache License 2.0**—giving developers maximum transparency (critical for an app with terminal, clipboard, and browser capabilities), zero contributor CLA paperwork, clean Mac App Store / Setapp compatibility, patent protection, and explicit **Section 6 trademark reservation** protecting the **Summon** name, logo, app icon, and official signed builds.
-2. **Genuinely Useful Free Core (`Basic` — `$0`, Zero Account Required):** Anyone can install official Summon builds and use the core floating spatial workbench locally forever with zero mandatory sign-up, zero ads, zero telemetry, and full `.summon.json` export/import.
-3. **One-Time Perpetual `Pro` Unlock (`$29`, With Automatic 14-Day Free Trial):** Power local workflows—inline merge-tag placeholders & saved Presets, conditional `@` prompt builders, tear-off pinning, Hold-to-Peek, auto-profile switching, resizable/collapsible Spatial Zones, File Board, Launcher/Macro cards, AI Task & AI Quick Chat cards (powered by Claude Code / Codex subscriptions, API keys, local models, or Apple Intelligence), all 18+ themes + Theme Studio, and unlimited boards/cards—unlock permanently with a **single `$29` one-time purchase** (zero recurring subscription required for local features!).
-4. **Optional Cross-Device `Cloud Sync` Add-On (`$3.99/month`):** Users who also want automatic multi-computer **Personal Cloud Sync** + **90-day rolling Cloud Version History & Synced Trash** across macOS and Windows can add Cloud Sync for **`$3.99/month`**.
-5. **Never Hold User Data Hostage:** Ending a 14-day Pro trial or cancelling Cloud Sync **never deletes, hides, or breaks** existing user boards, cards, or files—and `.summon.json` export stays free forever.
+Summon uses a **transparent, zero-crippling Open-Core model** built around five commitments:
+
+1. **100% Public Open-Source Codebase (`Apache 2.0`):** The full monorepo (`Summon/`, `windows/`, `backend/`, `web/`, and `docs/`) is licensed under **Apache License 2.0**—giving developers complete transparency for an app that interacts with terminals, CLI agents, and the clipboard, zero contributor CLA friction, clean commercial compatibility, and explicit **Apache 2.0 Section 6 trademark reservation** protecting the **Summon** name, app icon, branding, and official signed builds.
+2. **Experience 100% of Local Features in `Summon Free` (`$0` — No Account, No Countdown Trial):** Anyone can download Summon and use **every single local card type, AI workflow, inline merge-tag placeholder, pinning mode, Spatial Zone, and theme** forever with zero mandatory sign-up, zero ads, zero telemetry, and **no expiring 14-day trial clock**. `Summon Free` is bounded strictly by local capacity: **`1` Workspace (Profile) and `15` active Cards**.
+3. **One-Time Perpetual `Summon Pro` Unlock (`$29` USD):** When a user wants a 2nd workspace or a 16th card, a **single `$29` one-time purchase** removes all local workspace and card limits permanently across macOS and Windows (`$0/month` forever, 100% offline-capable once unlocked).
+4. **Optional `Summon Cloud Sync` Subscription (`$3.99/month` or `$36/year` USD):** Users who want automatic multi-computer **Personal Cloud Sync** + **90-day rolling Cloud Version History & Synced Trash** across macOS and Windows can subscribe monthly (`$3.99/mo`) or annually (`$36/yr`, saving 25%). While active, `Summon Cloud Sync` also unlocks unlimited workspaces and cards so multi-device subscribers never hit a 15-card sync ceiling even if they did not separately buy `$29` `Summon Pro`.
+5. **Never Hold User Data Hostage:** Cancelling `Cloud Sync`, signing out, or losing an entitlement **never deletes, hides, locks, or disables** existing workspaces, cards, presets, themes, or `.summon.json` exports.
 
 ---
 
-## 2. Canonical Basic vs. Pro vs. Cloud Sync Matrix
+## 2. Canonical Tier & Entitlement Matrix
 
-| Capability Area | **Summon Basic (`$0` Free — No Account Required)** | **Summon Pro (`$29` One-Time Unlock · 14-Day Free Trial)** | **Cloud Sync Add-On (`$3.99/month` Optional)** |
+| Capability Area | **Summon Free (`$0` Forever — No Account Required)** | **Summon Pro (`$29` One-Time Perpetual Unlock)** | **Summon Cloud Sync (`$3.99/mo` or `$36/yr` Optional)** |
 | --- | --- | --- | --- |
-| **Workspaces (Profiles) & Card Limits** | Up to **3 Workspaces (Profiles)** and **50 cards total** across all workspaces | **Unlimited** Workspaces and **Unlimited** cards locally forever | Syncs across devices *(cloud soft cap: `25,000` cards / `2 GB` storage)* |
-| **Floating Spatial Canvas & Core UX** | Full `< 150 ms` overlay, global hotkey, freeform drag, 8-edge resize, 16-pt Shift-to-grid, Master List, **`⌘K` / `Ctrl+K` Quick-Jump**, **`⌘1`–`⌘9` / `Ctrl+1`–`Ctrl+9` Profile Hotkeys**, Auto-Paste (Direct/Windows), non-destructive multi-display clamping | Same + **Hold-to-Peek Ghost Mode (`550 ms`)**, **Individual Card Tear-Off Pinning**, **Context-Aware Auto-Profile Switching**, and **Spatial Zones (Grouping Frames)** | Syncs Zone layouts & canonical app-binding hints across devices |
-| **Card Types** | **`Snippet`** (full `@` Snippet-to-Snippet live composition, backlinks, deletion guard, char/word counts), **`Terminal`** (Direct/Windows live PTY & mini-terminal), **`Browser`** (persistent cookies & toolbar), **`Scratchpad`** (rich-Markdown inline editor + Read-Only Cheat Sheet Lock), **`Checklist`** (standalone resettable checklist) *(+ `Reference Image` if enabled post-MVP)* | All Basic card types + **`AI Task`** (1-click or input-driven CLI Agent / worktree / API / local / Apple Intelligence workflows), **`AI Quick Chat`** (resizable floating CLI agent terminal, Direct/Windows), **`File Board`** (cross-Space file, screenshot & brand staging), **`Launcher`** (URLs, deep links, Apple Shortcuts, app/folder openers), and **`Macro`** (multi-step card sequences) *(+ `Focus Timer` & `Reference` Color Swatch Palettes post-MVP)* | Syncs portable card configs & Managed Vault File Board items across devices |
-| **Advanced Composition & Prompt Metrics** | Snippet-to-Snippet `@` composition; live word & character counts | **Inline Merge-Tag Placeholders, Saved Presets & Last Used** (`{{var}}`, `{{select}}`, `{{toggle}}`, `{{multiline}}`, `{{clipboard}}`, `{{date}}`, etc.); **Conditional `@` Checklist Clauses**; **Cross-Type `@` Composition** (`@Scratchpad`, `@Terminal` output, `@AITask` chaining); **Live AI Token Counter & Budget Breakdown** | Syncs saved card Presets & `@` graphs across devices |
-| **Appearance, Themes & Blur** | System / Light / Dark live mode + **4 curated dual-mode themes** (**`Studio`**, **`Tokyo Night`**, **`Kyoto Washi`**, **`Catppuccin`**) + standard backdrop blur (`Clear Frost` / `None`) & Reading Text Scale | **All 18+ curated dual-mode themes** + full **Theme Studio** (`My Themes` custom save/rename/duplicate/delete, all 7 surface materials, all 6 optical blur styles, custom palette colors, corner radius, typography, custom running glow color) | Syncs custom `My Themes` across devices |
-| **Data Portability & Onboarding** | **Full `.summon.json` Export & Import** (Workspace & Single Profile), same-machine macOS App Group unification, **Starter Board Gallery** (preview & install within Basic limits) | Same (with unlimited profiles/cards and full custom theme portability) | Same + web export download on `account.getsummon.app` |
-| **Version History & Trash** | Local-only history: last **`30` revisions per card** on disk + local 30-day Trash recovery | Local **`30` revisions per card** + **pinned Named Versions** locally + local 30-day Trash | **`90`-day rolling Cloud Version History**, synced Named Versions, Workspace Activity Log, and synced 30-day Trash |
-| **Multi-Device Personal Cloud Sync** | Local-only (zero account required) | Local-only (portable anytime via `.summon.json`) | **Full Automatic Personal Cloud Sync** across unlimited macOS & Windows devices with Workspace & per-Widget Sync ON/OFF toggles |
+| **Account Requirement** | **None** *(works 100% signed out in Guest Mode, or signed in on Free)* | **Summon Account** *(links permanent `$29` license across the user's Macs & PCs)* | **Verified Summon Account** *(required to sync data across devices)* |
+| **Time Limit / Trial** | **Forever** *(no countdown trial; Free itself is the uncrippled hands-on experience)* | **Permanent / Lifetime** *(pay once, own forever)* | **Recurring Monthly or Annual** *(cancel anytime at period end)* |
+| **Active Workspaces (Profiles)** | **`1` Workspace** | **Unlimited** Workspaces forever | **Unlimited** Workspaces while subscribed *(cloud soft cap: `25,000` total cards / `2 GB` assets)* |
+| **Active Cards** | **Up to `15` active Cards** inside that workspace | **Unlimited** local Cards forever | **Unlimited** Cards while subscribed *(up to `25,000` synced cards)* |
+| **All Card Types** | **100% Unlocked** (`Snippet`, `Terminal` [Direct/Win], `Browser`, `Scratchpad` + Cheat Sheet Lock, `Checklist`, `AI Task` + Git worktrees, `AI Quick Chat` [Direct/Win], `File Board` + Drag All, `Launcher`, `Macro`, and any future local card types) | **100% Unlocked** | **100% Unlocked** + syncs portable card configs & Managed Vault assets across devices |
+| **Composition, Placeholders & Token Metrics** | **100% Unlocked** (`@` Snippet/Scratchpad/Checklist/Terminal/AITask chaining, `{{...}}` inline merge-tag pills, Saved Named Presets, Remember Last Used, Live Token/Word/Char counters) | **100% Unlocked** | **100% Unlocked** + syncs Saved Presets & `@` graphs across devices |
+| **Spatial Flow Multipliers** | **100% Unlocked** (`< 150 ms` summon, `550 ms` Hold-to-Peek, Tear-Off Pinning up to 6 cards + Click-Through, `⌘K`/`Ctrl+K` Quick-Jump, Dual-Shape Spatial Zones, App Auto-Profile settings) | **100% Unlocked** *(App Auto-Profile Switching shines across multiple workspaces)* | **100% Unlocked** + syncs Spatial Zones & canonical app-binding hints across devices |
+| **Appearance, Blur & Theme Studio** | **100% Unlocked** (System/Light/Dark, all 18+ built-in themes, all 7 surface materials, all 6 optical backdrop blur presets, custom Theme Studio `My Themes`) | **100% Unlocked** | **100% Unlocked** + syncs custom `My Themes` & opt-in active appearance across devices |
+| **Starter Boards & `.summon.json` Portability** | **Full `.summon.json` Export** (unrestricted) + **Starter Boards** (`8–10` cards; replaces empty default workspace cleanly) + **Import** within `1` workspace / `15` cards | **Full `.summon.json` Export & Unlimited Import** | Same + self-service `.summon.json` Cloud Archive download on `account.getsummon.app` |
+| **Version History & Trash** | **Local-only:** last `30` automatic revisions/card + unlimited local Named Versions + local `30`-day Trash | **Local-only:** up to `500` automatic revisions/card + unlimited local Named Versions + local `30`-day Trash | **`90`-day rolling Cloud Version History**, synced Named Versions (`200`/card soft cap), Workspace Activity Log, and synced `30`-day Trash |
+| **Multi-Device Personal Cloud Sync** | Local-only | Local-only *(portable anytime via `.summon.json`)* | **Full Automatic Personal Cloud Sync** across unlimited macOS & Windows computers with Workspace & per-Card Sync ON/OFF toggles |
 
 ---
 
-## 3. Non-Destructive Downgrade & Calm Upgrade UX
+## 3. Exact Capacity Counting & Boundary Rules (`Summon Free`: `1` Workspace & `15` Cards)
 
-### 3.1 Strict Non-Destructive Downgrade Contract
-Whenever a user's **14-day Pro trial** ends or a **Cloud Sync subscription** lapses (without a `$29` one-time Pro unlock, returning the installation to **Basic**; note that cancelling Cloud Sync never revokes a purchased `$29` one-time Pro unlock):
-1. **Zero Data Loss or Lockout:**
-   - Every existing Workspace (even if > 3) and every existing Card (even if > 50, and **regardless of card type**—including existing Launcher, Macro, Timer, File Board, AI Task, AI Quick Chat, or Color Palette cards!) remains **100% readable, searchable, runnable/copyable locally, and exportable via `.summon.json` forever**.
-   - Existing cards containing `{{placeholders}}`, saved **Presets**, or cross-type `@` references continue resolving cleanly so active daily workflows never suddenly break mid-week.
-   - Existing **Spatial Zones** stay visible, resizable, collapsible, and deletable (creating *new* Spatial Zones prompts Pro).
-   - Existing saved **`My Themes`** remain visible in Theme Studio (switching to a locked built-in theme or saving *new* edits in Theme Studio prompts Pro; if currently on a custom/Pro theme when lapsing, the active visual look continues rendering calmly until the user switches away, with a subtle notice in Theme Studio).
-2. **What Basic Enforces After Lapse:**
-   - Creating *new* Workspaces beyond `3` or *new* Cards beyond `50` prompts an upgrade (deleting down below the cap unlocks new creation cleanly).
-   - Creating *new* Pro-only card types (`Launcher`, `Macro`, `Focus Timer`, `File Board`, `AI Task`, `AI Quick Chat`), turning ON Pro-only modes (`Hold-to-Peek`, `Tear-Off Pinning`, `Auto-Profile Switching`, `New Spatial Zone`), or running Cloud Sync shows a calm, honest upgrade card.
-   - Cloud Sync pauses cleanly while cloud data remains archived (read-only & downloadable via `.summon.json` on `account.getsummon.app`) for at least **90 days**.
+To make the `1` Workspace / `15` Card Free boundary 100% predictable and frustration-free, Summon enforces the following exact rules:
 
-### 3.2 Calm, Honest, Guideline-Compliant Upgrade Prompts
-- **Zero Nagging:** Summon MUST NEVER interrupt overlay summoning (`⌃Space` / `Ctrl+Space`), show random countdown banners on the canvas, or nag signed-out Guest users who stay within Basic features.
-- **Contextual, Dismissible Pro Sheet:** Only shown when the user explicitly clicks a feature badged **`Pro`** (e.g., clicking `AI Task` in the Card Type Picker, clicking `Pin` on a card, or clicking a locked theme in Theme Library):
-  - Explains clearly in 1–2 sentences what the feature unlocks.
-  - Primary CTA:
-    - If eligible for the 14-day free trial: **`Start 14-Day Free Pro Trial`** (no credit card required for trial start on Direct/Windows; standard StoreKit flow if shipped on Mac App Store).
-    - Otherwise: **`Unlock Summon Pro ($29 One-Time)`** (and **`Add Cloud Sync ($3.99/mo)`** when enabling cross-device Cloud Sync).
-  - **Strict Mac App Store Compliance (Apple Guidelines 2.4.5, 3.1.1 & 3.1.3(b)):**
-    - If a **`Summon` (Mac App Store)** edition is published, upgrade buttons MUST open native **StoreKit 2 In-App Purchase** sheets ONLY (zero external Stripe/checkout links), AND Direct-only unsandboxed features (`Terminal`, `AI Quick Chat`, CLI Agents, Auto-Paste) MUST stay cleanly hidden at compile time (`#if DIRECT_DISTRIBUTION`)—**never** prompting users inside the Mac App Store app to download an outside Direct binary (which Apple App Review rejects).
-    - In **`Summon Direct` (macOS)** and **`Summon Windows`**, upgrade buttons open Stripe checkout / billing via `https://account.getsummon.app`.
-    - Signing into an account that already unlocked Pro (or Cloud Sync) unlocks that entitlement across devices.
+### 3.1 What Counts — and What Never Counts — Toward Free Limits
+
+| Entity / State | Counts Toward `1` Workspace Cap? | Counts Toward `15` Card Cap? | Rationale |
+| --- | --- | --- | --- |
+| **Active Workspace (Profile)** | **Yes (`1` each)** | — | Every non-trashed workspace in the Profile Switcher counts as 1 workspace. |
+| **Active Card on Canvas** (`isDedicatedVisible = true`) | — | **Yes (`1` each)** | Visible floating card on the workspace canvas. |
+| **Active Card Hidden to Master List Only** (`isDedicatedVisible = false`, not in Trash) | — | **Yes (`1` each)** | Stored active card searchable/usable from Master List, Quick-Jump, and `@` references. |
+| **Active Card Inside a Minimized Spatial Zone** | — | **Yes (`1` each)** | Minimizing a Zone collapses visual clutter without deleting its member cards. |
+| **Spatial Zones (Grouping Frames)** | No | **No** | Layout frames organizing cards on the board are never counted as cards. |
+| **Sub-Items Inside a Card** *(Checklist rows, File Board files/shortcuts, Macro steps, `{{placeholders}}`, Saved Presets, `@` chips)* | No | **No** | Users can build rich, realistic cards without artificial micro-metering. |
+| **Card Version History Snapshots** *(Automatic & Pinned Named Versions)* | No | **No** | Historical snapshots belong to their parent card. |
+| **Items in 30-Day Trash** *(Trashed Cards or Trashed Workspaces)* | **No** *(while in Trash)* | **No** *(while in Trash)* | Moving a card to Trash immediately frees `1` slot so a Free user at `15/15` can delete an unwanted card and create a new one right away without being forced to permanently purge Trash first. |
+| **System-Generated Conflict-Backup Cards** *(Sync conflict preservation)* | No block | **Never blocked** *(counts once created, never rejected)* | Data-safety invariants override plan caps: automatic conflict backups are always written even if total cards exceed `15`. |
+
+### 3.2 Action-by-Action Behavior at the Free Boundary
+
+Assume the user is on **Summon Free** (`hasLocalPro == false`, i.e., neither `$29` `Summon Pro` nor active `Cloud Sync`) and paid gates are enabled:
+
+1. **Creating a New Card (`+ New Card`, `⌘N` / `Ctrl+N`, Canvas Paste-to-Create, or Duplicate Card):**
+   - If `activeCardCount < 15`: succeeds immediately for **any** supported card type (`Snippet`, `AI Task`, `File Board`, `Macro`, etc.).
+   - If `activeCardCount >= 15`: blocks creation of card `#16` and opens the calm, dismissible **Summon Pro Upgrade Sheet** showing current usage (`15 / 15 Free cards used`) with primary CTA **`Unlock Summon Pro — $29 One-Time`** (and secondary note that deleting an unused card frees a slot immediately).
+2. **Creating a Second Workspace (`+ New Profile / Workspace` or Duplicate Workspace):**
+   - Since `activeWorkspaceCount >= 1`: opens the **Summon Pro Upgrade Sheet** (`1 / 1 Free workspace in use — unlock Unlimited Workspaces & Cards for $29 once`).
+   - Renaming, reordering, editing app bindings, or customizing the existing `1` workspace is always permitted.
+3. **First-Run Onboarding & Installing Curated Starter Boards (`8–10` cards, `1` workspace):**
+   - **Case A — Empty Single Workspace (`activeWorkspaceCount == 1` and `activeCardCount == 0`):** Installing any Starter Board from the Welcome screen or Starter Board Gallery **replaces the empty default workspace in place** (adopting the Starter Board's name, cards, and zones). Result: `1` workspace and `8–10` cards—100% within Free limits, leaving `5–7` free card slots for the user to create their own cards right away!
+   - **Case B — Non-Empty Free Workspace (`activeCardCount > 0`):**
+     - If `activeCardCount + starterBoardCardCount <= 15`: Summon offers **Add to Current Workspace** (`activeCardCount + N / 15 cards`) alongside **Unlock Summon Pro ($29) to Install as Separate Workspace**.
+     - If `activeCardCount + starterBoardCardCount > 15`: Summon offers **Replace Current Workspace** (with confirmation and automatic Trash/backup safety) or **Unlock Summon Pro ($29)** for unlimited workspaces and cards.
+4. **Importing `.summon.json` Files:**
+   - **Exporting `.summon.json`** (Workspace or Single Profile, full or sanitized) is **100% unrestricted forever** regardless of card/workspace count.
+   - **Importing `.summon.json` on Free:**
+     - **Replace All Workspaces:** Permitted if the imported file contains `<= 1` workspace and `<= 15` cards; prompts `Summon Pro` if the file contains `> 1` workspace or `> 15` cards.
+     - **Merge Into Current Workspace:** Permitted if `activeCardCount + netNewCards <= 15`; prompts `Summon Pro` if the merged total would exceed `15` cards.
+     - **Import as New Workspace(s):** Prompts `Summon Pro` whenever `activeWorkspaceCount + importedWorkspaces > 1` or total cards `> 15`.
+5. **Restoring From 30-Day Trash:**
+   - Restoring a trashed card succeeds when `activeCardCount + 1 <= 15`. If already at `15` active cards, Summon explains: *"You already have 15 active cards on Summon Free. Delete another card first or unlock Summon Pro ($29 one-time) for unlimited cards."* (The trashed card stays safely in Trash until its normal 30-day expiry.)
+   - Restoring a trashed workspace when `activeWorkspaceCount >= 1` similarly prompts to unlock `Summon Pro` (or replace/delete first).
+6. **Version History Restore vs. "Duplicate Revision as New Card":**
+   - **Restoring** an earlier version onto an existing card replaces that card's content in place (`+0` net cards) and is **always allowed** even if `activeCardCount >= 15` (even `> 15` after lapse!).
+   - **Save Revision as New Card** adds `+1` card and checks `activeCardCount < 15`.
 
 ---
 
-## 4. Open-Source Builds vs. Official Signed Builds & Trademark Rules
+## 4. Orthogonal Entitlement States & Offline Permanence
 
-Because Summon's full monorepo (`Macrofold/Summon`) is open source under **Apache 2.0**:
+Summon models paid capabilities as **two independent entitlements** (`hasLocalPro` and `hasCloudSync`) rather than a single linear tier ladder:
 
-| Build Type | Source & Signing | Expected User-Facing Behavior |
+| Account & Billing State | `hasLocalPro` *(Unlimited Workspaces & Cards)* | `hasCloudSync` *(Multi-Device Sync & 90-Day Cloud History)* | Offline Behavior & Lapse Guarantee |
+| --- | --- | --- | --- |
+| **1. Guest Free (Signed Out)** | `false` *(`1` workspace / `15` cards)* | `false` *(Local-only)* | 100% offline forever; zero sign-in prompts. |
+| **2. Signed-In Free (`$0` Spent)** | `false` *(`1` workspace / `15` cards)* | `false` *(Local-only)* | Account created (e.g., before checkout or after sign-in), ready to buy Pro or Cloud Sync; no automatic trial starts. |
+| **3. Summon Pro Only (`$29` One-Time)** | **`true` (Permanent)** | `false` *(Local-only unless Cloud Sync added)* | **Persisted locally on disk** once verified for the signed-in account: works **100% offline forever** across app restarts and OS reboots without phoning home. |
+| **4. Cloud Sync Only (`$3.99/mo` or `$36/yr` Active / 7-Day Grace)** | **`true` (While Active)** | **`true`** | Full sync + unlimited workspaces/cards while active. If cancelled later (without `$29` Pro), sync pauses and existing workspaces/cards (`> 1` / `> 15`) remain 100% usable locally forever; only net-new creations past `1` / `15` prompt upgrading. |
+| **5. Summon Pro (`$29`) + Cloud Sync (`$3.99/mo` or `$36/yr`)** | **`true` (Permanent)** | **`true`** | Best of both worlds. If Cloud Sync is cancelled months or years later, `hasCloudSync` turns `false` while `hasLocalPro` **remains `true` permanently**. |
+| **6. Lapsed Cloud Sync (No `$29` Pro)** | `false` *(gates net-new past `1` / `15` only)* | `false` *(90-day read-only cloud archive)* | Zero data loss locally; cloud copy remains downloadable as `.summon.json` on `account.getsummon.app` for at least `90` days. |
+
+### 4.1 Signing Out & Switching Accounts on a Device With `$29` Pro
+- While Account A (which owns `$29` Pro) is signed in on a computer, `hasLocalPro` stays cached and active offline indefinitely.
+- If the user **explicitly signs out** of Account A on that computer (e.g., choosing *"Keep a local copy on this computer"* per [Accounts & Authentication §5.2](../sync/accounts-and-authentication.md#52-signing-out-on-this-computer)), the unsigned Guest session reverts to `Summon Free` (`hasLocalPro = false`) so a shared machine cannot leave paid licenses behind—while **all kept local workspaces and cards remain 100% readable, runnable, editable, and exportable** under the non-destructive guarantee! Signing back into Account A restores `hasLocalPro = true` immediately.
+
+---
+
+## 5. Non-Destructive Downgrade, Cancellation & Refund Contract
+
+Whenever an installation transitions from `hasLocalPro = true` back to `Summon Free` (for example: a Cloud-Sync-only subscriber cancels Cloud Sync after building 4 workspaces and 90 cards, a `$29` Pro purchase is refunded in full, or a Pro user signs out while keeping local data):
+
+1. **Zero Data Deletion, Hiding, or Read-Only Lockout:**
+   - Every existing workspace (even if `4` workspaces) and every existing card (even if `90` cards across all 10 card types) stays visible on the canvas and Master List, searchable via Quick-Jump, copyable/runnable (including `AI Task`, `Terminal`, `Browser`, `Launcher`, `Macro`, `File Board`, `{{placeholders}}`, and `@` references), editable in place, movable/resizable, and exportable via `.summon.json` forever.
+   - Switching between those existing `4` workspaces continues working normally (via Profile Switcher, `⌘1`–`⌘9` / `Ctrl+1`–`Ctrl+9`, and existing App Auto-Profile bindings!).
+   - All themes, `My Themes`, Spatial Zones, Tear-Off Pinning, and Hold-to-Peek continue working without restriction because local features are never locked on Free.
+2. **What Summon Free Enforces After Transition:**
+   - Creating a *new* workspace while `activeWorkspaceCount >= 1` prompts upgrading.
+   - Creating/duplicating/importing *new* cards while `activeCardCount >= 15` prompts upgrading (until deleting down below `15`).
+   - Automatic Cloud Sync uploads/downloads pause cleanly while cloud data remains archived (exportable as `.summon.json`) for at least **90 days**.
+
+---
+
+## 6. Open-Source Builds vs. Official Signed Builds & Trademark Rules
+
+| Build Type | Source & Signing | Expected Entitlement Behavior |
 | --- | --- | --- |
-| **Official Macrofold Builds** *(signed/notarized Direct `.dmg`, Homebrew Cask, signed Windows installer, and optional Mac App Store build)* | Signed with Macrofold's Apple Developer / Windows signing certificates and connected to official `getsummon.app` services | Runs the canonical **Basic / Pro (`$29` one-time) / Cloud Sync (`$3.99/mo`)** open-core experience. Official signed builds fund solo maintenance, signing certificates, hosting, and ongoing development. |
-| **Self-Compiled Open-Source Developer Builds** *(cloned from GitHub and built locally without official Macrofold signing / billing configuration)* | Built locally by contributors or power users under Apache 2.0 | Builds cleanly out of the box with zero proprietary secrets required (`./scripts/build_direct.sh`, `npm --prefix windows run build`). Local open-core features remain testable/usable by contributors developing or inspecting Summon locally without requiring live StoreKit/Stripe credentials; hosted `getsummon.app` Cloud Sync servers still require an active Cloud Sync subscription. |
-| **Third-Party Forks (Apache 2.0)** | Forked under Apache 2.0 | Permitted for code reuse and modification per Apache 2.0, **strictly excluding** Macrofold's trademarks (Apache 2.0 Section 6): forks MUST NOT use the **Summon** name, app icon, official branding, or `com.summon.*` / `getsummon.app` identifiers. |
+| **Official Macrofold Builds** *(signed/notarized macOS Direct `.dmg`, Homebrew Cask, signed Windows NSIS installer, and optional Mac App Store build)* | Signed with Macrofold's Apple Developer / Windows signing certificates and connected to `getsummon.app` services | Enforces the canonical **Free (`1` workspace / `15` cards) · Pro (`$29` one-time) · Cloud Sync (`$3.99/mo` or `$36/yr`)** model once live billing gates are enabled. Official signed builds fund solo maintenance, code-signing certificates, cloud sync infrastructure, and ongoing development. |
+| **Self-Compiled Open-Source Developer Builds** *(cloned from `github.com/Macrofold/Summon` and built locally without Macrofold release signing)* | Built locally by contributors or power users under Apache 2.0 | Builds cleanly out of the box with zero proprietary secrets required (`./scripts/build_direct.sh`, `npm --prefix windows run build`). Unlocks local workspace/card capacity by default so open-source contributors can build, inspect, and test multi-profile/large-board code freely (overrideable with `SUMMON_SIMULATE_TIER=free` to test the `1` workspace / `15` card Free cap); official hosted `getsummon.app` Cloud Sync servers still require an active paid `Cloud Sync` subscription. |
+| **Third-Party Forks (`Apache 2.0`)** | Forked under Apache License 2.0 | Permitted for code reuse and modification per Apache 2.0, **strictly excluding Macrofold's trademarks (Apache 2.0 Section 6)**: forks MUST NOT use the **Summon** name, app icon, official wordmark/branding, or `com.summon.*` / `getsummon.app` identifiers. |
 
 ---
 
-## 5. Concrete Worked Examples & Edge Cases
+## 7. Concrete Worked Examples
 
-- **Example 1 (One-Time `$29` Local Pro Unlock Without Any Subscription):** Developer downloads **Summon Direct** on macOS, tries Pro free for 14 days, and pays **`$29` once** to unlock Summon Pro permanently. They get unlimited boards/cards, `Claude Code` & `Codex` `AI Task` worktrees, `AI Quick Chat`, Inline Merge-Tag Placeholders & Presets, Tear-Off Pinning, Hold-to-Peek, and all 18+ themes forever with `$0/month` recurring cost.
-- **Example 2 (Cross-Platform Developer Adding `$3.99/mo` Cloud Sync):** The same developer gets a Windows PC and wants automatic live sync + 90-day cloud version history across both machines. They add **`$3.99/month` Cloud Sync** on `account.getsummon.app`—both machines sync workspaces, Presets, and custom themes automatically. If they cancel Cloud Sync months later, their `$29` Pro features and all local data remain unlocked forever!
-- **Example 3 (Graceful Trial Expiration):** A user tries the 14-day Pro trial, builds 4 profiles with 62 cards (including 2 File Board cards and 3 AI Task cards), and decides not to unlock Pro yet. On Day 15, **all 4 profiles and 62 cards remain 100% usable locally**—nothing vanishes, nothing turns read-only, and they can export everything via `.summon.json` anytime. Trying to create card #63 calmly explains the 50-card Basic limit.
-- **Example 4 (Open-Source Contributor Building Locally):** A contributor clones `github.com/Macrofold/Summon`, runs tests (`verify_app_store_ready.sh` / `npm --prefix windows run test`), fixes a bug in Checklist Cards, and submits a PR under Apache 2.0 with zero CLA paperwork or proprietary dependencies.
-
----
-
-## 6. Resolved Design Decisions
-
-| ID | Topic | Status | Decision |
-| --- | --- | --- | --- |
-| `OQ-DIST-01` | Pro & Cloud Sync pricing structure | **Resolved** | **`$29` one-time perpetual unlock** for **Summon Pro** (`pro_unlocked_permanently`) + **`$3.99/month`** optional recurring subscription for cross-device **Personal Cloud Sync** & 90-day Cloud Version History ([Wave 3 Design §7.2](../../projects/workbench-cards-and-wave3-design.md#72-open-core-entitlements--stripe-wiring-exp11--resolves-oq-dist-02-oq-dist-03-oq-dist-04)). |
-| `OQ-DIST-02` | Exact behavior of local Pro feature gates in unsigned/self-compiled open-source builds | **Resolved** | Unsigned open-source developer builds unlock local features out of the box (overrideable via `SUMMON_SIMULATE_TIER=basic` for testing); official signed Macrofold builds enforce canonical entitlements once live Stripe checkout is enabled ([Wave 3 Design §7.2](../../projects/workbench-cards-and-wave3-design.md#72-open-core-entitlements--stripe-wiring-exp11--resolves-oq-dist-02-oq-dist-03-oq-dist-04)). |
-| `OQ-DIST-03` | Official copyright holder entity string across license, notice, and app packaging metadata | **Resolved** | **`Copyright © 2026 Macrofold`** across `LICENSE`, `NOTICE`, `Info.plist`, and `electron-builder.yml`, reserving **Summon** trademarks under Apache 2.0 Section 6 ([Wave 3 Design §7.2](../../projects/workbench-cards-and-wave3-design.md#72-open-core-entitlements--stripe-wiring-exp11--resolves-oq-dist-02-oq-dist-03-oq-dist-04)). |
-| `OQ-DIST-04` | Mac App Store distribution strategy vs. `Summon Direct`-first launch | **Resolved** | Launch **`Summon Direct`** (notarized `.dmg` + Homebrew Cask + Windows NSIS installer) for MVP so 100% of features and single-stack Stripe checkout work immediately, while keeping `./scripts/verify_app_store_ready.sh` passing in CI for optional future Mac App Store publication. |
+- **Example 1 (Developer Trying Everything Free With Zero Account):** Priya downloads **Summon Direct** from `getsummon.app`. Without creating an account, she installs the *AI Coding Cockpit* Starter Board (`1` workspace, `10` cards)—which replaces the blank starter workspace cleanly (`1/1` workspace, `10/15` cards). Over two weeks she customizes *Tokyo Night* in Theme Studio, pins a live server Terminal to her desktop, runs `Claude Code` `AI Task` cards in isolated Git worktrees, and adds `5` custom `{{placeholder}}` snippets (`15/15` cards). Every single feature works with zero countdown banners. On Day 18 she clicks `+ New Card` for card `#16`, sees *"15 / 15 Free cards used — Unlock Unlimited Workspaces & Cards Forever ($29 One-Time)"*, buys Pro in 30 seconds, and immediately creates separate `Coding`, `Client Calls`, and `Personal` workspaces.
+- **Example 2 (`$29` One-Time Pro Owner Working Offline on a Flight):** Marcus bought `$29` Summon Pro on his MacBook Pro (no Cloud Sync subscription). On a 12-hour flight with Wi-Fi off, he restarts his Mac, opens Summon, creates a 5th workspace and 30 new cards, and runs local Ollama `AI Task` cards—zero network checks required because his verified permanent Pro entitlement is cached locally on disk.
+- **Example 3 (Cloud-Sync-Only Subscriber Cancelling Later):** Elena never bought `$29` Summon Pro, instead subscribing directly to `$36/year` Cloud Sync across her Mac Studio and Windows PC. Over a year she builds `3` workspaces and `64` cards synced across both machines. When she cancels Cloud Sync at year-end, Cloud Sync pauses, her cloud archive stays downloadable for 90 days, and **both computers keep all `3` workspaces and `64` cards 100% usable, editable, and runnable locally forever**. When she later tries to add card `#65` locally, Summon calmly offers `$29` one-time Pro (or resuming Cloud Sync).
+- **Example 4 (`$29` Pro + `$3.99/mo` Cloud Sync Subscriber Cancelling Sync):** Devon owns `$29` Summon Pro and tries `$3.99/mo` Cloud Sync for two months while migrating to a new laptop, then cancels Cloud Sync in the Billing Portal. At period end, Cloud Sync stops billing and **Devon's permanent `$29` Summon Pro license keeps unlimited workspaces and cards unlocked forever** on both laptops.

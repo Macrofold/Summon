@@ -24,6 +24,7 @@ import {
 import {
   handleCreateStripeCheckout,
   handleCreateStripePortal,
+  handleGetStripeProReceipt,
   handleStripeWebhook,
   type StripeGateway
 } from '../billing/stripeBilling';
@@ -105,17 +106,31 @@ function parseJsonBody(rawBody?: string): Record<string, unknown> {
   }
 }
 
-function buildCorsHeaders(origin: string): Record<string, string> {
-  return {
-    'Content-Type': 'application/json; charset=utf-8',
-    'Access-Control-Allow-Origin': origin,
-    'Access-Control-Allow-Methods': 'GET, POST, PATCH, PUT, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Summon-Device-Id, Stripe-Signature',
-    'Cache-Control': 'no-store'
-  };
+function resolveCorsOrigin(
+  requestOrigin: string | undefined,
+  allowedOrigins: string[]
+): string | null {
+  if (requestOrigin && allowedOrigins.includes(requestOrigin)) {
+    return requestOrigin;
+  }
+  return null;
 }
 
-function jsonResponse(statusCode: number, data: unknown, origin: string): HttpResponse {
+function buildCorsHeaders(origin: string | null): Record<string, string> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Access-Control-Allow-Methods': 'GET, POST, PATCH, PUT, DELETE, OPTIONS',
+    'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Summon-Device-Id, Stripe-Signature',
+    'Vary': 'Origin',
+    'Cache-Control': 'no-store'
+  };
+  if (origin) {
+    headers['Access-Control-Allow-Origin'] = origin;
+  }
+  return headers;
+}
+
+function jsonResponse(statusCode: number, data: unknown, origin: string | null): HttpResponse {
   return {
     statusCode,
     headers: buildCorsHeaders(origin),
@@ -131,7 +146,11 @@ export function createApiRouter(deps: ApiDependencies): (req: HttpRequest) => Pr
   const getNow = deps.now ?? (() => new Date());
 
   return async (req: HttpRequest): Promise<HttpResponse> => {
-    const origin = deps.config.webPortalOrigin;
+    const allowedOrigins =
+      deps.config.allowedOrigins && deps.config.allowedOrigins.length > 0
+        ? deps.config.allowedOrigins
+        : [deps.config.webPortalOrigin];
+    const origin = resolveCorsOrigin(getHeader(req.headers, 'origin'), allowedOrigins);
     const method = req.method.toUpperCase();
     const cleanPath = req.path.replace(/\/+$/, '') || '/';
 
@@ -464,7 +483,8 @@ export function createApiRouter(deps: ApiDependencies): (req: HttpRequest) => Pr
             stripe: deps.stripe,
             config: deps.config,
             ctx,
-            body: parseJsonBody(req.rawBody)
+            body: parseJsonBody(req.rawBody),
+            now
           }),
           origin
         );
@@ -476,6 +496,17 @@ export function createApiRouter(deps: ApiDependencies): (req: HttpRequest) => Pr
             db: deps.db,
             stripe: deps.stripe,
             config: deps.config,
+            ctx
+          }),
+          origin
+        );
+      }
+      if (method === 'GET' && cleanPath === '/v1/billing/stripe/pro-receipt') {
+        return jsonResponse(
+          200,
+          await handleGetStripeProReceipt({
+            db: deps.db,
+            stripe: deps.stripe,
             ctx
           }),
           origin

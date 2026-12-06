@@ -38,7 +38,7 @@ To prevent adding 7 new card types from turning `CanvasStore`, `DedicatedCardVie
    - **`CardReference` Options:** `public struct CardReference { var occurrenceId: UUID; var targetCardId: UUID; var options: CardReferenceOptions? }` (`separator` for `checklist`; `lineCount` + `wrapInCodeFence` + `allowEmpty` for `terminal`).
 2. **Single Exhaustive `CardBehaviorRegistry` (`Summon/Engine/CardBehaviorRegistry.swift` & `windows/src/shared/cardBehaviorRegistry.ts`):**
    Every `CardType` registers **one** exhaustive descriptor struct queried everywhere:
-   - `tier: .basic | .pro` and `requiresDirectRuntime: Bool`
+   - `requiresDirectRuntime: Bool` (`true` for `terminal` and `ai_chat`; all card types are unlocked across all plan tiers with zero per-card-type paywall flags)
    - `isProseReferenceTarget: Bool` (`true` iff `snippet`, `checklist`, `scratchpad`, `terminal`, `ai_task`)
    - `outgoingReferencedCardIds(Card) -> [UUID]` (drives `ReferenceGraph`, live **"Used by"** backlinks, and the Reference-Safe Deletion Guard automatically across Snippets, `AI Tasks`, Checklists, and Macros!)
    - `searchableLiteralText(Card) -> String` (drives `SearchEngine` Tier 3 and `⌘K` Quick-Jump automatically!)
@@ -47,7 +47,7 @@ To prevent adding 7 new card types from turning `CanvasStore`, `DedicatedCardVie
    - `sanitizeForSharing(Card, options) -> Card` (strips local directories, localhost URLs, and optional Presets/Vault blobs in one place).
 3. **Engine Runtime Aggregator (`ActiveCardRuntimeRegistry` on `CanvasStore` / `WorkspaceController`):**
    - Exposes **one** reactive method `runtimeBadgeState(for cardId: UUID) -> CardRuntimeBadgeState` (`.idle` | `.running` | `.needsInput` | `.finishedUnread`) aggregating `TerminalSessionManager`, `BrowserSessionManager`, `AITaskSessionManager`, `AIQuickChatManager`, and `MacroExecutionEngine`—consumed uniformly by Canvas cards, Master List rows, Pinned panels, and Minimized `SpatialZone` tiles.
-   - **Pre-Billing Safety Default:** Flip `CanvasStore.enforcePlanLimits` (macOS) and `WorkspaceController.enforcePlanLimits` (Windows) default to `false` in `EXP00` until live Stripe/Auth0 billing switches on in Wave 3 (`EXP11`), keeping explicit `enforcePlanLimits = true` unit tests intact.
+   - **Pre-Billing Safety Default:** Flip `CanvasStore.enforcePlanLimits` (macOS) and `WorkspaceController.enforcePlanLimits` (Windows) default to `false` in `EXP00` until live Stripe/Auth0 billing switches on in Wave 3 ([Cloud Hosting & Billing Plan](cloud-hosting-and-billing-launch-plan.md)), keeping explicit `enforcePlanLimits = true` unit tests intact.
 
 ### 2.2 Direct Canonical SQLite Schema (`SummonSQLiteStore.swift` & `windows/src/main/sync/sqliteStore.ts`)
 Because there are **zero production users**, fold these columns and `zones` directly into the canonical `CREATE TABLE` DDL (`currentSchemaVersion = 1`), using a 6-line idempotent `ensureColumnExists` helper on startup solely so local developer `summon.sqlite` stores upgrade seamlessly with zero multi-version migration code:

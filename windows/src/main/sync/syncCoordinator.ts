@@ -34,6 +34,7 @@ export class WindowsSyncCoordinator {
   private readonly onRemoteChangesApplied?: () => void;
   private readonly onStatusChanged?: (status: WindowsSyncStatusSnapshot) => void;
   private status: WindowsSyncStatusSnapshot;
+  private cachedMeta: LocalSyncDeviceMetadata;
   private activeSyncPromise: Promise<WindowsSyncStatusSnapshot> | null = null;
   private debounceTimer: NodeJS.Timeout | null = null;
   private lastOverlaySyncAtMs = 0;
@@ -41,6 +42,7 @@ export class WindowsSyncCoordinator {
     string,
     { sha256: string; kind: 'image' | 'vault'; fileExt: string }
   >();
+  private pendingCheckoutInBrowser = false;
 
   constructor(opts: {
     sqlite: SummonSqliteStore;
@@ -62,32 +64,43 @@ export class WindowsSyncCoordinator {
     this.onStatusChanged = opts.onStatusChanged;
 
     const meta = this.sqlite.getSyncMetadata();
+    this.cachedMeta = { ...meta };
     const hasSession = Boolean(this.auth.loadSession());
-    const initiallyCloudSync =
-      (meta.cachedPlan === 'pro' &&
-        (meta.cachedEntitlementStatus === 'active' || meta.cachedEntitlementStatus === 'grace_period')) ||
-      (meta.cachedEntitlementSource === 'trial' &&
-        meta.cachedTrialEndsAtMs !== null &&
-        meta.cachedTrialEndsAtMs > Date.now());
-    const initiallyLocalPro = meta.cachedProUnlocked || initiallyCloudSync;
+    const cloudSyncActive = this.computeHasCloudSync(meta);
+    const localProActive = meta.cachedProUnlocked || cloudSyncActive;
+    const tier: WindowsSyncStatusSnapshot['tier'] = cloudSyncActive
+      ? 'cloud_sync'
+      : localProActive
+        ? 'pro'
+        : 'free';
+
     this.status = {
-      accountState: hasSession ? (initiallyCloudSync ? 'activePro' : 'syncPausedBasic') : 'signedOut',
+      accountState: !hasSession
+        ? 'signedOut'
+        : cloudSyncActive
+          ? 'activeCloudSync'
+          : localProActive
+            ? 'localProOnly'
+            : 'freeOrLapsed',
       email: null,
       displayName: null,
-      plan: initiallyLocalPro ? 'pro' : meta.cachedPlan,
+      tier,
+      hasLocalPro: localProActive,
+      hasCloudSync: cloudSyncActive,
       proUnlockedPermanently: meta.cachedProUnlocked,
-      hasLocalPro: initiallyLocalPro,
-      hasCloudSync: initiallyCloudSync,
-      trialDaysLeft: meta.cachedTrialEndsAtMs
-        ? Math.max(0, Math.ceil((meta.cachedTrialEndsAtMs - Date.now()) / 86_400_000))
-        : null,
-      syncLine: hasSession
-        ? initiallyCloudSync
+      entitlementSource: meta.cachedEntitlementSource,
+      entitlementStatus: meta.cachedEntitlementStatus,
+      billingInterval: meta.cachedBillingInterval,
+      cancelAtPeriodEnd: meta.cachedCancelAtPeriodEnd,
+      currentPeriodEnd: meta.cachedPeriodEndMs ? new Date(meta.cachedPeriodEndMs).toISOString() : null,
+      cloudArchiveUntil: meta.cachedArchiveUntilMs ? new Date(meta.cachedArchiveUntilMs).toISOString() : null,
+      syncLine: !hasSession
+        ? 'Signed out'
+        : cloudSyncActive
           ? 'Ready to sync'
-          : meta.cachedProUnlocked
-            ? 'Pro unlocked permanently · Cloud Sync paused'
-            : 'Sync paused on Basic plan'
-        : 'Signed out',
+          : localProActive
+            ? 'Summon Pro unlocked locally (Cloud Sync off)'
+            : 'Summon Free (Cloud Sync off)',
       syncActiveAppearance: meta.syncActiveAppearance,
       storageBytesUsed: 0,
       storageBytesLimit: 2 * 1024 * 1024 * 1024,
@@ -96,27 +109,102 @@ export class WindowsSyncCoordinator {
     };
   }
 
-  public hasCloudSync(): boolean {
-    const meta = this.sqlite.getSyncMetadata();
-    if (
-      meta.cachedPlan === 'pro' &&
-      (meta.cachedEntitlementStatus === 'active' || meta.cachedEntitlementStatus === 'grace_period')
-    ) {
-      return true;
-    }
-    return meta.cachedEntitlementSource === 'trial' && meta.cachedTrialEndsAtMs !== null && meta.cachedTrialEndsAtMs > Date.now();
+  private persistSyncMetadata(meta: LocalSyncDeviceMetadata): void {
+    this.sqlite.updateSyncMetadata(meta);
+    this.cachedMeta = { ...meta };
   }
 
-  public isProEntitled(): boolean {
-    if (process.env.SUMMON_SIMULATE_TIER?.toLowerCase() === 'basic') {
+  private computeHasCloudSync(meta: LocalSyncDeviceMetadata): boolean {
+    if (meta.cachedEntitlementSource !== 'stripe' && meta.cachedEntitlementSource !== 'apple_iap') {
       return false;
     }
-    const meta = this.sqlite.getSyncMetadata();
-    return Boolean(meta.cachedProUnlocked) || this.hasCloudSync();
+    if (meta.cachedEntitlementStatus !== 'active' && meta.cachedEntitlementStatus !== 'grace_period') {
+      return false;
+    }
+    if (meta.cachedPeriodEndMs !== null && meta.cachedPeriodEndMs <= Date.now()) {
+      return false;
+    }
+    return true;
   }
 
-  public isSignedInAndPro(): boolean {
+  /** O(1) RAM check: true when unlimited local workspaces/cards and 500 local revisions are active ($29 Pro OR Cloud Sync). */
+  public hasLocalPro(): boolean {
+    return this.cachedMeta.cachedProUnlocked || this.computeHasCloudSync(this.cachedMeta);
+  }
+
+  /** O(1) RAM check: true only when an active or grace-period Cloud Sync subscription is present. */
+  public hasCloudSync(): boolean {
+    return this.computeHasCloudSync(this.cachedMeta);
+  }
+
+  /** O(1) RAM check: true when signed in AND actively subscribed to Cloud Sync (strictly orthogonal to $29 local Pro). */
+  public isSignedInAndCloudSync(): boolean {
     return Boolean(this.auth.loadSession()) && this.hasCloudSync();
+  }
+
+  public get hasPendingCheckoutInBrowser(): boolean {
+    return this.pendingCheckoutInBrowser;
+  }
+
+  public markPendingCheckoutInBrowser(): void {
+    this.pendingCheckoutInBrowser = true;
+  }
+
+  /** Guarded focus refresh: ONLY calls `/v1/me` after user launched external checkout in browser. */
+  public async refreshEntitlementOnFocusIfPendingCheckout(): Promise<WindowsSyncStatusSnapshot | null> {
+    if (!this.pendingCheckoutInBrowser) return null;
+    this.pendingCheckoutInBrowser = false;
+    if (!this.auth.loadSession()) return null;
+    const wasLocalPro = this.hasLocalPro();
+    const wasCloudSync = this.hasCloudSync();
+    const refreshed = await this.bootstrapAndSync();
+    if (!wasCloudSync && refreshed.hasCloudSync) {
+      this.status.syncLine = 'Summon Cloud Sync active';
+      return this.emitStatus();
+    }
+    if (!wasLocalPro && refreshed.proUnlockedPermanently) {
+      this.status.syncLine = 'Summon Pro unlocked permanently';
+      return this.emitStatus();
+    }
+    return refreshed;
+  }
+
+  /** Handles `summon://auth/verified` and `summon://billing/refresh` deep links (Signed-In + Guest). */
+  public async handleDeepLinkUrl(
+    urlString: string,
+    opts?: { openSettings?: (tab?: 'account') => void; revealApp?: () => void }
+  ): Promise<WindowsSyncStatusSnapshot | null> {
+    let parsed: URL;
+    try {
+      parsed = new URL(urlString);
+    } catch {
+      return null;
+    }
+    if (parsed.protocol !== 'summon:') return null;
+    const host = parsed.hostname.toLowerCase();
+    const pathname = parsed.pathname.toLowerCase();
+
+    if (host === 'auth' && pathname.includes('verified')) {
+      if (!this.auth.loadSession()) return null;
+      return this.bootstrapAndSync();
+    }
+
+    if (host === 'billing' && pathname.includes('refresh')) {
+      this.pendingCheckoutInBrowser = false;
+      if (this.auth.loadSession()) {
+        opts?.revealApp?.();
+        const refreshed = await this.bootstrapAndSync();
+        if (refreshed.hasCloudSync) {
+          this.status.syncLine = 'Summon Cloud Sync active';
+        } else if (refreshed.proUnlockedPermanently) {
+          this.status.syncLine = 'Summon Pro unlocked permanently';
+        }
+        return this.emitStatus();
+      }
+      opts?.openSettings?.('account');
+      return this.signIn();
+    }
+    return null;
   }
 
   public async resendVerificationEmail(): Promise<{ ok: boolean; error?: string }> {
@@ -152,14 +240,15 @@ export class WindowsSyncCoordinator {
         meta.ownerUserId = null;
         meta.syncCursor = 0;
         meta.lastSyncedAtMs = null;
-        meta.cachedPlan = 'basic';
+        meta.cachedTier = 'free';
         meta.cachedProUnlocked = false;
         meta.cachedEntitlementStatus = 'inactive';
         meta.cachedEntitlementSource = 'none';
-        meta.cachedTrialEndsAtMs = null;
+        meta.cachedBillingInterval = null;
+        meta.cachedCancelAtPeriodEnd = false;
         meta.cachedPeriodEndMs = null;
         meta.cachedArchiveUntilMs = null;
-        this.sqlite.updateSyncMetadata(meta);
+        this.persistSyncMetadata(meta);
       });
       this.pendingMissingDownloads.clear();
       const nextStatus = this.signOut();
@@ -178,13 +267,13 @@ export class WindowsSyncCoordinator {
   }
 
   public scheduleDebouncedSync(delayMs = 2_000): void {
-    if (!this.isSignedInAndPro()) return;
+    if (!this.isSignedInAndCloudSync()) return;
     if (this.debounceTimer) {
       clearTimeout(this.debounceTimer);
     }
     this.debounceTimer = setTimeout(() => {
       this.debounceTimer = null;
-      if (this.isSignedInAndPro()) {
+      if (this.isSignedInAndCloudSync()) {
         void this.syncNow();
       }
     }, delayMs);
@@ -192,7 +281,7 @@ export class WindowsSyncCoordinator {
   }
 
   public triggerOverlayShownSync(minIntervalMs = 10_000): void {
-    if (!this.isSignedInAndPro()) return;
+    if (!this.isSignedInAndCloudSync()) return;
     const now = Date.now();
     if (now - this.lastOverlaySyncAtMs < minIntervalMs) return;
     this.lastOverlaySyncAtMs = now;
@@ -215,7 +304,7 @@ export class WindowsSyncCoordinator {
   public setSyncActiveAppearance(enabled: boolean): WindowsSyncStatusSnapshot {
     const meta = this.sqlite.getSyncMetadata();
     meta.syncActiveAppearance = enabled;
-    this.sqlite.updateSyncMetadata(meta);
+    this.persistSyncMetadata(meta);
     this.status.syncActiveAppearance = enabled;
     return this.emitStatus();
   }
@@ -233,27 +322,36 @@ export class WindowsSyncCoordinator {
 
   public signOut(): WindowsSyncStatusSnapshot {
     this.dispose();
+    this.pendingCheckoutInBrowser = false;
     this.auth.clearSession();
     this.pendingMissingDownloads.clear();
+    // Clear cached Pro/Cloud Sync entitlement on Sign Out while keeping all local workspaces and cards intact.
     const meta = this.sqlite.getSyncMetadata();
-    meta.cachedPlan = 'basic';
+    meta.cachedTier = 'free';
     meta.cachedProUnlocked = false;
     meta.cachedEntitlementStatus = 'inactive';
     meta.cachedEntitlementSource = 'none';
-    meta.cachedTrialEndsAtMs = null;
+    meta.cachedBillingInterval = null;
+    meta.cachedCancelAtPeriodEnd = false;
     meta.cachedPeriodEndMs = null;
     meta.cachedArchiveUntilMs = null;
-    this.sqlite.updateSyncMetadata(meta);
+    this.persistSyncMetadata(meta);
+
     this.status = {
       ...this.status,
       accountState: 'signedOut',
       email: null,
       displayName: null,
-      plan: 'basic',
-      proUnlockedPermanently: false,
+      tier: 'free',
       hasLocalPro: false,
       hasCloudSync: false,
-      trialDaysLeft: null,
+      proUnlockedPermanently: false,
+      entitlementSource: 'none',
+      entitlementStatus: 'inactive',
+      billingInterval: null,
+      cancelAtPeriodEnd: false,
+      currentPeriodEnd: null,
+      cloudArchiveUntil: null,
       syncLine: 'Signed out',
       devices: [],
       errorMessage: null,
@@ -280,7 +378,7 @@ export class WindowsSyncCoordinator {
       const typed = err as Error & { status?: number; code?: string };
       if (typed.status === 403 && typed.code === 'DEVICE_ID_CONFLICT') {
         meta.deviceId = newUpperUUID();
-        this.sqlite.updateSyncMetadata(meta);
+        this.persistSyncMetadata(meta);
         await this.apiFetch(
           '/devices/register',
           { method: 'POST', body: registerBody(meta.deviceId) },
@@ -306,13 +404,14 @@ export class WindowsSyncCoordinator {
       const me = (await meRes.json()) as {
         user: { id: string; email: string; emailVerified: boolean; displayName: string };
         entitlement: {
-          plan: 'basic' | 'pro';
-          source: LocalSyncDeviceMetadata['cachedEntitlementSource'];
-          status: LocalSyncDeviceMetadata['cachedEntitlementStatus'];
-          proUnlockedPermanently?: boolean;
+          tier?: 'free' | 'pro' | 'cloud_sync';
           hasLocalPro?: boolean;
           hasCloudSync?: boolean;
-          trialEndsAt?: string | null;
+          proUnlockedPermanently?: boolean;
+          source: LocalSyncDeviceMetadata['cachedEntitlementSource'];
+          status: LocalSyncDeviceMetadata['cachedEntitlementStatus'];
+          billingInterval?: 'monthly' | 'annual' | null;
+          cancelAtPeriodEnd?: boolean;
           currentPeriodEnd?: string | null;
           cloudArchiveUntil?: string | null;
         };
@@ -321,15 +420,25 @@ export class WindowsSyncCoordinator {
         cloudCardCount?: number;
       };
 
-      const trialMs = me.entitlement.trialEndsAt ? Date.parse(me.entitlement.trialEndsAt) : null;
+      const periodEndMs = me.entitlement.currentPeriodEnd
+        ? Date.parse(me.entitlement.currentPeriodEnd) || null
+        : null;
+      const archiveUntilMs = me.entitlement.cloudArchiveUntil
+        ? Date.parse(me.entitlement.cloudArchiveUntil) || null
+        : null;
       const proPermanent = Boolean(me.entitlement.proUnlockedPermanently);
-      const hasSync =
-        me.entitlement.hasCloudSync ??
-        ((me.entitlement.plan === 'pro' &&
-          (me.entitlement.status === 'active' || me.entitlement.status === 'grace_period')) ||
-          (me.entitlement.source === 'trial' && trialMs !== null && trialMs > Date.now()));
-      const hasPro = me.entitlement.hasLocalPro ?? (proPermanent || hasSync);
-      const isPro = hasSync;
+      const hasCloudSync =
+        typeof me.entitlement.hasCloudSync === 'boolean'
+          ? me.entitlement.hasCloudSync
+          : (me.entitlement.source === 'stripe' || me.entitlement.source === 'apple_iap') &&
+            (me.entitlement.status === 'active' || me.entitlement.status === 'grace_period') &&
+            (periodEndMs === null || periodEndMs > Date.now());
+      const hasLocalPro =
+        typeof me.entitlement.hasLocalPro === 'boolean'
+          ? me.entitlement.hasLocalPro
+          : proPermanent || hasCloudSync;
+      const tier: LocalSyncDeviceMetadata['cachedTier'] =
+        me.entitlement.tier ?? (hasCloudSync ? 'cloud_sync' : hasLocalPro ? 'pro' : 'free');
 
       const previousOwner = meta.ownerUserId;
       const switchedAccount = Boolean(previousOwner && previousOwner !== me.user.id);
@@ -345,27 +454,33 @@ export class WindowsSyncCoordinator {
       }
 
       meta.ownerUserId = me.user.id;
-      meta.cachedPlan = hasPro ? 'pro' : me.entitlement.plan;
+      meta.cachedTier = tier;
       meta.cachedProUnlocked = proPermanent;
       meta.cachedEntitlementSource = me.entitlement.source;
       meta.cachedEntitlementStatus = me.entitlement.status;
-      meta.cachedTrialEndsAtMs = trialMs;
-      meta.cachedPeriodEndMs = me.entitlement.currentPeriodEnd ? Date.parse(me.entitlement.currentPeriodEnd) : null;
-      meta.cachedArchiveUntilMs = me.entitlement.cloudArchiveUntil ? Date.parse(me.entitlement.cloudArchiveUntil) : null;
-      this.sqlite.updateSyncMetadata(meta);
+      meta.cachedBillingInterval = me.entitlement.billingInterval ?? null;
+      meta.cachedCancelAtPeriodEnd = Boolean(me.entitlement.cancelAtPeriodEnd);
+      meta.cachedPeriodEndMs = periodEndMs;
+      meta.cachedArchiveUntilMs = archiveUntilMs;
+      this.persistSyncMetadata(meta);
 
       // Scenario A: First sign-in into an empty cloud account — enqueue existing local synced entities for initial upload
-      if (isPro && me.user.emailVerified && me.cloudWorkspaceCount === 0 && (previousOwner === null || switchedAccount)) {
+      if (hasCloudSync && me.user.emailVerified && me.cloudWorkspaceCount === 0 && (previousOwner === null || switchedAccount)) {
         this.sqlite.enqueueAllSyncedEntitiesForInitialUpload();
       }
 
       this.status.email = me.user.email;
       this.status.displayName = me.user.displayName;
-      this.status.plan = hasPro ? 'pro' : 'basic';
+      this.status.tier = tier;
+      this.status.hasLocalPro = hasLocalPro;
+      this.status.hasCloudSync = hasCloudSync;
       this.status.proUnlockedPermanently = proPermanent;
-      this.status.hasLocalPro = hasPro;
-      this.status.hasCloudSync = hasSync;
-      this.status.trialDaysLeft = trialMs && trialMs > Date.now() ? Math.max(1, Math.ceil((trialMs - Date.now()) / 86_400_000)) : null;
+      this.status.entitlementSource = me.entitlement.source;
+      this.status.entitlementStatus = me.entitlement.status;
+      this.status.billingInterval = me.entitlement.billingInterval ?? null;
+      this.status.cancelAtPeriodEnd = Boolean(me.entitlement.cancelAtPeriodEnd);
+      this.status.currentPeriodEnd = me.entitlement.currentPeriodEnd ?? null;
+      this.status.cloudArchiveUntil = me.entitlement.cloudArchiveUntil ?? null;
       if (me.quota) {
         this.status.storageBytesUsed = me.quota.storageBytesUsed;
         this.status.storageBytesLimit = me.quota.storageBytesLimit;
@@ -387,13 +502,17 @@ export class WindowsSyncCoordinator {
         this.status.syncLine = 'Verify your email to activate Cloud Sync';
         return this.emitStatus();
       }
-      if (!isPro) {
-        this.status.accountState = 'syncPausedBasic';
-        this.status.syncLine = 'Cloud Sync paused (Basic)';
+      if (!hasCloudSync) {
+        this.status.accountState = hasLocalPro ? 'localProOnly' : 'freeOrLapsed';
+        this.status.syncLine = hasLocalPro
+          ? 'Summon Pro unlocked permanently (Cloud Sync off)'
+          : me.entitlement.status === 'lapsed'
+            ? 'Cloud Sync paused (Lapsed)'
+            : 'Summon Free (Cloud Sync off)';
         return this.emitStatus();
       }
 
-      this.status.accountState = 'activePro';
+      this.status.accountState = 'activeCloudSync';
       this.emitStatus();
       return await this.syncNow();
     } catch (err) {
@@ -762,13 +881,13 @@ export class WindowsSyncCoordinator {
 
       meta.syncCursor = cursor;
       meta.lastSyncedAtMs = Date.now();
-      this.sqlite.updateSyncMetadata(meta);
+      this.persistSyncMetadata(meta);
 
       if (appliedRemoteEntities > 0) {
         this.onRemoteChangesApplied?.();
       }
 
-      this.status.accountState = 'activePro';
+      this.status.accountState = 'activeCloudSync';
       this.status.syncLine = 'Synced · Just now';
       this.status.errorMessage = null;
       return this.emitStatus();
@@ -923,7 +1042,7 @@ export class WindowsSyncCoordinator {
     kind: CardRevisionRecord['revisionKind'] = 'auto',
     label: string | null = null
   ): CardRevisionRecord | null {
-    return this.sqlite.recordCardRevision(card, kind, label, this.isProEntitled());
+    return this.sqlite.recordCardRevision(card, kind, label, this.hasLocalPro(), this.hasCloudSync());
   }
 
   public listRevisions(cardId: string, pinnedOnly = false): CardRevisionRecord[] {
@@ -969,8 +1088,19 @@ export class WindowsSyncCoordinator {
       this.status.accountState = 'sessionExpired';
       this.status.syncLine = 'Sign in again to sync';
     } else if (typed.status === 402) {
-      this.status.accountState = 'syncPausedBasic';
-      this.status.syncLine = 'Cloud Sync paused (Basic)';
+      const meta = this.sqlite.getSyncMetadata();
+      const proPermanent = meta.cachedProUnlocked;
+      meta.cachedTier = proPermanent ? 'pro' : 'free';
+      meta.cachedEntitlementStatus = 'lapsed';
+      this.persistSyncMetadata(meta);
+      this.status.tier = meta.cachedTier;
+      this.status.hasLocalPro = proPermanent;
+      this.status.hasCloudSync = false;
+      this.status.entitlementStatus = 'lapsed';
+      this.status.accountState = proPermanent ? 'localProOnly' : 'freeOrLapsed';
+      this.status.syncLine = proPermanent
+        ? 'Summon Pro unlocked permanently (Cloud Sync paused)'
+        : 'Cloud Sync paused (Summon Free)';
     } else if (typed.status === 403 && typed.code === 'EMAIL_UNVERIFIED') {
       this.status.accountState = 'verificationPending';
       this.status.syncLine = 'Verify your email to activate Cloud Sync';

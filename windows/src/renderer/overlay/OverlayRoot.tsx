@@ -225,6 +225,7 @@ const ExchangeAndConfirmModalsLayer: React.FC = () => {
   const importModalPayload = useCanvasStore((s) => s.importModalPayload);
   const deleteConfirmCardId = useCanvasStore((s) => s.deleteConfirmCardId);
   const pendingLauncherConfirmCardId = useCanvasStore((s) => s.pendingLauncherConfirmCardId);
+  const activePlanLimitPrompt = useCanvasStore((s) => s.activePlanLimitPrompt);
   const browserClearConfirmCardId = useCanvasStore((s) => s.browserClearConfirmCardId);
   const cardsById = useCanvasStore((s) => s.cardsById);
   const backlinksByTarget = useCanvasStore((s) => s.backlinksByTarget);
@@ -234,6 +235,7 @@ const ExchangeAndConfirmModalsLayer: React.FC = () => {
   const setDeleteConfirmCardId = useCanvasStore((s) => s.setDeleteConfirmCardId);
   const setPendingLauncherConfirmCardId = useCanvasStore((s) => s.setPendingLauncherConfirmCardId);
   const executeLauncherCard = useCanvasStore((s) => s.executeLauncherCard);
+  const setActivePlanLimitPrompt = useCanvasStore((s) => s.setActivePlanLimitPrompt);
   const setBrowserClearConfirmCardId = useCanvasStore((s) => s.setBrowserClearConfirmCardId);
   const closeCardEditor = useCanvasStore((s) => s.closeCardEditor);
   const mutate = useCanvasStore((s) => s.mutate);
@@ -378,6 +380,68 @@ const ExchangeAndConfirmModalsLayer: React.FC = () => {
                 }}
               >
                 Launch
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activePlanLimitPrompt && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 975,
+            background: 'rgba(0,0,0,0.48)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setActivePlanLimitPrompt(null);
+          }}
+        >
+          <div className="summon-panel" style={{ width: 420, padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div style={{ fontWeight: 700, fontSize: 14.5 }}>
+              {activePlanLimitPrompt === 'workspaces'
+                ? "You've reached the Summon Free limit (1 workspace)"
+                : "You've reached the Summon Free limit (15 cards)"}
+            </div>
+            <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+              All your existing workspaces and cards stay fully usable and exportable. Unlock Summon
+              Pro ($29 one-time) for unlimited local workspaces and cards forever, or add Personal
+              Cloud Sync ($3.99/mo · $36/yr).
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <button
+                type="button"
+                className="summon-btn"
+                onClick={() => setActivePlanLimitPrompt(null)}
+              >
+                Not Now
+              </button>
+              <div style={{ flex: 1 }} />
+              <button
+                type="button"
+                className="summon-btn"
+                onClick={() => {
+                  setActivePlanLimitPrompt(null);
+                  void window.summon.openSettings('account');
+                }}
+              >
+                Account &amp; Plans
+              </button>
+              <button
+                type="button"
+                className="summon-btn primary"
+                onClick={() => {
+                  setActivePlanLimitPrompt(null);
+                  void window.summon.browserOpenExternal(
+                    'https://account.getsummon.app/billing?checkout=pro_lifetime&source=desktop'
+                  );
+                }}
+              >
+                Unlock Pro — $29
               </button>
             </div>
           </div>

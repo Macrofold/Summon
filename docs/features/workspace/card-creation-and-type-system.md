@@ -18,20 +18,20 @@ Summon is designed as an extensible **composable card platform** rather than a s
 ### 2.1 Core & Expanded Card Types
 Every card has an **immutable `cardType`** selected at creation time:
 
-| Type ID | Display Name | Top-Left Badge Icon (macOS SF / Win Lucide) | Tier | Primary Activation Action | Running-State Eligible | Default Title |
+| Type ID | Display Name | Top-Left Badge Icon (macOS SF / Win Lucide) | Availability | Primary Activation Action | Running-State Eligible | Default Title |
 | --- | --- | --- | --- | --- | --- | --- |
-| `snippet` | **Snippet** | `doc.on.doc` / `copy` | Basic | Resolves `@` references & inline `{{...}}` tags and copies (or auto-pastes) plain text | No | `Untitled Snippet` |
-| `terminal` | **Terminal** | `terminal` / `terminal` | Basic *(Direct/Win)* | Runs configured `cd <dir> && <cmd>` (evaluating `{{...}}`) when idle (no-op if any process is running) | **Yes** — detects any live child/foreground process | `Terminal Action` |
-| `browser` | **Browser** | `globe` / `globe` | Basic | Expands into saved browser window size & loads configured Home URL (or restores live session) | **Yes** — active whenever web session is alive (expanded or minimized) | `Web Page` |
-| `checklist` | **Checklist** | `checklist` / `list-checks` | Basic *(clauses: Pro)* | Toggles checkboxes inline on canvas; header click opens editor or copies checked `@` clause output | No | `Checklist` |
-| `scratchpad` | **Scratchpad** | `note.text` / `sticky-note` | Basic | Rich-Markdown editor inline on canvas (with 1-click Read-Only Cheat Sheet Lock `🔒`) | No | `Scratchpad` |
+| `snippet` | **Snippet** | `doc.on.doc` / `copy` | All Tiers | Resolves `@` references & inline `{{...}}` tags and copies (or auto-pastes) plain text | No | `Untitled Snippet` |
+| `terminal` | **Terminal** | `terminal` / `terminal` | All Tiers *(Direct/Win)* | Runs configured `cd <dir> && <cmd>` (evaluating `{{...}}`) when idle (no-op if any process is running) | **Yes** — detects any live child/foreground process | `Terminal Action` |
+| `browser` | **Browser** | `globe` / `globe` | All Tiers | Expands into saved browser window size & loads configured Home URL (or restores live session) | **Yes** — active whenever web session is alive (expanded or minimized) | `Web Page` |
+| `checklist` | **Checklist** | `checklist` / `list-checks` | All Tiers | Toggles checkboxes inline on canvas; header click opens editor or copies checked `@` clause output | No | `Checklist` |
+| `scratchpad` | **Scratchpad** | `note.text` / `sticky-note` | All Tiers | Rich-Markdown editor inline on canvas (with 1-click Read-Only Cheat Sheet Lock `🔒`) | No | `Scratchpad` |
 | `reference` *(Post-MVP)* | **Reference** | `swatchpalette` / `palette` | Post-MVP | Deferred post-MVP: clickable **Color Swatch Palette** or **Zoomable Reference Image** | No | `Reference` |
-| `launcher` | **Launcher** | `bolt.fill` / `zap` | Pro | Launches parameterized URL/deep link, runs Apple Shortcut (macOS), opens app/folder, or runs preset | No | `Launcher` |
-| `macro` | **Macro** | `square.stack.3d.up` / `layers` | Pro | Runs an ordered multi-step sequence of existing cards with unified up-front input prompting | **Yes** — active while macro steps or delays execute | `Macro` |
+| `launcher` | **Launcher** | `bolt.fill` / `zap` | All Tiers | Launches parameterized URL/deep link, runs Apple Shortcut (macOS), opens app/folder, or runs preset | No | `Launcher` |
+| `macro` | **Macro** | `square.stack.3d.up` / `layers` | All Tiers | Runs an ordered multi-step sequence of existing cards with unified up-front input prompting | **Yes** — active while macro steps or delays execute | `Macro` |
 | `timer` *(Post-MVP)* | **Focus Timer** | `timer` / `timer` | Post-MVP | Deferred post-MVP: starts/pauses Pomodoro, countdown, or stopwatch inline on canvas | **Yes** — active while timer is ticking | `Focus Timer` |
-| `file_board` | **File Board** | `tray.and.arrow.down` / `folder-down` | Pro | Drag/paste files, screenshots, logos, and PDFs onto the board and drag them out across Spaces/apps | No | `File Board` |
-| `ai_task` | **AI Task** | `sparkles` / `wand-sparkles` | Pro | Runs 1-click or input-driven AI/Agent task (subscription CLI agent + worktree, API key, Ollama, or Apple Intelligence) with UI-fied result & chat | **Yes** — pulses while running; **Amber** when waiting for input/approval | `AI Task` |
-| `ai_chat` | **AI Quick Chat** | `bubble.left.and.terminal` / `message-square-code` | Pro *(Direct/Win)* | Opens a sizable resizable floating terminal session running a configured subscription CLI agent | **Yes** — active while session is alive; **Amber** when waiting for input | `AI Quick Chat` |
+| `file_board` | **File Board** | `tray.and.arrow.down` / `folder-down` | All Tiers | Drag/paste files, screenshots, logos, and PDFs onto the board and drag them out across Spaces/apps | No | `File Board` |
+| `ai_task` | **AI Task** | `sparkles` / `wand-sparkles` | All Tiers | Runs 1-click or input-driven AI/Agent task (subscription CLI agent + worktree, API key, Ollama, or Apple Intelligence) with UI-fied result & chat | **Yes** — pulses while running; **Amber** when waiting for input/approval | `AI Task` |
+| `ai_chat` | **AI Quick Chat** | `bubble.left.and.terminal` / `message-square-code` | All Tiers *(Direct/Win)* | Opens a sizable resizable floating terminal session running a configured subscription CLI agent | **Yes** — active while session is alive; **Amber** when waiting for input | `AI Quick Chat` |
 
 ### 2.2 Immutability Contract
 - **Locked After Creation:** Once a card is created with a `cardType`, its type **cannot be changed**.
@@ -53,7 +53,7 @@ Triggered whenever the user clicks **`+ New`** (from the Master List or HUD).
   - **Fixed Deterministic 3-Column Compact Grid (Preserving Spatial Muscle Memory):**
     - Types remain in a fixed, predictable 3-column layout grouped across three intuitive sections: **Compose & Notes** (`Snippet`, `Checklist`, `Scratchpad`), **Run & Stage** (`Terminal`, `Browser`, `Launcher`, `Macro`, `File Board`), and **AI & Agents** (`AI Task`, `AI Quick Chat`). Tiles NEVER silently reorder based on recency; instead, recently used types display an in-place **`Recent`** badge.
     - Compact tiles display icon + title cleanly; hovering any tile immediately (`0 ms`) displays a rich styled hover popover card with its full description.
-    - Pro-only card types display a calm, subtle **`Pro`** pill when plan limits are enforced on Basic.
+    - All active MVP card types are unlocked on **Summon Free** up to `1` Workspace and `15` active Cards; clicking `+ New` when already at `15` active cards on Free opens the calm `$29` `Summon Pro` upgrade sheet (see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md)).
   - **Empty Search State:** If the filter matches zero card types, displays `"No card types match ‘<query>’"` cleanly without collapsing modal height.
 
 ### 3.2 Keyboard & Mouse Interaction (Zero-Friction 1-Click Creation)

@@ -2,7 +2,7 @@
 
 | Status | Current progress | Last updated |
 | --- | --- | --- |
-| In progress | Wave 3 (`EXP02`–`EXP04`, `EXP06`, `EXP08b`, `EXP10`–`EXP11`, `OSS01`–`OSS04`) implementation and automated tests are complete across macOS, Windows, backend, web portal, and root OSS governance files (including the December 6 upgrade of `EXP03` Scratchpad to a shared Notion-like TipTap/ProseMirror rich editor across macOS & Windows); `OSS05` pre-public audit, live Auth0/Stripe keys, and physical macOS/Windows 10/11 hardware checks remain open. | 2026-12-06 |
+| In progress | Wave 3 (`EXP02`–`EXP04`, `EXP06`, `EXP08b`, `EXP10`–`EXP11`, `OSS01`–`OSS04`) implementation and automated tests are complete across macOS, Windows, Cloudflare Workers + Neon + R2 backend, Lumen web portal, and root OSS governance files (including the December 6 TipTap/ProseMirror rich Scratchpad upgrade, 8 Lumen role Starter Boards, and `1/15` Open-Core + `$29` Pro / `$3.99/mo` & `$36/yr` Cloud Sync billing per [cloud-hosting-and-billing-launch-plan.md](cloud-hosting-and-billing-launch-plan.md)); `OSS05` pre-public audit, remaining `BIL06` live auth/checkout/Neon `002` migration steps, and physical macOS/Windows 10/11 hardware checks remain open. | 2026-12-06 |
 
 ## Maintained records
 
@@ -183,21 +183,21 @@ export interface MacroPayload {
 
 ### 7.1 Bundled Starter Boards & Double-Click `.summon.json` (`OQ-FLOW-05` & `OQ-FLOW-06` Resolved)
 - Bundle 5 curated `.summon.json` files under `Summon/Resources/StarterBoards/` and `windows/resources/starter-boards/` (shared via symlink/copy verified in CI).
-- **Basic Tier Compatibility (`OQ-FLOW-05` Resolved):** Each Starter Board has `8–11` cards (`≪ 50` Basic cap). Because Basic's non-destructive rule allows inspecting and running existing cards regardless of type, Basic users can install and try any Starter Board immediately on first launch without hitting a paywall!
+- **`Summon Free` Compatibility (`1` Workspace / `15` Active Cards — `OQ-FLOW-05` Resolved):** Each Starter Board has `1` workspace and `8–10` cards (`<= 15` Free cap), and 100% of local card types are unlocked in `Summon Free`. When installed while the user's sole default workspace is empty (`0` cards, `0` zones), Summon replaces that empty default workspace in place (`1` workspace, `8–10` cards — see [Cloud Hosting & Billing Plan `§6.1`](cloud-hosting-and-billing-launch-plan.md#61-pure-world-plancapacitypolicy--orthogonal-entitlementstate)) so `Summon Free` users can install and use any Starter Board immediately on first launch with `5–7` card slots still free!
 - **OS File Association (`OQ-FLOW-06` Resolved):**
-  - macOS (`Info.plist` / `project.yml`): Declare exported UTI `app.getsummon.workspace` (`public.json`, filename extension `.summon.json` / `.summon`) and implement `AppDelegate.application(_:open urls: [URL])` opening Summon's existing **Import Preview Modal** (`Import as New Profile` selected by default—never overwriting silently!).
+  - macOS (`Info.plist` / `project.yml`): Declare exported UTI `app.getsummon.workspace` (`public.json`, filename extension `.summon.json` / `.summon`) and implement `AppDelegate.application(_:open urls: [URL])` opening Summon's existing **Import Preview Modal** (`Import as New Profile` selected by default, or replacing an empty default workspace cleanly).
   - Windows (`electron-builder.yml`): Add `fileAssociations: [{ ext: "summon", name: "Summon Workspace", role: "Editor" }]` + single-instance `second-instance` `argv` `.summon.json` handler routing to `ExchangeModals.tsx`.
 
-### 7.2 Open-Core Entitlements & Stripe Wiring (`EXP11` — Resolves `OQ-DIST-02`, `OQ-DIST-03`, `OQ-DIST-04`)
-1. **Two Orthogonal Entitlement Booleans (`hasLocalPro` vs. `hasCloudSync`):**
-   - Update `ResolvedEntitlement` in `backend/src/billing/entitlements.ts`, `SyncModels.swift`, and `windows/src/shared/types.ts`:
-     - **`hasLocalPro: Bool`** = `true` if `pro_unlocked_permanently == true` (`$29` Stripe `mode: 'payment'` one-time checkout) OR `isTrialActive` (`14`-day trial) OR `hasCloudSync == true` OR `isUnsignedOpenSourceDevBuild == true` (`OQ-DIST-02` Resolved: unsigned developer builds compiled from GitHub unlock local features out of the box unless `SUMMON_SIMULATE_TIER=basic` is set for testing!).
-     - **`hasCloudSync: Bool`** = `true` if `isTrialActive` OR (`stripe_subscription_id != nil` && `status ∈ {'active', 'grace_period'}` for the `$3.99/mo` Cloud Sync plan).
-   - **Pre-Billing Safety Switch:** Keep `FEATURE_ENFORCE_PAID_GATES = false` until live Auth0 + Stripe production keys are configured in Wave 3 so users never hit a dead-end upgrade sheet.
-2. **Stripe Checkout Modes (`backend/src/billing/stripeBilling.ts` & `web/`):**
-   - `POST /v1/billing/stripe/checkout` accepts `sku: "pro_lifetime" | "cloud_sync_monthly"`:
-     - `"pro_lifetime"` → Stripe Checkout `mode: "payment"` (`$29.00` USD); `checkout.session.completed` webhook sets `entitlements.pro_unlocked_permanently = TRUE` and `stripe_pro_payment_intent_id`.
-     - `"cloud_sync_monthly"` → Stripe Checkout `mode: "subscription"` (`$3.99/mo` USD); standard `customer.subscription.*` webhooks maintain `status` and `current_period_end` without ever clearing `pro_unlocked_permanently` on cancellation!
+### 7.2 Open-Core Entitlements, Hosting & Stripe Wiring (`EXP11` / `BIL01`–`BIL06` — Resolves `OQ-DIST-01`–`OQ-DIST-06`)
+
+Full edge hosting (`Cloudflare Workers + Neon + R2 + Pages + Resend`), `PlanCapacityPolicy`, Stripe Tax, isolated Billing Portal (`bpc_1UiRn47SewKYT3PXOUGWVCOL`), `?checkout=<sku>` public-website handoff, and 10-event webhook state machine live in **[Cloud Hosting & Billing Plan](cloud-hosting-and-billing-launch-plan.md)**:
+
+1. **Two Orthogonal Entitlement Booleans (`hasLocalPro` vs. `hasCloudSync` — Zero 14-Day Trial):**
+   - `Summon Free` (`$0`, no account, **no 14-day trial**) unlocks **100% of local features** inside **`1` Workspace and `15` active Cards**.
+   - **`hasLocalPro: Bool`** = `true` if `pro_unlocked_permanently == true` (`$29` Stripe `mode: 'payment'` one-time checkout) OR `hasCloudSync == true` OR `isUnsignedOpenSourceDevBuild == true` (`OQ-DIST-02` Resolved: unsigned developer builds compiled from GitHub unlock local capacity out of the box unless `SUMMON_SIMULATE_TIER=free` is set for testing!).
+   - **`hasCloudSync: Bool`** = `true` if active/grace-period `$3.99/mo` or `$36/yr` `Summon Cloud Sync` subscription (or active MAS StoreKit 2 subscription).
+2. **Stripe Checkout SKUs (`backend/src/billing/stripeBilling.ts` & `web/`):**
+   - `POST /v1/billing/stripe/checkout` accepts `sku: "pro_lifetime" | "cloud_sync_monthly" | "cloud_sync_annual"` (`price_1UiRmc7SewKYT3PX1Bgl15PX` `$29.00` one-time, `price_1UiRmh7SewKYT3PX02h04Bxe` `$3.99/mo`, `price_1UiSEB7SewKYT3PX7eivFXt8` `$36.00/yr`, `tax_behavior: exclusive`), with `summon://billing/refresh` instant desktop unlock.
 3. **Direct-First MVP Distribution, Auto-Updates & Copyright (`OQ-DIST-03` & `OQ-DIST-04` Resolved):**
    - **Distribution & Update Parity (`OQ-DIST-04` Resolved):** Launch **`Summon Direct`** (notarized macOS `.dmg` + Homebrew Cask + signed Windows NSIS installer) as the MVP release channel while keeping `./scripts/verify_app_store_ready.sh` green in CI. Add a privacy-preserving on-demand **`SummonDirectUpdateService`** in `SummonDirect` (`#if DIRECT_DISTRIBUTION`) mirroring Windows's existing `WindowsUpdateService` (zero background network calls unless user clicks `Check for Updates…` or enables release checks against GitHub Releases / `getsummon.app`).
    - **Copyright & Apache 2.0 Prep (`OQ-DIST-03` Resolved — `OSS01`–`OSS05`):** Set canonical copyright string to **`Copyright © 2026 Macrofold`** across `LICENSE`, `NOTICE`, `Info.plist`, and `electron-builder.yml`, reserving **Summon** trademarks under Apache 2.0 Section 6.

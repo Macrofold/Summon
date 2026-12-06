@@ -1,5 +1,5 @@
 import * as crypto from 'node:crypto';
-import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { createLocalJWKSet, jwtVerify, type JSONWebKeySet } from 'jose';
 import type { BackendConfig } from '../config';
 import type { DbPool } from '../db/pool';
 import { Errors } from '../http/errors';
@@ -9,6 +9,7 @@ import {
   type AuthIdentityRow,
   type AuthenticatedContext,
   type DeviceRow,
+  type EntitlementRow,
   type UserRow
 } from '../types';
 
@@ -26,31 +27,75 @@ const CLAIM_EMAIL = 'https://getsummon.app/email';
 const CLAIM_EMAIL_VERIFIED = 'https://getsummon.app/email_verified';
 const CLAIM_AUTH_TIME = 'https://getsummon.app/auth_time';
 
-const jwksCache = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
+const JWKS_TTL_MS = 10 * 60 * 1000;
+const JWKS_UNKNOWN_KID_COOLDOWN_MS = 30 * 1000;
 
-function getCachedJwks(auth0Domain: string): ReturnType<typeof createRemoteJWKSet> {
-  let jwks = jwksCache.get(auth0Domain);
-  if (!jwks) {
-    jwks = createRemoteJWKSet(new URL(`https://${auth0Domain}/.well-known/jwks.json`));
-    jwksCache.set(auth0Domain, jwks);
+interface CachedJwksEntry {
+  jwks: JSONWebKeySet;
+  fetchedAtMs: number;
+}
+
+// Cache plain parsed JWKS JSON (never an in-flight fetch Promise) so concurrent Cloudflare Worker
+// requests in the same isolate never share a socket/Promise across request boundaries.
+const jwksJsonCache = new Map<string, CachedJwksEntry>();
+
+async function fetchJwksJson(auth0Domain: string): Promise<JSONWebKeySet> {
+  const res = await fetch(`https://${auth0Domain}/.well-known/jwks.json`, {
+    headers: { Accept: 'application/json' }
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to fetch Auth0 JWKS (${res.status}).`);
   }
-  return jwks;
+  const json = (await res.json()) as JSONWebKeySet;
+  if (!json || !Array.isArray(json.keys)) {
+    throw new Error('Invalid Auth0 JWKS response.');
+  }
+  jwksJsonCache.set(auth0Domain, { jwks: json, fetchedAtMs: Date.now() });
+  return json;
+}
+
+async function getLocalJwks(auth0Domain: string, forceRefresh = false) {
+  const cached = jwksJsonCache.get(auth0Domain);
+  const now = Date.now();
+  const isFresh = cached && now - cached.fetchedAtMs < JWKS_TTL_MS;
+  const canForceRefresh = !cached || now - cached.fetchedAtMs >= JWKS_UNKNOWN_KID_COOLDOWN_MS;
+  const jwks =
+    !forceRefresh && isFresh
+      ? cached.jwks
+      : forceRefresh && !canForceRefresh && cached
+        ? cached.jwks
+        : await fetchJwksJson(auth0Domain);
+  return createLocalJWKSet(jwks);
 }
 
 /**
- * Verifies Auth0 RS256 access tokens against cached JWKS in Lambda RAM and extracts
+ * Verifies Auth0 RS256 access tokens against Workers-safe cached JWKS JSON and extracts
  * Summon's custom claims (`email`, `email_verified`, `auth_time`) without calling `/userinfo`.
  */
 export function createAuth0JwtVerifier(config: BackendConfig): JwtTokenVerifier {
-  const jwks = getCachedJwks(config.auth0Domain);
   const issuer = `https://${config.auth0Domain}/`;
 
   return async (token: string): Promise<VerifiedJwtClaims> => {
     try {
-      const { payload } = await jwtVerify(token, jwks, {
-        issuer,
-        audience: config.auth0Audience
-      });
+      let payload: Awaited<ReturnType<typeof jwtVerify>>['payload'];
+      try {
+        const localJwks = await getLocalJwks(config.auth0Domain, false);
+        ({ payload } = await jwtVerify(token, localJwks, {
+          issuer,
+          audience: config.auth0Audience
+        }));
+      } catch (firstErr) {
+        const code = (firstErr as { code?: string })?.code;
+        if (code === 'ERR_JWKS_NO_MATCHING_KEY') {
+          const refreshedJwks = await getLocalJwks(config.auth0Domain, true);
+          ({ payload } = await jwtVerify(token, refreshedJwks, {
+            issuer,
+            audience: config.auth0Audience
+          }));
+        } else {
+          throw firstErr;
+        }
+      }
 
       const sub = typeof payload.sub === 'string' ? payload.sub : '';
       if (!sub) {
@@ -171,8 +216,28 @@ export async function authenticateRequest(params: {
             'An account with this email already exists. Sign in with your original method to link this provider.'
           );
         }
-        // Unverified squat + verified social provider -> replace unverified record cleanly.
+        // Unverified squat + verified social provider -> replace ONLY if the unverified row holds zero
+        // paid entitlements or billing records (protects brand-new unverified buyers from cascade deletion!).
         if (claims.emailVerified && provider !== 'auth0') {
+          const entRes = await tx.query<EntitlementRow>(
+            `/* query:entitlements.findByUserId */
+             SELECT * FROM entitlements WHERE user_id = $1`,
+            [resolvedUser.id]
+          );
+          const ent = entRes.rows[0];
+          const hasPaidRecord = Boolean(
+            ent &&
+              (ent.pro_unlocked_permanently ||
+                ent.stripe_customer_id ||
+                ent.stripe_subscription_id ||
+                ent.apple_original_transaction_id)
+          );
+          if (hasPaidRecord) {
+            throw Errors.conflict(
+              'ACCOUNT_LINK_REQUIRED',
+              'An account with a Summon purchase already exists for this email. Verify your email or sign in with your password to link this provider.'
+            );
+          }
           await tx.query(
             `/* query:users.deleteById */
              DELETE FROM users WHERE id = $1`,
@@ -208,8 +273,8 @@ export async function authenticateRequest(params: {
 
       await tx.query(
         `/* query:entitlements.insertDefault */
-         INSERT INTO entitlements (user_id, plan, source, status, updated_at)
-         VALUES ($1, 'basic', 'none', 'inactive', $2)
+         INSERT INTO entitlements (user_id, pro_unlocked_permanently, source, status, cancel_at_period_end, updated_at)
+         VALUES ($1, FALSE, 'none', 'inactive', FALSE, $2)
          ON CONFLICT (user_id) DO NOTHING`,
         [newUserId, now.toISOString()]
       );

@@ -241,12 +241,12 @@ struct FirstSignInMergeModalView: View {
     }
 }
 
-// MARK: - Basic Tier Limit Sheet (380 pt)
+// MARK: - Summon Free Capacity Limit Sheet (400 pt)
 
-struct BasicLimitModalView: View {
-    let limitKind: BasicLimitKind
-    let isSignedOut: Bool
-    let onUpgrade: () -> Void
+struct PlanLimitModalView: View {
+    let limitKind: PlanLimitKind
+    let onOpenAccount: () -> Void
+    let onUnlockProDirect: () -> Void
     let onDismiss: () -> Void
 
     @Environment(\.resolvedTheme) private var theme
@@ -257,7 +257,23 @@ struct BasicLimitModalView: View {
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(theme.textPrimary)
 
-            Text("All your existing workspaces and cards stay fully usable and exportable. Upgrade to Pro for unlimited workspaces, unlimited cards, Cloud Sync, and 90-day Version History.")
+            #if DIRECT_DISTRIBUTION
+            Text("All your existing workspaces and cards stay fully usable and exportable. Unlock Summon Pro ($29 one-time) for unlimited local workspaces and cards forever, or add Personal Cloud Sync ($3.99/mo · $36/yr).")
+                .font(.system(size: 12.5))
+                .foregroundStyle(theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack {
+                Button("Not Now", action: onDismiss)
+                    .buttonStyle(SummonSecondaryButtonStyle())
+                Spacer()
+                Button("Account & Plans", action: onOpenAccount)
+                    .buttonStyle(SummonSecondaryButtonStyle())
+                Button("Unlock Pro — $29", action: onUnlockProDirect)
+                    .buttonStyle(SummonPrimaryButtonStyle())
+            }
+            #else
+            Text("All your existing workspaces and cards stay fully usable and exportable. Upgrade in Settings → Account for unlimited workspaces, unlimited cards, Personal Cloud Sync, and 90-day Version History.")
                 .font(.system(size: 12.5))
                 .foregroundStyle(theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -266,12 +282,13 @@ struct BasicLimitModalView: View {
                 Spacer()
                 Button("Not Now", action: onDismiss)
                     .buttonStyle(SummonSecondaryButtonStyle())
-                Button(isSignedOut ? "Start 14-Day Free Trial" : "Upgrade to Pro", action: onUpgrade)
+                Button("View Plans", action: onOpenAccount)
                     .buttonStyle(SummonPrimaryButtonStyle())
             }
+            #endif
         }
         .padding(18)
-        .frame(width: 380)
+        .frame(width: 400)
         .contentPanelSurface(cornerRadius: max(10, theme.traits.panelCornerRadius), elevation: 22)
     }
 }

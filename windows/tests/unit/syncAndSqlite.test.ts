@@ -18,6 +18,11 @@ import { WindowsSyncCoordinator } from '../../src/main/sync/syncCoordinator';
 import { WindowsUpdateService, compareSemver } from '../../src/main/updateService';
 import { WorkspaceController } from '../../src/main/workspaceController';
 import {
+  evaluatePlanCapacity,
+  extractSummonDeepLinkFromArgv,
+  shouldReplaceEmptySingleWorkspace,
+} from '../../src/shared/planCapacityPolicy';
+import {
   ALL_CARD_FIELD_GROUPS,
   CardFieldGroup,
   decideCoalescingAction,
@@ -243,7 +248,17 @@ describe('Windows SYN06: Shared Golden Vectors, SQLite WAL, Auth0 Loopback & Syn
         return new Response(
           JSON.stringify({
             user: { id: 'USER-1', email: 'alex@getsummon.app', emailVerified: true, displayName: 'Alex' },
-            entitlement: { plan: 'pro', source: 'trial', status: 'active', trialEndsAt: new Date(Date.now() + 86_400_000 * 14).toISOString() },
+            entitlement: {
+              tier: 'cloud_sync',
+              hasLocalPro: true,
+              hasCloudSync: true,
+              proUnlockedPermanently: false,
+              source: 'stripe',
+              status: 'active',
+              billingInterval: 'annual',
+              cancelAtPeriodEnd: false,
+              currentPeriodEnd: new Date(Date.now() + 86_400_000 * 365).toISOString(),
+            },
           }),
           { status: 200 }
         );
@@ -276,7 +291,7 @@ describe('Windows SYN06: Shared Golden Vectors, SQLite WAL, Auth0 Loopback & Syn
     const sqlite = new SummonSqliteStore(dir);
     const coordinator = new WindowsSyncCoordinator({ sqlite, auth, fetchImpl: mockFetch });
     const signedIn = await coordinator.signIn();
-    expect(signedIn.accountState).toBe('activePro');
+    expect(signedIn.accountState).toBe('activeCloudSync');
     expect(signedIn.email).toBe('alex@getsummon.app');
     expect(auth.loadSession()?.accessToken).toBe('win-jwt');
 
@@ -490,21 +505,18 @@ describe('Windows SYN06: Shared Golden Vectors, SQLite WAL, Auth0 Loopback & Syn
     const controller = new WorkspaceController(persistence, images, {
       sqliteStore: sqlite,
       enforcePlanLimits: true,
-      isProEntitled: () => proEntitled,
+      hasLocalPro: () => proEntitled,
+      hasCloudSync: () => outboxEnabled,
       isSyncOutboxEnabled: () => outboxEnabled,
     });
     controller.subscribeDelta((d) => deltas.push(d.kind));
 
     const usable = { width: 1280, height: 800 };
 
-    // 1. Basic workspace cap (max 3)
-    const p2 = controller.applyMutation({ type: 'createProfile', name: 'Work', usableSize: usable });
-    const p3 = controller.applyMutation({ type: 'createProfile', name: 'Ops', usableSize: usable });
-    const p4Blocked = controller.applyMutation({ type: 'createProfile', name: 'Fourth', usableSize: usable });
-    expect(p2.ok).toBe(true);
-    expect(p3.ok).toBe(true);
-    expect(p4Blocked.ok).toBe(false);
-    expect(p4Blocked.error).toMatch(/3 workspaces/i);
+    // 1. Summon Free workspace cap (max 1)
+    const p2Blocked = controller.applyMutation({ type: 'createProfile', name: 'Work', usableSize: usable });
+    expect(p2Blocked.ok).toBe(false);
+    expect(p2Blocked.error).toMatch(/1 workspace/i);
 
     // 2. Create card, edit, save named revision, edit again, restore -> pre_restore snapshot created
     const created = controller.applyMutation({
@@ -825,7 +837,8 @@ describe('Windows SYN06: Shared Golden Vectors, SQLite WAL, Auth0 Loopback & Syn
     const controller = new WorkspaceController(new StorePersistence(dir), images, {
       sqliteStore: sqlite,
       enforcePlanLimits: true,
-      isProEntitled: () => proEntitled,
+      hasLocalPro: () => proEntitled,
+      hasCloudSync: () => true,
       isSyncOutboxEnabled: () => true,
     });
 
@@ -912,7 +925,7 @@ describe('Windows SYN06: Shared Golden Vectors, SQLite WAL, Auth0 Loopback & Syn
         importCustomThemes: false,
         applyImportedActiveTheme: false,
       })
-    ).toThrow(/3 workspaces/i);
+    ).toThrow(/1 workspace/i);
     const assetsDir = path.join(dir, 'assets');
     expect(fs.existsSync(assetsDir) ? fs.readdirSync(assetsDir) : []).toHaveLength(0);
 
@@ -1015,7 +1028,14 @@ describe('Windows SYN06: Shared Golden Vectors, SQLite WAL, Auth0 Loopback & Syn
         return new Response(
           JSON.stringify({
             user: { id: 'USER-2', email: 'mike@getsummon.app', emailVerified: true, displayName: 'Mike' },
-            entitlement: { plan: 'pro', source: 'stripe', status: 'active' },
+            entitlement: {
+              tier: 'cloud_sync',
+              hasLocalPro: true,
+              hasCloudSync: true,
+              proUnlockedPermanently: false,
+              source: 'stripe',
+              status: 'active',
+            },
           }),
           { status: 200 }
         );
@@ -1134,7 +1154,7 @@ describe('Windows SYN06: Shared Golden Vectors, SQLite WAL, Auth0 Loopback & Syn
     });
 
     const bootstrapped = await coordinator.bootstrapAndSync();
-    expect(bootstrapped.accountState).toBe('activePro');
+    expect(bootstrapped.accountState).toBe('activeCloudSync');
     // Device registered BEFORE /me, rotated on 403 DEVICE_ID_CONFLICT, and populated devices list
     expect(callOrder.slice(0, 4)).toEqual(['/devices/register', '/devices/register', '/me', '/devices']);
     expect(registerDeviceIds[0]).toBe(initialDeviceId);
@@ -1353,5 +1373,232 @@ describe('Windows SYN06: Shared Golden Vectors, SQLite WAL, Auth0 Loopback & Syn
     expect(uploadedBytesCount).toBe(validPng.byteLength);
     expect(sqlite.getTrashItemById(remotelyPurgedId)).toBeNull();
     sqlite.closeAndCheckpoint();
+  });
+
+  it('matches shared/sync-contract/plan-capacity-vectors.json, handles empty-default import replacement, offline Pro durability, and summon://billing/refresh', async () => {
+    // 1. Golden cross-platform capacity vectors
+    const vectorsPath = path.resolve(__dirname, '../../../shared/sync-contract/plan-capacity-vectors.json');
+    const vectors = JSON.parse(fs.readFileSync(vectorsPath, 'utf8')) as {
+      capacityVectors: Array<{
+        id: string;
+        hasLocalPro: boolean;
+        enforcePlanLimits: boolean;
+        activeWorkspaces: number;
+        activeCards: number;
+        addWorkspaces: number;
+        addCards: number;
+        expectedViolation: 'workspaces' | 'cards' | null;
+      }>;
+      emptyDefaultReplacementVectors: Array<{
+        id: string;
+        profileCount: number;
+        activeCardCount: number;
+        zoneCount: number;
+        expectedReplaceable: boolean;
+      }>;
+    };
+
+    for (const v of vectors.capacityVectors) {
+      expect(
+        evaluatePlanCapacity({
+          hasLocalPro: v.hasLocalPro,
+          enforcePlanLimits: v.enforcePlanLimits,
+          activeWorkspaces: v.activeWorkspaces,
+          activeCards: v.activeCards,
+          addWorkspaces: v.addWorkspaces,
+          addCards: v.addCards,
+        }),
+        v.id
+      ).toBe(v.expectedViolation);
+    }
+    for (const r of vectors.emptyDefaultReplacementVectors) {
+      expect(
+        shouldReplaceEmptySingleWorkspace({
+          profileCount: r.profileCount,
+          activeCardCount: r.activeCardCount,
+          zoneCount: r.zoneCount,
+        }),
+        r.id
+      ).toBe(r.expectedReplaceable);
+    }
+
+    // 2. Empty default workspace replacement on 1-workspace import under Summon Free (<=15 cards succeeds)
+    const dir = makeTempDir();
+    const sqlite = new SummonSqliteStore(dir);
+    const images = new ImageAssetStore(dir);
+    const starterController = new WorkspaceController(new StorePersistence(dir), images, {
+      sqliteStore: sqlite,
+      enforcePlanLimits: true,
+      hasLocalPro: () => false,
+      hasCloudSync: () => false,
+      isSyncOutboxEnabled: () => false,
+    });
+    const starterWsId = '00000000-0000-4000-8000-0000000000A1';
+    const starterBytes = Buffer.from(
+      JSON.stringify({
+        format: CANONICAL_EXPORT_FORMAT,
+        exportVersion: CURRENT_EXPORT_VERSION,
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        exportedAt: '2026-12-01T00:00:00Z',
+        sourceOS: 'windows',
+        scope: 'profile',
+        profiles: [
+          {
+            id: starterWsId,
+            name: 'Starter Prompts',
+            creationOrder: 0,
+            masterListFrame: { x: 20, y: 20, width: 320, height: 520 },
+            masterListScrollOffset: 0,
+            createdAt: '2026-12-01T00:00:00Z',
+          },
+        ],
+        cards: Array.from({ length: 10 }, (_, idx) => ({
+          id: `10000000-0000-4000-8000-0000000000${String(idx).padStart(2, '0')}`,
+          profileId: starterWsId,
+          cardType: 'snippet',
+          title: `Starter ${idx}`,
+          cardDescription: '',
+          segments: [{ type: 'text', text: `Body ${idx}` }],
+          labelMode: 'text',
+          showTitleOnCard: true,
+          backgroundColorHex: '#FFFFFF',
+          foregroundColorHex: '#111111',
+          isDedicatedVisible: true,
+          hasBeenDisplayedOnCanvas: true,
+          frame: { x: 40, y: 40, width: 240, height: 144 },
+          zIndex: idx + 1,
+          createdAt: '2026-12-01T00:00:00Z',
+          updatedAt: '2026-12-01T00:00:00Z',
+        })),
+        appearance: null,
+        customThemes: [],
+        embeddedAssets: {},
+      }),
+      'utf8'
+    );
+    const inspectedStarter = inspectImportBytes(starterBytes);
+    const importRes = starterController.commitValidatedImport(inspectedStarter, {
+      mode: 'importAsNewProfiles',
+      importCustomThemes: false,
+      applyImportedActiveTheme: false,
+    });
+    expect(importRes.importedCardCount).toBe(10);
+    expect(starterController.getProfiles()).toHaveLength(1);
+    expect(starterController.getProfiles()[0].name).toBe('Starter Prompts');
+    const wsBlocked = starterController.applyMutation({
+      type: 'createProfile',
+      name: 'Second Board',
+      usableSize: { width: 1280, height: 800 },
+    });
+    expect(wsBlocked.ok).toBe(false);
+    expect(wsBlocked.planLimitViolation).toBe('workspaces');
+    for (let i = 0; i < 5; i++) {
+      expect(
+        starterController.applyMutation({
+          type: 'createCard',
+          cardType: 'snippet',
+          usableSize: { width: 1280, height: 800 },
+        }).ok
+      ).toBe(true);
+    }
+    const cardBlocked = starterController.applyMutation({
+      type: 'createCard',
+      cardType: 'snippet',
+      usableSize: { width: 1280, height: 800 },
+    });
+    expect(cardBlocked.ok).toBe(false);
+    expect(cardBlocked.planLimitViolation).toBe('cards');
+
+    // 3. Offline $29 Summon Pro durability + Sign-Out reset + summon://billing/refresh + focus guard
+    expect(extractSummonDeepLinkFromArgv(['summon.exe', '--flag', 'summon://billing/refresh'])).toBe(
+      'summon://billing/refresh'
+    );
+
+    let meCalls = 0;
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.endsWith('/devices/register')) {
+        return new Response(JSON.stringify({ device: { id: 'DEV' } }), { status: 200 });
+      }
+      if (url.endsWith('/devices')) {
+        return new Response(JSON.stringify({ devices: [] }), { status: 200 });
+      }
+      if (url.endsWith('/me')) {
+        meCalls += 1;
+        return new Response(
+          JSON.stringify({
+            user: { id: 'USER-PRO', email: 'pro@example.com', emailVerified: true, displayName: 'Pro User' },
+            entitlement: {
+              tier: 'pro',
+              hasLocalPro: true,
+              hasCloudSync: false,
+              proUnlockedPermanently: true,
+              source: 'stripe',
+              status: 'inactive',
+              billingInterval: null,
+              cancelAtPeriodEnd: false,
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    };
+
+    const auth = new WindowsAuthSessionManager({ baseDirectory: dir, fetchImpl: mockFetch });
+    auth.saveSession({
+      accessToken: 'pro-jwt',
+      refreshToken: 'pro-ref',
+      idToken: null,
+      expiresAtMs: Date.now() + 600_000,
+    });
+
+    const coord = new WindowsSyncCoordinator({ sqlite, auth, fetchImpl: mockFetch });
+    // Guarded focus refresh makes ZERO calls unless checkout was launched!
+    await coord.refreshEntitlementOnFocusIfPendingCheckout();
+    expect(meCalls).toBe(0);
+
+    // summon://billing/refresh refreshes /me, reveals Summon when signed in, and activates localProOnly (orthogonal to Cloud Sync!)
+    let revealed = false;
+    const refreshed = await coord.handleDeepLinkUrl('summon://billing/refresh', {
+      revealApp: () => {
+        revealed = true;
+      },
+    });
+    expect(revealed).toBe(true);
+    expect(meCalls).toBe(1);
+    expect(refreshed?.accountState).toBe('localProOnly');
+    expect(coord.hasLocalPro()).toBe(true);
+    expect(coord.hasCloudSync()).toBe(false);
+    expect(coord.isSignedInAndCloudSync()).toBe(false);
+
+    // Offline reopen preserves cached_pro_unlocked = true!
+    sqlite.closeAndCheckpoint();
+    const reopenedSqlite = new SummonSqliteStore(dir);
+    const reopenedCoord = new WindowsSyncCoordinator({ sqlite: reopenedSqlite, auth, fetchImpl: mockFetch });
+    expect(reopenedCoord.hasLocalPro()).toBe(true);
+    expect(reopenedCoord.hasCloudSync()).toBe(false);
+
+    // Sign out clears cached_pro_unlocked while keeping local data untouched!
+    const signedOut = reopenedCoord.signOut();
+    expect(signedOut.accountState).toBe('signedOut');
+    expect(reopenedCoord.hasLocalPro()).toBe(false);
+    expect(reopenedSqlite.getSyncMetadata().cachedProUnlocked).toBe(false);
+
+    // Guest summon://billing/refresh opens Settings directly to the Account tab and triggers PKCE sign-in
+    let openedTab: string | undefined;
+    let signInTriggered = false;
+    auth.signInWithSystemBrowser = async () => {
+      signInTriggered = true;
+      throw new Error('Cancelled in unit test');
+    };
+    await reopenedCoord.handleDeepLinkUrl('summon://billing/refresh', {
+      openSettings: (tab) => {
+        openedTab = tab;
+      },
+    });
+    expect(openedTab).toBe('account');
+    expect(signInTriggered).toBe(true);
+    reopenedSqlite.closeAndCheckpoint();
   });
 });

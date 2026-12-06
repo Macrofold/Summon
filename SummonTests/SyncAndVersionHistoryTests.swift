@@ -80,7 +80,14 @@ private final class MockSyncAPIClient: SyncAPIClientProtocol, @unchecked Sendabl
     func downloadBinaryFromPresignedURL(_ url: URL) async throws -> Data { Data() }
 
     func verifyAppleTransaction(accessToken: String, deviceId: String, signedTransactionJWS: String) async throws -> EntitlementState {
-        EntitlementState(plan: .pro, source: .appleIAP, status: .active)
+        EntitlementState(
+            tier: .cloudSync,
+            hasLocalPro: true,
+            hasCloudSync: true,
+            proUnlockedPermanently: false,
+            source: .appleIAP,
+            status: .active
+        )
     }
 
     func resendVerificationEmail(accessToken: String, deviceId: String) async throws {}
@@ -93,7 +100,7 @@ private final class MockSyncAPIClient: SyncAPIClientProtocol, @unchecked Sendabl
 /// Comprehensive automated tests covering:
 /// 1. Shared golden conflict & coalescing vectors (`shared/sync-contract/conflict-test-vectors.json`)
 /// 2. Version History coalescing, layout exclusion, cycle-safe restore, Smart Trash healing, and image-prune union
-/// 3. Basic tier creation & `.summon.json` import limits (`3` workspaces / `50` cards total)
+/// 3. Summon Free capacity policy (`1` workspace / `15` active cards, empty-workspace replacement, `$29` offline Pro, `summon://billing/refresh`)
 /// 4. Mocked-HTTP `SyncCoordinator` Scenarios A–D, offline conflict backups, remote workspace delete preserving local-only cards, Option-B Sync OFF, PKCE/callback parsing
 /// 5. Isolated experiments `EXP-SYNC-SQLITE-PERF` and `EXP-SYNC-DIFF-SCALE`
 @MainActor
@@ -320,10 +327,101 @@ final class SyncAndVersionHistoryTests: XCTestCase {
         }
     }
 
-    // MARK: - 3. Basic Tier Limits (3 Workspaces / 50 Cards Total)
+    // MARK: - 3. Summon Free Capacity Policy (1 Workspace / 15 Cards), Golden Vectors & Offline Pro Durability
 
-    func testBasicTierCapsEnforcedOnCreateAndImportAndLiftedOnPro() throws {
-        let storeDir = tempDir.appendingPathComponent("basic_caps", isDirectory: true)
+    func testSummonFreePlanCapacityPolicyOfflineProAndSignOutReset() throws {
+        // 1. Cross-platform parity against shared/sync-contract/plan-capacity-vectors.json
+        let repoRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let vectorsURL = repoRoot
+            .appendingPathComponent("shared/sync-contract/plan-capacity-vectors.json")
+        let vectorsData = try Data(contentsOf: vectorsURL)
+        struct CapacityVector: Decodable {
+            let id: String
+            let hasLocalPro: Bool
+            let enforcePlanLimits: Bool
+            let activeWorkspaces: Int
+            let activeCards: Int
+            let addWorkspaces: Int
+            let addCards: Int
+            let expectedViolation: String?
+        }
+        struct ReplacementVector: Decodable {
+            let id: String
+            let profileCount: Int
+            let activeCardCount: Int
+            let zoneCount: Int
+            let expectedReplaceable: Bool
+        }
+        struct VectorFile: Decodable {
+            let capacityVectors: [CapacityVector]
+            let emptyDefaultReplacementVectors: [ReplacementVector]
+        }
+        let vectorFile = try JSONDecoder().decode(VectorFile.self, from: vectorsData)
+        for v in vectorFile.capacityVectors {
+            let result = PlanCapacityPolicy.evaluate(
+                hasLocalPro: v.hasLocalPro,
+                enforcePlanLimits: v.enforcePlanLimits,
+                activeWorkspaces: v.activeWorkspaces,
+                activeCards: v.activeCards,
+                addWorkspaces: v.addWorkspaces,
+                addCards: v.addCards
+            )
+            let actualKind: String? = switch result {
+            case .workspaces: "workspaces"
+            case .cards: "cards"
+            case nil: nil
+            }
+            XCTAssertEqual(actualKind, v.expectedViolation, "Vector failed: \(v.id)")
+        }
+        for r in vectorFile.emptyDefaultReplacementVectors {
+            XCTAssertEqual(
+                PlanCapacityPolicy.shouldReplaceEmptySingleWorkspace(
+                    profileCount: r.profileCount,
+                    activeCardCount: r.activeCardCount,
+                    zoneCount: r.zoneCount
+                ),
+                r.expectedReplaceable,
+                "Replacement vector failed: \(r.id)"
+            )
+        }
+
+        // 2. Empty single default workspace replacement on 1-workspace import (<= 15 cards succeeds, 16 blocked)
+        let starterDir = tempDir.appendingPathComponent("free_starter_import", isDirectory: true)
+        let starterStore = CanvasStore(
+            persistence: CanvasStorePersistence(baseDirectory: starterDir),
+            clipboard: MockClipboard(),
+            enforcePlanLimits: true,
+            startSyncObservers: false
+        )
+        starterStore.autosaveDebounceNanoseconds = 0
+        let starterProfile = Profile(name: "Starter Prompts", creationOrder: 0)
+        let starterCards10 = (0..<10).map { i in Card(profileId: starterProfile.id, title: "Starter \(i)") }
+        let starterEnvelope10 = SummonExportEnvelope(
+            exportScope: "profile",
+            exportedAt: Date(),
+            sourcePlatform: "macos",
+            sanitized: false,
+            profiles: [starterProfile],
+            cards: starterCards10,
+            appearance: nil,
+            customThemes: [],
+            embeddedAssets: [:]
+        )
+        let starterData10 = try SummonJSONCoding.makeEncoder().encode(starterEnvelope10)
+        let starterPayload10 = try WorkspaceExchangeService.inspectImportData(starterData10)
+        XCTAssertNil(starterStore.importPlanLimitViolation(for: starterPayload10, mode: .importAsNewProfiles))
+        let starterCommit = try starterStore.commitValidatedImport(
+            starterPayload10,
+            options: ImportOptions(mode: .importAsNewProfiles, importCustomThemes: false, applyImportedActiveTheme: false)
+        )
+        XCTAssertEqual(starterCommit.importedCardCount, 10)
+        XCTAssertEqual(starterStore.profiles.count, 1, "Empty default workspace should be replaced cleanly in place")
+        XCTAssertEqual(starterStore.profiles[0].name, "Starter Prompts")
+
+        // 3. Summon Free enforces 1 workspace / 15 cards across all card types
+        let storeDir = tempDir.appendingPathComponent("free_caps", isDirectory: true)
         let store = CanvasStore(
             persistence: CanvasStorePersistence(baseDirectory: storeDir),
             clipboard: MockClipboard(),
@@ -332,37 +430,110 @@ final class SyncAndVersionHistoryTests: XCTestCase {
         )
         store.autosaveDebounceNanoseconds = 0
 
-        // Basic allows 3 workspaces total (Personal + 2 more), blocks #4
-        XCTAssertNotNil(try? store.createProfile(named: "Work").get())
-        XCTAssertNotNil(try? store.createProfile(named: "Side Project").get())
-        XCTAssertEqual(store.createProfile(named: "Fourth"), .failure(.basicLimitReached(limit: 3)))
-        XCTAssertEqual(store.activeBasicLimitPrompt, .workspaces(limit: 3))
+        // Free allows 1 workspace total (Personal), blocks #2 immediately
+        XCTAssertEqual(store.createProfile(named: "Work"), .failure(.planLimitReached(limit: 1)))
+        XCTAssertEqual(store.activePlanLimitPrompt, .workspaces(limit: 1))
 
-        // Basic allows 50 cards total across workspaces, blocks #51
-        for _ in 0..<50 {
-            if case .failure(let err) = store.tryCreateCard(ofType: .snippet, openInEditor: false) {
-                XCTFail("Expected card within 50 cap to succeed, got \(err)")
+        // Free allows 15 cards total (Snippet, Terminal, Browser all unrestricted within the 15-card cap), blocks #16
+        let cardTypes: [CardType] = [.snippet, .terminal, .browser]
+        for idx in 0..<15 {
+            if case .failure(let err) = store.tryCreateCard(ofType: cardTypes[idx % 3], openInEditor: false) {
+                XCTFail("Expected card \(idx + 1) within 15-card cap to succeed, got \(err)")
             }
         }
         if case .failure(let err) = store.tryCreateCard(ofType: .snippet, openInEditor: false) {
-            XCTAssertEqual(err.kind, .cards(limit: 50))
+            XCTAssertEqual(err.kind, .cards(limit: 15))
         } else {
-            XCTFail("Expected 51st card to be blocked on Basic tier")
+            XCTFail("Expected 16th card to be blocked on Summon Free")
         }
 
-        // Upgrading to Pro lifts caps immediately
-        store.applyUpdatedEntitlement(EntitlementState(plan: .pro, source: .trial, status: .active, trialEndsAt: Date().addingTimeInterval(86_400 * 14)))
-        XCTAssertNotNil(try? store.createProfile(named: "Fourth").get())
+        // 4. $29 Summon Pro permanently unlocks unlimited local workspaces/cards offline WITHOUT enabling Cloud Sync!
+        store.applyBootstrapResponse(AccountBootstrapResponse(
+            user: AccountUserProfile(id: "USER-PRO", email: "pro@example.com", emailVerified: true, displayName: "Pro"),
+            entitlement: EntitlementState(proUnlockedPermanently: true, source: .stripe, status: .inactive)
+        ))
+        XCTAssertEqual(store.accountUIState, .localProOnly)
+        XCTAssertTrue(store.syncMetadata.entitlement.hasLocalPro)
+        XCTAssertFalse(store.syncMetadata.entitlement.hasCloudSync)
+        XCTAssertFalse(store.canRunCloudSync, "$29 Summon Pro must stay strictly orthogonal to Cloud Sync")
+        XCTAssertNil(store.activePlanLimitPrompt)
+        XCTAssertNotNil(try? store.createProfile(named: "Work").get())
         if case .failure(let err) = store.tryCreateCard(ofType: .snippet, openInEditor: false) {
-            XCTFail("Pro should allow unlimited cards, failed with \(err)")
+            XCTFail("Summon Pro should allow unlimited cards, failed with \(err)")
         }
+        XCTAssertTrue(store.flushPendingSave())
 
-        // Lapsing back to Basic NEVER locks existing 51 cards / 4 workspaces — reading & editing stay fully usable!
-        store.markSyncPausedBasic()
-        XCTAssertEqual(store.totalCardCount, 51)
-        let firstId = store.cardsById.keys.first!
-        store.updateCardTitle(cardId: firstId, rawInput: "Still Editable After Lapse")
-        XCTAssertEqual(store.card(by: firstId)?.title, "Still Editable After Lapse")
+        // Reopen offline from summon.sqlite WITH a stored session -> cached_pro_unlocked persists AND
+        // AccountUIState hydrates immediately to `.localProOnly` without needing network reachability!
+        let offlineSession = InMemorySessionStore(initial: StoredAuthSession(
+            accessToken: "offline-jwt",
+            refreshToken: "offline-refresh",
+            expiresAt: Date().addingTimeInterval(3600)
+        ))
+        let offlineCoordinator = SyncCoordinator(
+            apiClient: MockSyncAPIClient(bootstrap: AccountBootstrapResponse(
+                user: AccountUserProfile(id: "USER-PRO", email: "pro@example.com", emailVerified: true, displayName: "Pro"),
+                entitlement: EntitlementState(proUnlockedPermanently: true, source: .stripe, status: .inactive)
+            )),
+            authManager: AuthSessionManager(tokenStore: offlineSession)
+        )
+        let reopenedOffline = CanvasStore(
+            persistence: CanvasStorePersistence(baseDirectory: storeDir),
+            clipboard: MockClipboard(),
+            syncCoordinator: offlineCoordinator,
+            enforcePlanLimits: true,
+            startSyncObservers: false
+        )
+        reopenedOffline.autosaveDebounceNanoseconds = 0
+        XCTAssertTrue(reopenedOffline.syncMetadata.entitlement.proUnlockedPermanently)
+        XCTAssertTrue(reopenedOffline.syncMetadata.entitlement.hasLocalPro)
+        XCTAssertEqual(reopenedOffline.syncMetadata.entitlement.tier, .pro)
+        XCTAssertEqual(reopenedOffline.accountUIState, .localProOnly)
+        XCTAssertNotNil(try? reopenedOffline.createProfile(named: "Offline Third").get())
+
+        // Expired Cloud Sync persisted to SQLite must derive `.free` on offline cold boot (never stale `.cloudSync`).
+        let expiredDir = tempDir.appendingPathComponent("expired_offline_boot", isDirectory: true)
+        let expiredStore = CanvasStore(
+            persistence: CanvasStorePersistence(baseDirectory: expiredDir),
+            clipboard: MockClipboard(),
+            enforcePlanLimits: true,
+            startSyncObservers: false
+        )
+        expiredStore.autosaveDebounceNanoseconds = 0
+        expiredStore.applyUpdatedEntitlement(EntitlementState(
+            tier: .cloudSync,
+            hasLocalPro: true,
+            hasCloudSync: true,
+            proUnlockedPermanently: false,
+            source: .stripe,
+            status: .active,
+            billingInterval: .monthly,
+            currentPeriodEnd: Date().addingTimeInterval(-3600)
+        ))
+        XCTAssertTrue(expiredStore.flushPendingSave())
+        let reloadedExpired = CanvasStore(
+            persistence: CanvasStorePersistence(baseDirectory: expiredDir),
+            clipboard: MockClipboard(),
+            enforcePlanLimits: true,
+            startSyncObservers: false
+        )
+        XCTAssertEqual(reloadedExpired.syncMetadata.entitlement.tier, .free)
+        XCTAssertFalse(reloadedExpired.syncMetadata.entitlement.hasCloudSync)
+        XCTAssertFalse(reloadedExpired.syncMetadata.entitlement.hasLocalPro)
+
+        // Lapsing Cloud Sync preserves $29 Pro permanently; signing out clears cached_pro_unlocked while keeping data editable!
+        reopenedOffline.markSyncPausedFreeOrLapsed()
+        XCTAssertTrue(reopenedOffline.syncMetadata.entitlement.hasLocalPro)
+        XCTAssertEqual(reopenedOffline.accountUIState, .localProOnly)
+
+        reopenedOffline.clearSignedInSessionUIState(keepLocalData: true)
+        XCTAssertFalse(reopenedOffline.syncMetadata.entitlement.proUnlockedPermanently)
+        XCTAssertFalse(reopenedOffline.syncMetadata.entitlement.hasLocalPro)
+        XCTAssertEqual(reopenedOffline.totalCardCount, 16)
+        let firstId = reopenedOffline.cardsById.keys.first!
+        reopenedOffline.updateCardTitle(cardId: firstId, rawInput: "Still Editable After Sign Out")
+        XCTAssertEqual(reopenedOffline.card(by: firstId)?.title, "Still Editable After Sign Out")
+        XCTAssertEqual(reopenedOffline.createProfile(named: "Blocked After Sign Out"), .failure(.planLimitReached(limit: 1)))
     }
 
     // MARK: - 4. Mocked-HTTP End-to-End SyncCoordinator (Scenarios A–D, Option-B, Remote Delete, Auth)
@@ -374,11 +545,16 @@ final class SyncAndVersionHistoryTests: XCTestCase {
             refreshToken: "mock-refresh",
             expiresAt: Date().addingTimeInterval(3600)
         ))
-        let proEntitlement = EntitlementState(plan: .pro, source: .trial, status: .active, trialEndsAt: Date().addingTimeInterval(86_400 * 14))
+        let cloudSyncEntitlement = EntitlementState(
+            source: .stripe,
+            status: .active,
+            billingInterval: .annual,
+            currentPeriodEnd: Date().addingTimeInterval(86_400 * 365)
+        )
         let mockAPI = MockSyncAPIClient(bootstrap: AccountBootstrapResponse(
             user: AccountUserProfile(id: "USER-1", email: "alex@getsummon.app", emailVerified: true, displayName: "Alex"),
             identities: [LinkedAuthIdentity(provider: "google-oauth2", providerSub: "google|1", email: "alex@getsummon.app")],
-            entitlement: proEntitlement,
+            entitlement: cloudSyncEntitlement,
             cloudWorkspaceCount: 0,
             cloudCardCount: 0,
             latestCursor: 0
@@ -400,9 +576,13 @@ final class SyncAndVersionHistoryTests: XCTestCase {
         _ = store.flushPendingSave()
 
         await coordinator.bootstrapAccountAndSync(triggerFirstSignInChecks: true)
-        XCTAssertEqual(store.accountUIState, .activePro)
+        XCTAssertEqual(store.accountUIState, .activeCloudSync)
         XCTAssertEqual(store.syncMetadata.ownerUserId, "USER-1")
         XCTAssertTrue(mockAPI.pushedMutations.contains { $0.entityType == .card && $0.entityId == card.id.uuidString })
+
+        // Verify summon://billing/refresh deep link refreshes entitlement + sets confirmation toast
+        await coordinator.handleBillingRefreshDeepLink(openSettingsAccountTab: { nil })
+        XCTAssertEqual(store.billingToastMessage, "Summon Cloud Sync active")
 
         // Option-B Sync-OFF (Default: Keep Cloud Copy & Duplicate Local-Only)
         store.requestToggleCardSync(cardId: card.id, enabled: false)
@@ -629,8 +809,12 @@ final class SyncAndVersionHistoryTests: XCTestCase {
             emailVerified: true,
             displayName: "Offline"
         )
-        offlineStore.syncMetadata.entitlement = EntitlementState(plan: .pro, source: .stripe, status: .active)
-        offlineStore.accountUIState = .activePro
+        offlineStore.syncMetadata.entitlement = EntitlementState(
+            source: .stripe,
+            status: .active,
+            currentPeriodEnd: Date().addingTimeInterval(86_400 * 30)
+        )
+        offlineStore.accountUIState = .activeCloudSync
         offlineStore.bindOwnerUserId("USER-OFFLINE")
         let offlineCard = offlineStore.createCard(ofType: .snippet, openInEditor: false)
         XCTAssertTrue(offlineStore.flushPendingSave())

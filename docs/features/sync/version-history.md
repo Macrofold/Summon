@@ -1,10 +1,10 @@
 # Feature Specification: Version History & Recovery
 
 - **Parent Suite:** [Sync Feature Suite](README.md)
-- **Status:** Canonical Specification *(core macOS, AWS backend, web portal, and Windows implementation complete; live cloud provisioning & multi-device verification open — see [Personal Cloud Sync Tracker](../../maintainers/personal-cloud-sync.md))*
+- **Status:** Canonical Specification *(core macOS, cloud backend, web portal, and Windows implementation complete; live cloud provisioning & multi-device verification open — see [Personal Cloud Sync & Billing Tracker](../../maintainers/personal-cloud-sync.md))*
 - **Applies To:** macOS (`Summon` App Store & `Summon Direct`), Windows (`Summon Windows` — Phase W3)
-- **Related Specs:** [Accounts & Authentication](accounts-and-authentication.md), [Personal Cloud Sync](personal-cloud-sync.md), [Snippet Cards & Composition](../cards/snippet-cards-and-composition.md), [Terminal Cards](../cards/terminal-cards.md)
-- **Related Designs & Research:** [Sync Technical Design](../../projects/personal-cloud-sync-design.md) · [UI Blueprint](../../projects/personal-cloud-sync-ui-design.md) · [Auth & AWS Hosting Research](../../research/sync-auth-and-aws-hosting.md)
+- **Related Specs:** [Accounts & Authentication](accounts-and-authentication.md), [Personal Cloud Sync](personal-cloud-sync.md), [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md), [Snippet Cards & Composition](../cards/snippet-cards-and-composition.md), [Terminal Cards](../cards/terminal-cards.md)
+- **Related Designs & Research:** [Cloud Hosting & Billing Plan](../../projects/cloud-hosting-and-billing-launch-plan.md) · [Sync Technical Design](../../projects/personal-cloud-sync-design.md) · [UI Blueprint](../../projects/personal-cloud-sync-ui-design.md) · [Cloud Hosting & Stripe Tax Research](../../research/cloud-hosting-and-stripe-tax-strategy.md)
 
 ---
 
@@ -151,8 +151,8 @@ Version History is valuable even when a user is signed out or has toggled `Sync 
 
 | Tier / Scope | Automatic Revisions | Named (Pinned) Versions | Trash (Recently Deleted) |
 | --- | --- | --- | --- |
-| **Basic / Local-Only (Signed Out or Sync OFF)** | Last `30` revisions per card on local disk | Unlimited (within local disk) | `30` days locally |
-| **Pro (Signed In / 14-Day Trial)** | `90` days rolling cloud history across all signed-in computers | Unlimited pinned Named Versions (soft cap `200`/card) | `30` days cloud-synced Trash |
+| **Free / Local-Only (Signed Out or Sync OFF)** | Last `30` revisions per card on local disk (`500` with `$29` Summon Pro) | Unlimited (within local disk) | `30` days locally |
+| **Cloud Sync (`$3.99/mo` or `$36/yr` Active)** | `90` days rolling cloud history across all signed-in computers | Unlimited pinned Named Versions (soft cap `200`/card) | `30` days cloud-synced Trash |
 | **Future Multiplayer / Teams** | `1` year rolling history + author attribution | Unlimited pinned Named Versions | `30–90` days configurable |
 
 - **Pruning Rule:** Automatic revisions older than the retention window are pruned cleanly in the background **without** touching pinned Named Versions or the active live version. Pruned revisions never break active cards.

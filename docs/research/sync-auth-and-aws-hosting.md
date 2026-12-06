@@ -69,8 +69,8 @@ Because Summon distributes on the **Mac App Store** (`Summon`), **macOS Direct**
    - Any App Store app supporting account creation **must** provide a clear, discoverable **Delete Account** flow initiated directly inside the app (**Settings → Account → Delete Account**).
    - Temporary "deactivation" is rejected by App Review—deletion must permanently remove cloud data (workspaces, widgets, assets, revision history) and call **Apple's Sign in with Apple Token Revocation REST API** (and Google's revocation endpoint) server-side.
    - If the user has an active subscription, present clear cancellation instructions / direct subscription-management link before finalizing deletion.
-3. **Guideline 3.1.3(b) — Multiplatform Freemium Billing (`Basic` vs. `Pro`):**
-   - **Basic** (free, no account required, up to `3` workspaces and `50` cards total locally); **Pro** (automatic **14-day free trial** for new accounts). Offer **native StoreKit 2 In-App Purchase** inside the Mac App Store edition (15% Apple fee under the Small Business Program; zero external web-checkout links for smooth global App Review) alongside **Stripe** on `account.getsummon.app`, Summon Direct, and Summon Windows. Unify Apple App Store Server Notifications and Stripe webhooks into one account-level `pro` entitlement in RDS PostgreSQL so subscribing once unlocks Pro on every edition.
+3. **Guideline 3.1.3(b) — Multiplatform Open-Core Billing (`Free` vs. `Pro` vs. `Cloud Sync`):**
+   - **Free** (`$0`, no account required, `1` workspace and `15` active cards locally with 100% of local card types, AI workflows, Pinning, Placeholders, Spatial Zones, and all 18+ themes unlocked; zero time-based trial); **Summon Pro** (`$29` one-time permanent unlock for unlimited workspaces and cards); **Summon Cloud Sync** (`$3.99/month` or `$36/year` optional recurring subscription for multi-computer sync and 90-day cloud version history). If a Mac App Store edition is published later, offer native **StoreKit 2 In-App Purchase** inside the Mac App Store binary (zero external web-checkout links) alongside **Stripe** on `getsummon.app`, `account.getsummon.app`, Summon Direct, and Summon Windows, unifying entitlements at the account level in PostgreSQL.
 
 ### 2.4 Account Linking Security (Preventing Pre-Hijacking)
 
@@ -114,7 +114,9 @@ You asked whether **Electron** (or similar) makes sense for portions of Accounts
 
 ---
 
-## 4. AWS Hosting Recommendations (Leveraging Your Existing AWS Account)
+## 4. AWS Hosting Recommendations (Superseded by Cloudflare + Neon + R2 + Resend)
+
+> **Superseded December 2026:** The AWS RDS + VPC + `fck-nat` + SES hosting proposal below has been **superseded** by the lower-cost, near-zero-maintenance **Cloudflare Workers + Neon Serverless PostgreSQL + Cloudflare R2 + Cloudflare Pages + Resend** stack (`$0/mo` early → `~$5/mo` at scale) documented in [Cloud Hosting & Stripe Tax Strategy](./cloud-hosting-and-stripe-tax-strategy.md) and [Cloud Hosting & Billing Launch Plan](../projects/cloud-hosting-and-billing-launch-plan.md). Sections 1–3 above and the schema/bridge principles in §4.4 remain active.
 
 Because Macrofold already has an AWS account, we can run Summon Sync on a **lean AWS + Auth0 stack** costing **~\$15–\$25/month** in Alpha (with always-on RDS Postgres for zero cold-start lag), **~\$35–\$90/month** through early launch (~15k MAUs inside Auth0's free tier), and scaling cleanly into **Multiplayer** (real-time WebSockets + team ACLs) without re-architecting.
 

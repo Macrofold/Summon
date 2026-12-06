@@ -1,12 +1,4 @@
-import {
-  DeleteObjectsCommand,
-  GetObjectCommand,
-  HeadObjectCommand,
-  ListObjectsV2Command,
-  PutObjectCommand,
-  S3Client
-} from '@aws-sdk/client-s3';
-import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { AwsClient } from 'aws4fetch';
 import { assertActiveSyncEntitlement } from '../billing/entitlements';
 import type { BackendConfig } from '../config';
 import type { DbPool } from '../db/pool';
@@ -28,101 +20,111 @@ export interface ObjectStorageService {
   deleteKeys(keys: string[]): Promise<number>;
 }
 
-export class S3ObjectStorageService implements ObjectStorageService {
-  private readonly client: S3Client;
-  private readonly bucketName: string;
+/**
+ * Cloudflare R2 object storage adapter:
+ * - Presigned `PUT`/`GET` URLs use `aws4fetch` S3v4 query signing (`$0` R2 egress; omits volatile
+ *   `Content-Length` signing so macOS `URLSession` and Node/Electron `fetch` avoid signature mismatches).
+ * - Server-side reads, prefix listings, and batch deletes use the native Worker `R2Bucket` binding directly.
+ */
+export class R2ObjectStorageService implements ObjectStorageService {
+  private readonly bucket: R2Bucket | undefined;
+  private readonly r2AccountId: string;
+  private readonly r2BucketName: string;
+  private readonly signer: AwsClient | null;
 
-  constructor(config: BackendConfig) {
-    this.client = new S3Client({ region: config.awsRegion });
-    this.bucketName = config.assetsBucketName;
+  constructor(config: BackendConfig, bucket?: R2Bucket) {
+    this.bucket = bucket;
+    this.r2AccountId = config.r2AccountId ?? '';
+    this.r2BucketName = config.r2BucketName;
+    this.signer =
+      config.r2AccessKeyId && config.r2SecretAccessKey
+        ? new AwsClient({
+            accessKeyId: config.r2AccessKeyId,
+            secretAccessKey: config.r2SecretAccessKey,
+            service: 's3',
+            region: 'auto'
+          })
+        : null;
+  }
+
+  private buildObjectUrl(key: string, ttlSeconds: number): string {
+    if (!this.r2AccountId) {
+      throw new Error('R2_ACCOUNT_ID is not configured.');
+    }
+    const encodedKey = key
+      .split('/')
+      .map((segment) => encodeURIComponent(segment))
+      .join('/');
+    return `https://${this.r2AccountId}.r2.cloudflarestorage.com/${encodeURIComponent(this.r2BucketName)}/${encodedKey}?X-Amz-Expires=${ttlSeconds}`;
   }
 
   async presignPut(
     key: string,
     contentType: string,
-    contentLength: number,
+    _contentLength: number,
     ttlSeconds: number
   ): Promise<string> {
-    const cmd = new PutObjectCommand({
-      Bucket: this.bucketName,
-      Key: key,
-      ContentType: contentType,
-      ContentLength: contentLength
+    if (!this.signer) {
+      throw new Error('R2 S3 signing credentials are not configured.');
+    }
+    const req = new Request(this.buildObjectUrl(key, ttlSeconds), {
+      method: 'PUT',
+      headers: { 'Content-Type': contentType }
     });
-    return getSignedUrl(this.client, cmd, { expiresIn: ttlSeconds });
+    const signed = await this.signer.sign(req, { aws: { signQuery: true } });
+    return signed.url;
   }
 
   async presignGet(key: string, ttlSeconds: number): Promise<string> {
-    const cmd = new GetObjectCommand({
-      Bucket: this.bucketName,
-      Key: key
-    });
-    return getSignedUrl(this.client, cmd, { expiresIn: ttlSeconds });
+    if (!this.signer) {
+      throw new Error('R2 S3 signing credentials are not configured.');
+    }
+    const req = new Request(this.buildObjectUrl(key, ttlSeconds), { method: 'GET' });
+    const signed = await this.signer.sign(req, { aws: { signQuery: true } });
+    return signed.url;
   }
 
   async getObjectBuffer(key: string): Promise<Buffer | null> {
-    try {
-      const res = await this.client.send(
-        new GetObjectCommand({ Bucket: this.bucketName, Key: key })
-      );
-      if (!res.Body) return null;
-      const bytes = await res.Body.transformToByteArray();
-      return Buffer.from(bytes);
-    } catch {
-      return null;
-    }
+    if (!this.bucket) return null;
+    const obj = await this.bucket.get(key);
+    if (!obj) return null;
+    const bytes = await obj.arrayBuffer();
+    return Buffer.from(bytes);
   }
 
   async putObjectBuffer(key: string, body: Buffer, contentType: string): Promise<void> {
-    await this.client.send(
-      new PutObjectCommand({
-        Bucket: this.bucketName,
-        Key: key,
-        Body: body,
-        ContentType: contentType
-      })
-    );
+    if (!this.bucket) return;
+    await this.bucket.put(key, body, {
+      httpMetadata: { contentType }
+    });
   }
 
   async objectExists(key: string): Promise<boolean> {
-    try {
-      await this.client.send(new HeadObjectCommand({ Bucket: this.bucketName, Key: key }));
-      return true;
-    } catch {
-      return false;
-    }
+    if (!this.bucket) return false;
+    return (await this.bucket.head(key)) !== null;
   }
 
   async listKeysByPrefix(prefix: string): Promise<string[]> {
+    if (!this.bucket) return [];
     const keys: string[] = [];
-    let continuationToken: string | undefined;
+    let cursor: string | undefined;
     do {
-      const res = await this.client.send(
-        new ListObjectsV2Command({
-          Bucket: this.bucketName,
-          Prefix: prefix,
-          ContinuationToken: continuationToken
-        })
-      );
-      for (const obj of res.Contents ?? []) {
-        if (obj.Key) keys.push(obj.Key);
+      const res = await this.bucket.list({ prefix, cursor });
+      for (const obj of res.objects) {
+        keys.push(obj.key);
       }
-      continuationToken = res.IsTruncated ? res.NextContinuationToken : undefined;
-    } while (continuationToken);
+      cursor = res.truncated ? res.cursor : undefined;
+    } while (cursor);
     return keys;
   }
 
   async deleteKeys(keys: string[]): Promise<number> {
+    if (!this.bucket || keys.length === 0) return 0;
     let deleted = 0;
     for (let i = 0; i < keys.length; i += 1000) {
       const batch = keys.slice(i, i + 1000);
       if (batch.length === 0) continue;
-      await this.client.send(
-        new DeleteObjectsCommand({
-          Bucket: this.bucketName,
-          Delete: { Objects: batch.map((Key) => ({ Key })) }
-        })
-      );
+      await this.bucket.delete(batch);
       deleted += batch.length;
     }
     return deleted;
@@ -151,7 +153,7 @@ export function assetS3Key(userId: string, sha256: string, fileExt = 'png'): str
 /**
  * `POST /v1/assets/presign-upload` — Deduplicates content-addressed SHA-256 assets (label PNGs and
  * File Board Managed Vault files) against `assets`, enforces the 25 MB per-asset cap and 2 GB total
- * account quota, and returns 5-minute presigned S3 PUT URLs.
+ * account quota, and returns 5-minute presigned R2 PUT URLs.
  */
 export async function handlePresignUpload(params: {
   db: DbPool;
@@ -308,7 +310,7 @@ export async function handlePresignUpload(params: {
 }
 
 /**
- * `POST /v1/assets/presign-download` — Returns 5-minute presigned S3 GET URLs (plus `mimeType` &
+ * `POST /v1/assets/presign-download` — Returns 5-minute presigned R2 GET URLs (plus `mimeType` &
  * `fileExt`) for owned SHA-256 label PNGs and File Board Managed Vault files.
  */
 export async function handlePresignDownload(params: {

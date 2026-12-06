@@ -2,7 +2,7 @@
 
 | Status | Current progress | Last updated |
 | --- | --- | --- |
-| In progress | `SYN03`–`SYN06` implementation and automated verification (including Waves 1–3 polymorphic `type_payload`, `zones`, dual-mode dark card colors, File Board vault sync, and `$29` Pro / `$3.99/mo` Cloud Sync entitlement split) are complete across macOS, Windows (`WorkspaceController` SQLite cutover), AWS backend/CDK, and web portal; live AWS/Auth0/Stripe/ASC setup (`EXP-SYNC-AUTH0-LINKING`), signed cross-app checks, and live Mac ↔ Windows hardware sync remain open. | 2026-12-04 00:56 EST |
+| In progress | `SYN03`–`SYN06` and `BIL01`–`BIL05` implementation and automated verification (including Waves 1–3 polymorphic `type_payload`, `zones`, dual-mode dark card colors, 25 MB File Board vault sync, `1/15` Open-Core Free tier, and `$29` Pro + `$3.99/mo` & `$36/yr` Cloud Sync split) are complete across macOS, Windows (`WorkspaceController` SQLite cutover), Cloudflare Workers + Neon Postgres + R2 + Resend backend, and Lumen web portal ([Cloud Hosting & Billing Plan](cloud-hosting-and-billing-launch-plan.md)); remaining `BIL06` additive Neon migration (`002_composable_waves_1_3.sql`) + Worker redeploy, live auth/checkout (`EXP-SYNC-AUTH0-LINKING`), signed cross-app checks, and live Mac ↔ Windows hardware sync remain open. | 2026-12-06 |
 
 ## Maintained records
 
@@ -360,8 +360,6 @@ CREATE TABLE users (
     email_normalized     TEXT NOT NULL UNIQUE,
     email_verified       BOOLEAN NOT NULL DEFAULT FALSE,
     display_name         TEXT NOT NULL DEFAULT '',
-    trial_started_at     TIMESTAMPTZ,
-    trial_ends_at        TIMESTAMPTZ,
     storage_bytes_used   BIGINT NOT NULL DEFAULT 0,
     created_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at           TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -374,25 +372,35 @@ CREATE TABLE auth_identities (
     provider             TEXT NOT NULL,          -- 'auth0' | 'google-oauth2' | 'apple'
     provider_sub         TEXT NOT NULL,          -- Full Auth0 user_id e.g. 'google-oauth2|123...'
     email                TEXT,
-    apple_refresh_token_enc TEXT,                -- KMS-encrypted Apple refresh token for Guideline 5.1.1(v) revocation
+    apple_refresh_token_enc TEXT,                -- AES-256-GCM encrypted IdP refresh token for Guideline 5.1.1(v) revocation
     created_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (provider, provider_sub)
 );
 CREATE INDEX idx_auth_identities_user ON auth_identities(user_id);
 
--- Unified StoreKit 2 + Stripe + 14-day Trial entitlement (one authoritative row per user)
+-- Unified StoreKit 2 + Stripe orthogonal entitlement (one authoritative row per user)
 CREATE TABLE entitlements (
     user_id                       UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-    plan                          TEXT NOT NULL DEFAULT 'basic',   -- 'basic' | 'pro'
-    source                        TEXT NOT NULL DEFAULT 'none',    -- 'none' | 'trial' | 'apple_iap' | 'stripe'
-    status                        TEXT NOT NULL DEFAULT 'inactive',-- 'active' | 'grace_period' | 'lapsed' | 'inactive'
+    pro_unlocked_permanently      BOOLEAN NOT NULL DEFAULT FALSE,   -- True forever after $29 Summon Pro purchase
+    stripe_pro_payment_intent_id  TEXT UNIQUE,
+    source                        TEXT NOT NULL DEFAULT 'none',     -- 'none' | 'stripe' | 'apple_iap'
+    status                        TEXT NOT NULL DEFAULT 'inactive', -- Cloud Sync status: 'active' | 'grace_period' | 'lapsed' | 'inactive'
+    billing_interval              TEXT,                             -- 'monthly' | 'annual' | NULL
+    cancel_at_period_end          BOOLEAN NOT NULL DEFAULT FALSE,
     stripe_customer_id            TEXT UNIQUE,
     stripe_subscription_id        TEXT UNIQUE,
     apple_original_transaction_id TEXT UNIQUE,
     current_period_end            TIMESTAMPTZ,
-    cloud_archive_until           TIMESTAMPTZ,                     -- >= current_period_end + 90 days on lapse
+    cloud_archive_until           TIMESTAMPTZ,                      -- >= current_period_end + 90 days on lapse
     updated_at                    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+CREATE TABLE processed_stripe_events (
+    event_id      TEXT PRIMARY KEY,
+    event_type    TEXT NOT NULL,
+    processed_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_processed_stripe_events_processed_at ON processed_stripe_events(processed_at);
 
 CREATE TABLE devices (
     id                   UUID PRIMARY KEY,                         -- Client-generated stable device UUID
@@ -550,11 +558,11 @@ CREATE TABLE assets (
 
 ### 3.2 REST API Contract (`https://api.getsummon.app/v1`)
 
-All authenticated routes require `Authorization: Bearer <Auth0 access JWT>` (audience `https://api.getsummon.app`) and `X-Summon-Device-Id: <device_uuid>` (for desktop clients). Middleware validates the JWT signature against Auth0 JWKS, resolves `users.id`, rejects revoked devices (`401 SESSION_REVOKED`), and checks email verification (`403 EMAIL_UNVERIFIED`) + active Pro/trial entitlement (`402 PRO_REQUIRED`) on sync-write routes.
+All authenticated routes require `Authorization: Bearer <Auth0 access JWT>` (audience `https://api.getsummon.app`) and `X-Summon-Device-Id: <device_uuid>` (for desktop clients). Middleware validates the JWT signature against Auth0 JWKS, resolves `users.id`, rejects revoked devices (`401 SESSION_REVOKED`), and checks email verification (`403 EMAIL_UNVERIFIED`) + active `hasCloudSync` entitlement (`402 PRO_REQUIRED`) on sync-write routes.
 
 | Method & Path | Purpose | Request / Response Highlights |
 | --- | --- | --- |
-| `GET /v1/me` | Bootstrap user profile, linked providers, entitlement (`basic`/`pro`, `trialEndsAt`, `cloudArchiveUntil`), quota (`storageBytesUsed`, `2 GB` limit), and `cloudWorkspaceCount` (used to detect Scenario A/B/C first sign-in!). | Returns `{ user, identities, entitlement, quota, cloudWorkspaceCount, latestCursor }`. Automatically starts the **14-day Pro trial** on first verified call if `trial_started_at IS NULL`. |
+| `GET /v1/me` | Bootstrap user profile, linked providers, orthogonal entitlement (`tier`, `hasLocalPro`, `hasCloudSync`, `proUnlockedPermanently`, `cloudArchiveUntil`), quota (`storageBytesUsed`, `2 GB` limit), and `cloudWorkspaceCount` (used to detect Scenario A/B/C first sign-in!). | Returns `{ user, identities, entitlement, quota, cloudWorkspaceCount, latestCursor }` (zero automatic countdown trials; see [Cloud Hosting & Billing Plan §3.2](cloud-hosting-and-billing-launch-plan.md#32-shared-contract-pre-hijacking-paid-account-guard--resolvedentitlement-bil02)). |
 | `POST /v1/devices/register` | Upserts current Mac/PC in `devices` (updates edition label when switching `Summon` ↔ `SummonDirect` on one Mac!). | `{ deviceId, deviceName, platform, edition, osVersion, appVersion }` → `{ device }`. |
 | `GET /v1/devices` · `PATCH /v1/devices/:id` · `DELETE /v1/devices/:id` · `POST /v1/devices/revoke-others` | List signed-in computers, rename device, remotely sign out one device or all other devices (sets `revoked_at = now()` + revokes Auth0 refresh token). | Revoked device immediately gets `401 SESSION_REVOKED` on next sync, transitions cleanly to Session Expired, and keeps local data intact. |
 | `POST /v1/account/link-identity` · `DELETE /v1/account/identities/:provider/:sub` | Explicit authenticated linking/unlinking of Google, Apple, or Email/Password. Enforces fresh auth (`auth_time <= 5 min`), `email_verified = true`, and last-method unlink guard (`400 LAST_AUTH_METHOD`). | Calls Auth0 Management API server-side + updates `auth_identities`. |
@@ -566,7 +574,7 @@ All authenticated routes require `Authorization: Bearer <Auth0 access JWT>` (aud
 | `GET /v1/cards/:id/revisions` · `POST /v1/cards/:id/revisions` · `PATCH /v1/revisions/:id` | List revisions (paginated, filterable by `pinnedOnly`), push coalesced/named/pre-restore revisions, rename/pin/unpin a revision (enforcing `200` pinned/card soft cap). | Metadata list omits heavy `snapshot` JSON until a revision is clicked (`GET /v1/revisions/:id`), keeping drawer open instant! |
 | `GET /v1/trash` · `POST /v1/trash/:id/restore` · `DELETE /v1/trash/:id` · `POST /v1/trash/empty` | List 30-day Trash (cards + workspaces), restore with original UUID, permanent delete, or empty Trash (immediately freeing quota). | Also returns `workspace_activity` via `GET /v1/workspaces/:id/activity`. |
 | `POST /v1/billing/apple/verify` · `POST /v1/billing/webhooks/apple` | Direct StoreKit 2 JWS transaction verification (from macOS MAS client) + Apple App Store Server Notifications V2 webhook. | Uses `@apple/app-store-server-library` `SignedDataVerifier` with Apple Root CA - G3, `bundleId: "com.summon.app"`, `appAppleId`, `Environment.PRODUCTION`/`SANDBOX`. |
-| `POST /v1/billing/stripe/checkout` · `POST /v1/billing/stripe/portal` · `POST /v1/billing/webhooks/stripe` | Creates Stripe Checkout / Customer Portal sessions for `account.getsummon.app` (Direct / Windows / Web) and processes Stripe subscription webhooks (`checkout.session.completed`, `customer.subscription.updated/deleted`, `invoice.payment_failed`). | Writes to the exact same `entitlements` table (`cloud_archive_until = now() + 90 days` on cancellation/expiry). |
+| `POST /v1/billing/stripe/checkout` · `POST /v1/billing/stripe/portal` · `GET /v1/billing/stripe/pro-receipt` · `POST /v1/billing/webhooks/stripe` | Multi-SKU Stripe Checkout (`pro_lifetime` `$29` one-time, `cloud_sync_monthly` `$3.99/mo`, `cloud_sync_annual` `$36/yr`), isolated `Summon Billing Portal`, on-demand `$29` receipt lookup, and 10-event idempotent webhook state machine. | Full specification in [Cloud Hosting & Billing Plan §4](cloud-hosting-and-billing-launch-plan.md#4-stripe-checkout-tax-isolated-portal-fresh-receipt--10-event-webhooks-bil03). |
 
 **Canonical Wire Envelopes (`shared/sync-contract/sync-wire-v1.schema.json`):**
 
@@ -627,16 +635,15 @@ All authenticated routes require `Authorization: Bearer <Auth0 access JWT>` (aud
 - **Windows Implementation (`windows/src/main/sync/authSession.ts`, Phase W3):**
   - Spin up an ephemeral `http.createServer` bound strictly to `127.0.0.1` on OS-assigned port `0`, open `https://auth.getsummon.app/authorize?...&redirect_uri=http://127.0.0.1:<port>/callback` via `shell.openExternal`, exchange PKCE code in Main, and encrypt tokens via Electron `safeStorage.encryptString()` (Windows DPAPI current-user scope) stored strictly outside portable folders.
 
-### 4.2 Basic Tier Limits & StoreKit 2 + Stripe Enforcement
-- **Basic Tier Caps (`3` Workspaces, `50` Cards Total Across Workspaces):**
-  - Enforced cleanly inside `CanvasStore.createProfile(named:)`, `CanvasStore.createCard(...)`, and `.summon.json` imports (and Windows `WorkspaceController`):
-    - Allow unconditionally if `entitlement.isProOrTrial == true` or internal test toggle `enforcePlanLimits == false` (so existing XCTests and 3,000-card performance benchmarks run without mocks).
-    - Otherwise (Guest Mode or verified Basic/lapsed): allow `createProfile` only when `profiles.count < 3`, allow `createCard` only when `totalCardCount < 50`, and on `.summon.json` import check post-import totals before committing (`.importAsNewProfiles` or `.replaceWorkspace` is allowed when the resulting counts stay `<= 3` workspaces and `<= 50` cards; otherwise present the Basic upgrade prompt before mutating).
-    - When blocked, return a typed `.basicLimitReached(kind: .cards | .workspaces)` result triggering the calm inline upgrade sheet (never silently failing and never blocking reading, copying, running, editing, or exporting existing items—even if the user has >50 cards left over from a lapsed trial!).
+### 4.2 Plan Capacity Policy & StoreKit 2 + Stripe Enforcement
+- **`Summon Free` Capacity Policy (`1` Workspace, `15` Active Cards — Zero Feature Gating, Zero Countdown Trial):**
+  - Enforced via pure `PlanCapacityPolicy` across `CanvasStore` and Windows `WorkspaceController` (full specification in [Cloud Hosting & Billing Plan §6.1](cloud-hosting-and-billing-launch-plan.md#61-pure-world-plancapacitypolicy--orthogonal-entitlementstate) and [Open-Core Tiers & Entitlements](../features/distribution/open-core-tiers-and-entitlements.md)):
+    - Allow unconditionally when `entitlement.hasLocalPro == true` (`$29` one-time `Summon Pro` or active `Cloud Sync`) or test toggle `enforcePlanLimits == false`.
+    - Otherwise allow `createProfile` when `profiles.count < 1`, allow `createCard` when `totalActiveCardCount < 15`, replace an empty default workspace in place on Starter Board / single-workspace import, and never block reading, copying, running, editing, or exporting existing items above `1/15`.
 - **Mac App Store (`StoreKitBillingManager.swift`, compiled under `#if !DIRECT_DISTRIBUTION`):**
   - Never display external Stripe checkout links inside the Mac App Store binary (Apple Guideline 3.1.3(b)).
   - At launch, attach a detached `Task` iterating `Transaction.updates`; on purchase, call `product.purchase(options: [.appAccountToken(internalUserId)])`, send `result.jwsRepresentation` to `POST /v1/billing/apple/verify`, and call `await transaction.finish()` only after server acknowledgment (or locally on verified StoreKit entitlement while offline, syncing JWS on reconnect).
-- **Direct / Windows / Web Billing:** Opens `https://account.getsummon.app/billing` (or creates a Stripe Checkout session via `POST /v1/billing/stripe/checkout`), which redirects back to `account.getsummon.app/billing?status=success`. Desktop app refreshes `GET /v1/me` on window focus / next poll and activates Pro immediately.
+- **Direct / Windows / Web Billing:** Opens `https://account.getsummon.app/billing?checkout=<sku>` (full Auth-first checkout, Stripe Tax, isolated portal, and `summon://billing/refresh` unlock specified in [Cloud Hosting & Billing Plan §4–§6](cloud-hosting-and-billing-launch-plan.md)).
 
 ---
 
@@ -698,20 +705,13 @@ Implemented as a **100% pure, zero-I/O module** in Swift (`SyncConflictResolver.
 
 ---
 
-## 6. AWS Infrastructure (`backend/infra/` CDK) & Cost / Security Discipline
+## 6. Cloud Infrastructure & Mac App Store Privacy Compliance
 
-- **Region:** `us-east-1` (configurable via CDK context; lowest RDS/Lambda/SES/CloudFront pricing + ACM global edge compatibility).
-- **Private RDS Without the \$32/mo NAT Gateway Trap:**
-  - RDS PostgreSQL (`db.t4g.micro`, `20 GB gp3`, automated 7-day backups, KMS-encrypted, `PubliclyAccessible: false`, `rds.force_ssl = 1`) lives in isolated/private subnets with **zero public IP**.
-  - Add an **S3 VPC Gateway Endpoint (`\$0/mo`)** so S3 traffic never leaves AWS.
-  - Use **`cdk-fck-nat` (`t4g.nano` NAT instance, `~\$3.10/mo`)** in Alpha/Indie so VPC Lambdas reach Auth0, Stripe, Apple, and SES over IPv4 cleanly without paying \$32+/mo for a Managed NAT Gateway (1-line CDK toggle to Managed NAT Gateway once revenue/scale warrants multi-AZ HA).
-- **S3 Bucket (`summon-sync-assets-<env>`):** Block all public access, SSE-KMS encryption, CORS restricted to `account.getsummon.app`, lifecycle rule aborting incomplete multipart uploads after 1 day.
-- **SES (`no-reply@getsummon.app`):** Verified domain identity on `getsummon.app` with Route 53 DKIM, SPF, and DMARC (`p=quarantine` → `p=reject`), configured as Auth0's custom SMTP sender.
-- **CloudWatch Logs & Budget Alarms:** Enforce **14-day log retention** on every Lambda log group, plus an AWS Budgets email alarm at `\$30/mo` and `\$100/mo`.
-- **Mac App Store Privacy & Entitlement Reconciliation (Required During `SYN05`):**
+- **Edge Hosting Stack (`getsummon.app`):** Deployed on **Cloudflare Workers + Neon Serverless PostgreSQL + Cloudflare R2 + Cloudflare Pages + Resend** (`$0/mo` early → `~$5/mo` at scale; full configuration, `wrangler.toml`, `NeonDbPool`, `R2ObjectStorageService`, and secret contract specified in [Cloud Hosting & Billing Plan §1–§2](cloud-hosting-and-billing-launch-plan.md)).
+- **Mac App Store Privacy & Entitlement Reconciliation (`SYN05`):**
   - Update `Summon/Resources/PrivacyInfo.xcprivacy` to declare collected linked-to-user data types (Email Address, Name, User ID, Other User Content) with `NSPrivacyTracking = false`.
-  - Update `APP_STORE_SUBMISSION.md`, `AppStore/Metadata/privacy_policy.html` (hosted at `https://getsummon.app/privacy`), and `AppStore/Metadata/review_notes.txt` (including a reviewer demo account for App Store Review!).
-  - Update `scripts/verify_app_store_ready.sh` to assert `keychain-access-groups` consistency (`$(AppIdentifierPrefix)com.summon.shared`) across signed `Summon.entitlements` and `SummonDirect.entitlements`, matching the existing App Group check.
+  - Update `APP_STORE_SUBMISSION.md`, `AppStore/Metadata/privacy_policy.html` (hosted at `https://getsummon.app/privacy`), and `AppStore/Metadata/review_notes.txt` (including a reviewer demo account for App Store Review).
+  - Keep `scripts/verify_app_store_ready.sh` asserting `keychain-access-groups` consistency (`$(AppIdentifierPrefix)com.summon.shared`) across signed `Summon.entitlements` and `SummonDirect.entitlements`, matching the App Group check.
 
 ---
 

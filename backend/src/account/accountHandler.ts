@@ -3,7 +3,7 @@ import type { Auth0ManagementService } from '../auth/auth0Management';
 import { assertFreshAuth } from '../auth/jwtVerifier';
 import {
   computeResolvedEntitlement,
-  ensureInitialTrialIfEligible,
+  ensureEntitlementRow,
   loadResolvedEntitlement,
   type ResolvedEntitlement
 } from '../billing/entitlements';
@@ -27,6 +27,7 @@ import {
   type CardRow,
   type CustomThemeRow,
   type DeviceRow,
+  type EntitlementRow,
   type UserPreferencesRow,
   type UserRow,
   type WorkspaceRow,
@@ -48,8 +49,8 @@ function serializeDevice(row: DeviceRow, currentDeviceId: string | null): Record
 }
 
 /**
- * `GET /v1/me` — Bootstraps profile, linked providers, entitlement (auto-starting the 14-day Pro
- * trial on first verified call), quota usage, `cloudWorkspaceCount`, and `latestCursor`.
+ * `GET /v1/me` — Bootstraps profile, linked providers, orthogonal entitlements (`free` / `pro` /
+ * `cloud_sync` — no countdown trial), quota usage, `cloudWorkspaceCount`, and `latestCursor`.
  */
 export async function handleGetMe(params: {
   db: DbPool;
@@ -65,46 +66,46 @@ export async function handleGetMe(params: {
   latestCursor: number;
 }> {
   const now = params.now ?? new Date();
-  const userRes = await params.db.query<UserRow>(
-    `/* query:users.findById */
-     SELECT * FROM users WHERE id = $1`,
-    [params.ctx.userId]
-  );
-  const existingUser = userRes.rows[0];
-  if (!existingUser) {
+  const [userRes, entRes, identitiesRes, wsCountRes, cardCountRes, cursorRes] = await Promise.all([
+    params.db.query<UserRow>(
+      `/* query:users.findById */
+       SELECT * FROM users WHERE id = $1`,
+      [params.ctx.userId]
+    ),
+    params.db.query<EntitlementRow>(
+      `/* query:entitlements.findByUserId */
+       SELECT * FROM entitlements WHERE user_id = $1`,
+      [params.ctx.userId]
+    ),
+    params.db.query<AuthIdentityRow>(
+      `/* query:auth_identities.listByUser */
+       SELECT * FROM auth_identities WHERE user_id = $1 ORDER BY created_at ASC`,
+      [params.ctx.userId]
+    ),
+    params.db.query<{ count: number | string }>(
+      `/* query:workspaces.countLiveByOwner */
+       SELECT COUNT(*)::int AS count FROM workspaces WHERE owner_user_id = $1 AND deleted_at IS NULL`,
+      [params.ctx.userId]
+    ),
+    params.db.query<{ count: number | string }>(
+      `/* query:cards.countLiveByOwner */
+       SELECT COUNT(*)::int AS count FROM cards WHERE owner_user_id = $1 AND deleted_at IS NULL`,
+      [params.ctx.userId]
+    ),
+    params.db.query<{ max_seq: number | string | null }>(
+      `/* query:sync_changes.latestCursor */
+       SELECT COALESCE(MAX(seq), 0) AS max_seq FROM sync_changes WHERE owner_user_id = $1`,
+      [params.ctx.userId]
+    )
+  ]);
+
+  const user = userRes.rows[0];
+  if (!user) {
     throw Errors.unauthorized('USER_NOT_FOUND', 'Summon account not found.');
   }
 
-  const { user, entitlement: entRow } = await ensureInitialTrialIfEligible(
-    params.db,
-    existingUser,
-    now
-  );
+  const entRow = entRes.rows[0] ?? (await ensureEntitlementRow(params.db, user.id, now));
   const resolved = computeResolvedEntitlement(user, entRow, now);
-
-  const identitiesRes = await params.db.query<AuthIdentityRow>(
-    `/* query:auth_identities.listByUser */
-     SELECT * FROM auth_identities WHERE user_id = $1 ORDER BY created_at ASC`,
-    [user.id]
-  );
-
-  const wsCountRes = await params.db.query<{ count: number | string }>(
-    `/* query:workspaces.countLiveByOwner */
-     SELECT COUNT(*)::int AS count FROM workspaces WHERE owner_user_id = $1 AND deleted_at IS NULL`,
-    [user.id]
-  );
-
-  const cardCountRes = await params.db.query<{ count: number | string }>(
-    `/* query:cards.countLiveByOwner */
-     SELECT COUNT(*)::int AS count FROM cards WHERE owner_user_id = $1 AND deleted_at IS NULL`,
-    [user.id]
-  );
-
-  const cursorRes = await params.db.query<{ max_seq: number | string | null }>(
-    `/* query:sync_changes.latestCursor */
-     SELECT COALESCE(MAX(seq), 0) AS max_seq FROM sync_changes WHERE owner_user_id = $1`,
-    [user.id]
-  );
 
   return {
     user: {
@@ -373,7 +374,7 @@ export async function handleAccountExport(params: {
     throw Errors.emailUnverified();
   }
 
-  // Allow export when active Pro/trial, within the 90-day cloud archive window, OR if any cloud workspaces exist.
+  // Allow export when Cloud Sync is active, within the 90-day cloud archive window, OR if any cloud workspaces exist.
   const wsRes = await params.db.query<WorkspaceRow>(
     `/* query:workspaces.listLiveByOwner */
      SELECT * FROM workspaces WHERE owner_user_id = $1 AND deleted_at IS NULL ORDER BY creation_order ASC`,
@@ -384,29 +385,28 @@ export async function handleAccountExport(params: {
     throw Errors.notFound('NO_CLOUD_DATA', 'No cloud workspace archive is available to export.');
   }
 
-  const cardsRes = await params.db.query<CardRow>(
-    `/* query:cards.listLiveByOwner */
-     SELECT * FROM cards WHERE owner_user_id = $1 AND deleted_at IS NULL`,
-    [params.ctx.userId]
-  );
-
-  const zonesRes = await params.db.query<ZoneRow>(
-    `/* query:zones.listLiveByOwner */
-     SELECT * FROM zones WHERE owner_user_id = $1 AND deleted_at IS NULL`,
-    [params.ctx.userId]
-  );
-
-  const themesRes = await params.db.query<CustomThemeRow>(
-    `/* query:custom_themes.listLiveByOwner */
-     SELECT * FROM custom_themes WHERE owner_user_id = $1 AND deleted_at IS NULL`,
-    [params.ctx.userId]
-  );
-
-  const prefsRes = await params.db.query<UserPreferencesRow>(
-    `/* query:user_preferences.findByUserId */
-     SELECT * FROM user_preferences WHERE user_id = $1`,
-    [params.ctx.userId]
-  );
+  const [cardsRes, zonesRes, themesRes, prefsRes] = await Promise.all([
+    params.db.query<CardRow>(
+      `/* query:cards.listLiveByOwner */
+       SELECT * FROM cards WHERE owner_user_id = $1 AND deleted_at IS NULL`,
+      [params.ctx.userId]
+    ),
+    params.db.query<ZoneRow>(
+      `/* query:zones.listLiveByOwner */
+       SELECT * FROM zones WHERE owner_user_id = $1 AND deleted_at IS NULL`,
+      [params.ctx.userId]
+    ),
+    params.db.query<CustomThemeRow>(
+      `/* query:custom_themes.listLiveByOwner */
+       SELECT * FROM custom_themes WHERE owner_user_id = $1 AND deleted_at IS NULL`,
+      [params.ctx.userId]
+    ),
+    params.db.query<UserPreferencesRow>(
+      `/* query:user_preferences.findByUserId */
+       SELECT * FROM user_preferences WHERE user_id = $1`,
+      [params.ctx.userId]
+    )
+  ]);
 
   // Collect all unique referenced label-image SHA-256 hashes AND File Board Managed Vault hashes.
   const labelAssetHashSet = new Set<string>();

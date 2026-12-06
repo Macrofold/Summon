@@ -12,12 +12,6 @@ interface OverviewPageProps {
   onNavigate: (path: string) => void;
 }
 
-function getTrialDaysRemaining(iso: string | null): number | null {
-  if (!iso) return null;
-  const diff = new Date(iso).getTime() - Date.now();
-  return Math.max(0, Math.ceil(diff / (24 * 60 * 60 * 1000)));
-}
-
 export function OverviewPage({ profile, onProfileChange, onNavigate }: OverviewPageProps) {
   const [displayName, setDisplayName] = useState(profile.user.displayName);
   const [saving, setSaving] = useState(false);
@@ -36,10 +30,7 @@ export function OverviewPage({ profile, onProfileChange, onNavigate }: OverviewP
     100,
     Math.round((profile.quota.storageBytesUsed / storageLimit) * 1000) / 10
   );
-  const trialDays =
-    profile.entitlement.source === 'trial'
-      ? getTrialDaysRemaining(profile.entitlement.trialEndsAt)
-      : null;
+  const ent = profile.entitlement;
 
   async function handleSaveName(e: FormEvent) {
     e.preventDefault();
@@ -86,7 +77,7 @@ export function OverviewPage({ profile, onProfileChange, onNavigate }: OverviewP
       {!profile.user.emailVerified && (
         <div className="banner banner-amber" role="status">
           <span>
-            Verify <strong>{profile.user.email}</strong> to activate Cloud Sync and start your 14-day Pro trial.
+            Verify <strong>{profile.user.email}</strong> to enable cross-device Personal Cloud Sync.
           </span>
         </div>
       )}
@@ -117,19 +108,16 @@ export function OverviewPage({ profile, onProfileChange, onNavigate }: OverviewP
           </div>
 
           <div className="row-gap">
-            {profile.entitlement.proUnlockedPermanently && (
-              <span className="pill pill-success">Summon Pro · Lifetime</span>
-            )}
-            {(profile.entitlement.hasCloudSync ?? profile.entitlement.isSyncAllowed) ? (
+            {ent.hasCloudSync ? (
               <span className="pill pill-success">
-                {trialDays !== null ? `Cloud Sync Trial · ${trialDays}d left` : 'Cloud Sync Active'}
+                {ent.status === 'grace_period' ? 'Cloud Sync (Grace Period)' : 'Cloud Sync Active'}
               </span>
-            ) : !profile.entitlement.proUnlockedPermanently ? (
-              <span className="pill">
-                {profile.entitlement.status === 'lapsed' ? 'Cloud Sync Paused' : 'Basic (Free)'}
-              </span>
+            ) : ent.proUnlockedPermanently ? (
+              <span className="pill pill-success">Summon Pro</span>
             ) : (
-              <span className="pill">Local-Only</span>
+              <span className="pill">
+                {ent.status === 'lapsed' ? 'Sync Lapsed · Free' : 'Summon Free'}
+              </span>
             )}
             <button
               type="button"
@@ -194,7 +182,12 @@ export function OverviewPage({ profile, onProfileChange, onNavigate }: OverviewP
             type="button"
             className="btn btn-sm"
             onClick={handleQuickExport}
-            disabled={exporting}
+            disabled={exporting || (!ent.isCloudExportAllowed && profile.cloudWorkspaceCount === 0)}
+            title={
+              !ent.isCloudExportAllowed && profile.cloudWorkspaceCount === 0
+                ? 'Cloud backups are available when Personal Cloud Sync is active or within the 90-day archive window.'
+                : undefined
+            }
           >
             {exporting ? 'Exporting…' : 'Download .summon.json Backup'}
           </button>

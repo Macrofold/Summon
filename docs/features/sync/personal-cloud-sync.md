@@ -136,7 +136,7 @@ Summon's floating canvas must stay serene—no constant spinning icons distracti
 ## 6. First Sign-In, Hydration & Account Switching (Worked Examples)
 
 ### Scenario A — First Mac Sign-In (Populated Local Mac + Empty Cloud Account)
-> **Setup:** Alex has used Summon locally for 2 months with 3 workspaces (`Personal`, `Engineering`, `Prompts`), 45 cards, 6 label images, and 2 custom themes (`Midnight Frost`, `Warm Paper`). Alex creates a new Summon account.
+> **Setup:** Alex owns `$29` `Summon Pro` locally with 3 workspaces (`Personal`, `Engineering`, `Prompts`), 45 cards, 6 label images, and 2 custom themes (`Midnight Frost`, `Warm Paper`), and now adds `Personal Cloud Sync` (or subscribes directly from `Summon Free` with 1 workspace and 12 cards).
 > **Behavior:**
 > 1. Summon sees the cloud account is empty (zero cloud workspaces) and uploads all 3 workspaces, 45 cards, 6 SHA-256 label images, and 2 custom themes automatically in the background (all default to `Sync = ON`).
 > 2. Zero dialogs interrupt Alex; zero duplicate `"Personal"` workspaces are created.
@@ -226,7 +226,7 @@ In alignment with [Local Storage & Unification](../storage/local-storage-and-uni
 | Edge Case | Required Behavior |
 | --- | --- |
 | **Account Storage Quota Reached** | Local editing continues uninterrupted; cloud upload pauses with an explicit banner in Settings → Account (*"Cloud storage limit reached (2 GB). Free space by emptying Trash or removing unused label images, or upgrade your plan."*). |
-| **Pro Trial / Subscription Lapsed (Return to Basic)** | All existing local workspaces and cards remain 100% readable, copyable/runnable, editable, and exportable forever (Basic caps of `3` workspaces / `50` cards total apply only to *new* creations); syncing pauses cleanly; cloud data remains safely archived (read-only and exportable via `.summon.json`) for at least **90 days** and resumes syncing automatically upon subscribing to Pro. |
+| **Cloud Sync Subscription Lapsed** | All existing local workspaces and cards remain 100% readable, copyable/runnable, editable, and exportable forever (if the user owns `$29` `Summon Pro`, unlimited workspaces & cards remain unlocked forever; otherwise Free caps of `1` workspace / `15` active cards apply only to *net-new* creations); syncing pauses cleanly; cloud data remains safely archived (read-only and exportable via `.summon.json`) for at least **90 days** and resumes syncing automatically upon resubscribing to Cloud Sync. |
 | **Active Custom Theme Deleted on Another Computer** | Falls back cleanly to that custom theme's underlying built-in base theme (or `Studio` if unavailable), matching [Themes & Theme Studio §7.4](../appearance/themes-and-theme-studio.md#74-custom-themes-lifecycle-my-themes). |
 | **Card Editor Open When Remote Update Arrives for That Exact Card** | If the user is **not** actively typing (clean editor), update smoothly in place. If the user **is** actively editing dirty unsaved text in the open editor, do **not** yank their cursor mid-sentence—apply field-level merge for untouched fields, and defer/treat same-field remote updates through the non-destructive conflict backup flow once editing pauses! |
 | **Clock Skew Between Two Computers** | Server assigns canonical authoritative server-received ordering & logical revision counters; client timestamps are only a tie-breaking hint, so a computer with a wrong system clock can never permanently lock out newer edits. |

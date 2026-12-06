@@ -35,7 +35,7 @@ Every feature decision across Summon MUST adhere to six core principles:
 | [`appearance/`](./appearance/README.md) | Dual-mode themes, tactile materials, backdrop blur, and Theme Studio | [Themes & Theme Studio](./appearance/themes-and-theme-studio.md) |
 | [`storage/`](./storage/README.md) | Local storage unification, portable vs machine-local data split, and JSON export/import | [Local Storage & Unification](./storage/local-storage-and-unification.md), [JSON Import & Export](./storage/json-import-export.md) |
 | [`sync/`](./sync/README.md) | Opt-in personal cloud sync, accounts/authentication, granular workspace/widget sync toggles, and version history | [Accounts & Authentication](./sync/accounts-and-authentication.md), [Personal Cloud Sync](./sync/personal-cloud-sync.md), [Version History](./sync/version-history.md) |
-| [`distribution/`](./distribution/README.md) | Open-Core Basic vs. Pro tiers, non-destructive downgrade guarantees, and Apache 2.0 open-source vs. official build rules | [Open-Core Tiers, Entitlements & Open-Source Distribution](./distribution/open-core-tiers-and-entitlements.md) |
+| [`distribution/`](./distribution/README.md) | Open-Core Free (`1 workspace / 15 cards`, all local features) vs. `$29` one-time Pro vs. `$3.99/mo` or `$36/yr` Cloud Sync, public website checkout handoff, sales tax, non-destructive guarantees, and Apache 2.0 rules | [Open-Core Tiers & Entitlements](./distribution/open-core-tiers-and-entitlements.md), [Billing, Checkout & Portal](./distribution/billing-checkout-and-portal.md) |
 
 ---
 
@@ -55,11 +55,11 @@ Summon ships as **two macOS editions** (to accommodate Mac App Store sandbox rul
 | **File Board Cards (Cross-Space File, Screenshot & Brand Staging)** *(Target)* | Full (Managed Vault + security-scoped local shortcuts) | Full (Managed Vault + live local shortcuts) | Full (Managed Vault + live local shortcuts) |
 | **AI Task & AI Quick Chat Cards (`Settings → AI & Agents`)** *(Target)* | `AI Task` via Apple Intelligence (macOS 26+), local Ollama, or BYOK API keys *(CLI Agent subscriptions & `AI Quick Chat` omitted in App Sandbox)* | **Full** (`Claude Code` / `Codex` CLI subscriptions + isolated Git worktrees, Apple Intelligence, Ollama, BYOK API keys, & floating `AI Quick Chat`) | **Full** (`Claude Code` / `Codex` CLI subscriptions native or WSL + isolated Git worktrees, Ollama, BYOK API keys, & floating `AI Quick Chat`) |
 | **`550 ms` Hold-to-Peek, Tear-Off Pinning, Dual-Shape Spatial Zones, Auto-Profile Switching & Quick-Jump** *(Target)* | Full | Full | Full |
-| **18 Themes, Theme Studio & Backdrop Blur** | Full (Basic: 4 themes; Pro: all 18 + Theme Studio) | Full (Basic: 4 themes; Pro: all 18 + Theme Studio + optical blur) | Full (Basic: 4 themes; Pro: all 18 + Theme Studio; phased rollout §4) |
+| **18 Themes, Theme Studio & Backdrop Blur** | Full (all 18 themes + Theme Studio unlocked in Free) | Full (all 18 themes + Theme Studio + optical blur unlocked in Free) | Full (all 18 themes + Theme Studio unlocked in Free; phased rollout §4) |
 | **Same-Machine Unified Storage** | Shared macOS App Group with Direct | Shared macOS App Group with App Store | Single unified Windows local data directory |
 | **Portable JSON Export / Import (`.summon.json`) & Starter Boards** | Full | Full | Full |
 | **Personal Cloud Sync & Version History** | Opt-in ([`sync/`](./sync/README.md)) | Opt-in ([`sync/`](./sync/README.md)) | Opt-in ([`sync/`](./sync/README.md)) |
-| **Open-Core Tier Model & License** | Basic (`$0`) / Pro (`$29` one-time) / Cloud Sync (`$3.99/mo`); Apache 2.0 source *(optional post-MVP channel)* | **Primary MVP Channel:** Basic (`$0`) / Pro (`$29` one-time) / Cloud Sync (`$3.99/mo`) via Stripe; Apache 2.0 source | **Primary MVP Channel:** Basic (`$0`) / Pro (`$29` one-time) / Cloud Sync (`$3.99/mo`) via Stripe; Apache 2.0 source |
+| **Open-Core Tier Model & License** | Free (`$0`, `1` workspace / `15` cards) / Pro (`$29` one-time) / Cloud Sync (`$3.99/mo` or `$36/yr`); Apache 2.0 source *(optional post-MVP channel)* | **Primary MVP Channel:** Free (`$0`, `1` workspace / `15` cards, all local features) / Pro (`$29` one-time) / Cloud Sync (`$3.99/mo` or `$36/yr`) via Stripe; Apache 2.0 source | **Primary MVP Channel:** Free (`$0`, `1` workspace / `15` cards, all local features) / Pro (`$29` one-time) / Cloud Sync (`$3.99/mo` or `$36/yr`) via Stripe; Apache 2.0 source |
 
 ---
 

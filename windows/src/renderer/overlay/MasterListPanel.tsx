@@ -283,9 +283,11 @@ export const MasterListPanel: React.FC = () => {
                   height: 6,
                   borderRadius: '50%',
                   background:
-                    syncStatus.errorMessage || syncStatus.accountState === 'verificationPending'
+                    syncStatus.errorMessage ||
+                    syncStatus.accountState === 'verificationPending' ||
+                    syncStatus.accountState === 'sessionExpired'
                       ? '#f59e0b'
-                      : syncStatus.accountState === 'syncPausedBasic'
+                      : syncStatus.accountState === 'freeOrLapsed'
                         ? '#94a3b8'
                         : '#22c55e',
                 }}

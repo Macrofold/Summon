@@ -33,9 +33,16 @@ export type PushResultStatus =
   | 'conflict_backup_saved'
   | 'revived';
 
-export type PlanTier = 'basic' | 'pro';
-export type EntitlementSource = 'none' | 'trial' | 'apple_iap' | 'stripe';
+export type BillingSku = 'pro_lifetime' | 'cloud_sync_monthly' | 'cloud_sync_annual';
+export type PlanTier = 'free' | 'pro' | 'cloud_sync';
+export type EntitlementSource = 'none' | 'apple_iap' | 'stripe';
 export type EntitlementStatus = 'active' | 'grace_period' | 'lapsed' | 'inactive';
+export type BillingInterval = 'monthly' | 'annual';
+
+export const FREE_TIER_LIMITS = {
+  maxFreeWorkspaces: 1,
+  maxFreeCards: 15
+} as const;
 
 export interface StoredRect {
   x: number;
@@ -104,8 +111,6 @@ export interface UserRow {
   email_normalized: string;
   email_verified: boolean;
   display_name: string;
-  trial_started_at: Date | string | null;
-  trial_ends_at: Date | string | null;
   storage_bytes_used: number | string;
   created_at: Date | string;
   updated_at: Date | string;
@@ -123,13 +128,14 @@ export interface AuthIdentityRow {
 
 export interface EntitlementRow {
   user_id: string;
-  plan: PlanTier;
+  pro_unlocked_permanently: boolean;
+  stripe_pro_payment_intent_id: string | null;
   source: EntitlementSource;
   status: EntitlementStatus;
-  pro_unlocked_permanently?: boolean;
+  billing_interval: BillingInterval | null;
+  cancel_at_period_end: boolean;
   stripe_customer_id: string | null;
   stripe_subscription_id: string | null;
-  stripe_pro_payment_intent_id?: string | null;
   apple_original_transaction_id: string | null;
   apple_pro_original_transaction_id?: string | null;
   current_period_end: Date | string | null;
@@ -314,11 +320,12 @@ export const SYNC_QUOTAS = {
   MAX_PINNED_REVISIONS_PER_CARD: 200,
   MAX_ASSET_BYTES: 25 * 1024 * 1024, // 25 MB (covers both <=5 MB label PNGs & <=25 MB File Board vault files)
   FRESH_AUTH_MAX_AGE_SECONDS: 300, // 5 minutes
-  TRIAL_DAYS: 14,
   LAPSE_ARCHIVE_DAYS: 90,
   TRASH_RETENTION_DAYS: 30,
   AUTO_REVISION_RETENTION_DAYS: 90,
   APPLIED_MUTATIONS_RETENTION_DAYS: 7,
+  STRIPE_EVENTS_RETENTION_DAYS: 90,
+  GRACE_PERIOD_DAYS: 7,
   PRESIGN_TTL_SECONDS: 300
 } as const;
 

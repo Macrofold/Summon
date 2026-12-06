@@ -73,10 +73,10 @@ public struct CardDeletionBlockedError: Error, Equatable, Sendable {
     }
 }
 
-public struct BasicLimitReachedError: Error, Equatable, LocalizedError, Sendable {
-    public let kind: BasicLimitKind
+public struct PlanLimitReachedError: Error, Equatable, LocalizedError, Sendable {
+    public let kind: PlanLimitKind
 
-    public init(kind: BasicLimitKind) {
+    public init(kind: PlanLimitKind) {
         self.kind = kind
     }
 
@@ -88,7 +88,7 @@ public enum ProfileValidationError: Equatable, Sendable, LocalizedError {
     case duplicateName(String)
     case cannotDeleteLastProfile
     case profileNotFound
-    case basicLimitReached(limit: Int)
+    case planLimitReached(limit: Int)
 
     public var errorDescription: String? {
         switch self {
@@ -100,8 +100,8 @@ public enum ProfileValidationError: Equatable, Sendable, LocalizedError {
             return "The last remaining profile cannot be deleted."
         case .profileNotFound:
             return "Profile could not be found."
-        case .basicLimitReached(let limit):
-            return "Basic supports up to \(limit) workspaces. Upgrade to Pro for unlimited workspaces."
+        case .planLimitReached(let limit):
+            return "Summon Free supports up to \(limit) \(limit == 1 ? "workspace" : "workspaces"). Unlock Summon Pro for unlimited workspaces."
         }
     }
 }
@@ -125,9 +125,14 @@ public final class CanvasStore {
     public let macroEngine: MacroExecutionEngine
     public let syncCoordinator: SyncCoordinator
 
-    /// Enforces Basic creation/import limits (`3` workspaces / `50` cards total). Kept `false` by default
-    /// until live production billing keys are provisioned, while explicit `enforcePlanLimits: true` unit tests verify gating.
-    @ObservationIgnored public var enforcePlanLimits: Bool = false
+    /// Enforces Summon Free capacity caps (`1` workspace / `15` cards total). Defaults to `true` in official signed
+    /// builds (and whenever `SUMMON_SIMULATE_TIER=free` is set), and `false` in unsigned open-source dev builds
+    /// and XCTest unless explicitly overridden.
+    @ObservationIgnored public var enforcePlanLimits: Bool = true
+
+    /// Transient in-memory flag set only when the user clicks an external Stripe checkout/billing link in `SummonDirect`.
+    /// Guards focus-return entitlement refresh so ordinary `⌃Space` summons trigger zero network calls.
+    @ObservationIgnored public var hasPendingCheckoutInBrowser: Bool = false
 
     // MARK: - Persistent Data (Single O(1) Source of Truth)
 
@@ -161,9 +166,12 @@ public final class CanvasStore {
     public var historyModalCardId: UUID?
     public var isWorkspaceTrashOpen: Bool = false
     public var pendingSyncOffTarget: SyncOffTarget?
-    public var activeBasicLimitPrompt: BasicLimitKind?
+    public var activePlanLimitPrompt: PlanLimitKind?
     public var pendingFirstSignIn: PendingFirstSignInContext?
+    public var requestedSettingsTab: SettingsTab?
+    public var billingToastMessage: String?
     public var undoRestoreToast: (cardId: UUID, message: String, preRestoreRevisionId: UUID)?
+    @ObservationIgnored internal var billingToastTask: Task<Void, Never>?
     @ObservationIgnored internal var undoRestoreToastTask: Task<Void, Never>?
     @ObservationIgnored internal var editingRevisionIdleTask: Task<Void, Never>?
     @ObservationIgnored internal var editingCardDirtySinceMs: [UUID: Int64] = [:]
@@ -409,7 +417,12 @@ public final class CanvasStore {
         enforcePlanLimits: Bool? = nil,
         startSyncObservers: Bool? = nil
     ) {
-        let isXCTest = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        let env = ProcessInfo.processInfo.environment
+        let isXCTest = env["XCTestConfigurationFilePath"] != nil
+        let simulateFree = env["SUMMON_SIMULATE_TIER"]?.lowercased() == "free"
+        let isOfficialSignedBuild = StorageLocationResolver.isValidMacOSAppGroupIdentifier(
+            Bundle.main.object(forInfoDictionaryKey: StorageLocationResolver.appGroupInfoPlistKey) as? String
+        )
         self.persistence = persistence
         self.imageStore = imageStore ?? ImageAssetStore(baseDirectory: persistence.baseDirectory)
         self.clipboard = clipboard ?? SystemClipboardService()
@@ -424,7 +437,7 @@ public final class CanvasStore {
         self.aiQuickChatManager = AIQuickChatManager(registry: agentReg, worktreeManager: sharedWorktreeMgr, runtimeRegistry: resolvedRuntime)
         self.macroEngine = MacroExecutionEngine(runtimeRegistry: resolvedRuntime)
         self.syncCoordinator = syncCoordinator ?? SyncCoordinator()
-        self.enforcePlanLimits = enforcePlanLimits ?? false
+        self.enforcePlanLimits = enforcePlanLimits ?? (isXCTest ? false : (simulateFree || isOfficialSignedBuild))
 
         let loaded = persistence.loadWorkspace()
         let snapshot = loaded.snapshot
@@ -754,7 +767,7 @@ public final class CanvasStore {
         if historyModalCardId != nil { historyModalCardId = nil }
         if isWorkspaceTrashOpen { isWorkspaceTrashOpen = false }
         if pendingSyncOffTarget != nil { pendingSyncOffTarget = nil }
-        if activeBasicLimitPrompt != nil { activeBasicLimitPrompt = nil }
+        if activePlanLimitPrompt != nil { activePlanLimitPrompt = nil }
         if highlightedCardId != nil { highlightedCardId = nil }
         if flashedCardId != nil { flashedCardId = nil }
         flashGlowTask?.cancel()
@@ -998,7 +1011,7 @@ public final class CanvasStore {
             || isNewCardTypePickerOpen
             || isMasterListDropdownOpen
             || pendingSyncOffTarget != nil
-            || activeBasicLimitPrompt != nil
+            || activePlanLimitPrompt != nil
             || pendingFirstSignIn != nil
             || historyModalCardId != nil
             || isWorkspaceTrashOpen
@@ -1032,7 +1045,7 @@ public final class CanvasStore {
             if isNewCardTypePickerOpen { isNewCardTypePickerOpen = false; return true }
             if isMasterListDropdownOpen { isMasterListDropdownOpen = false; return true }
             if pendingSyncOffTarget != nil { pendingSyncOffTarget = nil; return true }
-            if activeBasicLimitPrompt != nil { activeBasicLimitPrompt = nil; return true }
+            if activePlanLimitPrompt != nil { activePlanLimitPrompt = nil; return true }
             if pendingFirstSignIn != nil { pendingFirstSignIn = nil; return true }
             if historyModalCardId != nil { historyModalCardId = nil; return true }
             if isWorkspaceTrashOpen { isWorkspaceTrashOpen = false; return true }
@@ -1163,9 +1176,18 @@ public final class CanvasStore {
 
     @discardableResult
     public func createProfile(named rawName: String) -> Result<Profile, ProfileValidationError> {
-        if enforcePlanLimits && !hasLocalProEntitlement && profiles.count >= BasicLimitKind.maxBasicWorkspaces {
-            activeBasicLimitPrompt = .workspaces(limit: BasicLimitKind.maxBasicWorkspaces)
-            return .failure(.basicLimitReached(limit: BasicLimitKind.maxBasicWorkspaces))
+        if let violation = PlanCapacityPolicy.evaluate(
+            hasLocalPro: syncMetadata.entitlement.hasLocalPro,
+            enforcePlanLimits: enforcePlanLimits,
+            activeWorkspaces: profiles.count,
+            activeCards: totalCardCount,
+            addWorkspaces: 1
+        ) {
+            activePlanLimitPrompt = violation
+            if case .workspaces(let limit) = violation {
+                return .failure(.planLimitReached(limit: limit))
+            }
+            return .failure(.planLimitReached(limit: PlanCapacityPolicy.maxFreeWorkspaces))
         }
         switch validateProfileName(rawName) {
         case .failure(let err):
@@ -1623,21 +1645,31 @@ public final class CanvasStore {
 
     /// Plan-limit-aware creation entry point used by interactive UI triggers (`New Card`).
     @discardableResult
-    public func tryCreateCard(ofType cardType: CardType = .snippet, openInEditor: Bool = true) -> Result<Card, BasicLimitReachedError> {
-        if enforcePlanLimits && !hasLocalProEntitlement && totalCardCount >= BasicLimitKind.maxBasicCards {
-            let limit = BasicLimitKind.cards(limit: BasicLimitKind.maxBasicCards)
-            activeBasicLimitPrompt = limit
-            return .failure(BasicLimitReachedError(kind: limit))
+    public func tryCreateCard(ofType cardType: CardType = .snippet, openInEditor: Bool = true) -> Result<Card, PlanLimitReachedError> {
+        if let violation = PlanCapacityPolicy.evaluate(
+            hasLocalPro: syncMetadata.entitlement.hasLocalPro,
+            enforcePlanLimits: enforcePlanLimits,
+            activeWorkspaces: profiles.count,
+            activeCards: totalCardCount,
+            addCards: 1
+        ) {
+            activePlanLimitPrompt = violation
+            return .failure(PlanLimitReachedError(kind: violation))
         }
         return .success(createCard(ofType: cardType, openInEditor: openInEditor))
     }
 
     @discardableResult
-    public func tryCreateConfiguredCard(draft: NewCardCreationDraft) -> Result<Card, BasicLimitReachedError> {
-        if enforcePlanLimits && !hasLocalProEntitlement && totalCardCount >= BasicLimitKind.maxBasicCards {
-            let limit = BasicLimitKind.cards(limit: BasicLimitKind.maxBasicCards)
-            activeBasicLimitPrompt = limit
-            return .failure(BasicLimitReachedError(kind: limit))
+    public func tryCreateConfiguredCard(draft: NewCardCreationDraft) -> Result<Card, PlanLimitReachedError> {
+        if let violation = PlanCapacityPolicy.evaluate(
+            hasLocalPro: syncMetadata.entitlement.hasLocalPro,
+            enforcePlanLimits: enforcePlanLimits,
+            activeWorkspaces: profiles.count,
+            activeCards: totalCardCount,
+            addCards: 1
+        ) {
+            activePlanLimitPrompt = violation
+            return .failure(PlanLimitReachedError(kind: violation))
         }
         return .success(createConfiguredCard(draft: draft, openInEditor: false))
     }
@@ -3591,33 +3623,66 @@ public final class CanvasStore {
         )
     }
 
-    /// Checks Basic tier caps (`3` workspaces / `50` cards total) before staging images or mutating live state.
+    internal func shouldReplaceEmptyDefaultWorkspaceOnImport(
+        envelope: SummonExportEnvelope,
+        mode: ImportMode
+    ) -> Bool {
+        mode == .importAsNewProfiles
+            && enforcePlanLimits
+            && !syncMetadata.entitlement.hasLocalPro
+            && envelope.profiles.count == 1
+            && PlanCapacityPolicy.shouldReplaceEmptySingleWorkspace(
+                profileCount: profiles.count,
+                activeCardCount: totalCardCount
+            )
+    }
+
+    /// Checks Summon Free capacity caps (`1` workspace / `15` cards total) via `PlanCapacityPolicy`
+    /// before staging images or mutating live state.
     public func importPlanLimitViolation(
         for payload: ValidatedImportPayload,
         mode: ImportMode
-    ) -> BasicLimitKind? {
-        guard enforcePlanLimits && !hasLocalProEntitlement else { return nil }
+    ) -> PlanLimitKind? {
         let envelope = payload.envelope
-        let resultingProfiles: Int
-        let resultingCards: Int
         switch mode {
         case .importAsNewProfiles:
-            resultingProfiles = profiles.count + envelope.profiles.count
-            resultingCards = totalCardCount + envelope.cards.count
+            if shouldReplaceEmptyDefaultWorkspaceOnImport(envelope: envelope, mode: mode) {
+                return PlanCapacityPolicy.evaluate(
+                    hasLocalPro: syncMetadata.entitlement.hasLocalPro,
+                    enforcePlanLimits: enforcePlanLimits,
+                    activeWorkspaces: 0,
+                    activeCards: 0,
+                    addWorkspaces: envelope.profiles.count,
+                    addCards: envelope.cards.count
+                )
+            }
+            return PlanCapacityPolicy.evaluate(
+                hasLocalPro: syncMetadata.entitlement.hasLocalPro,
+                enforcePlanLimits: enforcePlanLimits,
+                activeWorkspaces: profiles.count,
+                activeCards: totalCardCount,
+                addWorkspaces: envelope.profiles.count,
+                addCards: envelope.cards.count
+            )
         case .addIntoActiveProfile:
-            resultingProfiles = profiles.count
-            resultingCards = totalCardCount + envelope.cards.count
+            return PlanCapacityPolicy.evaluate(
+                hasLocalPro: syncMetadata.entitlement.hasLocalPro,
+                enforcePlanLimits: enforcePlanLimits,
+                activeWorkspaces: profiles.count,
+                activeCards: totalCardCount,
+                addWorkspaces: 0,
+                addCards: envelope.cards.count
+            )
         case .replaceWorkspace:
-            resultingProfiles = envelope.profiles.count
-            resultingCards = envelope.cards.count
+            return PlanCapacityPolicy.evaluate(
+                hasLocalPro: syncMetadata.entitlement.hasLocalPro,
+                enforcePlanLimits: enforcePlanLimits,
+                activeWorkspaces: 0,
+                activeCards: 0,
+                addWorkspaces: envelope.profiles.count,
+                addCards: envelope.cards.count
+            )
         }
-        if resultingProfiles > BasicLimitKind.maxBasicWorkspaces {
-            return .workspaces(limit: BasicLimitKind.maxBasicWorkspaces)
-        }
-        if resultingCards > BasicLimitKind.maxBasicCards {
-            return .cards(limit: BasicLimitKind.maxBasicCards)
-        }
-        return nil
     }
 
     /// Stage 3 atomic import commit on `@MainActor` after Stage 1 validation and Stage 3A off-main-actor image staging.
@@ -3634,9 +3699,9 @@ public final class CanvasStore {
             throw WorkspaceExchangeError.emptyProfiles
         }
 
-        // Enforce Basic tier caps (`3` workspaces / `50` cards total) before mutating any state.
+        // Enforce Summon Free caps (`1` workspace / `15` cards total) before mutating any state.
         if let limitViolation = importPlanLimitViolation(for: payload, mode: options.mode) {
-            activeBasicLimitPrompt = limitViolation
+            activePlanLimitPrompt = limitViolation
             throw WorkspaceExchangeError.basicPlanLimitReached(limitViolation.headline)
         }
 
@@ -3672,6 +3737,17 @@ public final class CanvasStore {
         options: ImportOptions,
         stagedAssets: StagedImportAssets
     ) -> ImportCommitResult {
+        // Under Summon Free (1-workspace cap), importing a 1-workspace Starter Board or `.summon.json`
+        // onto a single empty default workspace replaces the empty placeholder cleanly in place.
+        if shouldReplaceEmptyDefaultWorkspaceOnImport(envelope: envelope, mode: .importAsNewProfiles),
+           let placeholder = profiles.first {
+            profiles.removeAll()
+            cardIdsByProfile.removeValue(forKey: placeholder.id)
+            profileSyncMeta.removeValue(forKey: placeholder.id)
+            searchIndexByProfile.removeValue(forKey: placeholder.id)
+            deletedProfileIds.insert(placeholder.id)
+        }
+
         var existingNamesLower = Set(profiles.map { $0.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() })
         var nextOrder = (profiles.map(\.creationOrder).max() ?? -1) + 1
         var profileIdMap: [UUID: UUID] = [:]

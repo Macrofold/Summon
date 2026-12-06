@@ -424,6 +424,23 @@ struct ImportPreviewSheet: View {
                         }
                     }
 
+                    if store.shouldReplaceEmptyDefaultWorkspaceOnImport(envelope: payload.envelope, mode: mode) {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "info.circle.fill")
+                                .foregroundStyle(theme.accent)
+                                .padding(.top, 1)
+                            Text("Your empty default workspace will be replaced in place so this board fits inside Summon Free (1 workspace · 15 cards).")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(theme.textPrimary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(10)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(theme.accent.opacity(0.09))
+                        )
+                    }
+
                     if mode == .replaceWorkspace {
                         HStack(alignment: .top, spacing: 8) {
                             Image(systemName: "exclamationmark.triangle.fill")
@@ -514,7 +531,7 @@ struct ImportPreviewSheet: View {
     private func performCommit() {
         errorMessage = nil
         if let limitViolation = store.importPlanLimitViolation(for: payload, mode: mode) {
-            store.activeBasicLimitPrompt = limitViolation
+            store.activePlanLimitPrompt = limitViolation
             errorMessage = limitViolation.headline
             return
         }

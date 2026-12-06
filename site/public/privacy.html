@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Privacy Policy — Summon</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; max-width: 720px; margin: 48px auto; padding: 0 24px; line-height: 1.6; }
+    h1 { font-size: 1.8rem; margin-bottom: 0.25rem; }
+    .meta { opacity: 0.65; margin-bottom: 2rem; }
+    h2 { font-size: 1.15rem; margin-top: 2rem; }
+  </style>
+</head>
+<body>
+  <h1>Privacy Policy</h1>
+  <p class="meta">Summon (macOS, Windows &amp; account.getsummon.app) · Effective December 6, 2026</p>
+
+  <h2>Summary</h2>
+  <p><strong>Summon is local-first with zero telemetry and zero third-party tracking.</strong> You can use Summon completely offline without creating an account. If you opt in to a Summon Account for Summon Cloud Sync and Version History, we collect only the minimum data needed to authenticate your account and sync your chosen workspaces across your devices.</p>
+
+  <h2>Local Storage</h2>
+  <p>Your profiles, cards, custom themes, local version history, and imported label images are stored locally inside a unified SQLite WAL database (<code>summon.sqlite</code>) in Summon’s private sandbox/app-group folder. Imported label images are re-encoded locally to strip EXIF/GPS metadata.</p>
+
+  <h2>Optional Cloud Sync &amp; Account Data</h2>
+  <ul>
+    <li><strong>Account Identity:</strong> Email address, display name, and internal user/provider identifier (via Auth0 Universal Login supporting Email/Password, Google Sign-In, and Sign in with Apple including Hide My Email).</li>
+    <li><strong>Synced Workspace Data:</strong> Workspaces, cards, custom themes, card version history, 30-day Trash items, and sanitized label PNGs for items where Sync is enabled. Items marked <em>Local Only</em> stay strictly on your device and are never uploaded.</li>
+    <li><strong>Encryption &amp; Retention:</strong> All cloud sync data is encrypted in transit (TLS 1.3) and at rest (Neon PostgreSQL and Cloudflare R2 managed encryption, plus AES-256-GCM application-layer encryption for stored provider tokens). No data is sold, shared with advertisers, or used for tracking.</li>
+    <li><strong>Export &amp; Permanent Deletion:</strong> You can export all synced workspaces as <code>.summon.json</code> or permanently delete your account and all cloud data at any time from <strong>Settings → Account → Delete Account</strong> or <a href="https://account.getsummon.app">account.getsummon.app</a>.</li>
+  </ul>
+
+  <h2>Clipboard &amp; Permissions</h2>
+  <ul>
+    <li>Summon writes to the clipboard only when you explicitly copy a card or selection, and reads the clipboard only when you explicitly paste inside the card editor.</li>
+    <li>The Mac App Store edition runs inside the macOS App Sandbox without Accessibility, Input Monitoring, or Screen Recording permissions.</li>
+  </ul>
+
+  <h2>Contact</h2>
+  <p>Questions about privacy or data deletion? Contact us at <strong>support@getsummon.app</strong>.</p>
+</body>
+</html>

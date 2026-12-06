@@ -293,7 +293,7 @@ struct FileBoardCardBodyView: View {
     @Environment(\.resolvedTheme) private var theme
 
     private var payload: FileBoardPayload {
-        store.cardsById[card.id]?.typePayload.fileBoardPayload ?? card.typePayload.fileBoardPayload ?? FileBoardPayload()
+        card.typePayload.fileBoardPayload ?? FileBoardPayload()
     }
 
     var body: some View {

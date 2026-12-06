@@ -268,6 +268,16 @@ export function isDarkColor(hex: string): boolean {
   return relativeLuminance(hex) < 0.28;
 }
 
+/**
+ * Picks the mathematically higher-contrast ink (`#0E0F12` vs `#FFFFFF`) for filled badges,
+ * Macro step circles, and checkboxes on top of `backgroundHex`. Mirrors macOS `ColorPalette.contrastingInkHex`.
+ */
+export function contrastingInkHex(backgroundHex: string): string {
+  const darkContrast = contrastRatio('#0E0F12', backgroundHex);
+  const lightContrast = contrastRatio('#FFFFFF', backgroundHex);
+  return darkContrast > lightContrast ? '#0E0F12' : '#FFFFFF';
+}
+
 export function subtleBorderCss(backgroundHex: string, increasedContrast = false): string {
   const isDark = isDarkColor(backgroundHex);
   if (increasedContrast) {

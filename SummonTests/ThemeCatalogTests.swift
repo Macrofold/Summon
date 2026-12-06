@@ -292,4 +292,68 @@ final class ThemeCatalogTests: XCTestCase {
         XCTAssertEqual(card.resolvedColors(for: studioDark).backgroundHex, "#1A2233")
         XCTAssertEqual(card.resolvedColors(for: studioDark).foregroundHex, "#F4F6FB")
     }
+
+    func testContrastingInkAndThemeDefaultSurfaceContract() {
+        // Every built-in theme's iconAccent (Light + Dark) and every card preset foreground
+        // must pair cleanly with `ColorPalette.contrastingInkHex` for filled badges & checkmarks.
+        for theme in ThemeCatalog.allThemes {
+            for mode in [(theme.light, "Light"), (theme.dark, "Dark")] {
+                let iconHex = mode.0.iconAccentHex
+                let inkHex = ColorPalette.contrastingInkHex(forBackgroundHex: iconHex)
+                let ratio = ColorPalette.contrastRatio(foregroundHex: inkHex, backgroundHex: iconHex)
+                XCTAssertGreaterThanOrEqual(
+                    ratio,
+                    4.4,
+                    "\(theme.name) \(mode.1) iconAccent \(iconHex) + \(inkHex) contrast \(ratio) too low"
+                )
+            }
+        }
+        for preset in ColorPalette.allPresetsWithDefault {
+            for bgHex in [preset.foregroundHex, preset.darkForegroundHex] {
+                let inkHex = ColorPalette.contrastingInkHex(forBackgroundHex: bgHex)
+                let ratio = ColorPalette.contrastRatio(foregroundHex: inkHex, backgroundHex: bgHex)
+                XCTAssertGreaterThanOrEqual(ratio, 4.5, "Preset '\(preset.name)' fill \(bgHex) + \(inkHex) contrast \(ratio) < 4.5")
+            }
+        }
+
+        // `usesThemeDefaultSurface` must be true ONLY for `theme_default`, never for custom hex (`nil`) or named presets.
+        let pid = UUID()
+        let themeDefaultCard = Card(profileId: pid, cardType: .snippet, title: "Default", colorPresetId: ColorPalette.themeDefault.id)
+        let customHexCard = Card(profileId: pid, cardType: .snippet, title: "Custom", colorPresetId: nil)
+        let namedPresetCard = Card(profileId: pid, cardType: .snippet, title: "Midnight", colorPresetId: ColorPalette.midnight.id)
+        XCTAssertTrue(themeDefaultCard.usesThemeDefaultSurface)
+        XCTAssertFalse(customHexCard.usesThemeDefaultSurface)
+        XCTAssertFalse(namedPresetCard.usesThemeDefaultSurface)
+    }
+
+    @MainActor
+    func testCardTitleCacheUpdatesOnlyOnTitleLifecycleNotFrameOrBodyEdits() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Summon_TitleCacheTests_\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let store = CanvasStore(persistence: CanvasStorePersistence(baseDirectory: tempDir), clipboard: MockClipboard())
+        store.autosaveDebounceNanoseconds = 0
+
+        let card = store.createCard(ofType: .snippet, openInEditor: false)
+        XCTAssertEqual(store.cachedCardShortTitle(for: card.id), card.displayShortTitle)
+
+        let revAfterCreate = store.cardTitleRevision
+        // Frame drag / description edit must NOT bump cardTitleRevision (prevents 150-card re-render fan-out)
+        store.commitCardFrame(cardId: card.id, frame: CGRect(x: 120, y: 140, width: 240, height: 150))
+        store.updateCardDescription(cardId: card.id, description: "Updated summary")
+        XCTAssertEqual(store.cardTitleRevision, revAfterCreate)
+
+        // Renaming MUST bump cardTitleRevision and update cached short title immediately
+        store.updateCardTitle(cardId: card.id, rawInput: "Beta")
+        XCTAssertGreaterThan(store.cardTitleRevision, revAfterCreate)
+        XCTAssertEqual(store.cachedCardShortTitle(for: card.id), "Beta")
+
+        // Deleting MUST bump cardTitleRevision and evict the cached title
+        let revBeforeDelete = store.cardTitleRevision
+        _ = store.deleteCard(cardId: card.id)
+        XCTAssertGreaterThan(store.cardTitleRevision, revBeforeDelete)
+        XCTAssertNil(store.cachedCardShortTitle(for: card.id))
+    }
 }

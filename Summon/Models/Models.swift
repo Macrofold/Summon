@@ -411,6 +411,12 @@ public struct Card: Identifiable, Codable, Equatable, Hashable, Sendable {
         !cardDescription.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    /// True when this card dynamically follows the active theme's Light/Dark default surface palette
+    /// rather than a custom colored card preset or custom hex override (`colorPresetId == nil`).
+    public var usesThemeDefaultSurface: Bool {
+        colorPresetId == ColorPalette.themeDefault.id
+    }
+
     /// Resolves the active Light or Dark background/foreground hex pair for this card under the active `ResolvedTheme`.
     /// - `"theme_default"` dynamically follows the active theme's Light/Dark default card colors (off-white in Light, dark charcoal in Dark).
     /// - Explicit dark overrides (`darkBackgroundColorHex` / `darkForegroundColorHex`) take precedence in Dark mode.

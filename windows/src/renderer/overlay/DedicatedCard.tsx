@@ -4,14 +4,14 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { PRESET_THEME_DEFAULT, resolveCardColors, subtleBorderCss } from '../../shared/colorPalette';
+import { contrastingInkHex, subtleBorderCss } from '../../shared/colorPalette';
 import {
   DRAG_THRESHOLD,
   adaptedCardFrame,
   clampedSnappedOrigin,
 } from '../../shared/geometryAdapter';
 import { parsePlaceholders } from '../../shared/placeholderEngine';
-import { getIconAccentHex } from '../../shared/themes';
+import { getIconAccentHex, resolveCardColorsForTheme, usesThemeDefaultSurface } from '../../shared/themes';
 import {
   AIChatPayload,
   AITaskPayload,
@@ -56,6 +56,93 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
   const isFocusedSurface = useCanvasStore(
     (s) => s.focusedSurface.kind === 'card' && s.focusedSurface.cardId === cardId
   );
+  // Narrow primitive selector: observes ONLY titles of cards referenced by THIS card so
+  // unrelated card edits/drags never trigger 150-card re-render fan-out (and stays above early return).
+  const referencedTitlesKey = useCanvasStore((s) => {
+    const cur = s.cardsById[cardId];
+    if (!cur) return '';
+    if (cur.cardType === 'snippet') {
+      let out = '';
+      for (const seg of cur.segments) {
+        if (seg.type === 'reference') {
+          const title = s.cardsById[seg.reference.targetCardId]?.title ?? '';
+          out += `${seg.reference.targetCardId}\x1f${title}\x1e`;
+        }
+      }
+      return out;
+    }
+    if (cur.cardType === 'ai_task') {
+      const segs = (cur.typePayload as AITaskPayload | null)?.promptSegments ?? cur.segments;
+      let out = '';
+      for (const seg of segs) {
+        if (seg.type === 'reference') {
+          const title = s.cardsById[seg.reference.targetCardId]?.title ?? '';
+          out += `${seg.reference.targetCardId}\x1f${title}\x1e`;
+        }
+      }
+      return out;
+    }
+    if (cur.cardType === 'macro') {
+      const steps = (cur.typePayload as MacroPayload | null)?.steps ?? [];
+      let out = '';
+      for (const step of steps) {
+        if (step.targetCardId) {
+          const title = s.cardsById[step.targetCardId]?.title ?? '';
+          out += `${step.targetCardId}\x1f${title}\x1e`;
+        }
+      }
+      return out;
+    }
+    return '';
+  });
+  const referencedTitleById = useMemo(() => {
+    const map: Record<string, string> = {};
+    if (!referencedTitlesKey) return map;
+    for (const entry of referencedTitlesKey.split('\x1e')) {
+      if (!entry) continue;
+      const sep = entry.indexOf('\x1f');
+      if (sep > 0) {
+        const id = entry.slice(0, sep);
+        const title = entry.slice(sep + 1);
+        if (title) map[id] = title;
+      }
+    }
+    return map;
+  }, [referencedTitlesKey]);
+  const snippetSummary = useMemo(() => {
+    if (!card || card.cardType !== 'snippet') return { excerpt: '', tokens: [] as string[] };
+    const textParts: string[] = [];
+    const tokens: string[] = [];
+    const seen = new Set<string>();
+    const disablePh = Boolean((card.typePayload as { disablePlaceholders?: boolean } | null)?.disablePlaceholders);
+    for (const seg of card.segments) {
+      if (seg.type === 'text') {
+        const clean = seg.text.replace(/\s+/g, ' ').trim();
+        if (clean) textParts.push(clean);
+        if (!disablePh && tokens.length < 5) {
+          const parsed = parsePlaceholders(seg.text.slice(0, 400), false);
+          for (const f of parsed.fields) {
+            const tag = `{${f.displayLabel}}`;
+            if (!seen.has(tag)) {
+              seen.add(tag);
+              tokens.push(tag);
+            }
+          }
+        }
+      } else if (seg.type === 'reference') {
+        const title = referencedTitleById[seg.reference.targetCardId];
+        if (title) {
+          const tag = `@${truncateGraphemes(title, 18)}`;
+          if (!seen.has(tag)) {
+            seen.add(tag);
+            tokens.unshift(tag);
+          }
+          textParts.push(tag);
+        }
+      }
+    }
+    return { excerpt: textParts.join(' '), tokens: tokens.slice(0, 4) };
+  }, [card?.cardType, card?.segments, card?.typePayload, referencedTitleById]);
   const focusSurface = useCanvasStore((s) => s.focusSurface);
   const mutate = useCanvasStore((s) => s.mutate);
   const activateCard = useCanvasStore((s) => s.activateCard);
@@ -215,12 +302,11 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current;
     if (!drag) {
-      // Zero-React-re-render GPU cursor-follow sheen for glass/gradient materials
+      // Zero-React-re-render, zero-DOM-reflow GPU cursor-follow sheen for glass/gradient materials
       const el = cardElRef.current;
       if (el && document.documentElement.dataset.pointerSheen === 'true') {
-        const rect = el.getBoundingClientRect();
-        el.style.setProperty('--sheen-x', `${Math.round(e.clientX - rect.left)}px`);
-        el.style.setProperty('--sheen-y', `${Math.round(e.clientY - rect.top)}px`);
+        el.style.setProperty('--sheen-x', `${Math.round(e.clientX - activeFrame.x)}px`);
+        el.style.setProperty('--sheen-y', `${Math.round(e.clientY - activeFrame.y)}px`);
         el.style.setProperty('--sheen-active', '1');
       }
       return;
@@ -299,20 +385,16 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
   const showInlineFileBoard = card.cardType === 'file_board' && activeFrame.width >= 170 && activeFrame.height >= 110;
   const showCompactHeaderTitle = showMiniTerminal || showInlineScratchpad || showInlineChecklist || showInlineFileBoard;
   const displayTitle = truncateGraphemes(card.title, 32);
-  const resolvedColors = resolveCardColors(card, resolvedTheme.isDark, {
-    lightBg: resolvedTheme.theme.light.panelSurfaceHex,
-    lightFg: resolvedTheme.theme.light.textPrimaryHex,
-    darkBg: resolvedTheme.theme.dark.panelSurfaceHex,
-    darkFg: resolvedTheme.theme.dark.textPrimaryHex,
-  });
-  const usesThemeDefaultSurface = !card.colorPresetId || card.colorPresetId === PRESET_THEME_DEFAULT.id;
-  const iconAccentColor = usesThemeDefaultSurface
+  const resolvedColors = resolveCardColorsForTheme(card, resolvedTheme);
+  const isDefaultSurface = usesThemeDefaultSurface(card);
+  const iconAccentColor = isDefaultSurface
     ? getIconAccentHex(resolvedTheme.palette)
     : resolvedColors.foregroundHex;
-  const borderCss = usesThemeDefaultSurface
+  const iconAccentInkColor = contrastingInkHex(iconAccentColor);
+  const borderCss = isDefaultSurface
     ? (highContrast ? resolvedTheme.palette.strongBorderHex : resolvedTheme.palette.borderHex)
     : subtleBorderCss(resolvedColors.backgroundHex, highContrast);
-  const wellBg = usesThemeDefaultSurface
+  const wellBg = isDefaultSurface
     ? resolvedTheme.palette.subtleFillHex
     : resolvedTheme.isDark
       ? 'rgba(255, 255, 255, 0.06)'
@@ -321,42 +403,6 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
     card.cardType === 'ai_task' || card.cardType === 'ai_chat'
       ? ((card.typePayload as { providerId?: string } | null)?.providerId ?? null)
       : null;
-
-  const cardsById = useCanvasStore((s) => s.cardsById);
-  const snippetSummary = useMemo(() => {
-    if (card.cardType !== 'snippet') return { excerpt: '', tokens: [] as string[] };
-    const textParts: string[] = [];
-    const tokens: string[] = [];
-    const seen = new Set<string>();
-    const disablePh = Boolean((card.typePayload as { disablePlaceholders?: boolean } | null)?.disablePlaceholders);
-    for (const seg of card.segments) {
-      if (seg.type === 'text') {
-        const clean = seg.text.replace(/\s+/g, ' ').trim();
-        if (clean) textParts.push(clean);
-        if (!disablePh && tokens.length < 5) {
-          const parsed = parsePlaceholders(seg.text.slice(0, 400), false);
-          for (const f of parsed.fields) {
-            const tag = `{${f.displayLabel}}`;
-            if (!seen.has(tag)) {
-              seen.add(tag);
-              tokens.push(tag);
-            }
-          }
-        }
-      } else if (seg.type === 'reference') {
-        const target = cardsById[seg.reference.targetCardId];
-        if (target) {
-          const tag = `@${truncateGraphemes(target.title, 18)}`;
-          if (!seen.has(tag)) {
-            seen.add(tag);
-            tokens.unshift(tag);
-          }
-          textParts.push(tag);
-        }
-      }
-    }
-    return { excerpt: textParts.join(' '), tokens: tokens.slice(0, 4) };
-  }, [card.cardType, card.segments, card.typePayload, cardsById]);
 
   const useLumenStructuredFace =
     !showCompactHeaderTitle &&
@@ -369,7 +415,7 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
       .map((s) =>
         s.type === 'text'
           ? s.text.replace(/\s+/g, ' ').trim()
-          : `@${cardsById[s.reference.targetCardId]?.title ?? 'card'}`
+          : `@${referencedTitleById[s.reference.targetCardId] ?? 'card'}`
       )
       .filter(Boolean)
       .join(' ');
@@ -930,7 +976,7 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
                             height: 15,
                             borderRadius: 999,
                             background: iconAccentColor,
-                            color: '#FFFFFF',
+                            color: iconAccentInkColor,
                             fontFamily: 'var(--font-mono)',
                             fontSize: 9,
                             fontWeight: 700,
@@ -944,7 +990,7 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
                         </span>
                         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', opacity: 0.85 }}>
                           {step.targetCardId
-                            ? cardsById[step.targetCardId]?.title ?? 'Card step'
+                            ? referencedTitleById[step.targetCardId] ?? 'Card step'
                             : step.kind === 'delay'
                               ? `Wait ${step.delaySeconds}s`
                               : step.kind}

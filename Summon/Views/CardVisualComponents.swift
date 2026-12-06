@@ -474,12 +474,33 @@ struct ControlBarDragHandleView: NSViewRepresentable {
     }
 }
 
+/// Resolved icon/badge accent and its WCAG-optimal contrasting ink (`#0E0F12` or `#FFFFFF`)
+/// so filled pills, Macro step badges, and checked Checklist boxes stay legible on every theme
+/// AND every custom card color preset.
+struct CardIconAccentSpec {
+    let color: Color
+    let hex: String
+    let contrastingInk: Color
+}
+
 /// Resolves the icon/chrome accent color for a card: uses the theme's signature `--icon` accent on
 /// default-surface cards (guaranteed WCAG AA >= 4.5:1) and falls back to the card's own high-contrast
 /// foreground color when the user chose a custom colored card preset.
 func cardEffectiveIconAccent(for card: Card, theme: ResolvedTheme, foregroundColor: Color) -> Color {
-    let usesThemeDefault = (card.colorPresetId == nil || card.colorPresetId == ColorPalette.themeDefault.id)
-    return usesThemeDefault ? theme.iconAccent : foregroundColor
+    card.usesThemeDefaultSurface ? theme.iconAccent : foregroundColor
+}
+
+func cardEffectiveIconAccentSpec(
+    for card: Card,
+    theme: ResolvedTheme,
+    resolvedForegroundHex: String
+) -> CardIconAccentSpec {
+    let hex = card.usesThemeDefaultSurface ? theme.palette.iconAccentHex : resolvedForegroundHex
+    return CardIconAccentSpec(
+        color: ColorPalette.color(fromHex: hex),
+        hex: hex,
+        contrastingInk: ColorPalette.contrastingInkColor(forBackgroundHex: hex)
+    )
 }
 
 /// Top-left Lumen card-type header (`[Icon] UPPERCASE TYPE`) on normal cards, or compact rounded icon badge
@@ -1113,6 +1134,82 @@ struct InlineEditableCardTitleView: View {
     }
 }
 
+/// Bounded `@MainActor` memoization cache for Snippet card preview excerpts & placeholder tokens.
+/// Avoids running `PlaceholderEngine.parse(...)` on every SwiftUI hover/focus/re-render while
+/// keeping `@Card` labels fresh via `store.cardTitleRevision` without observing `store.cardsById`.
+@MainActor
+private enum SnippetPreviewCache {
+    struct Key: Hashable {
+        let cardId: UUID
+        let updatedAt: Date
+        let titleRevision: Int
+    }
+
+    struct Summary {
+        let excerpt: String
+        let tokens: [String]
+    }
+
+    private static var entries: [Key: Summary] = [:]
+    private static let maxEntries = 512
+
+    static func summary(for card: Card, store: CanvasStore) -> Summary {
+        let hasReferences = card.segments.contains {
+            if case .reference = $0 { return true }
+            return false
+        }
+        let titleRev = hasReferences ? store.cardTitleRevision : 0
+        let key = Key(cardId: card.id, updatedAt: card.updatedAt, titleRevision: titleRev)
+        if let hit = entries[key] {
+            return hit
+        }
+
+        var textParts: [String] = []
+        var tokens: [String] = []
+        var seenTokens: Set<String> = []
+        var charBudget = 0
+
+        for seg in card.segments {
+            switch seg {
+            case .text(let s):
+                let collapsed = s.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+                if !collapsed.isEmpty && charBudget < 260 {
+                    textParts.append(collapsed)
+                    charBudget += collapsed.count
+                }
+                if !card.typePayload.disablePlaceholders && tokens.count < 6 {
+                    let slice = s.count > 400 ? String(s.prefix(400)) : s
+                    let parsed = PlaceholderEngine.parse(slice, disabled: false)
+                    for field in parsed.fields {
+                        let tag = "{\(field.displayLabel)}"
+                        if seenTokens.insert(tag).inserted {
+                            tokens.append(tag)
+                        }
+                    }
+                }
+            case .reference(let ref):
+                if let shortTitle = store.cachedCardShortTitle(for: ref.targetCardId) {
+                    let refLabel = "@\(shortTitle)"
+                    if seenTokens.insert(refLabel).inserted {
+                        tokens.insert(refLabel, at: 0)
+                    }
+                    if charBudget < 260 {
+                        textParts.append(refLabel)
+                        charBudget += refLabel.count
+                    }
+                }
+            }
+        }
+
+        let computed = Summary(excerpt: textParts.joined(separator: " "), tokens: tokens)
+        if entries.count >= maxEntries {
+            entries.removeAll(keepingCapacity: true)
+        }
+        entries[key] = computed
+        return computed
+    }
+}
+
 /// Shared Header-Only card face layout reused identically by both `DedicatedCardView` and `PinnedCardContentView`.
 /// Renders authentic Lumen Design System card faces (display title + crisp type-specific preview wells)
 /// on standard cards while preserving compact tiles and Hero Icon / Hero Image modes.
@@ -1124,18 +1221,29 @@ struct CardHeaderOnlyContentView: View {
     let store: CanvasStore
     @Environment(\.resolvedTheme) private var theme
 
+    private var resolvedCardColors: (backgroundHex: String, foregroundHex: String) {
+        card.resolvedColors(for: theme)
+    }
+
+    private var iconAccentSpec: CardIconAccentSpec {
+        cardEffectiveIconAccentSpec(for: card, theme: theme, resolvedForegroundHex: resolvedCardColors.foregroundHex)
+    }
+
     private var iconAccent: Color {
-        cardEffectiveIconAccent(for: card, theme: theme, foregroundColor: fgColor)
+        iconAccentSpec.color
+    }
+
+    /// Gently honors the user's Reading Text Size setting inside card preview wells without overflowing compact cards.
+    private var previewTextScale: CGFloat {
+        min(1.18, max(0.92, CGFloat(store.settings.readingTextScale.multiplier)))
     }
 
     private var wellFill: Color {
-        let usesDefault = (card.colorPresetId == nil || card.colorPresetId == ColorPalette.themeDefault.id)
-        return usesDefault ? theme.subtleFill : fgColor.opacity(theme.isDark ? 0.08 : 0.05)
+        card.usesThemeDefaultSurface ? theme.subtleFill : fgColor.opacity(theme.isDark ? 0.08 : 0.05)
     }
 
     private var wellBorder: Color {
-        let usesDefault = (card.colorPresetId == nil || card.colorPresetId == ColorPalette.themeDefault.id)
-        return usesDefault ? theme.border : fgColor.opacity(0.18)
+        card.usesThemeDefaultSurface ? theme.border : fgColor.opacity(0.18)
     }
 
     var body: some View {
@@ -1235,20 +1343,21 @@ struct CardHeaderOnlyContentView: View {
 
     @ViewBuilder
     private func snippetPreviewWell() -> some View {
-        let preview = snippetPreviewSummary()
+        let preview = SnippetPreviewCache.summary(for: card, store: store)
+        let cardSurfaceBg = ColorPalette.color(fromHex: resolvedCardColors.backgroundHex)
         VStack(alignment: .leading, spacing: 6) {
             ZStack(alignment: .topTrailing) {
                 VStack(alignment: .leading, spacing: 5) {
                     if !preview.excerpt.isEmpty {
                         Text(preview.excerpt)
-                            .font(LumenFontRegistry.bodyFont(size: 11.5, traits: theme.traits))
+                            .font(LumenFontRegistry.bodyFont(size: 11.5 * previewTextScale, traits: theme.traits))
                             .foregroundStyle(fgColor.opacity(0.84))
                             .lineLimit(size.height >= 165 ? 3 : 2)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.trailing, 22)
                     } else {
                         Text("Click to copy snippet")
-                            .font(LumenFontRegistry.bodyFont(size: 11.5, traits: theme.traits))
+                            .font(LumenFontRegistry.bodyFont(size: 11.5 * previewTextScale, traits: theme.traits))
                             .foregroundStyle(fgColor.opacity(0.48))
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -1279,14 +1388,14 @@ struct CardHeaderOnlyContentView: View {
                         .strokeBorder(wellBorder, lineWidth: 1)
                 )
 
-                // Subtle top-right copy indicator matching `.sm-copy`
+                // Subtle top-right copy indicator matching `.sm-copy` (uses card's own surface so dark custom presets stay harmonious)
                 Image(systemName: "doc.on.doc")
                     .font(.system(size: 9.5, weight: .medium))
-                    .foregroundStyle(fgColor.opacity(0.52))
+                    .foregroundStyle(fgColor.opacity(0.58))
                     .frame(width: 20, height: 20)
                     .background(
                         RoundedRectangle(cornerRadius: 4.5, style: .continuous)
-                            .fill(theme.panelSurface.opacity(0.92))
+                            .fill(cardSurfaceBg.opacity(0.92))
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: 4.5, style: .continuous)
@@ -1576,11 +1685,11 @@ struct CardHeaderOnlyContentView: View {
                         HStack(spacing: 6) {
                             Text("\(idx + 1)")
                                 .font(LumenFontRegistry.monoFont(size: 9.5, weight: .semibold))
-                                .foregroundStyle(theme.accentText)
+                                .foregroundStyle(iconAccentSpec.contrastingInk)
                                 .frame(width: 16, height: 16)
                                 .background(Circle().fill(iconAccent))
                             Text(macroStepSummary(step))
-                                .font(LumenFontRegistry.bodyFont(size: 11, traits: theme.traits))
+                                .font(LumenFontRegistry.bodyFont(size: 11 * previewTextScale, traits: theme.traits))
                                 .foregroundStyle(fgColor.opacity(0.84))
                                 .lineLimit(1)
                         }
@@ -1617,48 +1726,6 @@ struct CardHeaderOnlyContentView: View {
 
     // MARK: - Preview Helpers
 
-    private func snippetPreviewSummary() -> (excerpt: String, tokens: [String]) {
-        var textParts: [String] = []
-        var tokens: [String] = []
-        var seenTokens: Set<String> = []
-        var charBudget = 0
-
-        for seg in card.segments {
-            switch seg {
-            case .text(let s):
-                let collapsed = s.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
-                if !collapsed.isEmpty && charBudget < 260 {
-                    textParts.append(collapsed)
-                    charBudget += collapsed.count
-                }
-                if !card.typePayload.disablePlaceholders && tokens.count < 6 {
-                    let slice = s.count > 400 ? String(s.prefix(400)) : s
-                    let parsed = PlaceholderEngine.parse(slice, disabled: false)
-                    for field in parsed.fields {
-                        let tag = "{\(field.displayLabel)}"
-                        if seenTokens.insert(tag).inserted {
-                            tokens.append(tag)
-                        }
-                    }
-                }
-            case .reference(let ref):
-                if let target = store.cardsById[ref.targetCardId] {
-                    let refLabel = "@\(target.displayShortTitle)"
-                    if seenTokens.insert(refLabel).inserted {
-                        tokens.insert(refLabel, at: 0)
-                    }
-                    if charBudget < 260 {
-                        textParts.append(refLabel)
-                        charBudget += refLabel.count
-                    }
-                }
-            }
-        }
-
-        let excerpt = textParts.joined(separator: " ")
-        return (excerpt, tokens)
-    }
-
     private func previewText(from segments: [ContentSegment]) -> String {
         var out: [String] = []
         var budget = 0
@@ -1671,9 +1738,9 @@ struct CardHeaderOnlyContentView: View {
                     budget += clean.count
                 }
             case .reference(let ref):
-                if let target = store.cardsById[ref.targetCardId] {
-                    out.append("@\(target.displayShortTitle)")
-                    budget += target.displayShortTitle.count + 1
+                if let shortTitle = store.cachedCardShortTitle(for: ref.targetCardId) {
+                    out.append("@\(shortTitle)")
+                    budget += shortTitle.count + 1
                 }
             }
         }
@@ -1710,14 +1777,14 @@ struct CardHeaderOnlyContentView: View {
     }
 
     private func macroStepSummary(_ step: MacroStep) -> String {
-        if let targetId = step.targetCardId, let target = store.cardsById[targetId] {
-            return target.displayShortTitle
+        if let targetId = step.targetCardId, let shortTitle = store.cachedCardShortTitle(for: targetId) {
+            return shortTitle
         }
         switch step.kind {
         case .delay: return "Wait \(String(format: "%.1fs", step.delaySeconds))"
         case .switchProfile:
-            if let pid = step.targetProfileId, let prof = store.profiles.first(where: { $0.id == pid }) {
-                return "Switch to \(prof.name)"
+            if let pid = step.targetProfileId, let profName = store.cachedProfileName(for: pid) {
+                return "Switch to \(profName)"
             }
             return "Switch profile"
         default:

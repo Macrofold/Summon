@@ -1,5 +1,5 @@
-// All 18 dual-mode Light/Dark themes & Terminal ANSI palettes mirroring Summon/Models/AppTheme.swift
-// and Summon/Engine/TerminalSessionManager.swift verbatim.
+// All 27 dual-mode Light/Dark themes (9 Lumen + 18 Classic) & Terminal ANSI palettes mirroring
+// Summon/Models/AppTheme.swift and Summon/Engine/TerminalSessionManager.swift verbatim.
 
 import {
   CardColorPreset,
@@ -7,9 +7,11 @@ import {
   PRESET_MIST,
   PRESET_PORCELAIN,
   PRESET_SLATE,
+  PRESET_THEME_DEFAULT,
   hexToRgba,
   normalizeHex,
   relativeLuminance,
+  resolveCardColors,
 } from './colorPalette';
 import {
   BackdropBlurStyle,
@@ -1453,4 +1455,31 @@ export function resolveBackdropScrimCss(
   const clamped = Math.max(0.0, Math.min(0.6, raw));
   const effectiveAlpha = Math.max(0.01, clamped);
   return hexToRgba(resolved.palette.backdropScrimHex, effectiveAlpha);
+}
+
+/**
+ * True when this card dynamically follows the active theme's Light/Dark default surface palette
+ * rather than a named preset or custom hex override (`colorPresetId == null`).
+ */
+export function usesThemeDefaultSurface(card: { colorPresetId?: string | null }): boolean {
+  return card.colorPresetId === PRESET_THEME_DEFAULT.id;
+}
+
+/** Single DRY card color resolver wired to the active `ResolvedTheme` (mirrors macOS `Card.resolvedColors(for:)`). */
+export function resolveCardColorsForTheme(
+  card: {
+    backgroundColorHex: string;
+    foregroundColorHex: string;
+    darkBackgroundColorHex?: string | null;
+    darkForegroundColorHex?: string | null;
+    colorPresetId?: string | null;
+  },
+  resolvedTheme: ResolvedTheme
+): { backgroundHex: string; foregroundHex: string } {
+  return resolveCardColors(card, resolvedTheme.isDark, {
+    lightBg: resolvedTheme.theme.light.panelSurfaceHex,
+    lightFg: resolvedTheme.theme.light.textPrimaryHex,
+    darkBg: resolvedTheme.theme.dark.panelSurfaceHex,
+    darkFg: resolvedTheme.theme.dark.textPrimaryHex,
+  });
 }

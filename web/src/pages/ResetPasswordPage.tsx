@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { SummonLogoMark } from '../App';
+import { SummonLogoMark } from '../components/SummonLogoMark';
 import { AUTH0_CONFIG } from '../auth/auth0Client';
 
 interface ResetPasswordPageProps {

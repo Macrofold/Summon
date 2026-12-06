@@ -207,6 +207,14 @@ public final class CanvasStore {
     public internal(set) var activeProfileCardsSorted: [Card] = []
     public internal(set) var activeDedicatedCardsOrdered: [Card] = []
     public internal(set) var activeZonesOrdered: [SpatialZone] = []
+    /// Monotonic revision bumped ONLY when a card's short title is added, renamed, or removed —
+    /// lets referencing cards (`@Card`, Macro steps, Checklist links) observe title changes without
+    /// subscribing every canvas card to the entire `cardsById` dictionary on drag/edit/check.
+    public private(set) var cardTitleRevision: Int = 0
+    /// Monotonic revision bumped ONLY when a profile is added, renamed, or removed.
+    public private(set) var profileNameRevision: Int = 0
+    @ObservationIgnored private var nonObservedShortTitlesById: [UUID: String] = [:]
+    @ObservationIgnored private var nonObservedProfileNamesById: [UUID: String] = [:]
     /// Precomputed O(1)-lookup zone membership map rebuilt inside `rebuildActiveProfileCaches()`
     /// so SwiftUI zone/card views never run O(Z^2 * C) containment scans inside `body`.
     public internal(set) var activeZoneMemberCardIdsByZoneId: [UUID: [UUID]] = [:]
@@ -1193,6 +1201,7 @@ public final class CanvasStore {
             return .failure(err)
         case .success(let validName):
             profiles[idx].name = validName
+            syncProfileNameCache()
             dirtyProfileIds.insert(id)
             recordActivity(profileId: id, eventType: .renamed, targetCardId: nil, targetTitle: validName)
             enqueueWorkspaceUpsertIfSynced(profiles[idx], changedFields: ["name"])
@@ -3173,7 +3182,11 @@ public final class CanvasStore {
     /// so deleted cards never leave orphaned PTYs, AI tasks, running macros, floating pins, or stale minimized-zone IDs.
     internal func cleanupRemovedCards(_ removedIds: Set<UUID>) {
         guard !removedIds.isEmpty else { return }
+        var removedTitleAny = false
         for cardId in removedIds {
+            if nonObservedShortTitlesById.removeValue(forKey: cardId) != nil {
+                removedTitleAny = true
+            }
             terminalManager.terminateSession(for: cardId)
             terminalViewStateByCardId.removeValue(forKey: cardId)
             closeBrowser(cardId: cardId)
@@ -3208,6 +3221,9 @@ public final class CanvasStore {
             default:
                 break
             }
+        }
+        if removedTitleAny {
+            cardTitleRevision += 1
         }
         // Prune removed card IDs from any surviving Spatial Zones' `minimizedCardIds`.
         for (zoneId, zone) in zonesById where !zone.minimizedCardIds.isEmpty {
@@ -4338,6 +4354,13 @@ public final class CanvasStore {
         }
 
         let titleChanged = previous.title != updated.title
+        if titleChanged {
+            let short = updated.displayShortTitle
+            if nonObservedShortTitlesById[cardId] != short {
+                nonObservedShortTitlesById[cardId] = short
+                cardTitleRevision += 1
+            }
+        }
         let visibilityChanged = previous.isDedicatedVisible != updated.isDedicatedVisible
         let zChanged = previous.zIndex != updated.zIndex
         let frameChanged = previous.frame != updated.frame
@@ -4401,11 +4424,44 @@ public final class CanvasStore {
             zoneIdsByProfile[zone.profileId, default: []].insert(zone.id)
         }
         backlinksByTarget.removeAll(keepingCapacity: true)
+        var nextShortTitles: [UUID: String] = [:]
+        nextShortTitles.reserveCapacity(cardsById.count)
         for card in cardsById.values {
             cardIdsByProfile[card.profileId, default: []].insert(card.id)
+            nextShortTitles[card.id] = card.displayShortTitle
             addBacklinks(from: card)
         }
+        if nonObservedShortTitlesById != nextShortTitles {
+            nonObservedShortTitlesById = nextShortTitles
+            cardTitleRevision += 1
+        }
+        syncProfileNameCache()
         backlinkVersion += 1
+    }
+
+    /// O(1) short-title lookup for canvas card previews (`@Card`, Macro steps, Checklist links).
+    /// Subscribes callers only to `cardTitleRevision` instead of the full `cardsById` map.
+    public func cachedCardShortTitle(for cardId: UUID) -> String? {
+        _ = cardTitleRevision
+        return nonObservedShortTitlesById[cardId]
+    }
+
+    /// O(1) profile name lookup for Macro step previews without observing `profiles`.
+    public func cachedProfileName(for profileId: UUID) -> String? {
+        _ = profileNameRevision
+        return nonObservedProfileNamesById[profileId]
+    }
+
+    internal func syncProfileNameCache() {
+        var nextNames: [UUID: String] = [:]
+        nextNames.reserveCapacity(profiles.count)
+        for profile in profiles {
+            nextNames[profile.id] = profile.name
+        }
+        if nonObservedProfileNamesById != nextNames {
+            nonObservedProfileNamesById = nextNames
+            profileNameRevision += 1
+        }
     }
 
     internal func addBacklinks(from parent: Card) {
@@ -4433,12 +4489,22 @@ public final class CanvasStore {
         var profileCards: [Card] = []
         profileCards.reserveCapacity(ids.count)
         var maxZ = 0
+        var titleCacheChanged = false
         for id in ids {
             if let card = cardsById[id] {
                 profileCards.append(card)
+                let short = card.displayShortTitle
+                if nonObservedShortTitlesById[id] != short {
+                    nonObservedShortTitlesById[id] = short
+                    titleCacheChanged = true
+                }
                 if card.zIndex > maxZ { maxZ = card.zIndex }
             }
         }
+        if titleCacheChanged {
+            cardTitleRevision += 1
+        }
+        syncProfileNameCache()
         activeMaxZIndex = maxZ
         activeProfileCardsSorted = profileCards.sorted(by: Card.compareByTitleAndID)
         let zIds = zoneIdsByProfile[activeProfileId] ?? []

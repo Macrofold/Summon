@@ -806,7 +806,7 @@ struct ThemedCardSurfaceModifier: ViewModifier {
         let isCardDark = ColorPalette.relativeLuminance(ofHex: backgroundHex) < 0.35
         let material = theme.effectiveMaterialStyle
         let useFrosted = !reduceTransparency && material.usesFrostedBackdrop
-        let usePointerSheen = material.supportsPointerSheen && !reduceMotion
+        let usePointerSheen = material.supportsPointerSheen && !reduceMotion && !reduceTransparency
 
         // Cards sit over the full-screen BackdropBlurLayer & frosted Spatial Zones. Avoiding per-card
         // NSVisualEffectView eliminates N separate WindowServer GPU backdrop-blur passes during open/close,

@@ -16,6 +16,14 @@ public enum LumenFontRegistry {
         guard !hasRegistered else { return }
         hasRegistered = true
 
+        // Fast path: macOS automatically loads `Resources/Fonts` via `Info.plist` `ATSApplicationFontsPath`.
+        // Skip synchronous directory enumeration and CoreText registration on cold launch when already active.
+        if NSFont(name: "Geist", size: 13) != nil && NSFont(name: "Cinzel-SemiBold", size: 13) != nil {
+            availabilityCache["Geist"] = true
+            availabilityCache["Cinzel-SemiBold"] = true
+            return
+        }
+
         let candidateDirs: [URL] = {
             var dirs: [URL] = []
             if let resURL = Bundle.main.resourceURL {

@@ -3,11 +3,11 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { resolveCardColors } from '../../shared/colorPalette';
 import {
   adaptedMasterListFrame,
   clampedSnappedOrigin,
 } from '../../shared/geometryAdapter';
+import { resolveCardColorsForTheme } from '../../shared/themes';
 import { SEARCH_TIER_LABEL, searchIndexedCards } from '../../shared/searchEngine';
 import { CARD_TYPE_META, MIN_MASTER_LIST_SIZE, StoredRect } from '../../shared/types';
 import { IconGlyph } from '../components/IconGlyph';
@@ -378,6 +378,7 @@ export const MasterListPanel: React.FC = () => {
                 (card.cardType === 'browser' && Boolean(browserStates[card.id]?.isAlive)) ||
                 aiBadge === 'running' ||
                 aiBadge === 'needsInput';
+              const rowColors = resolveCardColorsForTheme(card, resolvedTheme);
 
               return (
                 <div
@@ -431,18 +432,8 @@ export const MasterListPanel: React.FC = () => {
                         width: 22,
                         height: 22,
                         borderRadius: 6,
-                        background: resolveCardColors(card, resolvedTheme.isDark, {
-                          lightBg: resolvedTheme.theme.light.panelSurfaceHex,
-                          lightFg: resolvedTheme.theme.light.textPrimaryHex,
-                          darkBg: resolvedTheme.theme.dark.panelSurfaceHex,
-                          darkFg: resolvedTheme.theme.dark.textPrimaryHex,
-                        }).backgroundHex,
-                        color: resolveCardColors(card, resolvedTheme.isDark, {
-                          lightBg: resolvedTheme.theme.light.panelSurfaceHex,
-                          lightFg: resolvedTheme.theme.light.textPrimaryHex,
-                          darkBg: resolvedTheme.theme.dark.panelSurfaceHex,
-                          darkFg: resolvedTheme.theme.dark.textPrimaryHex,
-                        }).foregroundHex,
+                        background: rowColors.backgroundHex,
+                        color: rowColors.foregroundHex,
                         border: '1px solid var(--border)',
                         display: 'flex',
                         alignItems: 'center',

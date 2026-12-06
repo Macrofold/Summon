@@ -20,14 +20,16 @@ struct ChecklistCardBodyView: View {
     @Environment(\.resolvedTheme) private var theme
 
     private var payload: ChecklistPayload {
-        store.cardsById[card.id]?.typePayload.checklistPayload ?? card.typePayload.checklistPayload ?? ChecklistPayload()
+        card.typePayload.checklistPayload ?? ChecklistPayload()
     }
 
     var body: some View {
         let items = payload.items
         let checkedCount = items.filter(\.isChecked).count
         let allComplete = !items.isEmpty && checkedCount == items.count
-        let checkAccent = cardEffectiveIconAccent(for: card, theme: theme, foregroundColor: foregroundColor)
+        let resolvedColors = card.resolvedColors(for: theme)
+        let checkSpec = cardEffectiveIconAccentSpec(for: card, theme: theme, resolvedForegroundHex: resolvedColors.foregroundHex)
+        let checkAccent = checkSpec.color
         let showBlankAddRow = items.count < ChecklistPayload.maxItems
             && (items.isEmpty || isHoveringAddZone || isEditingNewRow || isQuickAddFocused || !quickAddText.isEmpty)
 
@@ -90,8 +92,8 @@ struct ChecklistCardBodyView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: LumenTokens.spaceList) {
                     ForEach(items) { item in
-                        let linkedCard = item.linkedCardId.flatMap { store.cardsById[$0] }
-                        let displayText = item.text.isEmpty ? (linkedCard?.title ?? "Untitled item") : item.text
+                        let linkedTitle = item.linkedCardId.flatMap { store.cachedCardShortTitle(for: $0) }
+                        let displayText = item.text.isEmpty ? (linkedTitle ?? "Untitled item") : item.text
                         let isRowHovered = hoveredItemId == item.id
 
                         HStack(alignment: .top, spacing: 7) {
@@ -109,7 +111,7 @@ struct ChecklistCardBodyView: View {
                                     if item.isChecked {
                                         Image(systemName: "checkmark")
                                             .font(.system(size: 8.5, weight: .bold))
-                                            .foregroundStyle(theme.accentText)
+                                            .foregroundStyle(checkSpec.contrastingInk)
                                     }
                                 }
                                 .frame(width: 13.5, height: 13.5)
@@ -128,12 +130,12 @@ struct ChecklistCardBodyView: View {
                                     toggleItem(item.id)
                                 }
 
-                            if let linkedCard {
+                            if let linkedCardId = item.linkedCardId, let linkedTitle {
                                 Button {
                                     if NSEvent.modifierFlags.contains(.option) {
-                                        store.openEditor(for: linkedCard.id, pushCurrentToBackStack: false)
+                                        store.openEditor(for: linkedCardId, pushCurrentToBackStack: false)
                                     } else {
-                                        store.activateCard(cardId: linkedCard.id, allowInactiveProfile: true)
+                                        store.activateCard(cardId: linkedCardId, allowInactiveProfile: true)
                                     }
                                 } label: {
                                     Text("@")
@@ -151,11 +153,11 @@ struct ChecklistCardBodyView: View {
                                         )
                                 }
                                 .buttonStyle(.plain)
-                                .summonTooltip("Run @\(linkedCard.title)", subtitle: "⌥+Click to edit")
+                                .summonTooltip("Run @\(linkedTitle)", subtitle: "⌥+Click to edit")
                                 .onHover { hovering in
                                     if hovering {
-                                        store.highlightedCardId = linkedCard.id
-                                    } else if store.highlightedCardId == linkedCard.id {
+                                        store.highlightedCardId = linkedCardId
+                                    } else if store.highlightedCardId == linkedCardId {
                                         store.highlightedCardId = nil
                                     }
                                 }

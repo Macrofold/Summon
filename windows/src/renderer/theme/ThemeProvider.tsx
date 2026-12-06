@@ -85,9 +85,19 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({
     root.style.setProperty('--text-scale', String(scale));
     root.style.setProperty('--glow-color', settings.runningGlowColorHex);
     root.style.setProperty('--glow-color-soft', hexToRgba(settings.runningGlowColorHex, 0.38));
+    // Elevated Dark-mode tooltip surface matching macOS `SummonTooltipBubbleContent`
+    root.style.setProperty('--tip-bg', resolved.isDark ? '#1C1F26' : '#0E0F12');
+    root.style.setProperty('--tip-border', resolved.isDark ? '#343946' : 'rgba(255, 255, 255, 0.14)');
+    const prefersReducedMotion =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        : false;
     root.dataset.colorScheme = resolved.colorScheme;
     root.dataset.materialStyle = resolved.effectiveMaterialStyle;
-    root.dataset.pointerSheen = supportsPointerSheen(resolved.effectiveMaterialStyle) ? 'true' : 'false';
+    root.dataset.pointerSheen =
+      supportsPointerSheen(resolved.effectiveMaterialStyle) && !reduceTransparency && !prefersReducedMotion
+        ? 'true'
+        : 'false';
     root.dataset.reduceTransparency = reduceTransparency ? 'true' : 'false';
     root.dataset.highContrast = highContrast ? 'true' : 'false';
   }, [resolved, settings.readingTextScale, settings.runningGlowColorHex, reduceTransparency, highContrast]);

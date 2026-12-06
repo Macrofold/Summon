@@ -2,7 +2,8 @@
 // Rendered when `overlay.html?pinnedCardId=<id>` is opened by `PinnedWindowManager`.
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { resolveCardColors, subtleBorderCss } from '../../shared/colorPalette';
+import { subtleBorderCss } from '../../shared/colorPalette';
+import { resolveCardColorsForTheme } from '../../shared/themes';
 import { AIChatPayload, AITaskPayload, CARD_TYPE_META, LauncherPayload, MacroPayload } from '../../shared/types';
 import { IconGlyph } from '../components/IconGlyph';
 import { InstantTooltip, PlatformBrandBadge } from '../components/InstantTooltip';
@@ -356,12 +357,7 @@ export const PinnedCardWindow: React.FC<PinnedCardWindowProps> = ({ cardId }) =>
     card.cardType === 'ai_chat' || card.cardType === 'ai_task'
       ? ((card.typePayload as { providerId?: string } | null)?.providerId ?? null)
       : null;
-  const resolvedColors = resolveCardColors(card, resolvedTheme.isDark, {
-    lightBg: resolvedTheme.theme.light.panelSurfaceHex,
-    lightFg: resolvedTheme.theme.light.textPrimaryHex,
-    darkBg: resolvedTheme.theme.dark.panelSurfaceHex,
-    darkFg: resolvedTheme.theme.dark.textPrimaryHex,
-  });
+  const resolvedColors = resolveCardColorsForTheme(card, resolvedTheme);
   const borderCss = subtleBorderCss(resolvedColors.backgroundHex, false);
 
   return (
@@ -382,9 +378,9 @@ export const PinnedCardWindow: React.FC<PinnedCardWindowProps> = ({ cardId }) =>
       }}
       onPointerMove={(e) => {
         if (document.documentElement.dataset.pointerSheen === 'true') {
-          const rect = e.currentTarget.getBoundingClientRect();
-          e.currentTarget.style.setProperty('--sheen-x', `${Math.round(e.clientX - rect.left)}px`);
-          e.currentTarget.style.setProperty('--sheen-y', `${Math.round(e.clientY - rect.top)}px`);
+          // Pinned card fills 100vw x 100vh: client coordinates equal local coordinates (0 layout reflows)
+          e.currentTarget.style.setProperty('--sheen-x', `${Math.round(e.clientX)}px`);
+          e.currentTarget.style.setProperty('--sheen-y', `${Math.round(e.clientY)}px`);
           e.currentTarget.style.setProperty('--sheen-active', '1');
         }
       }}

@@ -2,8 +2,9 @@
 // Terminal (dynamic shell selector, missing-path amber local override, live ConPTY embed), and Browser cards.
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CARD_COLOR_PRESETS, isLowContrast, resolveCardColors } from '../../shared/colorPalette';
+import { CARD_COLOR_PRESETS, isLowContrast } from '../../shared/colorPalette';
 import { adaptedEditorFrame, clampedDragOrigin } from '../../shared/geometryAdapter';
+import { resolveCardColorsForTheme } from '../../shared/themes';
 import { ResolvedTerminalConfigResponse } from '../../shared/ipcContract';
 import { AvailableShellInfo, normalizeForStorage } from '../../shared/terminalPathNormalizer';
 import { CARD_TYPE_META, LabelMode, StoredRect } from '../../shared/types';
@@ -149,12 +150,7 @@ export const CardEditorModal: React.FC = () => {
   if (!editingCardId || !card) return null;
 
   const activeFrame = liveFrame ?? adapted;
-  const resolvedColors = resolveCardColors(card, resolvedTheme.isDark, {
-    lightBg: resolvedTheme.theme.light.panelSurfaceHex,
-    lightFg: resolvedTheme.theme.light.textPrimaryHex,
-    darkBg: resolvedTheme.theme.dark.panelSurfaceHex,
-    darkFg: resolvedTheme.theme.dark.textPrimaryHex,
-  });
+  const resolvedColors = resolveCardColorsForTheme(card, resolvedTheme);
   const lowContrast = isLowContrast(resolvedColors.foregroundHex, resolvedColors.backgroundHex);
   const optionalTitle =
     card.cardType === 'scratchpad' || card.cardType === 'checklist' || card.cardType === 'file_board';

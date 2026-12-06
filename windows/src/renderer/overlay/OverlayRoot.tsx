@@ -120,9 +120,9 @@ const HoverDescriptionLayer: React.FC = () => {
         fontSize: 11.5,
         lineHeight: 1.42,
         borderRadius: 7,
-        background: '#0E0F12',
+        background: 'var(--tip-bg, #0E0F12)',
         color: '#FFFFFF',
-        border: '1px solid rgba(255, 255, 255, 0.14)',
+        border: '1px solid var(--tip-border, rgba(255, 255, 255, 0.14))',
         boxShadow: '0 10px 28px rgba(14, 15, 18, 0.34)',
       }}
     >

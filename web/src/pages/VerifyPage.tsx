@@ -1,4 +1,4 @@
-import { SummonLogoMark } from '../App';
+import { SummonLogoMark } from '../components/SummonLogoMark';
 
 interface VerifyPageProps {
   onNavigate: (path: string) => void;

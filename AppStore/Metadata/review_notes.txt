@@ -5,7 +5,7 @@ How to test:
 2. Click the menu bar icon and choose "Show Canvas" (or press the default global shortcut Control–Space).
    Note: If Control–Space is assigned to macOS Input Source switching on the review machine, open "Settings…" from the menu bar to record any alternate shortcut, or use "Show Canvas" from the menu bar.
 3. Click "+ New" (or open the Cards dropdown) in the top Control Bar to create snippet, scratchpad, checklist, browser, file board, launcher, macro, or AI task/chat cards (note: interactive Terminal & local CLI Agent PTY sessions are omitted from the Mac App Store sandboxed edition), customize Light/Dark colors, icons, or images, type "@" inside a Snippet card to embed a live reference to another card, drag cards freely (hold Shift to display and snap to the 16pt grid), click the History icon inside the Card Editor to browse/diff/restore card Version History, and click any snippet card to copy its full resolved text to the clipboard.
-4. Click the theme pill in the top Control Bar (or open Settings → Themes & Appearance) to test System/Light/Dark appearance and all 18 themes.
+4. Click the theme pill in the top Control Bar (or open Settings → Themes & Appearance) to test System/Light/Dark appearance and all 27 themes (9 Lumen themes + 18 Classic themes).
 5. Optional Account, Pro / Cloud Sync & In-App Purchase (Settings → Account):
    • Sign-in is 100% optional; Basic mode works fully locally without an account (up to 3 workspaces and 50 cards).
    • Clicking "Sign In or Create Account" presents Auth0 Universal Login via ASWebAuthenticationSession with equal-prominence Sign in with Apple, Google Sign-In, and Email/Password.

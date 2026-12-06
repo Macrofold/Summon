@@ -39,7 +39,7 @@ const DESCRIPTORS: Record<CardType, CardTypeDescriptor> = {
     isProseReferenceTarget: true,
     supportsRunningGlow: false,
     pickerCategory: 'composeAndVisuals',
-    defaultColorPresetId: 'porcelain',
+    defaultColorPresetId: 'theme_default',
   },
   terminal: {
     cardType: 'terminal',
@@ -48,7 +48,7 @@ const DESCRIPTORS: Record<CardType, CardTypeDescriptor> = {
     isProseReferenceTarget: true,
     supportsRunningGlow: true,
     pickerCategory: 'runAndStage',
-    defaultColorPresetId: 'midnight',
+    defaultColorPresetId: 'theme_default',
   },
   browser: {
     cardType: 'browser',
@@ -57,7 +57,7 @@ const DESCRIPTORS: Record<CardType, CardTypeDescriptor> = {
     isProseReferenceTarget: false,
     supportsRunningGlow: true,
     pickerCategory: 'runAndStage',
-    defaultColorPresetId: 'slate',
+    defaultColorPresetId: 'theme_default',
   },
   checklist: {
     cardType: 'checklist',
@@ -66,7 +66,7 @@ const DESCRIPTORS: Record<CardType, CardTypeDescriptor> = {
     isProseReferenceTarget: true,
     supportsRunningGlow: false,
     pickerCategory: 'composeAndVisuals',
-    defaultColorPresetId: 'sage',
+    defaultColorPresetId: 'theme_default',
   },
   scratchpad: {
     cardType: 'scratchpad',
@@ -75,7 +75,7 @@ const DESCRIPTORS: Record<CardType, CardTypeDescriptor> = {
     isProseReferenceTarget: true,
     supportsRunningGlow: false,
     pickerCategory: 'composeAndVisuals',
-    defaultColorPresetId: 'sand',
+    defaultColorPresetId: 'theme_default',
   },
   file_board: {
     cardType: 'file_board',
@@ -84,7 +84,7 @@ const DESCRIPTORS: Record<CardType, CardTypeDescriptor> = {
     isProseReferenceTarget: false,
     supportsRunningGlow: false,
     pickerCategory: 'runAndStage',
-    defaultColorPresetId: 'mist',
+    defaultColorPresetId: 'theme_default',
   },
   launcher: {
     cardType: 'launcher',
@@ -93,7 +93,7 @@ const DESCRIPTORS: Record<CardType, CardTypeDescriptor> = {
     isProseReferenceTarget: false,
     supportsRunningGlow: false,
     pickerCategory: 'runAndStage',
-    defaultColorPresetId: 'peach',
+    defaultColorPresetId: 'theme_default',
   },
   macro: {
     cardType: 'macro',
@@ -102,7 +102,7 @@ const DESCRIPTORS: Record<CardType, CardTypeDescriptor> = {
     isProseReferenceTarget: false,
     supportsRunningGlow: true,
     pickerCategory: 'runAndStage',
-    defaultColorPresetId: 'lavender',
+    defaultColorPresetId: 'theme_default',
   },
   ai_task: {
     cardType: 'ai_task',
@@ -111,7 +111,7 @@ const DESCRIPTORS: Record<CardType, CardTypeDescriptor> = {
     isProseReferenceTarget: true,
     supportsRunningGlow: true,
     pickerCategory: 'aiAndAgents',
-    defaultColorPresetId: 'lavender',
+    defaultColorPresetId: 'theme_default',
   },
   ai_chat: {
     cardType: 'ai_chat',
@@ -120,7 +120,7 @@ const DESCRIPTORS: Record<CardType, CardTypeDescriptor> = {
     isProseReferenceTarget: false,
     supportsRunningGlow: true,
     pickerCategory: 'aiAndAgents',
-    defaultColorPresetId: 'midnight',
+    defaultColorPresetId: 'theme_default',
   },
 };
 

@@ -6,6 +6,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { hexToRgba } from '../../../shared/colorPalette';
 import { clampedSnappedOrigin } from '../../../shared/geometryAdapter';
 import { getSpatialZoneMemberCardIds } from '../../../shared/launcherAndMacro';
 import { SpatialZone, SpatialZoneTint, StoredRect } from '../../../shared/types';
@@ -206,9 +207,31 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
   const isZoneFocused = useCanvasStore(
     (s) => s.focusedSurface.kind === 'zone' && s.focusedSurface.zoneId === zone.id
   );
+  const reduceTransparency = useCanvasStore((s) => s.reduceTransparency);
   const focusSurface = useCanvasStore((s) => s.focusSurface);
   const resolvedTheme = useResolvedTheme();
+  const isCleanFlat = resolvedTheme.effectiveMaterialStyle === 'cleanFlat';
   const [titleHovered, setTitleHovered] = useState(false);
+
+  const surfaceOpacity = isCleanFlat
+    ? zone.isMinimized
+      ? 0.96
+      : resolvedTheme.isDark
+        ? 0.56
+        : 0.72
+    : reduceTransparency
+      ? 0.94
+      : resolvedTheme.isDark
+        ? 0.18
+        : 0.22;
+  const tintOverlayOpacity = zone.isMinimized
+    ? resolvedTheme.isDark
+      ? 0.14
+      : 0.08
+    : resolvedTheme.isDark
+      ? 0.08
+      : 0.05;
+  const useFrostedBlur = !isCleanFlat && !reduceTransparency;
 
   return (
     <div
@@ -230,25 +253,31 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
         focusSurface({ kind: 'zone', zoneId: zone.id });
       }}
     >
-      {/* Translucent frosted blurred surface (no opaque panel gray; keeps underlying window diffused & readable) */}
+      {/* Clean Lumen flat hairline frame OR translucent frosted blurred surface for glass themes */}
       <div
         style={{
           position: 'absolute',
           inset: 0,
-          borderRadius: zone.isMinimized ? 14 : 16,
-          background: resolvedTheme.isDark
-            ? `linear-gradient(180deg, rgba(255,255,255,0.06) 0%, transparent 28%), rgba(${rgb}, 0.16)`
-            : `linear-gradient(180deg, rgba(255,255,255,0.28) 0%, transparent 28%), rgba(${rgb}, 0.14)`,
-          backdropFilter: 'blur(22px) saturate(1.25)',
-          WebkitBackdropFilter: 'blur(22px) saturate(1.25)',
+          borderRadius: zone.isMinimized ? 'var(--radius-card, 10px)' : 'var(--radius-panel, 12px)',
+          background: isCleanFlat
+            ? `linear-gradient(0deg, rgba(${rgb}, ${tintOverlayOpacity}), rgba(${rgb}, ${tintOverlayOpacity})), ${hexToRgba(resolvedTheme.palette.panelSurfaceHex, surfaceOpacity)}`
+            : resolvedTheme.isDark
+              ? `linear-gradient(180deg, rgba(255,255,255,0.06) 0%, transparent 28%), rgba(${rgb}, 0.16)`
+              : `linear-gradient(180deg, rgba(255,255,255,0.28) 0%, transparent 28%), rgba(${rgb}, 0.14)`,
+          backdropFilter: useFrostedBlur ? 'blur(22px) saturate(1.25)' : 'none',
+          WebkitBackdropFilter: useFrostedBlur ? 'blur(22px) saturate(1.25)' : 'none',
           border: isZoneFocused
-            ? '1.8px dotted var(--accent)'
-            : `1px solid rgba(${rgb}, ${resolvedTheme.isDark ? 0.42 : 0.34})`,
+            ? '1.5px dashed var(--icon-accent, var(--accent))'
+            : isCleanFlat && zone.tint === 'neutral'
+              ? '1px solid var(--border)'
+              : `1px solid rgba(${rgb}, ${resolvedTheme.isDark ? 0.42 : 0.34})`,
           boxShadow: isZoneFocused
-            ? '0 20px 46px rgba(0,0,0,0.42), 0 4px 12px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.2)'
+            ? '0 20px 46px rgba(0,0,0,0.34), 0 4px 12px rgba(0,0,0,0.18)'
             : aggregateStatus !== 'idle'
               ? `0 0 0 1.5px ${aggregateStatus === 'needsInput' ? '#f59e0b' : glowHex}`
-              : '0 6px 20px rgba(0,0,0,0.16), inset 0 1px 0 rgba(255,255,255,0.14)',
+              : isCleanFlat
+                ? '0 4px 14px rgba(14,15,18,0.08)'
+                : '0 6px 20px rgba(0,0,0,0.16), inset 0 1px 0 rgba(255,255,255,0.14)',
           pointerEvents: 'none',
         }}
       />

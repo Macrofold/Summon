@@ -218,6 +218,18 @@ public enum ColorPalette {
         relativeLuminance(ofHex: hex) < 0.28
     }
 
+    /// Picks the mathematically higher-contrast ink (`#0E0F12` vs `#FFFFFF`) for filled badges,
+    /// checkboxes, and pills rendered on top of `bgHex`. Uses memoized WCAG 2.1 luminance in O(1).
+    public static func contrastingInkHex(forBackgroundHex bgHex: String) -> String {
+        let darkContrast = contrastRatio(foregroundHex: "#0E0F12", backgroundHex: bgHex)
+        let lightContrast = contrastRatio(foregroundHex: "#FFFFFF", backgroundHex: bgHex)
+        return darkContrast > lightContrast ? "#0E0F12" : "#FFFFFF"
+    }
+
+    public static func contrastingInkColor(forBackgroundHex bgHex: String) -> Color {
+        color(fromHex: contrastingInkHex(forBackgroundHex: bgHex))
+    }
+
     /// Subtle border color that adapts gracefully to both light and dark card backgrounds.
     public static func subtleBorderColor(forBackgroundHex bgHex: String, increasedContrast: Bool) -> Color {
         let isDark = isDarkColor(bgHex)

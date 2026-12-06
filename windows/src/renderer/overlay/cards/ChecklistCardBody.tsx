@@ -2,7 +2,7 @@
 // Inline checkbox toggle, hover-revealed blank checkbox row below the last item, hover `×` delete,
 // optional `@Card` linked pill with hover highlight, and 4-second undoable Reset (`↺`).
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Card, ChecklistItem, ChecklistPayload, newUpperUUID } from '../../../shared/types';
 import { IconGlyph } from '../../components/IconGlyph';
 import { InstantTooltip } from '../../components/InstantTooltip';
@@ -14,7 +14,6 @@ interface ChecklistCardBodyProps {
 
 export const ChecklistCardBody: React.FC<ChecklistCardBodyProps> = ({ card }) => {
   const mutate = useCanvasStore((s) => s.mutate);
-  const cardsById = useCanvasStore((s) => s.cardsById);
   const setHighlightedCardId = useCanvasStore((s) => s.setHighlightedCardId);
   const activateCard = useCanvasStore((s) => s.activateCard);
 
@@ -22,6 +21,33 @@ export const ChecklistCardBody: React.FC<ChecklistCardBodyProps> = ({ card }) =>
     card.typePayload && 'items' in card.typePayload && 'outputSeparator' in card.typePayload
       ? (card.typePayload as ChecklistPayload)
       : { items: [], outputSeparator: 'double_newline' };
+
+  // Narrow primitive selector: only observe linked card titles referenced by THIS checklist
+  // so unrelated card edits/drags never re-render Checklist cards.
+  const linkedTitlesKey = useCanvasStore((s) => {
+    let out = '';
+    for (const item of payload.items) {
+      if (item.linkedCardId) {
+        const title = s.cardsById[item.linkedCardId]?.title ?? '';
+        out += `${item.linkedCardId}\x1f${title}\x1e`;
+      }
+    }
+    return out;
+  });
+  const linkedTitleById = useMemo(() => {
+    const map: Record<string, string> = {};
+    if (!linkedTitlesKey) return map;
+    for (const entry of linkedTitlesKey.split('\x1e')) {
+      if (!entry) continue;
+      const sep = entry.indexOf('\x1f');
+      if (sep > 0) {
+        const id = entry.slice(0, sep);
+        const title = entry.slice(sep + 1);
+        if (title) map[id] = title;
+      }
+    }
+    return map;
+  }, [linkedTitlesKey]);
 
   const [newItemText, setNewItemText] = useState('');
   const [hoveredItemId, setHoveredItemId] = useState<string | null>(null);
@@ -159,7 +185,7 @@ export const ChecklistCardBody: React.FC<ChecklistCardBodyProps> = ({ card }) =>
 
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 3 }}>
         {payload.items.map((item) => {
-          const linked = item.linkedCardId ? cardsById[item.linkedCardId] : undefined;
+          const linkedTitle = item.linkedCardId ? linkedTitleById[item.linkedCardId] : undefined;
           const isHovered = hoveredItemId === item.id;
           return (
             <div
@@ -181,7 +207,12 @@ export const ChecklistCardBody: React.FC<ChecklistCardBodyProps> = ({ card }) =>
                 type="checkbox"
                 checked={item.isChecked}
                 onChange={() => toggleItem(item.id)}
-                style={{ marginTop: 2, cursor: 'pointer', flexShrink: 0 }}
+                style={{
+                  marginTop: 2,
+                  cursor: 'pointer',
+                  flexShrink: 0,
+                  accentColor: 'var(--icon-accent, var(--accent))',
+                }}
               />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <span
@@ -195,25 +226,20 @@ export const ChecklistCardBody: React.FC<ChecklistCardBodyProps> = ({ card }) =>
                 >
                   {item.text}
                 </span>
-                {linked && (
+                {item.linkedCardId && linkedTitle && (
                   <button
                     type="button"
-                    onMouseEnter={() => setHighlightedCardId(linked.id)}
+                    className="summon-dashed-token"
+                    onMouseEnter={() => setHighlightedCardId(item.linkedCardId!)}
                     onMouseLeave={() => setHighlightedCardId(null)}
-                    onClick={() => void activateCard(linked.id)}
-                    title={`Run / activate @${linked.title}`}
+                    onClick={() => void activateCard(item.linkedCardId!)}
+                    title={`Run / activate @${linkedTitle}`}
                     style={{
                       marginLeft: 5,
-                      fontSize: 10.5,
-                      padding: '0 5px',
-                      borderRadius: 999,
-                      border: '1px solid var(--border-subtle)',
-                      background: 'rgba(59, 130, 246, 0.14)',
-                      color: 'inherit',
                       cursor: 'pointer',
                     }}
                   >
-                    @{linked.title}
+                    @{linkedTitle}
                   </button>
                 )}
               </div>

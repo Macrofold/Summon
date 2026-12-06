@@ -68,7 +68,7 @@ import {
   newUpperUUID,
   normalizeSegments,
 } from '../shared/types';
-import { CARD_COLOR_PRESETS, PRESET_PORCELAIN, normalizeHex } from '../shared/colorPalette';
+import { PRESET_THEME_DEFAULT, getCardColorPreset, normalizeHex } from '../shared/colorPalette';
 import { ImageAssetStore } from './persistence/imageAssetStore';
 import { StorePersistence } from './persistence/storePersistence';
 import {
@@ -827,13 +827,12 @@ export class WorkspaceController {
     // Choose crisp visual defaults matching macOS CardBehaviorRegistry conventions;
     // reuse last edited card color when present so repeated card creation matches user taste.
     const descriptor = getCardTypeDescriptor(cardType);
-    const preset =
-      CARD_COLOR_PRESETS.find((p) => p.id === descriptor.defaultColorPresetId) ?? PRESET_PORCELAIN;
+    const preset = getCardColorPreset(descriptor.defaultColorPresetId) ?? PRESET_THEME_DEFAULT;
     const defaultColors = this.lastUsedCardColor ?? {
       backgroundColorHex: preset.backgroundHex,
       foregroundColorHex: preset.foregroundHex,
-      darkBackgroundColorHex: preset.darkBackgroundHex ?? null,
-      darkForegroundColorHex: preset.darkForegroundHex ?? null,
+      darkBackgroundColorHex: preset.id === PRESET_THEME_DEFAULT.id ? null : (preset.darkBackgroundHex ?? null),
+      darkForegroundColorHex: preset.id === PRESET_THEME_DEFAULT.id ? null : (preset.darkForegroundHex ?? null),
       colorPresetId: preset.id,
     };
 

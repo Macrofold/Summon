@@ -51,7 +51,9 @@
 		2C5FBCE8EB5ADF5430793D91 /* IconPickerPopoverView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFFA109FDF0904DE79B53C4C /* IconPickerPopoverView.swift */; };
 		2ECD22A12CC033A011BCAA85 /* StarterBoardCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFA23A08F048715BDE323E88 /* StarterBoardCatalog.swift */; };
 		2FCDDC94FDB7633BD51498B8 /* DirectLLMStreamClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = D38D799A51B1C9F712FA2F08 /* DirectLLMStreamClient.swift */; };
+		308900FF3E9DE9892B4695B8 /* scratchpad-editor.html in Resources */ = {isa = PBXBuildFile; fileRef = F30C05BA219CCC46B5909B79 /* scratchpad-editor.html */; };
 		3270E37C0063379DF816899F /* SingleInstanceLock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89AC1E3B79E1AE36182158C3 /* SingleInstanceLock.swift */; };
+		3276824238A96F0C0E3A17E1 /* ScratchpadRichWebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7D4B90C7645D5745267011E /* ScratchpadRichWebView.swift */; };
 		336374AC7CCCB6BADC2D78F1 /* GeometryAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB8CA7AD0EEA210E8B88FBEA /* GeometryAdapter.swift */; };
 		371AA63325FC689F3CB3D4C9 /* SpeechDictationController.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDF332C0BEE1859C5A3A3D24 /* SpeechDictationController.swift */; };
 		377E06A59C0A53AD19C1A257 /* ImageIO.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 18707D5B68C2F354DDB0F206 /* ImageIO.framework */; };
@@ -90,6 +92,7 @@
 		65A71102AFE685CA577330EA /* CardTypePickerModalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F3496356457C95264B6CC70 /* CardTypePickerModalView.swift */; };
 		66E9AACA7DC2C930BCAD26ED /* ComposableModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C3F4AF6F8F4207EF9C0F733 /* ComposableModels.swift */; };
 		690ABA63FDE83B753416FEF3 /* ClipboardService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9291D79DAD0A59ECFEA59611 /* ClipboardService.swift */; };
+		6A2CB8E5770A036C215C8116 /* ScratchpadRichWebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7D4B90C7645D5745267011E /* ScratchpadRichWebView.swift */; };
 		6CD8A5C186C519E1889EE115 /* AppTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B5C43FCD8930611B8691A51 /* AppTheme.swift */; };
 		6E7B6B89DAD7136BA95BFE0D /* DedicatedCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82840DB68A9C91558D17AEEE /* DedicatedCardView.swift */; };
 		6FFFAED6FC21438EBA539012 /* OverlayWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D125D59DBFBA3EBF47F7EDE /* OverlayWindowController.swift */; };
@@ -150,6 +153,7 @@
 		A0950E88A24B378830F16C06 /* SummonApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21FDE072CEC92F95FC28E027 /* SummonApp.swift */; };
 		A19DB5F552BB13B7DB727DAA /* SyncStatusViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44D45E2E8BAC95F96F83EA34 /* SyncStatusViews.swift */; };
 		A3805010734FC95AC842BE8E /* StoreKitBillingManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F45EA85DDCAA8080F248F8D /* StoreKitBillingManager.swift */; };
+		A4A6CD63862F79AB1CF76D98 /* scratchpad-editor.html in Resources */ = {isa = PBXBuildFile; fileRef = F30C05BA219CCC46B5909B79 /* scratchpad-editor.html */; };
 		A6C733F71677BACAB1669443 /* SQLiteDatabase.swift in Sources */ = {isa = PBXBuildFile; fileRef = C35FC82E83D9CC4ACE3C3530 /* SQLiteDatabase.swift */; };
 		A8DCDE9197FE96D8C5BC5E05 /* CardEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79FDDE07FC6667207A3E2889 /* CardEditorView.swift */; };
 		AA9B1C590522D8480A031B74 /* InlineMergeTagFillerPopover.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42950716A8798A720A005AAC /* InlineMergeTagFillerPopover.swift */; };
@@ -371,6 +375,7 @@
 		D377426BDDEEA363FDF7683C /* CardBehaviorRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardBehaviorRegistry.swift; sourceTree = "<group>"; };
 		D38D799A51B1C9F712FA2F08 /* DirectLLMStreamClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectLLMStreamClient.swift; sourceTree = "<group>"; };
 		D390D5004B38C069CC08D904 /* ReferenceGraph.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReferenceGraph.swift; sourceTree = "<group>"; };
+		D7D4B90C7645D5745267011E /* ScratchpadRichWebView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScratchpadRichWebView.swift; sourceTree = "<group>"; };
 		DB24AEBC61D5551573A1BCFA /* CrossPlatformAppCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrossPlatformAppCatalog.swift; sourceTree = "<group>"; };
 		DB8CA7AD0EEA210E8B88FBEA /* GeometryAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeometryAdapter.swift; sourceTree = "<group>"; };
 		DC3DBB561E7DE19A9F37D5AE /* SummonDirectUpdateService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SummonDirectUpdateService.swift; sourceTree = "<group>"; };
@@ -380,6 +385,7 @@
 		DFA23A08F048715BDE323E88 /* StarterBoardCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StarterBoardCatalog.swift; sourceTree = "<group>"; };
 		E8259475C84266A81C1C7DAB /* ExpandedBrowserCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExpandedBrowserCardView.swift; sourceTree = "<group>"; };
 		F2AD1A5D5884019D4CD7BDC5 /* WorkspaceExchangeService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceExchangeService.swift; sourceTree = "<group>"; };
+		F30C05BA219CCC46B5909B79 /* scratchpad-editor.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = "scratchpad-editor.html"; sourceTree = "<group>"; };
 		F5C2DC18AC0F5E75912E1D9E /* SummonTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SummonTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		FC22B4D210716294C0D8349E /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		FC8D03716ECA5BE5F280BC91 /* EmbeddedTerminalView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmbeddedTerminalView.swift; sourceTree = "<group>"; };
@@ -542,6 +548,7 @@
 				1B71F38A954092B2072656A4 /* ChecklistCardBodyView.swift */,
 				74148AA71B1715D4F7394728 /* FileBoardCardBodyView.swift */,
 				7281AE15D1374F566E13A9CF /* ScratchpadCardBodyView.swift */,
+				D7D4B90C7645D5745267011E /* ScratchpadRichWebView.swift */,
 				6B9B958B89D2E7A400F87C4E /* SpatialZonesLayerView.swift */,
 				B1C23399EB2E5810904982C9 /* WorkbenchCardEditorSections.swift */,
 			);
@@ -626,6 +633,7 @@
 			children = (
 				663B367BD241A6ACEE4DD443 /* Assets.xcassets */,
 				97BE7AAE045FBF1608177FD8 /* PrivacyInfo.xcprivacy */,
+				F30C05BA219CCC46B5909B79 /* scratchpad-editor.html */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -809,6 +817,7 @@
 				72837CB7B03657BB305B3C8E /* Assets.xcassets in Resources */,
 				B699AE63CCB87FFEF48C8564 /* PrivacyInfo.xcprivacy in Resources */,
 				65640E3C38CB55D9043EC280 /* StarterBoards in Resources */,
+				308900FF3E9DE9892B4695B8 /* scratchpad-editor.html in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -819,6 +828,7 @@
 				0C4A3C7DA0ECB0474CB9D402 /* Assets.xcassets in Resources */,
 				BF1F41822DF871395AEECE1B /* PrivacyInfo.xcprivacy in Resources */,
 				FC58079AB446A0E521190006 /* StarterBoards in Resources */,
+				A4A6CD63862F79AB1CF76D98 /* scratchpad-editor.html in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -909,6 +919,7 @@
 				CF424C50BB403A4695A3E74F /* ReferenceTextEditorView.swift in Sources */,
 				F80CEB9C974CDCA1E6B64457 /* SQLiteDatabase.swift in Sources */,
 				EA08041C00D3DB2E8CB24ED5 /* ScratchpadCardBodyView.swift in Sources */,
+				3276824238A96F0C0E3A17E1 /* ScratchpadRichWebView.swift in Sources */,
 				ED6E56B2D46FD78A1439A293 /* SearchEngine.swift in Sources */,
 				CDA9DAB553EFBE9F5AD1633F /* SettingsView.swift in Sources */,
 				3270E37C0063379DF816899F /* SingleInstanceLock.swift in Sources */,
@@ -1004,6 +1015,7 @@
 				56D7D8D8F54B289078D581AC /* ReferenceTextEditorView.swift in Sources */,
 				A6C733F71677BACAB1669443 /* SQLiteDatabase.swift in Sources */,
 				7FBC8DE69CBEF4768DDDA43E /* ScratchpadCardBodyView.swift in Sources */,
+				6A2CB8E5770A036C215C8116 /* ScratchpadRichWebView.swift in Sources */,
 				75010FED4CBCE100B29C72C6 /* SearchEngine.swift in Sources */,
 				433BB96C8D7F4BC7317E7055 /* SettingsView.swift in Sources */,
 				D473E45377EB166D111CA8ED /* SingleInstanceLock.swift in Sources */,

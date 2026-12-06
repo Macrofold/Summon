@@ -120,7 +120,7 @@ public enum AIMessageContentParser {
     }
 
     public static func resolveFilePath(_ raw: String, workingDirectory: String) -> String {
-        var cleaned = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleaned = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if cleaned.hasPrefix("file://"), let url = URL(string: cleaned), url.isFileURL {
             return url.path
         }

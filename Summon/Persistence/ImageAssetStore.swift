@@ -342,7 +342,7 @@ public final class ImageAssetStore: @unchecked Sendable {
                 let decoded = self.decodeThumbnailFromDisk(url: url, bucket: bucket)
                 self.lock.lock()
                 if let decoded {
-                    self.thumbnailCache.setObject(decoded.image, forKey: cacheKey, cost: decoded.cost)
+                    self.thumbnailCache.setObject(decoded.image, forKey: keyString as NSString, cost: decoded.cost)
                     self.failedDecodeKeys.remove(keyString)
                 } else {
                     self.failedDecodeKeys.insert(keyString)

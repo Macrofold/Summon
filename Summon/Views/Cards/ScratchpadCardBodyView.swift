@@ -253,9 +253,9 @@ struct BlockMarkdownView: View {
     }
 }
 
-/// Native TextKit Markdown `NSTextView` supporting live shortcuts (`⌘B`, `⌘I`, `⌘U`, `⇧⌘X`, `⌘⇧D` timestamp),
-/// `⌘K` link popover priority over Overlay Quick-Jump, live rich-Markdown syntax styling while typing,
-/// and raw monospace mode when toggled (`EXP03`).
+/// Raw monospace Markdown `NSTextView` shown when the user toggles the Raw Markdown (`M↓`) button,
+/// supporting shortcuts (`⌘B`, `⌘I`, `⌘U`, `⇧⌘X`, `⌘⇧D` timestamp, `⌘K` link popover) and
+/// innermost-first `Escape` focus release (`EXP03`).
 final class MarkdownNSTextView: NSTextView {
     var onCommandKLink: ((_ selectedText: String, _ range: NSRange) -> Void)?
     var onEscapeReleaseFocus: (() -> Void)?
@@ -332,134 +332,12 @@ final class MarkdownNSTextView: NSTextView {
     }
 }
 
-/// Fast `< 1 ms` live Markdown text-storage highlighter for Rich Text editing mode.
-/// Preserves exact plain-text character offsets (never mutates string characters) so undo, cursor,
-/// selection, and `store.json` Markdown persistence remain 100% lossless.
-enum LiveMarkdownStyler {
-    private static let headingRegex = try! NSRegularExpression(pattern: "^(#{1,4})(\\s+)(.*)$", options: [.anchorsMatchLines])
-    private static let boldRegex = try! NSRegularExpression(pattern: "(\\*\\*|__)(?=\\S)(.+?)(?<=\\S)\\1", options: [])
-    private static let italicRegex = try! NSRegularExpression(pattern: "(?<![\\*_])([\\*_])(?=\\S)([^\\*_]+?)(?<=\\S)\\1(?![\\*_])", options: [])
-    private static let strikeRegex = try! NSRegularExpression(pattern: "(~~)(?=\\S)(.+?)(?<=\\S)\\1", options: [])
-    private static let inlineCodeRegex = try! NSRegularExpression(pattern: "(`)([^`\\n]+)(`)", options: [])
-    private static let blockquoteRegex = try! NSRegularExpression(pattern: "^(>\\s?)(.*)$", options: [.anchorsMatchLines])
-    private static let linkRegex = try! NSRegularExpression(pattern: "(\\[)([^\\]]+)(\\]\\()([^\\)]+)(\\))", options: [])
-
-    static func apply(
-        to textStorage: NSTextStorage,
-        rawMonospace: Bool,
-        foregroundColor: NSColor,
-        accentColor: NSColor,
-        fontSize: CGFloat,
-        targetRange: NSRange? = nil
-    ) {
-        let totalLength = textStorage.length
-        let fullRange = NSRange(location: 0, length: totalLength)
-        let activeRange: NSRange
-        if let targetRange,
-           targetRange.location >= 0,
-           targetRange.location + targetRange.length <= totalLength {
-            activeRange = targetRange
-        } else {
-            activeRange = fullRange
-        }
-        let baseFont = rawMonospace
-            ? NSFont.monospacedSystemFont(ofSize: max(11, fontSize - 0.5), weight: .regular)
-            : NSFont.systemFont(ofSize: fontSize, weight: .regular)
-
-        textStorage.beginEditing()
-        defer { textStorage.endEditing() }
-
-        textStorage.setAttributes([
-            .font: baseFont,
-            .foregroundColor: foregroundColor
-        ], range: activeRange)
-
-        guard !rawMonospace, activeRange.length > 0, totalLength <= 24_000 else { return }
-
-        let text = textStorage.string
-        let syntaxDimColor = foregroundColor.withAlphaComponent(0.32)
-        let boldFont = NSFont.systemFont(ofSize: fontSize, weight: .bold)
-        let italicFont = NSFontManager.shared.convert(baseFont, toHaveTrait: .italicFontMask)
-        let codeFont = NSFont.monospacedSystemFont(ofSize: max(10.5, fontSize - 1), weight: .regular)
-        let codeBg = foregroundColor.withAlphaComponent(0.09)
-
-        // Headings
-        for match in headingRegex.matches(in: text, range: activeRange) {
-            let level = match.range(at: 1).length
-            let scale: CGFloat = level == 1 ? 1.35 : (level == 2 ? 1.18 : 1.06)
-            let hFont = NSFont.systemFont(ofSize: fontSize * scale, weight: .bold)
-            textStorage.addAttribute(.font, value: hFont, range: match.range)
-            textStorage.addAttribute(.foregroundColor, value: syntaxDimColor, range: match.range(at: 1))
-        }
-
-        // Blockquotes
-        for match in blockquoteRegex.matches(in: text, range: activeRange) {
-            textStorage.addAttribute(.foregroundColor, value: syntaxDimColor, range: match.range(at: 1))
-            textStorage.addAttributes([
-                .foregroundColor: foregroundColor.withAlphaComponent(0.72),
-                .font: italicFont
-            ], range: match.range(at: 2))
-        }
-
-        // Bold
-        for match in boldRegex.matches(in: text, range: activeRange) {
-            textStorage.addAttribute(.font, value: boldFont, range: match.range(at: 2))
-            let openRange = NSRange(location: match.range.location, length: match.range(at: 1).length)
-            let closeRange = NSRange(location: match.range.location + match.range.length - match.range(at: 1).length, length: match.range(at: 1).length)
-            textStorage.addAttribute(.foregroundColor, value: syntaxDimColor, range: openRange)
-            textStorage.addAttribute(.foregroundColor, value: syntaxDimColor, range: closeRange)
-        }
-
-        // Italic
-        for match in italicRegex.matches(in: text, range: activeRange) {
-            textStorage.addAttribute(.font, value: italicFont, range: match.range(at: 2))
-            let openRange = NSRange(location: match.range.location, length: 1)
-            let closeRange = NSRange(location: match.range.location + match.range.length - 1, length: 1)
-            textStorage.addAttribute(.foregroundColor, value: syntaxDimColor, range: openRange)
-            textStorage.addAttribute(.foregroundColor, value: syntaxDimColor, range: closeRange)
-        }
-
-        // Strikethrough
-        for match in strikeRegex.matches(in: text, range: activeRange) {
-            textStorage.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: match.range(at: 2))
-            textStorage.addAttribute(.foregroundColor, value: foregroundColor.withAlphaComponent(0.55), range: match.range(at: 2))
-            let openRange = NSRange(location: match.range.location, length: 2)
-            let closeRange = NSRange(location: match.range.location + match.range.length - 2, length: 2)
-            textStorage.addAttribute(.foregroundColor, value: syntaxDimColor, range: openRange)
-            textStorage.addAttribute(.foregroundColor, value: syntaxDimColor, range: closeRange)
-        }
-
-        // Inline code
-        for match in inlineCodeRegex.matches(in: text, range: activeRange) {
-            textStorage.addAttributes([
-                .font: codeFont,
-                .backgroundColor: codeBg
-            ], range: match.range(at: 2))
-            textStorage.addAttribute(.foregroundColor, value: syntaxDimColor, range: match.range(at: 1))
-            textStorage.addAttribute(.foregroundColor, value: syntaxDimColor, range: match.range(at: 3))
-        }
-
-        // Links
-        for match in linkRegex.matches(in: text, range: activeRange) {
-            textStorage.addAttributes([
-                .foregroundColor: accentColor,
-                .underlineStyle: NSUnderlineStyle.single.rawValue
-            ], range: match.range(at: 2))
-            textStorage.addAttribute(.foregroundColor, value: syntaxDimColor, range: match.range(at: 1))
-            textStorage.addAttribute(.foregroundColor, value: syntaxDimColor, range: match.range(at: 3))
-            textStorage.addAttribute(.foregroundColor, value: syntaxDimColor, range: match.range(at: 4))
-            textStorage.addAttribute(.foregroundColor, value: syntaxDimColor, range: match.range(at: 5))
-        }
-    }
-}
-
+/// Raw Markdown monospace editor backing the `M↓` raw-source toggle on Scratchpad cards.
 struct MarkdownTextView: NSViewRepresentable {
     @Binding var markdown: String
     let isLocked: Bool
-    let rawMonospace: Bool
     let autoFocusOnMount: Bool
     let foregroundColor: NSColor
-    let accentColor: NSColor
     let fontSize: CGFloat
     let onFocusChanged: (Bool) -> Void
     let onCommandKLink: (_ selectedText: String, _ range: NSRange, _ textView: MarkdownNSTextView) -> Void
@@ -478,17 +356,16 @@ struct MarkdownTextView: NSViewRepresentable {
         scroll.borderType = .noBorder
 
         let tv = MarkdownNSTextView(frame: NSRect(x: 0, y: 0, width: 280, height: 180))
+        let monoFont = NSFont.monospacedSystemFont(ofSize: max(11, fontSize - 0.5), weight: .regular)
         tv.drawsBackground = false
-        tv.isRichText = !rawMonospace
+        tv.isRichText = false
         tv.importsGraphics = false
         tv.isAutomaticQuoteSubstitutionEnabled = false
         tv.isAutomaticDashSubstitutionEnabled = false
-        tv.isAutomaticLinkDetectionEnabled = rawMonospace
+        tv.isAutomaticLinkDetectionEnabled = true
         tv.usesFindBar = false
         tv.allowsUndo = true
-        tv.font = rawMonospace
-            ? NSFont.monospacedSystemFont(ofSize: max(11, fontSize - 0.5), weight: .regular)
-            : NSFont.systemFont(ofSize: fontSize)
+        tv.font = monoFont
         tv.textColor = foregroundColor
         tv.insertionPointColor = foregroundColor
         tv.textContainerInset = NSSize(width: 6, height: 6)
@@ -516,15 +393,6 @@ struct MarkdownTextView: NSViewRepresentable {
         tv.string = markdown
         tv.isEditable = !isLocked
         tv.isSelectable = true
-        if let storage = tv.textStorage {
-            LiveMarkdownStyler.apply(
-                to: storage,
-                rawMonospace: rawMonospace,
-                foregroundColor: foregroundColor,
-                accentColor: accentColor,
-                fontSize: fontSize
-            )
-        }
         scroll.documentView = tv
         context.coordinator.textView = tv
         onTextViewReady?(tv)
@@ -543,41 +411,20 @@ struct MarkdownTextView: NSViewRepresentable {
     func updateNSView(_ nsView: NSScrollView, context: Context) {
         context.coordinator.parent = self
         guard let tv = context.coordinator.textView else { return }
+        let monoFont = NSFont.monospacedSystemFont(ofSize: max(11, fontSize - 0.5), weight: .regular)
         tv.isEditable = !isLocked
-        tv.isRichText = !rawMonospace
+        tv.font = monoFont
+        tv.textColor = foregroundColor
         tv.insertionPointColor = foregroundColor
-        let modeOrStyleChanged = context.coordinator.lastRawMonospace != rawMonospace
-            || context.coordinator.lastFontSize != fontSize
-        context.coordinator.lastRawMonospace = rawMonospace
-        context.coordinator.lastFontSize = fontSize
 
         if tv.string != markdown && !context.coordinator.isUpdatingFromTyping {
             let savedSel = tv.selectedRange()
             tv.string = markdown
             let clamped = min(savedSel.location, (markdown as NSString).length)
             tv.setSelectedRange(NSRange(location: clamped, length: 0))
-            if let storage = tv.textStorage {
-                LiveMarkdownStyler.apply(
-                    to: storage,
-                    rawMonospace: rawMonospace,
-                    foregroundColor: foregroundColor,
-                    accentColor: accentColor,
-                    fontSize: fontSize
-                )
-            }
-        } else if modeOrStyleChanged, let storage = tv.textStorage {
-            LiveMarkdownStyler.apply(
-                to: storage,
-                rawMonospace: rawMonospace,
-                foregroundColor: foregroundColor,
-                accentColor: accentColor,
-                fontSize: fontSize
-            )
         }
         tv.typingAttributes = [
-            .font: rawMonospace
-                ? NSFont.monospacedSystemFont(ofSize: max(11, fontSize - 0.5), weight: .regular)
-                : NSFont.systemFont(ofSize: fontSize),
+            .font: monoFont,
             .foregroundColor: foregroundColor
         ]
     }
@@ -586,13 +433,9 @@ struct MarkdownTextView: NSViewRepresentable {
         var parent: MarkdownTextView
         weak var textView: MarkdownNSTextView?
         var isUpdatingFromTyping = false
-        var lastRawMonospace: Bool
-        var lastFontSize: CGFloat
 
         init(parent: MarkdownTextView) {
             self.parent = parent
-            self.lastRawMonospace = parent.rawMonospace
-            self.lastFontSize = parent.fontSize
         }
 
         func textDidBeginEditing(_ notification: Notification) {
@@ -606,23 +449,7 @@ struct MarkdownTextView: NSViewRepresentable {
         func textDidChange(_ notification: Notification) {
             guard let tv = textView else { return }
             isUpdatingFromTyping = true
-            let currentText = tv.string
-            if let storage = tv.textStorage {
-                // Scope live regex highlighting strictly to the edited paragraph for O(paragraph) keystroke latency.
-                let nsText = currentText as NSString
-                let sel = tv.selectedRange()
-                let safeLoc = min(max(0, sel.location), nsText.length)
-                let paraRange = nsText.paragraphRange(for: NSRange(location: safeLoc, length: 0))
-                LiveMarkdownStyler.apply(
-                    to: storage,
-                    rawMonospace: parent.rawMonospace,
-                    foregroundColor: parent.foregroundColor,
-                    accentColor: parent.accentColor,
-                    fontSize: parent.fontSize,
-                    targetRange: nsText.length > 500 ? paraRange : nil
-                )
-            }
-            parent.markdown = currentText
+            parent.markdown = tv.string
             isUpdatingFromTyping = false
         }
 
@@ -641,11 +468,12 @@ struct MarkdownTextView: NSViewRepresentable {
     }
 }
 
-/// On-canvas & Editor Rich-Markdown Scratchpad Card surface (`EXP03`) with:
-/// - Rich formatted Markdown by default (`MarkdownUI` rendering + live rich-styled editing on click)
-/// - Crisp Raw Markdown toggle button (`M↓`) in the compact action bar
-/// - 1-click Read-Only Lock (`🔒`), animated popping checkmark on Copy Markdown, and `⌘K` link popover
-/// - Zero destructive Clear button (users edit or delete text directly)
+/// On-canvas & Pinned Notion-like Rich-Markdown Scratchpad Card surface (`EXP03`):
+/// - Direct single-click rich-text editing powered by our shared offline TipTap (ProseMirror) bundle —
+///   zero double-click to edit, zero preview-vs-edit swap, zero raw `**`/`# ` syntax clutter in Rich mode.
+/// - 1-click Raw Markdown (`M↓`) toggle button to inspect or edit raw Markdown source directly.
+/// - 1-click Read-Only Lock (`🔒`), animated Copy Markdown checkmark, contextual formatting bar on focus,
+///   clickable inline checkboxes, editable tables, hover-copy code blocks, and `⌘K` link bar.
 struct ScratchpadCardBodyView: View {
     let card: Card
     let store: CanvasStore
@@ -653,22 +481,31 @@ struct ScratchpadCardBodyView: View {
     var showPermanentToolbar: Bool = false
 
     @State private var isFocused: Bool = false
-    @State private var isEditingRich: Bool = false
     @State private var showRawMarkdown: Bool = false
+    @State private var activeFormatting: ScratchpadActiveFormatting = ScratchpadActiveFormatting()
     @State private var copiedCheckmark: Bool = false
     @State private var copyResetTask: Task<Void, Never>? = nil
-    @State private var activeTextView: MarkdownNSTextView? = nil
-    @State private var linkPopoverState: (range: NSRange, label: String, url: String)? = nil
+    @State private var webController = ScratchpadWebEditorController()
+    @State private var activeRawTextView: MarkdownNSTextView? = nil
+    @State private var linkPopoverState: (rawRange: NSRange?, label: String, url: String)? = nil
     @FocusState private var isLinkFieldFocused: Bool
     @Environment(\.resolvedTheme) private var theme
 
+    private var liveCard: Card {
+        store.cardsById[card.id] ?? card
+    }
+
     private var payload: ScratchpadPayload {
-        store.cardsById[card.id]?.typePayload.scratchpadPayload ?? card.typePayload.scratchpadPayload ?? ScratchpadPayload()
+        liveCard.typePayload.scratchpadPayload ?? ScratchpadPayload()
+    }
+
+    private var resolvedCardColors: (backgroundHex: String, foregroundHex: String) {
+        liveCard.resolvedColors(for: theme)
     }
 
     var body: some View {
         let locked = payload.isLocked
-        let shouldShowEditor = showRawMarkdown || (!locked && (isEditingRich || isFocused || payload.markdown.isEmpty))
+        let fontSize = 12.5 * store.settings.readingTextScale.multiplier
 
         VStack(spacing: 0) {
             // Compact Scratchpad action bar (Read-Only Lock, Copy Markdown with animated checkmark, Raw Markdown toggle)
@@ -677,8 +514,9 @@ struct ScratchpadCardBodyView: View {
                     var next = payload
                     next.isLocked.toggle()
                     if next.isLocked {
-                        isEditingRich = false
                         isFocused = false
+                        linkPopoverState = nil
+                        webController.blur()
                     }
                     store.updateCardTypePayload(cardId: card.id, typePayload: .scratchpad(next))
                 } label: {
@@ -698,7 +536,7 @@ struct ScratchpadCardBodyView: View {
                         guard !Task.isCancelled else { return }
                         copiedCheckmark = false
                     }
-                    let label = card.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let label = liveCard.title.trimmingCharacters(in: .whitespacesAndNewlines)
                     store.showToast(label.isEmpty ? "Copied Scratchpad" : "Copied “\(label)”")
                 } label: {
                     Image(systemName: copiedCheckmark ? "checkmark" : "doc.on.doc")
@@ -711,10 +549,8 @@ struct ScratchpadCardBodyView: View {
                 .summonTooltip(copiedCheckmark ? "Copied!" : "Copy Markdown")
 
                 Button {
+                    linkPopoverState = nil
                     showRawMarkdown.toggle()
-                    if showRawMarkdown {
-                        isEditingRich = true
-                    }
                 } label: {
                     HStack(spacing: 1.5) {
                         Text("M")
@@ -732,8 +568,8 @@ struct ScratchpadCardBodyView: View {
                 }
                 .buttonStyle(.plain)
                 .summonTooltip(
-                    showRawMarkdown ? "Switch to Rich Text" : "Show Raw Markdown",
-                    subtitle: showRawMarkdown ? "Render formatted headings, lists & tables" : "Inspect and edit raw Markdown syntax"
+                    showRawMarkdown ? "Switch to Rich Text" : "Switch to Raw Markdown",
+                    subtitle: showRawMarkdown ? "Edit formatted headings, checkboxes & tables directly" : "View and edit raw Markdown syntax"
                 )
 
                 Spacer()
@@ -751,27 +587,65 @@ struct ScratchpadCardBodyView: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 3.5)
 
-            // Contextual Formatting Toolbar (shown when actively editing & unlocked)
+            // Calm Contextual Formatting Toolbar (shown only while focused & unlocked)
             if !locked && (showPermanentToolbar || isFocused) {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 4) {
-                        toolbarBtn("H2") { activeTextView?.prefixCurrentLine(with: "## ") }
-                        toolbarBtn("B") { activeTextView?.wrapSelection(prefix: "**", suffix: "**") }
-                        toolbarBtn("I") { activeTextView?.wrapSelection(prefix: "*", suffix: "*") }
-                        toolbarBtn("S") { activeTextView?.wrapSelection(prefix: "~~", suffix: "~~") }
-                        toolbarBtn("•") { activeTextView?.prefixCurrentLine(with: "- ") }
-                        toolbarBtn("1.") { activeTextView?.prefixCurrentLine(with: "1. ") }
-                        toolbarBtn("☑") { activeTextView?.prefixCurrentLine(with: "- [ ] ") }
-                        toolbarBtn("<>") { activeTextView?.wrapSelection(prefix: "`", suffix: "`") }
-                        toolbarBtn("Link") {
-                            if let tv = activeTextView {
-                                let sel = tv.selectedRange()
-                                let txt = (tv.string as NSString).substring(with: sel)
-                                linkPopoverState = (sel, txt, "https://")
-                            }
+                    HStack(spacing: 3.5) {
+                        toolbarBtn("H1", active: !showRawMarkdown && activeFormatting.h1, tooltip: "Heading 1 (# )") {
+                            runToolbarAction(rich: "h1", rawPrefix: "# ")
                         }
-                        toolbarBtn("Table") {
-                            activeTextView?.insertText("\n| Key | Action |\n| --- | --- |\n| ⌘K | Quick-Jump |\n", replacementRange: activeTextView?.selectedRange() ?? NSRange(location: 0, length: 0))
+                        toolbarBtn("H2", active: !showRawMarkdown && activeFormatting.h2, tooltip: "Heading 2 (## )") {
+                            runToolbarAction(rich: "h2", rawPrefix: "## ")
+                        }
+                        toolbarBtn("H3", active: !showRawMarkdown && activeFormatting.h3, tooltip: "Heading 3 (### )") {
+                            runToolbarAction(rich: "h3", rawPrefix: "### ")
+                        }
+                        toolbarBtn("B", active: !showRawMarkdown && activeFormatting.bold, tooltip: "Bold (⌘B)") {
+                            runToolbarAction(rich: "bold", rawWrap: ("**", "**"))
+                        }
+                        toolbarBtn("I", active: !showRawMarkdown && activeFormatting.italic, tooltip: "Italic (⌘I)") {
+                            runToolbarAction(rich: "italic", rawWrap: ("*", "*"))
+                        }
+                        toolbarBtn("U", active: !showRawMarkdown && activeFormatting.underline, tooltip: "Underline (⌘U)") {
+                            runToolbarAction(rich: "underline", rawWrap: ("<u>", "</u>"))
+                        }
+                        toolbarBtn("S", active: !showRawMarkdown && activeFormatting.strike, tooltip: "Strikethrough (⇧⌘X)") {
+                            runToolbarAction(rich: "strike", rawWrap: ("~~", "~~"))
+                        }
+                        toolbarBtn("•", active: !showRawMarkdown && activeFormatting.bulletList, tooltip: "Bullet List (⇧⌘8)") {
+                            runToolbarAction(rich: "bulletList", rawPrefix: "- ")
+                        }
+                        toolbarBtn("1.", active: !showRawMarkdown && activeFormatting.orderedList, tooltip: "Numbered List (⇧⌘7)") {
+                            runToolbarAction(rich: "orderedList", rawPrefix: "1. ")
+                        }
+                        toolbarBtn("☑", active: !showRawMarkdown && activeFormatting.taskList, tooltip: "Checkbox List (⇧⌘9)") {
+                            runToolbarAction(rich: "taskList", rawPrefix: "- [ ] ")
+                        }
+                        toolbarBtn("<>", active: !showRawMarkdown && activeFormatting.code, tooltip: "Inline Code (⌘E)") {
+                            runToolbarAction(rich: "code", rawWrap: ("`", "`"))
+                        }
+                        toolbarBtn("Code", active: !showRawMarkdown && activeFormatting.codeBlock, tooltip: "Code Block (```)") {
+                            runToolbarAction(rich: "codeBlock", rawInsert: "\n```\n\n```\n")
+                        }
+                        toolbarBtn("Quote", active: !showRawMarkdown && activeFormatting.blockquote, tooltip: "Quote (> )") {
+                            runToolbarAction(rich: "blockquote", rawPrefix: "> ")
+                        }
+                        toolbarBtn("Link", active: !showRawMarkdown && activeFormatting.link, tooltip: "Insert / Edit Link (⌘K)") {
+                            openLinkPopover()
+                        }
+                        toolbarBtn("Table", active: !showRawMarkdown && activeFormatting.inTable, tooltip: "Insert 2×2 Table") {
+                            runToolbarAction(rich: "table", rawInsert: "\n| Column 1 | Column 2 |\n| --- | --- |\n|  |  |\n")
+                        }
+                        if !showRawMarkdown && activeFormatting.inTable {
+                            toolbarBtn("+Row", active: false, tooltip: "Add table row below") {
+                                webController.runCommand("addRowAfter")
+                            }
+                            toolbarBtn("+Col", active: false, tooltip: "Add table column right") {
+                                webController.runCommand("addColumnAfter")
+                            }
+                            toolbarBtn("✕Tbl", active: false, tooltip: "Delete table") {
+                                webController.runCommand("deleteTable")
+                            }
                         }
                     }
                     .padding(.horizontal, 8)
@@ -785,7 +659,7 @@ struct ScratchpadCardBodyView: View {
                 HStack(spacing: 6) {
                     TextField("URL (https://…)", text: Binding(
                         get: { linkState.url },
-                        set: { linkPopoverState = (linkState.range, linkState.label, $0) }
+                        set: { linkPopoverState = (linkState.rawRange, linkState.label, $0) }
                     ))
                     .textFieldStyle(.roundedBorder)
                     .controlSize(.small)
@@ -793,10 +667,20 @@ struct ScratchpadCardBodyView: View {
                     .onAppear { isLinkFieldFocused = true }
                     .onSubmit { insertPendingLink(linkState) }
                     .onExitCommand { linkPopoverState = nil }
-                    Button("Insert") {
+
+                    Button("Apply") {
                         insertPendingLink(linkState)
                     }
                     .controlSize(.small)
+
+                    if !showRawMarkdown && activeFormatting.link {
+                        Button("Remove") {
+                            webController.applyLink(url: "")
+                            linkPopoverState = nil
+                        }
+                        .controlSize(.small)
+                    }
+
                     Button("Cancel") { linkPopoverState = nil }
                         .controlSize(.small)
                 }
@@ -805,13 +689,13 @@ struct ScratchpadCardBodyView: View {
                 .background(foregroundColor.opacity(0.07))
             }
 
-            // Body: Rich Markdown by default (`MarkdownUI`), switching seamlessly to live-styled editor on click,
-            // or raw monospace Markdown when Raw Markdown toggle is on.
-            if shouldShowEditor {
+            // Body: Direct Notion-like TipTap Rich Editor by default (zero double-click, zero mode swap),
+            // or raw monospace Markdown editor when the Raw Markdown (`M↓`) toggle is active.
+            if showRawMarkdown {
                 ZStack(alignment: .topLeading) {
                     if payload.markdown.isEmpty {
-                        Text(showRawMarkdown ? "Type Markdown…" : "Start typing…")
-                            .font(.system(size: 12.5, design: showRawMarkdown ? .monospaced : .default))
+                        Text("Type raw Markdown…")
+                            .font(.system(size: max(11, fontSize - 0.5), design: .monospaced))
                             .foregroundStyle(foregroundColor.opacity(0.38))
                             .padding(.horizontal, 11)
                             .padding(.vertical, 7)
@@ -827,73 +711,92 @@ struct ScratchpadCardBodyView: View {
                             }
                         ),
                         isLocked: locked,
-                        rawMonospace: showRawMarkdown,
-                        autoFocusOnMount: isEditingRich || store.pendingScratchpadFocusCardId == card.id,
+                        autoFocusOnMount: !locked,
                         foregroundColor: NSColor(foregroundColor),
-                        accentColor: NSColor(theme.accent),
-                        fontSize: 12.5,
+                        fontSize: fontSize,
                         onFocusChanged: { focused in
                             isFocused = focused
-                            if !focused && !showRawMarkdown && !payload.markdown.isEmpty {
-                                isEditingRich = false
+                            if focused {
+                                store.focusSurface(.card(card.id))
                             }
                         },
                         onCommandKLink: { selText, range, tv in
-                            activeTextView = tv
+                            activeRawTextView = tv
                             linkPopoverState = (range, selText, "https://")
                         },
                         onTextViewReady: { tv in
                             DispatchQueue.main.async {
-                                activeTextView = tv
-                                if store.pendingScratchpadFocusCardId == card.id {
-                                    store.pendingScratchpadFocusCardId = nil
-                                    isEditingRich = true
-                                    tv.window?.makeFirstResponder(tv)
-                                }
+                                activeRawTextView = tv
                             }
                         }
                     )
                 }
             } else {
-                ScrollView {
-                    Group {
-                        if payload.markdown.isEmpty {
-                            Text(locked ? "Locked empty note" : "Click to start writing…")
-                                .font(.system(size: 12.5))
-                                .foregroundStyle(foregroundColor.opacity(0.45))
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        } else {
-                            SummonMarkdownView(
-                                markdown: payload.markdown,
-                                foregroundColor: foregroundColor,
-                                accentColor: theme.accent,
-                                fontSize: 12.5,
-                                showCodeBlockHeaders: false
-                            )
+                ScratchpadRichWebViewRepresentable(
+                    markdown: payload.markdown,
+                    isLocked: locked,
+                    backgroundHex: resolvedCardColors.backgroundHex,
+                    foregroundHex: resolvedCardColors.foregroundHex,
+                    accentHex: ColorPalette.hexString(from: theme.accent),
+                    isDark: theme.isDark,
+                    fontSize: fontSize,
+                    autoFocusOnMount: store.pendingScratchpadFocusCardId == card.id,
+                    controller: webController,
+                    onMarkdownChanged: { newMd in
+                        guard !payload.isLocked else { return }
+                        var next = payload
+                        if next.markdown != newMd {
+                            next.markdown = newMd
+                            store.updateCardTypePayload(cardId: card.id, typePayload: .scratchpad(next))
                         }
+                    },
+                    onFocusChanged: { focused in
+                        isFocused = focused
+                        if focused {
+                            store.focusSurface(.card(card.id))
+                        }
+                    },
+                    onActiveFormattingChanged: { nextActive in
+                        if activeFormatting != nextActive {
+                            activeFormatting = nextActive
+                        }
+                    },
+                    onOpenLinkPopover: { selectedText, existingHref in
+                        linkPopoverState = (nil, selectedText, existingHref.isEmpty ? "https://" : existingHref)
+                    },
+                    onCopyCodeBlock: { codeText in
+                        _ = store.clipboard.publishPlainText(codeText)
+                        store.showToast("Copied code block")
+                    },
+                    onInteractionStart: {
+                        store.focusSurface(.card(card.id))
+                    },
+                    onEscapeReleaseFocus: {
+                        isFocused = false
+                        linkPopoverState = nil
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .frame(maxWidth: .infinity, minHeight: 80, alignment: .topLeading)
-                    .contentShape(Rectangle())
-                }
-                .onTapGesture {
-                    guard !locked else { return }
-                    isEditingRich = true
-                }
+                )
             }
         }
         .onAppear {
             if store.pendingScratchpadFocusCardId == card.id {
-                isEditingRich = true
+                store.pendingScratchpadFocusCardId = nil
+                if !showRawMarkdown && !locked {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                        webController.focusEnd()
+                    }
+                }
             }
         }
         .onChange(of: store.pendingScratchpadFocusCardId) { _, targetId in
             if targetId == card.id {
-                isEditingRich = true
-                if let tv = activeTextView {
-                    store.pendingScratchpadFocusCardId = nil
-                    tv.window?.makeFirstResponder(tv)
+                store.pendingScratchpadFocusCardId = nil
+                if showRawMarkdown {
+                    if let tv = activeRawTextView {
+                        tv.window?.makeFirstResponder(tv)
+                    }
+                } else if !locked {
+                    webController.focusEnd()
                 }
             }
         }
@@ -904,31 +807,80 @@ struct ScratchpadCardBodyView: View {
     }
 
     @ViewBuilder
-    private func toolbarBtn(_ title: String, action: @escaping () -> Void) -> some View {
+    private func toolbarBtn(
+        _ title: String,
+        active: Bool,
+        tooltip: String,
+        action: @escaping () -> Void
+    ) -> some View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                .foregroundStyle(foregroundColor.opacity(0.88))
+                .foregroundStyle(active ? theme.accentText : foregroundColor.opacity(0.88))
                 .padding(.horizontal, 5)
                 .padding(.vertical, 2)
-                .background(RoundedRectangle(cornerRadius: 4).fill(foregroundColor.opacity(0.08)))
+                .background(
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(active ? theme.accent : foregroundColor.opacity(0.08))
+                )
         }
         .buttonStyle(.plain)
+        .summonTooltip(tooltip)
     }
 
-    private func insertPendingLink(_ linkState: (range: NSRange, label: String, url: String)) {
-        let trimmedURL = linkState.url.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedURL.isEmpty, let tv = activeTextView else {
-            linkPopoverState = nil
-            return
+    private func runToolbarAction(
+        rich: String,
+        rawPrefix: String? = nil,
+        rawWrap: (String, String)? = nil,
+        rawInsert: String? = nil
+    ) {
+        if showRawMarkdown {
+            guard let tv = activeRawTextView else { return }
+            if let rawPrefix {
+                tv.prefixCurrentLine(with: rawPrefix)
+            } else if let rawWrap {
+                tv.wrapSelection(prefix: rawWrap.0, suffix: rawWrap.1)
+            } else if let rawInsert {
+                tv.insertText(rawInsert, replacementRange: tv.selectedRange())
+            }
+        } else {
+            webController.runCommand(rich)
         }
-        let maxLen = (tv.string as NSString).length
-        let safeLoc = min(max(0, linkState.range.location), maxLen)
-        let safeLen = min(max(0, linkState.range.length), maxLen - safeLoc)
-        let safeRange = NSRange(location: safeLoc, length: safeLen)
-        let label = linkState.label.isEmpty ? trimmedURL : linkState.label
-        tv.insertText("[\(label)](\(trimmedURL))", replacementRange: safeRange)
-        linkPopoverState = nil
-        tv.window?.makeFirstResponder(tv)
+    }
+
+    private func openLinkPopover() {
+        if showRawMarkdown {
+            if let tv = activeRawTextView {
+                let sel = tv.selectedRange()
+                let txt = (tv.string as NSString).substring(with: sel)
+                linkPopoverState = (sel, txt, "https://")
+            }
+        } else {
+            webController.requestLinkSelection { selectedText, existingHref in
+                linkPopoverState = (nil, selectedText, existingHref.isEmpty ? "https://" : existingHref)
+            }
+        }
+    }
+
+    private func insertPendingLink(_ linkState: (rawRange: NSRange?, label: String, url: String)) {
+        let trimmedURL = linkState.url.trimmingCharacters(in: .whitespacesAndNewlines)
+        if showRawMarkdown {
+            guard !trimmedURL.isEmpty, let tv = activeRawTextView else {
+                linkPopoverState = nil
+                return
+            }
+            let baseRange = linkState.rawRange ?? tv.selectedRange()
+            let maxLen = (tv.string as NSString).length
+            let safeLoc = min(max(0, baseRange.location), maxLen)
+            let safeLen = min(max(0, baseRange.length), maxLen - safeLoc)
+            let safeRange = NSRange(location: safeLoc, length: safeLen)
+            let label = linkState.label.isEmpty ? trimmedURL : linkState.label
+            tv.insertText("[\(label)](\(trimmedURL))", replacementRange: safeRange)
+            linkPopoverState = nil
+            tv.window?.makeFirstResponder(tv)
+        } else {
+            webController.applyLink(url: trimmedURL, fallbackLabel: linkState.label.isEmpty ? nil : linkState.label)
+            linkPopoverState = nil
+        }
     }
 }

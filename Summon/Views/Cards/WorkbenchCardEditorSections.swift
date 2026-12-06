@@ -67,7 +67,7 @@ private struct ScratchpadEditorSection: View {
             }
             .toggleStyle(.switch)
 
-            Text("Edit notes directly on the canvas card — toggle Raw Markdown anytime from the card bar.")
+            Text("Edit rich text directly on the canvas card — use the M↓ button on the card bar anytime to switch to raw Markdown.")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
 

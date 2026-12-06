@@ -8,6 +8,7 @@ Summon builds on the following open-source libraries. Full license texts are inc
 | --- | --- | --- |
 | [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) | MIT | Native VT100/xterm terminal emulator powering embedded Terminal and AI Quick Chat cards (Direct edition) |
 | [MarkdownUI](https://github.com/gonzalezreal/swift-markdown-ui) | MIT | Native SwiftUI GitHub-Flavored Markdown renderer for AI chat and task responses |
+| [TipTap / ProseMirror](https://github.com/ueberdosis/tiptap) & [marked](https://github.com/markedjs/marked) | MIT | Offline bundled Notion-like rich-text Scratchpad editor hosted in `WKWebView` (`scratchpad-editor.html`) |
 
 *(All other macOS frameworks are Apple system SDKs: AppKit, SwiftUI, WebKit, Carbon, CryptoKit, StoreKit, AuthenticationServices, ServiceManagement, Security, Network, ImageIO, UniformTypeIdentifiers, Speech, AVFAudio, AVFoundation, QuickLookUI, libsqlite3.)*
 
@@ -18,7 +19,7 @@ Summon builds on the following open-source libraries. Full license texts are inc
 | [Electron](https://github.com/electron/electron) | MIT | Cross-platform desktop shell & native window management |
 | [React & React DOM](https://github.com/facebook/react) | MIT | Overlay and Settings UI rendering |
 | [Zustand](https://github.com/pmndrs/zustand) | MIT | Atomic renderer store mirror |
-| [TipTap / ProseMirror](https://github.com/ueberdosis/tiptap) | MIT | Rich inline `@`-reference snippet editor |
+| [TipTap / ProseMirror](https://github.com/ueberdosis/tiptap) & [marked](https://github.com/markedjs/marked) | MIT | Rich inline `@`-reference snippet editor and Notion-like Scratchpad Markdown editor |
 | [@tanstack/react-virtual](https://github.com/TanStack/virtual) | MIT | Virtualized 3,000+ card Master List |
 | [xterm.js](https://github.com/xtermjs/xterm.js) | MIT | Terminal emulation in Windows renderer |
 | [node-pty](https://github.com/microsoft/node-pty) | MIT | Windows ConPTY pseudoterminal integration |

@@ -651,6 +651,23 @@ final class Wave3WorkbenchTests: XCTestCase {
         XCTAssertTrue(expiredWithPermanent.hasLocalPro)
     }
 
+    @MainActor
+    func testOfflineScratchpadTipTapBundlePresentAndSafeJSONEncoding() throws {
+        let bundleURL = try XCTUnwrap(
+            Bundle.main.url(forResource: "scratchpad-editor", withExtension: "html"),
+            "Offline Notion-like Scratchpad TipTap bundle must be embedded in the app bundle"
+        )
+        let html = try String(contentsOf: bundleURL, encoding: .utf8)
+        XCTAssertTrue(html.contains("default-src 'none'"), "Offline Scratchpad bundle must enforce strict offline CSP")
+        XCTAssertTrue(html.contains("summonScratchpad"), "Offline Scratchpad bundle must expose JS bridge")
+
+        let encoded = try XCTUnwrap(ScratchpadWebEditorController.jsonLiteral("line1\u{2028}line2\u{2029}\"quote\""))
+        XCTAssertFalse(encoded.contains("\u{2028}"))
+        XCTAssertFalse(encoded.contains("\u{2029}"))
+        XCTAssertTrue(encoded.contains("\\u2028"))
+        XCTAssertTrue(encoded.contains("\\u2029"))
+    }
+
     private func trySuccess<T, E>(_ result: Result<T, E>) -> Bool {
         if case .success = result { return true }
         return false

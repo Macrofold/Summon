@@ -836,7 +836,7 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
                     if textView.hasMarkedText() {
                         return event
                     }
-                    // Innermost-first Escape for inline Scratchpad editor: let it release focus / dismiss link bar first
+                    // Innermost-first Escape for inline Scratchpad editor (Raw mode): let it release focus / dismiss link bar first
                     if textView is MarkdownNSTextView {
                         return event
                     }
@@ -844,6 +844,10 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
                     if textView.isFieldEditor && !self.store.hasActiveModalOrPopover && self.store.editingCardId == nil {
                         return event
                     }
+                }
+                // Innermost-first Escape for inline Notion-style Scratchpad TipTap editor: let JS blur & release focus first
+                if ScratchpadRichWebView.isFirstResponderInsideScratchpadWebView(self.panel?.firstResponder) {
+                    return event
                 }
                 if self.handleEscapeCommand() {
                     return nil

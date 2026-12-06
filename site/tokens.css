@@ -1,0 +1,539 @@
+/* Summon — generated from tokens.json */
+:root, [data-theme="summon"] {
+  --lumen-page: #ffffff; /* Page ground of the Lumen theme (Everything tab). */
+  --lumen-text: #0e0f12; /* Headline first line, body and wordmark on the `lumen-page`. */
+  --lumen-subtext: #5b6070; /* Pitch, nav links, unselected tab labels and the caption under a card, on the `lumen-page`. */
+  --lumen-rule: #e1e3e8; /* Tab outlines and hairlines on the `lumen-page`. Decorative: the tab label carries the meaning. */
+  --lumen-cta: #0e0f12; /* Fill of the page button (Get Summon) in the Lumen theme. */
+  --lumen-oncta: #ffffff; /* Label on a `lumen-cta` fill. */
+  --lumen-word: #7b8094; /* Second line of a headline on `lumen-page` when foil text is not used; display sizes only (24px and up). */
+  --lumen-tabink: #14213d; /* Label of the Everything tab while hovered or selected, over its effect. */
+  --lumen-card: #ffffff; /* Card and HUD surface in the Lumen theme. */
+  --lumen-ink: #0e0f12; /* Text on `lumen-card` and `lumen-tint`. */
+  --lumen-muted: #5b6070; /* Type label, tag, meta and placeholder text on `lumen-card` and `lumen-tint`. */
+  --lumen-line: #e1e3e8; /* Card border and the hairlines inside a card. Decorative. */
+  --lumen-accent: #0e0f12; /* Run and send buttons, your own chat bubble, Run all, and New card on the HUD. */
+  --lumen-onaccent: #ffffff; /* Label and icon on a `lumen-accent` fill. */
+  --lumen-icon: #4b55c8; /* Type icon, variable pill, step number, checked box and list-row icon on `lumen-card` and `lumen-tint`. */
+  --lumen-tint: #f5f6f8; /* Wells inside a card: snippet box, input, dropdown, list row, file tile. */
+  --lumen-veil: rgba(232,236,243,0.5); /* Wash over the desktop while Summon is open in the Lumen theme, with a 1.5px blur. */
+  --life-page: #fbf4ec; /* Top stop of the Golden Hour page gradient (180deg, 0%) and its flat fallback. */
+  --life-pagemid: #f5e4dc; /* Middle stop of the Golden Hour page gradient, at 52%. */
+  --life-pageend: #ece2ec; /* Bottom stop of the Golden Hour page gradient, at 100%. */
+  --life-text: #3a1f2b; /* Headline first line, body and wordmark on the `life-page` gradient. */
+  --life-subtext: #75505e; /* Pitch, nav links, unselected tab labels and the caption under a card, on the `life-page` gradient. */
+  --life-rule: #ebddd3; /* Tab outlines and hairlines on the `life-page` gradient. Decorative: the tab label carries the meaning. */
+  --life-cta: #d9480f; /* Fill of the page button (Get Summon) in the Golden Hour theme. */
+  --life-oncta: #ffffff; /* Label on a `life-cta` fill. Source pair is 4.3:1, under the 4.5:1 floor; kept exact. */
+  --life-word: #d9480f; /* The headline word ("game plan.") on the `life-page` gradient; display sizes only (24px and up). */
+  --life-tabink: #5a1f12; /* Label of the Life tab while hovered or selected, over its effect. */
+  --life-card: #ffffff; /* Card and HUD surface in the Golden Hour theme. */
+  --life-ink: #3a1f2b; /* Text on `life-card` and `life-tint`. */
+  --life-muted: #75505e; /* Type label, tag, meta and placeholder text on `life-card` and `life-tint`. */
+  --life-line: #ebddd3; /* Card border and the hairlines inside a card. Decorative. */
+  --life-accent: #d9480f; /* Run and send buttons, your own chat bubble, Run all, and New card on the HUD. */
+  --life-onaccent: #ffffff; /* Label and icon on a `life-accent` fill. Source pair is 4.3:1, under the 4.5:1 floor; kept exact. */
+  --life-icon: #e4572e; /* Type icon, variable pill, step number, checked box and list-row icon on `life-card` and `life-tint`. As small text (variable pill, step number) the source pair is 3.5:1, under the 4.5:1 floor; kept exact. */
+  --life-tint: #fff6ef; /* Wells inside a card: snippet box, input, dropdown, list row, file tile. */
+  --life-veil: rgba(248,240,234,0.28); /* Wash over the desktop while Summon is open in the Golden Hour theme, with a 1.5px blur. */
+  --builder-page: #f7f8fa; /* Page ground of the Gridline theme (Builder tab). */
+  --builder-text: #0b1020; /* Headline first line, body and wordmark on the `builder-page`. */
+  --builder-subtext: #4b5568; /* Pitch, nav links, unselected tab labels and the caption under a card, on the `builder-page`. */
+  --builder-rule: #d5dae3; /* Tab outlines and hairlines on the `builder-page`. Decorative: the tab label carries the meaning. */
+  --builder-cta: #2b5bff; /* Fill of the page button (Get Summon) in the Gridline theme. */
+  --builder-oncta: #ffffff; /* Label on a `builder-cta` fill. */
+  --builder-word: #2b5bff; /* The headline word ("command center.") on the `builder-page`; display sizes only (24px and up). */
+  --builder-tabink: #0b1020; /* Label of the Builder tab while hovered or selected, over its effect. */
+  --builder-card: #ffffff; /* Card and HUD surface in the Gridline theme. */
+  --builder-ink: #0b1020; /* Text on `builder-card` and `builder-tint`. */
+  --builder-muted: #4b5568; /* Type label, tag, meta and placeholder text on `builder-card` and `builder-tint`. */
+  --builder-line: #d5dae3; /* Card border and the hairlines inside a card. Decorative. */
+  --builder-accent: #2b5bff; /* Run and send buttons, your own chat bubble, Run all, and New card on the HUD. */
+  --builder-onaccent: #ffffff; /* Label and icon on a `builder-accent` fill. */
+  --builder-icon: #2b5bff; /* Type icon, variable pill, step number, checked box and list-row icon on `builder-card` and `builder-tint`. */
+  --builder-tint: #f1f4f9; /* Wells inside a card: snippet box, input, dropdown, list row, file tile. */
+  --builder-veil: rgba(228,233,241,0.5); /* Wash over the desktop while Summon is open in the Gridline theme, with a 1.5px blur. */
+  --marketer-page: #2747f5; /* Page ground of the Billboard theme (Marketer tab). */
+  --marketer-text: #ffffff; /* Headline first line, body and wordmark on the `marketer-page`. */
+  --marketer-subtext: #dce2ff; /* Pitch, nav links, unselected tab labels and the caption under a card, on the `marketer-page`. */
+  --marketer-rule: #8fa0ff; /* Tab outlines and hairlines on the `marketer-page`. Decorative: the tab label carries the meaning. */
+  --marketer-cta: #ffd84d; /* Fill of the page button (Get Summon) in the Billboard theme. */
+  --marketer-oncta: #111218; /* Label on a `marketer-cta` fill. */
+  --marketer-word: #ffd84d; /* The headline word ("brand voice.") on the `marketer-page`; display sizes only (24px and up). */
+  --marketer-tabink: #ffffff; /* Label of the Marketer tab while hovered or selected, over its effect. */
+  --marketer-card: #ffffff; /* Card and HUD surface in the Billboard theme. */
+  --marketer-ink: #111218; /* Text on `marketer-card` and `marketer-tint`. */
+  --marketer-muted: #4a4e5c; /* Type label, tag, meta and placeholder text on `marketer-card` and `marketer-tint`. */
+  --marketer-line: #d9ddf0; /* Card border and the hairlines inside a card. Decorative. */
+  --marketer-accent: #2747f5; /* Run and send buttons, your own chat bubble, Run all, and New card on the HUD. */
+  --marketer-onaccent: #ffffff; /* Label and icon on a `marketer-accent` fill. */
+  --marketer-icon: #2747f5; /* Type icon, variable pill, step number, checked box and list-row icon on `marketer-card` and `marketer-tint`. */
+  --marketer-tint: #f1f3ff; /* Wells inside a card: snippet box, input, dropdown, list row, file tile. */
+  --marketer-veil: rgba(20,35,140,0.4); /* Wash over the desktop while Summon is open in the Billboard theme, with a 1.5px blur. */
+  --designer-page: #fbf9f6; /* Page ground of the Gallery theme (Designer tab). */
+  --designer-text: #1b1b1f; /* Headline first line, body and wordmark on the `designer-page`. */
+  --designer-subtext: #5b5a60; /* Pitch, nav links, unselected tab labels and the caption under a card, on the `designer-page`. */
+  --designer-rule: #e7e3dc; /* Tab outlines and hairlines on the `designer-page`. Decorative: the tab label carries the meaning. */
+  --designer-cta: #1b1b1f; /* Fill of the page button (Get Summon) in the Gallery theme. */
+  --designer-oncta: #ffffff; /* Label on a `designer-cta` fill. */
+  --designer-word: #3d3bf3; /* The headline word ("taste.") on the `designer-page`; display sizes only (24px and up). */
+  --designer-tabink: #1b1b1f; /* Label of the Designer tab while hovered or selected, over its effect. */
+  --designer-card: #ffffff; /* Card and HUD surface in the Gallery theme. */
+  --designer-ink: #1b1b1f; /* Text on `designer-card` and `designer-tint`. */
+  --designer-muted: #5b5a60; /* Type label, tag, meta and placeholder text on `designer-card` and `designer-tint`. */
+  --designer-line: #e7e3dc; /* Card border and the hairlines inside a card. Decorative. */
+  --designer-accent: #1b1b1f; /* Run and send buttons, your own chat bubble, Run all, and New card on the HUD. */
+  --designer-onaccent: #ffffff; /* Label and icon on a `designer-accent` fill. */
+  --designer-icon: #3d3bf3; /* Type icon, variable pill, step number, checked box and list-row icon on `designer-card` and `designer-tint`. */
+  --designer-tint: #f6f3ee; /* Wells inside a card: snippet box, input, dropdown, list row, file tile. */
+  --designer-veil: rgba(251,249,246,0.3); /* Wash over the desktop while Summon is open in the Gallery theme, with a 1.5px blur. */
+  --seller-page: #eaf2ff; /* Page ground of the Daylight theme (Seller tab). */
+  --seller-text: #14213d; /* Headline first line, body and wordmark on the `seller-page`. */
+  --seller-subtext: #4a5878; /* Pitch, nav links, unselected tab labels and the caption under a card, on the `seller-page`. */
+  --seller-rule: #dce6f6; /* Tab outlines and hairlines on the `seller-page`. Decorative: the tab label carries the meaning. */
+  --seller-cta: #1f5fe0; /* Fill of the page button (Get Summon) in the Daylight theme. */
+  --seller-oncta: #ffffff; /* Label on a `seller-cta` fill. */
+  --seller-word: #1f5fe0; /* The headline word ("talk tracks.") on the `seller-page`; display sizes only (24px and up). */
+  --seller-tabink: #14213d; /* Label of the Seller tab while hovered or selected, over its effect. */
+  --seller-card: #ffffff; /* Card and HUD surface in the Daylight theme. */
+  --seller-ink: #14213d; /* Text on `seller-card` and `seller-tint`. */
+  --seller-muted: #4a5878; /* Type label, tag, meta and placeholder text on `seller-card` and `seller-tint`. */
+  --seller-line: #dce6f6; /* Card border and the hairlines inside a card. Decorative. */
+  --seller-accent: #1f5fe0; /* Run and send buttons, your own chat bubble, Run all, and New card on the HUD. */
+  --seller-onaccent: #ffffff; /* Label and icon on a `seller-accent` fill. */
+  --seller-icon: #1f5fe0; /* Type icon, variable pill, step number, checked box and list-row icon on `seller-card` and `seller-tint`. */
+  --seller-tint: #f1f6ff; /* Wells inside a card: snippet box, input, dropdown, list row, file tile. */
+  --seller-veil: rgba(220,232,251,0.45); /* Wash over the desktop while Summon is open in the Daylight theme, with a 1.5px blur. */
+  --writer-page: #faf8f3; /* Page ground of the Quiet Page theme (Writer tab). */
+  --writer-text: #1f1e1b; /* Headline first line, body and wordmark on the `writer-page`. */
+  --writer-subtext: #66635b; /* Pitch, nav links, unselected tab labels and the caption under a card, on the `writer-page`. */
+  --writer-rule: #e6e1d6; /* Tab outlines and hairlines on the `writer-page`. Decorative: the tab label carries the meaning. */
+  --writer-cta: #1f1e1b; /* Fill of the page button (Get Summon) in the Quiet Page theme. */
+  --writer-oncta: #ffffff; /* Label on a `writer-cta` fill. */
+  --writer-word: #b5573a; /* The headline word ("best lines.") on the `writer-page`; display sizes only (24px and up). */
+  --writer-tabink: #1f1e1b; /* Label of the Writer tab while hovered or selected, over its effect. */
+  --writer-card: #ffffff; /* Card and HUD surface in the Quiet Page theme. */
+  --writer-ink: #1f1e1b; /* Text on `writer-card` and `writer-tint`. */
+  --writer-muted: #66635b; /* Type label, tag, meta and placeholder text on `writer-card` and `writer-tint`. */
+  --writer-line: #e6e1d6; /* Card border and the hairlines inside a card. Decorative. */
+  --writer-accent: #1f1e1b; /* Run and send buttons, your own chat bubble, Run all, and New card on the HUD. */
+  --writer-onaccent: #ffffff; /* Label and icon on a `writer-accent` fill. */
+  --writer-icon: #b5573a; /* Type icon, variable pill, step number, checked box and list-row icon on `writer-card` and `writer-tint`. As small text (variable pill, step number) the source pair is 4.3:1, under the 4.5:1 floor; kept exact. */
+  --writer-tint: #f6f3ec; /* Wells inside a card: snippet box, input, dropdown, list row, file tile. */
+  --writer-veil: rgba(246,243,236,0.26); /* Wash over the desktop while Summon is open in the Quiet Page theme, with a 1.5px blur. */
+  --leader-page: #ffffff; /* Page ground of the Compass theme (Leader tab). */
+  --leader-text: #12284c; /* Headline first line, body and wordmark on the `leader-page`. */
+  --leader-subtext: #4a5a75; /* Pitch, nav links, unselected tab labels and the caption under a card, on the `leader-page`. */
+  --leader-rule: #d4dae4; /* Tab outlines and hairlines on the `leader-page`. Decorative: the tab label carries the meaning. */
+  --leader-cta: #12284c; /* Fill of the page button (Get Summon) in the Compass theme. */
+  --leader-oncta: #ffffff; /* Label on a `leader-cta` fill. */
+  --leader-word: #a8831c; /* The headline word ("next decision.") on the `leader-page`; display sizes only (24px and up). */
+  --leader-tabink: #2b1f05; /* Label of the Leader tab while hovered or selected, over its effect. */
+  --leader-card: #ffffff; /* Card and HUD surface in the Compass theme. */
+  --leader-ink: #12284c; /* Text on `leader-card` and `leader-tint`. */
+  --leader-muted: #4a5a75; /* Type label, tag, meta and placeholder text on `leader-card` and `leader-tint`. */
+  --leader-line: #d4dae4; /* Card border and the hairlines inside a card. Decorative. */
+  --leader-accent: #12284c; /* Run and send buttons, your own chat bubble, Run all, and New card on the HUD. */
+  --leader-onaccent: #ffffff; /* Label and icon on a `leader-accent` fill. */
+  --leader-icon: #a8831c; /* Type icon, variable pill, step number, checked box and list-row icon on `leader-card` and `leader-tint`. As small text (variable pill, step number) the source pair is 3.3:1, under the 4.5:1 floor; kept exact. */
+  --leader-tint: #f5f7fa; /* Wells inside a card: snippet box, input, dropdown, list row, file tile. */
+  --leader-veil: rgba(18,40,76,0.38); /* Wash over the desktop while Summon is open in the Compass theme, with a 1.5px blur. */
+  --gamer-page: #1b201e; /* Page ground of the Elemental theme (Gamer tab). */
+  --gamer-text: #f3ede0; /* Headline first line, body and wordmark on the `gamer-page`. */
+  --gamer-subtext: #b9c2bb; /* Pitch, nav links, unselected tab labels and the caption under a card, on the `gamer-page`. */
+  --gamer-rule: #3f4a45; /* Tab outlines and hairlines on the `gamer-page`. Decorative: the tab label carries the meaning. */
+  --gamer-cta: #ff8a4c; /* Fill of the page button (Get Summon) in the Elemental theme. */
+  --gamer-oncta: #1b140c; /* Label on a `gamer-cta` fill. */
+  --gamer-word: #ff8a4c; /* The headline word ("quest log.") on the `gamer-page`; display sizes only (24px and up). */
+  --gamer-tabink: #ffe9d2; /* Label of the Gamer tab while hovered or selected, over its effect. */
+  --gamer-card: #262e2b; /* Card and HUD surface in the Elemental theme. */
+  --gamer-ink: #f3ede0; /* Text on `gamer-card` and `gamer-tint`. */
+  --gamer-muted: #b9c2bb; /* Type label, tag, meta and placeholder text on `gamer-card` and `gamer-tint`. */
+  --gamer-line: #3f4a45; /* Card border and the hairlines inside a card. Decorative. */
+  --gamer-accent: #ff8a4c; /* Run and send buttons, your own chat bubble, Run all, and New card on the HUD. */
+  --gamer-onaccent: #1b140c; /* Label and icon on a `gamer-accent` fill. */
+  --gamer-icon: #ff8a4c; /* Type icon, variable pill, step number, checked box and list-row icon on `gamer-card` and `gamer-tint`. */
+  --gamer-tint: #1b201e; /* Wells inside a card: snippet box, input, dropdown, list row, file tile. */
+  --gamer-veil: rgba(10,14,12,0.5); /* Wash over the desktop while Summon is open in the Elemental theme, with a 1.5px blur. */
+  --foil-1: #bfe6ee; /* Foil stop 1 of 6: the conic gradient on key edges, centred on the pointer. Never a page wash. */
+  --foil-2: #c3c7f0; /* Foil stop 2 of 6: the conic gradient on key edges, centred on the pointer. Never a page wash. */
+  --foil-3: #f2c9e6; /* Foil stop 3 of 6: the conic gradient on key edges, centred on the pointer. Never a page wash. */
+  --foil-4: #f5e0b4; /* Foil stop 4 of 6: the conic gradient on key edges, centred on the pointer. Never a page wash. */
+  --foil-5: #c4ecda; /* Foil stop 5 of 6: the conic gradient on key edges, centred on the pointer. Never a page wash. */
+  --foil-6: #bcd0f4; /* Foil stop 6 of 6: the conic gradient on key edges, centred on the pointer. Never a page wash. */
+  --foilhot-1: #9fe3f0; /* Brighter foil stop 1 of 6: the Everything tab and the Prism finish, where foil fills a whole object. */
+  --foilhot-2: #a9b0f5; /* Brighter foil stop 2 of 6: the Everything tab and the Prism finish, where foil fills a whole object. */
+  --foilhot-3: #f3a9dc; /* Brighter foil stop 3 of 6: the Everything tab and the Prism finish, where foil fills a whole object. */
+  --foilhot-4: #f8dc96; /* Brighter foil stop 4 of 6: the Everything tab and the Prism finish, where foil fills a whole object. */
+  --foilhot-5: #a3efc9; /* Brighter foil stop 5 of 6: the Everything tab and the Prism finish, where foil fills a whole object. */
+  --foilhot-6: #9fc0f7; /* Brighter foil stop 6 of 6: the Everything tab and the Prism finish, where foil fills a whole object. */
+  --foiltext-1: #49bfe6; /* Deeper foil stop 1 of 6: foil clipped to text (the Everything headline word). Display sizes only. */
+  --foiltext-2: #7b84f2; /* Deeper foil stop 2 of 6: foil clipped to text (the Everything headline word). Display sizes only. */
+  --foiltext-3: #e272c4; /* Deeper foil stop 3 of 6: foil clipped to text (the Everything headline word). Display sizes only. */
+  --foiltext-4: #efae4a; /* Deeper foil stop 4 of 6: foil clipped to text (the Everything headline word). Display sizes only. */
+  --foiltext-5: #45cc9b; /* Deeper foil stop 5 of 6: foil clipped to text (the Everything headline word). Display sizes only. */
+  --foiltext-6: #6fa4f0; /* Deeper foil stop 6 of 6: foil clipped to text (the Everything headline word). Display sizes only. */
+  --key-face: #ffffff; /* Face of a shortcut key. The same in every theme. */
+  --key-line: #e1e3e8; /* Outline of a shortcut key face. */
+  --key-ink: #0e0f12; /* Glyph on a shortcut key face. */
+  --term-bg: #0e1116; /* Terminal block ground inside a Terminal card. The same in every theme. */
+  --term-text: #b9c4ce; /* Terminal output lines on `term-bg`. */
+  --term-cmd: #ffffff; /* The command line on `term-bg`. */
+  --term-run: #2bd67b; /* Run button in a Terminal card. */
+  --term-onrun: #06210f; /* Play glyph on `term-run`. */
+  --term-var: #ffd866; /* Variable pill inside a terminal command, on `term-bg`. */
+  --tip-bg: #0e0f12; /* Ground of the hover explanation under a placed card. */
+  --tip-ink: #ffffff; /* Text of the hover explanation on `tip-bg`. */
+  --trend-up: #12a150; /* Sparkline stroke for a rising row in a watchlist. */
+  --trend-uptext: #0e7f3f; /* Change figure for a rising row; always with an up arrow. */
+  --trend-down: #d9480f; /* Sparkline stroke for a falling row in a watchlist. */
+  --trend-downtext: #b5360a; /* Change figure for a falling row; always with a down arrow. */
+  --gold-1: #8f6b12; /* Leader headline word gradient, first stop (100deg, 0%). */
+  --gold-2: #d9b84a; /* Leader headline word gradient, second stop (45%). */
+  --gold-3: #a8831c; /* Leader headline word gradient, third stop (70%). Equals `leader-word`. */
+  --gold-4: #e3c766; /* Leader headline word gradient, last stop (100%). */
+  --shadow-card: 0 16px 34px -16px rgba(0,0,0,0.5); /* A card placed over the stage. */
+  --shadow-card-hover: 0 24px 40px -18px rgba(0,0,0,0.6); /* A placed card under the pointer, lifted 3px. */
+  --shadow-card-lift: 0 12px 22px -14px rgba(0,0,0,0.4); /* A card in a flat layout under the pointer, lifted 2px. Flat cards have no shadow at rest. */
+  --shadow-iri: -10px 12px 26px -8px rgba(60,190,225,0.75), 10px 14px 28px -8px rgba(230,110,200,0.7), 0 22px 30px -10px rgba(245,190,90,0.65); /* Iridescent shadow: one or two placed cards per view, never all of them. */
+  --shadow-iri-hover: -14px 16px 30px -8px rgba(60,190,225,0.9), 14px 18px 32px -8px rgba(230,110,200,0.85), 0 28px 34px -10px rgba(245,190,90,0.8); /* Iridescent shadow under the pointer. */
+  --shadow-hud: 0 10px 24px -12px rgba(0,0,0,0.45); /* The HUD bar. */
+  --shadow-window: 0 24px 50px -22px rgba(0,0,0,0.55); /* App windows on the stage. */
+  --shadow-stage: 0 30px 80px -40px rgba(0,0,0,0.6); /* The stage itself. */
+}
+:root {
+  --space-card: 12px; /* Padding inside every card. */
+  --space-stack: 8px; /* Gap between the rows of a card, and between role tabs. */
+  --space-caption: 7px; /* Gap between a card and the explanation under it. */
+  --space-row: 6px; /* Gap between controls in a row, and between an icon and its label. */
+  --space-list: 5px; /* Gap between list rows inside a card. */
+  --space-tab: 15px; /* Side padding of a role tab. */
+  --space-button: 18px; /* Side padding of the page button. */
+  --space-hero: 28px; /* Nav to shortcut keys, and role tabs to stage. */
+  --space-inset: 64px; /* Side inset of the nav at 1440. */
+  --lumen-radius: 10px; /* Card, tab and page-button corner in the Lumen theme. */
+  --life-radius: 18px; /* Card, tab and page-button corner in the Golden Hour theme. */
+  --builder-radius: 6px; /* Card, tab and page-button corner in the Gridline theme. */
+  --marketer-radius: 12px; /* Card, tab and page-button corner in the Billboard theme. */
+  --designer-radius: 16px; /* Card, tab and page-button corner in the Gallery theme. */
+  --seller-radius: 16px; /* Card, tab and page-button corner in the Daylight theme. */
+  --writer-radius: 10px; /* Card, tab and page-button corner in the Quiet Page theme. */
+  --leader-radius: 3px; /* Card, tab and page-button corner in the Compass theme. */
+  --gamer-radius: 10px; /* Card, tab and page-button corner in the Elemental theme. */
+  --radius-control: 8px; /* Shortcut key face, card input, HUD controls. */
+  --radius-key: 9px; /* The foil edge behind a shortcut key face (one more than the face). */
+  --radius-well: 6px; /* Wells inside a card: snippet box, dropdown, list row, browser banner. */
+  --radius-chip: 5px; /* Variable pills, file tiles, the copy button. */
+  --radius-hud: 12px; /* The HUD bar. */
+  --radius-window: 10px; /* App windows on the stage. */
+  --radius-stage: 14px; /* Top corners of the stage; it bleeds off the bottom. */
+  --radius-pill: 100px; /* Tags (Pinned, Locked, Later) and the address pill in a Browser card. */
+  --size-hit: 44px; /* Minimum height of a tab or page button. */
+  --size-key: 34px; /* Height of a shortcut key face in the hero; 28px in the nav mark. */
+  --size-keydrop: 5px; /* Foil showing under a key at rest; 1px when pressed, as the key moves down 4px. */
+  --size-hud: 38px; /* Height of the HUD; its controls are 28px. */
+  --size-nav: 72px; /* Height of the nav. */
+  --size-stage: 1240px; /* Width of the stage on a 1440 page. */
+  --size-reach: 150px; /* How close the pointer must be before foil starts to wake. */
+  --font-geist: "Geist", system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, monospace;
+  --font-brand: "Space Grotesk", system-ui, sans-serif;
+  --font-fraunces: "Fraunces", Georgia, serif;
+  --font-nunito: "Nunito", system-ui, sans-serif;
+  --font-jetbrains: "JetBrains Mono", ui-monospace, monospace;
+  --font-unbounded: "Unbounded", system-ui, sans-serif;
+  --font-syne: "Syne", system-ui, sans-serif;
+  --font-instrument: "Instrument Sans", system-ui, sans-serif;
+  --font-newsreader: "Newsreader", Georgia, serif;
+  --font-crimson: "Crimson Pro", Georgia, serif;
+  --font-cinzel: "Cinzel", Georgia, serif;
+  --text-display: 500 78px/1.04 var(--font-geist); /* Hero headline in the Lumen theme. Two lines, centred. */
+  --text-lede: 400 18px/1.5 var(--font-geist); /* The pitch under the headline, at most 640px wide. */
+  --text-body: 400 16px/1.5 var(--font-geist); /* Running text. */
+  --text-ui: 400 14px/1.4 var(--font-geist); /* Nav links and the line beside the shortcut keys. */
+  --text-tab: 500 14px/1.4 var(--font-geist); /* Role tab label; 600 when selected. */
+  --text-button: 600 14px/1.4 var(--font-geist); /* Page button label. */
+  --text-hud: 500 13px/1.4 var(--font-geist); /* HUD controls; New card is 600. */
+  --text-card-title: 500 17px/1.15 var(--font-geist); /* Card title in the Lumen theme. */
+  --text-card-body: 400 12.5px/1.45 var(--font-geist); /* Everything inside a card that is not a label. */
+  --text-caption: 400 12px/1.4 var(--font-geist); /* The explanation that sits outside a card. */
+  --text-label: 500 10.5px/1.45 var(--font-mono); /* Card type label, set in uppercase. */
+  --text-meta: 400 10.5px/1.45 var(--font-mono); /* Token counts, status lines, the address in a Browser card. */
+  --text-pill: 400 11px/1.45 var(--font-mono); /* Variable and preset pills inside a snippet. */
+  --text-code: 400 12.5px/1.5 var(--font-mono); /* Terminal card lines. */
+  --text-timer: 400 28px/1 var(--font-mono); /* The running time on a Timer card. */
+  --text-wordmark: 600 23px/1 var(--font-brand); /* The live wordmark beside the foil key in the nav. Never for headings. */
+  --text-life-display: 500 78px/1.04 var(--font-fraunces); /* Hero headline in the Golden Hour theme. */
+  --text-life-card-title: 500 17px/1.15 var(--font-fraunces); /* Card title in the Golden Hour theme. */
+  --text-life-lede: 400 18px/1.5 var(--font-nunito); /* Pitch and page text in the Golden Hour theme, in Nunito. */
+  --text-life-card-body: 400 12.5px/1.45 var(--font-nunito); /* Text inside a card in the Golden Hour theme, in Nunito. */
+  --text-builder-display: 700 62px/1.04 var(--font-jetbrains); /* Hero headline in the Gridline theme. */
+  --text-builder-card-title: 700 17px/1.15 var(--font-jetbrains); /* Card title in the Gridline theme. */
+  --text-marketer-display: 700 60px/1.04 var(--font-unbounded); /* Hero headline in the Billboard theme. */
+  --text-marketer-card-title: 700 17px/1.15 var(--font-unbounded); /* Card title in the Billboard theme. */
+  --text-designer-display: 700 74px/1.04 var(--font-syne); /* Hero headline in the Gallery theme. */
+  --text-designer-card-title: 700 17px/1.15 var(--font-syne); /* Card title in the Gallery theme. */
+  --text-seller-display: 600 78px/1.04 var(--font-instrument); /* Hero headline in the Daylight theme. */
+  --text-seller-card-title: 600 17px/1.15 var(--font-instrument); /* Card title in the Daylight theme. */
+  --text-writer-display: 500 78px/1.04 var(--font-newsreader); /* Hero headline in the Quiet Page theme. The word is set in italic. */
+  --text-writer-card-title: 500 17px/1.15 var(--font-newsreader); /* Card title in the Quiet Page theme. */
+  --text-writer-word: italic 500 78px/1.04 var(--font-newsreader); /* The headline word in the Quiet Page theme, in `writer-word` colour. */
+  --text-writer-card-body: 400 14px/1.45 var(--font-newsreader); /* Text inside a card in the Quiet Page theme, in Newsreader. */
+  --text-leader-display: 600 80px/1.04 var(--font-crimson); /* Hero headline in the Compass theme. */
+  --text-leader-card-title: 600 17px/1.15 var(--font-crimson); /* Card title in the Compass theme. */
+  --text-gamer-display: 600 64px/1.04 var(--font-cinzel); /* Hero headline in the Elemental theme. */
+  --text-gamer-card-title: 600 17px/1.15 var(--font-cinzel); /* Card title in the Elemental theme. */
+}
+.display {
+  font-family: var(--font-geist);
+  font-size: 78px;
+  line-height: 1.04;
+  font-weight: 500;
+  letter-spacing: -0.045em;
+}
+.lede {
+  font-family: var(--font-geist);
+  font-size: 18px;
+  line-height: 1.5;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.body {
+  font-family: var(--font-geist);
+  font-size: 16px;
+  line-height: 1.5;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.ui {
+  font-family: var(--font-geist);
+  font-size: 14px;
+  line-height: 1.4;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.tab {
+  font-family: var(--font-geist);
+  font-size: 14px;
+  line-height: 1.4;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.button {
+  font-family: var(--font-geist);
+  font-size: 14px;
+  line-height: 1.4;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.hud {
+  font-family: var(--font-geist);
+  font-size: 13px;
+  line-height: 1.4;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.card-title {
+  font-family: var(--font-geist);
+  font-size: 17px;
+  line-height: 1.15;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+.card-body {
+  font-family: var(--font-geist);
+  font-size: 12.5px;
+  line-height: 1.45;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.caption {
+  font-family: var(--font-geist);
+  font-size: 12px;
+  line-height: 1.4;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.label {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 1.45;
+  font-weight: 500;
+  letter-spacing: 0.07em;
+}
+.meta {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 1.45;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.pill {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.45;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.code {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.5;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.timer {
+  font-family: var(--font-mono);
+  font-size: 28px;
+  line-height: 1;
+  font-weight: 400;
+  letter-spacing: -0.02em;
+}
+.wordmark {
+  font-family: var(--font-brand);
+  font-size: 23px;
+  line-height: 1;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+.life-display {
+  font-family: var(--font-fraunces);
+  font-size: 78px;
+  line-height: 1.04;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+.life-card-title {
+  font-family: var(--font-fraunces);
+  font-size: 17px;
+  line-height: 1.15;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+.life-lede {
+  font-family: var(--font-nunito);
+  font-size: 18px;
+  line-height: 1.5;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.life-card-body {
+  font-family: var(--font-nunito);
+  font-size: 12.5px;
+  line-height: 1.45;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.builder-display {
+  font-family: var(--font-jetbrains);
+  font-size: 62px;
+  line-height: 1.04;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+}
+.builder-card-title {
+  font-family: var(--font-jetbrains);
+  font-size: 17px;
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.marketer-display {
+  font-family: var(--font-unbounded);
+  font-size: 60px;
+  line-height: 1.04;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+}
+.marketer-card-title {
+  font-family: var(--font-unbounded);
+  font-size: 17px;
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.designer-display {
+  font-family: var(--font-syne);
+  font-size: 74px;
+  line-height: 1.04;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+.designer-card-title {
+  font-family: var(--font-syne);
+  font-size: 17px;
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.seller-display {
+  font-family: var(--font-instrument);
+  font-size: 78px;
+  line-height: 1.04;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+}
+.seller-card-title {
+  font-family: var(--font-instrument);
+  font-size: 17px;
+  line-height: 1.15;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.writer-display {
+  font-family: var(--font-newsreader);
+  font-size: 78px;
+  line-height: 1.04;
+  font-weight: 500;
+  letter-spacing: -0.012em;
+}
+.writer-card-title {
+  font-family: var(--font-newsreader);
+  font-size: 17px;
+  line-height: 1.15;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+.writer-word {
+  font-family: var(--font-newsreader);
+  font-size: 78px;
+  line-height: 1.04;
+  font-weight: 500;
+  letter-spacing: -0.012em;
+  font-style: italic;
+}
+.writer-card-body {
+  font-family: var(--font-newsreader);
+  font-size: 14px;
+  line-height: 1.45;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.leader-display {
+  font-family: var(--font-crimson);
+  font-size: 80px;
+  line-height: 1.04;
+  font-weight: 600;
+  letter-spacing: -0.012em;
+}
+.leader-card-title {
+  font-family: var(--font-crimson);
+  font-size: 17px;
+  line-height: 1.15;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.gamer-display {
+  font-family: var(--font-cinzel);
+  font-size: 64px;
+  line-height: 1.04;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.gamer-card-title {
+  font-family: var(--font-cinzel);
+  font-size: 17px;
+  line-height: 1.15;
+  font-weight: 600;
+  letter-spacing: 0;
+}

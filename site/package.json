@@ -1,0 +1,24 @@
+{
+  "name": "@summon/marketing",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Summon Lumen marketing site; static HTML, CSS and native modules",
+  "scripts": {
+    "dev": "node scripts/serve.mjs",
+    "build": "node scripts/build.mjs",
+    "preview": "node scripts/serve.mjs dist",
+    "check": "node --check main.js && node --check stage.js && node --check effects.js && node --check scripts/build.mjs && node --check scripts/serve.mjs && node --check scripts/render-backgrounds.mjs && node --check scripts/benchmark-themes.mjs",
+    "test": "playwright test",
+    "render:backgrounds": "node scripts/render-backgrounds.mjs",
+    "benchmark:themes": "node scripts/benchmark-themes.mjs"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.65.2",
+    "sharp": "0.35.5"
+  }
+}

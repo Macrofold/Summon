@@ -4,6 +4,8 @@
 
 Press one global shortcut (`⌃Space` on macOS, `Ctrl+Space` on Windows) from any app — including full-screen apps and Spaces — to summon your translucent spatial board in under 150 ms. Compose modular `@Card` prompts with live `{{placeholders}}`, run local AI CLI agents in isolated Git worktrees, jot down Markdown scratchpads, drag files out of a staging shelf, or pin any card above your desktop.
 
+**Marketing website:** [Lumen site, preview commands & verification](site/README.md)
+
 ---
 
 ## Highlights
@@ -54,6 +56,7 @@ Building from source for your own use unlocks local features cleanly with no log
 | [`windows/`](windows/) | Native Windows desktop app (Electron + TypeScript + React + Zustand + ConPTY + Koffi Win32) |
 | [`backend/`](backend/) | AWS Lambda (API Gateway HTTP API v2) + AWS CDK + PostgreSQL + S3 + KMS + SES + Auth0 + Stripe + StoreKit 2 Personal Cloud Sync & Billing API |
 | [`web/`](web/) | React account, billing & device management web portal |
+| [`site/`](site/) | Standalone Lumen marketing website with 9 interactive role previews, self-hosted fonts & verification scripts ([guide](site/README.md)) |
 | [`shared/`](shared/) | Cross-OS JSON wire schemas, sync conflict vectors, placeholder vectors & `.summon.json` golden fixtures |
 | [`docs/`](docs/) | Feature specifications, technical designs, roadmap & release guides |
 

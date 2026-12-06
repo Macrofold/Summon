@@ -1,0 +1,122 @@
+/* The handoff's effects, with finite work and a static selected state. */
+.sm .sm-tab.sm-tab :is(.sm-sun, .sm-rays, .sm-shake, .sm-caret, .sm-glow, .sm-star, .sm-p, .sm-spk) {
+  animation: none;
+}
+
+.sm .sm-tab.sm-effect-active .sm-sun {
+  animation: sm-sun-rise 700ms cubic-bezier(.2,.8,.2,1) both;
+}
+@keyframes sm-sun-rise {
+  from { transform: translate(-50%, 26px); }
+  to { transform: translate(-50%, 0); }
+}
+.sm .sm-tab.sm-effect-active .sm-rays {
+  animation: sm-rf-spin 9s linear 1;
+}
+.sm .sm-tab .sm-gol {
+  inset: 0;
+  width: auto;
+  height: auto;
+  contain: strict;
+}
+.sm .sm-gol canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+.sm .sm-tab .sm-spiral {
+  stroke: #b38b30;
+}
+.sm .sm-tab.sm-effect-active .sm-spiral {
+  animation: sm-spiral-draw 1.3s cubic-bezier(.4,0,.2,1) both;
+}
+@keyframes sm-spiral-draw {
+  from { stroke-dashoffset: 260; }
+  to { stroke-dashoffset: 0; }
+}
+.sm .sm-tab.sm-effect-active .sm-shake {
+  animation: sm-rf-shake .9s ease-in-out .15s 1;
+}
+.sm .sm-tab.sm-effect-active .sm-tw {
+  animation: sm-rf-type 1ms linear var(--letter-delay, 0ms) both;
+}
+.sm .sm-tab.sm-effect-active .sm-caret {
+  animation: sm-rf-caret .9s steps(1) 3;
+}
+.sm .sm-tab.sm-effect-active .sm-glow {
+  animation: sm-rf-pulse 2.2s ease-in-out 2;
+}
+.sm .sm-tab.sm-effect-active .sm-star {
+  animation: sm-rf-tw 2.8s ease-in-out 2;
+}
+.sm .sm-tab.sm-tab.sm-effect-active .sm-p {
+  animation: sm-rf-rise var(--particle-duration, 1.5s) ease-in var(--particle-delay, 0s) 3;
+  animation-play-state: running;
+}
+.sm .sm-tab .sm-p2 { --particle-duration: 1.9s; --particle-delay: -.4s; }
+.sm .sm-tab .sm-p3 { --particle-duration: 1.3s; --particle-delay: -.9s; }
+.sm .sm-tab .sm-p4 { --particle-duration: 2.1s; --particle-delay: -1.3s; }
+.sm .sm-tab .sm-p5 { --particle-duration: 1.7s; --particle-delay: -.2s; }
+.sm .sm-tab .sm-p6 { --particle-duration: 1.6s; --particle-delay: -1.1s; }
+.sm .sm-tab .sm-p7 { --particle-duration: 2.3s; --particle-delay: -.7s; }
+.sm .sm-tab.sm-tab.sm-effect-active .sm-p8 { animation: none; }
+.sm .sm-tab.sm-effect-active .sm-spk {
+  animation: sm-rf-spk 2.8s ease-out 2;
+}
+
+/* Colour and selection remain legible when no animation can run. */
+.sm .sm-tab:focus-visible {
+  color: var(--rc);
+  border-color: var(--rb, transparent);
+}
+.sm .sm-tab:focus-visible .sm-fx { opacity: 1; }
+.sm .sm-tab:focus-visible .sm-sun { transform: translate(-50%, 0); }
+.sm .sm-tab:focus-visible .sm-spiral { stroke-dashoffset: 0; }
+.sm .sm-tab:focus-visible .sm-deco { opacity: 1; }
+.sm .sm-tab:focus-visible .sm-shake { width: 22px; margin-right: 3px; }
+.sm .sm-tab:focus-visible .sm-camp { width: 20px; margin-right: 7px; }
+.sm .sm-tab-leader:hover { transform: none; }
+.sm .sm-tab-leader:not(.sm-effect-active) .sm-fx::after { opacity: 0; }
+.sm .sm-tab-lumen .sm-fx {
+  filter: saturate(calc(.12 + var(--near, 0) * 1.2));
+  /* Keep the full spectrum visible when proximity follows a pointer outside the tab. */
+  background-image: linear-gradient(125deg,rgba(255,255,255,.65),transparent 45%,rgba(255,255,255,.35) 80%),
+    conic-gradient(from 200deg at clamp(25%, var(--mx, 50%), 75%) clamp(25%, var(--my, 50%), 75%),
+      var(--foilhot-1),var(--foilhot-2),var(--foilhot-3),var(--foilhot-4),var(--foilhot-5),var(--foilhot-6),var(--foilhot-1));
+}
+/* Selection retains full color; proximity can still add the original hover boost. */
+.sm .sm-tab-lumen.sm-on .sm-fx { filter: saturate(max(1, calc(.12 + var(--near, 0) * 1.2))); }
+
+/* Key travel changes only a transform, so neighbouring content never shifts. */
+.sm .sm-key { transition: transform 120ms ease-out; }
+.sm .sm-key:hover { padding-bottom: 5px; transform: translateY(3px); }
+.sm .sm-key:hover .sm-keycap { transform: translateY(1px); }
+.sm .sm-keycap { transition: transform 120ms ease-out; }
+
+@media (hover: none), (pointer: coarse) {
+  .sm .sm-tab *, .sm .sm-card .sm-ic *, .sm .sm-key { animation: none !important; }
+  .sm .sm-tab:hover, .sm .sm-key:hover { transform: none; }
+  .sm .sm-foil { filter: saturate(.5); }
+  .sm .sm-tab-lumen .sm-fx { filter: saturate(.6); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sm *, .sm *::before, .sm *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+  .sm .sm-key:hover, .sm .sm-key:hover .sm-keycap, .sm .sm-tab:hover { transform: none; }
+  .sm .sm-tw { opacity: 1 !important; }
+  .sm .sm-foil { filter: saturate(.35); }
+}
+
+@media (forced-colors: active) {
+  .sm .sm-foiltext, .sm [data-role=leader] .sm-word {
+    background: none;
+    color: CanvasText;
+  }
+  .sm .sm-tab.sm-on { outline: 2px solid Highlight; outline-offset: 2px; }
+  .sm .sm-fx { display: none; }
+}

@@ -1,0 +1,70 @@
+{
+  "date": "2026-12-04",
+  "tool": "Lighthouse 13.7.0",
+  "browser": "Chrome 158",
+  "target": "Local production build served with Brotli",
+  "mode": "Simulated mobile; 4\u00d7 CPU slowdown, 150ms RTT, 1638.4 Kbps throughput",
+  "scores": {
+    "performance": 99,
+    "accessibility": 100,
+    "best-practices": 92,
+    "seo": 100
+  },
+  "metrics": {
+    "first-contentful-paint": {
+      "value": 1070.8879,
+      "unit": "millisecond",
+      "display": "1.1\u00a0s"
+    },
+    "largest-contentful-paint": {
+      "value": 1070.8879,
+      "unit": "millisecond",
+      "display": "1.1\u00a0s"
+    },
+    "total-blocking-time": {
+      "value": 121,
+      "unit": "millisecond",
+      "display": "120\u00a0ms"
+    },
+    "cumulative-layout-shift": {
+      "value": 0,
+      "unit": "unitless",
+      "display": "0"
+    },
+    "speed-index": {
+      "value": 1070.8879,
+      "unit": "millisecond",
+      "display": "1.1\u00a0s"
+    },
+    "total-byte-weight": {
+      "value": 317989,
+      "unit": "byte",
+      "display": "Total size was 311\u00a0KiB"
+    }
+  },
+  "limits": "Lab measurement on this machine, not field data or a guarantee for public hosting. Accessibility score covers initial Everything page; all nine roles also passed automated axe WCAG A/AA checks.",
+  "fetchTime": "2026-12-04T23:55:57.984Z",
+  "builtFilesSha256": "476faa52bd22d4e7f79284bb3923fd038aa0256a52444cab439d3a2381f142f4",
+  "acceptedImageTradeoff": {
+    "reason": "Decorative wallpaper and windows are deliberately downsampled and blurred; foreground cards and controls remain sharp HTML. Responsive stretching preserves the complete decorative app frame. Browser visual checks covered 390, 600, 768, and 1440px.",
+    "auditWarnings": [
+      "image-aspect-ratio",
+      "image-size-responsive"
+    ],
+    "auditedImage": {
+      "path": "assets/backgrounds/lumen-mobile.webp",
+      "sourceSize": [
+        390,
+        520
+      ],
+      "displaySize": [
+        374,
+        520
+      ],
+      "lighthouseDprExpectedSize": [
+        561,
+        780
+      ]
+    }
+  }
+}

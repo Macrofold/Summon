@@ -500,6 +500,10 @@ struct ScratchpadCardBodyView: View {
         card.resolvedColors(for: theme)
     }
 
+    private var accentSpec: CardIconAccentSpec {
+        cardEffectiveIconAccentSpec(for: card, theme: theme, resolvedForegroundHex: resolvedCardColors.foregroundHex)
+    }
+
     var body: some View {
         let locked = payload.isLocked
         let fontSize = 12.5 * store.settings.readingTextScale.multiplier
@@ -717,8 +721,8 @@ struct ScratchpadCardBodyView: View {
                     isSuspended: showRawMarkdown,
                     backgroundHex: resolvedCardColors.backgroundHex,
                     foregroundHex: resolvedCardColors.foregroundHex,
-                    accentHex: ColorPalette.hexString(from: theme.accent),
-                    accentTextHex: ColorPalette.hexString(from: theme.accentText),
+                    accentHex: accentSpec.hex,
+                    accentTextHex: ColorPalette.contrastingInkHex(forBackgroundHex: accentSpec.hex),
                     isDark: theme.isDark,
                     fontSize: fontSize,
                     autoFocusOnMount: store.pendingScratchpadFocusCardId == card.id,
@@ -878,13 +882,13 @@ struct ScratchpadCardBodyView: View {
     ) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                .foregroundStyle(active ? theme.accentText : foregroundColor.opacity(0.88))
+                .font(LumenFontRegistry.monoFont(size: 10.5, weight: .semibold))
+                .foregroundStyle(active ? accentSpec.contrastingInk : foregroundColor.opacity(0.88))
                 .padding(.horizontal, 5)
                 .padding(.vertical, 2)
                 .background(
-                    RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        .fill(active ? theme.accent : foregroundColor.opacity(0.08))
+                    RoundedRectangle(cornerRadius: LumenTokens.radiusChip, style: .continuous)
+                        .fill(active ? accentSpec.color : foregroundColor.opacity(0.08))
                 )
         }
         .buttonStyle(.plain)

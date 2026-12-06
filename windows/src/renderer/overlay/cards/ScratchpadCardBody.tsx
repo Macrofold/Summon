@@ -6,7 +6,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { Editor } from '@tiptap/core';
 import { EditorContent, useEditor } from '@tiptap/react';
-import { resolveCardColors } from '../../../shared/colorPalette';
+import { contrastingInkHex } from '../../../shared/colorPalette';
+import {
+  getIconAccentHex,
+  resolveCardColorsForTheme,
+  usesThemeDefaultSurface,
+} from '../../../shared/themes';
 import {
   SCRATCHPAD_SYNC_FLUSH_THRESHOLD,
   applyScratchpadLink,
@@ -381,10 +386,12 @@ export const ScratchpadCardBody: React.FC<ScratchpadCardBodyProps> = ({ card }) 
     }
   };
 
-  const cardColors = resolveCardColors(card, resolvedTheme.isDark);
+  const cardColors = resolveCardColorsForTheme(card, resolvedTheme);
   const fgHex = cardColors.foregroundHex;
-  const accentHex = resolvedTheme.palette.accentHex || '#2563EB';
-  const accentTextHex = resolvedTheme.palette.accentTextHex || '#FFFFFF';
+  const accentHex = usesThemeDefaultSurface(card)
+    ? getIconAccentHex(resolvedTheme.palette)
+    : fgHex;
+  const accentTextHex = contrastingInkHex(accentHex);
   const fontSize = 12.5 * (READING_TEXT_SCALE_MULTIPLIER[readingTextScale] ?? 1.0);
   const editorVars = buildScratchpadThemeVars({
     bgHex: cardColors.backgroundHex,

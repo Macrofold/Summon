@@ -933,7 +933,7 @@ describe('Summon Personal Cloud Sync Backend API', () => {
     expect(emptied.json.deletedCards).toBe(1);
     expect(Number(emptied.json.freedBytes)).toBeGreaterThan(0);
 
-    // Advance clock 20 days (past 14-day trial, inside 90-day lapse archive window).
+    // Advance clock 20 days (past the 14-day Cloud Sync period end, inside the 90-day lapse archive window).
     const lapsedDate = new Date(baseDate.getTime() + 20 * 24 * 60 * 60 * 1000);
     h.setNow(lapsedDate);
 

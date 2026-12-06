@@ -586,7 +586,7 @@ describe('Windows SYN06: Shared Golden Vectors, SQLite WAL, Auth0 Loopback & Syn
     expect(sqlite.fetchReadyOutbox().length).toBeGreaterThan(0);
     expect(sqlite.fetchActivity(controller.getActiveProfileId()).length).toBeGreaterThan(0);
 
-    // 6. Pro entitlement unlocks > 3 workspaces & reloadFromSqlite emits fullReset
+    // 6. Pro entitlement unlocks > 1 workspace & reloadFromSqlite emits fullReset
     proEntitled = true;
     outboxEnabled = false;
     expect(controller.applyMutation({ type: 'createProfile', name: 'Fourth Pro', usableSize: usable }).ok).toBe(true);

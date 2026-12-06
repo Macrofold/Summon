@@ -1165,10 +1165,10 @@ public final class CanvasStore {
         return .success(trimmed)
     }
 
-    /// Orthogonal local Pro entitlement (`EXP11`): unlocked via $29 one-time Pro purchase, active 14-day trial,
-    /// or active $3.99/mo Cloud Sync subscription. Respects `SUMMON_SIMULATE_TIER=basic` for local OSS dev testing (`OQ-DIST-02`).
+    /// Orthogonal local Pro entitlement (`EXP11`): unlocked via `$29` one-time Pro purchase
+    /// or active `$3.99/mo` / `$36/yr` Cloud Sync subscription. Respects `SUMMON_SIMULATE_TIER=free` for local OSS dev testing (`OQ-DIST-02`).
     public var hasLocalProEntitlement: Bool {
-        if ProcessInfo.processInfo.environment["SUMMON_SIMULATE_TIER"]?.lowercased() == "basic" {
+        if ProcessInfo.processInfo.environment["SUMMON_SIMULATE_TIER"]?.lowercased() == "free" {
             return false
         }
         return syncMetadata.entitlement.hasLocalPro

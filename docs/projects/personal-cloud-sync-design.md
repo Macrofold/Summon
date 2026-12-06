@@ -6,13 +6,17 @@
 
 ## Maintained records
 
-- Implementation & TODOs: [Personal Cloud Sync Tracker](../maintainers/personal-cloud-sync.md) (`SYN01`–`SYN06`)
+- **Active Hosting & Billing Delta (Supersedes AWS / `Basic` Trial Sections Below):** [Cloud Hosting & Billing Launch Plan](cloud-hosting-and-billing-launch-plan.md) (`BIL01`–`BIL06`)
+- Implementation & TODOs: [Personal Cloud Sync, Hosting & Billing Tracker](../maintainers/personal-cloud-sync.md) (`SYN01`–`SYN06`, `BIL01`–`BIL06`)
 - UI & Visual Design Blueprint: [Personal Cloud Sync UI & Web Portal Design](personal-cloud-sync-ui-design.md) *(resolves `SYNC-OQ-07`)*
-- Canonical Feature Specs: [Sync Suite Index](../features/sync/README.md) · [Accounts & Authentication](../features/sync/accounts-and-authentication.md) · [Personal Cloud Sync](../features/sync/personal-cloud-sync.md) · [Version History](../features/sync/version-history.md)
-- Research & Standards: [Auth, Client Architecture & AWS Hosting Research](../research/sync-auth-and-aws-hosting.md)
+- Canonical Feature Specs: [Sync Suite Index](../features/sync/README.md) ([Accounts & Authentication](../features/sync/accounts-and-authentication.md) · [Personal Cloud Sync](../features/sync/personal-cloud-sync.md) · [Version History](../features/sync/version-history.md)) · [Open-Core Tiers & Entitlements](../features/distribution/open-core-tiers-and-entitlements.md) · [Billing, Checkout & Portal](../features/distribution/billing-checkout-and-portal.md)
+- Research & Standards: [Cloud Hosting & Stripe Tax Strategy](../research/cloud-hosting-and-stripe-tax-strategy.md) · [Auth, Client Architecture & AWS Hosting Research (Historical)](../research/sync-auth-and-aws-hosting.md)
 - Related Plans & Policies: [Unified Local Storage Plan](unified-storage-app-group-plan.md) · [Portable Storage & `.summon.json` Design](portable-storage-and-json-io-design.md) · [Windows Direct Parity Design](windows-direct-parity-design.md) · [`RP01`](../maintainers/revisitable-policies.md#rp01--single-file-atomic-json-storejson-vs-sqlite-wal)
 
 ---
+
+> [!IMPORTANT]
+> **Superseded Cloud Hosting & Billing Sections (`2026-12-06`):** The original `SYN01`–`SYN04` architecture diagram (`§1.1`), `backend/infra/` directory layout (`§1.2`), and Stage 2/3 AWS CDK & `Basic` (`3` workspaces / `50` cards + `14`-day trial) notes below reflect the initial design before `BIL01`–`BIL05`. **Cloud hosting (Cloudflare Workers + Neon Serverless PostgreSQL + Cloudflare R2 + Resend), Stripe Tax checkout, and the capacity-only `Summon Free` (`1` workspace / `15` cards, zero trial) / `$29` Pro / `$3.99/mo` or `$36/yr` Cloud Sync model are governed by [Cloud Hosting & Billing Launch Plan](cloud-hosting-and-billing-launch-plan.md) and [Open-Core Tiers & Entitlements](../features/distribution/open-core-tiers-and-entitlements.md).** The local `summon.sqlite` WAL architecture, Auth0 PKCE, sync wire contract, conflict resolution, Version History, and Trash sections in this document remain canonical.
 
 ## 1. Architectural Overview & Monorepo Layout
 

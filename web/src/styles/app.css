@@ -69,15 +69,34 @@ input {
 
 .brand-key {
   width: 24px;
+  height: 27px;
+  display: inline-flex;
+  align-items: flex-start;
+  justify-content: center;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.brand-key-foil {
+  position: absolute;
+  inset: 0;
+  border-radius: 7px;
+  background: conic-gradient(from 200deg at 50% 50%, #BFE6EE, #C3C7F0, #F2C9E6, #F5E0B4, #C4ECDA, #BCD0F4, #BFE6EE);
+  filter: saturate(0.75);
+}
+
+.brand-key-face {
+  position: relative;
+  z-index: 1;
+  width: 24px;
   height: 24px;
   border-radius: 6px;
   background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  color: var(--text-primary);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  position: relative;
-  box-shadow: 0 2px 0 rgba(14, 15, 18, 0.12), 0 4px 10px rgba(14, 15, 18, 0.08);
-  flex-shrink: 0;
 }
 
 .brand-badge {

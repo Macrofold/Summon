@@ -9,8 +9,22 @@ struct OnboardingStarterBoardView: View {
     let onDismiss: () -> Void
 
     @State private var installingBoardId: String? = nil
-    @State private var applyBoardTheme: Bool = true
+    @State private var applyBoardTheme: Bool
+    @State private var installErrorMessage: String? = nil
     @Environment(\.resolvedTheme) private var theme
+
+    init(
+        store: CanvasStore,
+        isFirstRun: Bool,
+        onOpenSettings: @escaping () -> Void,
+        onDismiss: @escaping () -> Void
+    ) {
+        self.store = store
+        self.isFirstRun = isFirstRun
+        self.onOpenSettings = onOpenSettings
+        self.onDismiss = onDismiss
+        self._applyBoardTheme = State(initialValue: isFirstRun)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -63,6 +77,29 @@ struct OnboardingStarterBoardView: View {
             }
             .frame(maxHeight: 410)
 
+            if let installErrorMessage {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Color.red)
+                    Text(installErrorMessage)
+                        .font(LumenFontRegistry.uiFont(size: 11.5))
+                        .foregroundStyle(theme.textPrimary)
+                        .lineLimit(2)
+                    Spacer()
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(
+                    RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                        .fill(Color.red.opacity(theme.isDark ? 0.14 : 0.08))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                        .strokeBorder(Color.red.opacity(0.32), lineWidth: 1)
+                )
+            }
+
             Divider().overlay(theme.border)
 
             HStack(spacing: 12) {
@@ -113,13 +150,15 @@ struct OnboardingStarterBoardView: View {
     }
 
     private func starterTile(_ board: StarterBoardDescriptor) -> some View {
-        let accent = ColorPalette.color(fromHex: board.accentHex)
+        let pairedTheme = ThemeCatalog.theme(id: board.themeId)
+        let accent = pairedTheme.resolve(for: theme.colorScheme).iconAccent
         let isBusy = installingBoardId == board.id
         let shape = RoundedRectangle(cornerRadius: max(8, min(14, theme.traits.cardCornerRadius)), style: .continuous)
 
         return Button {
             guard installingBoardId == nil else { return }
             installingBoardId = board.id
+            installErrorMessage = nil
             Task { @MainActor in
                 let result = await StarterBoardCatalog.installStarterBoardAsync(
                     board,
@@ -127,8 +166,11 @@ struct OnboardingStarterBoardView: View {
                     applyBoardTheme: applyBoardTheme
                 )
                 installingBoardId = nil
-                if case .success = result {
+                switch result {
+                case .success:
                     onDismiss()
+                case .failure(let error):
+                    installErrorMessage = error.localizedDescription
                 }
             }
         } label: {
@@ -147,16 +189,18 @@ struct OnboardingStarterBoardView: View {
                                 .strokeBorder(accent.opacity(0.28), lineWidth: 1)
                         )
 
-                    VStack(alignment: .leading, spacing: 1) {
+                    VStack(alignment: .leading, spacing: 2) {
                         Text(board.title)
                             .font(LumenFontRegistry.displayFont(size: 13.5, traits: theme.traits, weight: .semibold))
                             .foregroundStyle(theme.textPrimary)
                             .lineLimit(1)
-                        Text(board.audience.uppercased())
-                            .font(LumenFontRegistry.monoFont(size: 9.5, weight: .medium))
-                            .tracking(0.5)
-                            .foregroundStyle(theme.textSecondary)
-                            .lineLimit(1)
+                        HStack(spacing: 5) {
+                            Text(board.audience)
+                                .font(LumenFontRegistry.uiFont(size: 10.5))
+                                .foregroundStyle(theme.textSecondary)
+                                .lineLimit(1)
+                            SummonTagPill(text: pairedTheme.name, tintColor: accent)
+                        }
                     }
                     Spacer()
                     if isBusy {

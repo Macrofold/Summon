@@ -146,6 +146,12 @@ button {
   cursor: pointer;
 }
 
+input[type='checkbox'],
+input[type='radio'],
+input[type='range'] {
+  accent-color: var(--card-icon-accent, var(--icon-accent, var(--accent, #4b55c8)));
+}
+
 /* Never show giant browser focus rings on pointer click; show crisp ring on keyboard navigation only */
 :focus {
   outline: none;
@@ -412,9 +418,9 @@ button {
   gap: 4px;
   padding: 2px 7px;
   border-radius: var(--radius-chip, 6px);
-  border: 1px solid var(--border);
-  background: var(--bg-subtle);
-  color: var(--text-secondary);
+  border: 1px solid var(--card-tag-border, var(--border));
+  background: var(--card-tag-bg, var(--bg-subtle));
+  color: var(--card-tag-fg, var(--text-secondary));
   font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 600;
@@ -427,9 +433,9 @@ button {
   align-items: center;
   padding: 1.5px 6px;
   border-radius: 5px;
-  border: 1px dashed var(--icon-accent-border, rgba(75, 85, 200, 0.38));
-  background: var(--icon-accent-soft, rgba(75, 85, 200, 0.08));
-  color: var(--icon-accent, var(--accent));
+  border: 1px dashed var(--card-icon-accent-border, var(--icon-accent-border, rgba(75, 85, 200, 0.38)));
+  background: var(--card-icon-accent-soft, var(--icon-accent-soft, rgba(75, 85, 200, 0.08)));
+  color: var(--card-icon-accent, var(--icon-accent, var(--accent)));
   font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 500;

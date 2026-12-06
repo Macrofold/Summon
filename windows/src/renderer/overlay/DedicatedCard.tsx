@@ -4,7 +4,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { contrastingInkHex, subtleBorderCss } from '../../shared/colorPalette';
+import { contrastingInkHex, hexToRgba, subtleBorderCss } from '../../shared/colorPalette';
 import {
   DRAG_THRESHOLD,
   adaptedCardFrame,
@@ -451,8 +451,18 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
         pointerEvents: 'auto',
         background: resolvedColors.backgroundHex,
         color: resolvedColors.foregroundHex,
-        border: isFocusedSurface ? '1.5px solid var(--accent)' : `1px solid ${borderCss}`,
+        border: isFocusedSurface ? '1.5px solid var(--icon-accent, var(--accent))' : `1px solid ${borderCss}`,
         cursor: 'pointer',
+        ...(isDefaultSurface
+          ? {}
+          : ({
+              '--card-icon-accent': iconAccentColor,
+              '--card-icon-accent-soft': hexToRgba(iconAccentColor, 0.14),
+              '--card-icon-accent-border': hexToRgba(iconAccentColor, 0.42),
+              '--card-tag-bg': wellBg,
+              '--card-tag-border': borderCss,
+              '--card-tag-fg': resolvedColors.foregroundHex,
+            } as React.CSSProperties)),
       }}
       onPointerDownCapture={() => {
         focusSurface({ kind: 'card', cardId: card.id });

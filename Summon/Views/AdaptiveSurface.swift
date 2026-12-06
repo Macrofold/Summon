@@ -452,7 +452,10 @@ struct AppThemeEnvironmentModifier: ViewModifier {
         )
         content
             .environment(\.resolvedTheme, resolved)
-            .tint(resolved.accent)
+            // Use `iconAccent` for native macOS checkboxes/switches/sliders so Dark-mode monochrome
+            // Lumen themes (`accent == #F4F5F7`) never draw white checkmarks on white checkboxes,
+            // while primary CTA buttons continue using `theme.accent` / `theme.accentText`.
+            .tint(resolved.iconAccent)
             // Always pass explicit .light/.dark (never nil) so switching Light -> Dark -> System
             // ALWAYS updates SwiftUI views immediately on macOS.
             .preferredColorScheme(scheme)

@@ -1101,8 +1101,7 @@ private struct PinnedCardContentView: View {
                         Button("Load Page") {
                             session.ensureLive(homeURL: card.browserURL)
                         }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
+                        .buttonStyle(SummonPrimaryButtonStyle(compact: true))
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .onAppear {
@@ -1159,13 +1158,12 @@ private struct PinnedAIChatCardBodyView: View {
                     Button("Stop") {
                         store.aiTaskManager.stopRun(cardId: card.id)
                     }
-                    .controlSize(.mini)
+                    .buttonStyle(SummonDestructiveButtonStyle(compact: true))
                 } else if card.cardType == .aiTask {
                     Button("Run") {
                         store.activateCard(cardId: card.id, forceNewAITaskRun: true, allowInactiveProfile: true)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.mini)
+                    .buttonStyle(SummonPrimaryButtonStyle(compact: true))
                 }
             }
 
@@ -1176,13 +1174,13 @@ private struct PinnedAIChatCardBodyView: View {
                     SummonMarkdownView(
                         markdown: latestText,
                         foregroundColor: foregroundColor,
-                        accentColor: theme.accent,
+                        accentColor: theme.iconAccent,
                         fontSize: 12,
                         showCodeBlockHeaders: false
                     )
                 } else {
                     Text(card.cardType == .aiChat ? "Type below to chat right from your desktop…" : "Click Run or ask a question below…")
-                        .font(.system(size: 12))
+                        .font(LumenFontRegistry.uiFont(size: 12))
                         .foregroundStyle(foregroundColor.opacity(0.58))
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -1197,27 +1195,23 @@ private struct PinnedAIChatCardBodyView: View {
                             .font(.system(size: 10))
                             .foregroundStyle(.orange)
                         Text(pendingCount > 1 ? "\(approval.toolName) (1 of \(pendingCount))" : approval.toolName)
-                            .font(.system(size: 10.5, weight: .semibold))
+                            .font(LumenFontRegistry.uiFont(size: 10.5, weight: .semibold))
                             .foregroundStyle(foregroundColor)
                             .lineLimit(1)
                         Spacer()
                         Button("Deny") {
                             store.aiTaskManager.respondToApproval(cardId: card.id, requestId: approval.id, allow: false)
                         }
-                        .controlSize(.mini)
+                        .buttonStyle(SummonSecondaryButtonStyle(compact: true))
                         Button("Approve") {
                             store.aiTaskManager.respondToApproval(cardId: card.id, requestId: approval.id, allow: true)
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(.orange)
-                        .controlSize(.mini)
+                        .buttonStyle(SummonPrimaryButtonStyle(compact: true))
                         if pendingCount > 1 {
                             Button("All (\(pendingCount))") {
                                 store.aiTaskManager.respondToAllApprovals(cardId: card.id, allow: true)
                             }
-                            .buttonStyle(.bordered)
-                            .tint(.orange)
-                            .controlSize(.mini)
+                            .buttonStyle(SummonSecondaryButtonStyle(compact: true))
                         }
                     }
                     Text(approval.formattedSummary)

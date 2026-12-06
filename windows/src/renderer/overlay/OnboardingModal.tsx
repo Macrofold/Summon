@@ -3,11 +3,13 @@
 // board in < 150 ms via Summon's safe `Import as New Profile` pipeline.
 
 import React, { useState } from 'react';
+import { hexToRgba } from '../../shared/colorPalette';
 import { STARTER_BOARDS, StarterBoardDescriptor } from '../../shared/starterBoards';
-import { defaultRunningGlowHexForTheme, getThemeById } from '../../shared/themes';
+import { defaultRunningGlowHexForTheme, getIconAccentHex, getThemeById } from '../../shared/themes';
 import { IconGlyph } from '../components/IconGlyph';
 import { SummonBrandLockup, SummonKeycap } from '../components/SummonBrandMark';
 import { useCanvasStore } from '../store/useCanvasStore';
+import { useResolvedTheme } from '../theme/ThemeProvider';
 
 interface OnboardingModalProps {
   isFirstRun: boolean;
@@ -15,6 +17,7 @@ interface OnboardingModalProps {
 }
 
 export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isFirstRun, onDismiss }) => {
+  const resolvedTheme = useResolvedTheme();
   const shortcutAccel = useCanvasStore((s) => s.hotkeyStatus.accelerator || 'Ctrl+Space');
   const syncStatus = useCanvasStore((s) => s.syncStatus);
   const mutate = useCanvasStore((s) => s.mutate);
@@ -125,6 +128,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isFirstRun, on
           {STARTER_BOARDS.map((board) => {
             const busy = installingId === board.id;
             const pairedTheme = getThemeById(board.themeId);
+            const tileAccent = getIconAccentHex(resolvedTheme.isDark ? pairedTheme.dark : pairedTheme.light);
             return (
               <button
                 key={board.id}
@@ -150,9 +154,9 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isFirstRun, on
                       width: 28,
                       height: 28,
                       borderRadius: 7,
-                      background: `${board.accentHex}1F`,
-                      border: `1px solid ${board.accentHex}44`,
-                      color: board.accentHex,
+                      background: hexToRgba(tileAccent, resolvedTheme.isDark ? 0.18 : 0.12),
+                      border: `1px solid ${hexToRgba(tileAccent, 0.32)}`,
+                      color: tileAccent,
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
@@ -167,12 +171,21 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isFirstRun, on
                     </div>
                     <div style={{ fontSize: 10.5, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 6 }}>
                       <span>{board.audience}</span>
-                      <span className="summon-tag-pill" style={{ padding: '0 5px', fontSize: 9.5 }}>
+                      <span
+                        className="summon-tag-pill"
+                        style={{
+                          padding: '0 5px',
+                          fontSize: 9.5,
+                          color: tileAccent,
+                          borderColor: hexToRgba(tileAccent, 0.34),
+                          background: hexToRgba(tileAccent, resolvedTheme.isDark ? 0.16 : 0.09),
+                        }}
+                      >
                         {pairedTheme.name}
                       </span>
                     </div>
                   </div>
-                  <span style={{ fontSize: 11, fontWeight: 600, color: board.accentHex, fontFamily: 'var(--font-mono)' }}>
+                  <span style={{ fontSize: 11, fontWeight: 600, color: tileAccent, fontFamily: 'var(--font-mono)' }}>
                     {busy ? 'Installing…' : '+ Add'}
                   </span>
                 </div>

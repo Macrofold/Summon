@@ -211,7 +211,7 @@ export const ChecklistCardBody: React.FC<ChecklistCardBodyProps> = ({ card }) =>
                   marginTop: 2,
                   cursor: 'pointer',
                   flexShrink: 0,
-                  accentColor: 'var(--icon-accent, var(--accent))',
+                  accentColor: 'var(--card-icon-accent, var(--icon-accent, var(--accent)))',
                 }}
               />
               <div style={{ flex: 1, minWidth: 0 }}>

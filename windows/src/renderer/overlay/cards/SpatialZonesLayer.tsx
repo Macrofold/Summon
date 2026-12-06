@@ -8,13 +8,14 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { hexToRgba } from '../../../shared/colorPalette';
 import { clampedSnappedOrigin } from '../../../shared/geometryAdapter';
-import { getSpatialZoneMemberCardIds } from '../../../shared/launcherAndMacro';
 import { SpatialZone, SpatialZoneTint, StoredRect } from '../../../shared/types';
 import { IconGlyph } from '../../components/IconGlyph';
 import { InstantTooltip } from '../../components/InstantTooltip';
 import { useCanvasStore } from '../../store/useCanvasStore';
 import { useResolvedTheme } from '../../theme/ThemeProvider';
 import { EdgeResizeOverlay } from '../EdgeResizeOverlay';
+
+const EMPTY_MEMBER_IDS: string[] = [];
 
 const ZONE_TINT_RGB: Record<SpatialZoneTint, string> = {
   neutral: '148, 163, 184',
@@ -33,8 +34,8 @@ const MIN_COLLAPSED_ZONE = { width: 150, height: 44 };
 
 const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) => {
   const usableSize = useCanvasStore((s) => s.usableSize);
-  const zonesById = useCanvasStore((s) => s.zonesById);
-  const cardsById = useCanvasStore((s) => s.cardsById);
+  // Precomputed O(1) membership avoids subscribing every zone to `cardsById` on unrelated card edits
+  const memberIds = useCanvasStore((s) => s.zoneMemberCardIdsByZoneId[zone.id] ?? EMPTY_MEMBER_IDS);
   // Primitive selectors prevent dragging Zone A from re-rendering sibling Zone B at 120 Hz
   const dragDx = useCanvasStore((s) => (s.activeZoneDrag?.zoneId === zone.id ? s.activeZoneDrag.delta.x : 0));
   const dragDy = useCanvasStore((s) => (s.activeZoneDrag?.zoneId === zone.id ? s.activeZoneDrag.delta.y : 0));
@@ -84,18 +85,6 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
     dx: number;
     dy: number;
   } | null>(null);
-
-  const allProfileCards = useMemo(
-    () => Object.values(cardsById).filter((c) => c.profileId === zone.profileId),
-    [cardsById, zone.profileId]
-  );
-
-  const allZones = useMemo(() => Object.values(zonesById), [zonesById]);
-
-  const memberIds = useMemo(
-    () => getSpatialZoneMemberCardIds(zone, allZones, allProfileCards),
-    [zone, allZones, allProfileCards]
-  );
 
   const aggregateStatus = useMemo<'idle' | 'running' | 'needsInput'>(() => {
     let hasRunning = false;

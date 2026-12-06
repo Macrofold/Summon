@@ -746,7 +746,7 @@ struct AIChatMessageRowView: View {
                 SummonMarkdownView(
                     markdown: message.markdown,
                     foregroundColor: theme.textPrimary,
-                    accentColor: theme.accent,
+                    accentColor: theme.iconAccent,
                     fontSize: 12.8,
                     showCodeBlockHeaders: true
                 )

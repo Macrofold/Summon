@@ -246,7 +246,7 @@ struct BlockMarkdownView: View {
         SummonMarkdownView(
             markdown: markdown,
             foregroundColor: foregroundColor,
-            accentColor: theme.accent,
+            accentColor: theme.iconAccent,
             fontSize: fontSize,
             showCodeBlockHeaders: showCodeBlockHeaders
         )

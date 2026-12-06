@@ -1,5 +1,5 @@
-// Official Summon Lumen foil-key SVG logo mark, brand lockup, and tactile keycap badge
-// matching macOS `SummonDesignSystem.swift` and `codex/lumen-marketing-site` 1:1.
+// Official Summon Lumen foil-key SVG logo mark (caret `⌃` over spacebar tray `␣`),
+// brand lockup, and tactile keycap badge matching macOS `SummonDesignSystem.swift` 1:1.
 
 import React from 'react';
 
@@ -7,11 +7,11 @@ export interface SummonLogoKeyMarkProps {
   size?: number;
 }
 
-/** Tactile Summon key mark with pearlescent iridescent foil border and crisp S-key glyph. */
+/** Tactile Summon key mark with iridescent Lumen foil drop-edge and official `⌃ / ␣` glyph. */
 export const SummonLogoKeyMark: React.FC<SummonLogoKeyMarkProps> = ({ size = 24 }) => {
-  const radius = Math.max(5, Math.round(size * 0.27));
-  const glyphSize = Math.max(10, Math.round(size * 0.56));
-  const gradId = `summon-foil-grad-${size}`;
+  const radius = Math.max(4, Math.round(size * 0.27));
+  const edgeDrop = Math.max(2, Math.round(size * 0.14));
+  const strokeWidth = Math.max(1.4, Number((size * 0.085).toFixed(2)));
 
   return (
     <span
@@ -19,56 +19,63 @@ export const SummonLogoKeyMark: React.FC<SummonLogoKeyMarkProps> = ({ size = 24 
       aria-hidden="true"
       style={{
         width: size,
-        height: size,
-        borderRadius: radius,
+        height: size + edgeDrop,
         display: 'inline-flex',
-        alignItems: 'center',
+        alignItems: 'flex-start',
         justifyContent: 'center',
         position: 'relative',
         flexShrink: 0,
-        background: 'var(--bg-panel, #FFFFFF)',
-        boxShadow: '0 2px 0 rgba(14, 15, 18, 0.14), 0 4px 10px rgba(14, 15, 18, 0.08)',
       }}
     >
-      <svg
-        width={size}
-        height={size}
-        viewBox="0 0 24 24"
-        fill="none"
-        style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}
+      {/* Subtle Lumen 6-stop foil drop-edge beneath the tactile keycap */}
+      <span
+        style={{
+          position: 'absolute',
+          inset: 0,
+          borderRadius: radius + 1,
+          background:
+            'conic-gradient(from 200deg at 50% 50%, #BFE6EE, #C3C7F0, #F2C9E6, #F5E0B4, #C4ECDA, #BCD0F4, #BFE6EE)',
+          filter: 'saturate(0.75)',
+        }}
+      />
+      <span
+        style={{
+          position: 'relative',
+          zIndex: 1,
+          width: size,
+          height: size,
+          borderRadius: radius,
+          background: 'var(--bg-panel, #FFFFFF)',
+          border: '1px solid var(--border, #E1E3E8)',
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          boxSizing: 'border-box',
+        }}
       >
-        <defs>
-          <linearGradient id={gradId} x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#94A8FF" />
-            <stop offset="32%" stopColor="#C8A2FF" />
-            <stop offset="65%" stopColor="#8EE3F5" />
-            <stop offset="100%" stopColor="#FFC79A" />
-          </linearGradient>
-        </defs>
-        <rect
-          x="0.75"
-          y="0.75"
-          width="22.5"
-          height="22.5"
-          rx="6"
-          stroke={`url(#${gradId})`}
-          strokeWidth="1.5"
-        />
-      </svg>
-      <svg
-        width={glyphSize}
-        height={glyphSize}
-        viewBox="0 0 16 16"
-        fill="none"
-        style={{ position: 'relative', zIndex: 1 }}
-      >
-        <path
-          d="M11.6 4.7C11.6 3.55 10.1 2.75 8.1 2.75C6.1 2.75 4.75 3.6 4.75 4.85C4.75 6.05 5.85 6.65 8.05 7.15C10.35 7.65 11.75 8.35 11.75 10.05C11.75 11.75 10.25 12.85 8.0 12.85C5.75 12.85 4.35 11.95 4.25 10.55"
-          stroke="var(--text-primary, #0E0F12)"
-          strokeWidth="1.85"
-          strokeLinecap="round"
-        />
-      </svg>
+        <svg
+          width={Math.round(size * 0.72)}
+          height={Math.round(size * 0.72)}
+          viewBox="0 0 24 24"
+          fill="none"
+          aria-hidden="true"
+        >
+          <path
+            d="M7.5 10.5L12 6L16.5 10.5"
+            stroke="var(--text-primary, #0E0F12)"
+            strokeWidth={strokeWidth}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M5 14V18H19V14"
+            stroke="var(--text-primary, #0E0F12)"
+            strokeWidth={strokeWidth}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      </span>
     </span>
   );
 };

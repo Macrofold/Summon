@@ -22,6 +22,7 @@ import {
 import { parsePlaceholders } from '../../src/shared/placeholderEngine';
 import { buildSearchIndex, searchIndexedCards } from '../../src/shared/searchEngine';
 import { mergeCardDeterministic } from '../../src/shared/syncConflictResolver';
+import { buildZoneMemberCardIdsMap } from '../../src/renderer/store/useCanvasStore';
 import { Card, ChecklistItem, SpatialZone, newUpperUUID } from '../../src/shared/types';
 
 function makeCard(partial: Partial<Card> & { id: string; profileId: string; title: string }): Card {
@@ -350,5 +351,47 @@ describe('Wave 3 Workbench Cards & Spatial Zones', () => {
       expect(payload.envelope.zones).toHaveLength(2);
       expect(payload.envelope.sanitized).toBe(true);
     }
+  });
+
+  it('buildZoneMemberCardIdsMap preserves array reference identity for unchanged zones', () => {
+    const profileId = newUpperUUID();
+    const zAId = newUpperUUID();
+    const zBId = newUpperUUID();
+    const c1Id = newUpperUUID();
+    const c2Id = newUpperUUID();
+
+    const zoneA: SpatialZone = {
+      id: zAId,
+      profileId,
+      title: 'Zone A',
+      tint: 'blue',
+      expandedFrame: { x: 0, y: 0, width: 300, height: 300 },
+      collapsedFrame: { x: 0, y: 0, width: 180, height: 48 },
+      isMinimized: false,
+      minimizedCardIds: [],
+      zIndex: 1,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    const zoneB: SpatialZone = {
+      ...zoneA,
+      id: zBId,
+      title: 'Zone B',
+      expandedFrame: { x: 400, y: 0, width: 300, height: 300 },
+      zIndex: 2,
+    };
+    const c1 = makeCard({ id: c1Id, profileId, title: 'Inside A', frame: { x: 40, y: 40, width: 140, height: 100 } });
+    const c2 = makeCard({ id: c2Id, profileId, title: 'Inside B', frame: { x: 440, y: 40, width: 140, height: 100 } });
+
+    const zonesById = { [zAId]: zoneA, [zBId]: zoneB };
+    const first = buildZoneMemberCardIdsMap(profileId, { [c1Id]: c1, [c2Id]: c2 }, zonesById);
+    expect(first[zAId]).toEqual([c1Id]);
+    expect(first[zBId]).toEqual([c2Id]);
+
+    // Moving c1 out of Zone A updates Zone A's array while preserving Zone B's exact array reference
+    const c1Moved = { ...c1, frame: { x: 900, y: 900, width: 140, height: 100 } };
+    const second = buildZoneMemberCardIdsMap(profileId, { [c1Id]: c1Moved, [c2Id]: c2 }, zonesById, first);
+    expect(second[zAId]).toEqual([]);
+    expect(second[zBId]).toBe(first[zBId]);
   });
 });

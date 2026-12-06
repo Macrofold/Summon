@@ -104,6 +104,7 @@ export interface CanvasMirrorState {
   searchIndexProfileId: string;
   searchIndex: IndexedCardSearchEntry[];
   visibleCardIds: string[];
+  zoneMemberCardIdsByZoneId: Record<string, string[]>;
   backlinksByTarget: Record<string, Record<string, number>>;
 
   // Live Terminal, Browser & AI runtime statuses from Main
@@ -253,6 +254,45 @@ function buildVisibleCardIds(
     }
   }
   return ids;
+}
+
+function sameStringArray(a: readonly string[] | undefined, b: readonly string[]): boolean {
+  if (!a || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+/**
+ * Precomputes Spatial Zone member card IDs once per structural/frame/zone change (mirroring macOS
+ * `activeZoneMemberCardIdsByZoneId`) and preserves per-zone array identity when unchanged so
+ * typing, checkbox toggles, or dragging a card in Zone A never re-renders sibling zones.
+ */
+export function buildZoneMemberCardIdsMap(
+  profileId: string,
+  cardsById: Readonly<Record<string, Card>>,
+  zonesById: Readonly<Record<string, SpatialZone>>,
+  previous?: Readonly<Record<string, string[]>>
+): Record<string, string[]> {
+  const profileZones: SpatialZone[] = [];
+  for (const z of Object.values(zonesById)) {
+    if (z.profileId === profileId) profileZones.push(z);
+  }
+  if (profileZones.length === 0) return {};
+
+  const profileCards: Card[] = [];
+  for (const c of Object.values(cardsById)) {
+    if (c.profileId === profileId) profileCards.push(c);
+  }
+
+  const out: Record<string, string[]> = {};
+  for (const zone of profileZones) {
+    const computed = getSpatialZoneMemberCardIds(zone, profileZones, profileCards);
+    const prev = previous?.[zone.id];
+    out[zone.id] = prev && sameStringArray(prev, computed) ? prev : computed;
+  }
+  return out;
 }
 
 function extractRefCounts(card: Card | undefined, activeProfileId: string): Map<string, number> {
@@ -459,6 +499,7 @@ function hydrateBootstrap(data: WorkspaceBootstrapState): Partial<CanvasMirrorSt
     searchIndexProfileId: data.activeProfileId,
     searchIndex: indexFromCards(data.activeProfileId, cardsById),
     visibleCardIds: buildVisibleCardIds(data.activeProfileId, cardsById, zonesById),
+    zoneMemberCardIdsByZoneId: buildZoneMemberCardIdsMap(data.activeProfileId, cardsById, zonesById),
     backlinksByTarget: buildBacklinksForProfile(data.activeProfileId, cardsById),
   };
 }
@@ -488,6 +529,7 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
   searchIndexProfileId: '',
   searchIndex: [],
   visibleCardIds: [],
+  zoneMemberCardIdsByZoneId: {},
   backlinksByTarget: {},
 
   terminalStatesByCardId: {},
@@ -708,10 +750,24 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
             visibleCardIds = s.visibleCardIds.filter((id) => id !== delta.card.id);
           }
 
+          const geometryOrVisibilityChanged =
+            delta.card.profileId === s.activeProfileId &&
+            (!prevCard ||
+              prevCard.profileId !== delta.card.profileId ||
+              prevCard.isDedicatedVisible !== delta.card.isDedicatedVisible ||
+              prevCard.frame.x !== delta.card.frame.x ||
+              prevCard.frame.y !== delta.card.frame.y ||
+              prevCard.frame.width !== delta.card.frame.width ||
+              prevCard.frame.height !== delta.card.frame.height);
+          const zoneMemberCardIdsByZoneId = geometryOrVisibilityChanged
+            ? buildZoneMemberCardIdsMap(s.activeProfileId, cardsById, s.zonesById, s.zoneMemberCardIdsByZoneId)
+            : s.zoneMemberCardIdsByZoneId;
+
           return {
             cardsById,
             cardCount: prevCard ? s.cardCount : s.cardCount + 1,
             visibleCardIds,
+            zoneMemberCardIdsByZoneId,
             searchIndex: upsertInSearchIndex(s.searchIndex, prevCard, delta.card, s.activeProfileId),
             backlinksByTarget: updateBacklinksOnCardChange(
               s.backlinksByTarget,
@@ -730,6 +786,10 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
           const visibleCardIds = s.visibleCardIds.includes(delta.cardId)
             ? s.visibleCardIds.filter((id) => id !== delta.cardId)
             : s.visibleCardIds;
+          const zoneMemberCardIdsByZoneId =
+            prevCard?.profileId === s.activeProfileId
+              ? buildZoneMemberCardIdsMap(s.activeProfileId, cardsById, s.zonesById, s.zoneMemberCardIdsByZoneId)
+              : s.zoneMemberCardIdsByZoneId;
           const termStates = { ...s.terminalStatesByCardId };
           delete termStates[delta.cardId];
           const browserStates = { ...s.browserStatesByCardId };
@@ -747,6 +807,7 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
             cardsById,
             cardCount: prevCard ? Math.max(0, s.cardCount - 1) : s.cardCount,
             visibleCardIds,
+            zoneMemberCardIdsByZoneId,
             editingCardId,
             hoveredCardId: s.hoveredCardId === delta.cardId ? null : s.hoveredCardId,
             highlightedCardId: s.highlightedCardId === delta.cardId ? null : s.highlightedCardId,
@@ -786,6 +847,12 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
           return {
             zonesById,
             visibleCardIds: buildVisibleCardIds(s.activeProfileId, s.cardsById, zonesById),
+            zoneMemberCardIdsByZoneId: buildZoneMemberCardIdsMap(
+              s.activeProfileId,
+              s.cardsById,
+              zonesById,
+              s.zoneMemberCardIdsByZoneId
+            ),
           };
         }
 
@@ -798,6 +865,12 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
           return {
             zonesById,
             cardsById,
+            zoneMemberCardIdsByZoneId: buildZoneMemberCardIdsMap(
+              s.activeProfileId,
+              cardsById,
+              zonesById,
+              s.zoneMemberCardIdsByZoneId
+            ),
             activeZoneDrag:
               s.activeZoneDrag?.zoneId === delta.zone.id ? null : s.activeZoneDrag,
           };
@@ -814,6 +887,12 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
                 ? { kind: 'none' }
                 : s.focusedSurface,
             visibleCardIds: buildVisibleCardIds(s.activeProfileId, s.cardsById, zonesById),
+            zoneMemberCardIdsByZoneId: buildZoneMemberCardIdsMap(
+              s.activeProfileId,
+              s.cardsById,
+              zonesById,
+              s.zoneMemberCardIdsByZoneId
+            ),
           };
         }
 
@@ -848,6 +927,7 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
             searchIndexProfileId: activeProfileId,
             searchIndex: indexFromCards(activeProfileId, cardsById),
             visibleCardIds: buildVisibleCardIds(activeProfileId, cardsById, zonesById),
+            zoneMemberCardIdsByZoneId: buildZoneMemberCardIdsMap(activeProfileId, cardsById, zonesById),
             backlinksByTarget: buildBacklinksForProfile(activeProfileId, cardsById),
           };
         }
@@ -862,6 +942,7 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
             searchIndexProfileId: delta.profileId,
             searchIndex: indexFromCards(delta.profileId, s.cardsById),
             visibleCardIds: buildVisibleCardIds(delta.profileId, s.cardsById, s.zonesById),
+            zoneMemberCardIdsByZoneId: buildZoneMemberCardIdsMap(delta.profileId, s.cardsById, s.zonesById),
             backlinksByTarget: buildBacklinksForProfile(delta.profileId, s.cardsById),
           };
         }

@@ -351,6 +351,11 @@ struct PointerSheenOverlayView: NSViewRepresentable {
             }
         }
 
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            syncTrackingArea()
+        }
+
         private func syncTrackingArea() {
             if let existing = trackingArea {
                 removeTrackingArea(existing)
@@ -373,48 +378,57 @@ struct PointerSheenOverlayView: NSViewRepresentable {
         }
 
         override func mouseEntered(with event: NSEvent) {
-            guard sheenEnabled else { return }
+            guard sheenEnabled, (window?.alphaValue ?? 0) > 0.01 else { return }
             pointerActive = true
-            updateSheenPosition(with: event, duration: 0.16)
+            updateSheenPosition(with: event, animateFadeIn: true)
         }
 
         override func mouseMoved(with event: NSEvent) {
-            guard sheenEnabled else { return }
-            if !pointerActive { pointerActive = true }
-            updateSheenPosition(with: event, duration: 0.08)
+            guard sheenEnabled, (window?.alphaValue ?? 0) > 0.01 else { return }
+            let needsFadeIn = !pointerActive
+            if needsFadeIn { pointerActive = true }
+            updateSheenPosition(with: event, animateFadeIn: needsFadeIn)
         }
 
         override func mouseExited(with event: NSEvent) {
             pointerActive = false
             CATransaction.begin()
-            CATransaction.setAnimationDuration(0.24)
+            CATransaction.setAnimationDuration(0.22)
             CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
             sheenLayer.opacity = 0.0
             secondaryTintLayer.opacity = 0.0
             CATransaction.commit()
         }
 
-        private func updateSheenPosition(with event: NSEvent, duration: CFTimeInterval) {
+        private func updateSheenPosition(with event: NSEvent, animateFadeIn: Bool) {
             guard bounds.width > 4, bounds.height > 4 else { return }
             let local = convert(event.locationInWindow, from: nil)
             let nx = max(-0.1, min(1.1, local.x / bounds.width))
             let ny = max(-0.1, min(1.1, local.y / bounds.height))
             currentNormalizedPoint = CGPoint(x: nx, y: ny)
 
-            let radiusX: CGFloat = 0.68
-            let radiusY: CGFloat = 0.72
+            // Proportional circular radii match physical radial light across narrow, square, and wide cards
+            let pixelRadius = min(max(bounds.width, bounds.height) * 0.55, 220)
+            let radiusX = pixelRadius / bounds.width
+            let radiusY = pixelRadius / bounds.height
 
+            // Zero-allocation 120 Hz position tracking (no implicit CABasicAnimation per mouse pixel)
             CATransaction.begin()
-            CATransaction.setAnimationDuration(duration)
-            CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
+            CATransaction.setDisableActions(true)
             sheenLayer.startPoint = currentNormalizedPoint
             sheenLayer.endPoint = CGPoint(x: nx + radiusX, y: ny + radiusY)
-            sheenLayer.opacity = 1.0
-
-            secondaryTintLayer.startPoint = CGPoint(x: nx + 0.12, y: ny + 0.10)
-            secondaryTintLayer.endPoint = CGPoint(x: nx + 0.85, y: ny + 0.85)
-            secondaryTintLayer.opacity = 0.85
+            secondaryTintLayer.startPoint = CGPoint(x: nx + radiusX * 0.16, y: ny + radiusY * 0.16)
+            secondaryTintLayer.endPoint = CGPoint(x: nx + radiusX * 1.15, y: ny + radiusY * 1.15)
             CATransaction.commit()
+
+            if animateFadeIn {
+                CATransaction.begin()
+                CATransaction.setAnimationDuration(0.14)
+                CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
+                sheenLayer.opacity = 1.0
+                secondaryTintLayer.opacity = 0.85
+                CATransaction.commit()
+            }
         }
     }
 }
@@ -746,7 +760,9 @@ struct SummonTagPill: View {
     }
 }
 
-/// Dashed variable / reference pill (`--icon` dashed border & mono text matching `.sm-var`).
+/// Dashed variable / reference pill (`--icon` dashed border & subtle tint fill matching `.sm-var`).
+/// Uses translucent `accent` fill rather than `theme.panelSurface` so light ink on dark custom card presets
+/// stays 100% legible in Light Mode.
 struct SummonDashedTokenPill: View {
     let text: String
     var tint: Color? = nil
@@ -761,11 +777,11 @@ struct SummonDashedTokenPill: View {
             .padding(.vertical, 1.5)
             .background(
                 RoundedRectangle(cornerRadius: LumenTokens.radiusChip, style: .continuous)
-                    .fill(theme.panelSurface)
+                    .fill(accent.opacity(theme.isDark ? 0.14 : 0.08))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: LumenTokens.radiusChip, style: .continuous)
-                    .stroke(accent.opacity(0.72), style: StrokeStyle(lineWidth: 1, dash: [3, 2.5]))
+                    .stroke(accent.opacity(0.68), style: StrokeStyle(lineWidth: 1, dash: [3, 2.5]))
             )
     }
 }

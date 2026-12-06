@@ -164,6 +164,40 @@ export function App() {
     };
   }, [pathname, navigate, profile, profileRefreshTick]);
 
+  useEffect(() => {
+    if (!profile || profile.user.emailVerified || !getAccessToken()) return;
+    let cancelled = false;
+    let lastCheckedAt = 0;
+
+    const refreshVerification = async () => {
+      const now = Date.now();
+      if (now - lastCheckedAt < 3000) return;
+      lastCheckedAt = now;
+      try {
+        const res = await portalApi.getMe();
+        if (!cancelled && res.data.user.emailVerified) {
+          setProfile(res.data);
+        }
+      } catch {
+        // Ignore transient background refresh errors; manual Refresh button stays available.
+      }
+    };
+
+    const onFocus = () => void refreshVerification();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshVerification();
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [profile]);
+
   if (pathname === '/verify') {
     return <VerifyPage onNavigate={navigate} />;
   }

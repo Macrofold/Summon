@@ -55,6 +55,7 @@ function serializeDevice(row: DeviceRow, currentDeviceId: string | null): Record
 export async function handleGetMe(params: {
   db: DbPool;
   ctx: AuthenticatedContext;
+  auth0?: Pick<Auth0ManagementService, 'isEmailVerified'>;
   now?: Date;
 }): Promise<{
   user: Record<string, unknown>;
@@ -99,9 +100,28 @@ export async function handleGetMe(params: {
     )
   ]);
 
-  const user = userRes.rows[0];
+  let user = userRes.rows[0];
   if (!user) {
     throw Errors.unauthorized('USER_NOT_FOUND', 'Summon account not found.');
+  }
+
+  // Stale access tokens minted before the user clicked their verification link still carry
+  // `email_verified: false`. Check Auth0 once while unverified and persist `TRUE` permanently so
+  // Web, macOS, and Windows unlock immediately without requiring sign-out/sign-in.
+  if (!user.email_verified && params.auth0?.isEmailVerified) {
+    try {
+      const verifiedInAuth0 = await params.auth0.isEmailVerified(params.ctx.providerSub);
+      if (verifiedInAuth0) {
+        const updated = await params.db.query<UserRow>(
+          `/* query:users.markEmailVerified */
+           UPDATE users SET email_verified = TRUE, updated_at = $2 WHERE id = $1 RETURNING *`,
+          [user.id, now.toISOString()]
+        );
+        user = updated.rows[0] ?? { ...user, email_verified: true };
+      }
+    } catch {
+      // Fall back to DB state if Auth0 Management API is temporarily unreachable or unconfigured.
+    }
   }
 
   const entRow = entRes.rows[0] ?? (await ensureEntitlementRow(params.db, user.id, now));

@@ -16,6 +16,8 @@ export function OverviewPage({ profile, onProfileChange, onNavigate }: OverviewP
   const [displayName, setDisplayName] = useState(profile.user.displayName);
   const [saving, setSaving] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [checkingVerification, setCheckingVerification] = useState(false);
+  const [resendingVerification, setResendingVerification] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -67,6 +69,39 @@ export function OverviewPage({ profile, onProfileChange, onNavigate }: OverviewP
     }
   }
 
+  async function handleCheckVerification() {
+    setCheckingVerification(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await portalApi.getMe();
+      onProfileChange(res.data);
+      if (res.data.user.emailVerified) {
+        setNotice('Email verified — cross-device Personal Cloud Sync is ready.');
+      } else {
+        setNotice('Not verified yet — open the verification link in your inbox, then click Refresh again.');
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to refresh verification status.');
+    } finally {
+      setCheckingVerification(false);
+    }
+  }
+
+  async function handleResendVerification() {
+    setResendingVerification(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await portalApi.resendVerificationEmail();
+      setNotice(`Verification email sent to ${profile.user.email}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to resend verification email.');
+    } finally {
+      setResendingVerification(false);
+    }
+  }
+
   return (
     <>
       <header className="page-header">
@@ -75,10 +110,28 @@ export function OverviewPage({ profile, onProfileChange, onNavigate }: OverviewP
       </header>
 
       {!profile.user.emailVerified && (
-        <div className="banner banner-amber" role="status">
+        <div className="banner banner-amber row-between" role="status" style={{ gap: 12, flexWrap: 'wrap' }}>
           <span>
             Verify <strong>{profile.user.email}</strong> to enable cross-device Personal Cloud Sync.
           </span>
+          <div className="row-gap">
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={handleCheckVerification}
+              disabled={checkingVerification}
+            >
+              {checkingVerification ? 'Checking…' : "I've Verified — Refresh"}
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={handleResendVerification}
+              disabled={resendingVerification}
+            >
+              {resendingVerification ? 'Sending…' : 'Resend Email'}
+            </button>
+          </div>
         </div>
       )}
 

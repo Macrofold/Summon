@@ -201,7 +201,11 @@ export function createApiRouter(deps: ApiDependencies): (req: HttpRequest) => Pr
 
       // Account & Profile
       if (method === 'GET' && cleanPath === '/v1/me') {
-        return jsonResponse(200, await handleGetMe({ db: deps.db, ctx, now }), origin);
+        return jsonResponse(
+          200,
+          await handleGetMe({ db: deps.db, ctx, auth0: deps.auth0, now }),
+          origin
+        );
       }
       if (method === 'PATCH' && cleanPath === '/v1/me') {
         return jsonResponse(

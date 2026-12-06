@@ -29,6 +29,7 @@ export interface Auth0ManagementService {
   revokeAppleRefreshToken(refreshToken: string): Promise<void>;
   revokeGoogleRefreshToken(refreshToken: string): Promise<void>;
   sendVerificationEmail(auth0UserId: string): Promise<void>;
+  isEmailVerified?(auth0UserId: string): Promise<boolean>;
   deleteUser(auth0UserId: string): Promise<void>;
   encryptToken(plaintext: string): Promise<string>;
   decryptToken(ciphertext: string): Promise<string>;
@@ -245,6 +246,19 @@ export class ProductionAuth0ManagementService implements Auth0ManagementService 
     await this.mgmtRequest('POST', '/jobs/verification-email', {
       user_id: auth0UserId
     });
+  }
+
+  async isEmailVerified(auth0UserId: string): Promise<boolean> {
+    const encoded = encodeURIComponent(auth0UserId);
+    const res = await this.mgmtRequest(
+      'GET',
+      `/users/${encoded}?fields=email_verified&include_fields=true`
+    );
+    if (res.status === 404) {
+      return false;
+    }
+    const user = (await res.json()) as { email_verified?: boolean };
+    return Boolean(user.email_verified);
   }
 
   async deleteUser(auth0UserId: string): Promise<void> {

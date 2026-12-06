@@ -209,6 +209,16 @@ export const portalApi = {
     return { displayName: res.user.displayName };
   },
 
+  async resendVerificationEmail(): Promise<void> {
+    if (!isLiveApiMode()) {
+      return;
+    }
+    await apiRequest('/account/resend-verification', {
+      method: 'POST',
+      body: JSON.stringify({})
+    });
+  },
+
   async listDevices(): Promise<SignedInDevice[]> {
     if (!isLiveApiMode()) {
       return structuredClone(DEMO_DEVICES);

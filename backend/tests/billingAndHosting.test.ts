@@ -26,6 +26,8 @@ interface BillingTestHarness {
   stripeReceiptUrls: Map<string, string>;
   stripeChargeCustomers: Map<string, string>;
   canceledStripeSubs: string[];
+  auth0VerifiedSubs: Set<string>;
+  auth0VerifyCheckCount(): number;
   setNow(date: Date): void;
   setClaims(token: string, claims: VerifiedJwtClaims): void;
   request(params: {
@@ -45,6 +47,8 @@ function createBillingHarness(): BillingTestHarness {
   const stripeReceiptUrls = new Map<string, string>();
   const stripeChargeCustomers = new Map<string, string>();
   const canceledStripeSubs: string[] = [];
+  const auth0VerifiedSubs = new Set<string>();
+  let verifyCheckCalls = 0;
   let currentNow = new Date('2026-12-01T12:00:00Z');
 
   const storage: ObjectStorageService = {
@@ -63,6 +67,10 @@ function createBillingHarness(): BillingTestHarness {
     revokeAppleRefreshToken: async () => {},
     revokeGoogleRefreshToken: async () => {},
     sendVerificationEmail: async () => {},
+    isEmailVerified: async (sub) => {
+      verifyCheckCalls += 1;
+      return auth0VerifiedSubs.has(sub);
+    },
     deleteUser: async () => {},
     encryptToken: async (p) => p,
     decryptToken: async (c) => c
@@ -130,6 +138,8 @@ function createBillingHarness(): BillingTestHarness {
     stripeReceiptUrls,
     stripeChargeCustomers,
     canceledStripeSubs,
+    auth0VerifiedSubs,
+    auth0VerifyCheckCount: () => verifyCheckCalls,
     setNow: (d) => {
       currentNow = d;
     },
@@ -805,5 +815,35 @@ describe('EXP-BILLING-WEBHOOK-IDEMPOTENCY & Stripe Multi-SKU Lifecycle', () => {
     const afterDispute = await h.request({ method: 'GET', path: '/v1/me', token: 'tok-ooo' });
     expect((afterDispute.json.entitlement as Record<string, unknown>).hasCloudSync).toBe(false);
     expect((afterDispute.json.entitlement as Record<string, unknown>).status).toBe('lapsed');
+  });
+
+  it('heals stale JWT email_verified=false via Auth0 on GET /v1/me and stops querying once persisted', async () => {
+    const h = createBillingHarness();
+    h.setClaims('tok-stale', {
+      sub: 'auth0|stale-verify-user',
+      email: 'verify-test@example.com',
+      emailVerified: false,
+      displayName: 'Verify User',
+      authTimeSeconds: Math.floor(new Date('2026-12-01T12:00:00Z').getTime() / 1000)
+    });
+
+    // Before clicking verification link: still unverified, 1 Auth0 lookup
+    const before = await h.request({ method: 'GET', path: '/v1/me', token: 'tok-stale' });
+    expect(before.status).toBe(200);
+    expect((before.json.user as Record<string, unknown>).emailVerified).toBe(false);
+    expect(h.auth0VerifyCheckCount()).toBe(1);
+
+    // User clicks verification link in Gmail -> Auth0 marks user verified while browser still holds stale JWT
+    h.auth0VerifiedSubs.add('auth0|stale-verify-user');
+    const healed = await h.request({ method: 'GET', path: '/v1/me', token: 'tok-stale' });
+    expect(healed.status).toBe(200);
+    expect((healed.json.user as Record<string, unknown>).emailVerified).toBe(true);
+    expect(h.auth0VerifyCheckCount()).toBe(2);
+
+    // Subsequent GET /v1/me reads persisted TRUE from DB with zero Auth0 Management calls
+    const after = await h.request({ method: 'GET', path: '/v1/me', token: 'tok-stale' });
+    expect(after.status).toBe(200);
+    expect((after.json.user as Record<string, unknown>).emailVerified).toBe(true);
+    expect(h.auth0VerifyCheckCount()).toBe(2);
   });
 });

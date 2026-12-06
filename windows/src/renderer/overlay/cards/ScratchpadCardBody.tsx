@@ -8,12 +8,16 @@ import type { Editor } from '@tiptap/core';
 import { EditorContent, useEditor } from '@tiptap/react';
 import { resolveCardColors } from '../../../shared/colorPalette';
 import {
+  SCRATCHPAD_SYNC_FLUSH_THRESHOLD,
   applyScratchpadLink,
+  areScratchpadActiveStatesEqual,
+  buildScratchpadThemeVars,
   createScratchpadExtensions,
   getScratchpadActiveState,
   handleSmartMarkdownPaste,
   resolveLinkClickHref,
   runScratchpadCommand,
+  scratchpadHexToRgba,
   type ScratchpadActiveState,
   type ScratchpadFormatCommand,
 } from '../../../shared/scratchpadExtensions';
@@ -22,7 +26,7 @@ import {
   tiptapJsonToMarkdown,
 } from '../../../shared/scratchpadMarkdownCodec';
 import '../../../shared/scratchpadEditor.css';
-import { Card, ScratchpadPayload } from '../../../shared/types';
+import { Card, READING_TEXT_SCALE_MULTIPLIER, ScratchpadPayload } from '../../../shared/types';
 import { IconGlyph } from '../../components/IconGlyph';
 import { InstantTooltip } from '../../components/InstantTooltip';
 import { useResolvedTheme } from '../../theme/ThemeProvider';
@@ -32,19 +36,12 @@ interface ScratchpadCardBodyProps {
   card: Card;
 }
 
-function hexToRgba(hex: string, alpha: number): string {
-  const clean = hex.replace('#', '').trim();
-  if (clean.length !== 6) return `rgba(128, 128, 128, ${alpha})`;
-  const r = parseInt(clean.slice(0, 2), 16);
-  const g = parseInt(clean.slice(2, 4), 16);
-  const b = parseInt(clean.slice(4, 6), 16);
-  if ([r, g, b].some((v) => Number.isNaN(v))) return `rgba(128, 128, 128, ${alpha})`;
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-}
-
 export const ScratchpadCardBody: React.FC<ScratchpadCardBodyProps> = ({ card }) => {
   const mutate = useCanvasStore((s) => s.mutate);
   const showToast = useCanvasStore((s) => s.showToast);
+  const readingTextScale = useCanvasStore((s) => s.settings.readingTextScale);
+  const pendingScratchpadFocusCardId = useCanvasStore((s) => s.pendingScratchpadFocusCardId);
+  const clearPendingScratchpadFocus = useCanvasStore((s) => s.clearPendingScratchpadFocus);
   const resolvedTheme = useResolvedTheme();
 
   const payload: ScratchpadPayload =
@@ -63,14 +60,25 @@ export const ScratchpadCardBody: React.FC<ScratchpadCardBodyProps> = ({ card }) 
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const saveTimerRef = useRef<number | null>(null);
+  const serializeTimerRef = useRef<number | null>(null);
   const copyTimerRef = useRef<number | null>(null);
   const pendingWriteRef = useRef<{ markdown: string; isLocked: boolean } | null>(null);
+  const activeStateRef = useRef<ScratchpadActiveState>(activeState);
+  activeStateRef.current = activeState;
   const applyingExternalRef = useRef(false);
   const lastCommittedMdRef = useRef(payload.markdown);
   const payloadRef = useRef(payload);
   payloadRef.current = payload;
   const cardIdRef = useRef(card.id);
   cardIdRef.current = card.id;
+
+  const updateActiveStateIfChanged = (ed: Editor | null) => {
+    const next = getScratchpadActiveState(ed);
+    if (!areScratchpadActiveStatesEqual(activeStateRef.current, next)) {
+      activeStateRef.current = next;
+      setActiveState(next);
+    }
+  };
 
   const commitMarkdown = (nextMd: string, nextLocked = payloadRef.current.isLocked, immediate = false) => {
     lastCommittedMdRef.current = nextMd;
@@ -119,6 +127,15 @@ export const ScratchpadCardBody: React.FC<ScratchpadCardBodyProps> = ({ card }) 
 
   const editorRef = useRef<Editor | null>(null);
 
+  const flushRichEditorMarkdown = (ed: Editor | null): string => {
+    if (serializeTimerRef.current !== null) {
+      window.clearTimeout(serializeTimerRef.current);
+      serializeTimerRef.current = null;
+    }
+    if (!ed) return lastCommittedMdRef.current;
+    return tiptapJsonToMarkdown(ed.getJSON());
+  };
+
   const editor: Editor | null = useEditor({
     extensions,
     content: markdownToTiptapDoc(payload.markdown),
@@ -138,11 +155,11 @@ export const ScratchpadCardBody: React.FC<ScratchpadCardBodyProps> = ({ card }) 
     },
     onFocus: ({ editor: ed }) => {
       setFocused(true);
-      setActiveState(getScratchpadActiveState(ed));
+      updateActiveStateIfChanged(ed);
     },
     onBlur: ({ editor: ed }) => {
       setFocused(false);
-      const latestMd = tiptapJsonToMarkdown(ed.getJSON());
+      const latestMd = flushRichEditorMarkdown(ed);
       if (latestMd !== lastCommittedMdRef.current) {
         commitMarkdownRef.current(latestMd, payloadRef.current.isLocked, true);
       } else if (pendingWriteRef.current) {
@@ -150,14 +167,28 @@ export const ScratchpadCardBody: React.FC<ScratchpadCardBodyProps> = ({ card }) 
       }
     },
     onSelectionUpdate: ({ editor: ed }) => {
-      setActiveState(getScratchpadActiveState(ed));
+      updateActiveStateIfChanged(ed);
     },
     onUpdate: ({ editor: ed }) => {
       if (applyingExternalRef.current) return;
-      setActiveState(getScratchpadActiveState(ed));
-      const nextMd = tiptapJsonToMarkdown(ed.getJSON());
-      if (nextMd !== lastCommittedMdRef.current) {
-        commitMarkdownRef.current(nextMd, payloadRef.current.isLocked, false);
+      updateActiveStateIfChanged(ed);
+      const syncNow = () => {
+        serializeTimerRef.current = null;
+        const nextMd = tiptapJsonToMarkdown(ed.getJSON());
+        if (nextMd !== lastCommittedMdRef.current) {
+          commitMarkdownRef.current(nextMd, payloadRef.current.isLocked, false);
+        }
+      };
+      // Normal notes serialize immediately (< 0.3 ms); huge docs (> 8 KB) coalesce briefly before serializing.
+      if (ed.state.doc.content.size <= SCRATCHPAD_SYNC_FLUSH_THRESHOLD) {
+        if (serializeTimerRef.current !== null) {
+          window.clearTimeout(serializeTimerRef.current);
+          serializeTimerRef.current = null;
+        }
+        syncNow();
+      } else {
+        if (serializeTimerRef.current !== null) window.clearTimeout(serializeTimerRef.current);
+        serializeTimerRef.current = window.setTimeout(syncNow, 80);
       }
     },
   });
@@ -195,9 +226,26 @@ export const ScratchpadCardBody: React.FC<ScratchpadCardBodyProps> = ({ card }) 
     }
   }, [payload.markdown, editor, showRawMarkdown]);
 
-  // Flush any pending debounced write on unmount
+  // Auto-focus newly created 1-click Scratchpad cards immediately on mount
+  useEffect(() => {
+    if (pendingScratchpadFocusCardId !== card.id || !editor || payload.isLocked || showRawMarkdown) return;
+    clearPendingScratchpadFocus(card.id);
+    window.requestAnimationFrame(() => editor.commands.focus('end'));
+  }, [pendingScratchpadFocusCardId, card.id, editor, payload.isLocked, showRawMarkdown, clearPendingScratchpadFocus]);
+
+  // Flush any pending serialized edit or debounced IPC write on unmount
   useEffect(() => {
     return () => {
+      if (serializeTimerRef.current !== null) {
+        window.clearTimeout(serializeTimerRef.current);
+        serializeTimerRef.current = null;
+        if (editorRef.current) {
+          const latestMd = tiptapJsonToMarkdown(editorRef.current.getJSON());
+          if (latestMd !== lastCommittedMdRef.current) {
+            pendingWriteRef.current = { markdown: latestMd, isLocked: payloadRef.current.isLocked };
+          }
+        }
+      }
       if (saveTimerRef.current) {
         window.clearTimeout(saveTimerRef.current);
         saveTimerRef.current = null;
@@ -227,8 +275,8 @@ export const ScratchpadCardBody: React.FC<ScratchpadCardBodyProps> = ({ card }) 
       }
       setShowRawMarkdown(false);
     } else {
-      // Serialize current TipTap state cleanly before switching to raw Markdown
-      const currentMd = editor ? tiptapJsonToMarkdown(editor.getJSON()) : draft;
+      // Flush any coalesced large-note serialization cleanly before switching to raw Markdown
+      const currentMd = editor ? flushRichEditorMarkdown(editor) : draft;
       commitMarkdown(currentMd, payload.isLocked, true);
       setShowRawMarkdown(true);
     }
@@ -287,7 +335,7 @@ export const ScratchpadCardBody: React.FC<ScratchpadCardBodyProps> = ({ card }) 
     }
     if (editor) {
       runScratchpadCommand(editor, richCmd);
-      setActiveState(getScratchpadActiveState(editor));
+      updateActiveStateIfChanged(editor);
     }
   };
 
@@ -336,20 +384,18 @@ export const ScratchpadCardBody: React.FC<ScratchpadCardBodyProps> = ({ card }) 
   const cardColors = resolveCardColors(card, resolvedTheme.isDark);
   const fgHex = cardColors.foregroundHex;
   const accentHex = resolvedTheme.palette.accentHex || '#2563EB';
-  const editorVars = {
-    '--sp-bg': cardColors.backgroundHex,
-    '--sp-fg': fgHex,
-    '--sp-accent': accentHex,
-    '--sp-muted': hexToRgba(fgHex, resolvedTheme.isDark ? 0.44 : 0.42),
-    '--sp-code-bg': hexToRgba(fgHex, resolvedTheme.isDark ? 0.11 : 0.065),
-    '--sp-border': hexToRgba(fgHex, resolvedTheme.isDark ? 0.2 : 0.14),
-    '--sp-header-bg': hexToRgba(fgHex, resolvedTheme.isDark ? 0.1 : 0.06),
-    '--sp-checkbox-border': hexToRgba(fgHex, resolvedTheme.isDark ? 0.48 : 0.42),
-    '--sp-selection-bg': hexToRgba(accentHex, 0.2),
-    '--sp-font-size': '12.5px',
-    '--sp-pad-x': '4px',
-    '--sp-pad-y': '4px',
-  } as React.CSSProperties;
+  const accentTextHex = resolvedTheme.palette.accentTextHex || '#FFFFFF';
+  const fontSize = 12.5 * (READING_TEXT_SCALE_MULTIPLIER[readingTextScale] ?? 1.0);
+  const editorVars = buildScratchpadThemeVars({
+    bgHex: cardColors.backgroundHex,
+    fgHex,
+    accentHex,
+    accentTextHex,
+    isDark: resolvedTheme.isDark,
+    fontSize,
+    padX: '4px',
+    padY: '4px',
+  }) as React.CSSProperties;
 
   const toolbarBtn = (
     label: string,
@@ -371,8 +417,8 @@ export const ScratchpadCardBody: React.FC<ScratchpadCardBodyProps> = ({ card }) 
           fontFamily: 'monospace',
           padding: '1px 5px',
           borderRadius: 4,
-          background: isActive ? accentHex : hexToRgba(fgHex, 0.08),
-          color: isActive ? '#ffffff' : 'inherit',
+          background: isActive ? accentHex : scratchpadHexToRgba(fgHex, 0.08),
+          color: isActive ? accentTextHex : 'inherit',
         }}
       >
         {label}
@@ -400,12 +446,13 @@ export const ScratchpadCardBody: React.FC<ScratchpadCardBodyProps> = ({ card }) 
             className="summon-icon-btn"
             onClick={() => {
               const nextLocked = !payload.isLocked;
+              const latestMd = !showRawMarkdown && editor ? flushRichEditorMarkdown(editor) : draft;
               if (nextLocked) {
                 setFocused(false);
                 setLinkPopoverOpen(false);
                 editor?.commands.blur();
               }
-              commitMarkdown(draft, nextLocked, true);
+              commitMarkdown(latestMd, nextLocked, true);
               showToast(nextLocked ? 'Locked as Read-Only' : 'Note unlocked', 'info');
             }}
             style={{ padding: '2px 5px', fontSize: 10.5, opacity: payload.isLocked ? 1 : 0.72 }}
@@ -419,7 +466,7 @@ export const ScratchpadCardBody: React.FC<ScratchpadCardBodyProps> = ({ card }) 
             type="button"
             className="summon-icon-btn"
             onClick={() => {
-              const mdToCopy = !showRawMarkdown && editor ? tiptapJsonToMarkdown(editor.getJSON()) : draft;
+              const mdToCopy = !showRawMarkdown && editor ? flushRichEditorMarkdown(editor) : draft;
               void window.summon.writePlainClipboard(mdToCopy);
               setCopiedJustNow(true);
               if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
@@ -453,8 +500,8 @@ export const ScratchpadCardBody: React.FC<ScratchpadCardBodyProps> = ({ card }) 
               fontWeight: 700,
               fontFamily: 'monospace',
               borderRadius: 4,
-              background: showRawMarkdown ? accentHex : hexToRgba(fgHex, 0.1),
-              color: showRawMarkdown ? '#ffffff' : 'inherit',
+              background: showRawMarkdown ? accentHex : scratchpadHexToRgba(fgHex, 0.1),
+              color: showRawMarkdown ? accentTextHex : 'inherit',
               opacity: showRawMarkdown ? 1 : 0.78,
             }}
           >
@@ -472,7 +519,7 @@ export const ScratchpadCardBody: React.FC<ScratchpadCardBodyProps> = ({ card }) 
       </div>
 
       {/* Calm Contextual Formatting Toolbar (shown only while focused & unlocked) */}
-      {focused && !payload.isLocked && (
+      {(focused || linkPopoverOpen) && !payload.isLocked && (
         <div
           style={{
             display: 'flex',
@@ -481,7 +528,7 @@ export const ScratchpadCardBody: React.FC<ScratchpadCardBodyProps> = ({ card }) 
             overflowX: 'auto',
             padding: '2px 4px',
             borderRadius: 6,
-            background: hexToRgba(fgHex, 0.06),
+            background: scratchpadHexToRgba(fgHex, 0.06),
           }}
         >
           {toolbarBtn('H1', 'Heading 1 (# )', !showRawMarkdown && activeState.h1, () =>
@@ -635,7 +682,7 @@ export const ScratchpadCardBody: React.FC<ScratchpadCardBodyProps> = ({ card }) 
             background: 'transparent',
             color: 'inherit',
             fontFamily: 'ui-monospace, Consolas, monospace',
-            fontSize: 11.5,
+            fontSize: Math.max(11, fontSize - 0.5),
             lineHeight: 1.48,
           }}
         />

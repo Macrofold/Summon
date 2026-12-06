@@ -35,13 +35,18 @@ function appendMark(marks: MarkEntry[], next: MarkEntry): MarkEntry[] {
   return [...marks, next];
 }
 
+const HTML_ENTITY_MAP: Record<string, string> = {
+  '&amp;': '&',
+  '&lt;': '<',
+  '&gt;': '>',
+  '&quot;': '"',
+  '&#39;': "'",
+  '&#x27;': "'",
+};
+
 function unescapeHtmlEntities(input: string): string {
-  return input
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'");
+  // Single-pass replacement avoids double-unescaping literal strings such as `&amp;lt;`.
+  return input.replace(/&(amp|lt|gt|quot|#39|#x27);/g, (entity) => HTML_ENTITY_MAP[entity] ?? entity);
 }
 
 /**
@@ -314,10 +319,12 @@ function blockTokensToTiptap(tokens: Token[]): JSONContent[] {
       case 'html': {
         const raw = (token as Tokens.HTML).raw.trim();
         if (raw) {
-          // Handle standalone `<u>...</u>` lines cleanly; preserve other raw HTML literally as text
+          // Handle standalone `<u>...</u>` lines cleanly (preserving nested inline formatting);
+          // preserve all other raw HTML literally as plain text (zero DOM injection).
           const uMatch = raw.match(/^<u>([\s\S]*)<\/u>$/i);
           if (uMatch) {
-            blocks.push(makeParagraph([{ type: 'text', text: uMatch[1], marks: [{ type: 'underline' }] }]));
+            const innerTokens = marked.Lexer.lexInline(uMatch[1], { gfm: true, breaks: false });
+            blocks.push(makeParagraph(inlineTokensToTiptap(innerTokens, [{ type: 'underline' }])));
           } else {
             blocks.push(makeParagraph([{ type: 'text', text: raw }]));
           }
@@ -412,8 +419,9 @@ function serializeInlineNodes(nodes: JSONContent[] | undefined, inTableCell = fa
     }
 
     if (linkMark && typeof linkMark.attrs?.href === 'string' && linkMark.attrs.href.trim()) {
-      const href = linkMark.attrs.href.trim();
-      chunk = `[${chunk}](${href})`;
+      const safeHref = linkMark.attrs.href.trim().replace(/\(/g, '%28').replace(/\)/g, '%29');
+      const safeLabel = chunk.replace(/\[/g, '\\[').replace(/\]/g, '\\]');
+      chunk = `[${safeLabel}](${safeHref})`;
     }
 
     out += chunk;
@@ -561,7 +569,11 @@ export function tiptapJsonToMarkdown(doc: JSONContent): string {
   for (const block of blocks) {
     out.push(serializeBlock(block, 0));
   }
-  return out.join('\n\n').replace(/\n{3,}/g, '\n\n');
+  // Drop trailing blank paragraphs without collapsing intentional blank lines inside fenced code blocks.
+  while (out.length > 0 && out[out.length - 1] === '') {
+    out.pop();
+  }
+  return out.join('\n\n');
 }
 
 /**

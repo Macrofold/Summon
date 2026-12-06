@@ -652,7 +652,7 @@ final class Wave3WorkbenchTests: XCTestCase {
     }
 
     @MainActor
-    func testOfflineScratchpadTipTapBundlePresentAndSafeJSONEncoding() throws {
+    func testOfflineScratchpadTipTapBundlePresentAndSafeJSONEncoding() async throws {
         let bundleURL = try XCTUnwrap(
             Bundle.main.url(forResource: "scratchpad-editor", withExtension: "html"),
             "Offline Notion-like Scratchpad TipTap bundle must be embedded in the app bundle"
@@ -660,12 +660,23 @@ final class Wave3WorkbenchTests: XCTestCase {
         let html = try String(contentsOf: bundleURL, encoding: .utf8)
         XCTAssertTrue(html.contains("default-src 'none'"), "Offline Scratchpad bundle must enforce strict offline CSP")
         XCTAssertTrue(html.contains("summonScratchpad"), "Offline Scratchpad bundle must expose JS bridge")
+        XCTAssertTrue(html.contains("flushNow"), "Offline Scratchpad bundle must expose flushNow for lossless toggle/copy")
+        XCTAssertTrue(html.contains("--sp-accent-text"), "Offline Scratchpad bundle must honor WCAG accent text color")
 
         let encoded = try XCTUnwrap(ScratchpadWebEditorController.jsonLiteral("line1\u{2028}line2\u{2029}\"quote\""))
         XCTAssertFalse(encoded.contains("\u{2028}"))
         XCTAssertFalse(encoded.contains("\u{2029}"))
         XCTAssertTrue(encoded.contains("\\u2028"))
         XCTAssertTrue(encoded.contains("\\u2029"))
+
+        // Flushing an unmounted/unready controller must safely return fallback Markdown without wiping data
+        let controller = ScratchpadWebEditorController()
+        let exp = expectation(description: "unready flush falls back")
+        controller.flushAndGetMarkdown(fallback: "# Existing Note") { md in
+            XCTAssertEqual(md, "# Existing Note")
+            exp.fulfill()
+        }
+        await fulfillment(of: [exp], timeout: 1.0)
     }
 
     private func trySuccess<T, E>(_ result: Result<T, E>) -> Bool {

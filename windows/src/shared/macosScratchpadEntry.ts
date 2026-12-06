@@ -1,10 +1,13 @@
 // Offline WKWebView entrypoint for macOS Summon Scratchpad cards.
-// Shares the exact same TipTap extensions, GFM Markdown codec, keyboard shortcuts, and CSS
+// Shares the exact same TipTap extensions, GFM Markdown codec, theme CSS variables, and shortcuts
 // as the Windows Electron Scratchpad editor, communicating with Swift via WKScriptMessageHandler.
 
 import { Editor } from '@tiptap/core';
 import {
+  SCRATCHPAD_SYNC_FLUSH_THRESHOLD,
   applyScratchpadLink,
+  areScratchpadActiveStatesEqual,
+  buildScratchpadThemeVars,
   createScratchpadExtensions,
   getScratchpadActiveState,
   handleSmartMarkdownPaste,
@@ -24,6 +27,7 @@ interface HostThemePayload {
   bgHex: string;
   fgHex: string;
   accentHex: string;
+  accentTextHex?: string;
   isDark: boolean;
   fontSize: number;
   autoFocus?: boolean;
@@ -46,6 +50,7 @@ declare global {
       applyLink: (url: string, fallbackLabel?: string) => void;
       getSelectionForLink: () => { text: string; href: string };
       pastePlainText: (text: string) => void;
+      flushNow: () => string;
       focusEnd: () => void;
       blur: () => void;
     };
@@ -60,52 +65,22 @@ function postToSwift(payload: Record<string, unknown>): void {
   }
 }
 
-function hexToRgba(hex: string, alpha: number): string {
-  const clean = hex.replace('#', '').trim();
-  if (clean.length !== 6) return `rgba(128, 128, 128, ${alpha})`;
-  const r = parseInt(clean.slice(0, 2), 16);
-  const g = parseInt(clean.slice(2, 4), 16);
-  const b = parseInt(clean.slice(4, 6), 16);
-  if ([r, g, b].some((v) => Number.isNaN(v))) return `rgba(128, 128, 128, ${alpha})`;
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-}
-
 function applyThemeVars(payload: HostThemePayload): void {
   const root = document.documentElement;
-  root.style.setProperty('--sp-bg', payload.bgHex || 'transparent');
-  root.style.setProperty('--sp-fg', payload.fgHex || '#18181B');
-  root.style.setProperty('--sp-accent', payload.accentHex || '#2563EB');
-  root.style.setProperty('--sp-muted', hexToRgba(payload.fgHex, payload.isDark ? 0.44 : 0.42));
-  root.style.setProperty('--sp-code-bg', hexToRgba(payload.fgHex, payload.isDark ? 0.11 : 0.065));
-  root.style.setProperty('--sp-border', hexToRgba(payload.fgHex, payload.isDark ? 0.2 : 0.14));
-  root.style.setProperty('--sp-header-bg', hexToRgba(payload.fgHex, payload.isDark ? 0.1 : 0.06));
-  root.style.setProperty('--sp-checkbox-border', hexToRgba(payload.fgHex, payload.isDark ? 0.48 : 0.42));
-  root.style.setProperty('--sp-selection-bg', hexToRgba(payload.accentHex, 0.2));
-  root.style.setProperty('--sp-font-size', `${Math.max(10, Math.min(24, payload.fontSize || 12.5))}px`);
+  const vars = buildScratchpadThemeVars({
+    bgHex: payload.bgHex,
+    fgHex: payload.fgHex,
+    accentHex: payload.accentHex,
+    accentTextHex: payload.accentTextHex,
+    isDark: payload.isDark,
+    fontSize: payload.fontSize,
+  });
+  for (const [key, val] of Object.entries(vars)) {
+    root.style.setProperty(key, val);
+  }
   root.style.colorScheme = payload.isDark ? 'dark' : 'light';
   document.body.style.background = payload.bgHex || 'transparent';
   document.body.style.color = payload.fgHex || '#18181B';
-}
-
-function activeStatesEqual(a: ScratchpadActiveState | null, b: ScratchpadActiveState): boolean {
-  if (!a) return false;
-  return (
-    a.h1 === b.h1 &&
-    a.h2 === b.h2 &&
-    a.h3 === b.h3 &&
-    a.bold === b.bold &&
-    a.italic === b.italic &&
-    a.underline === b.underline &&
-    a.strike === b.strike &&
-    a.code === b.code &&
-    a.bulletList === b.bulletList &&
-    a.orderedList === b.orderedList &&
-    a.taskList === b.taskList &&
-    a.blockquote === b.blockquote &&
-    a.codeBlock === b.codeBlock &&
-    a.link === b.link &&
-    a.inTable === b.inTable
-  );
 }
 
 const mountEl = document.getElementById('editor-root');
@@ -116,7 +91,7 @@ if (mountEl) {
   let emitTimer: number | null = null;
   let lastActiveState: ScratchpadActiveState | null = null;
 
-  const flushMarkdown = (ed: Editor) => {
+  const flushMarkdown = (ed: Editor): string => {
     if (emitTimer !== null) {
       window.clearTimeout(emitTimer);
       emitTimer = null;
@@ -126,11 +101,12 @@ if (mountEl) {
       lastSyncedMarkdown = nextMd;
       postToSwift({ type: 'change', markdown: nextMd });
     }
+    return nextMd;
   };
 
   const emitSelectionState = (ed: Editor) => {
     const next = getScratchpadActiveState(ed);
-    if (!activeStatesEqual(lastActiveState, next)) {
+    if (!areScratchpadActiveStatesEqual(lastActiveState, next)) {
       lastActiveState = next;
       postToSwift({ type: 'selection', active: next });
     }
@@ -185,8 +161,14 @@ if (mountEl) {
     onUpdate: ({ editor: ed }) => {
       if (applyingExternalUpdate) return;
       emitSelectionState(ed);
-      if (emitTimer !== null) window.clearTimeout(emitTimer);
-      emitTimer = window.setTimeout(() => flushMarkdown(ed), 45);
+      // Normal notes serialize synchronously (< 0.3 ms) so rapid toggles/switches never drop a keystroke;
+      // huge notes (> 8 KB) coalesce briefly to keep high-speed typing smooth.
+      if (ed.state.doc.content.size <= SCRATCHPAD_SYNC_FLUSH_THRESHOLD) {
+        flushMarkdown(ed);
+      } else {
+        if (emitTimer !== null) window.clearTimeout(emitTimer);
+        emitTimer = window.setTimeout(() => flushMarkdown(ed), 70);
+      }
     },
   });
   editorRef = editor;
@@ -256,6 +238,10 @@ if (mountEl) {
       if (isLocked || !text) return;
       editor.chain().focus().insertContent(text).run();
       flushMarkdown(editor);
+    },
+
+    flushNow() {
+      return flushMarkdown(editor);
     },
 
     focusEnd() {

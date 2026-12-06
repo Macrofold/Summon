@@ -81,16 +81,23 @@ private final class WeakScratchpadMessageHandler: NSObject, WKScriptMessageHandl
 @MainActor
 final class ScratchpadWebEditorController {
     fileprivate weak var webView: ScratchpadRichWebView?
+    fileprivate var isEditorReady: Bool = false
 
     func runCommand(_ command: String) {
         guard let json = Self.jsonLiteral(command) else { return }
-        webView?.evaluateJavaScript("window.summonScratchpad?.runCommand(\(json));", completionHandler: nil)
+        if let webView {
+            webView.window?.makeFirstResponder(webView)
+            webView.evaluateJavaScript("window.summonScratchpad?.runCommand(\(json));", completionHandler: nil)
+        }
     }
 
     func applyLink(url: String, fallbackLabel: String? = nil) {
         guard let urlJson = Self.jsonLiteral(url) else { return }
         let labelJson = fallbackLabel.flatMap(Self.jsonLiteral) ?? "undefined"
-        webView?.evaluateJavaScript("window.summonScratchpad?.applyLink(\(urlJson), \(labelJson));", completionHandler: nil)
+        if let webView {
+            webView.window?.makeFirstResponder(webView)
+            webView.evaluateJavaScript("window.summonScratchpad?.applyLink(\(urlJson), \(labelJson));", completionHandler: nil)
+        }
     }
 
     func requestLinkSelection(completion: @escaping @MainActor (_ selectedText: String, _ existingHref: String) -> Void) {
@@ -100,6 +107,20 @@ final class ScratchpadWebEditorController {
             let href = dict?["href"] as? String ?? ""
             Task { @MainActor in
                 completion(text, href)
+            }
+        }
+    }
+
+    /// Synchronously flushes any pending JS debounce inside TipTap and returns the authoritative Markdown string.
+    func flushAndGetMarkdown(fallback: String, completion: @escaping @MainActor (String) -> Void) {
+        guard let webView, isEditorReady else {
+            completion(fallback)
+            return
+        }
+        webView.evaluateJavaScript("window.summonScratchpad?.flushNow();") { result, _ in
+            let md = (result as? String) ?? fallback
+            Task { @MainActor in
+                completion(md)
             }
         }
     }
@@ -156,6 +177,43 @@ final class ScratchpadRichWebView: WKWebView {
     override func mouseDown(with event: NSEvent) {
         onInteractionStart?()
         super.mouseDown(with: event)
+    }
+
+    override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+        super.willOpenMenu(menu, with: event)
+        // Strip WebKit browser navigation items (`Reload` would blank a loadHTMLString editor to about:blank).
+        let blockedIdentifiers: Set<String> = [
+            "WKMenuItemIdentifierReload",
+            "WKMenuItemIdentifierGoBack",
+            "WKMenuItemIdentifierGoForward",
+            "WKMenuItemIdentifierOpenLinkInNewWindow",
+            "WKMenuItemIdentifierDownloadLinkedFile",
+            "WKMenuItemIdentifierInspectElement",
+        ]
+        menu.items.removeAll { item in
+            if let rawId = item.identifier?.rawValue, blockedIdentifiers.contains(rawId) {
+                return true
+            }
+            return item.title == "Reload" || item.title == "Inspect Element"
+        }
+        // Collapse leading, trailing, or consecutive separators left behind after stripping items
+        while let first = menu.items.first, first.isSeparatorItem { menu.removeItem(first) }
+        while let last = menu.items.last, last.isSeparatorItem { menu.removeItem(last) }
+    }
+
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        // Reject file-URL drops so WebKit never shows a misleading drop cursor or attempts file navigation
+        if sender.draggingPasteboard.types?.contains(.fileURL) == true {
+            return []
+        }
+        return super.draggingEntered(sender)
+    }
+
+    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        if sender.draggingPasteboard.types?.contains(.fileURL) == true {
+            return false
+        }
+        return super.performDragOperation(sender)
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -262,9 +320,12 @@ final class ScratchpadRichWebView: WKWebView {
 struct ScratchpadRichWebViewRepresentable: NSViewRepresentable {
     let markdown: String
     let isLocked: Bool
+    /// When `true` (Raw Markdown mode active), keeps the `WKWebView` warm underneath without re-parsing on every raw keystroke.
+    let isSuspended: Bool
     let backgroundHex: String
     let foregroundHex: String
     let accentHex: String
+    let accentTextHex: String
     let isDark: Bool
     let fontSize: CGFloat
     let autoFocusOnMount: Bool
@@ -325,12 +386,13 @@ struct ScratchpadRichWebViewRepresentable: NSViewRepresentable {
             context.coordinator.lastBackgroundHex = backgroundHex
             webView.underPageBackgroundColor = NSColor(ColorPalette.color(fromHex: backgroundHex))
         }
-        if context.coordinator.isReady {
+        if context.coordinator.isReady && !isSuspended {
             context.coordinator.pushStateToJS(autoFocus: false)
         }
     }
 
     static func dismantleNSView(_ webView: ScratchpadRichWebView, coordinator: Coordinator) {
+        webView.stopLoading()
         webView.configuration.userContentController.removeScriptMessageHandler(
             forName: ScratchpadRichWebViewPool.messageHandlerName
         )
@@ -341,6 +403,7 @@ struct ScratchpadRichWebViewRepresentable: NSViewRepresentable {
         webView.onPastePlainTextShortcut = nil
         if coordinator.parent.controller.webView === webView {
             coordinator.parent.controller.webView = nil
+            coordinator.parent.controller.isEditorReady = false
         }
     }
 
@@ -358,6 +421,7 @@ struct ScratchpadRichWebViewRepresentable: NSViewRepresentable {
             let backgroundHex: String
             let foregroundHex: String
             let accentHex: String
+            let accentTextHex: String
             let isDark: Bool
             let fontSize: CGFloat
         }
@@ -375,6 +439,7 @@ struct ScratchpadRichWebViewRepresentable: NSViewRepresentable {
                 backgroundHex: parent.backgroundHex,
                 foregroundHex: parent.foregroundHex,
                 accentHex: parent.accentHex,
+                accentTextHex: parent.accentTextHex,
                 isDark: parent.isDark,
                 fontSize: parent.fontSize
             )
@@ -388,6 +453,7 @@ struct ScratchpadRichWebViewRepresentable: NSViewRepresentable {
                 "bgHex": parent.backgroundHex,
                 "fgHex": parent.foregroundHex,
                 "accentHex": parent.accentHex,
+                "accentTextHex": parent.accentTextHex,
                 "isDark": parent.isDark,
                 "fontSize": parent.fontSize,
                 "autoFocus": autoFocus,
@@ -410,6 +476,7 @@ struct ScratchpadRichWebViewRepresentable: NSViewRepresentable {
             case "ready":
                 isReady = true
                 pushStateToJS(autoFocus: parent.autoFocusOnMount)
+                parent.controller.isEditorReady = true
                 if let webView {
                     webView.alphaValue = 1
                     if parent.autoFocusOnMount && !parent.isLocked {
@@ -426,6 +493,7 @@ struct ScratchpadRichWebViewRepresentable: NSViewRepresentable {
                     backgroundHex: parent.backgroundHex,
                     foregroundHex: parent.foregroundHex,
                     accentHex: parent.accentHex,
+                    accentTextHex: parent.accentTextHex,
                     isDark: parent.isDark,
                     fontSize: parent.fontSize
                 )

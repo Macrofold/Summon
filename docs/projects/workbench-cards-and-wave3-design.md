@@ -2,7 +2,7 @@
 
 | Status | Current progress | Last updated |
 | --- | --- | --- |
-| In progress | Wave 3 (`EXP02`–`EXP04`, `EXP06`, `EXP08b`, `EXP10`–`EXP11`, `OSS01`–`OSS04`) implementation and automated tests are complete across macOS, Windows, backend, web portal, and root OSS governance files; `OSS05` pre-public audit, live Auth0/Stripe keys, and physical Windows 10/11 hardware checks remain open. | 2026-12-04 00:56 EST |
+| In progress | Wave 3 (`EXP02`–`EXP04`, `EXP06`, `EXP08b`, `EXP10`–`EXP11`, `OSS01`–`OSS04`) implementation and automated tests are complete across macOS, Windows, backend, web portal, and root OSS governance files (including the December 6 upgrade of `EXP03` Scratchpad to a shared Notion-like TipTap/ProseMirror rich editor across macOS & Windows); `OSS05` pre-public audit, live Auth0/Stripe keys, and physical macOS/Windows 10/11 hardware checks remain open. | 2026-12-06 |
 
 ## Maintained records
 
@@ -16,8 +16,7 @@
 ## 1. Architectural Principles & Reuse Strategy
 
 1. **Reuse Existing Engines Instead of Adding Heavy Dependencies:**
-   - **Windows Rich Markdown (`Scratchpad`):** `@tiptap/react` + `@tiptap/starter-kit` are **already** installed in `windows/package.json` (`^2.11.5`); add only `@tiptap/extension-link`, `@tiptap/extension-task-list`, `@tiptap/extension-task-item`, and `@tiptap/extension-table` + a lightweight GFM serializer—zero second rich-text framework.
-   - **macOS Rich Markdown (`Scratchpad`):** Build directly on AppKit `NSTextView` (TextKit 2) with semantic paragraph/inline attributes serialized to/from clean GitHub-Flavored Markdown—zero third-party WebView per Scratchpad card (keeping `< 150 ms` summon instant even with 10 Scratchpad cards on one board!).
+   - **Shared Rich Markdown (`Scratchpad` — macOS & Windows):** Reuse `@tiptap/react` + `@tiptap/starter-kit` (already installed in `windows/package.json`) with `@tiptap/extension-link`, `@tiptap/extension-underline`, `@tiptap/extension-task-list`, `@tiptap/extension-task-item`, `@tiptap/extension-table`, and `@tiptap/extension-placeholder` plus our bidirectional GFM codec (`windows/src/shared/scratchpadMarkdownCodec.ts`), shared extension/theme helpers (`scratchpadExtensions.ts`), and CSS (`scratchpadEditor.css`). Windows mounts TipTap directly in React (`ScratchpadCardBody.tsx`), while macOS compiles the exact same TipTap/codec/CSS into a self-contained offline HTML bundle (`Summon/Resources/scratchpad-editor.html` via `scripts/build-macos-scratchpad.mjs`) hosted in a 100% public-API `WKWebView` with strict offline CSP (`default-src 'none'`), `nonPersistent()` website data store, and zero private AppKit APIs or KVC.
    - **`File Board` Managed Vault:** Reuse Summon's existing SHA-256 content-addressed asset store (`assets/<sha256>.<ext>`) and S3 presigned sync pipeline (`backend/src/sync/assetsHandler.ts`) rather than inventing a second blob storage service.
 2. **Zero 60/120 Hz Drag Re-Render Storms (`Spatial Zones`):**
    - Dragging a `Spatial Zone` containing 25 cards MUST NOT mutate 25 `Card.frame` entries on every pointer-move tick. Instead, track a single transient `@Observable` / Zustand vector `activeZoneDrag: (zoneId, cardIds: Set<UUID>, delta: CGSize)` applied via GPU `.offset(delta)` / CSS `transform: translate3d(...)`, committing the updated frames to `CanvasStore` / SQLite **once** on `mouseUp`!
@@ -37,14 +36,18 @@
 - **3-Tier Search Indexing:** `SearchEngine` indexes `scratchpadPayload.markdown` under Tier 3 (Own Literal Content) so `⌘K` Quick-Jump and Master List search find Scratchpad notes instantaneously.
 
 ### 2.2 Editor Implementation & `⌘K` Priority
-- **macOS (`Summon/Views/Cards/ScratchpadCardBodyView.swift` & `MarkdownTextView.swift`):**
-  - Subclasses `NSTextView` with live Markdown input rules (`# `, `- `, `1. `, `- [ ] `, `` ` ``, `**`, ` ``` `) and keyboard shortcuts (`⌘B`, `⌘I`, `⌘U`, `⇧⌘X`, `⇧⌘7`, `⇧⌘8`, `⌘⇧D` timestamp, `Tab`/`Shift+Tab` list indent).
-  - **Contextual Formatting Bar:** Rendered inside the card header-below strip **only** when `firstResponder === textView && !isLocked` (and permanently inside `CardEditorView`).
-  - **`⌘K` Precedence:** `performKeyEquivalent(with:)` intercepts `⌘K` when `isEditable` (`!isLocked`) to open a compact inline URL popover wrapping the selected range—preventing `OverlayWindowController` from opening Quick-Jump.
-  - **Read-Only Cheat Sheet Lock (`isLocked == true`):** Sets `textView.isEditable = false`, `isSelectable = true`, hides the Clear (`⌫`) and formatting buttons, makes hyperlinks single-click openable (`NSWorkspace.shared.open`), and keeps hover `Copy Block` buttons active on fenced code blocks.
+- **Shared Core (`windows/src/shared/scratchpadMarkdownCodec.ts`, `scratchpadExtensions.ts`, `scratchpadEditor.css`):**
+  - Bidirectional GFM Markdown ↔ TipTap JSON codec with single-pass HTML entity unescaping, nested inline Markdown inside `<u>...</u>`, URL parenthesis percent-encoding & label bracket escaping, verbatim blank-line preservation inside fenced code blocks, and safe URL scheme sanitization (`http`/`https`/`mailto`).
+  - Live Notion-like Markdown typing rules (`# `–`#### `, `- `, `1. `, `- [ ] ` / `[] `, `> `, `---`, ` ``` `, `**bold**`, `*italic*`, `` `code` ``, `~~strike~~`), keyboard shortcuts (`⌘B`/`Ctrl+B`, `⌘I`/`Ctrl+I`, `⌘U`/`Ctrl+U`, `⇧⌘X`, `⌘E`, `⇧⌘7/8/9`, `⌘⇧D` timestamp, `Tab`/`Shift+Tab` list & table navigation, `⌘K`/`Ctrl+K` link bar), clickable checkboxes, editable GFM tables, hover-copy code blocks, smart Markdown/HTML paste, and shared WCAG `--sp-accent-text` theme variable builder.
+  - Notes up to `8,000` chars serialize synchronously (`< 0.3 ms`) for zero-drop persistence; larger docs coalesce briefly (`70–80 ms`) and expose deterministic flush-before-toggle/copy/lock (`flushNow()`).
+- **macOS (`Summon/Views/Cards/ScratchpadRichWebView.swift`, `ScratchpadCardBodyView.swift`, `windows/src/shared/macosScratchpadEntry.ts`):**
+  - Direct single-click rich editing inside a public-API `WKWebView` (`underPageBackgroundColor` matched to card surface — zero private KVC), stripping WebKit's browser context menu actions (`Reload`, `Inspect Element`, navigation) and rejecting `.fileURL` drops.
+  - Keeps the `WKWebView` warm and suspended underneath `MarkdownTextView` (`NSTextView`) when the **`M↓` Raw Markdown** toggle is active, making Raw ↔ Rich switching `0 ms` instant with zero reload flash.
+  - **Contextual Formatting Bar:** Shown below the compact Lock / Copy / `M↓` row only while focused and unlocked (with a `120 ms` cancellable blur debounce so clicking toolbar buttons never loses the tap), and permanently inside `CardEditorView`.
+  - **`⌘K` & `Esc` Precedence:** `ScratchpadRichWebView.performKeyEquivalent(with:)` intercepts `⌘K` when unlocked to open the inline URL bar (preventing Overlay Quick-Jump), while `OverlayWindowController` checks `ScratchpadRichWebView.isFirstResponderInsideScratchpadWebView(_:)` so `Esc` releases editor focus before dismissing Summon.
+  - **Read-Only Cheat Sheet Lock (`isLocked == true`):** Sets `editor.setEditable(false)`, hides formatting controls, makes hyperlinks single-click openable (`NSWorkspace.shared.open`), and keeps hover `Copy` buttons active on code blocks. Destructive Clear (`⌫`) is intentionally omitted in favor of standard Undo (`⌘Z`) and Select-All + Delete.
 - **Windows (`windows/src/renderer/overlay/cards/ScratchpadCardBody.tsx`):**
-  - Uses TipTap with `editable: !isLocked`, floating contextual toolbar on focus, `Ctrl+K` link popover (`event.stopPropagation()` before `OverlayRoot`), and a `Raw Markdown` toggle in `CardEditorModal.tsx`.
-- **Safe Clear (`⌫`):** Captures a `VersionHistoryRecorder` snapshot (`revision_kind = 'auto'`) if non-empty, clears `markdown = ""`, and shows a `5 s` inline `Undo` banner restoring the previous string in memory if clicked.
+  - Mounts the exact same shared TipTap extensions, codec, CSS, WCAG `accentTextHex`, `ReadingTextScale`, 1-click creation auto-focus (`pendingScratchpadFocusCardId`), and `M↓` Raw Markdown monospace toggle directly in React.
 
 ---
 
@@ -213,7 +216,7 @@ export interface MacroPayload {
 
 ## 9. Step-by-Step Implementation Order (Junior-Dev Execution Checklist)
 
-1. **Step 1 — Rich-Markdown `Scratchpad` (`EXP03`):** Build `MarkdownTextView.swift` + `ScratchpadCardBodyView.swift` (macOS) and TipTap `ScratchpadCardBody.tsx` (Windows) with contextual toolbar, `⌘K`/`Ctrl+K` link popover, Read-Only Lock (`🔒`), `5 s` Undo Clear, Search indexing, and `@Scratchpad` output. Run `EXP-W3-SCRATCH-BOOT`.
+1. **Step 1 — Rich-Markdown `Scratchpad` (`EXP03`):** Build the shared TipTap (ProseMirror) rich-Markdown engine (`scratchpadMarkdownCodec.ts`, `scratchpadExtensions.ts`, `scratchpadEditor.css`), macOS offline `WKWebView` bundle (`ScratchpadRichWebView.swift` + `ScratchpadCardBodyView.swift` with warm `M↓` Raw toggle), and Windows React `ScratchpadCardBody.tsx` with contextual toolbar, `⌘K`/`Ctrl+K` link bar, Read-Only Lock (`🔒`), Search indexing, and `@Scratchpad` output. Run `EXP-W3-SCRATCH-BOOT`.
 2. **Step 2 — Interactive `Checklist` (`EXP02`):** Implement `ChecklistCardBodyView` / `ChecklistCardBody.tsx`, item-level LWW merge in `conflictResolver.ts`, `ReferenceGraph` `linkedCardId` edges, and `@Checklist` conditional clause resolution.
 3. **Step 3 — Dual-Shape `Spatial Zones` (`EXP08b`):** Add `zones` CRUD + sync in `CanvasStore` / `WorkspaceController`, Layer 2.5 `SpatialZonesLayer`, transient `activeZoneDrag` 120 Hz offset, independent `expandedFrame` & `collapsedFrame` 8-edge resizing, and minimized running-glow bubbling. Run `EXP-W3-ZONE-DRAG`.
 4. **Step 4 — `File Board` (`EXP06`):** Extend `ImageAssetStore` / `assetsHandler.ts` with `vault/<sha256>.<ext>` (`≤ 25 MB`), security-scoped bookmarks in `card_local_overrides`, `⌘V`/`Ctrl+V` screenshot/file paste, Quick Look / Preview, and alpha-fade `NSDraggingSession` / Windows `Drag All`. Run `EXP-W3-FILE-DRAG`.

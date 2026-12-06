@@ -481,6 +481,7 @@ struct ScratchpadCardBodyView: View {
     var showPermanentToolbar: Bool = false
 
     @State private var isFocused: Bool = false
+    @State private var blurHideTask: Task<Void, Never>? = nil
     @State private var showRawMarkdown: Bool = false
     @State private var activeFormatting: ScratchpadActiveFormatting = ScratchpadActiveFormatting()
     @State private var copiedCheckmark: Bool = false
@@ -491,16 +492,12 @@ struct ScratchpadCardBodyView: View {
     @FocusState private var isLinkFieldFocused: Bool
     @Environment(\.resolvedTheme) private var theme
 
-    private var liveCard: Card {
-        store.cardsById[card.id] ?? card
-    }
-
     private var payload: ScratchpadPayload {
-        liveCard.typePayload.scratchpadPayload ?? ScratchpadPayload()
+        card.typePayload.scratchpadPayload ?? ScratchpadPayload()
     }
 
     private var resolvedCardColors: (backgroundHex: String, foregroundHex: String) {
-        liveCard.resolvedColors(for: theme)
+        card.resolvedColors(for: theme)
     }
 
     var body: some View {
@@ -511,14 +508,24 @@ struct ScratchpadCardBodyView: View {
             // Compact Scratchpad action bar (Read-Only Lock, Copy Markdown with animated checkmark, Raw Markdown toggle)
             HStack(spacing: 7) {
                 Button {
-                    var next = payload
-                    next.isLocked.toggle()
-                    if next.isLocked {
+                    let targetLocked = !payload.isLocked
+                    if targetLocked {
+                        blurHideTask?.cancel()
+                        blurHideTask = nil
                         isFocused = false
                         linkPopoverState = nil
-                        webController.blur()
+                        flushRichMarkdown { latestMd in
+                            var next = payload
+                            next.markdown = latestMd
+                            next.isLocked = true
+                            webController.blur()
+                            store.updateCardTypePayload(cardId: card.id, typePayload: .scratchpad(next))
+                        }
+                    } else {
+                        var next = payload
+                        next.isLocked = false
+                        store.updateCardTypePayload(cardId: card.id, typePayload: .scratchpad(next))
                     }
-                    store.updateCardTypePayload(cardId: card.id, typePayload: .scratchpad(next))
                 } label: {
                     Image(systemName: locked ? "lock.fill" : "lock.open")
                         .font(.system(size: 10.5, weight: .semibold))
@@ -528,16 +535,18 @@ struct ScratchpadCardBodyView: View {
                 .summonTooltip(locked ? "Unlock note" : "Lock note (Read-Only)")
 
                 Button {
-                    _ = store.clipboard.publishPlainText(payload.markdown)
-                    copiedCheckmark = true
-                    copyResetTask?.cancel()
-                    copyResetTask = Task { @MainActor in
-                        try? await Task.sleep(nanoseconds: 1_400_000_000)
-                        guard !Task.isCancelled else { return }
-                        copiedCheckmark = false
+                    flushRichMarkdown { latestMd in
+                        _ = store.clipboard.publishPlainText(latestMd)
+                        copiedCheckmark = true
+                        copyResetTask?.cancel()
+                        copyResetTask = Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: 1_400_000_000)
+                            guard !Task.isCancelled else { return }
+                            copiedCheckmark = false
+                        }
+                        let label = card.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                        store.showToast(label.isEmpty ? "Copied Scratchpad" : "Copied “\(label)”")
                     }
-                    let label = liveCard.title.trimmingCharacters(in: .whitespacesAndNewlines)
-                    store.showToast(label.isEmpty ? "Copied Scratchpad" : "Copied “\(label)”")
                 } label: {
                     Image(systemName: copiedCheckmark ? "checkmark" : "doc.on.doc")
                         .font(.system(size: 10.5, weight: copiedCheckmark ? .bold : .regular))
@@ -550,7 +559,14 @@ struct ScratchpadCardBodyView: View {
 
                 Button {
                     linkPopoverState = nil
-                    showRawMarkdown.toggle()
+                    if showRawMarkdown {
+                        showRawMarkdown = false
+                    } else {
+                        flushRichMarkdown { _ in
+                            webController.blur()
+                            showRawMarkdown = true
+                        }
+                    }
                 } label: {
                     HStack(spacing: 1.5) {
                         Text("M")
@@ -638,13 +654,13 @@ struct ScratchpadCardBodyView: View {
                         }
                         if !showRawMarkdown && activeFormatting.inTable {
                             toolbarBtn("+Row", active: false, tooltip: "Add table row below") {
-                                webController.runCommand("addRowAfter")
+                                runToolbarAction(rich: "addRowAfter")
                             }
                             toolbarBtn("+Col", active: false, tooltip: "Add table column right") {
-                                webController.runCommand("addColumnAfter")
+                                runToolbarAction(rich: "addColumnAfter")
                             }
                             toolbarBtn("✕Tbl", active: false, tooltip: "Delete table") {
-                                webController.runCommand("deleteTable")
+                                runToolbarAction(rich: "deleteTable")
                             }
                         }
                     }
@@ -689,55 +705,17 @@ struct ScratchpadCardBodyView: View {
                 .background(foregroundColor.opacity(0.07))
             }
 
-            // Body: Direct Notion-like TipTap Rich Editor by default (zero double-click, zero mode swap),
-            // or raw monospace Markdown editor when the Raw Markdown (`M↓`) toggle is active.
-            if showRawMarkdown {
-                ZStack(alignment: .topLeading) {
-                    if payload.markdown.isEmpty {
-                        Text("Type raw Markdown…")
-                            .font(.system(size: max(11, fontSize - 0.5), design: .monospaced))
-                            .foregroundStyle(foregroundColor.opacity(0.38))
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 7)
-                            .allowsHitTesting(false)
-                    }
-                    MarkdownTextView(
-                        markdown: Binding(
-                            get: { payload.markdown },
-                            set: { newMd in
-                                var next = payload
-                                next.markdown = newMd
-                                store.updateCardTypePayload(cardId: card.id, typePayload: .scratchpad(next))
-                            }
-                        ),
-                        isLocked: locked,
-                        autoFocusOnMount: !locked,
-                        foregroundColor: NSColor(foregroundColor),
-                        fontSize: fontSize,
-                        onFocusChanged: { focused in
-                            isFocused = focused
-                            if focused {
-                                store.focusSurface(.card(card.id))
-                            }
-                        },
-                        onCommandKLink: { selText, range, tv in
-                            activeRawTextView = tv
-                            linkPopoverState = (range, selText, "https://")
-                        },
-                        onTextViewReady: { tv in
-                            DispatchQueue.main.async {
-                                activeRawTextView = tv
-                            }
-                        }
-                    )
-                }
-            } else {
+            // Body: Keep the offline TipTap WKWebView warm underneath Raw Markdown mode so `M↓` toggling
+            // is 0 ms instant with zero HTML reload flash and zero wasted JS re-parses while typing raw Markdown.
+            ZStack {
                 ScratchpadRichWebViewRepresentable(
                     markdown: payload.markdown,
                     isLocked: locked,
+                    isSuspended: showRawMarkdown,
                     backgroundHex: resolvedCardColors.backgroundHex,
                     foregroundHex: resolvedCardColors.foregroundHex,
                     accentHex: ColorPalette.hexString(from: theme.accent),
+                    accentTextHex: ColorPalette.hexString(from: theme.accentText),
                     isDark: theme.isDark,
                     fontSize: fontSize,
                     autoFocusOnMount: store.pendingScratchpadFocusCardId == card.id,
@@ -751,10 +729,7 @@ struct ScratchpadCardBodyView: View {
                         }
                     },
                     onFocusChanged: { focused in
-                        isFocused = focused
-                        if focused {
-                            store.focusSurface(.card(card.id))
-                        }
+                        handleEditorFocusChanged(focused)
                     },
                     onActiveFormattingChanged: { nextActive in
                         if activeFormatting != nextActive {
@@ -762,6 +737,9 @@ struct ScratchpadCardBodyView: View {
                         }
                     },
                     onOpenLinkPopover: { selectedText, existingHref in
+                        blurHideTask?.cancel()
+                        blurHideTask = nil
+                        isFocused = true
                         linkPopoverState = (nil, selectedText, existingHref.isEmpty ? "https://" : existingHref)
                     },
                     onCopyCodeBlock: { codeText in
@@ -772,10 +750,56 @@ struct ScratchpadCardBodyView: View {
                         store.focusSurface(.card(card.id))
                     },
                     onEscapeReleaseFocus: {
+                        blurHideTask?.cancel()
+                        blurHideTask = nil
                         isFocused = false
                         linkPopoverState = nil
                     }
                 )
+                .opacity(showRawMarkdown ? 0 : 1)
+                .allowsHitTesting(!showRawMarkdown)
+
+                if showRawMarkdown {
+                    ZStack(alignment: .topLeading) {
+                        if payload.markdown.isEmpty {
+                            Text("Type raw Markdown…")
+                                .font(.system(size: max(11, fontSize - 0.5), design: .monospaced))
+                                .foregroundStyle(foregroundColor.opacity(0.38))
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 7)
+                                .allowsHitTesting(false)
+                        }
+                        MarkdownTextView(
+                            markdown: Binding(
+                                get: { payload.markdown },
+                                set: { newMd in
+                                    var next = payload
+                                    next.markdown = newMd
+                                    store.updateCardTypePayload(cardId: card.id, typePayload: .scratchpad(next))
+                                }
+                            ),
+                            isLocked: locked,
+                            autoFocusOnMount: !locked,
+                            foregroundColor: NSColor(foregroundColor),
+                            fontSize: fontSize,
+                            onFocusChanged: { focused in
+                                handleEditorFocusChanged(focused)
+                            },
+                            onCommandKLink: { selText, range, tv in
+                                blurHideTask?.cancel()
+                                blurHideTask = nil
+                                isFocused = true
+                                activeRawTextView = tv
+                                linkPopoverState = (range, selText, "https://")
+                            },
+                            onTextViewReady: { tv in
+                                DispatchQueue.main.async {
+                                    activeRawTextView = tv
+                                }
+                            }
+                        )
+                    }
+                }
             }
         }
         .onAppear {
@@ -801,8 +825,44 @@ struct ScratchpadCardBodyView: View {
             }
         }
         .onDisappear {
+            blurHideTask?.cancel()
+            blurHideTask = nil
             copyResetTask?.cancel()
             copyResetTask = nil
+        }
+    }
+
+    private func handleEditorFocusChanged(_ focused: Bool) {
+        blurHideTask?.cancel()
+        blurHideTask = nil
+        if focused {
+            isFocused = true
+            store.focusSurface(.card(card.id))
+        } else {
+            // Brief 120 ms debounce prevents SwiftUI's formatting toolbar from unmounting mid-click
+            // when mouseDown on a toolbar button temporarily blurs WKWebView before mouseUp fires.
+            blurHideTask = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 120_000_000)
+                guard !Task.isCancelled else { return }
+                if linkPopoverState == nil {
+                    isFocused = false
+                }
+            }
+        }
+    }
+
+    private func flushRichMarkdown(_ completion: @escaping @MainActor (String) -> Void) {
+        guard !showRawMarkdown else {
+            completion(payload.markdown)
+            return
+        }
+        webController.flushAndGetMarkdown(fallback: payload.markdown) { latestMd in
+            if !payload.isLocked && latestMd != payload.markdown {
+                var next = payload
+                next.markdown = latestMd
+                store.updateCardTypePayload(cardId: card.id, typePayload: .scratchpad(next))
+            }
+            completion(latestMd)
         }
     }
 
@@ -834,6 +894,9 @@ struct ScratchpadCardBodyView: View {
         rawWrap: (String, String)? = nil,
         rawInsert: String? = nil
     ) {
+        blurHideTask?.cancel()
+        blurHideTask = nil
+        isFocused = true
         if showRawMarkdown {
             guard let tv = activeRawTextView else { return }
             if let rawPrefix {
@@ -849,6 +912,9 @@ struct ScratchpadCardBodyView: View {
     }
 
     private func openLinkPopover() {
+        blurHideTask?.cancel()
+        blurHideTask = nil
+        isFocused = true
         if showRawMarkdown {
             if let tv = activeRawTextView {
                 let sel = tv.selectedRange()

@@ -135,6 +135,7 @@ export interface CanvasMirrorState {
     delta: { x: number; y: number };
   } | null;
   pendingLauncherConfirmCardId: string | null;
+  pendingScratchpadFocusCardId: string | null;
   hoveredCardId: string | null;
   highlightedCardId: string | null;
 
@@ -178,6 +179,7 @@ export interface CanvasMirrorState {
     } | null
   ) => void;
   setPendingLauncherConfirmCardId: (cardId: string | null) => void;
+  clearPendingScratchpadFocus: (cardId: string) => void;
   createZone: (title?: string) => Promise<void>;
   toggleZoneMinimized: (zoneId: string) => Promise<void>;
   commitZoneDrag: (zoneId: string, delta: { x: number; y: number }, memberCardIds: string[]) => Promise<void>;
@@ -511,6 +513,7 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
   activeSnapGuide: null,
   activeZoneDrag: null,
   pendingLauncherConfirmCardId: null,
+  pendingScratchpadFocusCardId: null,
   hoveredCardId: null,
   highlightedCardId: null,
   focusedSurface: { kind: 'none' },
@@ -750,6 +753,8 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
             deleteConfirmCardId: s.deleteConfirmCardId === delta.cardId ? null : s.deleteConfirmCardId,
             pendingLauncherConfirmCardId:
               s.pendingLauncherConfirmCardId === delta.cardId ? null : s.pendingLauncherConfirmCardId,
+            pendingScratchpadFocusCardId:
+              s.pendingScratchpadFocusCardId === delta.cardId ? null : s.pendingScratchpadFocusCardId,
             browserClearConfirmCardId:
               s.browserClearConfirmCardId === delta.cardId ? null : s.browserClearConfirmCardId,
             openAITaskCardId: s.openAITaskCardId === delta.cardId ? null : s.openAITaskCardId,
@@ -906,6 +911,8 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
     set({ pendingLauncherConfirmCardId: cardId });
     void get().syncBrowserOcclusion();
   },
+  clearPendingScratchpadFocus: (cardId) =>
+    set((s) => (s.pendingScratchpadFocusCardId === cardId ? { pendingScratchpadFocusCardId: null } : s)),
   createZone: async (title) => {
     const s = get();
     const profileZones = Object.values(s.zonesById).filter((z) => z.profileId === s.activeProfileId);
@@ -1654,6 +1661,9 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
     });
     if (res.ok && res.createdCardId) {
       if (instantZeroConfig) {
+        if (cardType === 'scratchpad') {
+          set({ pendingScratchpadFocusCardId: res.createdCardId });
+        }
         focusSurface({ kind: 'card', cardId: res.createdCardId });
       } else {
         openCardEditor(res.createdCardId);

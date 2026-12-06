@@ -60,6 +60,76 @@ export type ScratchpadFormatCommand =
   | 'undo'
   | 'redo';
 
+export interface ScratchpadThemeInput {
+  bgHex: string;
+  fgHex: string;
+  accentHex: string;
+  accentTextHex?: string;
+  isDark: boolean;
+  fontSize: number;
+  padX?: string;
+  padY?: string;
+}
+
+/** Notes up to this character length serialize synchronously (sub-millisecond) for zero-drop persistence; larger docs debounce. */
+export const SCRATCHPAD_SYNC_FLUSH_THRESHOLD = 8_000;
+
+export function scratchpadHexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace('#', '').trim();
+  if (clean.length !== 6) return `rgba(128, 128, 128, ${alpha})`;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  if ([r, g, b].some((v) => Number.isNaN(v))) return `rgba(128, 128, 128, ${alpha})`;
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+/** Computes the shared CSS variable palette for both macOS WKWebView and Windows React Scratchpad editors. */
+export function buildScratchpadThemeVars(input: ScratchpadThemeInput): Record<string, string> {
+  const fgHex = input.fgHex || '#18181B';
+  const accentHex = input.accentHex || '#2563EB';
+  const vars: Record<string, string> = {
+    '--sp-bg': input.bgHex || 'transparent',
+    '--sp-fg': fgHex,
+    '--sp-accent': accentHex,
+    '--sp-accent-text': input.accentTextHex || '#FFFFFF',
+    '--sp-muted': scratchpadHexToRgba(fgHex, input.isDark ? 0.44 : 0.42),
+    '--sp-code-bg': scratchpadHexToRgba(fgHex, input.isDark ? 0.11 : 0.065),
+    '--sp-border': scratchpadHexToRgba(fgHex, input.isDark ? 0.2 : 0.14),
+    '--sp-header-bg': scratchpadHexToRgba(fgHex, input.isDark ? 0.1 : 0.06),
+    '--sp-checkbox-border': scratchpadHexToRgba(fgHex, input.isDark ? 0.48 : 0.42),
+    '--sp-selection-bg': scratchpadHexToRgba(accentHex, 0.2),
+    '--sp-font-size': `${Math.max(10, Math.min(24, input.fontSize || 12.5))}px`,
+  };
+  if (input.padX) vars['--sp-pad-x'] = input.padX;
+  if (input.padY) vars['--sp-pad-y'] = input.padY;
+  return vars;
+}
+
+export function areScratchpadActiveStatesEqual(
+  a: ScratchpadActiveState | null,
+  b: ScratchpadActiveState
+): boolean {
+  if (!a) return false;
+  return (
+    a.h1 === b.h1 &&
+    a.h2 === b.h2 &&
+    a.h3 === b.h3 &&
+    a.bold === b.bold &&
+    a.italic === b.italic &&
+    a.underline === b.underline &&
+    a.strike === b.strike &&
+    a.code === b.code &&
+    a.bulletList === b.bulletList &&
+    a.orderedList === b.orderedList &&
+    a.taskList === b.taskList &&
+    a.blockquote === b.blockquote &&
+    a.codeBlock === b.codeBlock &&
+    a.link === b.link &&
+    a.inTable === b.inTable
+  );
+}
+
 export interface CreateScratchpadExtensionsOptions {
   placeholder?: string;
   onOpenLinkPopover?: () => void;

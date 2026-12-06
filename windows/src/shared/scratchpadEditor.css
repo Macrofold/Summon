@@ -178,8 +178,8 @@
   content: "";
   width: 7px;
   height: 4px;
-  border-left: 1.8px solid #ffffff;
-  border-bottom: 1.8px solid #ffffff;
+  border-left: 1.8px solid var(--sp-accent-text, #ffffff);
+  border-bottom: 1.8px solid var(--sp-accent-text, #ffffff);
   transform: rotate(-45deg) translate(0.5px, -0.5px);
 }
 

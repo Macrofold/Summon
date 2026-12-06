@@ -56,7 +56,7 @@ Underneath, every Scratchpad stores clean, portable **GitHub-Flavored Markdown**
     - Single-clicking links opens them directly, and hovering any fenced code block still offers 1-click **Copy Block**.
     - Clicking `🔒` unlocks immediately whenever you want to update the cheat sheet.
 
-### 2.3 Canvas Lifecycle, Safe Clear & Composable `@` Output
+### 2.3 Canvas Lifecycle & Composable `@` Output
 - **Canvas Geometry & 1-Click Creation:** Instantiates directly onto the canvas in 1 click with an optional title (editable inline via hover-pen). Directly readable/editable inline whenever sized `≥ 160 × 100` pt (shrinking smaller collapses cleanly to a compact header + 2-line preview). Dragging the top header strip moves the card; dragging any of the 8 outer edges resizes it.
 - **Header Actions:** **Lock (`🔒`)**, **Copy All (`⧉` with animated checkmark feedback)**, **Raw / Rich Markdown toggle**, **Pin (`📌`)**, and **Edit (`✎`)**—with zero permanent toolbar clutter on idle cards or pinned windows.
 - **Timestamp Shortcut:** `⌘⇧D` (macOS) / `Ctrl+Shift+D` (Windows) inserts a clean timestamp heading (`### 18:20 — `) for running daily logs.

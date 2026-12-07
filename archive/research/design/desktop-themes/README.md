@@ -6,6 +6,8 @@ Eight optional appearances for the same Summon workspace. Prism, Silverline, Fie
 
 Download the study with its sibling `marketing-sites/assets` folder to open the interactive HTML locally. The PDF puts one theme on each page for a side-by-side Light and Dark review.
 
+![Light and Dark Snippet Card details for the eight desktop themes](card-details.jpg)
+
 ## Which one would you work in?
 
 | Theme | Light → Dark | Defining detail | What to judge |

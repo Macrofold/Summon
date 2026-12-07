@@ -2,11 +2,13 @@
 
 **Reviewed 2 December 2026 · `Macrofold/Summon` · `design/visual-language-research`**
 
-A design foundation for Summon's desktop app, future marketing site, and account surfaces: **30 company/product-maker studies, 151 distinct sources, 69 attributed visual references, six original visual directions, and eight original teaching figures.** The research combines modern product and website examples with the fundamentals needed to make independent design decisions.
+A design foundation for Summon's desktop app, marketing site, and account surfaces: **30 company/product-maker studies, 151 distinct sources, 69 attributed visual references, six original visual directions, and eight original teaching figures.** The research combines modern product and website examples with the fundamentals needed to make independent design decisions.
 
 ## Implemented marketing directions
 
 The [ten-website gallery](marketing-sites/index.html) contains complete, distinct HTML marketing sites based on this research, including interactive holographic foil and brushed-metal directions. Read the [implementation guide](marketing-sites/README.md) for the audience hypotheses, controls, current product boundaries, and verification scope.
+
+The [desktop theme study](desktop-themes/README.md) brings four of those directions into a working surface and adds four new alternatives. Compare all eight with the same Cards, in Light and Dark, alongside the adopted Lumen identity.
 
 ## The design opportunity
 
@@ -48,7 +50,7 @@ The homepage comparison also examines Linear and Raycast. A company is counted o
 
 ## Recommended direction of travel
 
-**Keep behavior coherent; explore character broadly.** Quiet Studio, Editorial Workbench, and Playful Modular provide the most informative initial brand comparison: familiar native calm, thoughtful editorial warmth, and expressive personal construction. Precision Instrument is a valuable density benchmark; Natural Focus explores everyday comfort; Luminous Field explores atmosphere and material. These are recommendations to compare, not an approved brand selection.
+The original brand comparison paired the native calm of Quiet Studio, editorial warmth of Editorial Workbench, and personal construction of Playful Modular. Precision Instrument explored density, Natural Focus everyday comfort, and Luminous Field atmosphere and material. Lumen has since been selected for the app and website. These directions remain references for optional appearances.
 
 The strongest principles are practical: preserve the user's place; make an action predictable; give hierarchy a purpose; reveal complexity when it becomes useful; keep input and focus reliable; distinguish operational states; explain composition through outcomes; and let themes express personality without changing meaning. Visual craft includes typography, spacing, optical alignment, icon quality and useful feedback, as well as material and motion.
 
@@ -77,8 +79,9 @@ The research branch starts at [`5c63b0045187babed49bdde2ddf02878e9a52390`](https
 
 Current behavior remains owned by [feature specifications](../../../docs/features/README.md); long-term ambition remains in [PRODUCT_IDEAS.md](../../../PRODUCT_IDEAS.md). Research recommendations and original illustrations are proposals. The studies do not establish performance, accessibility conformance, market demand or a universal usability ranking from appearance alone. Reference imagery is attributed research material, not a production asset library.
 
-The requested research is complete. Final visual direction and initial audience remain the next choices under [`THM06`](../../../docs/maintainers/appearance-and-themes.md#thm06--design-language-and-marketing-research) / [`OQ-VIS-01`](../../../docs/maintainers/needs-design.md#visual-language-and-marketing-direction-oq-vis-01). Ten marketing-site alternatives are now implemented in the [gallery](marketing-sites/index.html). Choosing a brand, adopting its component system, and changing the native runtime remain separate decisions. Existing release and hardware gates remain with their focused owners.
+The research and brand selection are complete. Lumen was adopted for the role-based website and native/web UI, as recorded in [`THM06`](../../../docs/maintainers/appearance-and-themes.md#thm06--design-language-and-marketing-research) and [`OQ-VIS-01`](../../../docs/maintainers/needs-design.md#visual-language-and-marketing-direction-oq-vis-01). The ten [marketing alternatives](marketing-sites/index.html) remain available for comparison. Existing release and hardware gates remain with their focused owners.
 
 ## Verification scope
 
 The corpus received source and affected-content review, link/anchor and citation checks, provenance/hash/dimension checks, and visual inspection of reference images and rendered original SVGs. The atlas has local assets, a static no-JavaScript collection, and syntax-checked interaction code. The research atlas itself was not exercised in a live browser. The subsequent [marketing-site collection](marketing-sites/README.md) has its own implementation and browser-verification scope; no native application was built or measured by the research.
+

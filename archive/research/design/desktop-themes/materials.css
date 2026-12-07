@@ -86,7 +86,7 @@
   font-weight: 620;
   letter-spacing: -.035em;
 }
-.scene[data-theme="silverline"] .meta {
+.scene[data-theme="silverline"] .sample-mono {
   font-family: var(--mono);
   font-variant-numeric: tabular-nums;
   letter-spacing: .015em;
@@ -290,7 +290,7 @@
   font-weight: 650;
   letter-spacing: -.025em;
 }
-.scene[data-theme="diazo"] .meta { font-family: var(--mono); }
+.scene[data-theme="diazo"] .sample-mono { font-family: var(--mono); }
 
 /* Selvedge concentrates the textile structure in narrow trim. */
 .scene[data-theme="selvedge"] {

@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Desktop theme study · Summon</title>
+  <link rel="stylesheet" href="../marketing-sites/assets/fonts.css">
+  <link rel="stylesheet" href="study.css">
+  <link rel="stylesheet" href="materials.css">
+  <script defer src="themes.js"></script>
+  <script defer src="study.js"></script>
+</head>
+<body>
+  <a class="skip" href="#work">Skip to the study</a>
+  <header class="mast">
+    <span class="wordmark"><span class="keys" aria-hidden="true">⌃<i></i></span>summon</span>
+    <span>Design studies <b>/</b> Appearance</span>
+  </header>
+  <main id="work">
+    <div class="intro">
+      <div><h1>Desktop <em>themes.</em></h1>
+      <p>Eight optional finishes for Summon. Compare the same workspace in daylight and after dark.</p></div>
+      <span class="edition">Material &amp; typography study</span>
+    </div>
+    <nav id="catalog" aria-label="Choose a theme"></nav>
+    <noscript>Enable JavaScript to switch themes, or open the eight paired plates in the companion PDF.</noscript>
+    <section id="selected" aria-labelledby="theme-name">
+      <div class="study-head">
+        <div><p class="lineage" id="lineage"></p><h2 id="theme-name"></h2></div>
+        <p class="intent" id="intent"></p>
+      </div>
+      <div class="controls">
+        <div class="segmented" aria-label="Example surface" role="group">
+          <button type="button" data-view="workspace" aria-pressed="true">Workspace</button>
+          <button type="button" data-view="editor" aria-pressed="false">Snippet editor</button>
+        </div>
+        <div class="preferences">
+          <label><input id="effects" type="checkbox" checked> Material effects</label>
+          <label><input id="large" type="checkbox"> Large text</label>
+          <label><input id="busy" type="checkbox"> Busy backdrop</label>
+        </div>
+      </div>
+      <div class="pair" id="pair"></div>
+      <section class="notes" aria-label="Design decisions">
+        <div><h3>Typography</h3><p id="type"></p></div>
+        <div><h3>Surface &amp; light</h3><p id="material"></p></div>
+        <div><h3>Across modes</h3><p id="modes"></p></div>
+        <div><h3>Tradeoff</h3><p id="tradeoff"></p></div>
+      </section>
+    </section>
+    <footer><span>Summon · Desktop appearance proposals</span><a href="#catalog">Choose another theme ↑</a></footer>
+    <p class="sr" aria-live="polite" id="announce"></p>
+  </main>
+  <template id="plate">
+    <article class="plate">
+      <div class="plate-head"><strong class="mode-name"></strong><span class="swatches" aria-hidden="true"></span></div>
+      <section class="scene">
+        <div class="desk">
+          <div class="hud"><strong class="hud-name">⌃ <span>Summon</span></strong><span>Writing desk</span><span class="hud-cards">Cards</span></div>
+          <div class="zone">
+            <div class="zone-name"><span class="zone-mark" aria-hidden="true"></span> Launch notes</div>
+            <div class="tile-grid">
+              <div class="tile snippet focus-card"><span class="tile-kicker"><span class="type-icon" aria-hidden="true"></span>Snippet</span><strong class="tile-title">Writing voice</strong></div>
+              <div class="tile checklist"><span class="tile-kicker"><span class="type-icon" aria-hidden="true"></span>Checklist</span><strong class="tile-title">Before sharing</strong><label class="check-row"><input type="checkbox" data-item="0" checked><span>Read aloud</span></label><label class="check-row"><input type="checkbox" data-item="1"><span>Check the links</span></label></div>
+              <div class="tile scratchpad"><span class="tile-kicker"><span class="type-icon" aria-hidden="true"></span>Scratchpad</span><strong class="tile-title">Draft notes</strong><p class="body-text">Keep the opening short. Show one real example.</p></div>
+            </div>
+          </div>
+          <div class="edit-preview" hidden>
+            <div class="tile editor-card"><span class="tile-kicker"><span class="type-icon" aria-hidden="true"></span>Snippet editor</span><strong class="tile-title">Review the launch note</strong>
+              <p class="edit-line">Read the draft in <span class="ref-chip">@Writing voice</span>.</p><p class="body-text">Suggest one clearer opening. Keep the author’s examples.</p>
+              <div class="state-row"><span class="error-mark" aria-hidden="true">!</span>Unsaved <span>·</span> Retry</div>
+            </div>
+          </div>
+        </div>
+        <div class="plate-spec"><span class="caps">Type specimen</span><span class="letters">Aa Gg 012</span><span class="sample-mono">⌃ Space</span></div>
+      </section>
+    </article>
+  </template>
+</body>
+</html>

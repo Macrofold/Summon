@@ -1,0 +1,499 @@
+/* Optical film belongs on the rim. The opaque padding-box layer keeps the
+   reflection behind content, including the Card label under the pointer. */
+.scene[data-theme="prism"] {
+  --ui: 'Manrope', system-ui, sans-serif;
+  --display: 'Space Grotesk', var(--ui);
+  --mono: ui-monospace, monospace;
+  --radius: 15px;
+  --spectrum: conic-gradient(from 28deg at 40% 45%, #c3a0d4, #95b9db 19%, #b0d8c4 34%, #d9c6a6 48%, #ceb1ca 64%, #a5aedc 84%, #c3a0d4);
+  --reflection: rgb(255 255 255 / .70);
+  --film: rgb(191 177 226 / .24);
+  --rim-shadow: rgb(74 54 95 / .23);
+}
+.scene[data-theme="prism"][data-mode="dark"] {
+  --spectrum: conic-gradient(from 28deg at 40% 45%, #886f97, #617e9f 19%, #658b7b 34%, #92816f 48%, #8b7185 64%, #6d7098 84%, #886f97);
+  --reflection: rgb(217 204 251 / .12);
+  --film: rgb(154 131 199 / .14);
+  --rim-shadow: rgb(5 3 13 / .54);
+}
+.scene[data-theme="prism"] .hud {
+  border: 2px solid transparent;
+  background: linear-gradient(110deg, var(--panel), color-mix(in srgb, var(--panel) 88%, var(--accent))) padding-box, var(--spectrum) border-box;
+  border-radius: var(--radius);
+}
+.scene[data-theme="prism"] .tile {
+  --face: linear-gradient(140deg, var(--card), color-mix(in srgb, var(--card) 94%, var(--accent)));
+  position: relative;
+  border: 2px solid transparent;
+  border-radius: var(--radius);
+  background: var(--face) padding-box, var(--spectrum) border-box;
+  box-shadow: 0 2px 5px -2px var(--rim-shadow);
+}
+.scene[data-theme="prism"] .tile-title {
+  font-family: var(--display);
+  font-weight: 600;
+  letter-spacing: -.025em;
+}
+.scene[data-theme="prism"] .type-icon {
+  color: var(--accent);
+  border-radius: 34%;
+  background-color: color-mix(in srgb, var(--accent) 12%, var(--card));
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .scene[data-theme="prism"]:not([data-effects="off"]) .tile[data-lit="true"] {
+    background:
+      radial-gradient(ellipse 54% 78% at var(--mx, 50%) var(--my, 42%), var(--reflection), var(--film) 44%, transparent 96%) padding-box,
+      var(--face) padding-box,
+      var(--spectrum) border-box;
+  }
+}
+
+.scene[data-theme="silverline"] {
+  --ui: 'Inter', system-ui, sans-serif;
+  --display: 'Inter', system-ui, sans-serif;
+  --mono: ui-monospace, 'Courier New', monospace;
+  --radius: 6px;
+  --cut: #fafbf8;
+  --edge: #929a97;
+  --grain: rgb(48 60 55 / .045);
+  --flash: rgb(255 255 255 / .96);
+}
+.scene[data-theme="silverline"][data-mode="dark"] {
+  --cut: #636d6b;
+  --edge: #171d1c;
+  --grain: rgb(216 230 225 / .045);
+  --flash: rgb(203 216 212 / .69);
+}
+.scene[data-theme="silverline"] .hud {
+  border: 1px solid var(--line);
+  border-top-color: var(--cut);
+  border-bottom: 2px solid var(--edge);
+  border-radius: var(--radius);
+  background:
+    repeating-linear-gradient(0deg, transparent 0 2px, var(--grain) 2px 3px),
+    linear-gradient(110deg, var(--panel), color-mix(in srgb, var(--panel) 92%, var(--ink)) 36%, var(--panel) 72%);
+}
+.scene[data-theme="silverline"] .tile {
+  position: relative;
+  border: 1px solid var(--line);
+  border-top: 2px solid var(--cut);
+  border-bottom: 3px solid var(--edge);
+  border-radius: var(--radius);
+  background: linear-gradient(168deg, var(--card) 58%, color-mix(in srgb, var(--card) 95%, var(--ink)));
+}
+.scene[data-theme="silverline"] .tile-title {
+  font-family: var(--display);
+  font-weight: 620;
+  letter-spacing: -.035em;
+}
+.scene[data-theme="silverline"] .meta {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .015em;
+}
+.scene[data-theme="silverline"] .type-icon {
+  border: 1px solid var(--line);
+  border-bottom-color: var(--cut);
+  border-radius: 3px;
+  background-color: var(--panel);
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .scene[data-theme="silverline"]:not([data-effects="off"]) .tile[data-lit="true"]::before {
+    content: '';
+    position: absolute;
+    inset: -2px 3px auto;
+    height: 5px;
+    border-radius: 3px;
+    pointer-events: none;
+    background: linear-gradient(108deg, transparent calc(var(--mx, 50%) - 22%), var(--flash) var(--mx, 50%), transparent calc(var(--mx, 50%) + 18%));
+  }
+}
+
+.scene[data-theme="kiln"] {
+  --ui: 'Manrope', system-ui, sans-serif;
+  --display: 'Newsreader', Georgia, serif;
+  --mono: ui-monospace, monospace;
+  --radius: 17px;
+  --foot: #bb9875;
+  --glaze: #afc5b2;
+  --shoulder: rgb(255 255 249 / .82);
+  --stamp: #dfe8dc;
+}
+.scene[data-theme="kiln"][data-mode="dark"] {
+  --foot: #986c4c;
+  --glaze: #715342;
+  --shoulder: rgb(237 207 170 / .19);
+  --stamp: #49392f;
+}
+.scene[data-theme="kiln"] .hud {
+  border: 1px solid var(--glaze);
+  border-bottom: 3px solid var(--foot);
+  border-radius: calc(var(--radius) + 2px);
+  background: linear-gradient(175deg, color-mix(in srgb, var(--panel) 84%, var(--glaze)), var(--panel) 55%);
+}
+.scene[data-theme="kiln"] .tile {
+  position: relative;
+  border: 1px solid var(--glaze);
+  border-bottom: 4px solid var(--foot);
+  border-radius: var(--radius) var(--radius) 13px 13px;
+  background:
+    radial-gradient(ellipse 65% 14px at 37% 0, var(--shoulder) 14%, transparent 95%),
+    linear-gradient(170deg, color-mix(in srgb, var(--card) 82%, var(--glaze)), var(--card) 50%);
+}
+.scene[data-theme="kiln"] .tile-title {
+  font-family: var(--display);
+  font-weight: 550;
+  letter-spacing: -.012em;
+}
+.scene[data-theme="kiln"] .type-icon {
+  color: var(--accent);
+  border: 1px solid var(--glaze);
+  border-radius: 29% 32% 24% 21%;
+  background-color: var(--stamp);
+}
+
+/* Low-effects comparisons retain the proportions, lettering, and semantic
+   selection states. Solid borders remain visible when gradients are removed. */
+.scene[data-theme="prism"][data-effects="off"] :is(.tile, .hud) {
+  background-image: none;
+  border-color: var(--line);
+}
+.scene:is([data-theme="silverline"], [data-theme="kiln"])[data-effects="off"] :is(.tile, .hud) {
+  background-image: none;
+}
+.scene:is([data-theme="prism"], [data-theme="silverline"], [data-theme="kiln"])[data-effects="off"] .tile {
+  background-color: var(--card);
+}
+.scene:is([data-theme="prism"], [data-theme="silverline"], [data-theme="kiln"])[data-effects="off"] .hud {
+  background-color: var(--panel);
+}
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .scene:is([data-theme="prism"], [data-theme="silverline"], [data-theme="kiln"]) :is(.tile, .hud) {
+    background-image: none !important;
+    border-color: var(--line);
+  }
+  .scene:is([data-theme="prism"], [data-theme="silverline"], [data-theme="kiln"]) .tile {
+    background-color: var(--card);
+  }
+  .scene:is([data-theme="prism"], [data-theme="silverline"], [data-theme="kiln"]) .hud {
+    background-color: var(--panel);
+  }
+  .scene[data-theme="silverline"] .tile[data-lit="true"]::before {
+    display: none;
+  }
+}
+/* Fieldnotes uses ruled edges around solid, flat reading surfaces. */
+.scene[data-theme="fieldnotes"] {
+  --ui: Inter, -apple-system, "Segoe UI", sans-serif;
+  --display: Newsreader, Georgia, serif;
+  --mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  --radius: 4px;
+  --binding: #ae6949;
+  --leaf-edge: #c6b393;
+}
+.scene[data-theme="fieldnotes"][data-mode="dark"] {
+  --binding: #b68167;
+  --leaf-edge: #74634f;
+}
+.scene[data-theme="fieldnotes"] .desk {
+  background-color: var(--field);
+  background-image: linear-gradient(101deg, transparent 45%, color-mix(in srgb, var(--line) 17%, transparent));
+}
+.scene[data-theme="fieldnotes"] .hud {
+  border-radius: 4px;
+  border-bottom: 3px double var(--line);
+}
+.scene[data-theme="fieldnotes"] .tile {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background-color: var(--card);
+  box-shadow: 0 2px 0 var(--leaf-edge), 0 5px 7px rgb(37 23 11 / 12%);
+}
+.scene[data-theme="fieldnotes"] .tile::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  inset: 7px auto 7px 3px;
+  width: 2px;
+  background: var(--binding);
+}
+.scene[data-theme="fieldnotes"] .tile::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  inset: auto 5px 2px 6px;
+  border-bottom: 1px solid var(--leaf-edge);
+}
+.scene[data-theme="fieldnotes"] .tile-title {
+  font-family: var(--display);
+  font-weight: 550;
+  letter-spacing: -.025em;
+}
+.scene[data-theme="fieldnotes"] .type-icon {
+  color: var(--accent);
+}
+
+/* The broad drafting grid stays on the desk. Ticks only occupy a short empty edge. */
+.scene[data-theme="diazo"] {
+  --ui: Inter, -apple-system, "Segoe UI", sans-serif;
+  --display: "Space Grotesk", Inter, sans-serif;
+  --mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  --radius: 3px;
+  --plot-minor: #d6e3df;
+  --plot-major: #bdcfcb;
+  --plot-mark: #5f8399;
+}
+.scene[data-theme="diazo"][data-mode="dark"] {
+  --plot-minor: #1c426b;
+  --plot-major: #31567a;
+  --plot-mark: #82a9c4;
+}
+.scene[data-theme="diazo"] .desk {
+  background-color: var(--field);
+  background-image:
+    linear-gradient(to right, var(--plot-major) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--plot-major) 1px, transparent 1px),
+    linear-gradient(to right, var(--plot-minor) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--plot-minor) 1px, transparent 1px);
+  background-size: 64px 64px, 64px 64px, 16px 16px, 16px 16px;
+}
+.scene[data-theme="diazo"] .hud {
+  border-radius: 3px;
+  border-bottom: 2px solid var(--plot-mark);
+}
+.scene[data-theme="diazo"] .tile {
+  border: 1px solid var(--plot-mark);
+  border-radius: var(--radius);
+  background-color: var(--card);
+  box-shadow: 2px 3px 0 color-mix(in srgb, var(--plot-major) 78%, transparent);
+}
+.scene[data-theme="diazo"] .tile::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  inset: auto 5px 2px auto;
+  width: 33px;
+  height: 3px;
+  background: repeating-linear-gradient(to right, var(--plot-mark) 0 1px, transparent 1px 4px);
+}
+.scene[data-theme="diazo"] .tile::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  inset: 1px 1px auto auto;
+  width: 7px;
+  height: 7px;
+  background: linear-gradient(45deg, transparent 45%, var(--plot-mark) 45% 56%, var(--panel) 56%);
+}
+.scene[data-theme="diazo"] .tile-title {
+  font-family: var(--display);
+  font-weight: 650;
+  letter-spacing: -.025em;
+}
+.scene[data-theme="diazo"] .meta { font-family: var(--mono); }
+
+/* Selvedge concentrates the textile structure in narrow trim. */
+.scene[data-theme="selvedge"] {
+  --ui: Manrope, "Segoe UI", sans-serif;
+  --display: Manrope, "Segoe UI", sans-serif;
+  --mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  --radius: 13px;
+  --warp: #86535a;
+  --weft: #c8987c;
+  --ground: #d1c5b3;
+}
+.scene[data-theme="selvedge"][data-mode="dark"] {
+  --warp: #b37f68;
+  --weft: #806850;
+  --ground: #3b3f35;
+}
+.scene[data-theme="selvedge"] .desk {
+  background-color: var(--field);
+  background-image:
+    repeating-linear-gradient(0deg, color-mix(in srgb, var(--ground) 25%, transparent) 0 1px, transparent 1px 6px),
+    repeating-linear-gradient(90deg, color-mix(in srgb, var(--ground) 32%, transparent) 0 1px, transparent 1px 7px);
+}
+.scene[data-theme="selvedge"] .hud {
+  border-radius: 9px;
+  border-bottom: 2px solid var(--warp);
+}
+.scene[data-theme="selvedge"] .hud::after {
+  content: "";
+  position: absolute;
+  inset: auto 9px 0;
+  height: 3px;
+  pointer-events: none;
+  background: repeating-linear-gradient(133deg, var(--warp) 0 2px, var(--weft) 2px 4px);
+}
+.scene[data-theme="selvedge"] .tile {
+  background-color: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 3px 5px rgb(31 27 18 / 13%);
+}
+.scene[data-theme="selvedge"] .tile::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  inset: 9px auto 9px 2px;
+  width: 5px;
+  border-radius: 2px;
+  background-color: var(--warp);
+  background-image:
+    repeating-linear-gradient(90deg, rgb(20 16 15 / 24%) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(135deg, var(--warp) 0 2px, var(--weft) 2px 4px);
+}
+.scene[data-theme="selvedge"] .tile-title {
+  font-family: var(--display);
+  font-weight: 740;
+  letter-spacing: -.025em;
+}
+.scene[data-theme="selvedge"] .type-icon { color: var(--accent); }
+
+.scene[data-theme="fieldnotes"][data-effects="off"] .desk,
+.scene[data-theme="diazo"][data-effects="off"] .desk,
+.scene[data-theme="selvedge"][data-effects="off"] .desk {
+  background-image: none;
+}
+.scene[data-theme="fieldnotes"][data-effects="off"] .tile::before,
+.scene[data-theme="fieldnotes"][data-effects="off"] .tile::after,
+.scene[data-theme="diazo"][data-effects="off"] .tile::before,
+.scene[data-theme="diazo"][data-effects="off"] .tile::after,
+.scene[data-theme="selvedge"][data-effects="off"] .tile::before,
+.scene[data-theme="selvedge"][data-effects="off"] .hud::after {
+  content: none;
+}
+.scene[data-theme="workshop"] {
+  --ui: 'Inter', system-ui, sans-serif;
+  --display: 'Space Grotesk', var(--ui);
+  --mono: ui-monospace, 'Courier New', monospace;
+  --radius: 2px;
+  --enamel: #243ca2;
+  --enamel-ink: #fffdf0;
+  --register: #e3b63e;
+  --print-edge: #aba797;
+}
+.scene[data-theme="workshop"][data-mode="dark"] {
+  --enamel: #28419a;
+  --enamel-ink: #fff6db;
+  --register: #bda267;
+  --print-edge: #11161b;
+}
+.scene[data-theme="workshop"] .hud {
+  color: var(--enamel-ink);
+  background: var(--enamel);
+  border: 1px solid var(--enamel);
+  border-radius: 2px;
+  box-shadow: 2px 2px 0 var(--print-edge);
+}
+.scene[data-theme="workshop"] .hud-cards {
+  color: inherit;
+  border-color: currentColor;
+}
+.scene[data-theme="workshop"] .zone {
+  border-radius: 2px;
+  border-top: 3px solid var(--enamel);
+}
+.scene[data-theme="workshop"] .tile {
+  border: 1px solid var(--line);
+  border-radius: 1px;
+  box-shadow: 2px 2px 0 var(--print-edge);
+}
+.scene[data-theme="workshop"] .tile::after {
+  content: '';
+  position: absolute;
+  inset: 0 9px auto auto;
+  width: 18px;
+  height: 4px;
+  pointer-events: none;
+  background: var(--register);
+}
+.scene[data-theme="workshop"] .tile-title {
+  font-weight: 650;
+  letter-spacing: -.035em;
+}
+.scene[data-theme="workshop"] .tile-kicker {
+  font-family: var(--mono);
+  letter-spacing: .025em;
+}
+.scene[data-theme="workshop"] .type-icon {
+  border: 1px solid var(--accent);
+  border-radius: 1px;
+  color: var(--accent);
+}
+.scene[data-theme="workshop"][data-effects="off"] :is(.hud, .tile) {
+  box-shadow: none;
+}
+.scene[data-theme="workshop"][data-effects="off"] .tile::after {
+  display: none;
+}
+
+.scene[data-theme="wayfinder"] {
+  --ui: 'Inter', system-ui, sans-serif;
+  --display: var(--ui);
+  --mono: ui-monospace, monospace;
+  --radius: 8px;
+  --sign-rail: #193b4a;
+  --sign-legend: #fffbea;
+  --sign-tab: #efcb68;
+  --sign-tab-ink: #26343b;
+}
+.scene[data-theme="wayfinder"][data-mode="dark"] {
+  --sign-rail: #f1d389;
+  --sign-legend: #1b2a35;
+  --sign-tab: #edcf80;
+  --sign-tab-ink: #24333b;
+}
+.scene[data-theme="wayfinder"] .zone {
+  background: var(--panel);
+  border-radius: 7px;
+}
+.scene[data-theme="wayfinder"] .hud {
+  color: var(--sign-legend);
+  background: var(--sign-rail);
+  border: 1px solid var(--sign-rail);
+  border-radius: 4px 12px 4px 4px;
+  box-shadow: none;
+  font-weight: 650;
+}
+.scene[data-theme="wayfinder"] .hud-cards {
+  color: inherit;
+  border-color: currentColor;
+}
+.scene[data-theme="wayfinder"] .tile {
+  padding-inline-start: 15px;
+  border: 1px solid var(--line);
+  border-radius: 3px 13px 6px 3px;
+  box-shadow: none;
+}
+.scene[data-theme="wayfinder"] .tile::before {
+  content: '';
+  position: absolute;
+  inset: 11px auto auto 0;
+  width: 4px;
+  height: 22px;
+  background: var(--sign-rail);
+  pointer-events: none;
+}
+.scene[data-theme="wayfinder"] .tile-title {
+  font-weight: 740;
+  letter-spacing: -.015em;
+  line-height: 1.18;
+}
+.scene[data-theme="wayfinder"] .type-icon {
+  color: var(--sign-tab-ink);
+  background: var(--sign-tab);
+  border-radius: 3px;
+  font-weight: 700;
+}
+.scene[data-theme="wayfinder"] .tile-kicker {
+  font-weight: 650;
+}
+@media (forced-colors: active) {
+  .scene[data-theme="wayfinder"] .tile::before {
+    background: CanvasText;
+  }
+  .scene[data-theme="wayfinder"] .type-icon {
+    border: 1px solid ButtonText;
+  }
+}

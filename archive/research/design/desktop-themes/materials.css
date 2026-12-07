@@ -366,3 +366,753 @@
 .scene[data-theme="workshop"][data-effects="off"] .tile::after {
   display: none;
 }
+
+/* Additional material studies. */
+/* Photographic paper in a square slide mount. */
+.scene[data-theme="darkroom"] {
+  --ui: Inter, Arial, sans-serif;
+  --display: Inter, Arial, sans-serif;
+  --radius: 1px;
+  --tray: #272929;
+  --tray-ink: #f4f4ed;
+  --mount: #262726;
+  --photo-corner: #313230;
+  --paper-edge: #d9d9d1;
+}
+.scene[data-theme="darkroom"][data-mode="dark"] {
+  --tray: #101212;
+  --tray-ink: #eeeeea;
+  --mount: #a6a8a0;
+  --photo-corner: #a6a8a2;
+  --paper-edge: #777a75;
+}
+.scene[data-theme="darkroom"] .zone {
+  border-radius: 2px;
+  background: var(--tray);
+  border-color: var(--tray);
+}
+.scene[data-theme="darkroom"] .zone-name {
+  color: var(--tray-ink);
+}
+.scene[data-theme="darkroom"] .hud {
+  background: var(--ink);
+  color: var(--card);
+  box-shadow: none;
+  border-radius: 1px;
+  border: 1px solid var(--ink);
+}
+.scene[data-theme="darkroom"] .hud-cards {
+  color: inherit;
+  border-color: currentColor;
+}
+.scene[data-theme="darkroom"] .tile {
+  border: 4px solid var(--mount);
+  border-radius: 1px;
+  box-shadow: none;
+}
+.scene[data-theme="darkroom"] .tile-title {
+  font-weight: 680;
+  letter-spacing: -.045em;
+}
+.scene[data-theme="darkroom"] .tile-kicker {
+  font-family: var(--mono);
+  letter-spacing: .015em;
+}
+.scene[data-theme="darkroom"][data-effects="on"] .tile {
+  box-shadow: inset 0 0 0 1px var(--paper-edge), 0 2px 0 rgb(0 0 0 / .16);
+}
+.scene[data-theme="darkroom"][data-effects="on"] .tile::after {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  content: "";
+  background:
+    linear-gradient(135deg, var(--photo-corner) 46%, transparent 48%) top left / 9px 9px,
+    linear-gradient(315deg, var(--photo-corner) 46%, transparent 48%) bottom right / 9px 9px;
+  background-repeat: no-repeat;
+}
+.theme-button[data-choice="darkroom"] .mini i::after {
+  background: linear-gradient(135deg,var(--edge) 0 4px,transparent 4px), var(--face);
+  border: 3px solid var(--edge);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* Opaque key tops sit above a sloping polymer skirt. */
+.scene[data-theme="keycap"] {
+  --ui: Manrope, Arial, sans-serif;
+  --display: "Space Grotesk", Manrope, sans-serif;
+  --radius: 12px;
+  --cap-skirt: #b17d9c;
+  --cap-top-edge: #fffaf3;
+  --cap-dish: #80355014;
+  --cap-pink: #fbdce9;
+  --cap-butter: #fff0c5;
+}
+.scene[data-theme="keycap"][data-mode="dark"] {
+  --cap-skirt: #69485e;
+  --cap-top-edge: #956d8b;
+  --cap-dish: #11081321;
+  --cap-pink: #542c48;
+  --cap-butter: #4b382c;
+}
+.scene[data-theme="keycap"] .zone {
+  background: var(--panel);
+  border-radius: 15px;
+}
+.scene[data-theme="keycap"] .hud {
+  border-radius: 9px 9px 6px 6px;
+  border-width: 1px 2px 3px;
+  background: var(--card);
+  box-shadow: none;
+}
+.scene[data-theme="keycap"] .tile {
+  --cap-face: var(--card);
+  background: var(--cap-face);
+  border: 1px solid var(--line);
+  border-bottom: 3px solid var(--cap-skirt);
+  border-radius: 13px 13px 8px 8px;
+  padding: 14px 13px 17px;
+  box-shadow: none;
+}
+.scene[data-theme="keycap"] .snippet { --cap-face: var(--cap-pink); }
+.scene[data-theme="keycap"] .scratchpad { --cap-face: var(--cap-butter); }
+.scene[data-theme="keycap"] .tile-title { font-weight: 700; }
+.scene[data-theme="keycap"] .tile-kicker {
+  font-family: var(--mono);
+  font-weight: 600;
+}
+.scene[data-theme="keycap"] .editor-card { padding: 20px; }
+.scene[data-theme="keycap"][data-effects="on"] .tile,
+.scene[data-theme="keycap"][data-effects="on"] .hud {
+  background: var(--cap-skirt);
+  box-shadow: 0 2px 2px rgb(42 17 40 / .18);
+  isolation: isolate;
+}
+.scene[data-theme="keycap"][data-effects="on"] .tile::before,
+.scene[data-theme="keycap"][data-effects="on"] .hud::before {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  inset: 0 3px 3px;
+  border-radius: 11px 11px 7px 7px;
+  border-top: 1px solid var(--cap-top-edge);
+  background: linear-gradient(180deg,var(--cap-dish),transparent 7px),var(--cap-face,var(--card));
+}
+.scene[data-theme="keycap"][data-effects="on"] .hud::before {
+  inset: 0 2px 1px;
+  border-radius: 7px 7px 5px 5px;
+}
+.scene[data-theme="keycap"] .hud > * { position: relative; }
+.theme-button[data-choice="keycap"] .mini i::after {
+  border: 1px solid var(--edge);
+  border-bottom: 4px solid var(--edge);
+  border-radius: 6px 6px 4px 4px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--tint) 14%, var(--face)),var(--face) 35%);
+  transform: rotate(-5deg);
+  box-shadow: 1px 1px 0 var(--edge);
+}
+
+/* The stepped silhouette is painted beneath content so the focus outline is free. */
+.scene[data-theme="deco"] {
+  --ui: Inter, Arial, sans-serif;
+  --display: "Instrument Serif", Georgia, serif;
+  --radius: 1px;
+  --engraving: #aa9556;
+  --steps: polygon(0 11px,4px 11px,4px 5px,10px 5px,10px 0,calc(100% - 10px) 0,calc(100% - 10px) 5px,calc(100% - 4px) 5px,calc(100% - 4px) 11px,100% 11px,100% calc(100% - 11px),calc(100% - 4px) calc(100% - 11px),calc(100% - 4px) calc(100% - 5px),calc(100% - 10px) calc(100% - 5px),calc(100% - 10px) 100%,10px 100%,10px calc(100% - 5px),4px calc(100% - 5px),4px calc(100% - 11px),0 calc(100% - 11px));
+}
+.scene[data-theme="deco"][data-mode="dark"] { --engraving: #89764b; }
+.scene[data-theme="deco"] .zone {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: 1px;
+}
+.scene[data-theme="deco"] .hud,
+.scene[data-theme="deco"] .tile {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  isolation: isolate;
+}
+.scene[data-theme="deco"] .tile { padding: 16px; }
+.scene[data-theme="deco"] .editor-card { padding: 21px; }
+.scene[data-theme="deco"] .hud { padding-inline: 18px; }
+.scene[data-theme="deco"] .tile::before,
+.scene[data-theme="deco"] .tile::after,
+.scene[data-theme="deco"] .hud::before,
+.scene[data-theme="deco"] .hud::after {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  clip-path: var(--steps);
+}
+.scene[data-theme="deco"] .tile::before,
+.scene[data-theme="deco"] .hud::before {
+  inset: 0;
+  background: var(--line);
+  z-index: -2;
+}
+.scene[data-theme="deco"] .tile::after,
+.scene[data-theme="deco"] .hud::after {
+  inset: 1.5px;
+  background-color: var(--card);
+  z-index: -1;
+}
+.scene[data-theme="deco"][data-effects="on"] :is(.hud, .tile)::after {
+  background-image: linear-gradient(var(--engraving),var(--engraving)),linear-gradient(var(--engraving),var(--engraving)),linear-gradient(var(--engraving),var(--engraving)),linear-gradient(var(--engraving),var(--engraving));
+  background-position: center 3px,center calc(100% - 3px),3px center,calc(100% - 3px) center;
+  background-size: calc(100% - 23px) 1px,calc(100% - 23px) 1px,1px calc(100% - 24px),1px calc(100% - 24px);
+  background-repeat: no-repeat;
+}
+.scene[data-theme="deco"] .tile-title,
+.scene[data-theme="deco"] .letters {
+  font-weight: 400;
+  letter-spacing: .005em;
+}
+.scene[data-theme="deco"] .tile-title { font-size: 24px; }
+.scene[data-theme="deco"][data-large="true"] .tile-title { font-size: 29px; }
+.scene[data-theme="deco"] .tile-kicker {
+  text-transform: uppercase;
+  letter-spacing: .07em;
+}
+.theme-button[data-choice="deco"] .mini i::after {
+  border: 3px double var(--edge);
+  border-radius: 0;
+  box-shadow: none;
+  clip-path: polygon(0 5px,3px 5px,3px 2px,6px 2px,6px 0,calc(100% - 5px) 0,calc(100% - 5px) 3px,100% 3px,100% 100%,0 100%);
+}
+
+/* Light enters through the edge of the glass, away from the reading surface. */
+.scene[data-theme="tidepool"] {
+  --ui: Manrope, Inter, sans-serif;
+  --display: Manrope, Inter, sans-serif;
+  --radius: 15px;
+  --sea-light: #f5fffb;
+  --sea-depth: #558c8c5a;
+}
+.scene[data-theme="tidepool"][data-mode="dark"] {
+  --sea-light: #b2ede682;
+  --sea-depth: #070f2750;
+}
+.scene[data-theme="tidepool"] .zone {
+  border-radius: 21px 12px 23px 13px;
+  background: var(--panel);
+}
+.scene[data-theme="tidepool"] .tile {
+  border-radius: 24px 10px 25px 11px / 19px 13px 19px 13px;
+  padding: 14px 16px;
+  box-shadow: none;
+}
+.scene[data-theme="tidepool"] .editor-card { padding: 20px; }
+.scene[data-theme="tidepool"] .hud {
+  border-radius: 19px 10px 20px 11px;
+  box-shadow: none;
+}
+.scene[data-theme="tidepool"] .tile-title {
+  font-weight: 600;
+  letter-spacing: -.025em;
+}
+.scene[data-theme="tidepool"] .tile-kicker {
+  font-family: Inter, Arial, sans-serif;
+}
+.scene[data-theme="tidepool"][data-effects="on"] :is(.hud, .tile)::before {
+  position: absolute;
+  inset: 1px;
+  pointer-events: none;
+  content: "";
+  border-radius: inherit;
+  box-shadow: inset 3px 1px 4px -1px var(--sea-light),inset -3px -2px 4px -2px var(--sea-depth);
+}
+.theme-button[data-choice="tidepool"] .mini i::after {
+  border-radius: 12px 4px 11px 5px;
+  border-color: var(--edge);
+  box-shadow: inset 2px 1px 3px color-mix(in srgb, white 60%, transparent);
+}
+
+@media (forced-colors: active) {
+  .scene[data-theme="deco"] :is(.hud, .tile) { border: 1px solid CanvasText; }
+  .scene[data-theme="deco"] :is(.hud, .tile)::before,
+  .scene[data-theme="deco"] :is(.hud, .tile)::after { display: none; }
+}
+
+/* The e-reader keeps the two ink weights and the working face completely flat. */
+.scene[data-theme="epaper"] {
+  --display: Newsreader, Georgia, serif;
+  --ui: Inter, Arial, sans-serif;
+  --radius: 0px;
+}
+.scene[data-theme="epaper"] .hud {
+  padding-right: 28px;
+  border: 0;
+  color: var(--onAccent);
+  background: var(--accent);
+  box-shadow: none;
+}
+.scene[data-theme="epaper"] .hud-cards {
+  border-color: currentColor;
+  color: inherit;
+}
+.scene[data-theme="epaper"] .hud::after {
+  content: "";
+  position: absolute;
+  inset: 5px 5px 5px auto;
+  width: 8px;
+  background: repeating-conic-gradient(var(--onAccent) 0 25%, transparent 0 50%) 0 0 / 3px 3px;
+  pointer-events: none;
+}
+.scene[data-theme="epaper"] .zone {
+  background: var(--panel);
+  border: 0;
+  border-block: 2px solid var(--ink);
+  border-radius: 0;
+}
+.scene[data-theme="epaper"] .zone-name,
+.scene[data-theme="epaper"] .tile-kicker {
+  font-family: var(--ui);
+  letter-spacing: .02em;
+}
+.scene[data-theme="epaper"] .tile {
+  border: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--card);
+  box-shadow: none;
+}
+.scene[data-theme="epaper"] .tile-title {
+  font-weight: 500;
+  line-height: 1.18;
+  letter-spacing: -.018em;
+}
+.scene[data-theme="epaper"] :is(.body-text, .edit-line) {
+  font-family: var(--display);
+  font-size: 16px;
+  line-height: 1.52;
+}
+.scene[data-theme="epaper"][data-large="true"] :is(.body-text, .edit-line) {
+  font-size: 20px;
+}
+.scene[data-theme="epaper"] .ref-chip {
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  text-decoration: underline;
+  text-underline-offset: .16em;
+}
+.scene[data-theme="epaper"][data-effects="off"] .hud::after {
+  display: none;
+}
+.theme-button[data-choice="epaper"] .mini i::after {
+  inset: 5px 8px -4px;
+  transform: none;
+  background: var(--face);
+  border: 1px solid var(--edge);
+  border-top: 3px solid var(--tint);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* Paint stepped plastic in separate layers so the focus and hit rectangles stay intact. */
+.scene[data-theme="pocket-arcade"] {
+  --display: "Space Grotesk", Arial, sans-serif;
+  --ui: Inter, Arial, sans-serif;
+  --mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  --radius: 0px;
+  --steps: polygon(0 6px, 3px 6px, 3px 3px, 6px 3px, 6px 0, 100% 0,
+    100% calc(100% - 8px), calc(100% - 4px) calc(100% - 8px),
+    calc(100% - 4px) calc(100% - 4px), calc(100% - 8px) calc(100% - 4px),
+    calc(100% - 8px) 100%, 0 100%);
+}
+.scene[data-theme="pocket-arcade"] .hud {
+  border: 2px solid var(--line);
+  border-bottom-width: 4px;
+  border-radius: 6px 6px 13px 6px;
+  padding-right: 35px;
+  background: var(--panel);
+  box-shadow: none;
+}
+.scene[data-theme="pocket-arcade"] .hud::after {
+  content: "";
+  position: absolute;
+  right: 10px;
+  top: calc(50% - 5px);
+  width: 13px;
+  height: 10px;
+  background: repeating-linear-gradient(90deg, var(--line) 0 2px, transparent 2px 4px);
+  transform: skew(-12deg);
+  pointer-events: none;
+}
+.scene[data-theme="pocket-arcade"] .zone {
+  border: 2px solid var(--line);
+  border-bottom-width: 4px;
+  border-radius: 8px 8px 18px 8px;
+  background: var(--panel);
+}
+.scene[data-theme="pocket-arcade"] .tile {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.scene[data-theme="pocket-arcade"] .tile::before,
+.scene[data-theme="pocket-arcade"] .tile::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  clip-path: var(--steps);
+}
+.scene[data-theme="pocket-arcade"] .tile::before {
+  inset: 0;
+  z-index: -2;
+  background: var(--line);
+}
+.scene[data-theme="pocket-arcade"] .tile::after {
+  inset: 2px 2px 4px;
+  z-index: -1;
+  background: var(--card);
+}
+.scene[data-theme="pocket-arcade"] :is(.zone-name, .tile-kicker, .sample-mono) {
+  font-family: var(--mono);
+}
+.scene[data-theme="pocket-arcade"] .tile-kicker {
+  text-transform: uppercase;
+  letter-spacing: .045em;
+}
+.scene[data-theme="pocket-arcade"] .tile-title {
+  font-weight: 700;
+  letter-spacing: -.035em;
+}
+.scene[data-theme="pocket-arcade"] .type-icon {
+  color: var(--onAccent);
+  background: var(--accent);
+  border-radius: 2px;
+}
+.scene[data-theme="pocket-arcade"][data-effects="off"] .hud::after {
+  display: none;
+}
+.theme-button[data-choice="pocket-arcade"] .mini i::after {
+  inset: 6px 6px -3px;
+  transform: none;
+  border: 2px solid var(--edge);
+  border-bottom-width: 3px;
+  border-radius: 0;
+  background: var(--face);
+  box-shadow: none;
+  clip-path: polygon(0 4px, 2px 4px, 2px 2px, 4px 2px, 4px 0, 100% 0,
+    100% calc(100% - 4px), calc(100% - 4px) calc(100% - 4px),
+    calc(100% - 4px) 100%, 0 100%);
+}
+
+/* Glassine straps sit only at two corners. The drawer's stamp is a single pinnate frond. */
+.scene[data-theme="herbarium"] {
+  --display: Newsreader, Georgia, serif;
+  --ui: Inter, Arial, sans-serif;
+  --mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  --radius: 2px;
+  --glassine: #DBDACA;
+  --glassine-line: #9A9D84;
+}
+.scene[data-theme="herbarium"][data-mode="dark"] {
+  --glassine: #69735C;
+  --glassine-line: #9EA78B;
+}
+.scene[data-theme="herbarium"] .hud {
+  border: 1px solid var(--accent);
+  background: var(--panel);
+  box-shadow: inset 0 0 0 2px var(--panel), inset 0 0 0 3px var(--line);
+}
+.scene[data-theme="herbarium"] .zone {
+  border: 3px double var(--line);
+  border-radius: 1px;
+  background: var(--panel);
+}
+.scene[data-theme="herbarium"] .zone-name {
+  position: relative;
+  min-height: 18px;
+  padding-right: 48px;
+}
+.scene[data-theme="herbarium"] .zone-name::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: calc(50% - 9px);
+  width: 44px;
+  height: 18px;
+  background: var(--accent);
+  pointer-events: none;
+  clip-path: path("M1 15 Q18 13 37 5 L38 6 Q19 14 1 16 Z M10 14 Q9 9 3 7 Q4 13 10 14 Z M14 13 Q15 17 23 17 Q20 13 14 13 Z M18 12 Q17 6 11 3 Q11 10 18 12 Z M23 10 Q28 15 34 13 Q28 10 23 10 Z M27 9 Q28 4 23 0 Q21 6 27 9 Z M32 7 Q38 10 43 7 Q36 5 32 7 Z M35 6 Q41 5 44 1 Q38 1 35 6 Z");
+}
+.scene[data-theme="herbarium"] .tile {
+  border: 1px solid var(--line);
+  border-radius: 1px;
+  background: var(--card);
+  box-shadow: none;
+}
+.scene[data-theme="herbarium"] .tile::before,
+.scene[data-theme="herbarium"] .tile::after {
+  content: "";
+  position: absolute;
+  width: 17px;
+  height: 17px;
+  background: linear-gradient(135deg, transparent 31%, var(--glassine-line) 32% 35%,
+    var(--glassine) 36% 56%, var(--glassine-line) 57% 60%, transparent 61%);
+  pointer-events: none;
+}
+.scene[data-theme="herbarium"] .tile::before {
+  top: -1px;
+  left: -1px;
+}
+.scene[data-theme="herbarium"] .tile::after {
+  right: -1px;
+  bottom: -1px;
+  transform: rotate(180deg);
+}
+.scene[data-theme="herbarium"] :is(.tile-title, .letters) {
+  font-style: italic;
+  font-weight: 500;
+  letter-spacing: -.02em;
+}
+.scene[data-theme="herbarium"] .tile-kicker {
+  font-family: var(--mono);
+  font-weight: 500;
+  letter-spacing: .02em;
+}
+.scene[data-theme="herbarium"][data-effects="off"] .tile::before,
+.scene[data-theme="herbarium"][data-effects="off"] .tile::after,
+.scene[data-theme="herbarium"][data-effects="off"] .zone-name::after {
+  display: none;
+}
+.scene[data-theme="herbarium"][data-effects="off"] .hud {
+  box-shadow: none;
+}
+.theme-button[data-choice="herbarium"] .mini i::after {
+  transform: rotate(2deg);
+  border: 1px solid var(--edge);
+  border-radius: 0;
+  background: linear-gradient(135deg, transparent 3px, var(--edge) 3px 5px, transparent 5px) top left / 10px 10px no-repeat,
+    linear-gradient(-45deg, transparent 3px, var(--edge) 3px 5px, transparent 5px) bottom right / 10px 10px no-repeat, var(--face);
+  box-shadow: none;
+}
+
+/* Phosphor keeps the luminescence on the bezel, away from text and status. */
+.scene[data-theme="phosphor"] {
+  --ui: Inter, system-ui, sans-serif;
+  --mono: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --display: var(--mono);
+  --radius: 6px;
+  --bezel: #798e7b;
+  --lip: #c3d9ad;
+  --edge-light: #fffdeb;
+  --edge-bloom: #a8be8f80;
+}
+.scene[data-theme="phosphor"][data-mode="dark"] {
+  --bezel: #40594a;
+  --lip: #354d3e;
+  --edge-light: #94bc92;
+  --edge-bloom: #73a87e75;
+}
+.scene[data-theme="phosphor"] .hud {
+  background: var(--panel);
+  border: 1px solid var(--bezel);
+  border-radius: 5px;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  box-shadow: inset 0 1px 0 var(--edge-light);
+}
+.scene[data-theme="phosphor"] .zone {
+  border: 2px solid var(--bezel);
+  border-radius: 11px;
+  background: var(--panel);
+  box-shadow: inset 0 0 0 2px var(--lip);
+}
+.scene[data-theme="phosphor"] .zone-name,
+.scene[data-theme="phosphor"] .tile-kicker {
+  font-family: var(--mono);
+}
+.scene[data-theme="phosphor"] .tile {
+  border: 1px solid var(--bezel);
+  border-radius: 9px / 6px;
+  box-shadow: inset 0 2px 0 var(--lip), inset 0 -1px 0 var(--bezel);
+}
+.scene[data-theme="phosphor"] .tile::before {
+  position: absolute;
+  content: "";
+  inset: 3px 11px auto;
+  height: 1px;
+  background: var(--edge-light);
+  box-shadow: 0 0 3px 1px var(--edge-bloom);
+  pointer-events: none;
+}
+.scene[data-theme="phosphor"] .tile-title {
+  font-weight: 650;
+  letter-spacing: -.052em;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+.scene[data-theme="phosphor"] .letters { letter-spacing: -.065em; }
+.scene[data-theme="phosphor"] .ref-chip { border-radius: 2px; font-family: var(--mono); }
+.theme-button[data-choice="phosphor"] .mini i::after {
+  inset: 5px 6px -5px;
+  border: 2px solid var(--edge);
+  border-radius: 6px / 4px;
+  transform: none;
+  box-shadow: inset 0 2px 0 color-mix(in srgb, var(--tint) 45%, var(--face));
+}
+
+/* Patchbay uses the real type label as its channel legend. */
+.scene[data-theme="patchbay"] {
+  --ui: Manrope, system-ui, sans-serif;
+  --display: "Space Grotesk", var(--ui);
+  --mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  --radius: 6px;
+  --rack: #a899a5;
+  --rack-lip: #e9ddd6;
+  --rack-shadow: #746372;
+  --strip-ink: #34273b;
+  --strip-paper: #dfdac8;
+  --strip-apricot: #ebbc9a;
+  --strip-lilac: #dacee4;
+}
+.scene[data-theme="patchbay"][data-mode="dark"] {
+  --rack: #443748;
+  --rack-lip: #67566a;
+  --rack-shadow: #151119;
+  --strip-ink: #332a39;
+  --strip-paper: #c4c7b4;
+  --strip-apricot: #dfa988;
+  --strip-lilac: #c7b2d3;
+}
+.scene[data-theme="patchbay"] .hud {
+  border: 1px solid var(--rack-shadow);
+  border-inline-width: 4px;
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: inset 0 1px 0 var(--rack-lip);
+}
+.scene[data-theme="patchbay"] .zone {
+  border: 1px solid var(--rack-shadow);
+  border-inline: 5px solid var(--rack);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: inset 0 -2px 0 var(--rack-shadow), inset 0 2px 0 var(--rack-lip);
+}
+.scene[data-theme="patchbay"] .tile {
+  position: relative;
+  border: 1px solid var(--rack-shadow);
+  border-top-width: 2px;
+  border-radius: 6px;
+  box-shadow: inset 0 2px 3px color-mix(in srgb, var(--rack-shadow) 28%, transparent), 0 1px 0 var(--rack-lip);
+}
+.scene[data-theme="patchbay"] .tile-kicker {
+  display: inline-flex;
+  border-radius: 1px;
+  background: var(--strip-paper);
+  color: var(--strip-ink);
+  font-family: var(--mono);
+  font-weight: 650;
+  padding: 2px 5px 2px 3px;
+  margin-bottom: 8px;
+  max-width: 100%;
+}
+.scene[data-theme="patchbay"] .checklist .tile-kicker { background: var(--strip-apricot); }
+.scene[data-theme="patchbay"] .scratchpad .tile-kicker { background: var(--strip-lilac); }
+.scene[data-theme="patchbay"] .tile-kicker .type-icon { color: inherit; }
+.scene[data-theme="patchbay"] .tile-title { font-weight: 700; letter-spacing: -.036em; }
+.theme-button[data-choice="patchbay"] .mini i::after {
+  border: 1px solid var(--edge);
+  border-top-width: 2px;
+  border-radius: 3px;
+  inset: 5px 7px -4px;
+  transform: none;
+  background: linear-gradient(90deg, #d4ad92 0 70%, transparent 70%) 3px 3px / 65% 3px no-repeat, var(--face);
+  box-shadow: inset 0 1px 2px var(--edge), 1px 1px 0 var(--edge);
+}
+
+/* The offset printing occupies the shadow outside the illustrated panel. */
+.scene[data-theme="sunday-comics"] {
+  --ui: Inter, system-ui, sans-serif;
+  --display: Newsreader, Georgia, serif;
+  --mono: ui-monospace, monospace;
+  --radius: 2px;
+  --dot-ink: #765773;
+  --caption-ink: #24385f;
+  --caption-paper: #e7d8ae;
+}
+.scene[data-theme="sunday-comics"][data-mode="dark"] {
+  --dot-ink: #b798b2;
+  --caption-ink: #f7deb5;
+  --caption-paper: #59445e;
+}
+.scene[data-theme="sunday-comics"] .hud {
+  border: 2px solid var(--line);
+  border-radius: 8px 3px 6px 3px;
+  background: var(--panel);
+  box-shadow: 2px 2px 0 var(--line);
+}
+.scene[data-theme="sunday-comics"] .zone {
+  border: 2px solid var(--line);
+  border-radius: 2px;
+  background: var(--panel);
+}
+.scene[data-theme="sunday-comics"] .tile {
+  border: 2px solid var(--line);
+  border-radius: 3px 1px 3px 2px;
+  box-shadow: none;
+  background: var(--card);
+}
+.scene[data-theme="sunday-comics"] .tile::after {
+  position: absolute;
+  content: "";
+  inset: 3px -6px -6px 3px;
+  background: radial-gradient(circle at 1.2px 1.2px, var(--dot-ink) 1px, transparent 1.15px) 0 0 / 3px 3px;
+  clip-path: polygon(100% 0,100% 100%,0 100%,0 calc(100% - 4px),calc(100% - 4px) calc(100% - 4px),calc(100% - 4px) 0);
+  pointer-events: none;
+}
+.scene[data-theme="sunday-comics"] .tile-title,
+.scene[data-theme="sunday-comics"] .letters {
+  font-family: var(--display);
+  font-weight: 650;
+  font-style: italic;
+  letter-spacing: -.035em;
+}
+.scene[data-theme="sunday-comics"] .tile-kicker {
+  width: fit-content;
+  color: var(--caption-ink);
+  font-weight: 700;
+  border-bottom: 1px solid var(--caption-ink);
+  padding-bottom: 2px;
+}
+.scene[data-theme="sunday-comics"] .type-icon {
+  border-radius: 2px;
+  background: var(--caption-paper);
+  color: var(--caption-ink);
+}
+.scene[data-theme="sunday-comics"] .ref-chip { border-radius: 1px; }
+.theme-button[data-choice="sunday-comics"] .mini i::before {
+  content: "";
+  position: absolute;
+  inset: 7px 5px -7px 11px;
+  background: radial-gradient(circle at 1px 1px, var(--edge) .8px, transparent 1px) 0 0 / 3px 3px;
+}
+.theme-button[data-choice="sunday-comics"] .mini i::after {
+  inset: 4px 8px -5px;
+  border: 2px solid var(--edge);
+  border-radius: 2px;
+  transform: none;
+  box-shadow: none;
+}
+
+.scene:is([data-theme="phosphor"],[data-theme="patchbay"],[data-theme="sunday-comics"])[data-effects="off"] :is(.tile,.hud,.zone) {
+  box-shadow: none;
+}
+.scene[data-theme="phosphor"][data-effects="off"] .tile::before,
+.scene[data-theme="sunday-comics"][data-effects="off"] .tile::after {
+  display: none;
+}
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .scene:is([data-theme="phosphor"],[data-theme="patchbay"],[data-theme="sunday-comics"]) :is(.tile,.hud,.zone) {
+    box-shadow: none;
+  }
+  .scene[data-theme="phosphor"] .tile::before,
+  .scene[data-theme="sunday-comics"] .tile::after {
+    display: none;
+  }
+}

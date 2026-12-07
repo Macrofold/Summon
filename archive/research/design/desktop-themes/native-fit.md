@@ -18,8 +18,16 @@ Theme Studio is a smaller authoring surface. A person can tune the accent, panel
 | Workshop | Braun Swiss or Gruvbox with Machined Matte | Test industrial type and hierarchy on the same board as Silverline. Give fittings and alignment marks their own decoration layer. |
 | Diazo | Gridline with Clean Flat | Reuse the Card geometry and distinct ink colors. The plotting lattice, registration corner and printer’s ticks extend the existing dot-grid vocabulary. |
 | Kiln | Clean Flat or Tactile Paper | Start with broad radii and celadon/iron palettes. A glaze shoulder and clay foot need a small painted layer. |
-| Selvedge | Tactile Paper | Reuse a matte body and gentle corners. A two-thread twill on the edge and HUD hem would be new artwork. |
-| Wayfinder | Lumen with Clean Flat | Test the transit-sign hierarchy at small sizes and as reading scale increases. Opaque fills and strong boundaries fit the model. Keep the user’s OS contrast setting independent. |
+| Darkroom | Lumen with Clean Flat | Start with square Cards on a matte tray. Paint the two photo corners as a separate layer and preserve any tint the user assigned to a Zone. |
+| E-Paper | Quiet Page with Clean Flat | Reuse Newsreader for titles and prose. Try the reversed toolbar, two rule weights and underlined reference with a focused control and a failed save. |
+| Keycap | Clean Flat with Space Grotesk | The named title face and paired Card presets fit the existing model. Draw the dish and skirt inside the saved Card bounds, clear of resize handles. |
+| Deco | Quiet Page with Clean Flat | Compare bundled Newsreader with the taller Instrument Serif used here. Package the intended face for each platform if it wins. The stepped perimeter and inset brass rule need a custom shape. |
+| Phosphor | Gridline or Amber Terminal | Try Gridline’s monospace titles with a static inner lip. Compare this treatment with the CRT Phosphor finish on Amber Terminal, which paints scanlines across the surface. |
+| Pocket Arcade | Clean Flat with compact, nearly square Cards | Use existing weight and radius traits. Paint the corner notches, shell edge and speaker slots within a decorative layer that preserves the normal hit area. |
+| Herbarium | Kyoto Washi with Tactile Paper | Map the bundled Newsreader Italic face to titles. Paint the retaining corners and botanical stamp separately, then test them on a custom-tinted Zone. |
+| Patchbay | Braun Swiss or Gruvbox | Start with the matte fill and shared radii. Build the recessed bays and their labeled strips into each renderer. Preserve user-assigned Card colors and visible focus. |
+| Sunday Comics | Quiet Page or Monograph | Use bundled Newsreader Italic for titles. The inked frame and clipped halftone need a decorative layer, with the focus ring clear of the printed edge. |
+| Tidepool | Clean Flat with broad radii | Compare lagoon and deep-blue palettes at zero blur. An asymmetric shape and a diffuse edge need renderer work. Keep the fill opaque and respect the user’s effects settings. |
 
 [Starter presets and material assignments][presets] · [Native accessibility settings and reading scale][access]
 
@@ -27,7 +35,7 @@ Theme Studio is a smaller authoring surface. A person can tune the accent, panel
 
 The slight gleam that follows the mouse is a **cursor-following specular highlight**. On Prism Glass the highlight is iridescent. The native renderer applies the effect to the surface while the text and hit targets stay fixed. Five native finishes use pointer sheen. Dragging, Reduce Motion and Reduce Transparency suppress it. Perspective tilt is a separate effect. On macOS both appearances select `prismFoil`. In the Windows stylesheet the later dark-mode rule overrides the chromatic stop colors with a neutral gradient. Inspect that pair on hardware before promising matching dark finishes. [macOS material selection][macsheen] · [Windows gradient cascade][winsheen] · [Accessibility guards][catalog]
 
-Review each candidate with an explicitly tinted Zone and a custom-colored Card, at large reading scale and over a busy desktop. Check keyboard focus on a Zone against decorative rules or stitching, then compare a running Terminal with an idle Card under the pointer. The focused Zone uses a dashed outline. Running activity and target emphasis have their own configurable glow. Keep those signals legible with decoration off. The maintainers still track human visual review and physical Windows verification. [Zone focus][zone] · [Activity and target glow][glow] · [Verification tracker][checks]
+Review each candidate with an explicitly tinted Zone and a custom-colored Card, at large reading scale and over a busy desktop. Check keyboard focus on a Zone against engraved frames, printer’s marks or halftone shadows, then compare a running Terminal with an idle Card under the pointer. The focused Zone uses a dashed outline. Running activity and target emphasis have their own configurable glow. Keep those signals legible with decoration off. The maintainers still track human visual review and physical Windows verification. [Zone focus][zone] · [Activity and target glow][glow] · [Verification tracker][checks]
 
 [decision]: https://github.com/Macrofold/Summon/blob/3b1dad9ee6b5354da14a2f1636093412f9540a13/docs/maintainers/appearance-and-themes.md#L12-L21
 [catalog]: https://github.com/Macrofold/Summon/blob/3b1dad9ee6b5354da14a2f1636093412f9540a13/docs/features/appearance/themes-and-theme-studio.md#L26-L56

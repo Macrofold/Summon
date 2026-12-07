@@ -8,7 +8,7 @@ A design foundation for Summon's desktop app, marketing site, and account surfac
 
 The [ten-website gallery](marketing-sites/index.html) contains complete, distinct HTML marketing sites based on this research, including interactive holographic foil and brushed-metal directions. Read the [implementation guide](marketing-sites/README.md) for the audience hypotheses, controls, current product boundaries, and verification scope.
 
-The [desktop theme study](desktop-themes/README.md) brings four of those directions into a working surface and adds four new alternatives. Compare all eight with the same Cards, in Light and Dark, alongside the adopted Lumen identity.
+The [desktop theme study](desktop-themes/README.md) compares sixteen optional appearances on the same Summon workspace in Light and Dark. Four adapt marketing directions and twelve explore other references, from photo mounts and electronic paper to a mixing desk and a Sunday comic strip.
 
 ## The design opportunity
 

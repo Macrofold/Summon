@@ -92,10 +92,10 @@
   letter-spacing: .015em;
 }
 .scene[data-theme="silverline"] .type-icon {
-  border: 1px solid var(--line);
-  border-bottom-color: var(--cut);
+  border: 1px solid var(--muted);
   border-radius: 3px;
   background-color: var(--panel);
+  box-shadow: inset 0 1px 0 var(--cut);
 }
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   .scene[data-theme="silverline"]:not([data-effects="off"]) .tile[data-lit="true"]::before {
@@ -292,75 +292,14 @@
 }
 .scene[data-theme="diazo"] .sample-mono { font-family: var(--mono); }
 
-/* Selvedge concentrates the textile structure in narrow trim. */
-.scene[data-theme="selvedge"] {
-  --ui: Manrope, "Segoe UI", sans-serif;
-  --display: Manrope, "Segoe UI", sans-serif;
-  --mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
-  --radius: 13px;
-  --warp: #86535a;
-  --weft: #c8987c;
-  --ground: #d1c5b3;
-}
-.scene[data-theme="selvedge"][data-mode="dark"] {
-  --warp: #b37f68;
-  --weft: #806850;
-  --ground: #3b3f35;
-}
-.scene[data-theme="selvedge"] .desk {
-  background-color: var(--field);
-  background-image:
-    repeating-linear-gradient(0deg, color-mix(in srgb, var(--ground) 25%, transparent) 0 1px, transparent 1px 6px),
-    repeating-linear-gradient(90deg, color-mix(in srgb, var(--ground) 32%, transparent) 0 1px, transparent 1px 7px);
-}
-.scene[data-theme="selvedge"] .hud {
-  border-radius: 9px;
-  border-bottom: 2px solid var(--warp);
-}
-.scene[data-theme="selvedge"] .hud::after {
-  content: "";
-  position: absolute;
-  inset: auto 9px 0;
-  height: 3px;
-  pointer-events: none;
-  background: repeating-linear-gradient(133deg, var(--warp) 0 2px, var(--weft) 2px 4px);
-}
-.scene[data-theme="selvedge"] .tile {
-  background-color: var(--card);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  box-shadow: 0 3px 5px rgb(31 27 18 / 13%);
-}
-.scene[data-theme="selvedge"] .tile::before {
-  content: "";
-  position: absolute;
-  pointer-events: none;
-  inset: 9px auto 9px 2px;
-  width: 5px;
-  border-radius: 2px;
-  background-color: var(--warp);
-  background-image:
-    repeating-linear-gradient(90deg, rgb(20 16 15 / 24%) 0 1px, transparent 1px 3px),
-    repeating-linear-gradient(135deg, var(--warp) 0 2px, var(--weft) 2px 4px);
-}
-.scene[data-theme="selvedge"] .tile-title {
-  font-family: var(--display);
-  font-weight: 740;
-  letter-spacing: -.025em;
-}
-.scene[data-theme="selvedge"] .type-icon { color: var(--accent); }
-
 .scene[data-theme="fieldnotes"][data-effects="off"] .desk,
-.scene[data-theme="diazo"][data-effects="off"] .desk,
-.scene[data-theme="selvedge"][data-effects="off"] .desk {
+.scene[data-theme="diazo"][data-effects="off"] .desk {
   background-image: none;
 }
 .scene[data-theme="fieldnotes"][data-effects="off"] .tile::before,
 .scene[data-theme="fieldnotes"][data-effects="off"] .tile::after,
 .scene[data-theme="diazo"][data-effects="off"] .tile::before,
-.scene[data-theme="diazo"][data-effects="off"] .tile::after,
-.scene[data-theme="selvedge"][data-effects="off"] .tile::before,
-.scene[data-theme="selvedge"][data-effects="off"] .hud::after {
+.scene[data-theme="diazo"][data-effects="off"] .tile::after {
   content: none;
 }
 .scene[data-theme="workshop"] {
@@ -426,74 +365,4 @@
 }
 .scene[data-theme="workshop"][data-effects="off"] .tile::after {
   display: none;
-}
-
-.scene[data-theme="wayfinder"] {
-  --ui: 'Inter', system-ui, sans-serif;
-  --display: var(--ui);
-  --mono: ui-monospace, monospace;
-  --radius: 8px;
-  --sign-rail: #193b4a;
-  --sign-legend: #fffbea;
-  --sign-tab: #efcb68;
-  --sign-tab-ink: #26343b;
-}
-.scene[data-theme="wayfinder"][data-mode="dark"] {
-  --sign-rail: #f1d389;
-  --sign-legend: #1b2a35;
-  --sign-tab: #edcf80;
-  --sign-tab-ink: #24333b;
-}
-.scene[data-theme="wayfinder"] .zone {
-  background: var(--panel);
-  border-radius: 7px;
-}
-.scene[data-theme="wayfinder"] .hud {
-  color: var(--sign-legend);
-  background: var(--sign-rail);
-  border: 1px solid var(--sign-rail);
-  border-radius: 4px 12px 4px 4px;
-  box-shadow: none;
-  font-weight: 650;
-}
-.scene[data-theme="wayfinder"] .hud-cards {
-  color: inherit;
-  border-color: currentColor;
-}
-.scene[data-theme="wayfinder"] .tile {
-  padding-inline-start: 15px;
-  border: 1px solid var(--line);
-  border-radius: 3px 13px 6px 3px;
-  box-shadow: none;
-}
-.scene[data-theme="wayfinder"] .tile::before {
-  content: '';
-  position: absolute;
-  inset: 11px auto auto 0;
-  width: 4px;
-  height: 22px;
-  background: var(--sign-rail);
-  pointer-events: none;
-}
-.scene[data-theme="wayfinder"] .tile-title {
-  font-weight: 740;
-  letter-spacing: -.015em;
-  line-height: 1.18;
-}
-.scene[data-theme="wayfinder"] .type-icon {
-  color: var(--sign-tab-ink);
-  background: var(--sign-tab);
-  border-radius: 3px;
-  font-weight: 700;
-}
-.scene[data-theme="wayfinder"] .tile-kicker {
-  font-weight: 650;
-}
-@media (forced-colors: active) {
-  .scene[data-theme="wayfinder"] .tile::before {
-    background: CanvasText;
-  }
-  .scene[data-theme="wayfinder"] .type-icon {
-    border: 1px solid ButtonText;
-  }
 }

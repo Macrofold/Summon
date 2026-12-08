@@ -14,7 +14,7 @@ Each entry opens a dedicated design page with the card's job, setup, surfaces, a
 | [Asana](asana.md) | Track project handoffs and complete the correct task when one task belongs to several projects. |
 | [Trello](trello.md) | Move a selected card between named lists without losing its board context. |
 | [Todoist](todoist.md) | Capture an errand or finish a recurring task with its project and due date visible. |
-| [Airtable](airtable.md) | Pin a working view and capture a record with the right field types. |
+| [Airtable](airtable.md) | Pin a working view and edit one configured field on a selected record. |
 | [Toggl Track](toggl-track.md) | See the running entry and change billable work deliberately when switching clients. |
 
 ## Messages, meetings and personal schedules
@@ -44,14 +44,14 @@ Each entry opens a dedicated design page with the card's job, setup, surfaces, a
 | Integration | What to summon |
 | --- | --- |
 | [Notion](notion.md) | Keep a brief in view or capture a structured item into one chosen data source. |
-| [Confluence Cloud](confluence.md) | Pin the relevant runbook section, version and source beside the job. |
+| [Confluence Cloud](confluence.md) | Pin a published runbook section with its source and fetched version visible. |
 | [Evernote](evernote.md) | Capture a sourced note into a selected notebook or keep a permitted passage pinned. |
 | [Obsidian](obsidian.md) | Open an exact vault note or append a thought through a deliberate local handoff. |
 | [Google Drive](google-drive.md) | Find the correct approved file without broadening its sharing access. |
 | [Google Docs](google-docs.md) | Pin one heading or append a paragraph to the chosen document tab. |
 | [Google Sheets](google-sheets.md) | Read a bounded range or append mapped fields to the intended table. |
 | [Google Slides](google-slides.md) | Keep a selected slide and its speaker notes beside the application being demonstrated. |
-| [Dropbox](dropbox.md) | Reach the right client folder, version or deliverable without creating a public link. |
+| [Dropbox](dropbox.md) | Reach the right folder or file and inspect its current revision without creating a shared link. |
 | [OneDrive](onedrive.md) | Browse the right drive and preview a file in its authorized account context. |
 | [Readwise Reader](readwise-reader.md) | Save a source to the reading queue and return to the correct document. |
 | [Zotero](zotero.md) | Copy a citation for the selected library item in the desired style. |
@@ -64,8 +64,8 @@ Each entry opens a dedicated design page with the card's job, setup, surfaces, a
 | --- | --- |
 | [Figma Design](figma.md) | Inspect a specific frame and reply to review comments tied to its file. |
 | [FigJam](figjam.md) | Keep a workshop prompt visible or collect selected stickies in a deliberate order. |
-| [Miro](miro.md) | Capture a workshop question in the selected board or frame. |
-| [Canva](canva.md) | Open a known design or export the requested deliverable from the right version. |
+| [Miro](miro.md) | Add a workshop question as a sticky in one selected board frame. |
+| [Canva](canva.md) | Open a chosen design or export its supported pages in the selected format. |
 | [Adobe Creative Cloud](adobe-creative-cloud.md) | Keep an authorized brand library in a dedicated provider window. |
 | [Frame.io](frame-io.md) | Review a note against the exact cut and frame beside the editor. |
 | [Loom](loom.md) | Open the recorder or an authorized video in the appropriate provider surface. |
@@ -85,7 +85,7 @@ Each entry opens a dedicated design page with the card's job, setup, surfaces, a
 | [Stripe](stripe.md) | Check an invoice in the selected account and distinguish test data from live data. |
 | [Shopify](shopify.md) | Read fulfillment status for the specific order and items a buyer asked about. |
 | [Google Analytics](google-analytics.md) | Pin a property-specific launch metric with a visible reporting period. |
-| [Google Search Console](google-search-console.md) | Compare search queries or pages over like periods while revising content. |
+| [Google Search Console](google-search-console.md) | Inspect top queries or pages for a chosen property, filter and reporting period. |
 | [Buffer](buffer.md) | Save an announcement draft to the intended social channel. |
 | [YouTube Studio](youtube-studio.md) | Review a selected video's performance without exposing another channel's data. |
 
@@ -97,7 +97,7 @@ Each entry opens a dedicated design page with the card's job, setup, surfaces, a
 | [GitLab](gitlab.md) | See merge requests and pipelines in the correct hosted or self-managed instance. |
 | [Postman](postman.md) | Run a supported saved request or open it in Postman with its native dependencies. |
 | [Database queries](database-query.md) | Run parameterized PostgreSQL, MySQL or SQLite reads in a native result grid. |
-| [Docker](docker.md) | Check the selected local stack and operate only on supported, explicitly selected resources. |
+| [Docker](docker.md) | Inspect a selected local service or container and open Docker Desktop for logs or restarts. |
 | [Local service health](local-service-health.md) | Check one named local development endpoint and its expected response. |
 | [Sentry](sentry.md) | Examine the issue, environment and release while diagnosing an error. |
 | [Datadog](datadog.md) | Check a monitor's status and affected scope while deploying. |
@@ -137,7 +137,7 @@ Each entry opens a dedicated design page with the card's job, setup, surfaces, a
 
 | Integration | What to summon |
 | --- | --- |
-| [Custom API](custom-api.md) | Map a known response from an internal service onto a scalar, a form or a small table. |
+| [Custom API](custom-api.md) | Map a documented JSON read to one value, labeled fields or a small table. |
 | [Webhook action](webhook-action.md) | Submit one reviewed form to a named endpoint and retain only its actual receipt. |
 | [n8n](n8n.md) | Invoke an approved workflow and distinguish accepting input from completing downstream work. |
 | [Zapier](zapier.md) | Submit the chosen trigger fields to a configured Zap and inspect the handoff. |

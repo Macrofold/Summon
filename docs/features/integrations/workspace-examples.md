@@ -1,6 +1,6 @@
 # What people summon in the middle of their work
 
-These examples extend the eight role scenes on Summon's website. Each starts with a foreground task and ends with a result the user can see or use there. They are optional arrangements anyone can build with the catalog. Installing a theme or opening a starter board never creates provider accounts, changes a user's layout, or connects a service. [Website role scenes](../../../site/README.md) · [Existing starter boards and paired themes](../workspace/onboarding-and-starter-boards.md) · [Research on floating desktop workflows](../../research/desktop-agent-and-hud-workflows.md)
+These examples extend the eight role scenes on Summon's website. Each starts with a foreground task and ends with a result the user can see or use there. They are optional arrangements anyone can build with the catalog. Themes style the board a person chose. Installing a starter board follows the existing placement and capacity rules. Both leave provider connections for the user to configure. [Website role scenes](../../../site/README.md) · [Existing starter boards and paired themes](../workspace/onboarding-and-starter-boards.md) · [Research on floating desktop workflows](../../research/desktop-agent-and-hud-workflows.md)
 
 | Website role / starter theme | What is already in front of them | What they summon and why it should float |
 | --- | --- | --- |

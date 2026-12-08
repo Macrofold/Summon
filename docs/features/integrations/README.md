@@ -18,7 +18,7 @@ Use a native **Integration** for a bounded job that benefits from its own contro
 
 | Item | Status | Outcome |
 | --- | --- | --- |
-| Initial release | Open · product sequencing | Select a recurring job and qualify only the operations needed for it. Candidate workflows include issue → review → discussion ([Linear](catalog/linear.md), [GitHub](catalog/github.md), [Slack](catalog/slack.md)) and agenda → join → notes ([Calendar](catalog/upcoming-meetings.md), [Zoom](catalog/zoom.md), [Granola](catalog/granola.md)). Each card works independently. |
+| Initial release | Open · product sequencing | A low-scope first candidate is [next meeting → Join](catalog/upcoming-meetings.md) with one calendar source. It gives several roles a daily action without requiring mail, recording or cross-calendar matching. For a developer-first launch, [the review queue and checks for a specific commit](catalog/github.md) work independently of issue tracking or chat. Select by audience and provider eligibility. |
 | Provider eligibility | Verify per operation before release | Publish a native recipe when its ordinary intended users can authorize and use it under provider distribution rules. Where a link or app window is the available experience, name that action explicitly. [Delivery tracker](../../maintainers/integration-cards.md) |
 
 ## Maintained records

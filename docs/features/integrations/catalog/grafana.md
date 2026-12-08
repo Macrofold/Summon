@@ -12,7 +12,7 @@ The tile shows dashboard, panel and selected range. Expand the supported embed o
 
 ## Output and exceptions
 
-The embed provides a visual surface. **Copy link** supplies the user-approved link with its scope and range. No chart pixels, table cells or hidden dashboard variables become composed text. Preview a link before copying when its query includes variable values. Unsupported embedding falls back to the authenticated top-level page. No fallback changes dashboard visibility, enables anonymous access or creates a public snapshot.
+The embed provides a visual surface. **Copy link** offers a reviewed resource link with its scope and range. Access-bearing embed and snapshot links stay out of this control. No chart pixels, table cells or hidden dashboard variables become composed text. Preview a link before copying when its query includes variable values. Unsupported embedding falls back to the authenticated top-level page. No fallback changes dashboard visibility, enables anonymous access or creates a public snapshot.
 
 ## Worked checks
 

@@ -12,11 +12,11 @@ Compact shows the active count, highest displayed urgency and selected incident.
 
 ## Output and exceptions
 
-**Use as output** offers the incident number, title, service, urgency, observed state and URL as individually selectable fields. Acknowledging an incident acknowledges it in PagerDuty. Dismissing the tile, archiving a card or copying a link has no incident effect. If another responder acknowledges or resolves first, show the actual current state and remove the obsolete action. Preserve an unknown outcome until refreshed.
+**Use as output** offers the incident number, title, service, urgency, observed state and URL as individually selectable fields. Only the labeled Acknowledge action changes the incident. If another responder acknowledges or resolves first, show the actual current state and remove the obsolete action. Preserve an unknown outcome until refreshed.
 
 ## Worked checks
 
-- A responder confirms acknowledgment and loses connectivity. The card offers **Check incident** before repeating the action.
+- A responder selects **Acknowledge** and loses connectivity before a receipt arrives. Show **Outcome unknown** and **Check incident**. Offer Acknowledge again only if a fresh read confirms the incident still needs it.
 - The responder pins an acknowledged issue, then a colleague resolves it. A subsequent refresh shows **Resolved** on that pin and removes it from the active queue.
 
 [PagerDuty incident lifecycle](https://docs.pagerduty.com/incident-management/incidents/overview)

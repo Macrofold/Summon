@@ -4,7 +4,7 @@ A builder returning to an IDE wants to know whether the database, cache and web 
 
 ## Set up the card
 
-Choose Docker Desktop as the external client. In macOS Direct or Windows, optionally bind an explicitly authorized local engine and choose a Compose project/service or a specific container. Native inspection is read-only in Summon. Explain during setup that the engine connection itself can carry broad machine privileges. The App Store edition offers the Desktop handoff only. Missing Docker Desktop offers setup guidance.
+Choose **Open Docker Desktop** to see containers, logs and controls. This is the default and the only App Store route. On macOS Direct or Windows, an existing connection with verified read-only inventory permissions may also supply a native Compose service or container view. An ordinary unrestricted daemon socket stays a Desktop handoff. Summon asks for no host-control privileges to display a running count. If Desktop is absent, offer its setup page.
 
 ## Using the card
 
@@ -19,6 +19,6 @@ A service tile shows project, service, running/total instance count and health i
 - A Compose rebuild replaces the web container. The service pin shows the replacement on refresh. A container-specific pin identifies the original as gone.
 - In the App Store edition the same shared card preserves its saved target, offers the Desktop handoff and does not request socket access.
 
-[Docker Desktop Containers view](https://docs.docker.com/desktop/use-desktop/container/) · [Docker daemon access](https://docs.docker.com/engine/security/protect-access/)
+[Docker Desktop Containers view](https://docs.docker.com/desktop/use-desktop/container/) · [Docker daemon access](https://docs.docker.com/engine/security/protect-access/) · [Engine authorization scopes](https://docs.docker.com/engine/extend/plugins_authorization/)
 
 [Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

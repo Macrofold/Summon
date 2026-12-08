@@ -22,7 +22,7 @@ A web page owns its forms, sign-in, copy, downloads and media controls. It yield
 ## Acceptance examples
 
 - A private prototype refuses framing. **Open in Figma** leads to the same frame without making it public.
-- A customer’s site opens under the wrong agency account. The user switches in the site or opens a separately configured app. Other Browser cards retain their existing session.
+- A customer’s site opens under the wrong agency account. Switching inside the site may affect other Browser cards signed into that service. Opening a separately configured external profile keeps the Summon browser session intact.
 - A meeting link opens a waiting room. Summon displays **Opened** even if the user never enters the call.
 
 ## Maintained records

@@ -97,7 +97,7 @@ Each entry opens a dedicated design page with the card's job, setup, surfaces, a
 | [GitLab](gitlab.md) | See merge requests and pipelines in the correct hosted or self-managed instance. |
 | [Postman](postman.md) | Pin a saved request, run a compatible plain JSON read, or open the original in Postman. |
 | [Database queries](database-query.md) | Run parameterized PostgreSQL, MySQL or SQLite reads in a native result grid. |
-| [Docker](docker.md) | Inspect a selected local service or container and open Docker Desktop for logs or restarts. |
+| [Docker](docker.md) | Open Docker Desktop or inspect service state through a verified read-only connection. |
 | [Local service health](local-service-health.md) | Check one named local development endpoint and its expected response. |
 | [Sentry](sentry.md) | Examine the issue, environment and release while diagnosing an error. |
 | [Datadog](datadog.md) | Check a monitor's status and affected scope while deploying. |

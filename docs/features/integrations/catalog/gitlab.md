@@ -12,7 +12,7 @@ The compact view shows project path, merge request title or branch, pipeline sta
 
 ## Output and exceptions
 
-**Use as output** offers the selected MR or pipeline title, project path, identifier, URL and observed state, plus its revision when available. Only the fields the user chooses enter the snapshot. Provider approval rules, branch protections and pipeline actions remain in GitLab. If job details require extra access, the permitted pipeline summary remains visible and the inaccessible section explains why.
+**Use as output** offers the selected MR or pipeline title, project path, identifier, URL and observed state, plus its revision when available. Provider approval rules, branch protections and pipeline actions remain in GitLab. If job details require extra access, the permitted pipeline summary remains visible and the inaccessible section explains why.
 
 ## Worked checks
 

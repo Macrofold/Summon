@@ -4,7 +4,7 @@ A parent checks whether school pickup overlaps the next call without exposing th
 
 ## Set up and summon
 
-Choose a Google account, one or more accessible calendars and the display time zone (device time by default). Use **Agenda** for the current day or **Next meeting** for the first current or future timed meeting on the selected day. The compact face names the event and local start time; ongoing events show their end time. A same-time collision offers **Choose meeting**. All-day entries remain in a separate row and never displace the join button.
+Choose a Google account, one or more accessible calendars and the display time zone (device time by default). Use **Agenda** for the current day or **Next meeting** for the first current or future timed meeting on the selected day. The compact face names the event and local start time. Ongoing events show their end time. A same-time collision offers **Choose meeting**. All-day entries remain in a separate row and never displace the join button.
 
 ## Work in the card
 
@@ -23,4 +23,4 @@ Honor recurrence exceptions and cancellations. An invitation the user has declin
 
 Proposed behavior for macOS App Store, macOS Direct, and Windows. [Integration catalog](../README.md) · [Shared card behavior](../card-behavior.md) · [Delivery and verification](../../../maintainers/integration-cards.md).
 
-Provider evidence: [Recurring events](https://developers.google.com/workspace/calendar/api/guides/recurringevents) · [Calendar access roles](https://developers.google.com/workspace/calendar/api/v3/reference/calendarList/list) · [Conference details](https://developers.google.com/workspace/calendar/api/guides/create-events).
+Provider documentation · [Recurring events](https://developers.google.com/workspace/calendar/api/guides/recurringevents) · [Calendar access roles](https://developers.google.com/workspace/calendar/api/v3/reference/calendarList/list) · [Conference details](https://developers.google.com/workspace/calendar/api/guides/create-events).

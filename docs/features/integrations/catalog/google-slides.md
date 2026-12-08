@@ -8,7 +8,7 @@ Connect a Google account and choose a presentation. Select one slide or enable *
 
 ## Work in the card
 
-Expand or pin the preview to see a legible current slide, local Previous/Next and optional speaker notes. Navigation only moves the card’s rehearsal cursor. It does not advance a slideshow playing for an audience. Display **Rehearsal** beside the controls and offer **Open in Slides** for the editor or presentation controls. Keep speaker notes on the card by explicit selection and warn before showing them on a screen being shared when that state is known. **Use as output** offers a slide link, selected slide text or separately selected speaker-note excerpt. Explicitly label the latter as private presenter material.
+Expand or pin the preview to see a legible current slide, local Previous/Next and optional speaker notes. Navigation only moves the card’s rehearsal cursor. It does not advance a slideshow playing for an audience. Display **Rehearsal** beside the controls and offer **Open in Slides** for the editor or presentation controls. Keep speaker notes hidden on the pinned card until the user chooses **Show speaker notes**. Label that control so a presenter can see what will appear on a shared display. **Use as output** offers a slide link, selected slide text or separately selected speaker-note excerpt. Explicitly label the latter as private presenter material.
 
 ## When the situation changes
 
@@ -23,4 +23,4 @@ Slide numbers change with reordering. Preview shows current position after refre
 
 Proposed behavior for macOS App Store, macOS Direct, and Windows. [Integration catalog](../README.md) · [Shared card behavior](../card-behavior.md) · [Delivery and verification](../../../maintainers/integration-cards.md).
 
-Provider evidence: [Slide thumbnails](https://developers.google.com/workspace/slides/api/reference/rest/v1/presentations.pages/getThumbnail) · [Speaker notes](https://developers.google.com/workspace/slides/api/guides/notes).
+Provider documentation · [Slide thumbnails](https://developers.google.com/workspace/slides/api/reference/rest/v1/presentations.pages/getThumbnail) · [Speaker notes](https://developers.google.com/workspace/slides/api/guides/notes).

@@ -1,23 +1,23 @@
 # Database queries · A native result grid
 
-A support engineer looks up one customer’s import status beside a ticket. A founder pins today’s trial count during a launch. Both need a fast saved query, typed parameters and legible rows without opening a full database client.
+A support engineer looks up one customer’s import status beside a ticket. A founder pins today’s trial count during a launch. Both can run a saved or ad hoc query, bind typed parameters, and inspect rows without opening a full database client.
 
 ## Set up the card
 
-Choose PostgreSQL, MySQL or a user-picked SQLite file and bind a machine-local connection. Show the database and environment label prominently. Server connections require a read-only account, verified encrypted transport for remote connections, and database-enforced read-only access. SQLite opens the selected file read-only. Unsupported authentication, tunneling or access policies offer an explicit external-client handoff. Credentials, certificates, hosts, file paths, parameter history and results stay on this device. A shared template can contain reviewed query text and parameter definitions.
+Choose PostgreSQL, MySQL or a user-picked SQLite file and bind a machine-local connection. Server connections require a role confined to read access, database-enforced read-only execution and verified encryption for remote connections. Open SQLite files read-only. If Summon cannot establish read-only execution, disable native Run and offer the external database client. Credentials, certificates, hosts, local paths and result rows stay on this device. Recent parameter recall is off by default. Opt-in recall stores only non-secret values on this device for this card and connection. **Clear recent values**, rebinding or disconnecting erases them. Reviewed query text and parameter definitions may travel under the sharing contract.
 
 ## Using the card
 
-Expand into a SQL editor, schema/table picker limited to the authorized database, parameter form and results grid. Default to one read-only statement per run. Values bind as typed values. A text parameter never becomes a table name or SQL fragment. **Run** shows the effective target, reports duration and returned row count, and permits cancellation. The grid distinguishes NULL from empty text, preserves column order and exposes full cell text on selection. Show up to 200 rows per run with explicit truncation if more exist. Optional scalar view requires exactly one row and one column. Pin either view. Native editing, writes, stored routines and administrative operations stay in the user’s database client.
+Expand to a schema/table picker, SQL editor, parameter form and grid. **Run** executes one read-only statement against the labeled database. Values bind with their declared types and cannot supply SQL fragments or identifiers. An ad hoc edit runs as shown. **Save query** updates the reusable definition separately. Show rows in database return order and columns in query order. A run returns at most 200 display rows. Report **200 shown · more available** only if an additional row is observed, and **200 rows** when the completed result contains exactly 200. Narrow the query to inspect omitted rows. A scalar pin requires one row and one column. Other results open the grid.
 
 ## Output and exceptions
 
-**Use as output** offers a selected cell or specific rows and columns in tab-separated text with header, quoting tabs, newlines and embedded quotes. A NULL cell renders as `NULL` with its type shown in the grid. Preview the output before publishing. An empty result is a completed zero-row query. A past result keeps its time, parameter summary and environment until replaced or cleared. Timeout defaults to 30 seconds. Cancellation with unknown server status is labeled accordingly. Disallow native execution when a read-only guarantee cannot be established.
+The 30-second deadline begins on dispatch and covers waiting for the first through the final displayed result. Manual **Cancel** or expiry requests server cancellation immediately. Show **Cancelling** until acknowledged, then **Cancelled** or **Timed out** as appropriate. If termination cannot be confirmed, show **Stopped waiting · server status unknown** and offer the database client for inspection. Incomplete runs cannot replace completed results or publish partial output. Writes, stored-routine execution and administration belong in the external client.
 
 ## Worked checks
 
-- Opening a synced card on a laptop requests a local connection and never runs against a similarly named database.
-- Changing the date range marks the old result as belonging to the previous inputs. A multirow response to a scalar card opens the grid with a shape warning.
+- A completed zero-row result retains its column headers. In a row selection, **Use as output** offers JSON containing ordered column names, types and arrays of typed cell values. Database NULL is JSON `null`, empty text is `""`, and literal text NULL is `"NULL"`. Duplicate column names retain distinct ordinal positions. Integers or decimals that would lose precision use their exact decimal strings with column types. For a single cell offer the same typed JSON or an explicitly previewed text representation. Output defaults to the user’s selection.
+- Changing the customer parameter keeps an earlier result labeled with its prior input and target until another run succeeds. On import the same portable query asks for an explicit local binding and parameter values. Local recall and prior results never transfer.
 
 ## Maintained records
 

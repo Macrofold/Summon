@@ -1,5 +1,7 @@
 # Dropbox · Reach the right client deliverable
 
+**Proposed experience** · Native integration.
+
 A freelancer pins a client's delivery folder beside a design app to find the current handoff file. A producer needs the existing team review link to a cut without issuing a new invitation. Select a Dropbox account, team context if applicable, then a folder or individual file. Show the folder breadcrumb so duplicate client or project names stay distinguishable.
 
 ## File shelf
@@ -17,4 +19,4 @@ Compact mode shows the bound file, or a folder and the selected child. Expanding
 
 ## Maintained records
 
-[Integration catalog](../README.md) · [Shared card behavior and platform rules](../card-behavior.md)
+[Integration catalog](../README.md) · [Shared card behavior and platform rules](../card-behavior.md) · [Delivery and verification](../../../maintainers/integration-cards.md)

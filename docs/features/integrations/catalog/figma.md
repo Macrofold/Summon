@@ -8,7 +8,7 @@ Paste a file, frame or prototype link. Show the file and named frame or flow whe
 
 ## Work in the card
 
-Expand or pin a zoomable frame preview with **Fit**, **Actual size**, **Open in Figma**, and a separate comments pane. For a frame show threads anchored to the chosen node where the provider identifies it. File-level discussions remain under **File comments**. A selected thread supports a reviewed text reply as the connected identity where comment access permits. Interactive prototypes open the provider’s viewer. Offer a provider embed only in a supported browser surface that honors the original sharing rules. **Use as output** offers the selected frame link or selected permitted comment text. An image preview never silently becomes prompt content.
+Expand or pin a zoomable frame preview with **Fit**, **Actual size**, **Open in Figma**, and a separate comments pane. For a frame show threads anchored to the chosen node where the provider identifies it. File-level discussions remain under **File comments**. A selected thread supports a reviewed text reply as the connected identity where comment access permits. Interactive prototypes open the provider’s viewer. Offer a provider embed only in a supported browser surface that honors the original sharing rules. On the connected native card, **Use as output** offers the selected frame link or selected permitted comment text. The link-only Launcher and Browser preview keep their normal output rules. An image preview never silently becomes prompt content.
 
 ## When the situation changes
 
@@ -23,4 +23,4 @@ A renamed frame retains its link by identity. A deleted frame prompts **Choose a
 
 Proposed behavior for macOS App Store, macOS Direct, and Windows. [Integration catalog](../README.md) · [Shared card behavior](../card-behavior.md) · [Delivery and verification](../../../maintainers/integration-cards.md).
 
-Provider evidence: [Figma API capabilities](https://developers.figma.com/compare-apis/) · [Comment endpoints](https://developers.figma.com/docs/rest-api/comments-endpoints/) · [Embed sharing and access](https://help.figma.com/hc/en-us/articles/360039827134-Embed-files-and-prototypes).
+Provider documentation · [Figma API capabilities](https://developers.figma.com/compare-apis/) · [Comment endpoints](https://developers.figma.com/docs/rest-api/comments-endpoints/) · [Embed sharing and access](https://help.figma.com/hc/en-us/articles/360039827134-Embed-files-and-prototypes).

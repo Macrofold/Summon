@@ -8,7 +8,7 @@ Choose a Google account and a document. Select its tab explicitly when the docum
 
 ## Work in the card
 
-Expand a reading card to the heading and its text through the next heading of equal or higher rank. Show nested headings in order. Unsupported content such as drawings gets a labeled placeholder and **Open in Docs**. Pinning keeps your reading position. **Use as output** offers selected text or the document link. The append composer accepts plain text and previews paragraph breaks. Show the document and tab beside **Append**. Append using the latest verified revision. Edits, suggestions, comments, tables and other rich authoring continue in Docs. A reviewer can open the original to see unresolved suggestions; the card labels its reading view as accepted document text.
+Expand a reading card to the heading and its text through the next heading of equal or higher rank. Show nested headings in order. Unsupported content such as drawings gets a labeled placeholder and **Open in Docs**. Pinning keeps your reading position. **Use as output** offers selected text or the document link. The append composer accepts plain text and previews paragraph breaks. Show the document and tab beside **Append**. Append using the latest verified revision. Edits, suggestions, comments, tables and other rich authoring continue in Docs. A reviewer can open the original to see unresolved suggestions. The card labels its reading view as accepted document text.
 
 ## When the situation changes
 
@@ -23,4 +23,4 @@ If the chosen heading disappears, prompt for a new heading rather than silently 
 
 Proposed behavior for macOS App Store, macOS Direct, and Windows. [Integration catalog](../README.md) · [Shared card behavior](../card-behavior.md) · [Delivery and verification](../../../maintainers/integration-cards.md).
 
-Provider evidence: [Insert text in tab segments](https://developers.google.com/workspace/docs/api/how-tos/move-text) · [Comments and suggestions](https://developers.google.com/workspace/docs/api/how-tos/suggestions).
+Provider documentation · [Insert text in tab segments](https://developers.google.com/workspace/docs/api/how-tos/move-text) · [Comments and suggestions](https://developers.google.com/workspace/docs/api/how-tos/suggestions) · [Revision-aware writes](https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/batchUpdate).

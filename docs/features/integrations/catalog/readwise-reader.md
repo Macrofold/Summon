@@ -1,5 +1,7 @@
 # Readwise Reader · Rescue a link and return to reading
 
+**Proposed experience** · Native integration.
+
 A researcher working in a PDF saves a cited essay to Reader for later. A writer pins a short reading queue and opens the next paper at their existing Reader position. Choose a Reader account and queue location, such as Later or Archive. Select a default destination for new saves independently of the displayed queue. A URL can be entered or pasted deliberately, with optional user-entered tags and title.
 
 ## Read and save
@@ -17,4 +19,4 @@ After **Save**, show the returned Reader document and whether it was newly creat
 
 ## Maintained records
 
-[Integration catalog](../README.md) · [Shared card behavior and platform rules](../card-behavior.md)
+[Integration catalog](../README.md) · [Shared card behavior and platform rules](../card-behavior.md) · [Delivery and verification](../../../maintainers/integration-cards.md)

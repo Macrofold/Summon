@@ -8,7 +8,7 @@ Paste the FigJam link to the board or a selection. Choose the target section or 
 
 ## Work in the card
 
-Expand to a section preview with a list of readable sticky texts and their board positions or item names where available. A facilitator can select one instruction to pin and use **Open in FigJam** for the live workshop. Select multiple stickies in a deliberate order to preview a quote list. **Use as output** offers that selection or the board link. Keep identical texts belonging to different objects distinct. Writing stickies, moving objects, starting votes or timers and following a participant all take place in FigJam. The card does not impersonate a contributor on the board.
+Expand to a section preview with a list of readable sticky texts and their board positions or item names where available. A facilitator can select one instruction to pin and use **Open in FigJam** for the live workshop. Select multiple stickies in a deliberate order to preview a quote list. On the connected native card, **Use as output** offers that selection or an eligible board link. An Open board shortcut has no text output. Keep identical texts belonging to different objects distinct. Writing stickies, moving objects, starting votes or timers and following a participant all take place in FigJam. The card does not impersonate a contributor on the board.
 
 ## When the situation changes
 
@@ -23,4 +23,4 @@ An access-controlled board first uses the linked provider’s permission flow, w
 
 Proposed behavior for macOS App Store, macOS Direct, and Windows. [Integration catalog](../README.md) · [Shared card behavior](../card-behavior.md) · [Delivery and verification](../../../maintainers/integration-cards.md).
 
-Provider evidence: [Figma API interaction models](https://developers.figma.com/compare-apis/) · [FigJam sticky notes](https://help.figma.com/hc/en-us/articles/1500004414322-Sticky-notes-in-FigJam) · [Embed restrictions](https://help.figma.com/hc/en-us/articles/360039827134-Embed-files-and-prototypes).
+Provider documentation · [Figma API interaction models](https://developers.figma.com/compare-apis/) · [FigJam sticky notes](https://help.figma.com/hc/en-us/articles/1500004414322-Sticky-notes-in-FigJam) · [Embed restrictions](https://help.figma.com/hc/en-us/articles/360039827134-Embed-files-and-prototypes).

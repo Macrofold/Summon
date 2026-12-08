@@ -23,4 +23,4 @@ If history or thread replies exceed rate limits, retain the timestamp and show t
 
 Proposed behavior for macOS App Store, macOS Direct, and Windows. [Integration catalog](../README.md) · [Shared card behavior](../card-behavior.md) · [Delivery and verification](../../../maintainers/integration-cards.md).
 
-Provider evidence: [Conversation threads](https://docs.slack.dev/reference/methods/conversations.replies/) · [Posting messages](https://docs.slack.dev/reference/methods/chat.postMessage/) · [History and reply rate limits](https://docs.slack.dev/changelog/2025/05/29/rate-limit-changes-for-non-marketplace-apps/).
+Provider documentation · [Conversation threads](https://docs.slack.dev/reference/methods/conversations.replies/) · [Posting messages](https://docs.slack.dev/reference/methods/chat.postMessage/) · [History and reply rate limits](https://docs.slack.dev/changelog/2025/05/29/rate-limit-changes-for-non-marketplace-apps/).

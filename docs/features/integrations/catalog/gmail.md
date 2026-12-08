@@ -23,4 +23,4 @@ Opening a thread in Summon leaves read status untouched. Resolve draft ownership
 
 Proposed behavior for macOS App Store, macOS Direct, and Windows. [Integration catalog](../README.md) · [Shared card behavior](../card-behavior.md) · [Delivery and verification](../../../maintainers/integration-cards.md).
 
-Provider evidence: [Gmail drafts](https://developers.google.com/workspace/gmail/api/guides/drafts) · [Gmail threads](https://developers.google.com/workspace/gmail/api/guides/threads) · [API authorization scopes](https://developers.google.com/workspace/gmail/api/auth/scopes).
+Provider documentation · [Gmail drafts](https://developers.google.com/workspace/gmail/api/guides/drafts) · [Gmail threads](https://developers.google.com/workspace/gmail/api/guides/threads) · [API authorization scopes](https://developers.google.com/workspace/gmail/api/auth/scopes).

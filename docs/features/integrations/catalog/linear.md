@@ -23,4 +23,4 @@ State choices belong to the issue’s current team. If an issue moves teams or c
 
 Proposed behavior for macOS App Store, macOS Direct, and Windows. [Integration catalog](../README.md) · [Shared card behavior](../card-behavior.md) · [Delivery and verification](../../../maintainers/integration-cards.md).
 
-Provider evidence: [Linear API and webhooks](https://linear.app/docs/api-and-webhooks).
+Provider documentation · [Linear API and webhooks](https://linear.app/docs/api-and-webhooks).

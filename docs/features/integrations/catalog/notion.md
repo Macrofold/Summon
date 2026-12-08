@@ -23,4 +23,4 @@ A page the connection cannot access offers **Choose another page** and instructi
 
 Proposed behavior for macOS App Store, macOS Direct, and Windows. [Integration catalog](../README.md) · [Shared card behavior](../card-behavior.md) · [Delivery and verification](../../../maintainers/integration-cards.md).
 
-Provider evidence: [Query data sources](https://developers.notion.com/reference/query-a-data-source) · [Append blocks](https://developers.notion.com/reference/patch-block-children).
+Provider documentation · [Query data sources](https://developers.notion.com/reference/query-a-data-source) · [Append blocks](https://developers.notion.com/reference/patch-block-children).

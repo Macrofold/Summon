@@ -1,6 +1,8 @@
 # Spotify · Focus playlist and playback
 
-A writer wants their usual instrumental playlist beside a manuscript. A gamer wants to pause headphones before joining voice chat without sending music to the living-room speaker. One card binds a chosen Spotify playlist, album, show or track link. A link alone enables **Open in Spotify**. Connecting an account separately offers native playback only where Spotify permits that capability for this product, account and device.
+**Proposed experience** · Link handoff or eligible native player control.
+
+A writer wants their usual instrumental playlist beside a manuscript. A gamer wants to pause headphones before joining voice chat without sending music to the living-room speaker. One card binds a chosen Spotify playlist, album, show or track link. A link alone enables **Open in Spotify**. The separate native control recipe requires eligible Spotify API access for the distributed product, a Premium account and a controllable Spotify Connect device. Opening the saved link remains available without those prerequisites.
 
 ## On the canvas
 
@@ -8,7 +10,7 @@ Show the saved destination and **Open in Spotify**. With eligible playback acces
 
 ## Actions and outcomes
 
-Opening a destination hands off to Spotify. Opening the HUD, pinning, or resolving a reference never starts playback. After a playback request, show pending until the player reports its state. If the device disappears, loses control privileges, or the account lacks eligibility, keep the link available. An empty playback state says **Open Spotify and select a device**. A user can copy the saved Spotify link. Playback history, album art, and the currently playing item are excluded from composable AI context.
+Opening a destination hands off to Spotify. Opening the HUD, pinning, or resolving a reference never starts playback. After a playback request, show pending until the player reports its state. If the device disappears, loses control privileges, or the account lacks eligibility, keep the link available. An empty playback state says **Open Spotify and select a device**. A user can copy the saved Spotify link. This recipe has no composable output.
 
 ## Acceptance examples
 
@@ -19,4 +21,4 @@ Opening a destination hands off to Spotify. Opening the HUD, pinning, or resolvi
 
 ## Maintained records
 
-[Integration catalog](../README.md) · [Shared card behavior and platform rules](../card-behavior.md)
+[Integration catalog](../README.md) · [Shared card behavior and platform rules](../card-behavior.md) · [Delivery and verification](../../../maintainers/integration-cards.md)

@@ -19,8 +19,6 @@ When the channel is visible but the tenant blocks delegation or a guest cannot p
 - A consultant belongs to two tenants with `General` channels. Both the tile and reply review identify the right organization and team.
 - One root post has 25 replies. Loading the first reply page labels it incomplete and never reports that it contains all 25.
 
-## Maintained records
+[List channel posts](https://learn.microsoft.com/en-us/graph/api/channel-list-messages) · [List replies](https://learn.microsoft.com/graph/api/chatmessage-list-replies?view=graph-rest-1.0) · [Send a reply](https://learn.microsoft.com/graph/api/chatmessage-post-replies?view=graph-rest-1.0)
 
-Proposed behavior for macOS App Store, macOS Direct, and Windows. [Integration catalog](../README.md) · [Shared card behavior](../card-behavior.md) · [Delivery and verification](../../../maintainers/integration-cards.md).
-
-Provider documentation · [List channel posts](https://learn.microsoft.com/en-us/graph/api/channel-list-messages) · [List replies](https://learn.microsoft.com/graph/api/chatmessage-list-replies?view=graph-rest-1.0) · [Send a reply](https://learn.microsoft.com/graph/api/chatmessage-post-replies?view=graph-rest-1.0).
+[Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

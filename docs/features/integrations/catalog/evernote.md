@@ -19,8 +19,6 @@ Account access and tools offered by Evernote govern available actions. Its devel
 - Capture a quote under `Field research` with tag `Interview`. The preview preserves multiline text and shows the source URL before saving.
 - A notebook is shared read-only. The pinned runbook opens, but attempting to capture offers a writable notebook or the provider.
 
-## Maintained records
+[Evernote developer overview and rollout](https://dev.evernote.com/mcp) · [Supported note, notebook and search actions](https://dev.evernote.com/mcp/tools)
 
-Proposed behavior for macOS App Store, macOS Direct, and Windows. [Integration catalog](../README.md) · [Shared card behavior](../card-behavior.md) · [Delivery and verification](../../../maintainers/integration-cards.md).
-
-Provider documentation · [Evernote developer overview and rollout](https://dev.evernote.com/mcp) · [Supported note, notebook and search actions](https://dev.evernote.com/mcp/tools).
+[Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

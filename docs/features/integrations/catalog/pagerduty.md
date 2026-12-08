@@ -19,8 +19,6 @@ Compact shows the active count, highest displayed urgency and selected incident.
 - A responder confirms acknowledgment and loses connectivity. The card offers **Check incident** before repeating the action.
 - The responder pins an acknowledged issue, then a colleague resolves it. A subsequent refresh shows **Resolved** on that pin and removes it from the active queue.
 
-## Maintained records
-
-[Integration catalog and delivery status](../README.md) · [Shared card behavior](../card-behavior.md) · [Delivery tracker](../../../maintainers/integration-cards.md)
-
 [PagerDuty incident lifecycle](https://docs.pagerduty.com/incident-management/incidents/overview)
+
+[Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

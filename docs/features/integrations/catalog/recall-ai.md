@@ -12,15 +12,13 @@ Connect an authorized Recall.ai workspace in its correct region. Choose an expli
 
 ## Output and exceptions
 
-**Stop recording** ends capture while leaving the bot present when supported. **End and leave** requests departure. Until confirmed, show **Stop requested** or **Leaving** with the time of the last confirmed state. While the HUD is hidden, a Recording or Pending recorder entry in the menu bar or tray reopens the card’s controls. Before deleting the card or quitting Summon, offer **End and leave**, **Keep bot in Recall** with its management destination, or **Cancel**. Keeping it in Recall can continue capture after Summon quits. After a confirmed stop with the bot present, show **In call · recording stopped**. If status is unavailable, show **Status unknown · check Recall**. A completed call can still be processing. Enable **Open recording** only for an authorized, ready provider artifact. **Use as output** offers only meeting title, confirmed capture status and observation time. Meeting credentials and temporary media download links are ineligible.
+**Stop recording** ends capture while leaving the bot present when supported. **End and leave** requests departure. Until confirmed, show **Stop requested** or **Leaving** with the time of the last confirmed state. While the bot is present, the existing Summon menu bar or tray menu offers **Return to recorder** even with the HUD hidden. Before deleting the card or quitting Summon, offer **End and leave**, **Keep bot in Recall** with its management destination, or **Cancel**. Keeping it in Recall can continue capture after Summon quits. After a confirmed stop with the bot present, show **In call · recording stopped**. If status is unavailable, show **Status unknown · check Recall**. A completed call can still be processing. Enable **Open recording** only for an authorized, ready provider artifact. **Use as output** offers only meeting title, confirmed capture status and observation time. Meeting credentials and temporary media download links are ineligible.
 
 ## Worked checks
 
 - Double-clicking Send or restoring a Profile while a bot is pending does not launch another bot. Ambiguous dispatch requires checking Recall before another attempt.
 - A bot is admitted and the host denies recording. Show the denial, request departure and distinguish **Leaving** from **Left**. A bot never admitted yields no recording receipt.
 
-## Maintained records
-
-[Integration catalog and delivery status](../README.md) · [Shared card behavior](../card-behavior.md) · [Delivery tracker](../../../maintainers/integration-cards.md)
-
 [Recall.ai manual recording and confirmed capture](https://docs.recall.ai/docs/recording-control) · [Bot status](https://docs.recall.ai/docs/bot-status-change-events) · [Remove bot from call](https://docs.recall.ai/reference/bot_leave_call_create)
+
+[Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

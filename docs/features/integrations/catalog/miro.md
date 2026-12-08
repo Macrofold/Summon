@@ -8,19 +8,17 @@ Choose a Miro account and board, then select a frame by name and visual preview.
 
 ## Work in the card
 
-Expand a shelf to inspect sticky text and titles by board position (top to bottom, then left to right, with stable identity for ties). Pin a single quote or keep the frame overview open. The capture form accepts plain text and a supported sticky color. Preview the target frame and a sticky-sized rectangle placed at its center. The user may choose a different position within the frame on the preview. If it overlaps an existing item, label the overlap and require choosing another position or explicitly accepting that placement. Submit one sticky and retain its provider identity in the receipt. **Use as output** offers selected stickies in user-chosen order or the board link.
+Expand a shelf to see readable stickies in board order (top to bottom, then left to right). Pin one quote or the frame overview. **Add sticky** shows the text, color and destination frame. On submit create one sticky inside that frame without moving existing items. The receipt opens the created sticky in Miro, where the facilitator can arrange it. **Use as output** offers selected stickies in the user’s chosen order or the board link.
 
 ## When the situation changes
 
-If the frame is deleted, full, locked for the connected account, or cannot accept the proposed position, keep the text editable and offer another explicitly chosen frame. A concurrent placement at the selected spot requires reselecting when detected. Skip unsupported item contents with a visible count and **Open in Miro**. Leave all existing board items and frame dimensions untouched when capturing a sticky. A provider-supported embed may show the board with its existing permissions.
+A deleted, locked or full frame leaves the entered text available for another explicitly chosen frame. Never drop it onto the board root as a fallback. If the card cannot read an item, offer **Open in Miro** and identify the incomplete list.
 
 ## Acceptance examples
 
 - Submit a question to `Parking lot` while `Decisions` is visible elsewhere on the board. It belongs to Parking lot and existing stickies keep their positions.
 - Two frames share a title. The preview of their board locations distinguishes them before the destination is committed.
 
-## Maintained records
+[Miro REST capabilities](https://developers.miro.com/docs/miro-rest-api-introduction) · [Create a sticky in a frame](https://developers.miro.com/reference/create-sticky-note-item-1)
 
-Proposed behavior for macOS App Store, macOS Direct, and Windows. [Integration catalog](../README.md) · [Shared card behavior](../card-behavior.md) · [Delivery and verification](../../../maintainers/integration-cards.md).
-
-Provider documentation · [Miro REST capabilities](https://developers.miro.com/docs/miro-rest-api-introduction) · [Create a sticky in a frame](https://developers.miro.com/reference/create-sticky-note-item-1).
+[Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

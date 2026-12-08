@@ -19,8 +19,6 @@ If a parent page moves or its title changes, keep the same page identity. If a t
 - A runbook’s `Recover` heading moves below a new section. A known anchor still opens it. An ambiguous match asks the reader to choose.
 - Post to a page that has ten inline annotations. The new comment appears as a page-level comment and the quoted paragraph remains unchanged.
 
-## Maintained records
+[Confluence Cloud pages and permissions](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-page/) · [Page comments and replies](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-comment/)
 
-Proposed behavior for macOS App Store, macOS Direct, and Windows. [Integration catalog](../README.md) · [Shared card behavior](../card-behavior.md) · [Delivery and verification](../../../maintainers/integration-cards.md).
-
-Provider documentation · [Confluence Cloud pages and permissions](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-page/) · [Page comments and replies](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-comment/).
+[Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

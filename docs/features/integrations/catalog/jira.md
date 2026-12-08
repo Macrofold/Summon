@@ -1,6 +1,6 @@
 # Jira Cloud · My review queue and issue transitions
 
-**Proposed experience** · Native integration.
+*Proposed native card.*
 
 A QA tester keeps the issue they are reproducing beside a test environment. A developer can copy a bug key and move the same issue into review without navigating the project board. Bind a Jira Cloud site and a saved filter available to the connected user, or pin one issue by its site-qualified link. Display the site with the issue key whenever two configured accounts could make the key ambiguous.
 
@@ -17,6 +17,4 @@ Compact mode shows the selected key, summary and current status. Expanded or pin
 
 [Jira Cloud issue transitions and editable metadata](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issues/)
 
-## Maintained records
-
-[Integration catalog](../README.md) · [Shared card behavior and platform rules](../card-behavior.md) · [Delivery and verification](../../../maintainers/integration-cards.md)
+[Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

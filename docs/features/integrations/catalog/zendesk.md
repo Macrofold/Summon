@@ -1,6 +1,6 @@
 # Zendesk · Support queue and private handoff
 
-**Proposed experience** · Native integration.
+*Proposed native card.*
 
 A support engineer finds the latest ticket while inspecting a product issue and leaves the next agent a private diagnosis. A shift lead pins a small view of tickets awaiting engineering. Select a Zendesk account and an accessible saved view or exact ticket. The binding includes the account because ticket numbers repeat across companies.
 
@@ -17,6 +17,4 @@ Success appends one comment with its confirmed visibility and ticket number. Sen
 
 [Zendesk ticket updates and collisions](https://developer.zendesk.com/documentation/ticketing/managing-tickets/creating-and-updating-tickets/) · [Comment visibility](https://support.zendesk.com/hc/en-us/articles/4408828489370-Adding-comments-to-tickets)
 
-## Maintained records
-
-[Integration catalog](../README.md) · [Shared card behavior and platform rules](../card-behavior.md) · [Delivery and verification](../../../maintainers/integration-cards.md)
+[Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

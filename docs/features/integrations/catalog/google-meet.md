@@ -19,8 +19,6 @@ An expired or unrecognized link can still be opened for Meet’s authoritative e
 - Open a teacher’s room during office hours. No camera starts through Summon and the teacher admits the user in Meet.
 - Create a new room twice by double-clicking. Only one creation is pending and the resulting link can be deliberately copied.
 
-## Maintained records
+[Manage meeting spaces](https://developers.google.com/workspace/meet/api/guides/manage-meeting-spaces) · [Meet capabilities](https://developers.google.com/workspace/meet/api/guides/overview)
 
-Proposed behavior for macOS App Store, macOS Direct, and Windows. [Integration catalog](../README.md) · [Shared card behavior](../card-behavior.md) · [Delivery and verification](../../../maintainers/integration-cards.md).
-
-Provider documentation · [Manage meeting spaces](https://developers.google.com/workspace/meet/api/guides/manage-meeting-spaces) · [Meet capabilities](https://developers.google.com/workspace/meet/api/guides/overview).
+[Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

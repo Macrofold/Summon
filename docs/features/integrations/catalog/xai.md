@@ -1,26 +1,11 @@
 # xAI · Search a public conversation on demand
 
-A community manager wants to understand what customers said publicly about a release. A writer wants to compare the original announcement with reactions, and open the posts behind the summary.
+A community manager checks public responses to a launch while preparing an update. A writer compares the announcement against the posts cited in a summary.
 
-## Set up the card
+Use a supported Grok model in an AI Task. Text generation starts with search off. The user can enable **X Search**, **Web Search**, or both when supported. Show enabled search destinations and possible provider tool charges before Run. The result distinguishes generated commentary from returned posts and web sources, with supplied links, authors or domains, and publication times when available. The user can pin the answer and open a citation in its original context. Posting and reacting happen in X.
 
-Choose a Grok model through the xAI connection. Configure a text AI Task, then optionally select the provider’s **X Search** or **Web Search** capability if the chosen model supports it. The expanded prompt names each enabled search destination before submitting. Plain text generation starts with both search tools off.
-
-## Using the card
-
-Compact shows the task name and search mode. Expanded results distinguish linked posts, web sources and generated commentary. When available, show author or domain and publication time from the supplied source metadata. Pin a result beside the release thread. Opening a linked post uses the provider’s public or signed-in viewing flow. Creating, liking and reposting remain in the user’s X account.
-
-## Output and exceptions
-
-The completed answer includes the source links returned for that run. Generated claims without source data have no fabricated links. Rate limits or inaccessible, removed and private posts show the extent of available evidence. A search run does not publish the prompt or post from the user’s account. Enabling search can incur provider tool charges, displayed as a capability of the chosen mode.
-
-## Worked checks
-
-- A result cites a post later deleted. Keep its original source URL and let opening it show the current access condition.
-- The user chooses **X Search** only. Summon sends the chosen search request with that tool and never expands it to web search automatically.
-
-## Maintained records
-
-[Integration catalog and delivery status](../README.md) · [Shared card behavior](../card-behavior.md) · [Delivery tracker](../../../maintainers/integration-cards.md) · [AI & Agents](../../ai/ai-models-and-agent-settings.md) · [AI Task](../../ai/ai-task-cards.md)
+Selecting X Search alone restricts the run to that tool. A deleted or inaccessible post keeps its original citation URL with any known access limitation. Missing evidence cannot be represented as a verified source.
 
 [xAI X Search](https://docs.x.ai/developers/tools/x-search) · [Web Search](https://docs.x.ai/developers/tools/web-search)
+
+[AI Task](../../ai/ai-task-cards.md) · [Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

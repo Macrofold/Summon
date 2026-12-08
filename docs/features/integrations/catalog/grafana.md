@@ -19,8 +19,6 @@ The embed provides a visual surface. **Copy link** supplies the user-approved li
 - A private instance blocks frames. The same card opens its dashboard in a dedicated window and shows the original panel target.
 - A fixed interval from yesterday stays fixed tomorrow. Switching to a relative range updates its label before opening the view.
 
-## Maintained records
-
-[Integration catalog and delivery status](../README.md) · [Shared card behavior](../card-behavior.md) · [Delivery tracker](../../../maintainers/integration-cards.md)
-
 [Grafana dashboard, snapshot and panel sharing](https://grafana.com/docs/grafana/latest/visualizations/dashboards/share-dashboards-panels/)
+
+[Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

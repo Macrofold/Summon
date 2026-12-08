@@ -12,13 +12,13 @@ Enter a display name and a user-selected, fixed HTTPS origin, or explicitly bind
 
 The face displays its source label, selected value or first row, input summary and as-of time. Expand for the full field names, parameter form and **Run**. An optional visible refresh applies only to a declared side-effect-free read with a fixed target. Display up to 100 rows per response with a truncation label. Do not follow response URLs or pagination fields automatically. Pin the same view beside the user's primary app. **Use as output** previews the selected scalar, or selected displayed fields of one row, as literal text. Explicit JSON null, an empty list, a missing field and an unavailable endpoint have different labels.
 
-If the target, credentials or field mapping changes, retain the old result only as labeled previous input until a new authorized read, except when the old binding changes or loses access, which clears it. Redirections outside the configured origin, an invalid certificate, or an unexpected response cannot receive the original credentials or be accepted as new destinations. Unsupported custom writes have a separately configured, manually reviewed action recipe.
+If the target, credentials or field mapping changes, retain the old result only as labeled previous input until a new authorized read, except when the old binding changes or loses access, which clears it. Stop on an invalid certificate or cross-origin redirect. Never forward credentials to the new origin. An unexpected response format leaves the last valid result labeled with its original time. Use a separately configured [Webhook action](webhook-action.md) for a supported write.
 
 ## Worked checks
 
 - Changing SKU from “PAPER-A4” to “PAPER-A3” leaves the old count labeled with A4 until Run succeeds. A returned value of zero displays **0 in stock**.
 - After a service renames a field from “available” to “onHand,” show **Field missing · edit mapping**, never a zero or a successful comparison.
 
-## Maintained records
+[HTTP method semantics](https://www.rfc-editor.org/rfc/rfc9110)
 
-[Integration index](../README.md) · [Shared behavior](../card-behavior.md) · [Connections](../connections-and-data.md) · [Delivery tracker](../../../maintainers/integration-cards.md) · [HTTP method semantics](https://www.rfc-editor.org/rfc/rfc9110)
+[Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

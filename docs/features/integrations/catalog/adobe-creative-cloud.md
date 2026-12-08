@@ -1,22 +1,16 @@
 # Adobe Creative Cloud · Brand library at hand
 
-**Proposed experience** · Dedicated provider window.
+*Proposed Browser recipe.*
 
-A designer needs the approved campaign assets alongside a slide deck. A contractor reviewing a client brief needs the exact Creative Cloud Library the client shared. This recipe binds a user-supplied Adobe Library link and a local descriptive label. It opens the authorized Adobe experience in a dedicated window or the system browser. Frame-specific video feedback belongs to the separate Frame.io card.
+A designer pins a client's approved brand assets beside a slide deck. Save the exact Adobe Library URL and a label that distinguishes the client. The compact face shows the label and **Open library**. Expanding or pinning opens that library in a dedicated Browser window. Adobe controls sign-in, previews, selection, downloading, and permission to edit. An OS handoff confirms only that the destination opened.
 
-## From tile to library
-
-Compact mode shows the local label and **Open library**. The destination host remains visible during setup. Saving a link does not request access, download a library, publish assets, or turn it into a public link. In the expanded or pinned window Adobe controls the actual asset names, previews, ordering, editability, invitation requests and sign-in. A designer can leave the library open beside the canvas and use Adobe's own supported asset actions. Summon never reports **Added to document** simply because it opened a library.
-
-A user who wants two client libraries pins two separately labelled cards. Reopening resumes the existing window when available. If the link is private, Adobe asks for the entitled account. For revoked links, blocked sign-in or a browser restriction, offer the same address in the system browser or **Replace destination**. The card never quietly substitutes another library of the same name.
+For revoked access, show Adobe's response. Offer **Open in system browser** if the provider blocks sign-in in Summon, or **Replace destination** if the link has changed. Asset names and contents remain inside the provider surface and have no composable output.
 
 ## Acceptance examples
 
-- An edit-capable owner and a view-only collaborator open the same shared link. Each sees the actions Adobe permits for that session.
-- Sharing a Summon board follows the shared recipe's destination sanitization and never grants library membership. A browser surface exposes no asset list or composable text output. Copying a particular asset or sharing a library requires an explicit action in Adobe.
+- A designer opens two separate client-library pins. Each resumes its own window and saved destination. The two pins use the normal shared Browser session.
+- An owner and a view-only contractor opening the same link see the actions Adobe grants each account. Exporting the Summon card cannot grant Adobe access. Links that grant access by possession stay local.
 
-[Adobe library sharing, permissions and public links](https://helpx.adobe.com/creative-cloud/apps/create-and-manage-libraries/manage-libraries/share-libraries.html)
+[Adobe library sharing and access](https://helpx.adobe.com/creative-cloud/apps/create-and-manage-libraries/manage-libraries/share-libraries.html)
 
-## Maintained records
-
-[Integration catalog](../README.md) · [Shared card behavior and platform rules](../card-behavior.md) · [Delivery and verification](../../../maintainers/integration-cards.md)
+[Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

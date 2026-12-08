@@ -1,26 +1,14 @@
-# Zapier · Trigger one approved Zap
+# Zapier · Submit one handoff to a Zap
 
-A marketer can add a submitted asset to a review workflow while looking at the creative. A team lead can send one approved handoff to a cross-app Zap without copying its fields into three tools.
+A marketer sends an approved asset to a review queue. A team lead uses the same form to hand off one customer record. Configure a [Webhook action](webhook-action.md) for one existing **Catch Hook** on an eligible Zapier plan. Keep the complete trigger URL on this device. Name the Zap, its organization and expected effects, and optionally link its history. The owner manages the automation and app grants in Zapier.
 
-## Set up the card
+The card shows **Prepare handoff** and its last receipt. Expand or pin it to review the fields, destination and any owner-described effects. **Trigger Zap** sends one top-level object. Reject a top-level array, which can start multiple runs. If the owner changes what the Zap does, its current setup can be inspected in Zapier before sending.
 
-Bind one existing active Webhooks by Zapier **Catch Hook** for an eligible Zapier plan. Its complete trigger URL is a local secret. Name the Zap, owning organization, expected downstream effects and form fields. Optionally save the owner’s ordinary Zap or history page for inspection. Account access, app grants and the automation itself stay in Zapier. The workflow owner can change them after this card is configured.
+A successful hook reply displays **Received by Zapier** and its time. **Use as output** offers only that time and receipt state. **Open Zap history** is where the user checks whether a run was delayed, filtered, held or failed.
 
-## Using the card
+- A hook is acknowledged at 10:02 and its Zap starts minutes later. The receipt can satisfy a Macro step requiring submission. A downstream delivery still needs its own confirmation.
+- A recently disabled Zap can briefly return success. A timeout can also leave delivery uncertain. Neither condition authorizes a replay.
 
-The tile identifies its specific workflow with **Prepare handoff** and the last dated receipt. Expand to review one set of typed values, its intended destinations, and any owner-supplied description of effects. If the user cannot identify what they are invoking, open the linked Zap for inspection. **Trigger Zap** sends exactly one top-level object for this handoff. Keep credentials and private URLs out of the preview and composition. Reject an accidental top-level array, which can initiate multiple Zap runs. Pin the receipt while the Zap runs elsewhere.
+[Catch Hook](https://help.zapier.com/hc/en-us/articles/8496288690317-Trigger-Zaps-from-webhooks) · [Delayed processing](https://help.zapier.com/hc/en-us/articles/29972220283789-Webhooks-by-Zapier-rate-limits) · [Array behavior](https://help.zapier.com/hc/en-us/articles/39349960317581-Unexpected-multiple-runs-for-a-single-webhook) · [Zap history](https://help.zapier.com/hc/en-us/articles/8496291148685-View-and-manage-your-Zap-history)
 
-## Output and exceptions
-
-A successful webhook reply shows **Received by Zapier**. A webhook alone cannot prove that an enabled Zap executed or that a later message or file was delivered. **Open Zap history** lets the user inspect actual runs, filters, delays, held tasks and failed steps in the owner’s account. A rate-limited or unavailable hook shows the reported state. An ambiguous timeout offers inspection before an explicit retry. **Use as output** offers submission time and the receipt state only. The receipt can satisfy a Macro step requiring submission, never one requiring a downstream result.
-
-## Worked checks
-
-- Zapier acknowledges a hook during heavy load. The card shows receipt time, even if the Zap begins minutes later.
-- The Zap was recently turned off. A rejection prompts checking its state. Even if Zapier briefly returns success, the card still makes only the receipt claim. Reopening the board never replays the handoff.
-
-## Maintained records
-
-[Integration catalog and delivery status](../README.md) · [Shared card behavior](../card-behavior.md) · [Delivery tracker](../../../maintainers/integration-cards.md)
-
-[Catch Hook setup](https://help.zapier.com/hc/en-us/articles/8496288690317-Trigger-Zaps-from-webhooks) · [Delayed processing](https://help.zapier.com/hc/en-us/articles/29972220283789-Webhooks-by-Zapier-rate-limits) · [Array behavior](https://help.zapier.com/hc/en-us/articles/39349960317581-Unexpected-multiple-runs-for-a-single-webhook) · [Zap history](https://help.zapier.com/hc/en-us/articles/8496291148685-View-and-manage-your-Zap-history)
+[Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

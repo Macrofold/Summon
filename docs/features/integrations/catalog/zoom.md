@@ -19,8 +19,6 @@ A participant invitation pasted into a card never acquires host rights through i
 - A host and guest save the same meeting. Only the authorized host sees Start. Both see their own acting identity.
 - Dismiss a waiting-room window after the handoff. Summon displays no claim of admission or live recording.
 
-## Maintained records
+[Zoom Meetings API, host and participant launch URLs](https://developers.zoom.us/docs/api/meetings/)
 
-Proposed behavior for macOS App Store, macOS Direct, and Windows. [Integration catalog](../README.md) · [Shared card behavior](../card-behavior.md) · [Delivery and verification](../../../maintainers/integration-cards.md).
-
-Provider documentation · [Zoom Meetings API, host and participant launch URLs](https://developers.zoom.us/docs/api/meetings/).
+[Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

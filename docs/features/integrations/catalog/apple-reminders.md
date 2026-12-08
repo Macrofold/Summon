@@ -19,8 +19,6 @@ A date-only reminder becomes overdue after the local date ends. A timed reminder
 - Add `Bring permission form` due Friday with no time. The card never creates a midnight alarm.
 - Complete this week’s recurring handoff. The receipt references that occurrence. The next occurrence is shown only if returned by Reminders.
 
-## Maintained records
+[Event and reminder access](https://developer.apple.com/documentation/eventkit/ekeventstore) · [Reminder fields](https://developer.apple.com/documentation/eventkit/ekreminder) · [Reminders and iCloud](https://support.apple.com/guide/icloud/set-up-reminders-mmbf52194b5a/icloud)
 
-Proposed behavior for macOS App Store, macOS Direct, and Windows. [Integration catalog](../README.md) · [Shared card behavior](../card-behavior.md) · [Delivery and verification](../../../maintainers/integration-cards.md).
-
-Provider documentation · [Event and reminder access](https://developer.apple.com/documentation/eventkit/ekeventstore) · [Reminder fields](https://developer.apple.com/documentation/eventkit/ekreminder) · [Reminders and iCloud](https://support.apple.com/guide/icloud/set-up-reminders-mmbf52194b5a/icloud).
+[Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

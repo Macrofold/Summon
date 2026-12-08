@@ -15,6 +15,6 @@ A timeout after delivery leaves **Outcome unknown** with the submitted fields an
 - The HTTP reply says accepted and the printer is offline. The card displays **Accepted by Print queue**. The user can open the queue to track production.
 - A shared template sent to a colleague has labels for asset and quantity. The endpoint secret and past asset values are absent. It cannot run until the colleague binds and confirms their destination.
 
-## Maintained records
+[HTTP response semantics](https://www.rfc-editor.org/rfc/rfc9110)
 
-[Integration index](../README.md) · [Shared behavior](../card-behavior.md) · [Composition and actions](../composition-and-actions.md) · [Delivery tracker](../../../maintainers/integration-cards.md) · [HTTP response semantics](https://www.rfc-editor.org/rfc/rfc9110)
+[Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

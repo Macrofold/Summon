@@ -1,6 +1,6 @@
 # Dropbox · Reach the right client deliverable
 
-**Proposed experience** · Native integration.
+*Proposed native card.*
 
 A freelancer pins a client's delivery folder beside a design app to find the current handoff file. A producer needs the existing team review link to a cut without issuing a new invitation. Select a Dropbox account, team context if applicable, then a folder or individual file. Show the folder breadcrumb so duplicate client or project names stay distinguishable.
 
@@ -17,6 +17,4 @@ Compact mode shows the bound file, or a folder and the selected child. Expanding
 
 [Dropbox sharing and visibility](https://docs.dropboxapi.com/dropbox-api/docs/sharing) · [Team file access](https://developers.dropbox.com/en-us/dbx-team-files-guide)
 
-## Maintained records
-
-[Integration catalog](../README.md) · [Shared card behavior and platform rules](../card-behavior.md) · [Delivery and verification](../../../maintainers/integration-cards.md)
+[Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

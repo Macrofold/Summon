@@ -4,11 +4,11 @@ A parent with school and work schedules already on the Mac wants to glance at bo
 
 ## Set up and summon
 
-On macOS App Store or Direct, choose **Agenda on this Mac**. Explain that Apple requires full Calendar access to read events. Summon uses the selected calendars for this read-only recipe. Request the OS grant only after the user chooses Connect. Group calendars by account/source, with an explicit selection for each calendar. Default to the system time zone and current local day. Compact shows the next ongoing or upcoming timed event, or **Choose meeting** on a tie.
+On either macOS edition, choose **Agenda on this Mac**. Reading events requires Apple’s full Calendar access grant. Explain it on Connect, then let the user select calendars grouped by source account. This recipe only reads those calendars. Default to the current day and system time zone. The face shows the next eligible timed event. [Agenda rules](upcoming-meetings.md#agenda-rules) govern conflicts, all-day entries, guest links and occurrence selection.
 
 ## Work in the card
 
-Expand or pin to see timed events sorted chronologically, with a separate all-day section and source calendar labels. A supported conference URL attached to the event offers a provider-labeled open action. For an ambiguous URL show **Open link** with the host name. Only event title, displayed start/end with zone, and permitted location are eligible for **Use as output**. Changes and recurring-series edits go to Calendar. Dates come from the selected occurrence, including individual exceptions. The timestamp reports when Summon last read the Mac’s calendar store. Remote synchronization is controlled by the account on that device.
+Expand or pin to see calendar labels and times. A recognized conference URL attached to the event opens its provider. Show other event URLs as **Open link** with their host name. **Use as output** offers title, displayed start/end with zone, and permitted location. Changes to the event go to Calendar. The timestamp measures the last read from the Mac’s calendar store. Apple and the account provider control when remote changes reach it.
 
 ## When the situation changes
 
@@ -19,8 +19,6 @@ If access is denied, provide **Open Calendar** and a route to the Mac’s permis
 - Two accounts have `Family`. Selecting one never reveals events from the other, even if their names later change.
 - Read yesterday’s locally stored agenda on a disconnected Mac. Report the local read and do not claim remote freshness.
 
-## Maintained records
+[Apple calendar access](https://developer.apple.com/documentation/eventkit/accessing-the-event-store) · [Calendar on iCloud.com](https://support.apple.com/en-euro/guide/icloud/mmd67283e4/icloud)
 
-Proposed behavior for macOS App Store, macOS Direct, and Windows. [Integration catalog](../README.md) · [Shared card behavior](../card-behavior.md) · [Delivery and verification](../../../maintainers/integration-cards.md).
-
-Provider documentation · [Apple calendar access](https://developer.apple.com/documentation/eventkit/accessing-the-event-store) · [Calendar on iCloud.com](https://support.apple.com/en-euro/guide/icloud/mmd67283e4/icloud).
+[Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

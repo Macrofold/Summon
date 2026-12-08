@@ -19,8 +19,6 @@ Slide numbers change with reordering. Preview shows current position after refre
 - Deck slide 3 becomes slide 6. The pinned cue remains on the same slide and updates to `6` after refresh.
 - The speaker clicks Next while a colleague presents. The colleague’s slideshow stays on its current slide.
 
-## Maintained records
+[Slide thumbnails](https://developers.google.com/workspace/slides/api/reference/rest/v1/presentations.pages/getThumbnail) · [Speaker notes](https://developers.google.com/workspace/slides/api/guides/notes)
 
-Proposed behavior for macOS App Store, macOS Direct, and Windows. [Integration catalog](../README.md) · [Shared card behavior](../card-behavior.md) · [Delivery and verification](../../../maintainers/integration-cards.md).
-
-Provider documentation · [Slide thumbnails](https://developers.google.com/workspace/slides/api/reference/rest/v1/presentations.pages/getThumbnail) · [Speaker notes](https://developers.google.com/workspace/slides/api/guides/notes).
+[Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

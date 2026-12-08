@@ -19,8 +19,6 @@ An unavailable shortcut target leaves the shortcut identifiable but disables its
 - Two assets named `logo.svg` appear in different shared drives. Opening one uses its displayed drive and identity.
 - A legal file has viewer access and restricted download. Open still works, with no offered download route.
 
-## Maintained records
+[File search](https://developers.google.com/workspace/drive/api/guides/search-files) · [Shared drives and shortcuts](https://developers.google.com/workspace/drive/api/guides/about-shareddrives) · [Drive capabilities](https://developers.google.com/workspace/drive/api/reference/rest/v3/drives)
 
-Proposed behavior for macOS App Store, macOS Direct, and Windows. [Integration catalog](../README.md) · [Shared card behavior](../card-behavior.md) · [Delivery and verification](../../../maintainers/integration-cards.md).
-
-Provider documentation · [File search](https://developers.google.com/workspace/drive/api/guides/search-files) · [Shared drives and shortcuts](https://developers.google.com/workspace/drive/api/guides/about-shareddrives) · [Drive capabilities](https://developers.google.com/workspace/drive/api/reference/rest/v3/drives).
+[Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

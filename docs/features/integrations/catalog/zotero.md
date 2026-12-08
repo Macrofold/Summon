@@ -1,6 +1,6 @@
 # Zotero · Cite the source while the paragraph is fresh
 
-**Proposed experience** · Native integration.
+*Proposed native card.*
 
 A student needs a bibliography entry while writing a paper. A researcher reviewing a slide wants to open the precise edition behind a claim. Connect a personal or accessible group library, optionally choose a collection, and choose a citation style and locale. The card starts in bibliographic-item search. Show the library and collection beside the search field, especially when public and private libraries have similar names.
 
@@ -17,6 +17,4 @@ Compact mode shows a search field and the selected item's author, year and title
 
 [Zotero Web API v3](https://www.zotero.org/support/dev/web_api/v3/start) · [Bibliographic formats and styles](https://www.zotero.org/support/dev/web_api/v3/basics)
 
-## Maintained records
-
-[Integration catalog](../README.md) · [Shared card behavior and platform rules](../card-behavior.md) · [Delivery and verification](../../../maintainers/integration-cards.md)
+[Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

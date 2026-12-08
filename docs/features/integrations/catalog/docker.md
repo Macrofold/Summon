@@ -19,8 +19,6 @@ A service tile shows project, service, running/total instance count and health i
 - A Compose rebuild replaces the web container. The service pin shows the replacement on refresh. A container-specific pin identifies the original as gone.
 - In the App Store edition the same shared card preserves its saved target, offers the Desktop handoff and does not request socket access.
 
-## Maintained records
-
-[Integration catalog and delivery status](../README.md) · [Shared card behavior](../card-behavior.md) · [Delivery tracker](../../../maintainers/integration-cards.md)
-
 [Docker Desktop Containers view](https://docs.docker.com/desktop/use-desktop/container/) · [Docker daemon access](https://docs.docker.com/engine/security/protect-access/)
+
+[Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

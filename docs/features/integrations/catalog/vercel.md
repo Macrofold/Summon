@@ -19,8 +19,6 @@ The tile shows branch, environment, revision if reported, build state and last c
 - A new branch build fails while an earlier one is ready. Clicking **Open previous preview** opens the earlier revision with its label intact.
 - A teammate follows a protected link without permission. They receive Vercel’s sign-in or access screen. Copying the link does not make the preview public.
 
-## Maintained records
-
-[Integration catalog and delivery status](../README.md) · [Shared card behavior](../card-behavior.md) · [Delivery tracker](../../../maintainers/integration-cards.md)
-
 [Vercel deployments](https://vercel.com/docs/rest-api/deployments/list-deployments)
+
+[Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

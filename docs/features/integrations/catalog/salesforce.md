@@ -1,6 +1,6 @@
 # Salesforce · Opportunity briefing and next-step capture
 
-**Proposed experience** · Native integration.
+*Proposed native card.*
 
 A seller pins an opportunity beside a demo and needs the agreed next step captured before joining another call. A sales engineer checks which account and opportunity a follow-up belongs to when several deals are open. Connect a Salesforce organization, visibly mark sandbox or production, then choose a record the user can read. Support Account, Contact and Opportunity as briefing targets.
 
@@ -17,6 +17,4 @@ The compact tile displays object type, name and one chosen accessible field, suc
 
 [Salesforce relationship fields](https://developer.salesforce.com/docs/platform/object-reference/guide/field-types.html) · [Task fields](https://developer.salesforce.com/docs/platform/field-reference/references/field-reference/salesforce-field-reference-task.html)
 
-## Maintained records
-
-[Integration catalog](../README.md) · [Shared card behavior and platform rules](../card-behavior.md) · [Delivery and verification](../../../maintainers/integration-cards.md)
+[Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

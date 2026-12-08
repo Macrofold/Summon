@@ -69,7 +69,7 @@ Each entry opens a dedicated design page with the card's job, setup, surfaces, a
 | [Adobe Creative Cloud](adobe-creative-cloud.md) | Keep an authorized brand library in a dedicated provider window. |
 | [Frame.io](frame-io.md) | Review a note against the exact cut and frame beside the editor. |
 | [Loom](loom.md) | Open the recorder or an authorized video in the appropriate provider surface. |
-| [Spotify](spotify.md) | Reach a focus playlist or control a selected eligible playback device. |
+| [Spotify](spotify.md) | Open a focus playlist in Spotify. Native playback controls require separate eligibility. |
 | [OBS Studio](obs-studio.md) | Preview a scene or start and stop the explicitly selected local recorder. |
 | [Twitch](twitch.md) | Check a channel's provider-reported broadcast state independently of local streaming software. |
 | [Steam](steam.md) | Pin a chosen game's visible achievement progress over a play session. |
@@ -95,7 +95,7 @@ Each entry opens a dedicated design page with the card's job, setup, surfaces, a
 | --- | --- |
 | [GitHub](github.md) | Inspect requested reviews and checks for the exact pull request and revision. |
 | [GitLab](gitlab.md) | See merge requests and pipelines in the correct hosted or self-managed instance. |
-| [Postman](postman.md) | Run a supported saved request or open it in Postman with its native dependencies. |
+| [Postman](postman.md) | Pin a saved request, run a compatible plain JSON read, or open the original in Postman. |
 | [Database queries](database-query.md) | Run parameterized PostgreSQL, MySQL or SQLite reads in a native result grid. |
 | [Docker](docker.md) | Inspect a selected local service or container and open Docker Desktop for logs or restarts. |
 | [Local service health](local-service-health.md) | Check one named local development endpoint and its expected response. |

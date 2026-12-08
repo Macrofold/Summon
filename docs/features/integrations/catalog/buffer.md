@@ -1,6 +1,6 @@
 # Buffer · Put a draft in the correct social account
 
-**Proposed experience** · Native integration.
+*Proposed native card.*
 
 A founder writes an announcement beside a product demo and saves it for review in the company's Buffer channel. A community manager wants a separate variant for their personal account without accidentally publishing as the company. Bind one Buffer organization and one connected social channel per card. Show the network, account handle and channel name so similarly named profiles stay distinguishable.
 
@@ -17,6 +17,4 @@ Scheduling, queueing, posting now, attaching assets and cross-posting use Buffer
 
 [Buffer draft-post behavior](https://developers.buffer.com/examples/create-draft-post.html)
 
-## Maintained records
-
-[Integration catalog](../README.md) · [Shared card behavior and platform rules](../card-behavior.md) · [Delivery and verification](../../../maintainers/integration-cards.md)
+[Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

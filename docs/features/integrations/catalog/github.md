@@ -19,8 +19,6 @@ The tile shows repository, queue name and count from the last complete refresh, 
 - A second push lands during review. The card shows the new revision and cannot label it green using the first revision’s checks.
 - A reviewer receives no requests in the selected repository. A successful refresh shows an empty queue. Revoked access instead asks them to reconnect or choose a permitted repository.
 
-## Maintained records
-
-[Integration catalog and delivery status](../README.md) · [Shared card behavior](../card-behavior.md) · [Delivery tracker](../../../maintainers/integration-cards.md)
-
 [GitHub pull requests](https://docs.github.com/en/rest/pulls/pulls) · [Check runs](https://docs.github.com/en/rest/checks/runs)
+
+[Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

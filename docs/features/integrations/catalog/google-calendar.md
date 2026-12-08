@@ -4,23 +4,17 @@ A parent checks whether school pickup overlaps the next call without exposing th
 
 ## Set up and summon
 
-Choose a Google account, one or more accessible calendars and the display time zone (device time by default). Use **Agenda** for the current day or **Next meeting** for the first current or future timed meeting on the selected day. The compact face names the event and local start time. Ongoing events show their end time. A same-time collision offers **Choose meeting**. All-day entries remain in a separate row and never displace the join button.
+Choose a Google account, calendars and display time zone (device time by default). **Agenda** opens the current local day. **Next meeting** shows the first eligible timed occurrence that day with its title and start time, or the end time for an ongoing meeting. Expand or pin either view. [Agenda rules](upcoming-meetings.md#agenda-rules) govern overlaps, recurrence exceptions, duplicate invitations, all-day entries and private holds.
 
 ## Work in the card
 
-Expand or pin the agenda. Events sort by start time, then calendar name and event identity for stable ties. Include only the selected calendars. A join button requires an explicit conferencing entry on that occurrence. Label it **Join in Meet**, **Join in Zoom**, or with the recognized provider. An event with several entry points offers the available video, phone and other options separately. Calendar can hand a meeting to its provider without a second connected account. Standalone meeting cards add provider-specific controls. **Use as output** offers selected title, local start/end including zone, or event link.
-
-## When the situation changes
-
-Honor recurrence exceptions and cancellations. An invitation the user has declined stays out of Next meeting. Hidden details render as **Busy** with duration and no join action. When two calendars show apparent copies, combine only when their provider event/occurrence identity and access-safe details match. A text URL in a description remains an ordinary link. Changes to the schedule in Google appear on the next authorized refresh.
+When the occurrence includes Google’s conference entry points, show **Join in Meet**, **Join in Zoom** or the identified provider. Offer video, phone or other entry points explicitly when several exist. Joining requires no separate provider account in Summon. Open the selected event in Calendar for scheduling or links the organizer wrote in its description. **Use as output** offers the permitted title, start/end including zone or event link. Free/busy-only access provides **Busy** and times only.
 
 ## Acceptance examples
 
 - The series is at 9 a.m. but Thursday moved to 10 a.m. Thursday shows at 10, using its own conference details.
 - A private family hold overlaps a work call. Show the conflict and **Busy** while the work call keeps its own Join action.
 
-## Maintained records
+[Recurring events](https://developers.google.com/workspace/calendar/api/guides/recurringevents) · [Calendar access roles](https://developers.google.com/workspace/calendar/api/v3/reference/calendarList/list) · [Conference details](https://developers.google.com/workspace/calendar/api/guides/create-events)
 
-Proposed behavior for macOS App Store, macOS Direct, and Windows. [Integration catalog](../README.md) · [Shared card behavior](../card-behavior.md) · [Delivery and verification](../../../maintainers/integration-cards.md).
-
-Provider documentation · [Recurring events](https://developers.google.com/workspace/calendar/api/guides/recurringevents) · [Calendar access roles](https://developers.google.com/workspace/calendar/api/v3/reference/calendarList/list) · [Conference details](https://developers.google.com/workspace/calendar/api/guides/create-events).
+[Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

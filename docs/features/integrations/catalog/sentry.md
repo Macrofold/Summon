@@ -19,8 +19,6 @@ Compact shows the most recent matching groups and last checked time. Each row sh
 - A pinned group has no events in the selected time window. Its historical existence stays separate from the window’s event count.
 - An organization has no unresolved issues matching the filters. The empty message lists the filters. A permission error leaves the card in an access state.
 
-## Maintained records
-
-[Integration catalog and delivery status](../README.md) · [Shared card behavior](../card-behavior.md) · [Delivery tracker](../../../maintainers/integration-cards.md)
-
 [Sentry organization issue search](https://docs.sentry.io/api/events/list-an-organizations-issues/) · [Events and issues](https://docs.sentry.io/api/events/)
+
+[Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

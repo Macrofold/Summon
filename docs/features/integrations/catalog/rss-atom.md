@@ -19,8 +19,6 @@ An Atom ID or RSS GUID identifies an item across updates. Treat it as an opaque 
 - A journal uses a URN as its Atom ID. The reader uses the article link and never tries to open the URN as a website.
 - A podcast publishes an MP3 enclosure beside an abstract. The article appears without downloading audio or starting playback.
 
-## Maintained records
+[RSS 2.0](https://www.rssboard.org/rss-specification) · [Atom, RFC 4287](https://www.rfc-editor.org/rfc/rfc4287)
 
-Proposed behavior for macOS App Store, macOS Direct, and Windows. [Integration catalog](../README.md) · [Shared card behavior](../card-behavior.md) · [Delivery and verification](../../../maintainers/integration-cards.md).
-
-Provider documentation · [RSS 2.0](https://www.rssboard.org/rss-specification) · [Atom, RFC 4287](https://www.rfc-editor.org/rfc/rfc4287).
+[Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

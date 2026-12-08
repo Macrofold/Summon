@@ -19,8 +19,6 @@ The compact view shows project path, merge request title or branch, pipeline sta
 - Two projects each have MR !17. Opening a card for the second project resolves only its !17.
 - A previous pipeline passed but the current revision has no pipeline. Show **No pipeline reported for this revision**. Selecting the previous pipeline reveals its own commit.
 
-## Maintained records
-
-[Integration catalog and delivery status](../README.md) · [Shared card behavior](../card-behavior.md) · [Delivery tracker](../../../maintainers/integration-cards.md)
-
 [GitLab merge requests](https://docs.gitlab.com/api/merge_requests/) · [Pipelines](https://docs.gitlab.com/api/pipelines/)
+
+[Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

@@ -1,26 +1,11 @@
 # Anthropic · Claude with the evidence beside it
 
-A researcher compares competing explanations using two supplied documents. A writer can pin Claude’s editorial notes beside a manuscript while revising the original themselves.
+A researcher pins Claude's comparison of two contracts beside the source documents. A writer can use the same layout for editorial notes on a manuscript.
 
-## Set up the card
+Bind an Anthropic API model, attach the chosen documents and enable source citations when the model and format support them. The result shows the provider's citation labels in the answer. Opening a citation returns to the supplied document version and location when available. If its version is gone, keep the citation text and label its source unavailable. A run requiring citations waits for compatible inputs or the user's choice to proceed without citations.
 
-Choose **Anthropic API** in AI & Agents and bind an accessible Claude model. In an AI Task, define the question and select document inputs. Enable document citations if the chosen model and document format support them. Claude Code uses its own local login, project and permission controls. The Claude website opens in a Browser card with its own history.
-
-## Using the card
-
-Compact shows the recurring job and run state. Expand the answer to follow citation markers to a specific supplied document and location when provided. Give equal filenames distinct source labels before sending. Pin the result while checking quoted passages. Follow-up questions stay in the explicitly opened session. Selecting a different document set starts a fresh task run with the new source list.
-
-## Output and exceptions
-
-The final Markdown answer includes human-readable citation labels where returned. A source label must resolve to the same version supplied for the run. When that version is no longer accessible, keep the citation text and label the original unavailable. Do not turn a provider refusal, token cutoff or a partial response into a completed evidence summary.
-
-## Worked checks
-
-- The user asks about two contracts both named Agreement.pdf. Each citation opens its own attachment or identifies the unavailable version.
-- If a required citation mode cannot be used with a chosen document, stop before submission and offer to change inputs or explicitly run without citations.
-
-## Maintained records
-
-[Integration catalog and delivery status](../README.md) · [Shared card behavior](../card-behavior.md) · [Delivery tracker](../../../maintainers/integration-cards.md) · [AI & Agents](../../ai/ai-models-and-agent-settings.md) · [AI Task](../../ai/ai-task-cards.md)
+For two files named Agreement.pdf, show separate labels before Run and preserve those identities in the answer. A changed document set starts a fresh run. Claude Code uses the local agent login and permission controls. The Claude website keeps its own conversation history in a Browser card.
 
 [Claude Messages](https://platform.claude.com/docs/en/api/messages) · [Document citations](https://platform.claude.com/docs/en/build-with-claude/citations)
+
+[AI Task](../../ai/ai-task-cards.md) · [Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

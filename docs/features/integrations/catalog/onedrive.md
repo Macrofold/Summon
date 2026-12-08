@@ -1,6 +1,6 @@
 # OneDrive · Keep one team's working folder close
 
-**Proposed experience** · Native integration.
+*Proposed native card.*
 
 An analyst pins the finance team's forecast folder while presenting. A student wants the current syllabus file in their personal drive. Choose the Microsoft account and the specific drive or accessible SharePoint document library, then a folder or file. The saved card shows the account and drive, including when two tenants both call their library **Documents**.
 
@@ -17,6 +17,4 @@ Compact mode shows the file title or the chosen folder and selected item. Expand
 
 [Drive item and web URL](https://learn.microsoft.com/en-us/graph/api/resources/driveitem) · [Preview constraints](https://learn.microsoft.com/en-us/graph/api/driveitem-preview?view=graph-rest-1.0)
 
-## Maintained records
-
-[Integration catalog](../README.md) · [Shared card behavior and platform rules](../card-behavior.md) · [Delivery and verification](../../../maintainers/integration-cards.md)
+[Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

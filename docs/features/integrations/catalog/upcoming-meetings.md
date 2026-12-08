@@ -4,21 +4,28 @@ A seller wants one reliable **Join** button beside a pinned talk track. A leader
 
 ## Build the agenda
 
-Select calendars individually from connected Google Calendar, Outlook Calendar or Apple Calendar on a supported Mac. The initial range is the rest of today plus tomorrow, in the device's current time zone. An expanded date picker can show another day. Each source has an account label and inclusion toggle. Show time, source and local date. All-day entries appear separately. Declined and cancelled occurrences are excluded by default. A scheduled appointment without conference information still appears, with a location or **No join link**. Free/busy-only sources yield **Busy** and times, with no inferred title, participants or link.
+Select one or more Google or Outlook calendars, or any authorized calendars on this Mac. The combined view defaults to the rest of today plus tomorrow in device time. Expand to select another date. Show the source account and calendar for every entry.
 
-When calendars identify the same recurring event occurrence by a common event identifier and original occurrence start, combine its listings and expose the underlying sources. Retain distinct rows for separate occurrences, uncertain matches, or conflicting current times or conference destinations. Two different calendar entries called “Weekly sync” at 10 AM remain separate. Use the latest per-source occurrence and its exceptions in preference to a recurring series template. Keep a moved meeting at its new time, with its originating occurrence identity.
+### Agenda rules
+
+The combined card and individual calendar cards use the same rules for eligible occurrences, conflicts and guest links:
+
+- Display timed occurrences in start order and all-day entries separately on their source calendar dates. An exception overrides the series time and conferencing details. Known cancellations and declined invitations are excluded from the next meeting.
+- Show an ongoing timed event first, otherwise the earliest upcoming event within the selected range. Multiple ongoing events or a tie for the next start time show **Choose meeting**. Later overlaps remain visible in the agenda. A selected row stays selected as time passes.
+- Combine cross-calendar copies only when a common event identity (and original occurrence start for a series), current time, visible details and conference destination agree. Keep the underlying calendar labels. Different rooms, ambiguous identity and mismatched access remain separate. A free/busy block shows only **Busy** and times.
+- A provider-identified participant link on a selected occurrence is a guest handoff. Several supported join methods get a chooser. With no conference, show its location if visible or **Open event**. An arbitrary link in the description can be opened in the event itself.
 
 ## In the moment
 
-The compact face shows the first ongoing timed meeting, otherwise the earliest upcoming timed meeting. Sort ties by start then source order chosen in setup. Overlaps display **Choose meeting (2)** and the options instead of opening a guessed room. A unique, current meeting with one provider-identified attendee link gets **Join**. Several entry methods open a labeled chooser. A candidate whose own source has not refreshed in this visible session, is stale, or failed reads **Check meeting** and offers refresh before handoff. If another source failed, show the partial-agenda warning and require explicit selection of a fresh occurrence before joining it. If the user cannot refresh, they may deliberately open the original calendar event with its last-checked time. Never extract the first arbitrary URL in the event description as a conferencing link.
+The guest handoff follows the same freshness rule on every calendar card. Pin the next meeting or the expanded day. A unique meeting with one known participant link offers **Join** directly, including on reopening the HUD. Show the time it was last checked. If refresh fails, keep an authorized previously loaded link on that specific occurrence with the offline or stale label and offer **Refresh**. Known cancellation, revoked access or an expired credential disables this action. If another calendar failed, label the list **Partial**. The compact face offers **Choose meeting** so an incomplete list cannot pick the room for the user.
 
-Pin the next meeting or expanded day agenda. A selected meeting remains selected as time advances. Clicking **Open event** preserves occurrence, calendar and account. **Start as host** is available only through the Zoom recipe's verified host action. Joining never starts a recorder. **Open recorder** identifies the chosen app and keeps its independent permission, confirmation and status. **Use as output** offers selected event title, start/end with time zone and source calendar label when the provider permits. Join credentials, attendee lists and dial-in codes are excluded.
+**Open event** opens the selected occurrence in its calendar. **Start as host** belongs to Zoom’s verified host action. **Open recorder** launches the selected provider separately. **Use as output** offers the selected title, start/end with zone and calendar label where permitted. Guest links, dial-in credentials and attendee lists stay out of composition.
 
 ## Worked checks
 
 - A recurring call moves from 11:00 to 11:30 across a daylight-saving transition. The next refresh shows the changed occurrence once at its correct local time. A duplicate invitation on another calendar with a conflicting time remains visible for resolution.
 - An inaccessible work calendar and a healthy family calendar are both selected. Mark the agenda **Partial · work calendar unavailable**. Preserve the healthy list, but the user first chooses its specific event before opening a room. A failed source cannot establish an empty day.
 
-## Maintained records
+[Google Calendar](google-calendar.md) · [Outlook Calendar](outlook-calendar.md) · [Apple Calendar](apple-calendar.md) · [Zoom](zoom.md) · [Granola](granola.md)
 
-[Integration index](../README.md) · [Shared card behavior](../card-behavior.md) · [Google Calendar](google-calendar.md) · [Outlook Calendar](outlook-calendar.md) · [Apple Calendar](apple-calendar.md) · [Zoom](zoom.md) · [Granola](granola.md) · [Delivery tracker](../../../maintainers/integration-cards.md)
+[Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

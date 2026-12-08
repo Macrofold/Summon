@@ -1,6 +1,6 @@
 # OBS Studio · Preview a scene and control a recording
 
-**Proposed experience** · Native control of an explicitly connected OBS instance.
+*Proposed native card for an explicitly connected OBS instance.*
 
 A streamer wants to know which scene viewers actually see before cutting to a break. A tutorial author needs to start and later stop a local recording without exposing the OBS control window. Connect explicitly to an OBS instance the user controls. Name the device and choose scenes from its current collection. Store the local connection on this device. Imported cards ask for a fresh connection.
 
@@ -17,6 +17,4 @@ Starting a recording requires an explicit user action with the target OBS instan
 
 [OBS remote control](https://obsproject.com/kb/remote-control-guide) · [OBS control protocol](https://github.com/obsproject/obs-websocket/blob/master/docs/generated/protocol.md)
 
-## Maintained records
-
-[Integration catalog](../README.md) · [Shared card behavior and platform rules](../card-behavior.md) · [Delivery and verification](../../../maintainers/integration-cards.md)
+[Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

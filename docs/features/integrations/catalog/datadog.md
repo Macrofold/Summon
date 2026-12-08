@@ -19,8 +19,6 @@ The tile shows provider-reported status, named monitor or filter and last refres
 - The global monitor alerts but the pinned region is OK. Show the region’s status and label any separate aggregate.
 - The monitor was muted during a deploy and is still in alert. Show both **Alert** and **Muted**. Missing data never becomes a zero reading.
 
-## Maintained records
-
-[Integration catalog and delivery status](../README.md) · [Shared card behavior](../card-behavior.md) · [Delivery tracker](../../../maintainers/integration-cards.md)
-
 [Datadog monitor capabilities and site selection](https://docs.datadoghq.com/api/latest/monitors/)
+
+[Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

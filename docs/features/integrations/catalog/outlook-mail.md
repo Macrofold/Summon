@@ -8,7 +8,7 @@ Select an Outlook account and **Folder** or **Compose draft**. A shared mailbox 
 
 ## Work in the card
 
-Select a message for **Reply** or **Reply all**. A composer presents From, To, Cc, subject and editable body. **Save draft to Outlook** and **Send reviewed draft** have distinct effects. Where the sender is delegated, identify the sending identity and any provider-reported on-behalf-of identity. Full HTML formatting and attachments open the saved draft in Outlook. **Use as output** selects the subject or highlighted text from the chosen message. A provider-accepted send displays **Submitted to Outlook**. Delivery and read confirmation require independent provider evidence.
+Select a message for **Reply** or **Reply all**. The composer shows From, To, Cc, any Bcc recipients, subject and editable body. Reply all never introduces hidden recipients. Native previews omit remote images. **Save draft to Outlook** and **Send reviewed draft** have distinct effects. Where the sender is delegated, identify the sending identity and any provider-reported on-behalf-of identity. Full HTML formatting and attachments open the saved draft in Outlook. **Use as output** selects the subject or highlighted text from the chosen message. A provider-accepted send displays **Submitted to Outlook**. Delivery and read confirmation require independent provider evidence.
 
 ## When the situation changes
 
@@ -19,8 +19,6 @@ Read access to a shared mailbox does not imply Send As or Send on Behalf permiss
 - Compose from `support@company` while signed in as `alex@company`. If delegated send fails, no mail goes from Alex as a fallback.
 - A colleague replies while the draft is open. The original target remains visible and recipients do not silently change.
 
-## Maintained records
+[Create, send and process Outlook messages](https://learn.microsoft.com/en-us/graph/outlook-create-send-messages) · [Send a draft](https://learn.microsoft.com/en-us/graph/api/message-send?view=graph-rest-1.0)
 
-Proposed behavior for macOS App Store, macOS Direct, and Windows. [Integration catalog](../README.md) · [Shared card behavior](../card-behavior.md) · [Delivery and verification](../../../maintainers/integration-cards.md).
-
-Provider documentation · [Create, send and process Outlook messages](https://learn.microsoft.com/en-us/graph/outlook-create-send-messages) · [Send a draft](https://learn.microsoft.com/en-us/graph/api/message-send?view=graph-rest-1.0).
+[Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

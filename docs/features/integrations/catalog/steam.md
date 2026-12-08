@@ -1,6 +1,6 @@
 # Steam · Track one game's achievements without leaving it
 
-**Proposed experience** · Native integration.
+*Proposed native card.*
 
 A completionist wants a particular achievement pinned beside their game. A co-op group comparing progress needs to distinguish “still locked” from a friend's private profile. Choose a Steam game and an authorized or publicly accessible player profile. Confirm the account and game together. If native statistics are unavailable, retain a user-selected Steam Community or Store destination as a handoff. The card never requires a publisher's secret to be supplied by a player.
 
@@ -17,6 +17,4 @@ Compact mode shows one chosen achievement and the last observed locked or unlock
 
 [Steam game schemas and player achievements](https://partner.steamgames.com/doc/webapi/ISteamUserStats) · [Steam Web API access](https://partner.steamgames.com/doc/webapi_overview/auth)
 
-## Maintained records
-
-[Integration catalog](../README.md) · [Shared card behavior and platform rules](../card-behavior.md) · [Delivery and verification](../../../maintainers/integration-cards.md)
+[Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

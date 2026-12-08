@@ -1,6 +1,6 @@
 # Canva · Open the design or export a deliverable
 
-**Proposed experience** · Native integration.
+*Proposed native card.*
 
 A marketer needs the current launch graphic while preparing a newsletter. A community manager exports a slide from a brand-approved deck before posting it. Connect Canva and bind a design selected from accessible results or from a pasted design link. Show the design's title, account and thumbnail if available. A saved web destination remains usable as a handoff when native access is unavailable.
 
@@ -17,6 +17,4 @@ Starting an export displays its design, format, page scope and pending state. Wh
 
 [Canva designs and supported formats](https://www.canva.dev/docs/apps/rest-apis/reference/designs/) · [Canva export jobs](https://www.canva.dev/docs/apps/rest-apis/reference/exports/)
 
-## Maintained records
-
-[Integration catalog](../README.md) · [Shared card behavior and platform rules](../card-behavior.md) · [Delivery and verification](../../../maintainers/integration-cards.md)
+[Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

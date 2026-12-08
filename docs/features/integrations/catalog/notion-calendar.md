@@ -1,22 +1,16 @@
-# Notion Calendar · Put project dates and meetings in the same window
+# Notion Calendar · Project dates beside meetings
 
-**Proposed experience** · Dedicated provider window.
+*Proposed Browser recipe.*
 
-A writer wants dated Notion editorial items and personal appointments visible together while planning the week. A project lead wants to move a milestone in the calendar grid while the brief remains open on the desktop. This recipe opens a dedicated Notion Calendar window. The separate Notion record card and Google Calendar agenda card continue to serve individual record actions and native event lists.
+A writer wants editorial deadlines and appointments together while planning the week. A lead wants to adjust a milestone with the project brief still visible. Choose a label and the Notion Calendar web destination. **Open Notion Calendar** restores that card's existing window or opens it. Pinning keeps the same calendar grid beside the work. The provider controls the signed-in account, connected database views, time zone and visible date.
 
-## Working beside the calendar
-
-Choose a local title and the official Notion Calendar web destination. Compact mode offers **Open Notion Calendar** with the saved title. The expanded or pinned window displays the authenticated user's calendar and the database views they have connected in Notion Calendar. Notion controls the calendar selection, connected accounts, permissions, time zones and initial visible date. The tile never claims a specific calendar, database, or event is visible unless the provider opens that exact supported destination.
-
-The user may arrange dated database items, open their underlying pages, or create availability links using Notion Calendar's own interface. Moving an item may change its associated Notion date property. Notion Calendar owns that choice and its confirmation. A date appearing here does not itself create a meeting on an external calendar. The card produces no composable calendar content, booking URLs or booking/edit receipts. If the provider rejects the embedded browser or sign-in, **Open in system browser** opens the same destination.
+Moving a dated database item inside Notion Calendar can change its Notion date property. Scheduling links and edits use the provider's own controls. Summon offers no calendar-data output or confirmation of an edit. For native single-record actions use [Notion](notion.md) or a [calendar agenda](upcoming-meetings.md). If sign-in is blocked in the dedicated window, offer the same destination in the system browser.
 
 ## Acceptance examples
 
-- A database item with restricted page permissions is absent. Direct the user to the connected view and its permissions in Notion Calendar.
-- Closing the provider window while a scheduling draft is open follows browser close behavior. Reopening never creates a scheduling link or another calendar event. A user who wants a shareable availability link generates and copies it inside Notion Calendar.
+- A database view is absent. Open Notion Calendar's view settings to check the connected account and permissions. The compact tile promises only to open Notion Calendar.
+- A user closes the provider window with an availability draft. Closing follows the Browser lifecycle. Reopening cannot create a second scheduling link or add an event to an external calendar.
 
-[Notion Calendar and database views](https://www.notion.com/help/use-notion-calendar-with-notion) · [Scheduling and availability](https://www.notion.com/help/availability-blocking-and-time-zones)
+[Connected Notion databases](https://www.notion.com/help/use-notion-calendar-with-notion) · [Scheduling and availability](https://www.notion.com/help/availability-blocking-and-time-zones)
 
-## Maintained records
-
-[Integration catalog](../README.md) · [Shared card behavior and platform rules](../card-behavior.md) · [Delivery and verification](../../../maintainers/integration-cards.md)
+[Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

@@ -1,26 +1,27 @@
 # Database queries · A native result grid
 
-A support engineer looks up one customer’s import status beside a ticket. A founder pins today’s trial count during a launch. Both can run a saved or ad hoc query, bind typed parameters, and inspect rows without opening a full database client.
+A support engineer looks up one customer's import status beside a ticket. A founder pins today's trial count during a launch. Both can run a saved or ad hoc query, bind typed parameters and inspect the result without opening a full database client.
 
-## Set up the card
+## Connection and scope
 
-Choose PostgreSQL, MySQL or a user-picked SQLite file and bind a machine-local connection. Server connections require an account restricted to approved read-only objects, database-enforced read-only execution and verified encryption for remote connections. Open SQLite files read-only. If Summon cannot establish read-only execution, disable native Run and offer the external database client. Credentials, certificates, hosts, local paths and result rows stay on this device. Recent parameter recall is off by default. Opt-in recall stores only non-secret values on this device for this card and connection. **Clear recent values**, rebinding or disconnecting erases them. Reviewed query text and parameter definitions may travel under the sharing contract.
+Choose PostgreSQL, MySQL or a user-selected SQLite file. For a remote server require verified encrypted transport, an account restricted to approved read-only resources, and database-enforced read-only execution. Open SQLite files read-only. If those restrictions cannot be established, offer the user's external database client. A query that looks like a read is insufficient authorization. Writes, administrative commands and stored-routine execution belong in the external client.
 
-## Using the card
+Credentials, hosts, certificates, local paths and result rows stay on this device. Parameter values are forgotten unless the user enables the existing local recall for this card and connection. Clearing recall, rebinding or disconnecting erases recalled values. A template can carry reviewed SQL and parameter definitions under the sharing rules.
 
-Expand to a schema/table picker, SQL editor, parameter form and grid. **Run** executes one read-only statement against the labeled database. Values bind with their declared types and cannot supply SQL fragments or identifiers. Missing required parameters block execution. A support rep can bind an order ID as text even if it contains a quote. An ad hoc edit runs as shown. **Save query** updates the reusable definition separately. Show rows in database return order and columns in query order. A run returns at most 200 display rows. Report **200 shown · more available** only if an additional row is observed, and **200 rows** when the completed result contains exactly 200. Narrow the query to inspect omitted rows. A scalar pin requires one row and one column. Other results open the grid.
+## Run and inspect
 
-## Output and exceptions
+Expand for the permitted schema, SQL editor, typed parameter form and results grid. **Run** executes the one displayed read statement against the named database. **Save query** changes the reusable definition separately. Bind parameters as values. A customer ID containing a quote remains text and cannot supply SQL syntax or an identifier. Missing required values block Run.
 
-The 30-second deadline begins on dispatch and covers waiting for the first through the final displayed result. Manual **Cancel** or expiry requests server cancellation immediately. Show **Cancelling** until acknowledged, then **Cancelled** or **Timed out** as appropriate. If termination cannot be confirmed, show **Stopped waiting · server status unknown** and offer the database client for inspection. Incomplete runs cannot replace completed results or publish partial output. Writes, stored-routine execution and administration belong in the external client.
+Preserve row and column order. An empty result still shows its column headers. Display up to 200 rows, reporting **200 shown · more available** only when an additional row was observed. A one-row, one-column result can be pinned as a scalar. Other results use the grid. Changing a parameter leaves the old result labeled with its customer, target and run time until a new read succeeds.
 
-## Worked checks
+**Cancel**, or a 30-second deadline measured from dispatch, requests cancellation. Acknowledge **Cancelled** or **Timed out** only when termination is confirmed. Otherwise show **Stopped waiting · server status unknown** and offer inspection in the client. Incomplete runs cannot replace completed results.
 
-- A completed zero-row result retains its column headers. In a row selection, **Use as output** offers JSON containing ordered column names, types and arrays of typed cell values. Database NULL is JSON `null`, empty text is `""`, and literal text NULL is `"NULL"`. Duplicate column names retain distinct ordinal positions. Integers or decimals that would lose precision use their exact decimal strings with column types. Dates and timestamps retain database precision and any reported offset. Binary cells display type and byte count and are ineligible for text output. For a single eligible cell offer the same typed JSON or an explicitly previewed text representation. Output defaults to the user’s selection.
-- Changing the customer parameter keeps an earlier result labeled with its prior input and target until another run succeeds. On import the same portable query asks for an explicit local binding and parameter values. Local recall and prior results never transfer.
+## Output
 
-## Maintained records
+**Use as output** previews the selected cell or rows and columns. For rows, JSON carries column names and types in order and one array per row. Duplicate labels retain distinct positions. Database NULL, empty text and the literal word NULL render as `null`, `""` and `"NULL"`. Preserve precision-sensitive numbers as exact strings with their column type. Keep reported date/time precision and offset. Binary cells expose their type and byte count and are ineligible for text output. For one eligible cell, also offer plain text with its type visible in the preview.
 
-[Integration catalog and delivery status](../README.md) · [Shared card behavior](../card-behavior.md) · [Delivery tracker](../../../maintainers/integration-cards.md)
+Importing the card preserves its query definition. It requires a new local database binding and parameter values before Run.
 
 [PostgreSQL transaction modes](https://www.postgresql.org/docs/current/sql-set-transaction.html) · [MySQL transaction access modes](https://dev.mysql.com/doc/refman/8.4/en/set-transaction.html) · [SQLite file URI modes](https://www.sqlite.org/uri.html)
+
+[Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

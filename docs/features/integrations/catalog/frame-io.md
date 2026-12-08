@@ -1,6 +1,6 @@
 # Frame.io · Review notes for this cut
 
-**Proposed experience** · Native integration.
+*Proposed native card.*
 
 A video editor wants the client's exact note beside the timeline in their editor. A producer reviewing a trailer wants to leave feedback on the right cut while keeping their scratch notes visible. Bind a Frame.io account, workspace and specific file version. The card always identifies the cut and version under review. When a newer version appears, offer **Switch version** and keep the original visible until chosen.
 
@@ -17,6 +17,4 @@ Compact mode displays the selected note with its author and position, or **No co
 
 [Frame.io V4 file and comment behaviors](https://developer.adobe.com/frameio/guides/Migration/)
 
-## Maintained records
-
-[Integration catalog](../README.md) · [Shared card behavior and platform rules](../card-behavior.md) · [Delivery and verification](../../../maintainers/integration-cards.md)
+[Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

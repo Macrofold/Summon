@@ -19,8 +19,6 @@ When a section splits or two headings match, ask which section to display. A dis
 - Pin a fixed revision, then refresh after a new publication. The revision and copied citation still identify the original.
 - Search `Mercury` on the English wiki and choose the planet. Pinning stores that selected page instead of the search term.
 
-## Maintained records
+[MediaWiki queries and redirects](https://www.mediawiki.org/wiki/API:Query) · [Revisions](https://www.mediawiki.org/wiki/API:Revisions) · [Article parsing and sections](https://www.mediawiki.org/wiki/API:Parsing_wikitext)
 
-Proposed behavior for macOS App Store, macOS Direct, and Windows. [Integration catalog](../README.md) · [Shared card behavior](../card-behavior.md) · [Delivery and verification](../../../maintainers/integration-cards.md).
-
-Provider documentation · [MediaWiki queries and redirects](https://www.mediawiki.org/wiki/API:Query) · [Revisions](https://www.mediawiki.org/wiki/API:Revisions) · [Article parsing and sections](https://www.mediawiki.org/wiki/API:Parsing_wikitext).
+[Card behavior](../card-behavior.md) · [Catalog](README.md) · [Tracker](../../../maintainers/integration-cards.md)

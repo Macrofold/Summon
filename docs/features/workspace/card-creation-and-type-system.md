@@ -58,7 +58,7 @@ Triggered whenever the user clicks **`+ New`** (from the Master List or HUD).
     - All active MVP card types are unlocked on **Summon Free** up to `1` Workspace and `15` active Cards; clicking `+ New` when already at `15` active cards on Free opens the calm `$29` `Summon Pro` upgrade sheet (see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md)).
   - **Empty Search State:** If the filter matches zero card types, displays `"No card types match ‘<query>’"` cleanly without collapsing modal height.
 
-**Proposed catalog entry.** One stable **Integrations** entry in **+ New** opens the searchable recipe catalog. Service and task keywords can find shipped recipes in a separate results group, preserving the core type order. Show the empty search state only after checking both types and recipes. Choosing a recipe opens its setup, and **Add card** creates one card in the current Profile. [Integration creation flow](../integrations/card-behavior.md#create-a-card)
+**Proposed library entry.** **Browse Card Library** opens recipes for local cards and integrations, reusable layouts and Starter Boards. In the picker, show matching shipped recipes after matching card types, preserving the core grid order and quick-capture shortcuts. Show the empty search state only if both groups are empty. Choosing a recipe opens its preview. [Card Library](../integrations/role-library.md) · [Integration setup](../integrations/card-behavior.md#create-a-card)
 
 ### 3.2 Keyboard & Mouse Interaction (Zero-Friction 1-Click Creation)
 - `←` / `→` (and `↑` / `↓`) cycles through visible card type options cleanly (wrapping around).

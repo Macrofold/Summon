@@ -1,6 +1,6 @@
 # Integration catalog
 
-Each entry opens a dedicated design page with the card's job, setup, surfaces, actions, outputs, provider limits and worked checks. All entries describe proposed Summon recipes. Provider support is documented on each page. An existing AI Task, Browser or Launcher may already cover part of a workflow.
+Each page describes a proposed recipe, its inputs, actions, outputs and provider constraints. An existing AI Task, Browser or Launcher can already cover some jobs. Eligibility for a shipped operation is verified for the specific provider, account and edition. [Release criteria](../../../maintainers/integration-cards.md)
 
 [Start with workspace examples](../workspace-examples.md) · [Shared card behavior](../card-behavior.md) · [Integration index](../README.md)
 

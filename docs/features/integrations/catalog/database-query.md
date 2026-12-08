@@ -20,7 +20,7 @@ Preserve row and column order. An empty result still shows its column headers. D
 
 **Use as output** previews the selected cell or rows and columns. For rows, JSON carries column names and types in order and one array per row. Duplicate labels retain distinct positions. Database NULL, empty text and the literal word NULL render as `null`, `""` and `"NULL"`. Preserve precision-sensitive numbers as exact strings with their column type. Keep reported date/time precision and offset. Binary cells expose their type and byte count and are ineligible for text output. For one eligible cell, also offer plain text with its type visible in the preview.
 
-Importing the card preserves its query definition. It requires a new local database binding and parameter values before Run.
+An import restores only the SQL and parameter definitions included in the export. If the SQL was omitted, ask the user to supply it. Before Run, the recipient must bind the intended database on this device and supply the required parameter values.
 
 [PostgreSQL transaction modes](https://www.postgresql.org/docs/current/sql-set-transaction.html) · [MySQL transaction access modes](https://dev.mysql.com/doc/refman/8.4/en/set-transaction.html) · [SQLite file URI modes](https://www.sqlite.org/uri.html)
 

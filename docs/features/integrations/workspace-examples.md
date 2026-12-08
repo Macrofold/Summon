@@ -1,6 +1,6 @@
 # When a saved workspace earns its place
 
-A saved arrangement is useful when someone repeats a job, the records change, and returning to it means finding specific views across tools. The examples below describe proposed [task layouts](../workspace/task-layouts.md). Each also identifies the situation where the person's existing tool is already sufficient. The [role library](role-library.md) groups reusable cards and arrangements by profession and job. A theme controls appearance. Choosing one never connects a service. [Workflow research and alternatives](../../research/task-workspaces.md) · [Website role scenes](../../../site/README.md)
+Some recurring jobs use the same views every time. Others keep the arrangement and change one incident, ticket or build. These proposed [task layouts](../workspace/task-layouts.md) show when each is worth setting up. The [role library](role-library.md) groups reusable cards and arrangements by profession and job. A theme controls appearance. Choosing one never connects a service. [Workflow research and alternatives](../../research/task-workspaces.md) · [Website role scenes](../../../site/README.md)
 
 ## Incident response · One incident, several working views
 

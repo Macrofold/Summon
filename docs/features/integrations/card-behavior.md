@@ -30,8 +30,8 @@ A feed may offer **Refresh while visible**, enabled per card on this device. Sho
 
 | Event | Feed behavior |
 | --- | --- |
-| Interactive HUD or pin visible | Refresh on deliberate entry when due, then at the displayed cadence. Switching focus to the foreground app leaves a visible pin active. |
-| Hide the last visible surface, collapse its zone, lock or sleep | Pause. A deliberate interactive return resumes an enabled feed once access is valid. Unlocking, waking, moving a card or automatically switching Profiles alone cannot start a read. |
+| Interactive HUD, deliberately opened workspace window, or pin visible | Refresh on deliberate entry when due, then at the displayed cadence. Switching focus to the foreground app leaves a visible pin active. |
+| Hide or minimize the last visible surface, collapse its zone, lock or sleep | Pause. A deliberate interactive return resumes an enabled feed once access is valid. Unlocking, waking, moving a card or automatically switching Profiles alone cannot start a read. |
 | Hold-to-Peek | Show local content immediately. Wait for promotion to interactive use or a completed tap before starting reads. An independently visible, enabled pin can continue its existing feed. |
 | Quit, import, sign out or change binding | End the session. After relaunch, canvas cards and restored pins stay paused until **Resume live**. **Refresh** reads once. A new binding or imported card starts in Manual. |
 

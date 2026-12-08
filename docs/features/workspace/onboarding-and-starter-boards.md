@@ -54,6 +54,8 @@ All curated Starter Boards are bundled locally inside the app (zero internet req
 
 ## 4. Installing Additional Starter Boards Later (Starter Gallery)
 
+The proposed [Card Library](../integrations/role-library.md) adds discovery by profession and task and supports adding individual recipes to an existing Profile. Whole boards follow the installation rules here.
+
 - Accessible anytime from **Profile Switcher → Browse Starter Boards…** or **Settings → Privacy & Storage → Starter Boards**.
 - **Empty Single Workspace Replacement:** When the user currently has `1` workspace with `0` active cards (such as a fresh install or cleared board), clicking **Install Board** replaces that empty workspace in place—leaving `1` workspace and `8–10` cards (`5–7` free card slots remaining on Summon Free!).
 - **Non-Empty Workspace & Free Tier Cap Interaction:** When the user already has non-empty cards:

@@ -1,6 +1,6 @@
 # GitHub · Review queue and checks
 
-A developer can keep reviews requested of them beside their editor. A release lead can pin the checks for one pull request while coordinating a release in another app.
+A reviewer triages many pull requests from one saved queue. Selecting a row can supply the repository, PR and head revision to the [review layout](../workspace-examples.md). There is no setup per PR. A one-PR pin is optional for a release someone is actively watching. For a single status check, an open PR tab or [GitHub CLI](https://cli.github.com/manual/gh_pr_status) already shows the answer.
 
 ## Set up the card
 

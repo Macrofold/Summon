@@ -1,6 +1,6 @@
 # Database queries · A native result grid
 
-A support engineer looks up one customer's import status beside a ticket. A founder pins today's trial count during a launch. Both can run a saved or ad hoc query, bind typed parameters and inspect the result without opening a full database client.
+A support engineer repeatedly needs an import-stage detail missing from the team's dashboard. They can run one authorized read beside the ticket. If an existing Retool view already answers the question, the [support layout](../workspace-examples.md) can use that view directly. A founder can also pin a saved scalar metric during a launch. Both saved and ad hoc queries support typed parameters.
 
 ## Connection and scope
 

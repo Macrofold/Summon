@@ -1,6 +1,6 @@
 # Figma Design
 
-A developer pins the exact checkout frame over their editor to compare error copy. A designer responds to a review thread while the coded implementation is still on screen.
+A QA reviewer compares a ticket’s approved frame with the associated running build and acceptance criteria. The [saved comparison layout](../workspace-examples.md) earns its place across repeated reviews. For inspecting one frame or its properties, the person can stay in [Figma Dev Mode](https://help.figma.com/hc/en-us/articles/15023124644247-Guide-to-Dev-Mode-in-Figma).
 
 ## Set up and summon
 

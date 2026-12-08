@@ -55,7 +55,7 @@ Only items belonging to card types explicitly deferred out of MVP (`Reference` a
 
 | Area | Design disposition | Owner |
 | --- | --- | --- |
-| `INT01–INT04` | Proposed post-MVP catalog and shared interaction design complete for review. The initial provider release selection is open. Account and platform eligibility checks are delivery work. | [Design decisions](../features/integrations/README.md#decisions-and-open-items) · [Delivery tracker](integration-cards.md) |
+| `INT01–INT05` | Proposed post-MVP catalog and shared interaction design available for review. Initial provider selection, workspace validation against configured alternatives and platform-specific external window placement remain open. | [Design decisions](../features/integrations/README.md#decisions-and-open-items) · [Delivery tracker](integration-cards.md) |
 
 ## Maintenance Rules
 

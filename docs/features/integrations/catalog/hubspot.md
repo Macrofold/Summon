@@ -6,7 +6,7 @@ An account executive wants the deal stage and associated company visible during 
 
 ## Brief and capture
 
-Compact mode shows the chosen record, company or domain when available, and a configured summary field such as deal stage. Expanding or pinning shows the selected record's configured fields and accessible associated records. A returned empty property shows **No value**. An inaccessible property shows **Unavailable**. Selecting an associated record inspects it without silently changing the saved card.
+Compact mode shows the chosen record, company or domain when available, and a configured summary field such as deal stage. A [call layout](../workspace-examples.md) can supply an explicitly selected deal or verified meeting association instead of requiring a permanent card for each deal. Show **Next step** as the team’s stored deal property. A customer-agreed action must cite an accessible note or quote that attributes it to the customer. Expanding or pinning shows the selected record's configured fields and accessible associated records. A returned empty property shows **No value**. An inaccessible property shows **Unavailable**. Selecting an associated record inspects it without silently changing the saved card.
 
 **Log note** opens text, timestamp and a list of record associations. Initially select only the record on which the action was invoked. The user can explicitly add accessible contacts, companies or deals in that portal. Before submission display every resulting association and the signed-in actor. Success identifies the saved activity and its destinations. A CRM note is internal record activity and does not send an email. **Use as output** offers individually chosen displayed fields with labels.
 

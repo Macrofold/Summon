@@ -8,7 +8,7 @@ A freelancer pins a client's delivery folder beside a design app to find the cur
 
 Compact mode shows the bound file, or a folder and the selected child. Expanding or pinning a folder lists its direct children, with folders first and names alphabetically ordered within each group. Opening a child folder updates the visible breadcrumb and permits returning to the bound root. Selecting a file reveals path, modification time and revision identity when supplied. **Preview** requests the provider's private preview when available. Unsupported formats open in Dropbox.
 
-**Copy existing shared link** lists links the connected user may retrieve for that exact item. Show visibility, expiration and restrictions supplied by Dropbox before copying. If none exists, **Manage sharing in Dropbox** opens the provider; the card never creates a broader link to satisfy Copy. A temporary download link is for fetching a file and never appears as a durable sharing choice. **Use as output** offers selected filename and path text only. Copying bytes to a local File Board requires an explicit file transfer and destination.
+**Copy existing shared link** lists links the connected user may retrieve for that exact item. Show visibility, expiration and restrictions supplied by Dropbox before copying. If none exists, **Manage sharing in Dropbox** opens the provider, where the user can choose whether to create a link and set its audience. A temporary download link is for fetching a file and never appears as a durable sharing choice. **Use as output** offers selected filename and path text only. Copying bytes to a local File Board requires an explicit file transfer and destination.
 
 ## Acceptance examples
 

@@ -62,6 +62,7 @@ Hardware macro pads cost \$150–\$250, stay stuck on one desk, and separate act
 | **Pin / Unpin Any Card (`@AnyCard`)** | Pins the target card independently onto the desktop (e.g., pinning talking points + a timer when starting a meeting!), or unpins it. | Instant. |
 | **Wait / Delay (`delay`)** | Pauses `0.5 s` to `30 s` (e.g., wait `2 s` for a dev server Terminal step to listen before opening a `localhost` Browser step). | Cancellable via **Stop** / `Esc`. |
 | **Switch Profile (`profile_switch`)** | Switches Summon to another Profile as the final step. | Instant. |
+| **Native Integration operation** *(proposed)* | Run one named operation declared by a same-Profile card, such as **Refresh**, **Prepare draft** or an explicitly approved **Submit**. | Wait for the acknowledgement defined for that operation. An OS handoff confirms only that the OS accepted the request to open the destination. A dependent step waits for its required result. [Inputs, approval and uncertain outcomes](../integrations/composition-and-actions.md#inputs-macros-and-compound-actions) |
 | **Nested Macro (`@OtherMacroCard`)** | Runs another Macro in the same profile (strictly cycle-checked: `Macro A → Macro B → Macro A` is disallowed!). | Executes nested steps inline. |
 
 ### 3.3 Unified Up-Front Input Prompting, Live Progress & Error Policy

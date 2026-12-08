@@ -12,7 +12,7 @@ Compact shows the most recent matching groups and last checked time. Each row sh
 
 ## Output and exceptions
 
-**Use as output** publishes selected issue ID, title, project, environment filter, URL and observed time. Offer counts only with their reported range. A missing value renders as **Not reported**. Event payloads, request bodies, stack variables and user identities are excluded from the card’s quick output. Merged, moved or unavailable groups show the provider’s replacement link only when supplied.
+**Use as output** offers the selected issue’s ID, title, project, environment filter, URL and observed time for a local snapshot. Offer counts only with their reported range. A missing value renders as **Not reported**. Event payloads, request bodies, stack variables and user identities are excluded from the card’s quick output. Merged, moved or unavailable groups show the provider’s replacement link only when supplied.
 
 ## Worked checks
 

@@ -2,14 +2,14 @@
 
 - **Applies To:** macOS (App Store & Direct), Windows (Direct)
 - **Status:** Canonical Specification *(All 10 active MVP card types implemented & automated-verified across macOS and Windows; 2 card types (`reference`, `timer`) remain **Deferred Post-MVP** — see [MVP Rollout Plan](../../roadmap/mvp.md))*
-- **Last Updated:** `2026-12-04 00:56 EST`
+- **Last Updated:** `2026-12-07`
 - **Related Specs:** [Spatial Canvas & Layout](./spatial-canvas-and-layout.md), [Generalized Composition Engine](../composition/README.md), [AI & Agent Suite](../ai/README.md), [Card-Type Specs](../cards/README.md), [Themes & Theme Studio](../appearance/themes-and-theme-studio.md), [JSON Import & Export](../storage/json-import-export.md), [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md)
 
 ---
 
 ## 1. Purpose & Motivation
 
-Summon is designed as an extensible **composable card platform** rather than a single-purpose clipboard box. Built on **12 orthogonal immutable card types**, the card creation, identity, labeling, `@` composition, Tear-Off Pinning, and visual badge systems are generalized so every card plugs seamlessly into the same creation flow, canvas chrome, sync engine, and `.summon.json` persistence contract.
+Summon is designed as an extensible **composable card platform** rather than a single-purpose clipboard box. Built on the **12 immutable card types in the MVP design** (10 active and two deferred), the card creation, identity, labeling, `@` composition, Tear-Off Pinning, and visual badge systems are generalized so every card plugs seamlessly into the same creation flow, canvas chrome, sync engine, and `.summon.json` persistence contract.
 
 ---
 
@@ -31,7 +31,9 @@ Every card has an **immutable `cardType`** selected at creation time:
 | `timer` *(Post-MVP)* | **Focus Timer** | `timer` / `timer` | Post-MVP | Deferred post-MVP: starts/pauses Pomodoro, countdown, or stopwatch inline on canvas | **Yes** — active while timer is ticking | `Focus Timer` |
 | `file_board` | **File Board** | `tray.and.arrow.down` / `folder-down` | All Tiers | Drag/paste files, screenshots, logos, and PDFs onto the board and drag them out across Spaces/apps | No | `File Board` |
 | `ai_task` | **AI Task** | `sparkles` / `wand-sparkles` | All Tiers | Runs 1-click or input-driven AI/Agent task (subscription CLI agent + worktree, API key, Ollama, or Apple Intelligence) with UI-fied result & chat | **Yes** — pulses while running; **Amber** when waiting for input/approval | `AI Task` |
-| `ai_chat` | **AI Quick Chat** | `bubble.left.and.terminal` / `message-square-code` | All Tiers *(Direct/Win)* | Opens a sizable resizable floating terminal session running a configured subscription CLI agent | **Yes** — active while session is alive; **Amber** when waiting for input | `AI Quick Chat` |
+| `ai_chat` | **AI Quick Chat** | `bubble.left.and.terminal` / `message-square-code` | All Tiers, subject to route and edition | Opens a native chat on macOS for eligible model routes, or a Direct-edition CLI conversation on supported platforms | **Yes** — active while session is alive; **Amber** when waiting for input | `AI Quick Chat` |
+
+**Proposed Integration card type.** A native Integration card holds one configured service view, form or control. Its face exposes the selected target and the recipe’s primary action. Inspecting it opens details. The [integration catalog](../integrations/README.md) also offers recipes that create an existing Browser, Launcher, AI Task or eligible AI Quick Chat card. The recipe shows the resulting type before creation, and the immutability contract below applies to it.
 
 ### 2.2 Immutability Contract
 - **Locked After Creation:** Once a card is created with a `cardType`, its type **cannot be changed**.
@@ -55,6 +57,8 @@ Triggered whenever the user clicks **`+ New`** (from the Master List or HUD).
     - Compact tiles display icon + title cleanly; hovering any tile immediately (`0 ms`) displays a rich styled hover popover card with its full description.
     - All active MVP card types are unlocked on **Summon Free** up to `1` Workspace and `15` active Cards; clicking `+ New` when already at `15` active cards on Free opens the calm `$29` `Summon Pro` upgrade sheet (see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md)).
   - **Empty Search State:** If the filter matches zero card types, displays `"No card types match ‘<query>’"` cleanly without collapsing modal height.
+
+**Proposed catalog entry.** One stable **Integrations** entry in **+ New** opens the searchable recipe catalog. Service and task keywords can find individual recipes from the picker. Show the empty search state only after checking both types and recipes. Choosing a recipe opens its setup, and **Add card** creates one card in the current Profile. [Integration creation flow](../integrations/card-behavior.md#create-a-card)
 
 ### 3.2 Keyboard & Mouse Interaction (Zero-Friction 1-Click Creation)
 - `←` / `→` (and `↑` / `↓`) cycles through visible card type options cleanly (wrapping around).
@@ -145,7 +149,7 @@ All card types share one movable, 8-edge-resizable **Shared Card Editor** (`defa
 
 ## 7. Concrete Examples & Edge Cases
 
-- **Example 1 (Typeahead Card Creation):** User presses `⌃Space`, clicks `+ New`, types `term`, and presses `Enter`. The picker filters to **Terminal** immediately, creates `"Terminal Action"` on the canvas, moves `Terminal` to the first (`Recent`) slot for next time, and opens the Card Editor ready for directory and command input.
+- **Example 1 (Typeahead Card Creation):** User presses `⌃Space`, clicks `+ New`, types `term`, and presses `Enter`. The picker filters to **Terminal** immediately, creates `"Terminal Action"` on the canvas, marks `Terminal` as `Recent` in its existing slot, and opens the Card Editor ready for directory and command input.
 - **Example 2 (Cross-OS Icon Round-Trip):** User creates a card on macOS using a macOS-specific SF Symbol not in the shared Windows icon pack, then exports and imports the workspace onto Windows. On Windows, the card cleanly falls back to a crisp default icon (no broken box), and the original `symbolName` remains intact in the card data if exported back to macOS.
 - **Example 3 (Blank Title Recovery):** User opens a card titled `"PR Review"`, accidentally clears the entire Title field, and presses `Esc` or quits Summon. The canonical card title remains `"PR Review"` (so backlinks and `@` chips never show blank labels), while the unfinished empty draft is tracked cleanly; reopening the editor lets the user fix or keep `"PR Review"`.
 - **Example 4 (Invalid Image Upload):** User attempts to pick a 40 MB PSD or an SVG file as a card label image. Summon rejects it before decoding and shows an inline error message in the Appearance section without crashing or corrupting the card.

@@ -1,0 +1,12 @@
+# Integration cards · Delivery and verification
+
+The [feature suite](../features/integrations/README.md) and [individual recipe pages](../features/integrations/catalog/README.md) define proposed post-MVP behavior. This tracker owns outstanding selection, implementation and verification. Each recipe can be assessed independently. Existing AI, Browser, Launcher, composition and pinning features keep their own delivery records.
+
+| ID | Status | Outcome or dependency | Completion evidence |
+| --- | --- | --- | --- |
+| INT01 | Design complete for review | Shared card behavior, surfaces, connections, outputs, examples and provider-specific pages available as a single discoverable feature area. | [Feature index](../features/integrations/README.md), [workspace scenarios](../features/integrations/workspace-examples.md) and [catalog](../features/integrations/catalog/README.md). |
+| INT02 | Proposed · release selection open | Select provider/recipe/edition combinations for a first release. Record capability and distribution eligibility for the supported account types, including write permissions, provider policy, pricing/plan restrictions and fallback availability. | An explicit release selection and per-surface evidence for that selection. No need to qualify the entire inventory to deliver one recipe. |
+| INT03 | Proposed · implementation not started | Deliver the shared behavior used by the selected recipes, including stable discovery, access boundaries, opted-in visible refresh, pins, action receipts, snapshots, version restore and sanitized transfer. | Exercise the [shared card](../features/integrations/card-behavior.md), [data](../features/integrations/connections-and-data.md), [composition](../features/integrations/composition-and-actions.md) and [web surface](../features/integrations/web-and-app-surfaces.md) acceptance cases in the supported clients. |
+| INT04 | Proposed · verification pending | For each selected recipe, demonstrate its named job with the provider, plus denied access, unavailable plan, offline/stale data and ambiguous outcomes as applicable. | Run the recipe's worked checks. Verify refresh on hide/lock, focus, keyboard and screen reader, Free capacity, portability, and the existing summon latency target. Record live-account, distribution approval and physical desktop checks separately from automated evidence. |
+
+The open sequencing decision belongs to INT02. Updating a status here does not grant provider permissions or authorize implementation. [Needs design](needs-design.md) · [Maintainer index](README.md)

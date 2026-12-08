@@ -8,7 +8,7 @@ A founder wants to read one escalated conversation while investigating a custome
 
 Compact mode shows selected conversation, assignee and open or closed status. Expanded or pinned mode shows participants, recent parts in conversation order and distinct **Note** and **Reply** actions. Separate teammate notes, customer messages and automated messages visually and by text. Timestamps use the user's display zone while preserving provider ordering. A selection change preserves each draft against its original conversation and audience.
 
-**Add teammate note** previews private context. **Reply to customer** shows the sender identity, the permitted recipients and the exact reply. Open conversations with ambiguous recipients or unsupported channel formats in Intercom for sending. A successful submission shows the confirmed conversation part and author. The provider owns delivery or read receipts; “posted” alone never becomes “read.” **Use as output** allows a selected subject or chosen message excerpt with its author and visibility. Choosing another row never changes an existing output snapshot.
+**Add teammate note** previews private context. **Reply to customer** shows the sender identity, the permitted recipients and the exact reply. Open conversations with ambiguous recipients or unsupported channel formats in Intercom for sending. A successful submission shows the confirmed conversation part and author. Show delivery and read receipts only when Intercom supplies those states. **Use as output** allows a selected subject or chosen message excerpt with its author and visibility. Choosing another row never changes an existing output snapshot.
 
 ## Acceptance examples
 

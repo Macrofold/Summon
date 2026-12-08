@@ -51,6 +51,12 @@ Only items belonging to card types explicitly deferred out of MVP (`Reference` a
 | --- | --- | --- | --- |
 | `OQ-VIS-01` | Resolved (Lumen direction selected and implemented for both website and native/web UI; human visual sign-off open) | On December 4–6, 2026, Mike selected the supplied Lumen design system and portable handoff for both the role-based marketing website (implemented locally in [`site/`](../../site/README.md), `THM08`) and the native macOS/Windows + Web Account Portal UI overhaul (implemented across `Summon/`, `windows/`, and `web/` with 9 Lumen themes listed first above the 18 Classic themes, `THM07`). The [ten earlier alternatives](../../archive/research/design/marketing-sites/index.html), [comparison guide](../../archive/research/design/marketing-sites/README.md), and [six researched directions](../../archive/research/design/04-design-directions.md) remain references. Launch pricing is settled in the [MVP plan](../roadmap/mvp.md); public hosting, official release, checkout readiness, and human visual sign-off remain separate delivery gates. | [Appearance & Themes — THM06](appearance-and-themes.md#thm06--design-language-and-marketing-research) · [Native/Web — THM07](appearance-and-themes.md#thm07--lumen-design-system-overhaul-cursor-follow-sheen--8-curated-role-starter-boards) · [Website — THM08](appearance-and-themes.md#thm08--lumen-marketing-website) |
 
+## Integration cards and provider recipes
+
+| Area | Design disposition | Owner |
+| --- | --- | --- |
+| `INT01–INT04` | Proposed post-MVP catalog and shared interaction design complete for review. The initial provider release selection is open. Account and platform eligibility checks are delivery work. | [Design decisions](../features/integrations/README.md#decisions-and-open-items) · [Delivery tracker](integration-cards.md) |
+
 ## Maintenance Rules
 
 - When an item is answered by Mike, update both the owning feature spec table and this register, record consequential product choices in [docs/documentation-changelog.md](../documentation-changelog.md), and move execution into the linked focused tracker.

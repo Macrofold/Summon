@@ -12,7 +12,7 @@ The compact card shows request and selected environment label. Expand to inspect
 
 ## Output and exceptions
 
-Keep the latest status, duration and selected response fields in the expanded result. **Use as output** publishes only the chosen response text or fields. Response headers containing authentication, cookies or credential values are excluded. Separate the Postman collection credential from the request’s target credential. Changes in Postman require another review before first execution of the changed request.
+Keep the latest status, duration and selected response fields in the expanded result. **Use as output** captures the chosen response text or fields after an exact preview. Recognized credentials, session tokens, authentication headers and cookies are ineligible, wherever the response exposes them. Separate the Postman collection credential from the request’s target credential. Changes in Postman require another review before first execution of the changed request.
 
 ## Worked checks
 

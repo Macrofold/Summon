@@ -6,7 +6,7 @@ A creator edits the next tutorial while checking how much of the previous episod
 
 ## Read the report
 
-Compact mode shows the chosen headline metric, video or channel title, reporting range and retrieval time. Expand or pin for the supported breakdown by day and the provider-reported aggregate. Keep units attached to each number. The public video link and private Studio report destination are separate labelled actions. A private or unlisted video remains identified by its visibility when available; a link never changes its audience.
+Compact mode shows the chosen headline metric, video or channel title, reporting range and retrieval time. Expand or pin for the supported breakdown by day and the provider-reported aggregate. Keep units attached to each number. The public video link and private Studio report destination are separate labelled actions. A private or unlisted video retains its provider-assigned visibility when the user copies a link. Display that visibility when supplied.
 
 **Use as output** previews the chosen metric, channel/video identity, period, unit and available-through date if reported. Never derive an overall average by averaging daily averages, and never present delayed period reports as concurrent viewer counts. If a selected report lacks some of the requested days, show exactly which dates contain returned observations. A selected Analytics snapshot expires and is deleted 30 days after capture. A fresh, user-requested authorized read and selection can replace it. Studio owns playback, publishing, moderation, revenue management and changes to visibility.
 

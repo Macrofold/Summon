@@ -12,7 +12,7 @@ The tile shows repository, queue name and count from the last complete refresh, 
 
 ## Output and exceptions
 
-**Use as output** publishes the selected pull request’s number, title, repository, URL and observed head revision. Including its checks is a separate choice. An inaccessible check is marked unavailable. A pending check stays pending. A refreshed head revision invalidates earlier green checks for that row until checks for the new head arrive.
+**Use as output** offers fields from the selected pull request. Choose its number, title, repository, URL or observed head revision for a local snapshot. Including its checks is a separate choice. An inaccessible check is marked unavailable. A pending check stays pending. A refreshed head revision invalidates earlier green checks for that row until checks for the new head arrive.
 
 ## Worked checks
 

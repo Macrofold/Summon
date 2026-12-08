@@ -12,7 +12,7 @@ The tile shows provider-reported status, named monitor or filter and last refres
 
 ## Output and exceptions
 
-**Use as output** publishes the selected monitor’s name, group, state, observation time and link. Optional threshold or measured value may be included only when returned for that monitor and group with units. A read failure retains an explicitly dated observation while access still permits it. Datadog site selection is explicit and never switches after an authorization error.
+**Use as output** offers the selected monitor’s name, group, state, observation time and link. The user chooses the fields to capture. Optional threshold or measured value may be included only when returned for that monitor and group with units. A read failure retains an explicitly dated observation while access still permits it. Datadog site selection is explicit and never switches after an authorization error.
 
 ## Worked checks
 

@@ -10,7 +10,9 @@ This folder defines Summon's **unified AI and coding/desktop agent system** acro
 | --- | --- | --- |
 | [AI Models & Agent Subscriptions Settings](./ai-models-and-agent-settings.md) | `Settings → AI & Agents` + Unified Picker | Central configuration for CLI Agent Subscriptions (Claude Code, Codex, Gemini CLI, custom CLI harnesses), BYOK API keys, Local Model servers (Ollama / LM Studio), and On-Device Apple Intelligence, plus the unified Model & Agent Picker used across all AI surfaces. |
 | [AI Task Cards](./ai-task-cards.md) | `ai_task` | Repeatable 1-click or input-driven AI & Agent workflows—covering both background CLI agent tasks (with Project Folder, Base Branch, isolated Git Worktree, background spinner, desktop notifications, UI-fied output, expandable thinking/tool steps, follow-up chat, and worktree cleanup) and fast text/clipboard transforms using the Inline Merge-Tag Filler. |
-| [AI Quick Chat Cards](./ai-quick-chat-cards.md) | `ai_chat` | 1-click interactive agent chat cards opening a sizable, 8-edge-resizable, self-contained floating terminal session with a configured subscription agent (supporting Minimize, Tear-Off Pinning, optional worktrees, and safe cleanup). |
+| [AI Quick Chat Cards](./ai-quick-chat-cards.md) | `ai_chat` | Opens a floating conversation. macOS supports a native chat surface for eligible model routes and Direct-edition coding agents. Windows Quick Chat uses a configured CLI session. |
+
+The proposed [model provider recipes](../integrations/catalog/README.md#ai-models-and-agent-accounts) use these existing AI card types and settings. Each recipe distinguishes API, hosted gateway, local model, signed-in website and subscription-agent access where relevant.
 
 ## Related Documents
 

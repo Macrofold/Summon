@@ -33,6 +33,8 @@ Once a subscription agent, API key, or local model is enabled in `Settings → A
 
 ---
 
+The proposed [model provider catalog](../integrations/catalog/README.md#ai-models-and-agent-accounts) extends discovery beyond the built-in list above. Show the route, model or deployment, destination account and supported input kinds before a run. Local models, consumer subscriptions, cloud-project deployments and a third-party inference router are separate bindings. Only show a route in AI Quick Chat on editions that support that route. [AI Quick Chat platform behavior](ai-quick-chat-cards.md)
+
 ## 3. Subscription CLI Agent Setup & Sign-In UX
 
 Because CLI coding agents (`Claude Code`, `Codex`, etc.) authenticate via their own interactive CLI login flows:

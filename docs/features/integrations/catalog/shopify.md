@@ -6,7 +6,7 @@ A merchant needs to answer “Where is the other half of my order?” while chat
 
 ## Order inspector
 
-Compact mode shows order number and two separately labelled facts: payment and fulfillment. Expand or pin to see applicable line items, ordered quantities, fulfilled quantities when supplied, and shipment/tracking details available for this account. Group tracking by fulfillment or shipment and keep unfulfilled lines separate. An absent tracking number does not imply a package has never shipped. Protected customer details remain outside the compact view.
+Compact mode shows the order number with separate payment and fulfillment labels. Expand or pin to see applicable line items, ordered quantities, fulfilled quantities when supplied, and shipment/tracking details available for this account. Group tracking by fulfillment or shipment and keep unfulfilled lines separate. An absent tracking number does not imply a package has never shipped. Protected customer details remain outside the compact view.
 
 **Open order in Shopify** opens the merchant record. **Copy shipment tracking** is available only for the user's selected shipment with a provider-supplied carrier URL or number. It identifies the shipment before copying. **Use as output** offers selected order number, payment status and fulfillment status. Packing, address changes, marking fulfilled, issuing refunds and customer notification remain provider actions. This card creates no shipping label or customer message.
 

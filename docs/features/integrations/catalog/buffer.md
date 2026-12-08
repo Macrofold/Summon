@@ -8,7 +8,7 @@ A founder writes an announcement beside a product demo and saves it for review i
 
 Compact mode offers **Draft for [handle]**. Expand or pin to edit plain text with an optional URL. Explicitly inserted Snippets resolve into a reviewable draft, preserving line breaks. Show any applicable channel length or media requirements before submit when known. The user can keep a device-local draft or choose **Save draft in Buffer**. Preview the exact channel and text before creating a provider draft. The receipt identifies the confirmed new draft and opens it in Buffer where supported. A link-only handoff goes to the chosen Buffer destination.
 
-Scheduling, queueing, posting now, attaching assets and cross-posting use Buffer's own editor. Saving a draft has no scheduled delivery time. A network requiring media for a complete post may accept a text draft where Buffer permits it. If the service rejects the draft, show the returned requirement and keep the text available; do not substitute a different network. **Use as output** may select confirmed draft text, without publishing it.
+Scheduling, queueing, posting now, attaching assets and cross-posting use Buffer's own editor. Saving a draft has no scheduled delivery time. A network requiring media for a complete post may accept a text draft where Buffer permits it. If the service rejects the draft, show the returned requirement and keep the text available for the same channel. **Use as output** may select confirmed draft text, without publishing it.
 
 ## Acceptance examples
 

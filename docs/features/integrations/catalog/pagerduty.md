@@ -12,7 +12,7 @@ Compact shows the active count, highest displayed urgency and selected incident.
 
 ## Output and exceptions
 
-**Use as output** includes incident number, title, service, urgency, observed state and URL. Acknowledging an incident acknowledges it in PagerDuty. Dismissing the tile, archiving a card or copying a link has no incident effect. If another responder acknowledges or resolves first, show the actual current state and remove the obsolete action. Preserve an unknown outcome until refreshed.
+**Use as output** offers the incident number, title, service, urgency, observed state and URL as individually selectable fields. Acknowledging an incident acknowledges it in PagerDuty. Dismissing the tile, archiving a card or copying a link has no incident effect. If another responder acknowledges or resolves first, show the actual current state and remove the obsolete action. Preserve an unknown outcome until refreshed.
 
 ## Worked checks
 

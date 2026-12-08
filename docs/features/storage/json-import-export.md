@@ -63,6 +63,7 @@ Summon uses **one self-contained, versioned, pretty-printed UTF-8 JSON format** 
   - Embedded browser cookies, sign-in sessions, browsing history, and cache.
   - Live terminal scrollback, environment variables, and running process state.
   - Unfinished blank-title drafts.
+  - **Proposed integration recipes** also exclude device credentials and private destinations, fetched provider content, selected outputs, drafts, receipts and live refresh consent in every export. A portable card can retain eligible non-secret configuration, and the receiver explicitly binds its target. Sanitize for Sharing removes private targeting details by default. [Integration data and transfer rules](../integrations/connections-and-data.md#what-travels-with-a-card)
 - **Optional Export Asset Controls:**
   - **"Omit label & reference images (text-only JSON)"** checkbox for ultra-clean Git diffs.
   - **"Omit managed File Board files"** checkbox (auto-defaulted ON when managed File Board payloads exceed `10 MB` so exports stay compact and within the `100 MB` import cap).
@@ -107,7 +108,7 @@ Before altering any live data, Summon shows a concise **Import Preview**:
 | **Card Icons (`symbolName`)** | Resolved via the cross-OS semantic icon catalog; unavailable OS-specific symbols fall back cleanly while preserving the original stored `symbolName` for lossless round-trips. |
 | **Terminal Working Directories** | `~/`-normalized paths resolve automatically under the destination OS home folder; non-existent paths fall back to Home at execution time with a subtle editor indicator allowing a per-device local override. |
 | **Terminal Shell Preference** | Shells unavailable on the destination OS (e.g., `WSL` on macOS) fall back cleanly to the destination machine's Global Default Shell with an inline editor notice. |
-| **Browser Home URLs** | 100% portable; browser cookies remain strictly local (user signs in fresh on the new machine). |
+| **Browser Home URLs** | Ordinary Home URLs are portable. Browser cookies remain strictly local (user signs in fresh on the new machine). Proposed integration recipes keep private or access-granting destinations on the originating device under §2.4. |
 | **Themes & Custom Themes** | 100% portable; unrecognized future theme/blur fields are preserved intact on disk. |
 | **Global Shortcut, Startup & Auto-Paste** | Ignored on import (preserved locally per machine). |
 

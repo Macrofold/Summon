@@ -92,7 +92,8 @@ When Card `X` is pinned:
 | **Browser** *(Direct / App Store)* | Floats the live expanded browser window with compact toolbar & persistent cookies. |
 | **File Board** | Floating persistent staging board across Spaces/apps—drag files or screenshots in and out without even pressing `⌃Space`! |
 | **AI Task** | Floats either the compact status/run button OR the expanded **Task Result & Chat Window** alongside your work. |
-| **AI Quick Chat** *(Direct / Windows)* | Floats the self-contained resizable interactive agent terminal window side-by-side with your IDE or browser! |
+| **AI Quick Chat** | Floats the same conversation beside your work. Available sessions follow the [Quick Chat platform rules](../ai/ai-quick-chat-cards.md). |
+| **Integration** *(proposed)* | Pins the same scoped content or action surface. Account, freshness, visible refresh consent and restoration follow [integration card behavior](../integrations/card-behavior.md). |
 | **Launcher / Macro** | Compact tactile 1-click floating button (triggering Inline Merge-Tag Fillers anchored cleanly beside the pinned card if needed). |
 
 ### 3.4 Multi-Pin Cap & Profile Rules

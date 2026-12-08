@@ -12,7 +12,7 @@ Compact mode shows the file title or the chosen folder and selected item. Expand
 
 ## Acceptance examples
 
-- A preview expires during a presentation. Show **Reload preview** against the same item. If access is gone, dismiss its contents; never offer the expired preview address as a share link.
+- A preview expires during a presentation. Show **Reload preview** against the same item. If access is gone, dismiss its contents and remove the expired preview address.
 - A folder shortcut points to another tenant that denies access. Show the named location and access error, without searching other accounts. An empty folder and a folder the user cannot list have distinct states.
 
 [Drive item and web URL](https://learn.microsoft.com/en-us/graph/api/resources/driveitem) · [Preview constraints](https://learn.microsoft.com/en-us/graph/api/driveitem-preview?view=graph-rest-1.0)

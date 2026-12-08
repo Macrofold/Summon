@@ -64,6 +64,10 @@ Every Browser card operates across three clean, explicit states:
 - While a Browser card is **Minimized** (or while the Summon overlay is hidden), active media/audio playback continues uninterrupted until paused, muted, or closed via **`×`**. *(A subtle mute toggle icon on minimized cards actively playing audio is planned as post-W1 polish.)*
 - **Privacy Note:** Browser cookies and cache live in the host OS browser engine's local profile directory and are **NEVER exported** into JSON workspace exports or synced to the cloud.
 
+### 4.3 Proposed integration recipes
+
+An official embed loads the provider’s supported preview on request. A dedicated web app window opens its configured destination as a top-level page and refocuses that window on later activation while it is running. Both use the Browser lifecycle and shared local cookie store above. When embedding or sign-in is refused, offer the provider’s supported destination. These surfaces produce no structured `@` output. [Integration surfaces, sign-in and fallbacks](../integrations/web-and-app-surfaces.md)
+
 ---
 
 ## 5. Open in Default System Browser (`↗`)

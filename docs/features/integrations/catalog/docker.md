@@ -12,7 +12,7 @@ A service tile shows project, service, running/total instance count and health i
 
 ## Output and exceptions
 
-**Use as output** on a native card publishes selected names and observed states. It excludes environment variables, logs and mount contents. When the engine stops, mark the connection unavailable instead of treating every service as stopped. Match a recreated container only on a service-scoped card. App-only handoff has no native inventory or output.
+**Use as output** on a native card captures the user-selected names and observed states. It excludes environment variables, logs and mount contents. When the engine stops, mark the connection unavailable instead of treating every service as stopped. Match a recreated container only on a service-scoped card. App-only handoff has no native inventory or output.
 
 ## Worked checks
 

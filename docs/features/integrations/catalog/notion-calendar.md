@@ -8,11 +8,11 @@ A writer wants dated Notion editorial items and personal appointments visible to
 
 Choose a local title and the official Notion Calendar web destination. Compact mode offers **Open Notion Calendar** with the saved title. The expanded or pinned window displays the authenticated user's calendar and the database views they have connected in Notion Calendar. Notion controls the calendar selection, connected accounts, permissions, time zones and initial visible date. The tile never claims a specific calendar, database, or event is visible unless the provider opens that exact supported destination.
 
-The user may arrange dated database items, open their underlying pages, or create availability links using Notion Calendar's own interface. Moving an item may change its associated Notion date property; all changes and confirmations are owned by that interface. A date appearing here does not itself create a meeting on an external calendar. The card produces no composable calendar content, booking URLs or action receipts. If the provider rejects the embedded browser or sign-in, **Open in system browser** opens the same destination.
+The user may arrange dated database items, open their underlying pages, or create availability links using Notion Calendar's own interface. Moving an item may change its associated Notion date property. Notion Calendar owns that choice and its confirmation. A date appearing here does not itself create a meeting on an external calendar. The card produces no composable calendar content, booking URLs or booking/edit receipts. If the provider rejects the embedded browser or sign-in, **Open in system browser** opens the same destination.
 
 ## Acceptance examples
 
-- A database item with restricted page permissions is absent. The user can review the connected view in Notion Calendar; Summon never substitutes a workspace-wide search.
+- A database item with restricted page permissions is absent. Direct the user to the connected view and its permissions in Notion Calendar.
 - Closing the provider window while a scheduling draft is open follows browser close behavior. Reopening never creates a scheduling link or another calendar event. A user who wants a shareable availability link generates and copies it inside Notion Calendar.
 
 [Notion Calendar and database views](https://www.notion.com/help/use-notion-calendar-with-notion) · [Scheduling and availability](https://www.notion.com/help/availability-blocking-and-time-zones)

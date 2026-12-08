@@ -12,7 +12,7 @@ The tile shows branch, environment, revision if reported, build state and last c
 
 ## Output and exceptions
 
-**Use as output** publishes project, environment, deployment ID, state and permanent URL when Vercel provides one. A protected preview preserves the project’s access controls. The card never generates bypass links. When a new build is queued or fails, label any older ready deployment **Previous ready preview** and offer it explicitly. Deployment readiness alone does not establish production traffic or a passing review.
+**Use as output** offers project, environment, deployment ID, state and the deployment-specific URL when Vercel provides one without an embedded credential. A protected preview preserves the project’s access controls. The card never generates bypass links. When a new build is queued or fails, label any older ready deployment **Previous ready preview** and offer it explicitly. Deployment readiness alone does not establish production traffic or a passing review.
 
 ## Worked checks
 

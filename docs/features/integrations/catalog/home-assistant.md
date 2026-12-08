@@ -2,11 +2,11 @@
 
 **Proposed experience** · Native device control and sensor display.
 
-A creator wants to switch on a desk light before a recording. A remote worker wants to glance at office temperature without leaving a call. Connect an explicitly chosen Home Assistant instance and choose individual lights and read-only temperature or humidity sensors. Each card names its room and device. Names make good labels; the saved binding identifies the actual entity so renaming the office cannot redirect a control to another room.
+A creator wants to switch on a desk light before a recording. A remote worker wants to glance at office temperature without leaving a call. Connect an explicitly chosen Home Assistant instance and choose individual lights and read-only temperature or humidity sensors. Each card names its room and device. Use names for display and bind to the actual entity so renaming the office cannot redirect a control to another room.
 
 ## Light and sensor controls
 
-Compact mode shows one selected entity's reported value and unit, or the light's reported state with a named **Turn on** or **Turn off** control. Expand or pin to inspect configured entities, last update and an optional brightness control for lights advertising that capability. Selecting brightness previews the level locally; applying sends the chosen value once. Use Home Assistant's configured measurement unit. An unavailable sensor is distinct from a zero reading.
+Compact mode shows one selected entity's reported value and unit, or the light's reported state with a named **Turn on** or **Turn off** control. Expand or pin to inspect configured entities, last update and an optional brightness control for lights advertising that capability. Selecting brightness previews the level locally. Applying sends the chosen value once. Use Home Assistant's configured measurement unit. An unavailable sensor is distinct from a zero reading.
 
 A successful service request records that the command was accepted. Do not claim the physical bulb changed until its reported state reflects the request. If verification is unavailable, show **Requested · state unconfirmed**. **Use as output** can select a sensor name, value, unit and observed timestamp. This recipe exposes only the selected light actions and sensor readings. For locks, security systems, arbitrary scenes, schedules or broader automations, **Open Home Assistant** opens the user's own dashboard for deliberate operation.
 

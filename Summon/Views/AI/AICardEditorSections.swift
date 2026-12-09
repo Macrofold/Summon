@@ -465,6 +465,15 @@ struct AITaskEditorSectionView: View {
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.035)))
         .onAppear { syncFields() }
         .onChange(of: card.id) { _, _ in syncFields() }
+        .onChange(of: card.updatedAt) { _, _ in
+            guard !isHydrating else { return }
+            let p = payload
+            if systemText != p.systemInstructions { systemText = p.systemInstructions }
+            if workingDirText != p.workingDirectory { workingDirText = p.workingDirectory }
+            if baseBranchText != p.baseBranch { baseBranchText = p.baseBranch }
+            if branchPatternText != p.branchPattern { branchPatternText = p.branchPattern }
+            if setupCommandText != p.setupCommand { setupCommandText = p.setupCommand }
+        }
     }
 
     private func syncFields() {
@@ -636,6 +645,12 @@ struct AIChatEditorSectionView: View {
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.035)))
         .onAppear { syncChatFields() }
         .onChange(of: card.id) { _, _ in syncChatFields() }
+        .onChange(of: card.updatedAt) { _, _ in
+            guard !isHydrating else { return }
+            if workingDirText != payload.workingDirectory { workingDirText = payload.workingDirectory }
+            if baseBranchText != payload.baseBranch { baseBranchText = payload.baseBranch }
+            if initialPromptText != payload.initialPrompt { initialPromptText = payload.initialPrompt }
+        }
     }
 
     private func syncChatFields() {

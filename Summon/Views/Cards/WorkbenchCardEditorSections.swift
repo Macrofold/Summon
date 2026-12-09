@@ -389,6 +389,7 @@ private struct FileBoardEditorSection: View {
                         var next = payload
                         next.items.removeAll()
                         store.updateCardTypePayload(cardId: card.id, typePayload: .fileBoard(next))
+                        store.pruneUnreferencedImageAssets()
                     }
                     .controlSize(.small)
                 }
@@ -427,8 +428,13 @@ private struct LauncherEditorSection: View {
                 set: { k in
                     mutate { p in
                         p.kind = k
-                        if k == .systemPreset && p.target.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            p.target = "unpin_all"
+                        if k == .systemPreset {
+                            let validPresets: Set<String> = ["unpin_all", "clear_clipboard", "copy_datetime"]
+                            let isValidProfileSwitch = p.target.hasPrefix("switch_profile:")
+                                && store.profiles.contains(where: { "switch_profile:\($0.id.uuidString)" == p.target })
+                            if !validPresets.contains(p.target) && !isValidProfileSwitch {
+                                p.target = "unpin_all"
+                            }
                         }
                     }
                 }
@@ -544,6 +550,9 @@ private struct MacroEditorSection: View {
 
     var body: some View {
         let sameProfileCards = store.activeProfileCardsSorted.filter { $0.id != card.id }
+        let runnableStepCards = sameProfileCards.filter { c in
+            c.cardType != .scratchpad && c.cardType != .fileBoard
+        }
 
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -561,10 +570,14 @@ private struct MacroEditorSection: View {
             let atStepLimit = payload.steps.count >= MacroExecutionEngine.maxFlattenedSteps
             HStack(spacing: 6) {
                 Menu("+ Add Card Step") {
-                    ForEach(sameProfileCards) { c in
-                        Button("\(c.title) (\(c.cardType.displayName))") {
-                            guard payload.steps.count < MacroExecutionEngine.maxFlattenedSteps else { return }
-                            mutate { $0.steps.append(MacroStep(kind: .card, targetCardId: c.id)) }
+                    if runnableStepCards.isEmpty {
+                        Text("No runnable cards in this profile")
+                    } else {
+                        ForEach(runnableStepCards) { c in
+                            Button("\(c.title.isEmpty ? c.cardType.displayName : c.title) (\(c.cardType.displayName))") {
+                                guard payload.steps.count < MacroExecutionEngine.maxFlattenedSteps else { return }
+                                mutate { $0.steps.append(MacroStep(kind: .card, targetCardId: c.id)) }
+                            }
                         }
                     }
                 }

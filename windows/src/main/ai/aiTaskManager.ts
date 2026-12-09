@@ -478,6 +478,11 @@ export class WindowsAITaskManager {
         st.errorMessage = event.errorMessage;
         st.statusSubtitle = 'Failed';
         st.hasUnreadResult = this.openResultCardId !== cardId;
+        // Drop empty trailing assistant placeholder so follow-ups never send empty assistant turns to Anthropic
+        const lastMsg = st.messages[st.messages.length - 1];
+        if (lastMsg && lastMsg.role === 'assistant' && !lastMsg.markdown.trim() && !lastMsg.thinkingText.trim() && lastMsg.toolCalls.length === 0) {
+          st.messages.pop();
+        }
         if (payload.notifyMode === 'finished_or_input') {
           this.postNotification(cardId, `“${cardTitle}” failed`, event.errorMessage.slice(0, 140));
         }
@@ -597,11 +602,21 @@ export class WindowsAITaskManager {
 
     if (isStale()) return;
 
-    // Direct API / Ollama
+    // Direct API / Ollama — filter empty turns and coalesce adjacent same-role turns so Anthropic never returns HTTP 400
     const st = this.states.get(card.id);
-    const history: DirectChatTurn[] = (st?.messages ?? [])
+    const rawHistory: DirectChatTurn[] = (st?.messages ?? [])
       .slice(0, -1)
       .map((m) => ({ role: m.role, content: m.markdown }));
+    const history: DirectChatTurn[] = [];
+    for (const turn of rawHistory) {
+      if (!turn.content.trim()) continue;
+      const prev = history[history.length - 1];
+      if (prev && prev.role === turn.role) {
+        prev.content = `${prev.content}\n\n${turn.content}`;
+      } else {
+        history.push({ ...turn });
+      }
+    }
 
     const handle = startDirectLLMStream({
       providerId: payload.providerId,

@@ -12,6 +12,24 @@ import UniformTypeIdentifiers
 /// - Live Git branch / worktree indicator & Context Window usage meter
 /// - Native on-device Apple Speech voice dictation button
 /// - Developer Mode-gated Raw Log view (hidden by default for clean everyday usage)
+private enum AtReferenceSuggestion: Identifiable, Equatable {
+    case card(id: UUID, title: String, cardType: CardType)
+    case file(String)
+
+    var id: String {
+        switch self {
+        case .card(let id, _, _): return "card:\(id.uuidString)"
+        case .file(let path): return "file:\(path)"
+        }
+    }
+}
+
+private struct AttachedCardContextChip: Identifiable, Equatable {
+    let id: UUID
+    let title: String
+    let cardType: CardType
+}
+
 struct AITaskResultWindowView: View {
     let card: Card
     let store: CanvasStore
@@ -21,6 +39,8 @@ struct AITaskResultWindowView: View {
     @State private var showRawLog: Bool = false
     @State private var replyDraft: String = ""
     @State private var pendingAttachmentPaths: [String] = []
+    @State private var pendingAttachedCards: [AttachedCardContextChip] = []
+    @State private var pendingClipboardText: String? = nil
     @State private var isDropTargeted: Bool = false
     @State private var discoveredSlashCommands: [AISlashCommandItem] = AIWorkspaceCommandDiscovery.builtInCommands
     @State private var discoveredWorkspaceFiles: [String] = []
@@ -28,6 +48,9 @@ struct AITaskResultWindowView: View {
     @State private var dictation = SpeechDictationController()
     @State private var showApprovalRawDetails: Bool = false
     @State private var dirtyCleanupPrompt: (info: ManagedWorktreeInfo, status: WorktreeDirtyStatus)? = nil
+    @State private var gitDiffSnapshot: AIGitDiffSnapshot? = nil
+    @State private var isRefreshingDiff: Bool = false
+    @State private var showGitDiffPopover: Bool = false
     @FocusState private var isComposerFocused: Bool
     @Environment(\.resolvedTheme) private var theme
 
@@ -110,7 +133,23 @@ struct AITaskResultWindowView: View {
 
     private var matchingWorkspaceFiles: [String] {
         guard let q = activeAtFileQuery else { return [] }
-        return AIWorkspaceCommandDiscovery.filterFiles(discoveredWorkspaceFiles, query: q, limit: 12)
+        return AIWorkspaceCommandDiscovery.filterFiles(discoveredWorkspaceFiles, query: q, limit: 8)
+    }
+
+    private var matchingAtSuggestions: [AtReferenceSuggestion] {
+        guard let q = activeAtFileQuery else { return [] }
+        let lower = q.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let linkableCards = store.activeProfileCardsSorted.filter { candidate in
+            candidate.id != card.id
+                && CardBehaviorRegistry.descriptor(for: candidate.cardType).isProseReferenceTarget
+                && !candidate.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        let matchedCards: [AtReferenceSuggestion] = linkableCards
+            .filter { lower.isEmpty || $0.title.lowercased().contains(lower) }
+            .prefix(6)
+            .map { .card(id: $0.id, title: $0.title, cardType: $0.cardType) }
+        let matchedFiles: [AtReferenceSuggestion] = matchingWorkspaceFiles.map { .file($0) }
+        return matchedCards + matchedFiles
     }
 
     var body: some View {
@@ -160,13 +199,13 @@ struct AITaskResultWindowView: View {
                             bottomApprovalDock
                         }
 
-                        // Autocomplete Popovers (`/` slash commands & `@files`) docked directly above the input box
+                        // Autocomplete Popovers (`/` slash commands & `@Card` / `@files`) docked directly above the input box
                         if !matchingSlashCommands.isEmpty {
                             Divider().opacity(0.35)
                             slashCommandPopover(items: matchingSlashCommands)
-                        } else if !matchingWorkspaceFiles.isEmpty {
+                        } else if !matchingAtSuggestions.isEmpty {
                             Divider().opacity(0.35)
-                            atFilePopover(files: matchingWorkspaceFiles)
+                            atReferencePopover(items: matchingAtSuggestions)
                         }
 
                         Divider().opacity(0.4)
@@ -231,6 +270,11 @@ struct AITaskResultWindowView: View {
         }
         .onChange(of: runState.sessionSlashCommands) { _, _ in
             refreshWorkspaceDiscovery()
+        }
+        .onChange(of: runState.status) { _, nextStatus in
+            if nextStatus == .completed || nextStatus == .idle {
+                refreshGitDiff()
+            }
         }
         .onChange(of: replyDraft) { _, _ in
             selectedAutocompleteIndex = 0
@@ -326,6 +370,57 @@ struct AITaskResultWindowView: View {
                         .buttonStyle(.plain)
                         .summonTooltip("Git branch in \(TerminalPathNormalizer.normalizeForStorage(activeWorkingDir))", subtitle: "Click to reveal folder in Finder")
                     }
+
+                    #if DIRECT_DISTRIBUTION
+                    if let diffSnap = gitDiffSnapshot, diffSnap.hasChanges {
+                        Button {
+                            showGitDiffPopover.toggle()
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "doc.text.magnifyingglass")
+                                    .font(.system(size: 9, weight: .semibold))
+                                Text("\(diffSnap.files.count)")
+                                    .font(LumenFontRegistry.monoFont(size: 9.5, weight: .semibold))
+                                if diffSnap.totalAdditions > 0 {
+                                    Text("+\(diffSnap.totalAdditions)")
+                                        .font(LumenFontRegistry.monoFont(size: 9.5, weight: .semibold))
+                                        .foregroundStyle(Color.green)
+                                }
+                                if diffSnap.totalDeletions > 0 {
+                                    Text("-\(diffSnap.totalDeletions)")
+                                        .font(LumenFontRegistry.monoFont(size: 9.5, weight: .semibold))
+                                        .foregroundStyle(Color.red)
+                                }
+                            }
+                            .foregroundStyle(theme.textPrimary)
+                            .padding(.horizontal, 6.5)
+                            .padding(.vertical, 1.5)
+                            .background(Capsule().fill(theme.subtleFill))
+                            .overlay(Capsule().strokeBorder(theme.border.opacity(0.65), lineWidth: 0.7))
+                        }
+                        .buttonStyle(.plain)
+                        .summonTooltip("Review workspace diff (\(diffSnap.files.count) changed)", subtitle: "Inspect changes or send a review note to this agent")
+                        .popover(isPresented: $showGitDiffPopover, arrowEdge: .bottom) {
+                            AIGitDiffSheetView(
+                                snapshot: diffSnap,
+                                isRefreshing: isRefreshingDiff,
+                                onRefresh: { refreshGitDiff() },
+                                onCopyDiff: { text, toast in
+                                    NSPasteboard.general.clearContents()
+                                    NSPasteboard.general.setString(text, forType: .string)
+                                    store.showToast(toast)
+                                },
+                                onSendReviewNote: { filePath, note in
+                                    sendGitReviewNote(filePath: filePath, note: note)
+                                },
+                                onDismiss: {
+                                    showGitDiffPopover = false
+                                }
+                            )
+                            .applyAppTheme(store: store)
+                        }
+                    }
+                    #endif
                 }
 
                 HStack(spacing: 7) {
@@ -496,6 +591,21 @@ struct AITaskResultWindowView: View {
                                         NSPasteboard.general.setString(text, forType: .string)
                                     }
                                     store.showToast(toastMessage)
+                                },
+                                onPasteIntoApp: {
+                                    #if DIRECT_DISTRIBUTION
+                                    return { answerText in
+                                        pasteAnswerIntoPreviousApp(answerText)
+                                    }
+                                    #else
+                                    return nil
+                                    #endif
+                                }(),
+                                onSaveAsScratchpad: { answerText in
+                                    saveAnswerAsScratchpadCard(answerText)
+                                },
+                                onCreateChecklist: { answerText in
+                                    saveAnswerAsChecklistCard(answerText)
                                 }
                             )
                             .id(msg.id)
@@ -522,23 +632,28 @@ struct AITaskResultWindowView: View {
 
     @ViewBuilder
     private func emptyChatHero(providerLabel: String) -> some View {
+        let profileName = store.activeProfile.name
+        let isGitRepo = (runState.currentGitBranch != nil) || (runState.worktree != nil) || (gitDiffSnapshot != nil)
+        let starters = AIOutputCanvasActions.starterPrompts(profileName: profileName, isGitRepo: isGitRepo)
+
         VStack(spacing: 12) {
             Spacer(minLength: 24)
             PlatformBrandLogoView(providerId: payload.providerId, size: 34)
             Text(providerLabel)
                 .font(.system(size: 15, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
                 .foregroundStyle(theme.textPrimary)
-            Text("Type below to start chatting, type `/` for local commands & skills, `@` to reference files, or drop files anywhere in this window.")
+            Text("Type below to chat, `/` for commands & skills, `@` to pull in Summon cards or workspace files, or attach your clipboard.")
                 .font(.system(size: 12))
                 .foregroundStyle(theme.textSecondary)
                 .multilineTextAlignment(.center)
-                .frame(maxWidth: 390)
+                .frame(maxWidth: 410)
 
-            HStack(spacing: 8) {
-                quickStarterChip("Explain this workspace", prompt: "Briefly summarize the structure and key files in this workspace.")
-                quickStarterChip("Review recent changes", prompt: "Review the latest git diff or recent changes for any bugs or edge cases.")
-                quickStarterChip("Plan a task", prompt: "Help me design a concise step-by-step plan before we write code.")
+            FlowWrapLayout(horizontalSpacing: 7, verticalSpacing: 7) {
+                ForEach(starters) { starter in
+                    quickStarterChip(starter.title, icon: starter.iconName, prompt: starter.prompt)
+                }
             }
+            .frame(maxWidth: 460)
             .padding(.top, 4)
 
             if let banner = store.aiAgentRegistry.availabilityBanner(for: payload.providerId) {
@@ -559,18 +674,23 @@ struct AITaskResultWindowView: View {
     }
 
     @ViewBuilder
-    private func quickStarterChip(_ title: String, prompt: String) -> some View {
+    private func quickStarterChip(_ title: String, icon: String, prompt: String) -> some View {
         Button {
             replyDraft = prompt
             isComposerFocused = true
         } label: {
-            Text(title)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(theme.textPrimary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5.5)
-                .background(Capsule().fill(theme.subtleFill))
-                .overlay(Capsule().strokeBorder(theme.border.opacity(0.65), lineWidth: 0.75))
+            HStack(spacing: 5) {
+                Image(systemName: icon)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(theme.iconAccent)
+                Text(title)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(theme.textPrimary)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5.5)
+            .background(Capsule().fill(theme.subtleFill))
+            .overlay(Capsule().strokeBorder(theme.border.opacity(0.65), lineWidth: 0.75))
         }
         .buttonStyle(.plain)
     }
@@ -719,32 +839,56 @@ struct AITaskResultWindowView: View {
     }
 
     @ViewBuilder
-    private func atFilePopover(files: [String]) -> some View {
+    private func atReferencePopover(items: [AtReferenceSuggestion]) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 2) {
-                ForEach(Array(files.enumerated()), id: \.element) { idx, path in
-                    let isSelected = idx == min(selectedAutocompleteIndex, files.count - 1)
-                    let fileName = (path as NSString).lastPathComponent
-                    let dirName = (path as NSString).deletingLastPathComponent
+                ForEach(Array(items.enumerated()), id: \.element.id) { idx, suggestion in
+                    let isSelected = idx == min(selectedAutocompleteIndex, items.count - 1)
                     Button {
-                        applyAtFileSelection(path)
+                        applyAtSuggestion(suggestion)
                     } label: {
                         HStack(spacing: 7) {
-                            Image(systemName: AIMessageContentParser.isImagePath(path) ? "photo" : "doc.text")
-                                .font(.system(size: 11))
-                                .foregroundStyle(theme.accent)
-                            Text(fileName)
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(theme.textPrimary)
-                                .lineLimit(1)
-                            if !dirName.isEmpty && dirName != "." {
-                                Text(dirName)
-                                    .font(.system(size: 10.5, design: .monospaced))
-                                    .foregroundStyle(theme.textTertiary)
+                            switch suggestion {
+                            case .card(_, let title, let cardType):
+                                Image(systemName: cardType.badgeIconName)
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(theme.iconAccent)
+                                Text(title)
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(theme.textPrimary)
                                     .lineLimit(1)
-                                    .truncationMode(.head)
+                                Spacer()
+                                Text(cardType.displayName)
+                                    .font(LumenFontRegistry.monoFont(size: 9.5, weight: .semibold))
+                                    .foregroundStyle(theme.iconAccent)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 1.5)
+                                    .background(Capsule().fill(theme.iconAccent.opacity(theme.isDark ? 0.16 : 0.10)))
+                            case .file(let path):
+                                let fileName = (path as NSString).lastPathComponent
+                                let dirName = (path as NSString).deletingLastPathComponent
+                                Image(systemName: AIMessageContentParser.isImagePath(path) ? "photo" : "doc.text")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(theme.accent)
+                                Text(fileName)
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(theme.textPrimary)
+                                    .lineLimit(1)
+                                if !dirName.isEmpty && dirName != "." {
+                                    Text(dirName)
+                                        .font(.system(size: 10.5, design: .monospaced))
+                                        .foregroundStyle(theme.textTertiary)
+                                        .lineLimit(1)
+                                        .truncationMode(.head)
+                                }
+                                Spacer()
+                                Text("File")
+                                    .font(LumenFontRegistry.monoFont(size: 9.5, weight: .medium))
+                                    .foregroundStyle(theme.textTertiary)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 1.5)
+                                    .background(Capsule().fill(theme.subtleFill))
                             }
-                            Spacer()
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
@@ -759,7 +903,7 @@ struct AITaskResultWindowView: View {
             }
             .padding(6)
         }
-        .frame(maxHeight: 196)
+        .frame(maxHeight: 204)
         .background(theme.panelSurface.opacity(0.96))
     }
 
@@ -780,9 +924,59 @@ struct AITaskResultWindowView: View {
                 }
             }
 
-            if !pendingAttachmentPaths.isEmpty {
+            if !pendingAttachmentPaths.isEmpty || !pendingAttachedCards.isEmpty || pendingClipboardText != nil {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
+                        if let clip = pendingClipboardText {
+                            HStack(spacing: 4) {
+                                Image(systemName: "doc.on.clipboard")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(theme.iconAccent)
+                                Text("Clipboard (\(clip.count) chars)")
+                                    .font(.system(size: 10.5, weight: .medium))
+                                    .foregroundStyle(theme.textPrimary)
+                                    .lineLimit(1)
+                                Button {
+                                    pendingClipboardText = nil
+                                } label: {
+                                    Image(systemName: "xmark")
+                                        .font(.system(size: 8.5, weight: .bold))
+                                        .foregroundStyle(theme.textTertiary)
+                                }
+                                .buttonStyle(.plain)
+                                .summonTooltip("Remove clipboard context")
+                            }
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3.5)
+                            .background(Capsule().fill(theme.iconAccent.opacity(theme.isDark ? 0.16 : 0.10)))
+                            .overlay(Capsule().strokeBorder(theme.iconAccent.opacity(0.35), lineWidth: 0.7))
+                        }
+
+                        ForEach(pendingAttachedCards) { chip in
+                            HStack(spacing: 4) {
+                                Image(systemName: chip.cardType.badgeIconName)
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(theme.iconAccent)
+                                Text("@\(chip.title)")
+                                    .font(.system(size: 10.5, weight: .medium))
+                                    .foregroundStyle(theme.textPrimary)
+                                    .lineLimit(1)
+                                Button {
+                                    pendingAttachedCards.removeAll { $0.id == chip.id }
+                                } label: {
+                                    Image(systemName: "xmark")
+                                        .font(.system(size: 8.5, weight: .bold))
+                                        .foregroundStyle(theme.textTertiary)
+                                }
+                                .buttonStyle(.plain)
+                                .summonTooltip("Remove card context")
+                            }
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3.5)
+                            .background(Capsule().fill(theme.subtleFill))
+                            .overlay(Capsule().strokeBorder(theme.iconAccent.opacity(0.45), lineWidth: 0.7))
+                        }
+
                         ForEach(pendingAttachmentPaths, id: \.self) { path in
                             HStack(spacing: 4) {
                                 Button {
@@ -840,10 +1034,23 @@ struct AITaskResultWindowView: View {
                 .disabled(isBusy)
                 .summonTooltip("Attach files or images", subtitle: "Or drag & drop anywhere into this window")
 
+                Button {
+                    attachClipboardContext()
+                } label: {
+                    Image(systemName: "doc.on.clipboard")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(pendingClipboardText != nil ? theme.iconAccent : theme.textSecondary)
+                        .frame(width: 26, height: 26)
+                        .background(Circle().fill(pendingClipboardText != nil ? theme.iconAccent.opacity(0.14) : theme.subtleFill.opacity(0.7)))
+                }
+                .buttonStyle(.plain)
+                .disabled(isBusy)
+                .summonTooltip("Attach clipboard", subtitle: "Pulls clipboard text or screenshot directly into this turn")
+
                 TextField(
                     runState.messages.isEmpty
-                        ? "Ask anything… (/ commands, @ files, drop files)"
-                        : "Send a follow-up… (/ commands, @ files)",
+                        ? "Ask anything… (/ commands, @ cards or files, drop files)"
+                        : "Send a follow-up… (/ commands, @ cards or files)",
                     text: $replyDraft,
                     axis: .vertical
                 )
@@ -857,21 +1064,21 @@ struct AITaskResultWindowView: View {
                     if !matchingSlashCommands.isEmpty {
                         let idx = min(selectedAutocompleteIndex, matchingSlashCommands.count - 1)
                         applySlashCommandSelection(matchingSlashCommands[idx])
-                    } else if !matchingWorkspaceFiles.isEmpty {
-                        let idx = min(selectedAutocompleteIndex, matchingWorkspaceFiles.count - 1)
-                        applyAtFileSelection(matchingWorkspaceFiles[idx])
+                    } else if !matchingAtSuggestions.isEmpty {
+                        let idx = min(selectedAutocompleteIndex, matchingAtSuggestions.count - 1)
+                        applyAtSuggestion(matchingAtSuggestions[idx])
                     } else {
                         submitFollowUp()
                     }
                 }
                 .onKeyPress(.downArrow) {
-                    let count = !matchingSlashCommands.isEmpty ? matchingSlashCommands.count : matchingWorkspaceFiles.count
+                    let count = !matchingSlashCommands.isEmpty ? matchingSlashCommands.count : matchingAtSuggestions.count
                     guard count > 0 else { return .ignored }
                     selectedAutocompleteIndex = (selectedAutocompleteIndex + 1) % count
                     return .handled
                 }
                 .onKeyPress(.upArrow) {
-                    let count = !matchingSlashCommands.isEmpty ? matchingSlashCommands.count : matchingWorkspaceFiles.count
+                    let count = !matchingSlashCommands.isEmpty ? matchingSlashCommands.count : matchingAtSuggestions.count
                     guard count > 0 else { return .ignored }
                     selectedAutocompleteIndex = (selectedAutocompleteIndex - 1 + count) % count
                     return .handled
@@ -882,12 +1089,27 @@ struct AITaskResultWindowView: View {
                         applySlashCommandSelection(matchingSlashCommands[idx])
                         return .handled
                     }
-                    if !matchingWorkspaceFiles.isEmpty {
-                        let idx = min(selectedAutocompleteIndex, matchingWorkspaceFiles.count - 1)
-                        applyAtFileSelection(matchingWorkspaceFiles[idx])
+                    if !matchingAtSuggestions.isEmpty {
+                        let idx = min(selectedAutocompleteIndex, matchingAtSuggestions.count - 1)
+                        applyAtSuggestion(matchingAtSuggestions[idx])
                         return .handled
                     }
                     return .ignored
+                }
+                .onExitCommand {
+                    if !matchingSlashCommands.isEmpty || !matchingAtSuggestions.isEmpty {
+                        isComposerFocused = false
+                        if let panel = NSApp.keyWindow as? OverlayPanel {
+                            panel.resetFocusToCanvasSink()
+                        }
+                    } else {
+                        isComposerFocused = false
+                        if let panel = NSApp.keyWindow as? OverlayPanel {
+                            panel.resetFocusToCanvasSink()
+                        }
+                        dictation.stop()
+                        onDismiss()
+                    }
                 }
 
                 // Voice Dictation Mic Button (Apple On-Device Speech)
@@ -912,7 +1134,12 @@ struct AITaskResultWindowView: View {
                     subtitle: dictation.isListening ? "Listening on-device…" : "Speak your message hands-free"
                 )
 
-                let canSend = (!replyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pendingAttachmentPaths.isEmpty) && !isBusy
+                let canSend = (
+                    !replyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    || !pendingAttachmentPaths.isEmpty
+                    || !pendingAttachedCards.isEmpty
+                    || pendingClipboardText != nil
+                ) && !isBusy
                 Button {
                     submitFollowUp()
                 } label: {
@@ -1076,6 +1303,7 @@ struct AITaskResultWindowView: View {
         let dir = activeWorkingDir
         let sessionCmds = runState.sessionSlashCommands
         store.aiTaskManager.refreshGitBranch(for: card.id, directory: dir)
+        refreshGitDiff()
         Task {
             async let cmds = AIWorkspaceCommandDiscovery.discoverSlashCommands(
                 workingDirectory: dir,
@@ -1088,6 +1316,137 @@ struct AITaskResultWindowView: View {
         }
     }
 
+    private func refreshGitDiff() {
+        #if DIRECT_DISTRIBUTION
+        let dir = activeWorkingDir
+        isRefreshingDiff = true
+        Task {
+            let snap = await AIGitDiffReviewService.inspectChanges(in: dir)
+            isRefreshingDiff = false
+            gitDiffSnapshot = snap
+        }
+        #endif
+    }
+
+    private func sendGitReviewNote(filePath: String?, note: String) {
+        let prefix = filePath.map { "Review note on `\($0)`:\n" } ?? "Review note on workspace changes:\n"
+        let fullMessage = "\(prefix)\(note)"
+        let attachments: [String] = {
+            guard let filePath else { return [] }
+            let resolved = AIMessageContentParser.resolveFilePath(filePath, workingDirectory: activeWorkingDir)
+            return FileManager.default.fileExists(atPath: resolved) ? [resolved] : []
+        }()
+        let dirOverride = store.localCardOverrides[card.id]?.terminalDirectoryOverride
+        store.aiTaskManager.sendFollowUp(
+            card: card,
+            text: fullMessage,
+            attachedFilePaths: attachments,
+            workingDirectoryOverride: dirOverride
+        )
+    }
+
+    #if DIRECT_DISTRIBUTION
+    private func pasteAnswerIntoPreviousApp(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        _ = store.clipboard.publishPlainText(trimmed)
+        if let dismissAndPaste = store.onDismissAndAutoPaste {
+            dismissAndPaste()
+        } else {
+            AutoPasteService.pasteIntoPreviousApp(store.previousFrontmostAppProvider?())
+        }
+        store.showToast("Pasted into previous app")
+    }
+    #endif
+
+    private func saveAnswerAsScratchpadCard(_ markdown: String) {
+        let preferred = store.preferredNewCardColor(for: .scratchpad)
+        var payload = ScratchpadPayload()
+        payload.markdown = markdown
+        let draft = CanvasStore.NewCardCreationDraft(
+            cardType: .scratchpad,
+            title: AIOutputCanvasActions.suggestedCardTitle(from: markdown, fallback: "AI Note"),
+            cardDescription: "Saved from \(card.title.isEmpty ? "AI Chat" : card.title)",
+            backgroundColorHex: preferred.backgroundHex,
+            foregroundColorHex: preferred.foregroundHex,
+            darkBackgroundColorHex: preferred.darkBackgroundHex,
+            darkForegroundColorHex: preferred.darkForegroundHex,
+            colorPresetId: preferred.colorPresetId,
+            segments: [],
+            terminalDirectory: "",
+            terminalCommand: "",
+            showMiniTerminalOnCard: false,
+            browserURL: "https://google.com",
+            typePayload: .scratchpad(payload)
+        )
+        switch store.tryCreateConfiguredCard(draft: draft) {
+        case .success(let created):
+            store.showToast("Saved Scratchpad “\(created.title)”")
+        case .failure:
+            break
+        }
+    }
+
+    private func saveAnswerAsChecklistCard(_ markdown: String) {
+        let extracted = AIOutputCanvasActions.extractChecklistItems(from: markdown)
+        guard !extracted.isEmpty else {
+            store.showToast("No checklist items found in response")
+            return
+        }
+        let preferred = store.preferredNewCardColor(for: .checklist)
+        var payload = ChecklistPayload()
+        payload.items = extracted.map { ChecklistItem(text: $0) }
+        let draft = CanvasStore.NewCardCreationDraft(
+            cardType: .checklist,
+            title: AIOutputCanvasActions.suggestedCardTitle(from: markdown, fallback: "AI Checklist"),
+            cardDescription: "Extracted from \(card.title.isEmpty ? "AI Chat" : card.title)",
+            backgroundColorHex: preferred.backgroundHex,
+            foregroundColorHex: preferred.foregroundHex,
+            darkBackgroundColorHex: preferred.darkBackgroundHex,
+            darkForegroundColorHex: preferred.darkForegroundHex,
+            colorPresetId: preferred.colorPresetId,
+            segments: [],
+            terminalDirectory: "",
+            terminalCommand: "",
+            showMiniTerminalOnCard: false,
+            browserURL: "https://google.com",
+            typePayload: .checklist(payload)
+        )
+        switch store.tryCreateConfiguredCard(draft: draft) {
+        case .success(let created):
+            store.showToast("Created Checklist “\(created.title)” (\(extracted.count) items)")
+        case .failure:
+            break
+        }
+    }
+
+    private func attachClipboardContext() {
+        let pb = NSPasteboard.general
+        // If clipboard holds a screenshot/image, save to a temporary PNG attachment
+        if let imageData = pb.data(forType: .png) ?? pb.data(forType: .tiff),
+           let image = NSImage(data: imageData),
+           let tiff = image.tiffRepresentation,
+           let rep = NSBitmapImageRep(data: tiff),
+           let png = rep.representation(using: .png, properties: [:]) {
+            let tempURL = FileManager.default.temporaryDirectory
+                .appendingPathComponent("summon-drop-clip-\(UUID().uuidString.prefix(8)).png")
+            if (try? png.write(to: tempURL, options: .atomic)) != nil {
+                if !pendingAttachmentPaths.contains(tempURL.path) {
+                    pendingAttachmentPaths.append(tempURL.path)
+                }
+                store.showToast("Attached clipboard image")
+                return
+            }
+        }
+        if let text = pb.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
+            pendingClipboardText = String(text.prefix(40_000))
+            isComposerFocused = true
+            store.showToast("Attached clipboard text")
+        } else {
+            store.showToast("Clipboard is empty")
+        }
+    }
+
     private func applySlashCommandSelection(_ item: AISlashCommandItem) {
         if item.name == "clear" || item.name == "cost" {
             replyDraft = "/\(item.name)"
@@ -1095,6 +1454,23 @@ struct AITaskResultWindowView: View {
         } else {
             replyDraft = "/\(item.name) "
             isComposerFocused = true
+        }
+    }
+
+    private func applyAtSuggestion(_ suggestion: AtReferenceSuggestion) {
+        switch suggestion {
+        case .card(let id, let title, let cardType):
+            if let atIdx = replyDraft.lastIndex(of: "@") {
+                replyDraft = String(replyDraft[..<atIdx]) + "@\(title) "
+            } else {
+                replyDraft += "@\(title) "
+            }
+            if !pendingAttachedCards.contains(where: { $0.id == id }) {
+                pendingAttachedCards.append(AttachedCardContextChip(id: id, title: title, cardType: cardType))
+            }
+            isComposerFocused = true
+        case .file(let relativePath):
+            applyAtFileSelection(relativePath)
         }
     }
 
@@ -1185,7 +1561,9 @@ struct AITaskResultWindowView: View {
         dictation.stop()
         let text = replyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         let attachments = pendingAttachmentPaths
-        guard !text.isEmpty || !attachments.isEmpty else { return }
+        let attachedCards = pendingAttachedCards
+        let attachedClipboard = pendingClipboardText
+        guard !text.isEmpty || !attachments.isEmpty || !attachedCards.isEmpty || attachedClipboard != nil else { return }
 
         // If user invoked a discovered local `.md` slash command/skill on a non-Claude provider (e.g. Codex/Gemini/BYOK),
         // expand its prompt body cleanly while keeping `/command` native for Claude Code.
@@ -1201,12 +1579,49 @@ struct AITaskResultWindowView: View {
             }
         }
 
+        // Inject attached Summon `@Card` context and/or Clipboard snippet cleanly into the model prompt
+        // while keeping the user's visible chat bubble concise.
+        var contextBlocks: [String] = []
+        if !attachedCards.isEmpty {
+            let runtimeSnapshot = store.buildRuntimeOutputSnapshot()
+            for chip in attachedCards {
+                if case .success(let resolved) = ReferenceResolver.resolveCard(
+                    cardId: chip.id,
+                    ownerProfileId: card.profileId,
+                    snapshot: store.cardsById,
+                    runtimeOutputs: runtimeSnapshot,
+                    escapeUntrustedPlaceholders: false
+                ), !resolved.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    contextBlocks.append("### Context from Summon Card “\(chip.title)” (\(chip.cardType.displayName))\n\(resolved)")
+                }
+            }
+        }
+        if let clip = attachedClipboard, !clip.isEmpty {
+            contextBlocks.append("### Attached Clipboard Context\n\(clip)")
+        }
+        if !contextBlocks.isEmpty {
+            let base = expandedPrompt ?? text
+            let joined = contextBlocks.joined(separator: "\n\n")
+            expandedPrompt = base.isEmpty ? joined : "\(base)\n\n\(joined)"
+        }
+
+        let displayBubbleText: String = {
+            if !text.isEmpty { return text }
+            if !attachedCards.isEmpty {
+                return attachedCards.map { "@\($0.title)" }.joined(separator: " ")
+            }
+            if attachedClipboard != nil { return "(Attached clipboard)" }
+            return ""
+        }()
+
         replyDraft = ""
         pendingAttachmentPaths = []
+        pendingAttachedCards = []
+        pendingClipboardText = nil
         let dirOverride = store.localCardOverrides[card.id]?.terminalDirectoryOverride
         store.aiTaskManager.sendFollowUp(
             card: card,
-            text: text,
+            text: displayBubbleText,
             attachedFilePaths: attachments,
             workingDirectoryOverride: dirOverride,
             expandedSlashPrompt: expandedPrompt

@@ -220,6 +220,13 @@ struct ExpandedBrowserCardView: View {
                     isEditingAddress = false
                     session.navigate(to: addressInput)
                 }
+                .onExitCommand {
+                    isEditingAddress = false
+                    addressInput = session.currentURLString
+                    if let panel = NSApp.keyWindow as? OverlayPanel {
+                        panel.resetFocusToCanvasSink()
+                    }
+                }
 
                 if session.isMobileViewport {
                     Image(systemName: "iphone")
@@ -301,6 +308,12 @@ struct ExpandedBrowserCardView: View {
             .focused($isFindFocused)
             .onSubmit {
                 session.findInPage(session.findQuery, backwards: false)
+            }
+            .onExitCommand {
+                session.isFindBarVisible = false
+                if let panel = NSApp.keyWindow as? OverlayPanel {
+                    panel.resetFocusToCanvasSink()
+                }
             }
 
             Button {

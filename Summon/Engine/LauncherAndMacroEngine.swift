@@ -548,6 +548,7 @@ public final class MacroExecutionEngine {
                 }
 
             case .terminal:
+                #if DIRECT_DISTRIBUTION
                 let cfg = store.effectiveTerminalConfig(for: card)
                 let cmd = store.isPlaceholdersDisabled(for: card) ? card.terminalCommand : render(card.terminalCommand, dialect: .posix)
                 store.terminalManager.runConfiguredCommandIfIdle(
@@ -556,6 +557,9 @@ public final class MacroExecutionEngine {
                     commandOverride: cmd
                 )
                 return nil
+                #else
+                return "Terminal execution requires Summon Direct (skipped “\(card.title.isEmpty ? "Terminal" : card.title)” in Mac App Store edition)."
+                #endif
 
             case .browser:
                 switch step.browserAction {
@@ -642,6 +646,9 @@ public final class MacroExecutionEngine {
                 _ = store.focusSurface(.aiTaskWindow(card.id))
                 store.onRequestShowOverlayInteractive?()
                 return nil
+
+            case .scratchpad, .fileBoard:
+                return "“\(card.title.isEmpty ? card.cardType.displayName : card.title)” (\(card.cardType.displayName)) is a passive canvas card and cannot be run as a Macro step."
 
             default:
                 return nil

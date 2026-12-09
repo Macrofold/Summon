@@ -208,6 +208,7 @@ public final class AITaskSessionManager {
     @ObservationIgnored private var branchTasksByCardId: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var runGenerationByCardId: [UUID: UInt64] = [:]
     @ObservationIgnored private var needsParagraphBreakByCardId: Set<UUID> = []
+    @ObservationIgnored private var userResetCardIds: Set<UUID> = []
     @ObservationIgnored private var thinkingStartedAtByCardId: [UUID: ContinuousClock.Instant] = [:]
     @ObservationIgnored private let eventMailbox = AIStreamEventMailbox()
     @ObservationIgnored private var coalescedDrainTask: Task<Void, Never>?
@@ -277,10 +278,12 @@ public final class AITaskSessionManager {
         syncRuntimeBadge(for: card.id, state: st)
         refreshGitBranch(for: card.id, directory: expanded)
 
-        // If this is a fresh AI Chat card with a configured initial prompt, start it automatically.
+        // If this is a fresh AI Chat card with a configured initial prompt, start it automatically
+        // (unless the user explicitly clicked "New Chat" to clear the thread in this session).
         if card.cardType == .aiChat,
            st.messages.isEmpty,
            st.status == .idle,
+           !userResetCardIds.contains(card.id),
            let initial = card.typePayload.aiChatPayload?.initialPrompt.trimmingCharacters(in: .whitespacesAndNewlines),
            !initial.isEmpty {
             sendFollowUp(card: card, text: initial, workingDirectoryOverride: workingDirectoryOverride)
@@ -291,9 +294,19 @@ public final class AITaskSessionManager {
         openResultWindowCardId = nil
     }
 
+    /// Clears any cached CLI session ID for `cardId` (called when switching AI provider mid-conversation
+    /// so we never pass e.g. a Claude Code session UUID to Codex or Gemini CLI).
+    public func clearSessionId(for cardId: UUID) {
+        if var st = statesByCardId[cardId], st.sessionId != nil {
+            st.sessionId = nil
+            statesByCardId[cardId] = st
+        }
+    }
+
     /// Resets the conversation history and context usage for `cardId` while keeping the chat window open.
     public func resetSession(for cardId: UUID, workingDirectory: String? = nil) {
         stopRun(cardId: cardId)
+        userResetCardIds.insert(cardId)
         var fresh = AITaskRunState()
         if let dir = workingDirectory ?? statesByCardId[cardId]?.effectiveWorkingDirectory, !dir.isEmpty {
             fresh.effectiveWorkingDirectory = (dir as NSString).expandingTildeInPath
@@ -302,6 +315,35 @@ public final class AITaskSessionManager {
         fresh.worktree = statesByCardId[cardId]?.worktree
         statesByCardId[cardId] = fresh
         syncRuntimeBadge(for: cardId, state: fresh)
+    }
+
+    /// Filters empty assistant/user turns and coalesces consecutive same-role turns before calling Direct LLM APIs
+    /// (prevents Anthropic HTTP 400 errors after a failed/stopped turn left an empty assistant placeholder).
+    public static func sanitizeDirectHistory(_ turns: [DirectChatTurn]) -> [DirectChatTurn] {
+        var cleaned: [DirectChatTurn] = []
+        for turn in turns {
+            let trimmed = turn.content.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            if let last = cleaned.last, last.role == turn.role {
+                cleaned[cleaned.count - 1] = DirectChatTurn(
+                    role: last.role,
+                    content: last.content + "\n\n" + turn.content
+                )
+            } else {
+                cleaned.append(turn)
+            }
+        }
+        return cleaned
+    }
+
+    private func pruneTrailingEmptyAssistantMessage(in state: inout AITaskRunState) {
+        if let last = state.messages.last,
+           last.role == "assistant",
+           last.markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           last.thinkingText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           last.toolCalls.isEmpty {
+            state.messages.removeLast()
+        }
     }
 
     public func refreshGitBranch(for cardId: UUID, directory: String) {
@@ -337,6 +379,7 @@ public final class AITaskSessionManager {
         }
 
         var st = statesByCardId[card.id] ?? AITaskRunState()
+        userResetCardIds.remove(card.id)
         let nextGen = (runGenerationByCardId[card.id] ?? 0) &+ 1
         runGenerationByCardId[card.id] = nextGen
         needsParagraphBreakByCardId.remove(card.id)
@@ -429,6 +472,7 @@ public final class AITaskSessionManager {
             return
         }
 
+        userResetCardIds.remove(card.id)
         let nextGen = (runGenerationByCardId[card.id] ?? 0) &+ 1
         runGenerationByCardId[card.id] = nextGen
         needsParagraphBreakByCardId.remove(card.id)
@@ -538,6 +582,7 @@ public final class AITaskSessionManager {
         if var st = statesByCardId[cardId] {
             finalizeThinkingIfActive(for: cardId, state: &st)
             reconcileUnfinishedToolCalls(in: &st, markAsError: false, defaultNote: "Stopped")
+            pruneTrailingEmptyAssistantMessage(in: &st)
             st.status = .idle
             st.pendingApprovals = []
             st.statusSubtitle = "Stopped"
@@ -888,6 +933,7 @@ public final class AITaskSessionManager {
             needsParagraphBreakByCardId.remove(cardId)
             finalizeThinkingIfActive(for: cardId, state: &st)
             reconcileUnfinishedToolCalls(in: &st, markAsError: true, defaultNote: "Interrupted")
+            pruneTrailingEmptyAssistantMessage(in: &st)
             st.status = .failed
             st.pendingApprovals = []
             st.errorMessage = err
@@ -1062,6 +1108,7 @@ public final class AITaskSessionManager {
                 historyTurns.append(DirectChatTurn(role: "user", content: promptText))
             }
         }
+        historyTurns = Self.sanitizeDirectHistory(historyTurns)
 
         let apiKey = registry.apiKey(for: providerId)
         let handle = DirectLLMStreamClient.startStream(

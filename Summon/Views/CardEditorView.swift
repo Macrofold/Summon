@@ -275,6 +275,9 @@ struct CardEditorView: View {
             imageErrorBanner = nil
             syncLocalFieldsFromStore()
         }
+        .onChange(of: card.updatedAt) { _, _ in
+            syncExternalCardMutationsIfNeeded()
+        }
         .onChange(of: store.isAtPickerOpen) { _, isOpen in
             if !isOpen && mentionSession.isOpen {
                 activeTextView?.closeMentionPicker()
@@ -739,11 +742,13 @@ struct CardEditorView: View {
                 Picker("", selection: Binding(
                     get: { card.showMiniTerminalOnCard },
                     set: { preferMini in
+                        // Persist preference without stealing `.cardEditor` focus or spawning a hidden PTY.
                         store.setShowMiniTerminalOnCard(cardId: card.id, show: preferMini)
-                        if preferMini {
-                            store.dockTerminalToCard(cardId: card.id)
-                        } else if store.terminalViewState(for: card) == .mini {
-                            store.popOutTerminal(cardId: card.id)
+                        let currentView = store.terminalViewState(for: card)
+                        if preferMini && currentView == .popout {
+                            store.terminalViewStateByCardId[card.id] = .mini
+                        } else if !preferMini && currentView == .mini {
+                            store.terminalViewStateByCardId[card.id] = .hidden
                         }
                     }
                 )) {
@@ -1477,6 +1482,26 @@ struct CardEditorView: View {
         }
     }
 
+    private func syncExternalCardMutationsIfNeeded() {
+        guard !isHydrating else { return }
+        let storeTitle = store.editorTitleInput(for: card.id)
+        if titleInput != storeTitle && store.draftsByCardId[card.id]?.unfinishedTitle == nil {
+            titleInput = storeTitle
+        }
+        if descriptionInput != card.cardDescription {
+            descriptionInput = card.cardDescription
+        }
+        if terminalDirectoryInput != card.terminalDirectory {
+            terminalDirectoryInput = card.terminalDirectory
+        }
+        if terminalCommandInput != card.terminalCommand {
+            terminalCommandInput = card.terminalCommand
+        }
+        if browserURLInput != card.browserURL {
+            browserURLInput = card.browserURL
+        }
+    }
+
     private func insertPlaceholderSyntax(_ token: String) {
         switch card.cardType {
         case .snippet:
@@ -1499,8 +1524,18 @@ struct CardEditorView: View {
             store.updateBrowserURL(cardId: card.id, url: updated)
         case .launcher:
             var p = card.typePayload.launcherPayload ?? LauncherPayload()
-            p.target += token
-            store.updateCardTypePayload(cardId: card.id, typePayload: .launcher(p))
+            switch p.kind {
+            case .systemPreset:
+                store.showToast("Workspace Actions don't take {{placeholders}}.")
+                return
+            case .appleShortcut:
+                p.shortcutInputSegments.append(.text(token))
+                store.updateCardTypePayload(cardId: card.id, typePayload: .launcher(p))
+                store.editorReloadVersion &+= 1
+            case .url, .openTarget:
+                p.target += token
+                store.updateCardTypePayload(cardId: card.id, typePayload: .launcher(p))
+            }
         case .aiTask:
             var p = card.typePayload.aiTaskPayload ?? AITaskPayload()
             p.promptSegments.append(.text(token))

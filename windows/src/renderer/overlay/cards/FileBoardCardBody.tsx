@@ -32,6 +32,15 @@ export const FileBoardCardBody: React.FC<FileBoardCardBodyProps> = ({ card }) =>
       ? (card.typePayload as FileBoardPayload)
       : { viewMode: 'list', defaultStorageMode: 'managed', items: [] };
 
+  const getLatestPayload = (): FileBoardPayload => {
+    const freshCard = useCanvasStore.getState().cardsById[card.id];
+    const tp = freshCard?.typePayload;
+    if (tp && 'viewMode' in tp && 'defaultStorageMode' in tp) {
+      return tp as FileBoardPayload;
+    }
+    return payload;
+  };
+
   const savePayload = (next: FileBoardPayload) => {
     void mutate({ type: 'updateCard', cardId: card.id, patch: { typePayload: next } });
   };
@@ -41,10 +50,13 @@ export const FileBoardCardBody: React.FC<FileBoardCardBodyProps> = ({ card }) =>
     .reduce((acc, i) => acc + (i.byteSize || 0), 0);
 
   const stagePaths = async (paths: string[], forceMode?: 'managed' | 'shortcut') => {
-    const mode = forceMode ?? payload.defaultStorageMode;
+    const startPayload = getLatestPayload();
+    const mode = forceMode ?? startPayload.defaultStorageMode;
     const added: FileBoardItem[] = [];
     const newlyOversized: string[] = [];
-    let runningVault = totalVaultBytes;
+    let runningVault = startPayload.items
+      .filter((i) => i.mode === 'managed')
+      .reduce((acc, i) => acc + (i.byteSize || 0), 0);
 
     for (const filePath of paths) {
       const res = await window.summon.fileBoardStageFile({
@@ -71,7 +83,8 @@ export const FileBoardCardBody: React.FC<FileBoardCardBodyProps> = ({ card }) =>
     }
 
     if (added.length > 0) {
-      savePayload({ ...payload, items: [...payload.items, ...added] });
+      const latest = getLatestPayload();
+      savePayload({ ...latest, items: [...latest.items, ...added] });
       showToast(`Staged ${added.length} file${added.length === 1 ? '' : 's'}`, 'info');
     }
   };
@@ -84,9 +97,13 @@ export const FileBoardCardBody: React.FC<FileBoardCardBodyProps> = ({ card }) =>
   };
 
   const handlePasteFromClipboard = async () => {
+    const current = getLatestPayload();
+    const currentVault = current.items
+      .filter((i) => i.mode === 'managed')
+      .reduce((acc, i) => acc + (i.byteSize || 0), 0);
     const res = await window.summon.fileBoardPasteClipboard({
-      mode: payload.defaultStorageMode,
-      remainingBoardVaultBytes: Math.max(0, MANAGED_VAULT_MAX_BOARD_BYTES - totalVaultBytes),
+      mode: current.defaultStorageMode,
+      remainingBoardVaultBytes: Math.max(0, MANAGED_VAULT_MAX_BOARD_BYTES - currentVault),
     });
     if (!res.ok) {
       if (res.oversizedPath) {
@@ -97,7 +114,8 @@ export const FileBoardCardBody: React.FC<FileBoardCardBodyProps> = ({ card }) =>
       return;
     }
     if (res.items && res.items.length > 0) {
-      savePayload({ ...payload, items: [...payload.items, ...res.items] });
+      const latest = getLatestPayload();
+      savePayload({ ...latest, items: [...latest.items, ...res.items] });
       showToast(`Pasted ${res.items.length} item${res.items.length === 1 ? '' : 's'}`, 'info');
     }
   };
@@ -132,21 +150,36 @@ export const FileBoardCardBody: React.FC<FileBoardCardBodyProps> = ({ card }) =>
       return;
     }
 
-    const url = e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain');
-    if (url && /^https?:\/\//i.test(url.trim())) {
-      const trimmed = url.trim();
-      const item: FileBoardItem = {
-        id: newUpperUUID(),
-        name: trimmed.replace(/^https?:\/\//i, '').slice(0, 48),
-        mode: 'url',
-        fileExt: 'url',
-        mimeType: 'text/uri-list',
-        byteSize: 0,
-        webUrl: trimmed,
-        addedAtMs: Date.now(),
-      };
-      savePayload({ ...payload, items: [...payload.items, item] });
-      showToast('Staged web link', 'info');
+    const rawUriList = e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain');
+    if (rawUriList) {
+      const validUrls = rawUriList
+        .replace(/\r\n/g, '\n')
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0 && !line.startsWith('#'))
+        .filter((line) => {
+          try {
+            const parsed = new URL(line);
+            return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+          } catch {
+            return false;
+          }
+        });
+      if (validUrls.length > 0) {
+        const items: FileBoardItem[] = validUrls.map((url) => ({
+          id: newUpperUUID(),
+          name: url.replace(/^https?:\/\//i, '').slice(0, 48),
+          mode: 'url',
+          fileExt: 'url',
+          mimeType: 'text/uri-list',
+          byteSize: 0,
+          webUrl: url,
+          addedAtMs: Date.now(),
+        }));
+        const latest = getLatestPayload();
+        savePayload({ ...latest, items: [...latest.items, ...items] });
+        showToast(items.length === 1 ? 'Staged web link' : `Staged ${items.length} web links`, 'info');
+      }
     }
   };
 
@@ -154,6 +187,7 @@ export const FileBoardCardBody: React.FC<FileBoardCardBodyProps> = ({ card }) =>
 
   return (
     <div
+      tabIndex={0}
       style={{
         flex: 1,
         minHeight: 0,
@@ -166,6 +200,13 @@ export const FileBoardCardBody: React.FC<FileBoardCardBodyProps> = ({ card }) =>
         borderRadius: 8,
       }}
       onPointerDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'v') {
+          e.preventDefault();
+          e.stopPropagation();
+          void handlePasteFromClipboard();
+        }
+      }}
       onDragOver={(e) => {
         e.preventDefault();
         setIsDropOver(true);

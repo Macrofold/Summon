@@ -140,6 +140,20 @@ select,
   color: inherit;
 }
 
+select,
+input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']),
+textarea {
+  background-color: var(--bg-input, var(--bg-subtle, rgba(128, 128, 128, 0.12)));
+  color: var(--text-primary, inherit);
+  border-color: var(--border, rgba(128, 128, 128, 0.28));
+}
+
+select option,
+select optgroup {
+  background-color: var(--bg-panel, #1c1f26);
+  color: var(--text-primary, #f4f5f7);
+}
+
 button {
   font-family: inherit;
   color: inherit;

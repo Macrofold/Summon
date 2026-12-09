@@ -861,7 +861,7 @@ private struct PinnedCardContentView: View {
 
                     Button {
                         store.onRequestShowOverlayInteractive?()
-                        store.openEditor(for: card.id, pushCurrentToBackStack: false)
+                        store.openEditor(for: card.id, pushCurrentToBackStack: false, allowProfileSwitch: true)
                     } label: {
                         Label("Edit Card…", systemImage: "pencil")
                     }
@@ -923,7 +923,7 @@ private struct PinnedCardContentView: View {
 
             Button {
                 store.onRequestShowOverlayInteractive?()
-                store.openEditor(for: card.id, pushCurrentToBackStack: false)
+                store.openEditor(for: card.id, pushCurrentToBackStack: false, allowProfileSwitch: true)
             } label: {
                 Image(systemName: "pencil")
                     .font(.system(size: isCompact ? 9.5 : 10.5, weight: .semibold))
@@ -935,7 +935,11 @@ private struct PinnedCardContentView: View {
                     .contentShape(shape)
             }
             .buttonStyle(.plain)
-            .summonTooltip("Edit “\(card.title)”")
+            .summonTooltip(
+                card.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ? "Edit \(card.cardType.displayName)"
+                    : "Edit “\(card.title)”"
+            )
         }
     }
 
@@ -1059,15 +1063,16 @@ private struct PinnedCardContentView: View {
                 workingDirectory: cfg.effectiveDirectory,
                 isDark: true,
                 insetX: 8,
-                insetY: 6
+                insetY: 6,
+                cornerRadius: 8
             )
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .strokeBorder(
                         isRunning ? glowColor.opacity(0.60) : Color.white.opacity(0.14),
                         lineWidth: isRunning ? 1.15 : 0.75
                     )
+                    .allowsHitTesting(false)
             )
             .padding(.horizontal, 10)
             .padding(.bottom, 10)
@@ -1085,7 +1090,62 @@ private struct PinnedCardContentView: View {
 
         case .browser:
             let session = store.browserManager.getOrCreateSession(for: card)
-            Group {
+            VStack(spacing: 4) {
+                HStack(spacing: 4) {
+                    Button { session.goBack() } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 10, weight: .semibold))
+                            .frame(width: 20, height: 18)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!session.canGoBack)
+                    .opacity(session.canGoBack ? 0.85 : 0.35)
+                    .summonTooltip("Back")
+
+                    Button { session.goForward() } label: {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 10, weight: .semibold))
+                            .frame(width: 20, height: 18)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!session.canGoForward)
+                    .opacity(session.canGoForward ? 0.85 : 0.35)
+                    .summonTooltip("Forward")
+
+                    Button { session.reloadOrStop() } label: {
+                        Image(systemName: session.isLoading ? "xmark" : "arrow.clockwise")
+                            .font(.system(size: 10, weight: .semibold))
+                            .frame(width: 20, height: 18)
+                    }
+                    .buttonStyle(.plain)
+                    .opacity(0.85)
+                    .summonTooltip(session.isLoading ? "Stop" : "Reload")
+
+                    Text(session.currentURLString.isEmpty ? card.browserURL : session.currentURLString)
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(fgColor.opacity(0.68))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(fgColor.opacity(0.06)))
+
+                    Button {
+                        session.openCurrentURLInSystemBrowser(fallbackHomeURL: card.browserURL)
+                    } label: {
+                        Image(systemName: "arrow.up.right")
+                            .font(.system(size: 10, weight: .semibold))
+                            .frame(width: 20, height: 18)
+                    }
+                    .buttonStyle(.plain)
+                    .opacity(0.8)
+                    .summonTooltip("Open in default browser")
+                }
+                .foregroundStyle(fgColor)
+                .padding(.horizontal, 8)
+                .padding(.top, 2)
+
                 if let webView = session.webView {
                     BrowserWebViewContainer(webView: webView)
                         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -1169,21 +1229,39 @@ private struct PinnedAIChatCardBodyView: View {
             }
 
             ScrollView {
-                let latestText = runState.messages.last(where: { $0.role == "assistant" && !$0.markdown.isEmpty })?.markdown
-                    ?? runState.lastCompletedMarkdown
-                if !latestText.isEmpty {
-                    SummonMarkdownView(
-                        markdown: latestText,
-                        foregroundColor: foregroundColor,
-                        accentColor: theme.iconAccent,
-                        fontSize: 12,
-                        showCodeBlockHeaders: false
-                    )
-                } else {
-                    Text(card.cardType == .aiChat ? "Type below to chat right from your desktop…" : "Click Run or ask a question below…")
-                        .font(LumenFontRegistry.uiFont(size: 12))
-                        .foregroundStyle(foregroundColor.opacity(0.58))
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 6) {
+                    if let errorText = runState.errorMessage, !errorText.isEmpty {
+                        HStack(alignment: .top, spacing: 6) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.orange)
+                                .padding(.top, 1)
+                            Text(errorText)
+                                .font(LumenFontRegistry.uiFont(size: 11.5))
+                                .foregroundStyle(foregroundColor)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .padding(8)
+                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.orange.opacity(0.14)))
+                    }
+
+                    let latestText = runState.messages.last(where: { $0.role == "assistant" && !$0.markdown.isEmpty })?.markdown
+                        ?? runState.lastCompletedMarkdown
+                    if !latestText.isEmpty {
+                        SummonMarkdownView(
+                            markdown: latestText,
+                            foregroundColor: foregroundColor,
+                            accentColor: theme.iconAccent,
+                            fontSize: 12,
+                            showCodeBlockHeaders: false
+                        )
+                    } else if runState.errorMessage == nil {
+                        Text(card.cardType == .aiChat ? "Type below to chat right from your desktop…" : "Click Run or ask a question below…")
+                            .font(LumenFontRegistry.uiFont(size: 12))
+                            .foregroundStyle(foregroundColor.opacity(0.58))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
             }
 
@@ -1313,8 +1391,15 @@ private struct BrowserWebViewContainer: NSViewRepresentable {
     }
     private func attach(_ child: NSView, to host: NSView) {
         child.removeFromSuperview()
-        child.frame = host.bounds
-        child.autoresizingMask = [.width, .height]
+        // Use Auto Layout constraints consistently with `EmbeddedWebViewBridge` so pinning an already-expanded
+        // Browser card never leaves `translatesAutoresizingMaskIntoConstraints = false` fighting `autoresizingMask`.
+        child.translatesAutoresizingMaskIntoConstraints = false
         host.addSubview(child)
+        NSLayoutConstraint.activate([
+            child.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+            child.trailingAnchor.constraint(equalTo: host.trailingAnchor),
+            child.topAnchor.constraint(equalTo: host.topAnchor),
+            child.bottomAnchor.constraint(equalTo: host.bottomAnchor)
+        ])
     }
 }

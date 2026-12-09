@@ -2,6 +2,7 @@ import Foundation
 import AppKit
 import SwiftUI
 import WebKit
+import QuickLookUI
 
 /// Explicit 4-state Hold-to-Peek overlay interaction state machine (`EXP08a`, `EXP-W1-PEEK-FOCUS`).
 /// Purely testable without live WindowServer focus events so zero-focus-theft invariants are unit-verified.
@@ -726,7 +727,7 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
             let hasActiveOwnAuxiliaryWindow = NSApp.windows.contains { win in
                 guard win.isVisible else { return false }
                 if win === self.panel { return false }
-                if win is NSColorPanel || win is NSOpenPanel || win is NSSavePanel || win is PinnedCardPanel {
+                if win is NSColorPanel || win is NSOpenPanel || win is NSSavePanel || win is PinnedCardPanel || win is QLPreviewPanel {
                     return true
                 }
                 if win.isKeyWindow && (win.className.contains("Popover") || win.parent === self.panel || win.sheetParent === self.panel) {
@@ -891,6 +892,23 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
                     return event
                 }
                 if self.handleEscapeCommand() {
+                    return nil
+                }
+            }
+
+            // Quick-Jump toggle (`⌘K`) works to CLOSE Quick Jump even while its own search field is focused.
+            if mods == [.command],
+               let chars = event.charactersIgnoringModifiers?.lowercased() {
+                if chars == "k" && self.store.isQuickJumpOpen {
+                    self.store.isQuickJumpOpen = false
+                    return nil
+                }
+                // `⌘F` opens the inline Find Bar when an expanded Browser card is focused (including inside its WKWebView).
+                if chars == "f",
+                   case .expandedBrowser(let browserCardId) = self.store.focusedSurface,
+                   let session = self.store.browserManager.session(for: browserCardId) {
+                    self.promotePeekToInteractiveIfNeeded()
+                    session.isFindBarVisible = true
                     return nil
                 }
             }

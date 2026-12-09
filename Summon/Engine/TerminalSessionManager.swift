@@ -26,6 +26,8 @@ public final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     @ObservationIgnored public let terminalView: LocalProcessTerminalView
     @ObservationIgnored public var onProcessTerminated: (@MainActor (Int32?) -> Void)?
     @ObservationIgnored nonisolated(unsafe) private var monitorTimer: Timer?
+    @ObservationIgnored private var pendingStartupCommandTask: Task<Void, Never>?
+    @ObservationIgnored private var monitorTickCounter: Int = 0
     @ObservationIgnored private var appliedIsDark: Bool?
     @ObservationIgnored private var activeShellPid: pid_t = 0
     @ObservationIgnored private var activePreviewConsumers: Int = 0
@@ -289,11 +291,24 @@ public final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
             payload = "\(trimmedCmd)\r"
         }
 
-        // Wait briefly on a brand-new shell start so zsh prompt initializes cleanly before receiving the command
+        // Wait for a brand-new login shell (oh-my-zsh, nvm, pyenv, conda) to finish rc startup before injecting
+        // the configured command, polling up to ~4.0 s rather than dropping the command if init exceeds 350 ms.
         if !wasAlreadyStarted {
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: 350_000_000)
-                guard let self, self.isStarted, !self.isProcessRunning else { return }
+            pendingStartupCommandTask?.cancel()
+            pendingStartupCommandTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 280_000_000)
+                guard let self, !Task.isCancelled, self.isStarted else { return }
+                let deadline = ContinuousClock.now.advanced(by: .milliseconds(3_700))
+                while !Task.isCancelled && self.isStarted && ContinuousClock.now < deadline {
+                    self.pollRunningProcessState()
+                    if !self.isProcessRunning {
+                        break
+                    }
+                    try? await Task.sleep(nanoseconds: 120_000_000)
+                }
+                guard !Task.isCancelled, self.isStarted else { return }
+                self.pollRunningProcessState()
+                guard !self.isProcessRunning else { return }
                 self.sendInput(payload)
                 self.pollRunningProcessState()
             }
@@ -308,6 +323,9 @@ public final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
 
     public func sendInput(_ text: String) {
         guard isStarted, sandboxBlockedMessage == nil else { return }
+        pendingStartupCommandTask?.cancel()
+        pendingStartupCommandTask = nil
+        monitorTickCounter = 0
         terminalView.send(txt: text)
     }
 
@@ -360,6 +378,8 @@ public final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     }
 
     public func terminate() {
+        pendingStartupCommandTask?.cancel()
+        pendingStartupCommandTask = nil
         monitorTimer?.invalidate()
         monitorTimer = nil
         activeShellPid = 0
@@ -380,9 +400,17 @@ public final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
 
     private func startProcessMonitor() {
         monitorTimer?.invalidate()
+        monitorTickCounter = 0
         monitorTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self else { return }
+                self.monitorTickCounter &+= 1
+                // Throttle background polling to every 2.0 s when hidden & idle (no active preview consumers,
+                // no running child, and terminal view is not currently in a visible window).
+                let isVisibleInWindow = (self.terminalView.window?.isVisible == true)
+                if !isVisibleInWindow && self.activePreviewConsumers == 0 && !self.isProcessRunning {
+                    guard self.monitorTickCounter % 5 == 0 else { return }
+                }
                 self.pollRunningProcessState()
                 if self.activePreviewConsumers > 0 {
                     self.refreshPreviewLines()

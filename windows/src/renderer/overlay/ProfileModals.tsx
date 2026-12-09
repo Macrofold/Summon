@@ -164,9 +164,9 @@ export const ProfileModals: React.FC = () => {
                       style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 5, alignItems: 'center' }}
                       onClick={(e) => e.stopPropagation()}
                     >
-                      {(p.appBindings ?? []).map((rule) => (
+                      {(p.appBindings ?? []).map((rule, ruleIdx) => (
                         <span
-                          key={rule.canonicalAppId}
+                          key={`${rule.canonicalAppId ?? rule.displayName}-${ruleIdx}`}
                           style={{
                             fontSize: 10.5,
                             padding: '1px 6px',
@@ -187,7 +187,7 @@ export const ProfileModals: React.FC = () => {
                               void mutate({
                                 type: 'updateProfileAppBindings',
                                 profileId: p.id,
-                                appBindings: (p.appBindings ?? []).filter((b) => b.canonicalAppId !== rule.canonicalAppId),
+                                appBindings: (p.appBindings ?? []).filter((_, i) => i !== ruleIdx),
                               })
                             }
                           >

@@ -238,12 +238,16 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
         zIndex: Math.max(0, zone.zIndex),
         pointerEvents: 'auto',
         outline: 'none',
+        cursor: 'grab',
       }}
       onPointerDown={(e) => {
-        e.stopPropagation();
         e.currentTarget.focus();
         focusSurface({ kind: 'zone', zoneId: zone.id });
+        onHeaderPointerDown(e);
       }}
+      onPointerMove={onHeaderPointerMove}
+      onPointerUp={onHeaderPointerUp}
+      onPointerCancel={onHeaderPointerCancel}
     >
       {/* Clean Lumen flat hairline frame OR translucent frosted blurred surface for glass themes */}
       <div
@@ -276,10 +280,6 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
 
       {/* Seamless Floating Title Strip (no header bar fill!) */}
       <div
-        onPointerDown={onHeaderPointerDown}
-        onPointerMove={onHeaderPointerMove}
-        onPointerUp={onHeaderPointerUp}
-        onPointerCancel={onHeaderPointerCancel}
         style={{
           position: 'relative',
           height: zone.isMinimized ? '100%' : 30,

@@ -20,6 +20,7 @@ import { CardEditorModal } from './CardEditorModal';
 import { CardTypePickerModal } from './CardTypePickerModal';
 import { DedicatedCard } from './DedicatedCard';
 import { ExpandedBrowserChrome } from './ExpandedBrowserChrome';
+import { ExpandedTerminalWindow } from './ExpandedTerminalWindow';
 import { InlineMergeTagFillerModal } from './InlineMergeTagFillerModal';
 import { MasterListPanel } from './MasterListPanel';
 import { ProfileModals } from './ProfileModals';
@@ -192,6 +193,7 @@ const ExpandedBrowsersLayer: React.FC = () => {
         s.quickJumpOpen ||
         s.openAITaskCardId ||
         s.openAIChatCardId ||
+        s.expandedTerminalCardIds.length > 0 ||
         s.cardTypePickerOpen ||
         s.profileModalOpen ||
         s.starterBoardsModalOpen ||
@@ -202,6 +204,7 @@ const ExpandedBrowsersLayer: React.FC = () => {
         s.importModalPayload ||
         s.deleteConfirmCardId ||
         s.pendingLauncherConfirmCardId ||
+        s.activePlanLimitPrompt ||
         s.browserClearConfirmCardId
     )
   );
@@ -238,6 +241,39 @@ const ExpandedBrowsersLayer: React.FC = () => {
   );
 };
 
+/** Layer 6b: Floating Pop-Out Terminal Windows for non-mini Terminal cards. */
+const ExpandedTerminalsLayer: React.FC = () => {
+  const activeProfileId = useCanvasStore((s) => s.activeProfileId);
+  const expandedTerminalCardIds = useCanvasStore((s) => s.expandedTerminalCardIds);
+  const cardsById = useCanvasStore((s) => s.cardsById);
+  const closeExpandedTerminal = useCanvasStore((s) => s.closeExpandedTerminal);
+
+  const terminalCards = useMemo(
+    () =>
+      expandedTerminalCardIds
+        .map((id) => cardsById[id])
+        .filter((c): c is NonNullable<typeof c> => Boolean(c && c.cardType === 'terminal' && c.profileId === activeProfileId)),
+    [expandedTerminalCardIds, cardsById, activeProfileId]
+  );
+
+  if (terminalCards.length === 0) return null;
+  return (
+    <>
+      {terminalCards.map((card) => (
+        <ExpandedTerminalWindow
+          key={card.id}
+          card={card}
+          onMinimize={() => closeExpandedTerminal(card.id)}
+          onCloseAndStop={() => {
+            void window.summon.termTerminate(card.id);
+            closeExpandedTerminal(card.id);
+          }}
+        />
+      ))}
+    </>
+  );
+};
+
 /** Layer 8b: Floating AI Task Result & AI Quick Chat Windows (`EXP07`). */
 const AIWindowsLayer: React.FC = () => {
   const openAITaskCardId = useCanvasStore((s) => s.openAITaskCardId);
@@ -252,10 +288,11 @@ const AIWindowsLayer: React.FC = () => {
   return (
     <>
       {aiTaskCard && (
-        <AITaskResultWindow card={aiTaskCard} onClose={() => setOpenAITaskCardId(null)} />
+        <AITaskResultWindow key={aiTaskCard.id} card={aiTaskCard} onClose={() => setOpenAITaskCardId(null)} />
       )}
       {aiChatCard && (
         <AIQuickChatWindow
+          key={aiChatCard.id}
           card={aiChatCard}
           onMinimize={() => setOpenAIChatCardId(null)}
           onEndAndCleanUp={() => setOpenAIChatCardId(null)}
@@ -671,14 +708,35 @@ export const OverlayRoot: React.FC = () => {
       }
       if ((e.key === 'Delete' || e.key === 'Backspace') && !e.ctrlKey && !e.altKey && !e.metaKey && !isInputFocused()) {
         const st = useCanvasStore.getState();
-        if (st.focusedSurface.kind === 'card' && !st.deleteConfirmCardId && !st.editingCardId) {
+        const hasOpenModal = Boolean(
+          st.deleteConfirmCardId ||
+            st.editingCardId ||
+            st.quickJumpOpen ||
+            st.cardTypePickerOpen ||
+            st.profileModalOpen ||
+            st.starterBoardsModalOpen ||
+            st.themePopoverOpen ||
+            st.trashModalOpen ||
+            st.exportModalScope ||
+            st.importModalPayload ||
+            st.activeFillerSession ||
+            st.pendingLauncherConfirmCardId ||
+            st.activePlanLimitPrompt ||
+            st.browserClearConfirmCardId ||
+            st.openAITaskCardId ||
+            st.openAIChatCardId ||
+            st.expandedTerminalCardIds.length > 0
+        );
+        if (!hasOpenModal && st.focusedSurface.kind === 'card') {
           e.preventDefault();
           st.setDeleteConfirmCardId(st.focusedSurface.cardId);
           return;
         }
-        if (st.focusedSurface.kind === 'zone' && !st.deleteConfirmCardId && !st.editingCardId) {
+        if (!hasOpenModal && st.focusedSurface.kind === 'zone') {
           e.preventDefault();
-          void st.mutate({ type: 'deleteZone', zoneId: st.focusedSurface.zoneId, deleteContainedCards: false });
+          const zoneId = st.focusedSurface.zoneId;
+          st.focusSurface({ kind: 'none' });
+          void st.mutate({ type: 'deleteZone', zoneId, deleteContainedCards: false });
           return;
         }
       }
@@ -847,8 +905,9 @@ export const OverlayRoot: React.FC = () => {
       {/* Layer 5: Floating Master List Panel */}
       <MasterListPanel />
 
-      {/* Layer 6: Expanded Browser Card Windows */}
+      {/* Layer 6: Expanded Browser & Pop-Out Terminal Card Windows */}
       <ExpandedBrowsersLayer />
+      <ExpandedTerminalsLayer />
 
       {/* Layer 7: Shared Card Editor Modal */}
       {editingCardId && <CardEditorModal />}

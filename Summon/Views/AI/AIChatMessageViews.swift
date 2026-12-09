@@ -105,9 +105,10 @@ public enum AIMessageContentParser {
         markdown: String,
         attachedFilePaths: [String] = [],
         toolCalls: [AIToolTraceItem] = [],
-        workingDirectory: String = ""
+        workingDirectory: String = "",
+        includeBlocks: Bool = true
     ) -> AIParsedChatMessageContent {
-        let blocks = parseBlocks(markdown, workingDirectory: workingDirectory)
+        let blocks = includeBlocks ? parseBlocks(markdown, workingDirectory: workingDirectory) : []
         let links = extractLinks(from: markdown)
         let inlineImages = extractInlineImages(from: blocks, attachedFilePaths: attachedFilePaths, workingDirectory: workingDirectory)
         let files = extractFiles(
@@ -606,6 +607,9 @@ struct AIChatMessageRowView: View {
     let runStatus: AITaskExecutionStatus
     let statusSubtitle: String
     let onCopyText: (String, String) -> Void
+    var onPasteIntoApp: ((String) -> Void)? = nil
+    var onSaveAsScratchpad: ((String) -> Void)? = nil
+    var onCreateChecklist: ((String) -> Void)? = nil
 
     @State private var isHoveringMessage = false
     @Environment(\.resolvedTheme) private var theme
@@ -616,12 +620,20 @@ struct AIChatMessageRowView: View {
     }
 
     var body: some View {
-        let parsed = AIMessageContentParser.parse(
-            markdown: message.markdown,
-            attachedFilePaths: message.attachedFilePaths,
-            toolCalls: message.toolCalls,
-            workingDirectory: workingDirectory
-        )
+        // Avoid running 5 regexes + block parsing on `@MainActor` on every streaming token delta.
+        // Assistant messages render via `SummonMarkdownView` (no need for `blocks`), and chip extraction runs once idle.
+        let parsed: AIParsedChatMessageContent = {
+            if isActivelyStreaming {
+                return AIParsedChatMessageContent(blocks: [], links: [], files: [], inlineImages: [])
+            }
+            return AIMessageContentParser.parse(
+                markdown: message.markdown,
+                attachedFilePaths: message.attachedFilePaths,
+                toolCalls: message.toolCalls,
+                workingDirectory: workingDirectory,
+                includeBlocks: isUser
+            )
+        }()
 
         if isUser {
             userMessageView(parsed: parsed)
@@ -702,22 +714,73 @@ struct AIChatMessageRowView: View {
                 Spacer()
 
                 if !message.markdown.isEmpty {
-                    Button {
-                        onCopyText(message.markdown, "Copied answer")
-                    } label: {
-                        HStack(spacing: 3) {
-                            Image(systemName: "doc.on.doc")
-                                .font(.system(size: 10))
-                            Text("Copy")
-                                .font(.system(size: 10.5, weight: .medium))
+                    HStack(spacing: 4) {
+                        if !isActivelyStreaming, let onPasteIntoApp {
+                            Button {
+                                onPasteIntoApp(message.markdown)
+                            } label: {
+                                HStack(spacing: 3) {
+                                    Image(systemName: "arrow.uturn.left")
+                                        .font(.system(size: 9.5, weight: .semibold))
+                                    Text("Paste")
+                                        .font(.system(size: 10.5, weight: .medium))
+                                }
+                                .foregroundStyle(theme.iconAccent)
+                                .padding(.horizontal, 6.5)
+                                .padding(.vertical, 2.5)
+                                .background(Capsule().fill(theme.subtleFill.opacity(isHoveringMessage ? 0.95 : 0.55)))
+                            }
+                            .buttonStyle(.plain)
+                            .summonTooltip("Paste directly into your previous app")
                         }
-                        .foregroundStyle(theme.textSecondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2.5)
-                        .background(Capsule().fill(theme.subtleFill.opacity(isHoveringMessage ? 0.9 : 0.45)))
+
+                        if !isActivelyStreaming, let onSaveAsScratchpad {
+                            Button {
+                                onSaveAsScratchpad(message.markdown)
+                            } label: {
+                                Image(systemName: "note.text.badge.plus")
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(theme.textSecondary)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2.5)
+                                    .background(Capsule().fill(theme.subtleFill.opacity(isHoveringMessage ? 0.9 : 0.45)))
+                            }
+                            .buttonStyle(.plain)
+                            .summonTooltip("Save answer as Scratchpad card")
+                        }
+
+                        if !isActivelyStreaming, let onCreateChecklist {
+                            Button {
+                                onCreateChecklist(message.markdown)
+                            } label: {
+                                Image(systemName: "checklist")
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(theme.textSecondary)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2.5)
+                                    .background(Capsule().fill(theme.subtleFill.opacity(isHoveringMessage ? 0.9 : 0.45)))
+                            }
+                            .buttonStyle(.plain)
+                            .summonTooltip("Turn steps/bullets into a Checklist card")
+                        }
+
+                        Button {
+                            onCopyText(message.markdown, "Copied answer")
+                        } label: {
+                            HStack(spacing: 3) {
+                                Image(systemName: "doc.on.doc")
+                                    .font(.system(size: 10))
+                                Text("Copy")
+                                    .font(.system(size: 10.5, weight: .medium))
+                            }
+                            .foregroundStyle(theme.textSecondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2.5)
+                            .background(Capsule().fill(theme.subtleFill.opacity(isHoveringMessage ? 0.9 : 0.45)))
+                        }
+                        .buttonStyle(.plain)
+                        .summonTooltip("Copy Markdown answer")
                     }
-                    .buttonStyle(.plain)
-                    .summonTooltip("Copy Markdown answer")
                 }
             }
 

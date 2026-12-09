@@ -61,6 +61,7 @@ export type OverlayFocusedSurface =
   | { kind: 'card'; cardId: string }
   | { kind: 'zone'; zoneId: string }
   | { kind: 'expandedBrowser'; cardId: string }
+  | { kind: 'expandedTerminal'; cardId: string }
   | { kind: 'cardEditor'; cardId: string }
   | { kind: 'aiTaskWindow'; cardId: string }
   | { kind: 'aiChatWindow'; cardId: string }
@@ -114,6 +115,7 @@ export interface CanvasMirrorState {
   aiBadgeByCardId: Record<string, string>;
   openAITaskCardId: string | null;
   openAIChatCardId: string | null;
+  expandedTerminalCardIds: string[];
   browserSnapshotsByCardId: Record<string, string | null>;
   browserFindOpenByCardId: Record<string, boolean>;
   browserHistoryOpenByCardId: Record<string, boolean>;
@@ -221,6 +223,8 @@ export interface CanvasMirrorState {
 
   setOpenAITaskCardId: (cardId: string | null) => void;
   setOpenAIChatCardId: (cardId: string | null) => void;
+  openExpandedTerminal: (cardId: string) => void;
+  closeExpandedTerminal: (cardId: string, terminateProcess?: boolean) => void;
   createCardAndEdit: (cardType: CardType) => Promise<void>;
   activateCard: (cardId: string, opts?: { skipAutoPaste?: boolean; forceNewAITaskRun?: boolean }) => Promise<boolean>;
   expandBrowserCard: (cardId: string, urlOverride?: string) => Promise<void>;
@@ -540,6 +544,7 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
   aiBadgeByCardId: {},
   openAITaskCardId: null,
   openAIChatCardId: null,
+  expandedTerminalCardIds: [],
   browserSnapshotsByCardId: {},
   browserFindOpenByCardId: {},
   browserHistoryOpenByCardId: {},
@@ -617,6 +622,12 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
         }
       });
       api.onOverlayShown((payload) => {
+        if ((payload as { workAreaUpdateOnly?: boolean }).workAreaUpdateOnly) {
+          set({
+            usableSize: { width: payload.workArea.width, height: payload.workArea.height },
+          });
+          return;
+        }
         if (document.activeElement instanceof HTMLElement) {
           document.activeElement.blur();
         }
@@ -836,6 +847,7 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
               s.browserClearConfirmCardId === delta.cardId ? null : s.browserClearConfirmCardId,
             openAITaskCardId: s.openAITaskCardId === delta.cardId ? null : s.openAITaskCardId,
             openAIChatCardId: s.openAIChatCardId === delta.cardId ? null : s.openAIChatCardId,
+            expandedTerminalCardIds: s.expandedTerminalCardIds.filter((id) => id !== delta.cardId),
             activeExpandedBrowserCardId:
               s.activeExpandedBrowserCardId === delta.cardId ? null : s.activeExpandedBrowserCardId,
             activeFillerSession: s.activeFillerSession?.cardId === delta.cardId ? null : s.activeFillerSession,
@@ -1424,10 +1436,17 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
                     canReach(later.targetCardId, target.id, target.profileId, get().cardsById)
                 );
               if (step.aiRunMode === 'wait' || laterStepDependsOnAI) {
-                const outcome = await waitForAITaskCompletion(target.id, controller);
-                if (outcome === 'cancelled') return;
-                if (outcome === 'failed' && handleStepFailure(`AI Task “${target.title}” did not complete.`)) return;
+                // Only wait if `started` is still running/needs_input (prevents race with an immediate completion/failure).
+                if (started.status === 'failed' || started.status === 'idle') {
+                  if (handleStepFailure(`AI Task “${target.title}” did not complete.`)) return;
+                } else if (started.status !== 'completed') {
+                  const outcome = await waitForAITaskCompletion(target.id, controller);
+                  if (outcome === 'cancelled') return;
+                  if (outcome === 'failed' && handleStepFailure(`AI Task “${target.title}” did not complete.`)) return;
+                }
               }
+            } else if (target.cardType === 'ai_chat') {
+              get().setOpenAIChatCardId(target.id);
             }
           }
         }
@@ -1688,6 +1707,15 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
         s.setOpenAIChatCardId(null);
         return true;
       }
+      case 'expandedTerminal': {
+        const cid = s.focusedSurface.cardId;
+        if (!s.expandedTerminalCardIds.includes(cid)) {
+          set({ focusedSurface: { kind: 'none' } });
+          return false;
+        }
+        s.closeExpandedTerminal(cid, false);
+        return true;
+      }
       default:
         return false;
     }
@@ -1718,6 +1746,31 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
     void get().syncBrowserOcclusion();
   },
 
+  openExpandedTerminal: (cardId) => {
+    set((s) => ({
+      expandedTerminalCardIds: [...s.expandedTerminalCardIds.filter((id) => id !== cardId), cardId],
+      focusedSurface: { kind: 'expandedTerminal', cardId },
+    }));
+    void get().syncBrowserOcclusion();
+  },
+
+  closeExpandedTerminal: (cardId) => {
+    set((s) => {
+      const nextIds = s.expandedTerminalCardIds.filter((id) => id !== cardId);
+      const nextFocus =
+        s.focusedSurface.kind === 'expandedTerminal' && s.focusedSurface.cardId === cardId
+          ? nextIds.length > 0
+            ? { kind: 'expandedTerminal' as const, cardId: nextIds[nextIds.length - 1] }
+            : { kind: 'none' as const }
+          : s.focusedSurface;
+      return {
+        expandedTerminalCardIds: nextIds,
+        focusedSurface: nextFocus,
+      };
+    });
+    void get().syncBrowserOcclusion();
+  },
+
   syncBrowserOcclusion: async () => {
     // Only the main Overlay window hosts Chromium WebContentsViews; Pinned & Settings windows MUST NOT toggle main occlusion!
     if (!isMainOverlayWindow()) return;
@@ -1730,6 +1783,7 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
         s.quickJumpOpen ||
         s.openAITaskCardId ||
         s.openAIChatCardId ||
+        s.expandedTerminalCardIds.length > 0 ||
         s.cardTypePickerOpen ||
         s.profileModalOpen ||
         s.starterBoardsModalOpen ||
@@ -1885,6 +1939,9 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
           ? 'posix'
           : 'powershell';
       return await runWithPlaceholders(card.terminalCommand, 'Run Command ↵', dialect, async (renderedCmd) => {
+        if (!card.showMiniTerminalOnCard && !get().local.cardLocalOverrides[card.id]?.pinnedState?.isPinned) {
+          get().openExpandedTerminal(card.id);
+        }
         const res = await window.summon.termRunIfIdle({
           cardId: card.id,
           effectiveDirectory: cfg.effectiveDirectory,
@@ -2058,6 +2115,13 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
     }
     if (s.openAIChatCardId) {
       s.setOpenAIChatCardId(null);
+      return true;
+    }
+    const activeExpandedTerms = s.expandedTerminalCardIds.filter(
+      (id) => s.cardsById[id]?.profileId === s.activeProfileId
+    );
+    if (activeExpandedTerms.length > 0) {
+      s.closeExpandedTerminal(activeExpandedTerms[activeExpandedTerms.length - 1], false);
       return true;
     }
     if (s.editingCardId) {

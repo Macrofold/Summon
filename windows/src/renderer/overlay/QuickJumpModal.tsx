@@ -143,6 +143,11 @@ export const QuickJumpModal: React.FC = () => {
         setOpen(false);
         openCardEditor(target.card.id);
       })();
+    } else if (e.ctrlKey && e.key.toLowerCase() === 'p' && results[selectedIdx]) {
+      e.preventDefault();
+      const target = results[selectedIdx];
+      setOpen(false);
+      void window.summon.pinToggle(target.card.id);
     } else if (e.ctrlKey && e.key.toLowerCase() === 'l') {
       e.preventDefault();
       setProfileLocked(!isProfileLocked);
@@ -257,7 +262,7 @@ export const QuickJumpModal: React.FC = () => {
                   <IconGlyph symbolName={meta.badgeIconName} fallbackCardType={item.card.cardType} size={15} />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {item.card.title}
+                      {item.card.title.trim() || `Untitled ${meta.displayName}`}
                     </div>
                     {item.card.cardDescription && (
                       <div style={{ fontSize: 11, color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -295,7 +300,7 @@ export const QuickJumpModal: React.FC = () => {
             color: 'var(--text-secondary)',
           }}
         >
-          <span>↵ Activate · Alt+↵ Copy · Ctrl+E Edit · Ctrl+L Lock Profile</span>
+          <span>↵ Activate · Alt+↵ Copy · Ctrl+E Edit · Ctrl+P Pin · Ctrl+L Lock Profile</span>
           <span>Esc</span>
         </div>
       </div>

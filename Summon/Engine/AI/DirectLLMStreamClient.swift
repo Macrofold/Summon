@@ -271,10 +271,19 @@ public enum DirectLLMStreamClient {
                 : LanguageModelSession(instructions: instructions)
             let combinedPrompt = history.map { "\($0.role == "assistant" ? "Assistant" : "User"): \($0.content)" }.joined(separator: "\n\n")
             var emitted = ""
+            var latestContent = ""
             for try await partial in session.streamResponse(to: combinedPrompt) {
                 try Task.checkCancellation()
                 let content = partial.content
+                latestContent = content
                 if content.hasPrefix(emitted) {
+                    let delta = String(content.dropFirst(emitted.count))
+                    if !delta.isEmpty {
+                        onEvent(.assistantTextDelta(delta))
+                    }
+                    emitted = content
+                } else if content.count > emitted.count {
+                    // Partial snapshot revised earlier text: emit remaining suffix cleanly and deliver exact `latestContent` on completion.
                     let delta = String(content.dropFirst(emitted.count))
                     if !delta.isEmpty {
                         onEvent(.assistantTextDelta(delta))
@@ -282,7 +291,7 @@ public enum DirectLLMStreamClient {
                     emitted = content
                 }
             }
-            onEvent(.turnCompleted(finalMarkdown: emitted))
+            onEvent(.turnCompleted(finalMarkdown: latestContent.isEmpty ? emitted : latestContent))
             return
         }
         #endif

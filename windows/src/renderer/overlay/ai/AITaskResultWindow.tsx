@@ -2,10 +2,15 @@
 // Registered with `browserManager` WebContentsView occlusion so native webviews never bleed above it.
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AITaskPayload, Card } from '../../../shared/types';
+import { extractChecklistItemsFromMarkdown } from '../../../shared/aiHelpers';
+import { AIAgentRegistrySnapshotPayload } from '../../../shared/ipcContract';
+import { AITaskPayload, Card, newUpperUUID } from '../../../shared/types';
+import { AIAgentModelPicker } from '../../components/AIAgentModelPicker';
 import { IconGlyph } from '../../components/IconGlyph';
 import { InstantTooltip, PlatformBrandBadge } from '../../components/InstantTooltip';
 import { useCanvasStore } from '../../store/useCanvasStore';
+
+export { extractChecklistItemsFromMarkdown };
 
 const INLINE_MD_RE = /(\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|`([^`]+)`|\*\*([^*]+)\*\*|~~([^~]+)~~|\*([^*]+)\*)/g;
 
@@ -304,6 +309,7 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
   const showToast = useCanvasStore((s) => s.showToast);
 
   const [showRawLog, setShowRawLog] = useState(false);
+  const [registry, setRegistry] = useState<AIAgentRegistrySnapshotPayload | null>(null);
   const [expandedThinkingIds, setExpandedThinkingIds] = useState<Record<string, boolean>>({});
   const [expandedToolGroupIds, setExpandedToolGroupIds] = useState<Record<string, boolean>>({});
   const [replyDraft, setReplyDraft] = useState('');
@@ -315,6 +321,17 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const windowElRef = useRef<HTMLDivElement | null>(null);
   const isNearBottomRef = useRef(true);
+
+  useEffect(() => {
+    void window.summon.aiGetRegistry?.().then((r) => {
+      if (r) setRegistry(r);
+    });
+  }, []);
+
+  const refreshRegistry = async () => {
+    const refreshed = await window.summon.aiRefreshRegistry?.();
+    if (refreshed) setRegistry(refreshed);
+  };
 
   const handleTranscriptScroll = (e: React.UIEvent<HTMLDivElement>) => {
     const el = e.currentTarget;
@@ -377,6 +394,66 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
   const defaultY = Math.max(56, Math.round((usableSize.height - height) / 2));
   const posX = livePos?.x ?? Math.min(Math.max(12, payload?.expandedFrame?.x ?? defaultX), Math.max(12, usableSize.width - width - 12));
   const posY = livePos?.y ?? Math.min(Math.max(12, payload?.expandedFrame?.y ?? defaultY), Math.max(12, usableSize.height - height - 12));
+
+  const saveOutputAsScratchpad = async (markdown: string) => {
+    const trimmed = markdown.trim();
+    if (!trimmed) return;
+    const baseTitle = card.title.trim() || 'AI Note';
+    const created = await mutate({
+      type: 'createCard',
+      cardType: 'scratchpad',
+      usableSize,
+      initialTitle: `${baseTitle} — Note`,
+    });
+    if (created.ok && created.createdCardId) {
+      await mutate({
+        type: 'updateCard',
+        cardId: created.createdCardId,
+        patch: {
+          typePayload: {
+            markdown: trimmed,
+            isLocked: false,
+          },
+        },
+      });
+      showToast('Saved response to Scratchpad card', 'info');
+    } else if (created.error) {
+      showToast(created.error, 'error');
+    }
+  };
+
+  const turnOutputIntoChecklist = async (markdown: string) => {
+    const extracted = extractChecklistItemsFromMarkdown(markdown);
+    if (extracted.length === 0) return;
+    const baseTitle = card.title.trim() || 'AI Checklist';
+    const created = await mutate({
+      type: 'createCard',
+      cardType: 'checklist',
+      usableSize,
+      initialTitle: `${baseTitle} — Tasks`,
+    });
+    if (created.ok && created.createdCardId) {
+      const nowMs = Date.now();
+      await mutate({
+        type: 'updateCard',
+        cardId: created.createdCardId,
+        patch: {
+          typePayload: {
+            items: extracted.map((item) => ({
+              id: newUpperUUID(),
+              text: item.text,
+              isChecked: item.isChecked,
+              updatedAtMs: nowMs,
+            })),
+            outputSeparator: 'single_newline',
+          },
+        },
+      });
+      showToast(`Created Checklist (${extracted.length} items)`, 'info');
+    } else if (created.error) {
+      showToast(created.error, 'error');
+    }
+  };
 
   return (
       <div
@@ -459,8 +536,29 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
             <div style={{ fontWeight: 700, fontSize: 13.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {card.title}
             </div>
-            <div style={{ fontSize: 11, color: 'var(--text-secondary)', display: 'flex', gap: 8, alignItems: 'center' }}>
-              <span>{payload ? `${payload.providerId} · ${payload.modelId}` : 'AI Task'}</span>
+            <div style={{ fontSize: 11, color: 'var(--text-secondary)', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              {payload ? (
+                <div onPointerDown={(e) => e.stopPropagation()}>
+                  <AIAgentModelPicker
+                    mode="ai_task"
+                    variant="compactPill"
+                    providerId={payload.providerId}
+                    modelId={payload.modelId}
+                    registry={registry}
+                    disabled={isBusy}
+                    onRefreshRegistry={refreshRegistry}
+                    onSelect={(providerId, modelId) => {
+                      void mutate({
+                        type: 'updateCard',
+                        cardId: card.id,
+                        patch: { typePayload: { ...payload, providerId, modelId } },
+                      });
+                    }}
+                  />
+                </div>
+              ) : (
+                <span>AI Task</span>
+              )}
               {runState?.worktree && (
                 <span style={{ padding: '1px 6px', borderRadius: 99, background: 'var(--bg-subtle)', border: '1px solid var(--border)' }}>
                   ⎇ {runState.worktree.branchName}
@@ -625,17 +723,37 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
                       {isUser ? 'You' : 'Assistant'}
                     </span>
                     {!isUser && msg.markdown && (
-                      <button
-                        type="button"
-                        className="summon-btn"
-                        style={{ padding: '2px 7px', fontSize: 11 }}
-                        onClick={() => {
-                          void window.summon.writePlainClipboard(msg.markdown);
-                          showToast('Copied answer');
-                        }}
-                      >
-                        Copy
-                      </button>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <button
+                          type="button"
+                          className="summon-btn"
+                          style={{ padding: '2px 7px', fontSize: 11 }}
+                          title="Save this answer as a Scratchpad card on the active workspace"
+                          onClick={() => void saveOutputAsScratchpad(msg.markdown)}
+                        >
+                          Save Note
+                        </button>
+                        <button
+                          type="button"
+                          className="summon-btn"
+                          style={{ padding: '2px 7px', fontSize: 11 }}
+                          title="Turn bullet points or steps into a Checklist card on the active workspace"
+                          onClick={() => void turnOutputIntoChecklist(msg.markdown)}
+                        >
+                          → Checklist
+                        </button>
+                        <button
+                          type="button"
+                          className="summon-btn"
+                          style={{ padding: '2px 7px', fontSize: 11 }}
+                          onClick={() => {
+                            void window.summon.writePlainClipboard(msg.markdown);
+                            showToast('Copied answer');
+                          }}
+                        >
+                          Copy
+                        </button>
+                      </div>
                     )}
                   </div>
 

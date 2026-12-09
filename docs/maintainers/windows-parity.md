@@ -1,6 +1,7 @@
 # Windows Direct Edition Parity Tracker (`WIN`)
 
 - **Canonical Specs:** [Windows Platform Parity](../features/platform/windows-platform-parity.md) · [Feature Specifications Index §4](../features/README.md#4-windows-rollout-phases-11-target-parity)
+- **Feature Parity & Gap Register:** [Windows Feature Parity & Gap Register](windows-parity-gaps.md)
 - **Active Technical Designs:** [Windows Direct Edition Technical Design](../projects/windows-direct-parity-design.md) · [Portable Storage & `.summon.json` Design](../projects/portable-storage-and-json-io-design.md)
 - **Current Status:** **Phases W1 (`WIN01`), W2 (`WIN02`/`THM04`), and W3 (`WIN03`/`SYN06`) implementation, code-review hardening, and automated verification complete** (`windows/` Electron `35.7.5` + TypeScript + React 19 + Vite + Zustand + TipTap + `node-pty` + `@xterm/xterm` + `WebContentsView` + `koffi` + unified `summon.sqlite` WAL on native `node:sqlite` + 3-route Theme Studio + 7 materials + `EXP-W2-BLUR` service + on-demand HTTPS update checker + NSIS/`summon://` packaging); physical Windows 10/11 hardware verification gates, isolated hardware benchmarks (`EXP-W1-WSL-PROC`, `EXP-W1-XTERM-RENDERER`, `EXP-W2-BLUR`), Azure Trusted Signing credentials, `electron-updater` deferred auto-install wiring on a Windows runner, live macOS ↔ Windows sync, and optional Playwright E2E remain open.
 

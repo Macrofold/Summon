@@ -66,7 +66,12 @@ export function parseGeminiSSEData(jsonLine: string): AIStreamEvent[] {
     const events: AIStreamEvent[] = [];
     for (const part of parts) {
       if (part && typeof part === 'object' && typeof (part as Record<string, unknown>).text === 'string') {
-        events.push({ type: 'assistant_delta', text: (part as Record<string, unknown>).text as string });
+        const text = (part as Record<string, unknown>).text as string;
+        if ((part as Record<string, unknown>).thought === true) {
+          events.push({ type: 'thinking_delta', text });
+        } else {
+          events.push({ type: 'assistant_delta', text });
+        }
       }
     }
     return events;
@@ -188,6 +193,8 @@ export function startDirectLLMStream(opts: {
               return;
             }
             url = `${base}/chat/completions`;
+          } else if (opts.providerId === 'byok:grok') {
+            url = 'https://api.x.ai/v1/chat/completions';
           } else {
             url = 'https://api.openai.com/v1/chat/completions';
           }

@@ -101,6 +101,7 @@ struct CardTypePickerModalView: View {
 
     @State private var launcherKind: LauncherKind = .url
     @State private var launcherTarget: String = ""
+    @State private var pendingLauncherBookmarkBase64: String? = nil
     @State private var launcherConfirm: Bool = false
     @State private var launcherDismiss: Bool = true
 
@@ -767,6 +768,16 @@ struct CardTypePickerModalView: View {
                                 panel.level = .floating
                                 if NativePanelPresenter.runModal(panel, store: store) == .OK, let url = panel.url {
                                     launcherTarget = TerminalPathNormalizer.normalizeForStorage(url.path)
+                                    #if DIRECT_DISTRIBUTION
+                                    let bookmarkOptions: URL.BookmarkCreationOptions = []
+                                    #else
+                                    let bookmarkOptions: URL.BookmarkCreationOptions = [.withSecurityScope]
+                                    #endif
+                                    pendingLauncherBookmarkBase64 = (try? url.bookmarkData(
+                                        options: bookmarkOptions,
+                                        includingResourceValuesForKeys: nil,
+                                        relativeTo: nil
+                                    ))?.base64EncodedString()
                                 }
                             }
                             .buttonStyle(SummonSecondaryButtonStyle(compact: true))
@@ -1027,6 +1038,7 @@ struct CardTypePickerModalView: View {
         checklistInitialItemsText = ""
         launcherKind = .url
         launcherTarget = ""
+        pendingLauncherBookmarkBase64 = nil
         launcherConfirm = false
         launcherDismiss = true
         macroDismissOnComplete = false
@@ -1128,6 +1140,15 @@ struct CardTypePickerModalView: View {
 
         switch store.tryCreateConfiguredCard(draft: draft) {
         case .success(let created):
+            if type == .launcher,
+               launcherKind == .openTarget,
+               let bookmark = pendingLauncherBookmarkBase64 {
+                store.setLocalBookmark(
+                    cardId: created.id,
+                    itemKey: "launcherTarget",
+                    bookmarkBase64: bookmark
+                )
+            }
             onCreatedCard(created)
         case .failure:
             onDismiss()

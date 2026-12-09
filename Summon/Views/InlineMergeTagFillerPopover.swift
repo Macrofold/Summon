@@ -923,7 +923,7 @@ private struct InlineMergeTagTextSurface: NSViewRepresentable {
                 applyToggleStyle(button: entry.button, clause: entry.clause, isOn: next)
                 entry.button.sizeToFit()
             }
-            textView?.needsLayout = true
+            invalidateFlowLayout()
         }
 
         private func invalidateFlowLayout() {
@@ -996,13 +996,22 @@ private struct InlineMergeTagTextSurface: NSViewRepresentable {
             }
             for (key, popups) in popupsByKey {
                 let val = session.values[key] ?? ""
-                for p in popups { p.selectItem(withTitle: val) }
+                for p in popups {
+                    p.selectItem(withTitle: val)
+                    p.sizeToFit()
+                    resizedAny = true
+                }
             }
             for (key, entries) in toggleButtonsByKey {
                 let isOn = PlaceholderEngine.parseToggleBool(session.values[key] ?? "false")
                 for e in entries {
                     applyToggleStyle(button: e.button, clause: e.clause, isOn: isOn)
+                    e.button.sizeToFit()
+                    resizedAny = true
                 }
+            }
+            if resizedAny {
+                invalidateFlowLayout()
             }
 
             if let targetKey = session.focusedCanonicalKey,

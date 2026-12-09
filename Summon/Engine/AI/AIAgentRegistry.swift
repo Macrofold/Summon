@@ -468,16 +468,28 @@ public final class AIAgentRegistry {
             lastRefreshedAt = Date()
         }
 
-        refreshBYOKFlags()
-        appleIntelligenceStatus = Self.probeAppleIntelligenceStatus()
-
+        let byokVersion = byokStateVersion
+        let kcStore = keychainStore
         let baseOllama = ollamaBaseURL
         let customs = customCLIAgents
 
+        async let fetchedBYOK: Set<String> = Task.detached(priority: .utility) {
+            var configured = Set<String>()
+            for kind in BYOKProviderKind.allCases {
+                if let key = kcStore.readKey(for: kind.rawValue), !key.isEmpty {
+                    configured.insert(kind.rawValue)
+                }
+            }
+            return configured
+        }.value
         async let fetchedOllama = Self.probeOllamaModels(baseURL: baseOllama)
         async let fetchedCLIs = Self.discoverCLIAgentsOffMainActor(customProfiles: customs)
 
-        let (models, cliResult) = await (fetchedOllama, fetchedCLIs)
+        appleIntelligenceStatus = Self.probeAppleIntelligenceStatus()
+        let (configuredBYOK, models, cliResult) = await (fetchedBYOK, fetchedOllama, fetchedCLIs)
+        if byokStateVersion == byokVersion {
+            configuredBYOKProviders = configuredBYOK
+        }
         ollamaModels = models
         cachedLoginPathEntries = cliResult.pathEntries
         detectedCLIAgents = cliResult.agents
@@ -592,11 +604,12 @@ public final class AIAgentRegistry {
     }
 
     public func availabilityBanner(for providerId: String) -> String? {
-        if providerId.hasPrefix("agent:") {
+        let canonical = canonicalizeAIProviderId(providerId)
+        if canonical.hasPrefix("agent:") {
             if !Self.isDirectEdition {
                 return "CLI subscription agents require Summon Direct. Switch to an API Key, Ollama, or Apple Intelligence model to run on this Mac."
             }
-            if let agent = detectedCLIAgents.first(where: { $0.id == providerId }) {
+            if let agent = detectedCLIAgents.first(where: { $0.id == canonical }) {
                 switch agent.availability {
                 case .ready: return nil
                 case .signInNeeded: return "\(agent.name) needs sign-in. Open Settings → AI & Agents to sign in."
@@ -606,16 +619,16 @@ public final class AIAgentRegistry {
             }
             return nil
         }
-        if providerId == "apple:foundation" {
+        if canonical == "apple:foundation" {
             switch appleIntelligenceStatus {
             case .ready: return nil
             case .unavailable(let reason): return reason
             case .hidden: return "Apple Intelligence requires macOS 26+ on Apple Silicon. Pick another configured model in the dropdown."
             }
         }
-        if providerId.hasPrefix("byok:") {
-            if !configuredBYOKProviders.contains(providerId) {
-                let friendlyName = BYOKProviderKind(rawValue: providerId)?.displayName ?? providerId
+        if canonical.hasPrefix("byok:") {
+            if !configuredBYOKProviders.contains(canonical) {
+                let friendlyName = BYOKProviderKind(rawValue: canonical)?.displayName ?? canonical
                 return "Set up your \(friendlyName) API key in Settings → AI & Agents."
             }
         }

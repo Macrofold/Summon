@@ -277,6 +277,13 @@ private struct SingleItemDragOverlay: NSViewRepresentable {
     }
 }
 
+private struct OversizedFilePrompt: Identifiable {
+    let id = UUID()
+    let url: URL
+    let hasScopedAccess: Bool
+    let isBoardCapExceeded: Bool
+}
+
 /// Interactive Cross-Space `File Board` Card Body (`EXP06`, `OQ-CARD-08`, `OQ-CARD-09`).
 struct FileBoardCardBodyView: View {
     let card: Card
@@ -285,15 +292,23 @@ struct FileBoardCardBodyView: View {
     var isHostedInPinnedPanel: Bool = false
 
     @State private var isDropTargeted: Bool = false
-    @State private var oversizedPromptURL: URL? = nil
-    @State private var oversizedPromptScopedAccess: Bool = false
+    @State private var oversizedPrompts: [OversizedFilePrompt] = []
     @State private var undoClearItems: [FileBoardItem]? = nil
     @State private var undoClearTask: Task<Void, Never>? = nil
     @State private var selectedItemId: UUID? = nil
+    @State private var renderedBoardSize: CGSize = .zero
+    @FocusState private var isBoardFocused: Bool
     @Environment(\.resolvedTheme) private var theme
 
     private var payload: FileBoardPayload {
         card.typePayload.fileBoardPayload ?? FileBoardPayload()
+    }
+
+    private var effectiveDragBoundsSize: CGSize {
+        if renderedBoardSize.width > 40 && renderedBoardSize.height > 40 {
+            return CGSize(width: renderedBoardSize.width, height: renderedBoardSize.height + 36)
+        }
+        return CGSize(width: card.frame.width, height: card.frame.height)
     }
 
     var body: some View {
@@ -337,7 +352,7 @@ struct FileBoardCardBodyView: View {
                 if !items.isEmpty {
                     NativeDragPillRepresentable(
                         label: "Drag All (\(items.count))",
-                        cardSize: CGSize(width: card.frame.width, height: card.frame.height),
+                        cardSize: effectiveDragBoundsSize,
                         urlsProvider: { stagedDragURLs(for: items) },
                         onFadeOverlay: {
                             if !isHostedInPinnedPanel { store.onFadeOverlayForFileDrag?() }
@@ -363,26 +378,34 @@ struct FileBoardCardBodyView: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
 
-            if let oversizedURL = oversizedPromptURL {
+            if let prompt = oversizedPrompts.first {
                 HStack(spacing: 6) {
-                    Text("Over 25 MB vault limit:")
-                        .font(.system(size: 10.5))
-                    Button("Add as Local Shortcut Instead") {
-                        let hadScope = oversizedPromptScopedAccess
-                        oversizedPromptURL = nil
-                        oversizedPromptScopedAccess = false
-                        addFile(url: oversizedURL, forceShortcut: true, alreadyScoped: hadScope)
-                        if hadScope {
-                            oversizedURL.stopAccessingSecurityScopedResource()
+                    Text(
+                        prompt.isBoardCapExceeded
+                            ? "Exceeds 100 MB board limit (\(prompt.url.lastPathComponent)):"
+                            : "Over 25 MB vault limit (\(prompt.url.lastPathComponent)):"
+                    )
+                    .font(.system(size: 10.5))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    if oversizedPrompts.count > 1 {
+                        Text("+\(oversizedPrompts.count - 1)")
+                            .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                    }
+                    Button("Add Shortcut") {
+                        let current = oversizedPrompts.removeFirst()
+                        addFile(url: current.url, forceShortcut: true, alreadyScoped: current.hasScopedAccess)
+                        if current.hasScopedAccess {
+                            current.url.stopAccessingSecurityScopedResource()
                         }
                     }
                     .buttonStyle(SummonPrimaryButtonStyle(compact: true))
                     Button("Dismiss") {
-                        if oversizedPromptScopedAccess {
-                            oversizedURL.stopAccessingSecurityScopedResource()
+                        let current = oversizedPrompts.removeFirst()
+                        if current.hasScopedAccess {
+                            current.url.stopAccessingSecurityScopedResource()
                         }
-                        oversizedPromptURL = nil
-                        oversizedPromptScopedAccess = false
                     }
                     .buttonStyle(SummonSecondaryButtonStyle(compact: true))
                 }
@@ -446,6 +469,16 @@ struct FileBoardCardBodyView: View {
                 }
             }
         }
+        .background(
+            GeometryReader { geo in
+                Color.clear
+                    .onAppear { renderedBoardSize = geo.size }
+                    .onChange(of: geo.size) { _, next in renderedBoardSize = next }
+            }
+        )
+        .focusable(true)
+        .focusEffectDisabled()
+        .focused($isBoardFocused)
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .strokeBorder(isDropTargeted ? theme.accent : Color.clear, lineWidth: 2)
@@ -466,11 +499,10 @@ struct FileBoardCardBodyView: View {
             return .handled
         }
         .onDisappear {
-            if oversizedPromptScopedAccess, let url = oversizedPromptURL {
-                url.stopAccessingSecurityScopedResource()
+            for prompt in oversizedPrompts where prompt.hasScopedAccess {
+                prompt.url.stopAccessingSecurityScopedResource()
             }
-            oversizedPromptURL = nil
-            oversizedPromptScopedAccess = false
+            oversizedPrompts.removeAll()
         }
     }
 
@@ -523,9 +555,13 @@ struct FileBoardCardBodyView: View {
         .overlay(shape.strokeBorder(isSelected ? tileAccent.opacity(0.55) : foregroundColor.opacity(0.14), lineWidth: 1))
         .overlay(
             SingleItemDragOverlay(
-                cardSize: CGSize(width: card.frame.width, height: card.frame.height),
+                cardSize: effectiveDragBoundsSize,
                 urlsProvider: { stagedDragURLs(for: [item]) },
-                onSingleClick: { selectedItemId = item.id },
+                onSingleClick: {
+                    selectedItemId = item.id
+                    isBoardFocused = true
+                    store.focusSurface(.card(card.id))
+                },
                 onDoubleClick: { openItem(item) },
                 onFadeOverlay: {
                     if !isHostedInPinnedPanel { store.onFadeOverlayForFileDrag?() }
@@ -559,9 +595,13 @@ struct FileBoardCardBodyView: View {
             }
             .overlay(
                 SingleItemDragOverlay(
-                    cardSize: CGSize(width: card.frame.width, height: card.frame.height),
+                    cardSize: effectiveDragBoundsSize,
                     urlsProvider: { stagedDragURLs(for: [item]) },
-                    onSingleClick: { selectedItemId = item.id },
+                    onSingleClick: {
+                        selectedItemId = item.id
+                        isBoardFocused = true
+                        store.focusSurface(.card(card.id))
+                    },
                     onDoubleClick: { openItem(item) },
                     onFadeOverlay: {
                         if !isHostedInPinnedPanel { store.onFadeOverlayForFileDrag?() }
@@ -768,15 +808,19 @@ struct FileBoardCardBodyView: View {
             return
         }
 
-        // Check resolved file size (following symlinks so symlinks to huge files never bypass the 25 MB cap!)
+        // Check resolved file size (following symlinks so symlinks to huge files never bypass the 25 MB / 100 MB caps!)
         let values = try? resolvedTargetURL.resourceValues(forKeys: [.fileSizeKey])
         let size = Int64(values?.fileSize ?? 0)
-        if size > FileBoardPayload.maxSingleFileBytes || (payload.totalManagedBytes + size) > FileBoardPayload.maxBoardTotalBytes {
-            if let prev = oversizedPromptURL, oversizedPromptScopedAccess {
-                prev.stopAccessingSecurityScopedResource()
-            }
-            oversizedPromptURL = url
-            oversizedPromptScopedAccess = accessed || alreadyScoped
+        let exceedsSingleCap = size > FileBoardPayload.maxSingleFileBytes
+        let exceedsBoardCap = (payload.totalManagedBytes + size) > FileBoardPayload.maxBoardTotalBytes
+        if exceedsSingleCap || exceedsBoardCap {
+            oversizedPrompts.append(
+                OversizedFilePrompt(
+                    url: url,
+                    hasScopedAccess: accessed || alreadyScoped,
+                    isBoardCapExceeded: !exceedsSingleCap && exceedsBoardCap
+                )
+            )
             releaseOnReturn = false // Keep access alive until user confirms or cancels shortcut fallback!
             return
         }
@@ -788,11 +832,25 @@ struct FileBoardCardBodyView: View {
         let filename = url.lastPathComponent
         let keepScoped = accessed || alreadyScoped
         Task.detached(priority: .userInitiated) {
-            defer { if keepScoped { url.stopAccessingSecurityScopedResource() } }
             let result = Result { try imageStore.importVaultFile(from: url) }
             await MainActor.run {
                 switch result {
                 case .success(let staged):
+                    // Re-validate total board cap on `@MainActor` after parallel multi-drops finish so concurrent
+                    // imports can never silently breach `maxBoardTotalBytes` (100 MB).
+                    let currentTotal = store.cardsById[cardId]?.typePayload.fileBoardPayload?.totalManagedBytes ?? 0
+                    if (currentTotal + staged.byteSize) > FileBoardPayload.maxBoardTotalBytes {
+                        oversizedPrompts.append(
+                            OversizedFilePrompt(
+                                url: url,
+                                hasScopedAccess: keepScoped,
+                                isBoardCapExceeded: true
+                            )
+                        )
+                        store.pruneUnreferencedImageAssets()
+                        return
+                    }
+                    if keepScoped { url.stopAccessingSecurityScopedResource() }
                     let mime = UTType(filenameExtension: staged.fileExtension)?.preferredMIMEType ?? "application/octet-stream"
                     store.appendFileBoardItems(cardId: cardId, items: [
                         FileBoardItem(
@@ -805,6 +863,7 @@ struct FileBoardCardBodyView: View {
                         )
                     ])
                 case .failure(let err):
+                    if keepScoped { url.stopAccessingSecurityScopedResource() }
                     store.errorBanner = err.localizedDescription
                 }
             }

@@ -562,11 +562,12 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
 
   // MARK: - Wave 2 Unified AI Suite (`EXP07`, `EXP09`)
 
-  ipcMain.handle(IPC_CHANNELS.AI_GET_REGISTRY, () => {
-    if (ctx.aiRegistry && !ctx.aiRegistry.hasRefreshedOnce()) {
-      void ctx.aiRegistry.refreshAll(ctx.workspace.getLocalSettings().customCLIAgents);
+  ipcMain.handle(IPC_CHANNELS.AI_GET_REGISTRY, async () => {
+    if (!ctx.aiRegistry) return null;
+    if (!ctx.aiRegistry.hasRefreshedOnce()) {
+      return await ctx.aiRegistry.refreshAll(ctx.workspace.getLocalSettings().customCLIAgents);
     }
-    return ctx.aiRegistry?.getSnapshot() ?? null;
+    return ctx.aiRegistry.getSnapshot();
   });
   ipcMain.handle(IPC_CHANNELS.AI_REFRESH_REGISTRY, async () =>
     ctx.aiRegistry?.refreshAll(ctx.workspace.getLocalSettings().customCLIAgents) ?? null

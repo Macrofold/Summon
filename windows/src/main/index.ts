@@ -475,9 +475,20 @@ app.whenReady().then(() => {
     },
     onNotificationOpenCard: (cardId) => {
       overlay?.show(getOwnHwnds());
+      const st = aiTaskManager!.getState(cardId);
+      const badge =
+        st.status === 'running'
+          ? 'running'
+          : st.status === 'needs_input'
+            ? 'needsInput'
+            : st.status === 'failed'
+              ? 'error'
+              : st.hasUnreadResult
+                ? 'done'
+                : 'idle';
       sendToCanvasWindows(IPC_CHANNELS.AI_TASK_STATE_CHANGED, {
-        state: aiTaskManager!.getState(cardId),
-        badge: 'idle',
+        state: st,
+        badge,
         openWindow: true,
       });
     },
@@ -578,6 +589,7 @@ app.whenReady().then(() => {
     const appearance = querySystemAppearance();
     workspace?.updateSystemAppearance(appearance);
     overlay?.syncBackdropBlurMaterial();
+    pinnedManager?.refreshOpacityForReduceTransparency();
     broadcastToAllWindows(IPC_CHANNELS.SYSTEM_APPEARANCE_CHANGED, appearance);
   });
 

@@ -700,6 +700,100 @@ final class Wave3WorkbenchTests: XCTestCase {
         await fulfillment(of: [exp], timeout: 1.0)
     }
 
+    @MainActor
+    func testLightModeBackdropScrimsAreDarkEnoughForVisibleTint() {
+        for theme in ThemeCatalog.allThemes {
+            let scrimLuminance = ColorPalette.relativeLuminance(ofHex: theme.light.backdropScrimHex)
+            XCTAssertLessThan(
+                scrimLuminance,
+                0.20,
+                "Theme '\(theme.id)' Light Mode backdropScrimHex (\(theme.light.backdropScrimHex)) must be dark enough to visibly tint bright desktop windows"
+            )
+        }
+    }
+
+    @MainActor
+    func testAISessionSanitizesHistoryClearsSessionOnProviderSwitchAndRespectsReset() {
+        let dirtyHistory = [
+            DirectChatTurn(role: "user", content: "First question"),
+            DirectChatTurn(role: "assistant", content: "   "),
+            DirectChatTurn(role: "user", content: "Follow up after error"),
+            DirectChatTurn(role: "assistant", content: "Working answer"),
+            DirectChatTurn(role: "assistant", content: "")
+        ]
+        let cleaned = AITaskSessionManager.sanitizeDirectHistory(dirtyHistory)
+        XCTAssertEqual(cleaned.count, 2)
+        XCTAssertEqual(cleaned[0].role, "user")
+        XCTAssertTrue(cleaned[0].content.contains("First question"))
+        XCTAssertTrue(cleaned[0].content.contains("Follow up after error"))
+        XCTAssertEqual(cleaned[1].role, "assistant")
+        XCTAssertEqual(cleaned[1].content, "Working answer")
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("summon-ai-session-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = CanvasStore(persistence: CanvasStorePersistence(baseDirectory: dir))
+        let chat = store.createCard(ofType: .aiChat, openInEditor: false)
+        var chatPayload = chat.typePayload.aiChatPayload ?? AIChatPayload()
+        chatPayload.providerId = "agent:claude-code"
+        chatPayload.initialPrompt = "Kickoff prompt"
+        store.updateCardTypePayload(cardId: chat.id, typePayload: .aiChat(chatPayload))
+
+        // Resetting a chat session marks it user-reset so reopening does not unexpectedly re-fire `initialPrompt`
+        store.aiTaskManager.resetSession(for: chat.id)
+        store.aiTaskManager.openChatSession(for: store.card(by: chat.id)!)
+        XCTAssertTrue(store.aiTaskManager.state(for: chat.id).messages.isEmpty)
+        XCTAssertEqual(store.aiTaskManager.state(for: chat.id).status, .idle)
+
+        // Switching provider via `updateCardAIOptions` clears any cached CLI sessionId
+        store.aiTaskManager.applyStreamEvent(
+            .sessionStarted(sessionId: "claude-session-123"),
+            for: chat.id,
+            cardTitle: "Chat",
+            payload: chatPayload.asUnifiedTaskPayload()
+        )
+        XCTAssertEqual(store.aiTaskManager.state(for: chat.id).sessionId, "claude-session-123")
+        store.updateCardAIOptions(cardId: chat.id, providerId: "agent:codex", modelId: "default")
+        XCTAssertNil(store.aiTaskManager.state(for: chat.id).sessionId)
+    }
+
+    @MainActor
+    func testEscapeRespectsFloatingWindowZOrderAndOpenEditorSwitchesProfileWhenAllowed() {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("summon-zorder-escape-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = CanvasStore(persistence: CanvasStorePersistence(baseDirectory: dir))
+        store.syncMetadata.entitlement = EntitlementState(tier: .pro, proUnlockedPermanently: true, source: .stripe, status: .active)
+
+        let browser = store.createCard(ofType: .browser, openInEditor: false)
+        let aiCard = store.createCard(ofType: .aiChat, openInEditor: false)
+
+        // Open AI chat first, then expand & focus Browser on top
+        store.aiTaskManager.openChatSession(for: aiCard)
+        _ = store.focusSurface(.aiTaskWindow(aiCard.id))
+        store.expandBrowser(card: browser)
+        _ = store.focusSurface(.expandedBrowser(browser.id))
+
+        // First Escape MUST close the topmost Browser (per floatingWindowZOrder), leaving AI Chat open!
+        XCTAssertTrue(store.handleEscapeKey())
+        XCTAssertFalse(store.activeExpandedBrowserCardsOrdered.contains(where: { $0.id == browser.id }))
+        XCTAssertEqual(store.aiTaskManager.openResultWindowCardId, aiCard.id)
+
+        // Second Escape closes the AI Chat window underneath
+        XCTAssertTrue(store.handleEscapeKey())
+        XCTAssertNil(store.aiTaskManager.openResultWindowCardId)
+
+        // Editing a pinned card from an inactive profile switches profiles when `allowProfileSwitch: true`
+        let profileB = try! store.createProfile(named: "Second Workspace").get()
+        store.switchProfile(to: profileB.id)
+        XCTAssertEqual(store.activeProfileId, profileB.id)
+
+        store.openEditor(for: browser.id, pushCurrentToBackStack: false, allowProfileSwitch: false)
+        XCTAssertNil(store.editingCardId)
+
+        store.openEditor(for: browser.id, pushCurrentToBackStack: false, allowProfileSwitch: true)
+        XCTAssertEqual(store.activeProfileId, browser.profileId)
+        XCTAssertEqual(store.editingCardId, browser.id)
+    }
+
     private func trySuccess<T, E>(_ result: Result<T, E>) -> Bool {
         if case .success = result { return true }
         return false

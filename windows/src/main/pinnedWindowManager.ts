@@ -46,6 +46,7 @@ export class PinnedWindowManager {
   private readonly statesByCardId = new Map<string, PinnedCardLocalState>();
   private readonly tempUnlockedCardIds = new Set<string>();
   private altPollTimer: ReturnType<typeof setInterval> | null = null;
+  private isDisposing = false;
 
   constructor(opts: PinnedWindowManagerOptions) {
     this.opts = opts;
@@ -96,11 +97,28 @@ export class PinnedWindowManager {
 
     const primary = screen.getPrimaryDisplay().workArea;
     const offset = this.windowsByCardId.size * 28;
-    const frame: StoredRect = initialState?.frame ?? {
+    const rawFrame: StoredRect = initialState?.frame ?? {
       x: Math.max(primary.x + 24, primary.x + primary.width - 380 - offset),
       y: primary.y + 48 + offset,
       width: 340,
       height: 240,
+    };
+    // Clamp restored/new pinned bounds onto a currently connected display work area so disconnected
+    // monitors never trap pinned windows off-screen.
+    const targetDisplay = screen.getDisplayMatching({
+      x: Math.round(rawFrame.x),
+      y: Math.round(rawFrame.y),
+      width: Math.max(200, Math.round(rawFrame.width)),
+      height: Math.max(110, Math.round(rawFrame.height)),
+    }) ?? screen.getPrimaryDisplay();
+    const wa = targetDisplay.workArea;
+    const clampedW = Math.min(Math.max(200, Math.round(rawFrame.width)), Math.max(200, wa.width - 16));
+    const clampedH = Math.min(Math.max(110, Math.round(rawFrame.height)), Math.max(110, wa.height - 16));
+    const frame: StoredRect = {
+      x: Math.min(Math.max(wa.x + 8, Math.round(rawFrame.x)), Math.max(wa.x + 8, wa.x + wa.width - clampedW - 8)),
+      y: Math.min(Math.max(wa.y + 8, Math.round(rawFrame.y)), Math.max(wa.y + 8, wa.y + wa.height - clampedH - 8)),
+      width: clampedW,
+      height: clampedH,
     };
 
     const state: PinnedCardLocalState = {
@@ -167,7 +185,8 @@ export class PinnedWindowManager {
       const cur = this.statesByCardId.get(cardId);
       this.statesByCardId.delete(cardId);
       this.tempUnlockedCardIds.delete(cardId);
-      if (hadWindow) {
+      // Do NOT clear `isPinned` during orderly app shutdown (`dispose()`) so `restorePinsOnLaunch` works!
+      if (hadWindow && !this.isDisposing) {
         // OS-initiated close (e.g., Alt+F4 or taskbar close) rather than `unpinCard()`
         this.opts.onPersistState(cardId, cur ? { ...cur, isPinned: false } : null);
       }
@@ -248,15 +267,28 @@ export class PinnedWindowManager {
     win.showInactive();
   }
 
+  public refreshOpacityForReduceTransparency(): void {
+    const reduceTransparency = this.opts.isReduceTransparency();
+    for (const [cardId, win] of this.windowsByCardId.entries()) {
+      if (win.isDestroyed()) continue;
+      const state = this.statesByCardId.get(cardId);
+      if (!state) continue;
+      win.setOpacity(clampEffectivePinOpacity(state.opacity, reduceTransparency));
+    }
+  }
+
   public dispose(): void {
+    this.isDisposing = true;
     if (this.altPollTimer) {
       clearInterval(this.altPollTimer);
       this.altPollTimer = null;
     }
-    for (const win of this.windowsByCardId.values()) {
+    const wins = [...this.windowsByCardId.values()];
+    this.windowsByCardId.clear();
+    this.statesByCardId.clear();
+    for (const win of wins) {
       if (!win.isDestroyed()) win.destroy();
     }
-    this.windowsByCardId.clear();
   }
 
   private applyClickThroughToWindow(win: BrowserWindow, enabled: boolean): void {

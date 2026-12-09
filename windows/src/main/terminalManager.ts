@@ -757,8 +757,12 @@ export class TerminalManager {
     const session = this.sessions.get(cardId);
     if (!session) return;
     session.replayBuffer = '';
-    const cmd = session.shellInfo.kind === 'cmd' ? 'cls\r' : 'clear\r';
-    this.write(cardId, cmd);
+    // Never inject literal `cls\r` or `clear\r` into an active interactive program (vim, python, claude);
+    // send ANSI viewport clear to renderer + Ctrl+L only when idle!
+    this.callbacks.onData(cardId, '\x1b[3J\x1b[2J\x1b[H');
+    if (!session.running) {
+      this.write(cardId, '\x0c');
+    }
   }
 
   public restart(cfg: TerminalStartConfig): TerminalStartResponse {

@@ -444,6 +444,11 @@ export function launchWindowsCLITask(opts: {
     }
     cliArgs.push('-p', fullPrompt);
     parser = (line) => [{ type: 'assistant_delta', text: `${line}\n` }];
+  } else if (opts.agent.id === 'agent:grok') {
+    cliArgs = [];
+    if (opts.modelId && opts.modelId !== 'default') cliArgs.push('-m', opts.modelId);
+    cliArgs.push('-p', fullPrompt);
+    parser = (line) => [{ type: 'assistant_delta', text: `${line}\n` }];
   } else {
     const template = opts.customProfile?.headlessTemplateArgs ?? ['-p', '{prompt}'];
     cliArgs = template.map((arg) => arg.replace(/\{prompt\}/g, fullPrompt).replace(/\{cwd\}/g, expandedDir));

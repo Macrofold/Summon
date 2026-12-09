@@ -63,15 +63,20 @@ export class ElevatedToastWindow {
   </div>
 </body>
 </html>`;
+      this.win.once('ready-to-show', () => {
+        if (this.win && !this.win.isDestroyed()) {
+          this.win.showInactive();
+        }
+      });
       void this.win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
     } else {
       this.win.setBounds({ x, y, width, height }, false);
+      this.win.showInactive();
     }
 
     if (this.hideTimer) {
       clearTimeout(this.hideTimer);
     }
-    this.win.showInactive();
     this.hideTimer = setTimeout(() => {
       if (this.win && !this.win.isDestroyed()) {
         this.win.hide();

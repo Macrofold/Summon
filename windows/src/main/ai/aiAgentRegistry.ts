@@ -58,6 +58,7 @@ export const BYOK_PROVIDERS: ReadonlyArray<{
   { id: 'byok:anthropic', displayName: 'Anthropic (Claude)', defaultModels: ['claude-sonnet-4-5', 'claude-opus-4-1', 'claude-3-5-haiku-latest'] },
   { id: 'byok:openai', displayName: 'OpenAI', defaultModels: ['gpt-5', 'gpt-5-mini', 'o3'] },
   { id: 'byok:gemini', displayName: 'Google Gemini', defaultModels: ['gemini-2.5-pro', 'gemini-2.5-flash'] },
+  { id: 'byok:grok', displayName: 'xAI Grok', defaultModels: ['grok-4', 'grok-3', 'grok-3-mini'] },
   { id: 'byok:openrouter', displayName: 'OpenRouter / OpenAI-Compatible', defaultModels: ['anthropic/claude-sonnet-4.5', 'openai/gpt-5'] },
 ];
 
@@ -311,6 +312,14 @@ export class WindowsAIAgentRegistry {
         install: 'npm install -g @google/gemini-cli',
         login: 'gemini',
         aliases: ['default', 'gemini-2.5-pro', 'gemini-2.5-flash'],
+      },
+      {
+        id: 'agent:grok',
+        name: 'Grok CLI',
+        exe: 'grok',
+        install: 'npm install -g @vibe-kit/grok-cli',
+        login: 'grok',
+        aliases: ['default', 'grok-4', 'grok-3', 'grok-3-mini'],
       },
     ];
 

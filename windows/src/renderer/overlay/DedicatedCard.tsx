@@ -466,6 +466,13 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
       }}
       onPointerDownCapture={() => {
         focusSurface({ kind: 'card', cardId: card.id });
+        const allCards = useCanvasStore.getState().cardsById;
+        const needsFront = Object.values(allCards).some(
+          (other) => other.profileId === card.profileId && other.id !== card.id && other.zIndex >= card.zIndex
+        );
+        if (needsFront) {
+          void mutate({ type: 'bringCardToFront', cardId: card.id });
+        }
       }}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
@@ -552,6 +559,7 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
                 type="text"
                 autoFocus
                 value={inlineTitleDraft}
+                onPointerDown={(e) => e.stopPropagation()}
                 onChange={(e) => setInlineTitleDraft(e.target.value)}
                 onBlur={commitInlineTitle}
                 onKeyDown={(e) => {
@@ -603,6 +611,7 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
                     <button
                       type="button"
                       className="summon-icon-btn"
+                      onPointerDown={(e) => e.stopPropagation()}
                       onClick={(e) => {
                         e.stopPropagation();
                         setInlineTitleDraft(card.title);

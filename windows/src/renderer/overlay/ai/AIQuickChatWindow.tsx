@@ -1,49 +1,17 @@
 // Self-contained floating AI Quick Chat Window (`EXP07`, `OQ-AI-06`).
 // Reuses `EmbeddedTerminal` (node-pty + xterm.js) and registers with browserManager occlusion.
 
-import React, { useCallback, useEffect } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { buildSafeQuickChatCommand, expandHomeDirectory } from '../../../shared/aiHelpers';
+import { AIAgentRegistrySnapshotPayload } from '../../../shared/ipcContract';
 import { AIChatPayload, Card, canonicalizeAIProviderId } from '../../../shared/types';
+import { formatWindowsAIProviderDisplayName } from '../../components/AIAgentModelPicker';
 import { IconGlyph } from '../../components/IconGlyph';
 import { PlatformBrandBadge } from '../../components/InstantTooltip';
 import { useCanvasStore } from '../../store/useCanvasStore';
 import { EmbeddedTerminal } from '../EmbeddedTerminal';
 
-const SAFE_MODEL_ID_RE = /^[A-Za-z0-9._:/-]{1,80}$/;
-
-export function buildSafeQuickChatCommand(
-  payload: AIChatPayload | null,
-  customAgents: ReadonlyArray<{ id: string; executable: string }>
-): string {
-  const providerId = canonicalizeAIProviderId(payload?.providerId ?? 'agent:claude-code');
-  const rawModel = (payload?.modelId ?? '').trim();
-  const safeModel = rawModel && rawModel !== 'default' && SAFE_MODEL_ID_RE.test(rawModel) ? rawModel : '';
-
-  if (providerId === 'agent:codex') {
-    return safeModel ? `codex -m ${safeModel}` : 'codex';
-  }
-  if (providerId === 'agent:gemini') {
-    return safeModel ? `gemini -m ${safeModel}` : 'gemini';
-  }
-  if (providerId.startsWith('agent:custom:')) {
-    const customId = providerId.slice('agent:custom:'.length);
-    const custom = customAgents.find((c) => c.id === customId);
-    const exe = custom?.executable?.trim() ?? '';
-    if (exe && /^[A-Za-z0-9._:\\/-]{1,120}$/.test(exe)) {
-      return exe.includes(' ') ? `"${exe}"` : exe;
-    }
-  }
-  return safeModel ? `claude --model ${safeModel}` : 'claude';
-}
-
-export function expandHomeDirectory(rawDir: string | undefined, homeDir: string, fallbackDir: string): string {
-  const trimmed = (rawDir ?? '').trim();
-  if (!trimmed) return fallbackDir;
-  if (trimmed === '~') return homeDir || fallbackDir;
-  if (trimmed.startsWith('~/') || trimmed.startsWith('~\\')) {
-    return `${homeDir}${trimmed.slice(1)}`;
-  }
-  return trimmed;
-}
+export { buildSafeQuickChatCommand, expandHomeDirectory };
 
 export interface AIQuickChatWindowProps {
   card: Card;
@@ -58,6 +26,7 @@ export const AIQuickChatWindow: React.FC<AIQuickChatWindowProps> = ({
 }) => {
   const customAgents = useCanvasStore((s) => s.local.customCLIAgents ?? []);
   const payload = (card.typePayload as AIChatPayload | null) ?? null;
+  const [registry, setRegistry] = useState<AIAgentRegistrySnapshotPayload | null>(null);
 
   const launchAgentSession = useCallback(async (restartFirst: boolean) => {
     const existing = restartFirst
@@ -69,7 +38,14 @@ export const AIQuickChatWindow: React.FC<AIQuickChatWindowProps> = ({
     }
 
     const cmd = buildSafeQuickChatCommand(payload, customAgents);
-    const cfg = await window.summon.termResolveConfig(card.id);
+    const [cfg, reg] = await Promise.all([
+      window.summon.termResolveConfig(card.id),
+      window.summon.aiGetRegistry?.().catch(() => null) ?? Promise.resolve(null),
+    ]);
+    if (reg) setRegistry(reg);
+    const canonicalProvider = canonicalizeAIProviderId(payload?.providerId ?? 'agent:claude-code');
+    const detected = reg?.detectedCLIAgents.find((a) => a.id === canonicalProvider);
+    const effectiveShell = detected?.wslDistro ? `wsl:${detected.wslDistro}` : cfg.effectiveShell;
     const effectiveDirectory = expandHomeDirectory(
       payload?.workingDirectory,
       cfg.homeDirectory,
@@ -79,7 +55,7 @@ export const AIQuickChatWindow: React.FC<AIQuickChatWindowProps> = ({
       await window.summon.termRestart({
         cardId: card.id,
         effectiveDirectory,
-        effectiveShell: cfg.effectiveShell,
+        effectiveShell,
         cols: 100,
         rows: 30,
       });
@@ -87,7 +63,7 @@ export const AIQuickChatWindow: React.FC<AIQuickChatWindowProps> = ({
     const runRes = await window.summon.termRunIfIdle({
       cardId: card.id,
       effectiveDirectory,
-      effectiveShell: cfg.effectiveShell,
+      effectiveShell,
       command: cmd,
     });
     const initPrompt = payload?.initialPrompt?.trim();
@@ -205,7 +181,9 @@ export const AIQuickChatWindow: React.FC<AIQuickChatWindowProps> = ({
               border: '1px solid var(--border)',
             }}
           >
-            {payload ? `${payload.providerId} · ${payload.modelId}` : 'AI Quick Chat'}
+            {payload
+              ? formatWindowsAIProviderDisplayName(payload.providerId, payload.modelId, registry)
+              : 'AI Quick Chat'}
           </span>
 
           <div style={{ flex: 1 }} />

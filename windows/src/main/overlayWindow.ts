@@ -75,6 +75,7 @@ export class OverlayWindowController {
         workArea,
         invocationToken: this.invocationToken,
         scaleFactor: display.scaleFactor,
+        workAreaUpdateOnly: true,
       });
     };
     this.displayChangeHandler = handleDisplayChange;

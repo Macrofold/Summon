@@ -147,6 +147,7 @@ export interface OverlayShownPayload {
   peeking?: boolean;
   externalAppName?: string | null;
   autoSwitchedAppName?: string | null;
+  workAreaUpdateOnly?: boolean;
 }
 
 export interface SystemAppearancePayload {
@@ -472,6 +473,17 @@ export interface WindowsSyncStatusSnapshot {
   errorMessage: string | null;
 }
 
+export interface AIProviderOptionPayload {
+  id: string;
+  providerId: string;
+  modelId: string;
+  displayName: string;
+  category: 'cli_agent' | 'local' | 'byok';
+  supportsTerminalChat: boolean;
+  isReady: boolean;
+  unavailableReason: string | null;
+}
+
 export interface AIAgentRegistrySnapshotPayload {
   detectedCLIAgents: Array<{
     id: string;
@@ -493,30 +505,12 @@ export interface AIAgentRegistrySnapshotPayload {
   groupedOptionsForTask: Array<{
     category: 'cli_agent' | 'local' | 'byok';
     title: string;
-    options: Array<{
-      id: string;
-      providerId: string;
-      modelId: string;
-      displayName: string;
-      category: 'cli_agent' | 'local' | 'byok';
-      supportsTerminalChat: boolean;
-      isReady: boolean;
-      unavailableReason: string | null;
-    }>;
+    options: AIProviderOptionPayload[];
   }>;
   groupedOptionsForChat: Array<{
     category: 'cli_agent' | 'local' | 'byok';
     title: string;
-    options: Array<{
-      id: string;
-      providerId: string;
-      modelId: string;
-      displayName: string;
-      category: 'cli_agent' | 'local' | 'byok';
-      supportsTerminalChat: boolean;
-      isReady: boolean;
-      unavailableReason: string | null;
-    }>;
+    options: AIProviderOptionPayload[];
   }>;
 }
 

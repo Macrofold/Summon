@@ -1157,12 +1157,37 @@ public final class CanvasStore {
     }
 
     /// Handles Escape key strictly in innermost-first order (§4.2, UI Blueprint §4.3).
+    /// Closes open floating windows (AI, Terminal, Browser) in true `floatingWindowZOrder` top-down order.
     /// Returns `true` if Escape was consumed internally (overlay stays open); `false` if overlay should hide.
     public func handleEscapeKey() -> Bool {
         tooltipManager.hideAll()
         if !macroEngine.activeRunsByCardId.isEmpty { macroEngine.stopAll(); return true }
         if closeTopmostModal() { return true }
         if editingCardId != nil { closeEditor(); return true }
+
+        // Respect actual visual stacking order (`floatingWindowZOrder`) for topmost open floating window.
+        for surface in floatingWindowZOrder.reversed() {
+            switch surface {
+            case .aiTaskWindow(let id) where aiTaskManager.openResultWindowCardId == id:
+                aiTaskManager.closeResultWindow()
+                if case .aiTaskWindow = focusedSurface { focusedSurface = .none }
+                return true
+            case .aiChatWindow(let id) where aiQuickChatManager.expandedCardId == id:
+                aiQuickChatManager.minimize(cardId: id)
+                if case .aiChatWindow = focusedSurface { focusedSurface = .card(id) }
+                return true
+            case .expandedTerminal(let id) where activePopoutTerminalCardsOrdered.contains(where: { $0.id == id }):
+                hideTerminalView(cardId: id)
+                return true
+            case .expandedBrowser(let id) where activeExpandedBrowserCardsOrdered.contains(where: { $0.id == id }):
+                minimizeBrowser(cardId: id)
+                return true
+            default:
+                continue
+            }
+        }
+
+        // Fallback for any open floating window not yet tracked in `floatingWindowZOrder`.
         if aiTaskManager.openResultWindowCardId != nil {
             aiTaskManager.closeResultWindow()
             if case .aiTaskWindow = focusedSurface { focusedSurface = .none }
@@ -1177,7 +1202,6 @@ public final class CanvasStore {
             hideTerminalView(cardId: topPopoutTerminal.id)
             return true
         }
-        // Minimize topmost focused/recent expanded browser card before dismissing the whole overlay
         if let topBrowser = activeExpandedBrowserCardsOrdered.last {
             minimizeBrowser(cardId: topBrowser.id)
             return true
@@ -1885,22 +1909,23 @@ public final class CanvasStore {
         case .terminal:
             let effectiveDir = effectiveTerminalConfig(for: card).effectiveDirectory
             let preferMini = card.showMiniTerminalOnCard
-            if !pinnedCardIds.contains(card.id) {
-                if preferMini {
-                    terminalViewStateByCardId[card.id] = .mini
-                    _ = focusSurface(.card(card.id))
-                } else {
-                    terminalViewStateByCardId[card.id] = .popout
-                    _ = focusSurface(.expandedTerminal(card.id))
-                }
-            }
             runTemplateWithPlaceholders(
                 for: card,
                 template: card.terminalCommand,
                 primaryActionLabel: "Run Command ↵",
                 shellDialect: .posix
             ) { [weak self] renderedCommand, _ in
-                self?.terminalManager.runConfiguredCommandIfIdle(
+                guard let self else { return }
+                if !self.pinnedCardIds.contains(card.id) {
+                    if preferMini {
+                        self.terminalViewStateByCardId[card.id] = .mini
+                        _ = self.focusSurface(.card(card.id))
+                    } else {
+                        self.terminalViewStateByCardId[card.id] = .popout
+                        _ = self.focusSurface(.expandedTerminal(card.id))
+                    }
+                }
+                self.terminalManager.runConfiguredCommandIfIdle(
                     for: card,
                     workingDirectoryOverride: effectiveDir,
                     commandOverride: renderedCommand
@@ -2645,8 +2670,16 @@ public final class CanvasStore {
         markDirtyAndScheduleSave()
     }
 
-    public func openEditor(for cardId: UUID, pushCurrentToBackStack: Bool = false) {
-        guard let target = cardsById[cardId], target.profileId == activeProfileId else { return }
+    public func openEditor(
+        for cardId: UUID,
+        pushCurrentToBackStack: Bool = false,
+        allowProfileSwitch: Bool = false
+    ) {
+        guard let target = cardsById[cardId] else { return }
+        if target.profileId != activeProfileId {
+            guard allowProfileSwitch else { return }
+            switchProfile(to: target.profileId)
+        }
         let previousEditingId = editingCardId
         sealActiveEditingRevisionIfNeeded()
         commitPendingSaveAsyncIfDirty()
@@ -2966,19 +2999,27 @@ public final class CanvasStore {
         switch existing.cardType {
         case .aiTask:
             var payload = existing.typePayload.aiTaskPayload ?? AITaskPayload()
+            let previousProvider = canonicalizeAIProviderId(payload.providerId)
             if let providerId { payload.providerId = canonicalizeAIProviderId(providerId) }
             if let modelId { payload.modelId = modelId }
             if let permissionMode { payload.permissionMode = permissionMode }
             if let reasoningEffort { payload.reasoningEffort = reasoningEffort }
             if let workingDirectory { payload.workingDirectory = TerminalPathNormalizer.normalizeForStorage(workingDirectory) }
+            if canonicalizeAIProviderId(payload.providerId) != previousProvider {
+                aiTaskManager.clearSessionId(for: cardId)
+            }
             updateCardTypePayload(cardId: cardId, typePayload: .aiTask(payload))
         case .aiChat:
             var payload = existing.typePayload.aiChatPayload ?? AIChatPayload()
+            let previousProvider = canonicalizeAIProviderId(payload.providerId)
             if let providerId { payload.providerId = canonicalizeAIProviderId(providerId) }
             if let modelId { payload.modelId = modelId }
             if let permissionMode { payload.permissionMode = permissionMode }
             if let reasoningEffort { payload.reasoningEffort = reasoningEffort }
             if let workingDirectory { payload.workingDirectory = TerminalPathNormalizer.normalizeForStorage(workingDirectory) }
+            if canonicalizeAIProviderId(payload.providerId) != previousProvider {
+                aiTaskManager.clearSessionId(for: cardId)
+            }
             updateCardTypePayload(cardId: cardId, typePayload: .aiChat(payload))
         default:
             break

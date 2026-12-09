@@ -13,6 +13,7 @@ import {
   Card,
 } from '../../../shared/types';
 import { useCanvasStore } from '../../store/useCanvasStore';
+import { AIAgentModelPicker } from '../../components/AIAgentModelPicker';
 import { SnippetEditor } from '../SnippetEditor';
 
 const TOKEN_BUDGET_PRESETS: ReadonlyArray<{ label: string; value: number | null }> = [
@@ -130,6 +131,11 @@ export const AICardEditorPanel: React.FC<{ card: Card }> = ({ card }) => {
     });
   }, []);
 
+  const refreshRegistry = async () => {
+    const refreshed = await window.summon.aiRefreshRegistry?.();
+    if (refreshed) setRegistry(refreshed);
+  };
+
   if (card.cardType === 'ai_task') {
     const p: AITaskPayload = (card.typePayload as AITaskPayload | null) ?? {
       providerId: 'agent:claude-code',
@@ -148,8 +154,6 @@ export const AICardEditorPanel: React.FC<{ card: Card }> = ({ card }) => {
       permissionMode: 'interactive',
       expandedFrame: null,
     };
-    const groups = registry?.groupedOptionsForTask ?? [];
-    const currentKey = `${p.providerId}|${p.modelId}`;
     const isCLI = p.providerId.startsWith('agent:');
 
     const patchPayload = (partial: Partial<AITaskPayload>) => {
@@ -174,32 +178,17 @@ export const AICardEditorPanel: React.FC<{ card: Card }> = ({ card }) => {
           </button>
         </div>
 
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>Agent / Model</span>
-          <select
-            className="summon-input"
-            value={currentKey}
-            onChange={(e) => {
-              const [providerId, ...rest] = e.target.value.split('|');
-              patchPayload({ providerId, modelId: rest.join('|') || 'default' });
-            }}
-          >
-            {!groups.some((g) => g.options.some((o) => o.id === currentKey)) && (
-              <option value={currentKey}>
-                {p.providerId} · {p.modelId}
-              </option>
-            )}
-            {groups.map((g) => (
-              <optgroup key={g.category} label={g.title}>
-                {g.options.map((opt) => (
-                  <option key={opt.id} value={opt.id}>
-                    {opt.isReady ? opt.displayName : `${opt.displayName} (Setup needed)`}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
-        </label>
+          <AIAgentModelPicker
+            mode="ai_task"
+            providerId={p.providerId}
+            modelId={p.modelId}
+            registry={registry}
+            onRefreshRegistry={refreshRegistry}
+            onSelect={(providerId, modelId) => patchPayload({ providerId, modelId })}
+          />
+        </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
@@ -329,8 +318,6 @@ export const AICardEditorPanel: React.FC<{ card: Card }> = ({ card }) => {
       notifyOnIdlePrompt: true,
       expandedFrame: null,
     };
-    const groups = registry?.groupedOptionsForChat ?? [];
-    const currentKey = `${p.providerId}|${p.modelId}`;
     const patchPayload = (partial: Partial<AIChatPayload>) => {
       void mutate({
         type: 'updateCard',
@@ -353,29 +340,17 @@ export const AICardEditorPanel: React.FC<{ card: Card }> = ({ card }) => {
           </button>
         </div>
 
-        <select
-          className="summon-input"
-          value={currentKey}
-          onChange={(e) => {
-            const [providerId, ...rest] = e.target.value.split('|');
-            patchPayload({ providerId, modelId: rest.join('|') || 'default' });
-          }}
-        >
-          {!groups.some((g) => g.options.some((o) => o.id === currentKey)) && (
-            <option value={currentKey}>
-              {p.providerId} · {p.modelId}
-            </option>
-          )}
-          {groups.map((g) => (
-            <optgroup key={g.category} label={g.title}>
-              {g.options.map((opt) => (
-                <option key={opt.id} value={opt.id}>
-                  {opt.displayName}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-        </select>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>Agent / Model</span>
+          <AIAgentModelPicker
+            mode="ai_chat"
+            providerId={p.providerId}
+            modelId={p.modelId}
+            registry={registry}
+            onRefreshRegistry={refreshRegistry}
+            onSelect={(providerId, modelId) => patchPayload({ providerId, modelId })}
+          />
+        </div>
 
         <div style={{ display: 'flex', gap: 6 }}>
           <input

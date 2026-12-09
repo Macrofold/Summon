@@ -22,6 +22,7 @@ interface PinnedCardWindowProps {
 
 export const PinnedCardWindow: React.FC<PinnedCardWindowProps> = ({ cardId }) => {
   const card = useCanvasStore((s) => s.cardsById[cardId]);
+  const cardsById = useCanvasStore((s) => s.cardsById);
   const pinOverride = useCanvasStore((s) => s.local.cardLocalOverrides[cardId]?.pinnedState);
   const customAgents = useCanvasStore((s) => s.local.customCLIAgents ?? []);
   const aiState = useCanvasStore((s) => s.aiTaskStatesByCardId[cardId]);
@@ -291,7 +292,11 @@ export const PinnedCardWindow: React.FC<PinnedCardWindowProps> = ({ cardId }) =>
 
     // Default: Snippet
     const preview = card.segments
-      .map((seg) => (seg.type === 'text' ? seg.text : `@card`))
+      .map((seg) => {
+        if (seg.type === 'text') return seg.text;
+        const targetTitle = cardsById[seg.reference.targetCardId]?.title?.trim();
+        return `@${targetTitle || 'card'}`;
+      })
       .join('');
     return (
       <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 6, padding: 8 }}>
@@ -318,7 +323,7 @@ export const PinnedCardWindow: React.FC<PinnedCardWindowProps> = ({ cardId }) =>
             style={{ flex: 1, fontSize: 11.5 }}
             onClick={async () => {
               const ok = await activateCard(card.id, { skipAutoPaste: true });
-              if (ok) showToast(`Copied “${card.title}”`, 'info');
+              if (ok) showToast(`Copied “${card.title.trim() || CARD_TYPE_META[card.cardType].defaultTitle}”`, 'info');
             }}
           >
             Copy Snippet
@@ -326,7 +331,7 @@ export const PinnedCardWindow: React.FC<PinnedCardWindowProps> = ({ cardId }) =>
         </div>
       </div>
     );
-  }, [activateCard, aiState, card, launchPinnedQuickChat, showToast]);
+  }, [activateCard, aiState, card, cardsById, launchPinnedQuickChat, showToast]);
 
   if (!card) {
     return (
@@ -420,7 +425,7 @@ export const PinnedCardWindow: React.FC<PinnedCardWindowProps> = ({ cardId }) =>
             flex: 1,
           }}
         >
-          {card.title}
+          {card.title.trim() || CARD_TYPE_META[card.cardType].defaultTitle}
         </strong>
         {chatPayload && (
           <span style={{ fontSize: 10, opacity: 0.7 }}>{chatPayload.modelId}</span>

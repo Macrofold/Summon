@@ -564,6 +564,9 @@ struct DedicatedCardView: View {
     private func pinButton(isCompact: Bool) -> some View {
         let size: CGFloat = isCompact ? 20 : 23
         let shape = RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+        let trimmedTitle = card.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let labelTitle = trimmedTitle.isEmpty ? card.cardType.displayName : "“\(trimmedTitle)”"
+        let accessibleName = trimmedTitle.isEmpty ? card.cardType.displayName : trimmedTitle
         Button {
             store.onTogglePinCard?(card.id)
         } label: {
@@ -580,14 +583,17 @@ struct DedicatedCardView: View {
         .highPriorityGesture(TapGesture().onEnded {
             store.onTogglePinCard?(card.id)
         })
-        .summonTooltip("Pin “\(card.title)” to desktop", subtitle: "Keeps this card floating above other apps")
-        .accessibilityLabel("Pin \(card.title)")
+        .summonTooltip("Pin \(labelTitle) to desktop", subtitle: "Keeps this card floating above other apps")
+        .accessibilityLabel("Pin \(accessibleName)")
     }
 
     @ViewBuilder
     private func editButton(isCompact: Bool) -> some View {
         let size: CGFloat = isCompact ? 20 : 23
         let shape = RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+        let trimmedTitle = card.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let labelTitle = trimmedTitle.isEmpty ? card.cardType.displayName : "“\(trimmedTitle)”"
+        let accessibleName = trimmedTitle.isEmpty ? card.cardType.displayName : trimmedTitle
         Button {
             store.openEditor(for: card.id, pushCurrentToBackStack: false)
         } label: {
@@ -604,8 +610,8 @@ struct DedicatedCardView: View {
         .highPriorityGesture(TapGesture().onEnded {
             store.openEditor(for: card.id, pushCurrentToBackStack: false)
         })
-        .summonTooltip("Edit “\(card.title)”")
-        .accessibilityLabel("Edit \(card.title)")
+        .summonTooltip("Edit \(labelTitle)")
+        .accessibilityLabel("Edit \(accessibleName)")
     }
 
     // MARK: - Live Interactive Mini Terminal Card Layout

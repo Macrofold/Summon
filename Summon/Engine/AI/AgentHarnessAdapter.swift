@@ -850,10 +850,11 @@ public final class ProcessGroupCLIRunner: ActiveAITaskHandle, @unchecked Sendabl
             }
         }
 
+        let childPid = spawnedPid
         DispatchQueue.global(qos: .utility).async { [weak self] in
             var rawStatus: Int32 = 0
             while true {
-                let res = waitpid(spawnedPid, &rawStatus, 0)
+                let res = waitpid(childPid, &rawStatus, 0)
                 if res == -1 && errno == EINTR {
                     continue
                 }

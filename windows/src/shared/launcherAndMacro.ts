@@ -128,6 +128,9 @@ export function combinedMacroPlaceholderTemplate(
     if (step.kind !== 'card' || !step.targetCardId) continue;
     const card = cardsById[step.targetCardId];
     if (!card) continue;
+    if ((card.typePayload as { disablePlaceholders?: boolean } | null | undefined)?.disablePlaceholders) {
+      continue;
+    }
     switch (card.cardType) {
       case 'snippet':
       case 'ai_task': {

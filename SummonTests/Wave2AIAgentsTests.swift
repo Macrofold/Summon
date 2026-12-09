@@ -581,4 +581,72 @@ final class Wave2AIAgentsTests: XCTestCase {
         XCTAssertEqual(scratch.title, "")
         XCTAssertEqual(scratch.colorPresetId, ColorPalette.themeDefault.id)
     }
+
+    func testAIGitDiffParserAndCanvasOutputHelpers() {
+        let porcelain = """
+         M Summon/Views/AI/AITaskResultWindowView.swift
+        A  Summon/Engine/AI/AIGitDiffReviewService.swift
+        R  old/File.swift -> new/File.swift
+        ?? scratch/untracked.md
+        """
+        let statusEntries = AIGitDiffParser.parsePorcelainStatus(porcelain)
+        XCTAssertEqual(statusEntries.count, 4)
+        XCTAssertEqual(statusEntries[0].path, "Summon/Views/AI/AITaskResultWindowView.swift")
+        XCTAssertEqual(statusEntries[0].statusCode, "M")
+        XCTAssertFalse(statusEntries[0].isUntracked)
+        XCTAssertEqual(statusEntries[2].path, "new/File.swift")
+        XCTAssertEqual(statusEntries[2].statusCode, "R")
+        XCTAssertEqual(statusEntries[3].path, "scratch/untracked.md")
+        XCTAssertEqual(statusEntries[3].statusCode, "?")
+        XCTAssertTrue(statusEntries[3].isUntracked)
+
+        let numstat = "42\t7\tSummon/Views/AI/AITaskResultWindowView.swift\n120\t0\tSummon/Engine/AI/AIGitDiffReviewService.swift\n"
+        let stats = AIGitDiffParser.parseNumstat(numstat)
+        XCTAssertEqual(stats["Summon/Views/AI/AITaskResultWindowView.swift"]?.additions, 42)
+        XCTAssertEqual(stats["Summon/Views/AI/AITaskResultWindowView.swift"]?.deletions, 7)
+        XCTAssertEqual(stats["Summon/Engine/AI/AIGitDiffReviewService.swift"]?.additions, 120)
+
+        let diff = """
+        diff --git a/a.swift b/a.swift
+        --- a/a.swift
+        +++ b/a.swift
+        @@ -1 +1 @@
+        -old
+        +new
+        diff --git a/b.swift b/b.swift
+        --- a/b.swift
+        +++ b/b.swift
+        @@ -1 +1 @@
+        +hello
+        """
+        let split = AIGitDiffParser.splitUnifiedDiffByFile(diff)
+        XCTAssertEqual(split.count, 2)
+        XCTAssertTrue(split["a.swift"]?.contains("+new") == true)
+        XCTAssertTrue(split["b.swift"]?.contains("+hello") == true)
+
+        let md = """
+        ## Launch Plan
+
+        - [ ] **Deploy** marketing site to `getsummon.app`
+        - [x] Verify DNS & TLS
+        1. Ship desktop build
+        2) Update changelog
+        """
+        let checklist = AIOutputCanvasActions.extractChecklistItems(from: md)
+        XCTAssertEqual(checklist, [
+            "Deploy marketing site to getsummon.app",
+            "Verify DNS & TLS",
+            "Ship desktop build",
+            "Update changelog"
+        ])
+        XCTAssertEqual(AIOutputCanvasActions.suggestedCardTitle(from: md, fallback: "Note"), "Launch Plan")
+
+        // Verify Builder vs Multi-Role starter prompts tailor cleanly
+        let builderPrompts = AIOutputCanvasActions.starterPrompts(profileName: "AI Coding Cockpit", isGitRepo: true)
+        XCTAssertTrue(builderPrompts.contains { $0.title.localizedCaseInsensitiveContains("diff") })
+        let gamerPrompts = AIOutputCanvasActions.starterPrompts(profileName: "Tabletop GM Screen", isGitRepo: false)
+        XCTAssertTrue(gamerPrompts.contains { $0.title.localizedCaseInsensitiveContains("NPC") })
+        let writerPrompts = AIOutputCanvasActions.starterPrompts(profileName: "Writer Studio", isGitRepo: false)
+        XCTAssertTrue(writerPrompts.contains { $0.title.localizedCaseInsensitiveContains("draft") })
+    }
 }

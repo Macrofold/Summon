@@ -313,9 +313,15 @@ private struct MasterListRowView: View {
         }()
 
         HStack(alignment: .center, spacing: 8) {
-            // Clicking a card in the Cards dropdown focuses it and flashes its glow while keeping the list open
+            // Clicking a card in the Cards dropdown brings it forward (raising its pinned window if pinned,
+            // or showing it on canvas if hidden) and flashes its glow so clicking never silently does nothing.
             Button {
-                if card.isDedicatedVisible {
+                if isPinned {
+                    store.onPinCard?(card.id)
+                } else {
+                    if !card.isDedicatedVisible {
+                        store.setDedicatedVisibility(cardId: card.id, isVisible: true)
+                    }
                     store.bringCardToFront(cardId: card.id)
                     store.flashCardGlow(cardId: card.id)
                     _ = store.focusSurface(.card(card.id))

@@ -11,6 +11,7 @@ import { resolveSelection } from '../../shared/referenceResolver';
 import { CardSearchResult, SEARCH_TIER_LABEL, Utf16Range, searchIndexedCards } from '../../shared/searchEngine';
 import {
   ContentSegment,
+  cardDisplayTitle,
   getEmbeddedReferenceSubtitle,
   newUpperUUID,
   normalizeSegments,
@@ -90,8 +91,9 @@ const CardReferencePillView: React.FC<NodeViewProps> = ({ node, editor, getPos }
     );
   }
 
+  const targetLabel = cardDisplayTitle(targetCard);
   const subtitle = getEmbeddedReferenceSubtitle(targetCard);
-  const showSubtitle = subtitle.trim().toLowerCase() !== targetCard.title.trim().toLowerCase();
+  const showSubtitle = subtitle.trim().toLowerCase() !== targetLabel.trim().toLowerCase();
 
   return (
     <NodeViewWrapper
@@ -102,7 +104,7 @@ const CardReferencePillView: React.FC<NodeViewProps> = ({ node, editor, getPos }
       onMouseLeave={() => setHighlightedCardId(null)}
       title={subtitle}
     >
-      <span style={{ fontWeight: 600 }}>@{targetCard.title}</span>
+      <span style={{ fontWeight: 600 }}>@{targetLabel}</span>
       {showSubtitle && (
         <span
           style={{
@@ -120,7 +122,7 @@ const CardReferencePillView: React.FC<NodeViewProps> = ({ node, editor, getPos }
       <button
         type="button"
         className="snippet-ref-pill-edit"
-        title={`Edit “${targetCard.title}”`}
+        title={`Edit “${targetLabel}”`}
         onMouseDown={(e) => e.preventDefault()}
         onClick={handleJump}
       >
@@ -539,7 +541,7 @@ export const SnippetEditor: React.FC<SnippetEditorProps> = ({
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                       <span style={{ fontWeight: 600, fontSize: 12.5 }}>
-                        <HighlightedText text={res.card.title} range={res.titleHighlightRange} />
+                        <HighlightedText text={cardDisplayTitle(res.card)} range={res.titleHighlightRange} />
                       </span>
                       {res.tier && (
                         <span

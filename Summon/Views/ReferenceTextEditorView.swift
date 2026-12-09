@@ -193,13 +193,13 @@ struct EmbeddedReferenceInlineView: View {
             VStack(alignment: .leading, spacing: 1.5) {
                 if let card {
                     HStack(spacing: 4) {
-                        Text(card.title)
+                        Text(card.displayTitle)
                             .font(.system(size: 11.5 * scale.multiplier, weight: .semibold))
                             .foregroundStyle(fgColor)
                             .lineLimit(1)
                     }
-                    // Child description (or title fallback if no description §9.1)
-                    Text(card.hasDescription ? card.cardDescription : card.title)
+                    // Child description (or displayTitle fallback if no description §9.1)
+                    Text(card.hasDescription ? card.cardDescription : card.displayTitle)
                         .font(.system(size: 11 * scale.multiplier, weight: .regular))
                         .foregroundStyle(fgColor.opacity(card.hasDescription ? 0.85 : 0.65))
                         .lineLimit(2)
@@ -225,7 +225,7 @@ struct EmbeddedReferenceInlineView: View {
                 }
                 .buttonStyle(.plain)
                 .summonTooltip("Edit referenced card")
-                .accessibilityLabel("Edit referenced card \(card?.title ?? "")")
+                .accessibilityLabel("Edit referenced card \(card?.displayTitle ?? "")")
             }
         }
         .padding(.horizontal, 9)
@@ -251,9 +251,9 @@ struct EmbeddedReferenceInlineView: View {
     private func accessibleLabel(for card: Card?) -> String {
         guard let card else { return "Missing referenced card" }
         if card.hasDescription {
-            return "Embedded card \(card.title): \(card.cardDescription)"
+            return "Embedded card \(card.displayTitle): \(card.cardDescription)"
         }
-        return "Embedded card \(card.title)"
+        return "Embedded card \(card.displayTitle)"
     }
 }
 

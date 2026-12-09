@@ -12,6 +12,7 @@ import {
   MacroStep,
   SpatialZone,
   StoredRect,
+  cardDisplayTitle,
 } from './types';
 
 export const BLOCKED_URL_SCHEMES = new Set(['javascript', 'vbscript', 'data', 'file']);
@@ -63,7 +64,7 @@ export function flattenMacroSteps(
 
   const flattened: MacroStep[] = [];
   const stack: Array<{ cardId: string; title: string; steps: MacroStep[]; idx: number }> = [
-    { cardId: root.id, title: root.title, steps: rootPayload.steps, idx: 0 },
+    { cardId: root.id, title: cardDisplayTitle(root), steps: rootPayload.steps, idx: 0 },
   ];
   const activeIds = new Set<string>([root.id]);
 
@@ -80,7 +81,7 @@ export function flattenMacroSteps(
       const target = cardsById[step.targetCardId];
       if (target && target.cardType === 'macro') {
         if (activeIds.has(target.id)) {
-          const chain = [...stack.map((f) => f.title), target.title];
+          const chain = [...stack.map((f) => f.title), cardDisplayTitle(target)];
           return {
             ok: false,
             code: 'cycle_detected',
@@ -91,7 +92,7 @@ export function flattenMacroSteps(
         const nested = target.typePayload as MacroPayload | null;
         if (nested && Array.isArray(nested.steps) && nested.steps.length > 0) {
           activeIds.add(target.id);
-          stack.push({ cardId: target.id, title: target.title, steps: nested.steps, idx: 0 });
+          stack.push({ cardId: target.id, title: cardDisplayTitle(target), steps: nested.steps, idx: 0 });
         }
         continue;
       }
@@ -134,7 +135,11 @@ export function combinedMacroPlaceholderTemplate(
     switch (card.cardType) {
       case 'snippet':
       case 'ai_task': {
-        const res = resolveCard(card.id, ownerProfileId, cardsById, { runtimeOutputs });
+        const res = resolveCard(card.id, ownerProfileId, cardsById, {
+          runtimeOutputs,
+          escapeUntrustedPlaceholders: true,
+          allowMissingRuntimeOutputs: true,
+        });
         if (res.ok) parts.push(res.text);
         break;
       }
@@ -155,7 +160,11 @@ export function combinedMacroPlaceholderTemplate(
               card.title,
               ownerProfileId,
               cardsById,
-              { runtimeOutputs }
+              {
+                runtimeOutputs,
+                escapeUntrustedPlaceholders: true,
+                allowMissingRuntimeOutputs: true,
+              }
             );
             if (res.ok) parts.push(res.text);
           }

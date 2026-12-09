@@ -578,7 +578,7 @@ struct ScratchpadCardBodyView: View {
                     }
                 } label: {
                     HStack(spacing: 1.5) {
-                        Text("MD")
+                        Text("M↓")
                             .font(LumenFontRegistry.monoFont(size: 8.5, weight: .semibold))
                     }
                     .foregroundStyle(showRawMarkdown ? theme.accentText : foregroundColor.opacity(0.72))

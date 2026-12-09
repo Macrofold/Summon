@@ -1,301 +1,43 @@
 // Movable/resizable AI Task Result & Follow-Up Chat Window (`EXP07`, `ai-task-cards.md` §4).
 // Registered with `browserManager` WebContentsView occlusion so native webviews never bleed above it.
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { extractChecklistItemsFromMarkdown } from '../../../shared/aiHelpers';
-import { AIAgentRegistrySnapshotPayload } from '../../../shared/ipcContract';
-import { AITaskPayload, Card, newUpperUUID } from '../../../shared/types';
-import { AIAgentModelPicker } from '../../components/AIAgentModelPicker';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  clampAIOptionsForProvider,
+  extractChecklistItemsFromMarkdown,
+  getAIProviderCapability,
+  starterPromptsForProfile,
+  suggestedCardTitleFromMarkdown,
+  unifiedAITaskPayload,
+} from '../../../shared/aiHelpers';
+import {
+  AIAgentRegistrySnapshotPayload,
+  AIGitDiffSnapshot,
+  AIWorkspaceDiscoveryResult,
+} from '../../../shared/ipcContract';
+import { clampedSnappedOrigin } from '../../../shared/geometryAdapter';
+import { resolveCard } from '../../../shared/referenceResolver';
+import { normalizeForStorage } from '../../../shared/terminalPathNormalizer';
+import {
+  AIChatPayload,
+  AIReasoningEffort,
+  AITaskPayload,
+  AITaskPermissionMode,
+  Card,
+  StoredRect,
+  cardDisplayTitle,
+  newUpperUUID,
+} from '../../../shared/types';
 import { IconGlyph } from '../../components/IconGlyph';
 import { InstantTooltip, PlatformBrandBadge } from '../../components/InstantTooltip';
 import { useCanvasStore } from '../../store/useCanvasStore';
+import { EdgeResizeOverlay } from '../EdgeResizeOverlay';
+import { AIComposerBar } from './AIComposerBar';
+import { AIGitDiffSheet } from './AIGitDiffSheet';
+import { QuickChatTerminalPane } from './QuickChatTerminalPane';
+import { RichAssistantMarkdown } from './RichAssistantMarkdown';
 
 export { extractChecklistItemsFromMarkdown };
-
-const INLINE_MD_RE = /(\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|`([^`]+)`|\*\*([^*]+)\*\*|~~([^~]+)~~|\*([^*]+)\*)/g;
-
-function renderInlineAssistantText(text: string, prefix: string): React.ReactNode[] {
-  const nodes: React.ReactNode[] = [];
-  INLINE_MD_RE.lastIndex = 0;
-  let lastIdx = 0;
-  let match: RegExpExecArray | null;
-  let part = 0;
-  while ((match = INLINE_MD_RE.exec(text)) !== null) {
-    if (match.index > lastIdx) nodes.push(text.slice(lastIdx, match.index));
-    const key = `${prefix}-${part++}`;
-    if (match[2] && match[3]) {
-      const href = match[3];
-      nodes.push(
-        <a
-          key={key}
-          href={href}
-          onClick={(e) => {
-            e.preventDefault();
-            void window.summon.browserOpenExternal(href);
-          }}
-          style={{ color: 'var(--accent)', textDecoration: 'underline' }}
-        >
-          {match[2]}
-        </a>
-      );
-    } else if (match[4] !== undefined) {
-      nodes.push(
-        <code
-          key={key}
-          style={{
-            fontFamily: 'monospace',
-            fontSize: '0.92em',
-            padding: '0 4px',
-            borderRadius: 4,
-            background: 'rgba(128,128,128,0.18)',
-          }}
-        >
-          {match[4]}
-        </code>
-      );
-    } else if (match[5] !== undefined) {
-      nodes.push(<strong key={key}>{match[5]}</strong>);
-    } else if (match[6] !== undefined) {
-      nodes.push(<del key={key}>{match[6]}</del>);
-    } else if (match[7] !== undefined) {
-      nodes.push(<em key={key}>{match[7]}</em>);
-    }
-    lastIdx = INLINE_MD_RE.lastIndex;
-  }
-  if (lastIdx < text.length) nodes.push(text.slice(lastIdx));
-  return nodes;
-}
-
-type MarkdownBlock =
-  | { kind: 'code'; language: string; code: string }
-  | { kind: 'heading'; level: number; text: string }
-  | { kind: 'quote'; text: string }
-  | { kind: 'list'; items: string[] }
-  | { kind: 'paragraph'; text: string };
-
-function parseLightweightMarkdown(raw: string): MarkdownBlock[] {
-  const lines = raw.replace(/\r\n/g, '\n').split('\n');
-  const blocks: MarkdownBlock[] = [];
-  let i = 0;
-  let para: string[] = [];
-
-  const flushPara = () => {
-    const joined = para.join('\n').trim();
-    if (joined) blocks.push({ kind: 'paragraph', text: joined });
-    para = [];
-  };
-
-  while (i < lines.length) {
-    const line = lines[i];
-    const fence = line.match(/^```([\w.+-]*)\s*$/);
-    if (fence) {
-      flushPara();
-      const lang = fence[1] || '';
-      const codeLines: string[] = [];
-      i++;
-      while (i < lines.length && !/^```\s*$/.test(lines[i])) {
-        codeLines.push(lines[i]);
-        i++;
-      }
-      if (i < lines.length) i++;
-      blocks.push({ kind: 'code', language: lang, code: codeLines.join('\n') });
-      continue;
-    }
-
-    const heading = line.match(/^(#{1,4})\s+(.+)$/);
-    if (heading) {
-      flushPara();
-      blocks.push({ kind: 'heading', level: heading[1].length, text: heading[2].trim() });
-      i++;
-      continue;
-    }
-
-    if (/^>\s?/.test(line)) {
-      flushPara();
-      const quoteLines: string[] = [];
-      while (i < lines.length && /^>\s?/.test(lines[i])) {
-        quoteLines.push(lines[i].replace(/^>\s?/, ''));
-        i++;
-      }
-      blocks.push({ kind: 'quote', text: quoteLines.join('\n') });
-      continue;
-    }
-
-    if (/^\s*[-*•]\s+/.test(line)) {
-      flushPara();
-      const items: string[] = [];
-      while (i < lines.length && /^\s*[-*•]\s+/.test(lines[i])) {
-        items.push(lines[i].replace(/^\s*[-*•]\s+/, ''));
-        i++;
-      }
-      blocks.push({ kind: 'list', items });
-      continue;
-    }
-
-    if (!line.trim()) {
-      flushPara();
-      i++;
-      continue;
-    }
-
-    para.push(line);
-    i++;
-  }
-  flushPara();
-  return blocks;
-}
-
-function extractLinksAndFiles(markdown: string): { links: string[]; files: string[] } {
-  const linkSet = new Set<string>();
-  const fileSet = new Set<string>();
-  const urlRe = /https?:\/\/[^\s<>()\]"']+/g;
-  for (const m of markdown.matchAll(urlRe)) {
-    linkSet.add(m[0].replace(/[.,;:!?]+$/, ''));
-  }
-  const fileRe = /(?:^|[\s(`"'])((?:[A-Za-z]:\\|\/|~\/|\.\.?\/)[\w./\\-]+\.[A-Za-z0-9]{1,10}(?::\d+)?)/g;
-  for (const m of markdown.matchAll(fileRe)) {
-    const candidate = m[1];
-    if (!candidate.startsWith('//')) fileSet.add(candidate);
-  }
-  return { links: Array.from(linkSet).slice(0, 8), files: Array.from(fileSet).slice(0, 8) };
-}
-
-const RichAssistantMarkdown: React.FC<{
-  markdown: string;
-  onCopy: (text: string, toast: string) => void;
-}> = ({ markdown, onCopy }) => {
-  const blocks = useMemo(() => parseLightweightMarkdown(markdown), [markdown]);
-  const { links, files } = useMemo(() => extractLinksAndFiles(markdown), [markdown]);
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13, lineHeight: 1.5, userSelect: 'text' }}>
-      {blocks.map((block, idx) => {
-        if (block.kind === 'code') {
-          return (
-            <div
-              key={idx}
-              style={{
-                borderRadius: 8,
-                border: '1px solid var(--border)',
-                background: 'var(--bg-panel)',
-                overflow: 'hidden',
-              }}
-            >
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  padding: '4px 10px',
-                  borderBottom: '1px solid var(--border)',
-                  background: 'var(--bg-header)',
-                  fontSize: 11,
-                  color: 'var(--text-secondary)',
-                }}
-              >
-                <span style={{ fontFamily: 'monospace' }}>{block.language || 'code'}</span>
-                <button
-                  type="button"
-                  className="summon-btn"
-                  style={{ padding: '1px 7px', fontSize: 10.5 }}
-                  onClick={() => onCopy(block.code, 'Copied code block')}
-                >
-                  Copy
-                </button>
-              </div>
-              <pre
-                style={{
-                  margin: 0,
-                  padding: '9px 11px',
-                  overflowX: 'auto',
-                  fontFamily: 'monospace',
-                  fontSize: 12,
-                  lineHeight: 1.45,
-                }}
-              >
-                {block.code}
-              </pre>
-            </div>
-          );
-        }
-        if (block.kind === 'heading') {
-          const sizes = [15.5, 14.5, 13.5, 13];
-          return (
-            <div key={idx} style={{ fontWeight: 700, fontSize: sizes[block.level - 1] ?? 13, marginTop: 2 }}>
-              {renderInlineAssistantText(block.text, `h-${idx}`)}
-            </div>
-          );
-        }
-        if (block.kind === 'quote') {
-          return (
-            <div
-              key={idx}
-              style={{
-                borderLeft: '2.5px solid var(--accent)',
-                paddingLeft: 10,
-                color: 'var(--text-secondary)',
-                whiteSpace: 'pre-wrap',
-              }}
-            >
-              {renderInlineAssistantText(block.text, `q-${idx}`)}
-            </div>
-          );
-        }
-        if (block.kind === 'list') {
-          return (
-            <ul key={idx} style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 3 }}>
-              {block.items.map((item, j) => (
-                <li key={j}>{renderInlineAssistantText(item, `li-${idx}-${j}`)}</li>
-              ))}
-            </ul>
-          );
-        }
-        return (
-          <div key={idx} style={{ whiteSpace: 'pre-wrap' }}>
-            {renderInlineAssistantText(block.text, `p-${idx}`)}
-          </div>
-        );
-      })}
-
-      {(files.length > 0 || links.length > 0) && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
-          {files.map((filePath) => (
-            <button
-              key={`f:${filePath}`}
-              type="button"
-              className="summon-btn"
-              title={`Click or right-click to copy path: ${filePath}`}
-              style={{ padding: '2px 8px', fontSize: 11, fontFamily: 'monospace' }}
-              onClick={() => onCopy(filePath, 'Copied file path')}
-              onContextMenu={(e) => {
-                e.preventDefault();
-                onCopy(filePath, 'Copied file path');
-              }}
-            >
-              📄 {filePath}
-            </button>
-          ))}
-          {links.map((url) => (
-            <button
-              key={`u:${url}`}
-              type="button"
-              className="summon-btn"
-              title={`Click to open · Right-click to copy: ${url}`}
-              style={{ padding: '2px 8px', fontSize: 11, color: 'var(--accent)' }}
-              onClick={() => void window.summon.browserOpenExternal(url)}
-              onContextMenu={(e) => {
-                e.preventDefault();
-                onCopy(url, 'Copied link');
-              }}
-            >
-              ↗ {url.replace(/^https?:\/\//, '').slice(0, 44)}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-};
 
 export interface AITaskResultWindowProps {
   card: Card;
@@ -305,11 +47,25 @@ export interface AITaskResultWindowProps {
 export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, onClose }) => {
   const runState = useCanvasStore((s) => s.aiTaskStatesByCardId[card.id]);
   const developerMode = useCanvasStore((s) => Boolean(s.local?.developerMode));
+  const cardsById = useCanvasStore((s) => s.cardsById);
+  const profiles = useCanvasStore((s) => s.profiles);
+  const activeProfileId = useCanvasStore((s) => s.activeProfileId);
+  const usableSize = useCanvasStore((s) => s.usableSize);
+  const mutate = useCanvasStore((s) => s.mutate);
   const activateCard = useCanvasStore((s) => s.activateCard);
   const showToast = useCanvasStore((s) => s.showToast);
+  const isFocusedSurface = useCanvasStore(
+    (s) => s.focusedSurface.kind === 'aiTaskWindow' && s.focusedSurface.cardId === card.id
+  );
 
   const [showRawLog, setShowRawLog] = useState(false);
+  const [chatViewMode, setChatViewMode] = useState<'structured' | 'terminal'>('structured');
+  const [terminalRestartNonce, setTerminalRestartNonce] = useState(0);
   const [registry, setRegistry] = useState<AIAgentRegistrySnapshotPayload | null>(null);
+  const [discovery, setDiscovery] = useState<AIWorkspaceDiscoveryResult | null>(null);
+  const [gitDiff, setGitDiff] = useState<AIGitDiffSnapshot | null>(null);
+  const [diffLoading, setDiffLoading] = useState(false);
+  const [diffSheetOpen, setDiffSheetOpen] = useState(false);
   const [expandedThinkingIds, setExpandedThinkingIds] = useState<Record<string, boolean>>({});
   const [expandedToolGroupIds, setExpandedToolGroupIds] = useState<Record<string, boolean>>({});
   const [replyDraft, setReplyDraft] = useState('');
@@ -322,24 +78,160 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
   const windowElRef = useRef<HTMLDivElement | null>(null);
   const isNearBottomRef = useRef(true);
 
+  const unified = useMemo(() => unifiedAITaskPayload(card), [card]);
+  const isQuickChat = card.cardType === 'ai_chat';
+  const capability = useMemo(
+    () => getAIProviderCapability(unified.providerId, unified.modelId),
+    [unified.providerId, unified.modelId]
+  );
+  const effectiveDir = runState?.worktree?.worktreePath || unified.workingDirectory || '~';
+  const activeProfile = useMemo(
+    () => profiles.find((p) => p.id === card.profileId) ?? profiles.find((p) => p.id === activeProfileId),
+    [profiles, card.profileId, activeProfileId]
+  );
+  const profileCards = useMemo(
+    () => Object.values(cardsById).filter((c) => c.profileId === card.profileId && c.id !== card.id),
+    [cardsById, card.profileId, card.id]
+  );
+  const starterPrompts = useMemo(
+    () => starterPromptsForProfile(activeProfile?.name ?? '', Boolean(discovery?.isGitRepo)),
+    [activeProfile?.name, discovery?.isGitRepo]
+  );
+
+  // If user switches provider to a non-CLI model while viewing Terminal tab, switch back to Structured cleanly.
   useEffect(() => {
+    if (!capability.supportsTerminalChat && chatViewMode === 'terminal') {
+      setChatViewMode('structured');
+    }
+  }, [capability.supportsTerminalChat, chatViewMode]);
+
+  useEffect(() => {
+    let cancelled = false;
     void window.summon.aiGetRegistry?.().then((r) => {
-      if (r) setRegistry(r);
+      if (!cancelled && r) setRegistry(r);
     });
+    return () => {
+      cancelled = true;
+    };
   }, []);
+
+  const refreshGitDiff = useCallback(async () => {
+    if (!effectiveDir) return;
+    setDiffLoading(true);
+    try {
+      const snap = await window.summon.aiGitInspectDiff?.(effectiveDir);
+      setGitDiff(snap ?? null);
+    } catch {
+      setGitDiff(null);
+    } finally {
+      setDiffLoading(false);
+    }
+  }, [effectiveDir]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void window.summon.aiDiscoverWorkspace?.(effectiveDir).then((res) => {
+      if (!cancelled && res) setDiscovery(res);
+    }).catch(() => null);
+    void refreshGitDiff();
+    return () => {
+      cancelled = true;
+    };
+  }, [effectiveDir, refreshGitDiff]);
+
+  const status = runState?.status ?? 'idle';
+  const prevStatusRef = useRef(status);
+  useEffect(() => {
+    if (prevStatusRef.current === 'running' && status !== 'running') {
+      void refreshGitDiff();
+    }
+    prevStatusRef.current = status;
+  }, [status, refreshGitDiff]);
+
+  // Escape layering: close Git Diff Sheet first before OverlayRoot closes AITaskResultWindow.
+  useEffect(() => {
+    if (!diffSheetOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setDiffSheetOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [diffSheetOpen]);
 
   const refreshRegistry = async () => {
     const refreshed = await window.summon.aiRefreshRegistry?.();
     if (refreshed) setRegistry(refreshed);
   };
 
+  const patchCardAIOptions = useCallback(
+    async (patch: {
+      providerId?: string;
+      modelId?: string;
+      permissionMode?: AITaskPermissionMode;
+      reasoningEffort?: AIReasoningEffort;
+      workingDirectory?: string;
+      expandedFrame?: StoredRect;
+    }) => {
+      if (card.cardType === 'ai_chat') {
+        const prev = (card.typePayload as AIChatPayload | null) ?? {
+          providerId: unified.providerId,
+          modelId: unified.modelId,
+          workingDirectory: unified.workingDirectory,
+          worktreeMode: unified.worktreeMode === 'isolated_worktree' ? 'isolated_worktree' : 'off',
+          baseBranch: unified.baseBranch,
+          copyUntrackedEnv: unified.copyUntrackedEnv,
+          initialPrompt: '',
+          notifyOnIdlePrompt: unified.notifyMode !== 'off',
+          expandedFrame: unified.expandedFrame,
+        };
+        const next: AIChatPayload = { ...prev, ...patch };
+        if (patch.providerId !== undefined || patch.modelId !== undefined) {
+          const clamped = clampAIOptionsForProvider(
+            next.providerId,
+            next.modelId,
+            next.permissionMode ?? 'interactive',
+            next.reasoningEffort ?? 'default'
+          );
+          next.permissionMode = clamped.permissionMode;
+          next.reasoningEffort = clamped.reasoningEffort;
+        }
+        await mutate({
+          type: 'updateCard',
+          cardId: card.id,
+          patch: { typePayload: next },
+        });
+      } else {
+        const prev = (card.typePayload as AITaskPayload | null) ?? unified;
+        const next: AITaskPayload = { ...prev, ...patch };
+        if (patch.providerId !== undefined || patch.modelId !== undefined) {
+          const clamped = clampAIOptionsForProvider(
+            next.providerId,
+            next.modelId,
+            next.permissionMode,
+            next.reasoningEffort ?? 'default'
+          );
+          next.permissionMode = clamped.permissionMode;
+          next.reasoningEffort = clamped.reasoningEffort;
+        }
+        await mutate({
+          type: 'updateCard',
+          cardId: card.id,
+          patch: { typePayload: next },
+        });
+      }
+    },
+    [card.cardType, card.id, card.typePayload, mutate, unified]
+  );
+
   const handleTranscriptScroll = (e: React.UIEvent<HTMLDivElement>) => {
     const el = e.currentTarget;
     isNearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
   };
 
-  const payload = (card.typePayload as AITaskPayload | null) ?? null;
-  const status = runState?.status ?? 'idle';
   const isBusy = status === 'running' || status === 'needs_input';
   const messages = runState?.messages ?? [];
   const rawLines = runState?.rawLines ?? [];
@@ -350,73 +242,140 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
         ? [runState.pendingApproval]
         : [];
   const pendingApproval = pendingApprovals[0] ?? null;
-  const effectiveShowRawLog = developerMode && showRawLog;
+  const effectiveShowRawLog = developerMode && showRawLog && chatViewMode === 'structured';
+
+  const diffSummary = useMemo(() => {
+    if (!gitDiff || gitDiff.files.length === 0) return null;
+    let adds = 0;
+    let dels = 0;
+    for (const f of gitDiff.files) {
+      adds += f.additions;
+      dels += f.deletions;
+    }
+    return { count: gitDiff.files.length, adds, dels };
+  }, [gitDiff]);
 
   useEffect(() => {
     const el = scrollContainerRef.current;
     if (el && isNearBottomRef.current) {
       el.scrollTop = el.scrollHeight;
     }
-  }, [messages.length, messages[messages.length - 1]?.markdown.length, rawLines.length, showRawLog]);
+  }, [messages.length, messages[messages.length - 1]?.markdown.length, rawLines.length, showRawLog, chatViewMode]);
 
-  const submitFollowUp = async () => {
-    const trimmed = replyDraft.trim();
-    if (!trimmed || isBusy) return;
-    setReplyDraft('');
-    await window.summon.aiTaskFollowUp(card.id, trimmed);
+  const handleSubmitComposer = async (req: {
+    displayText: string;
+    expandedPrompt: string;
+    attachedFilePaths: string[];
+  }) => {
+    if (isBusy) return;
+    await window.summon.aiTaskFollowUp(card.id, req.displayText, {
+      expandedPrompt: req.expandedPrompt,
+      attachedFilePaths: req.attachedFilePaths,
+    });
+  };
+
+  const handlePickWorkingDirectory = async () => {
+    const picked = await window.summon.pickDirectory(effectiveDir);
+    if (!picked) return;
+    const cfg = await window.summon.termResolveConfig(card.id).catch(() => null);
+    const normalized = cfg?.homeDirectory ? normalizeForStorage(picked, cfg.homeDirectory) : picked;
+    // Clear any stale per-device terminal directory override so the picked folder takes effect immediately
+    const existingOverride = useCanvasStore.getState().local.cardLocalOverrides[card.id];
+    if (existingOverride?.terminalDirectoryOverride) {
+      const nextOverride = { ...existingOverride, terminalDirectoryOverride: null };
+      await mutate({ type: 'setCardLocalOverride', cardId: card.id, override: nextOverride });
+    }
+    await patchCardAIOptions({ workingDirectory: normalized });
+    showToast(`Working folder set to ${normalized}`, 'info');
+  };
+
+  const handleResolveCardText = async (targetCardId: string): Promise<string | null> => {
+    try {
+      const rt = await window.summon.aiGetRuntimeOutputs?.().catch(() => undefined);
+      const res = resolveCard(targetCardId, card.profileId, cardsById, {
+        runtimeOutputs: rt,
+        escapeUntrustedPlaceholders: false,
+      });
+      return res.ok ? res.text : null;
+    } catch {
+      return null;
+    }
   };
 
   const handleCleanUp = async () => {
-    const inspection = await window.summon.aiTaskInspectWorktree(card.id);
-    if (inspection && !inspection.status.isClean) {
-      setDirtyConfirm({
-        branchName: inspection.info.branchName,
-        dirtyCount: inspection.status.dirtyFiles.length,
-        unmergedCount: inspection.status.unmergedCommits.length,
-      });
-      return;
+    try {
+      const inspection = await window.summon.aiTaskInspectWorktree(card.id);
+      if (inspection && !inspection.status.isClean) {
+        setDirtyConfirm({
+          branchName: inspection.info.branchName,
+          dirtyCount: inspection.status.dirtyFiles.length,
+          unmergedCount: inspection.status.unmergedCommits.length,
+        });
+        return;
+      }
+      await window.summon.aiTaskCleanUp(card.id, { force: false, keepBranch: false });
+      if (isQuickChat) {
+        await window.summon.termTerminate(card.id).catch(() => null);
+      }
+      onClose();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not clean up AI session.', 'error');
     }
-    await window.summon.aiTaskCleanUp(card.id, { force: false, keepBranch: false });
-    onClose();
   };
 
-  const usableSize = useCanvasStore((s) => s.usableSize);
-  const mutate = useCanvasStore((s) => s.mutate);
-  const isFocusedSurface = useCanvasStore(
-    (s) => s.focusedSurface.kind === 'aiTaskWindow' && s.focusedSurface.cardId === card.id
-  );
-  const [livePos, setLivePos] = useState<{ x: number; y: number } | null>(null);
-  const dragRef = useRef<{ startX: number; startY: number; ox: number; oy: number; latest: { x: number; y: number } } | null>(null);
+  const [liveFrame, setLiveFrame] = useState<StoredRect | null>(null);
+  const dragRef = useRef<{
+    startX: number;
+    startY: number;
+    ox: number;
+    oy: number;
+    latest: { x: number; y: number };
+  } | null>(null);
 
-  const width = Math.min(Math.max(540, payload?.expandedFrame?.width ?? 680), Math.max(540, usableSize.width - 24));
-  const height = Math.min(Math.max(400, payload?.expandedFrame?.height ?? 540), Math.max(400, usableSize.height - 24));
-  const defaultX = Math.max(12, Math.round((usableSize.width - width) / 2));
-  const defaultY = Math.max(56, Math.round((usableSize.height - height) / 2));
-  const posX = livePos?.x ?? Math.min(Math.max(12, payload?.expandedFrame?.x ?? defaultX), Math.max(12, usableSize.width - width - 12));
-  const posY = livePos?.y ?? Math.min(Math.max(12, payload?.expandedFrame?.y ?? defaultY), Math.max(12, usableSize.height - height - 12));
+  const baseWidth = Math.min(Math.max(540, unified.expandedFrame?.width ?? 740), Math.max(540, usableSize.width - 24));
+  const baseHeight = Math.min(Math.max(420, unified.expandedFrame?.height ?? 580), Math.max(420, usableSize.height - 24));
+  const defaultX = Math.max(12, Math.round((usableSize.width - baseWidth) / 2));
+  const defaultY = Math.max(56, Math.round((usableSize.height - baseHeight) / 2));
+  const baseX = Math.min(Math.max(12, unified.expandedFrame?.x ?? defaultX), Math.max(12, usableSize.width - baseWidth - 12));
+  const baseY = Math.min(Math.max(12, unified.expandedFrame?.y ?? defaultY), Math.max(12, usableSize.height - baseHeight - 12));
+
+  const activeFrame: StoredRect = liveFrame ?? { x: baseX, y: baseY, width: baseWidth, height: baseHeight };
 
   const saveOutputAsScratchpad = async (markdown: string) => {
     const trimmed = markdown.trim();
     if (!trimmed) return;
-    const baseTitle = card.title.trim() || 'AI Note';
+    const suggested = suggestedCardTitleFromMarkdown(trimmed, `${card.title.trim() || 'AI Note'} — Note`);
     const created = await mutate({
       type: 'createCard',
       cardType: 'scratchpad',
       usableSize,
-      initialTitle: `${baseTitle} — Note`,
+      initialTitle: suggested,
+      initialPatch: {
+        typePayload: { markdown: trimmed, isLocked: false },
+      },
     });
-    if (created.ok && created.createdCardId) {
-      await mutate({
-        type: 'updateCard',
-        cardId: created.createdCardId,
-        patch: {
-          typePayload: {
-            markdown: trimmed,
-            isLocked: false,
-          },
-        },
-      });
+    if (created.ok) {
       showToast('Saved response to Scratchpad card', 'info');
+    } else if (created.error) {
+      showToast(created.error, 'error');
+    }
+  };
+
+  const saveOutputAsSnippet = async (markdown: string) => {
+    const trimmed = markdown.trim();
+    if (!trimmed) return;
+    const suggested = suggestedCardTitleFromMarkdown(trimmed, `${card.title.trim() || 'AI'} Snippet`);
+    const created = await mutate({
+      type: 'createCard',
+      cardType: 'snippet',
+      usableSize,
+      initialTitle: suggested,
+      initialPatch: {
+        segments: [{ type: 'text', text: trimmed }],
+      },
+    });
+    if (created.ok) {
+      showToast(`Saved Snippet “${suggested}”`, 'info');
     } else if (created.error) {
       showToast(created.error, 'error');
     }
@@ -424,31 +383,30 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
 
   const turnOutputIntoChecklist = async (markdown: string) => {
     const extracted = extractChecklistItemsFromMarkdown(markdown);
-    if (extracted.length === 0) return;
+    if (extracted.length === 0) {
+      showToast('No bullet or numbered steps found in that response.', 'info');
+      return;
+    }
     const baseTitle = card.title.trim() || 'AI Checklist';
+    const nowMs = Date.now();
     const created = await mutate({
       type: 'createCard',
       cardType: 'checklist',
       usableSize,
       initialTitle: `${baseTitle} — Tasks`,
-    });
-    if (created.ok && created.createdCardId) {
-      const nowMs = Date.now();
-      await mutate({
-        type: 'updateCard',
-        cardId: created.createdCardId,
-        patch: {
-          typePayload: {
-            items: extracted.map((item) => ({
-              id: newUpperUUID(),
-              text: item.text,
-              isChecked: item.isChecked,
-              updatedAtMs: nowMs,
-            })),
-            outputSeparator: 'single_newline',
-          },
+      initialPatch: {
+        typePayload: {
+          items: extracted.map((item) => ({
+            id: newUpperUUID(),
+            text: item.text,
+            isChecked: item.isChecked,
+            updatedAtMs: nowMs,
+          })),
+          outputSeparator: 'single_newline',
         },
-      });
+      },
+    });
+    if (created.ok) {
       showToast(`Created Checklist (${extracted.length} items)`, 'info');
     } else if (created.error) {
       showToast(created.error, 'error');
@@ -463,9 +421,9 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
           position: 'fixed',
           left: 0,
           top: 0,
-          transform: `translate3d(${posX}px, ${posY}px, 0)`,
-          width,
-          height,
+          transform: `translate3d(${activeFrame.x}px, ${activeFrame.y}px, 0)`,
+          width: activeFrame.width,
+          height: activeFrame.height,
           zIndex: 640,
           display: 'flex',
           flexDirection: 'column',
@@ -487,116 +445,190 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
             borderBottom: '1px solid var(--border)',
             display: 'flex',
             alignItems: 'center',
-            gap: 10,
+            gap: 8,
             cursor: 'grab',
             userSelect: 'none',
-            opacity: isFocusedSurface ? 1 : 0.62,
-            filter: isFocusedSurface ? 'none' : 'saturate(0.35)',
+            opacity: isFocusedSurface ? 1 : 0.72,
           }}
           onPointerDown={(e) => {
-            if (e.button !== 0 || (e.target as HTMLElement).closest('button, input')) return;
+            if (e.button !== 0 || (e.target as HTMLElement).closest('button, input, select')) return;
             e.stopPropagation();
             e.currentTarget.setPointerCapture(e.pointerId);
-            dragRef.current = { startX: e.clientX, startY: e.clientY, ox: posX, oy: posY, latest: { x: posX, y: posY } };
+            dragRef.current = {
+              startX: e.clientX,
+              startY: e.clientY,
+              ox: activeFrame.x,
+              oy: activeFrame.y,
+              latest: { x: activeFrame.x, y: activeFrame.y },
+            };
           }}
           onPointerMove={(e) => {
             const d = dragRef.current;
             if (!d) return;
-            const nx = Math.min(Math.max(12, d.ox + (e.clientX - d.startX)), Math.max(12, usableSize.width - width - 12));
-            const ny = Math.min(Math.max(12, d.oy + (e.clientY - d.startY)), Math.max(12, usableSize.height - height - 12));
-            d.latest = { x: nx, y: ny };
+            const shouldSnap = !(useCanvasStore.getState().shiftHeld || e.shiftKey);
+            const snapped = clampedSnappedOrigin(
+              { x: d.ox + (e.clientX - d.startX), y: d.oy + (e.clientY - d.startY) },
+              { width: activeFrame.width, height: activeFrame.height },
+              usableSize,
+              shouldSnap,
+              12
+            );
+            d.latest = { x: snapped.x, y: snapped.y };
+            useCanvasStore.getState().setActiveSnapGuide(shouldSnap ? { x: snapped.x, y: snapped.y } : null);
             if (windowElRef.current) {
-              windowElRef.current.style.transform = `translate3d(${nx}px, ${ny}px, 0)`;
+              windowElRef.current.style.transform = `translate3d(${snapped.x}px, ${snapped.y}px, 0)`;
             }
           }}
           onPointerUp={(e) => {
             const d = dragRef.current;
             if (!d) return;
             dragRef.current = null;
+            useCanvasStore.getState().setActiveSnapGuide(null);
             try { e.currentTarget.releasePointerCapture(e.pointerId); } catch {}
-            setLivePos(d.latest);
-            if (payload) {
-              void mutate({
-                type: 'updateCard',
-                cardId: card.id,
-                patch: { typePayload: { ...payload, expandedFrame: { x: d.latest.x, y: d.latest.y, width, height } } },
-              });
+            const nextRect: StoredRect = {
+              x: d.latest.x,
+              y: d.latest.y,
+              width: activeFrame.width,
+              height: activeFrame.height,
+            };
+            setLiveFrame(nextRect);
+            void patchCardAIOptions({ expandedFrame: nextRect }).finally(() => setLiveFrame(null));
+          }}
+          onPointerCancel={(e) => {
+            if (!dragRef.current) return;
+            dragRef.current = null;
+            useCanvasStore.getState().setActiveSnapGuide(null);
+            if (windowElRef.current) {
+              windowElRef.current.style.transform = `translate3d(${activeFrame.x}px, ${activeFrame.y}px, 0)`;
             }
+            try { e.currentTarget.releasePointerCapture(e.pointerId); } catch {}
           }}
         >
-          <InstantTooltip label="Close window">
+          <InstantTooltip label="Close window (Esc)">
             <button type="button" className="summon-icon-btn" onClick={onClose}>
               <IconGlyph lucideName="X" size={14} />
             </button>
           </InstantTooltip>
 
-          <PlatformBrandBadge providerId={payload?.providerId} size={20} />
+          <PlatformBrandBadge providerId={unified.providerId} size={20} />
 
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontWeight: 700, fontSize: 13.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {card.title}
+              {cardDisplayTitle(card)}
             </div>
-            <div style={{ fontSize: 11, color: 'var(--text-secondary)', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-              {payload ? (
-                <div onPointerDown={(e) => e.stopPropagation()}>
-                  <AIAgentModelPicker
-                    mode="ai_task"
-                    variant="compactPill"
-                    providerId={payload.providerId}
-                    modelId={payload.modelId}
-                    registry={registry}
-                    disabled={isBusy}
-                    onRefreshRegistry={refreshRegistry}
-                    onSelect={(providerId, modelId) => {
-                      void mutate({
-                        type: 'updateCard',
-                        cardId: card.id,
-                        patch: { typePayload: { ...payload, providerId, modelId } },
-                      });
-                    }}
-                  />
-                </div>
-              ) : (
-                <span>AI Task</span>
-              )}
-              {runState?.worktree && (
-                <span style={{ padding: '1px 6px', borderRadius: 99, background: 'var(--bg-subtle)', border: '1px solid var(--border)' }}>
-                  ⎇ {runState.worktree.branchName}
+            <div style={{ fontSize: 11, color: 'var(--text-secondary)', display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+              {(runState?.worktree?.branchName || discovery?.branchName) && (
+                <span style={{ padding: '1px 6px', borderRadius: 99, background: 'var(--bg-subtle)', border: '1px solid var(--border)', fontFamily: 'var(--font-mono)' }}>
+                  ⎇ {runState?.worktree?.branchName || discovery?.branchName}
                 </span>
               )}
-              <span>· {runState?.statusSubtitle || status}</span>
+              <span>{runState?.statusSubtitle || (isQuickChat && status === 'idle' ? 'Ready to chat' : status)}</span>
             </div>
           </div>
 
-          {developerMode && (
-            <div style={{ display: 'flex', gap: 4 }}>
+          {diffSummary && (
+            <button
+              type="button"
+              className="summon-btn"
+              style={{ padding: '3px 8px', fontSize: 11, fontFamily: 'var(--font-mono)', display: 'inline-flex', gap: 5, alignItems: 'center' }}
+              title="Inspect line-annotated Git diff & review changes"
+              onClick={() => setDiffSheetOpen(true)}
+            >
+              <span>Changes ({diffSummary.count})</span>
+              <span style={{ color: '#22c55e' }}>+{diffSummary.adds}</span>
+              <span style={{ color: '#f87171' }}>-{diffSummary.dels}</span>
+            </button>
+          )}
+
+          {isQuickChat && capability.supportsTerminalChat && (
+            <div style={{ display: 'flex', gap: 3 }}>
               <button
                 type="button"
-                className={`summon-btn${!effectiveShowRawLog ? ' primary' : ''}`}
-                style={{ padding: '3px 8px', fontSize: 11.5 }}
-                onClick={() => setShowRawLog(false)}
+                className={`summon-btn${chatViewMode === 'structured' ? ' primary' : ''}`}
+                style={{ padding: '3px 8px', fontSize: 11 }}
+                onClick={() => setChatViewMode('structured')}
               >
-                Clean UI
+                Chat
               </button>
               <button
                 type="button"
-                className={`summon-btn${effectiveShowRawLog ? ' primary' : ''}`}
-                style={{ padding: '3px 8px', fontSize: 11.5 }}
-                onClick={() => setShowRawLog(true)}
+                className={`summon-btn${chatViewMode === 'terminal' ? ' primary' : ''}`}
+                style={{ padding: '3px 8px', fontSize: 11 }}
+                onClick={() => setChatViewMode('terminal')}
               >
-                Raw Log
+                Terminal
               </button>
             </div>
           )}
 
-          {status === 'running' || status === 'needs_input' ? (
-            <button type="button" className="summon-btn" onClick={() => void window.summon.aiTaskStop(card.id)}>
+          {developerMode && chatViewMode === 'structured' && (
+            <div style={{ display: 'flex', gap: 3 }}>
+              <button
+                type="button"
+                className={`summon-btn${!effectiveShowRawLog ? ' primary' : ''}`}
+                style={{ padding: '3px 7px', fontSize: 11 }}
+                onClick={() => setShowRawLog(false)}
+              >
+                Clean
+              </button>
+              <button
+                type="button"
+                className={`summon-btn${effectiveShowRawLog ? ' primary' : ''}`}
+                style={{ padding: '3px 7px', fontSize: 11 }}
+                onClick={() => setShowRawLog(true)}
+              >
+                Raw
+              </button>
+            </div>
+          )}
+
+          {chatViewMode === 'terminal' ? (
+            <button
+              type="button"
+              className="summon-btn"
+              style={{ padding: '3px 8px', fontSize: 11 }}
+              onClick={() => setTerminalRestartNonce((n) => n + 1)}
+            >
+              New Session
+            </button>
+          ) : isBusy ? (
+            <button type="button" className="summon-btn danger" style={{ padding: '3px 8px', fontSize: 11 }} onClick={() => void window.summon.aiTaskStop(card.id)}>
               Stop
             </button>
+          ) : isQuickChat ? (
+            messages.length > 0 && (
+              <button
+                type="button"
+                className="summon-btn"
+                style={{ padding: '3px 8px', fontSize: 11 }}
+                onClick={() => void window.summon.aiTaskClearConversation(card.id)}
+              >
+                New Chat
+              </button>
+            )
           ) : (
-            <button type="button" className="summon-btn" onClick={() => void activateCard(card.id, { forceNewAITaskRun: true })}>
-              Run Again
-            </button>
+            <div style={{ display: 'flex', gap: 4 }}>
+              {messages.length > 0 && (
+                <button
+                  type="button"
+                  className="summon-btn"
+                  style={{ padding: '3px 8px', fontSize: 11 }}
+                  onClick={() => void window.summon.aiTaskClearConversation(card.id)}
+                >
+                  New Chat
+                </button>
+              )}
+              {unified.promptSegments.some((s) => s.type === 'reference' || s.text.trim().length > 0) && (
+                <button
+                  type="button"
+                  className="summon-btn"
+                  style={{ padding: '3px 8px', fontSize: 11 }}
+                  onClick={() => void activateCard(card.id, { forceNewAITaskRun: true })}
+                >
+                  Run Again
+                </button>
+              )}
+            </div>
           )}
 
           <button type="button" className="summon-icon-btn" title="Pin card" onClick={() => void window.summon.pinToggle(card.id)}>
@@ -632,9 +664,13 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
                   type="button"
                   className="summon-btn"
                   onClick={async () => {
-                    await window.summon.aiTaskCleanUp(card.id, { force: true, keepBranch: true });
-                    setDirtyConfirm(null);
-                    onClose();
+                    try {
+                      await window.summon.aiTaskCleanUp(card.id, { force: true, keepBranch: true });
+                      setDirtyConfirm(null);
+                      onClose();
+                    } catch (err) {
+                      showToast(err instanceof Error ? err.message : 'Clean up failed.', 'error');
+                    }
                   }}
                 >
                   Keep Branch
@@ -645,9 +681,13 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
                 className="summon-btn"
                 style={{ color: '#ef4444' }}
                 onClick={async () => {
-                  await window.summon.aiTaskCleanUp(card.id, { force: true, keepBranch: false });
-                  setDirtyConfirm(null);
-                  onClose();
+                  try {
+                    await window.summon.aiTaskCleanUp(card.id, { force: true, keepBranch: false });
+                    setDirtyConfirm(null);
+                    onClose();
+                  } catch (err) {
+                    showToast(err instanceof Error ? err.message : 'Clean up failed.', 'error');
+                  }
                 }}
               >
                 Discard &amp; Delete
@@ -660,7 +700,9 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
         )}
 
         {/* Body */}
-        {effectiveShowRawLog ? (
+        {chatViewMode === 'terminal' ? (
+          <QuickChatTerminalPane card={card} restartNonce={terminalRestartNonce} />
+        ) : effectiveShowRawLog ? (
           <div
             ref={scrollContainerRef}
             onScroll={handleTranscriptScroll}
@@ -692,9 +734,59 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
                   border: '1px solid rgba(239, 68, 68, 0.45)',
                   color: '#ef4444',
                   fontSize: 12.5,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
                 }}
               >
-                {runState.errorMessage}
+                <span style={{ flex: 1, minWidth: 0 }}>{runState.errorMessage}</span>
+                {messages.some((m) => m.role === 'user') && !isBusy && (
+                  <button
+                    type="button"
+                    className="summon-btn"
+                    style={{ fontSize: 11, padding: '3px 8px', flexShrink: 0 }}
+                    onClick={() => void window.summon.aiTaskRetryLastTurn?.(card.id)}
+                  >
+                    Retry
+                  </button>
+                )}
+              </div>
+            )}
+
+            {messages.length === 0 && !runState?.errorMessage && (
+              <div
+                style={{
+                  margin: 'auto 0',
+                  padding: 16,
+                  borderRadius: 12,
+                  background: 'var(--bg-subtle)',
+                  border: '1px solid var(--border)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                }}
+              >
+                <div style={{ fontWeight: 700, fontSize: 13.5, fontFamily: 'var(--font-title)' }}>
+                  {isQuickChat ? 'Floating AI Command Center' : 'Ready to run'}
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                  Type <code>/</code> for slash commands (<code>/diff</code>, <code>/clipboard</code>, <code>/review</code>, <code>/plan</code>) or{' '}
+                  <code>@</code> to reference any card or workspace file — or pick a starter below:
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                  {starterPrompts.map((starter) => (
+                    <button
+                      key={starter.title}
+                      type="button"
+                      className="summon-btn"
+                      style={{ fontSize: 11.5, padding: '5px 10px' }}
+                      onClick={() => setReplyDraft(starter.prompt)}
+                    >
+                      ✦ {starter.title}
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
 
@@ -718,12 +810,12 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
                     gap: 8,
                   }}
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     <span style={{ fontSize: 11, fontWeight: 700, color: isUser ? 'var(--accent)' : 'var(--text-secondary)' }}>
                       {isUser ? 'You' : 'Assistant'}
                     </span>
                     {!isUser && msg.markdown && (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
                         <button
                           type="button"
                           className="summon-btn"
@@ -732,6 +824,15 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
                           onClick={() => void saveOutputAsScratchpad(msg.markdown)}
                         >
                           Save Note
+                        </button>
+                        <button
+                          type="button"
+                          className="summon-btn"
+                          style={{ padding: '2px 7px', fontSize: 11 }}
+                          title="Save this answer as a reusable Snippet card"
+                          onClick={() => void saveOutputAsSnippet(msg.markdown)}
+                        >
+                          Save Snippet
                         </button>
                         <button
                           type="button"
@@ -886,8 +987,8 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
           </div>
         )}
 
-        {/* Bottom FIFO Pending Approval Dock (Directly Above Follow-Up Input) */}
-        {pendingApproval && (
+        {/* Bottom FIFO Pending Approval Dock */}
+        {chatViewMode === 'structured' && pendingApproval && (
           <div
             style={{
               padding: '10px 14px',
@@ -950,34 +1051,83 @@ export const AITaskResultWindow: React.FC<AITaskResultWindowProps> = ({ card, on
           </div>
         )}
 
-        {/* Follow-Up Bar */}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void submitFollowUp();
-          }}
-          style={{
-            padding: '10px 14px',
-            borderTop: '1px solid var(--border)',
-            display: 'flex',
-            gap: 8,
-          }}
-        >
-          <input
-            className="summon-input"
-            value={replyDraft}
-            onChange={(e) => setReplyDraft(e.target.value)}
+        {/* Unified Floating Composer Bar */}
+        {chatViewMode === 'structured' && (
+          <AIComposerBar
+            mode={isQuickChat ? 'ai_chat' : 'ai_task'}
+            providerId={unified.providerId}
+            modelId={unified.modelId}
+            permissionMode={unified.permissionMode}
+            reasoningEffort={unified.reasoningEffort ?? 'default'}
+            workingDirectory={effectiveDir}
+            worktreeBranchName={runState?.worktree?.branchName ?? null}
+            registry={registry}
+            discovery={discovery}
+            profileCards={profileCards}
+            disabled={isBusy}
+            isBusy={isBusy}
             placeholder={
               status === 'needs_input'
                 ? 'Approve or deny the pending tool request above first…'
-                : 'Send a follow-up message in this session…'
+                : 'Message AI… Type / for commands, @ for cards/files (Shift+Enter for newline)'
             }
-            disabled={isBusy}
+            draft={replyDraft}
+            onDraftChange={setReplyDraft}
+            onSubmit={handleSubmitComposer}
+            onStop={() => void window.summon.aiTaskStop(card.id)}
+            onRefreshRegistry={refreshRegistry}
+            onSelectProviderModel={(providerId, modelId) => void patchCardAIOptions({ providerId, modelId })}
+            onChangePermissionMode={(permissionMode) => void patchCardAIOptions({ permissionMode })}
+            onChangeReasoningEffort={(reasoningEffort) => void patchCardAIOptions({ reasoningEffort })}
+            onPickWorkingDirectory={() => void handlePickWorkingDirectory()}
+            onOpenDiffSheet={async () => {
+              if (gitDiff) {
+                setDiffSheetOpen(true);
+                return;
+              }
+              const snap = await window.summon.aiGitInspectDiff?.(effectiveDir).catch(() => null);
+              if (snap) {
+                setGitDiff(snap);
+                setDiffSheetOpen(true);
+              } else {
+                showToast('Current working folder is not a Git repository.', 'info');
+              }
+            }}
+            onClearConversation={() => void window.summon.aiTaskClearConversation(card.id)}
+            onResolveCardText={handleResolveCardText}
+            onToast={showToast}
           />
-          <button type="submit" className="summon-btn primary" disabled={!replyDraft.trim() || isBusy}>
-            Send
-          </button>
-        </form>
+        )}
+
+        {/* Floating Line-Annotated Git Diff Review Sheet */}
+        {diffSheetOpen && gitDiff && (
+          <AIGitDiffSheet
+            snapshot={gitDiff}
+            loading={diffLoading}
+            isBusy={isBusy}
+            onRefresh={() => void refreshGitDiff()}
+            onClose={() => setDiffSheetOpen(false)}
+            onSendReviewNote={(note) => {
+              void handleSubmitComposer({
+                displayText: note,
+                expandedPrompt: note,
+                attachedFilePaths: [],
+              });
+            }}
+            onCopyToast={showToast}
+          />
+        )}
+
+        <EdgeResizeOverlay
+          frame={activeFrame}
+          minSize={{ width: 540, height: 420 }}
+          usableSize={usableSize}
+          onResizePreview={(next) => setLiveFrame(next)}
+          onResizeCommit={(final) => {
+            setLiveFrame(final);
+            void patchCardAIOptions({ expandedFrame: final }).finally(() => setLiveFrame(null));
+          }}
+        />
       </div>
   );
 };

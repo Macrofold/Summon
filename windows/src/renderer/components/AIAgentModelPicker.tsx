@@ -2,6 +2,7 @@
 // Replaces raw 30-row native `<select>` menus across AI Card Editor & live AI Task Window switcher.
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { formatWindowsAIProviderName } from '../../shared/aiHelpers';
 import { AIAgentRegistrySnapshotPayload, AIProviderOptionPayload } from '../../shared/ipcContract';
 import { canonicalizeAIProviderId } from '../../shared/types';
 import { PlatformBrandBadge } from './InstantTooltip';
@@ -33,19 +34,7 @@ function friendlyProviderName(providerId: string, registry: AIAgentRegistrySnaps
   const canonical = canonicalizeAIProviderId(providerId);
   const detected = registry?.detectedCLIAgents.find((a) => a.id === canonical);
   if (detected) return detected.name;
-  switch (canonical) {
-    case 'agent:claude-code': return 'Claude Code';
-    case 'agent:codex': return 'OpenAI Codex';
-    case 'agent:gemini': return 'Gemini CLI';
-    case 'agent:grok': return 'Grok CLI';
-    case 'byok:anthropic': return 'Anthropic (Claude)';
-    case 'byok:openai': return 'OpenAI';
-    case 'byok:gemini': return 'Google Gemini';
-    case 'byok:grok': return 'xAI Grok';
-    case 'byok:openrouter': return 'OpenRouter / OpenAI-Compatible';
-    case 'ollama:local': return 'Ollama (Local)';
-    default: return canonical;
-  }
+  return formatWindowsAIProviderName(canonical);
 }
 
 export function formatWindowsAIProviderDisplayName(
@@ -70,6 +59,7 @@ export const AIAgentModelPicker: React.FC<AIAgentModelPickerProps> = ({
 }) => {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const [customModelInput, setCustomModelInput] = useState('');
   const [filter, setFilter] = useState<PickerFilter>('all');
   const [refreshing, setRefreshing] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -97,6 +87,7 @@ export const AIAgentModelPicker: React.FC<AIAgentModelPickerProps> = ({
   useEffect(() => {
     if (!open) return;
     setQuery('');
+    setCustomModelInput('');
     const t = window.setTimeout(() => searchInputRef.current?.focus(), 20);
     const onPointerDown = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
@@ -407,6 +398,41 @@ export const AIAgentModelPicker: React.FC<AIAgentModelPickerProps> = ({
               ))
             )}
           </div>
+
+          {/* Custom Model ID entry for current provider */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const trimmed = customModelInput.trim();
+              if (!trimmed) return;
+              onSelect(canonicalSelected, trimmed);
+              setCustomModelInput('');
+              setOpen(false);
+            }}
+            style={{
+              padding: '7px 12px',
+              borderTop: '1px solid var(--border)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+            }}
+          >
+            <input
+              className="summon-input"
+              value={customModelInput}
+              onChange={(e) => setCustomModelInput(e.target.value)}
+              placeholder={`Custom model ID for ${friendlyProviderName(canonicalSelected, registry)}…`}
+              style={{ flex: 1, fontSize: 11, padding: '4px 7px', fontFamily: 'var(--font-mono)' }}
+            />
+            <button
+              type="submit"
+              className="summon-btn"
+              disabled={!customModelInput.trim()}
+              style={{ fontSize: 11, padding: '4px 8px' }}
+            >
+              Use
+            </button>
+          </form>
 
           {/* Footer */}
           <div

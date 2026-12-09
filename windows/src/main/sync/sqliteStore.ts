@@ -19,6 +19,7 @@ import {
   WorkspaceActivityRecord,
   decideCoalescingAction,
   makeCardRevisionSnapshot,
+  mergeCardDeterministic,
 } from '../../shared/syncConflictResolver';
 import {
   CURRENT_SCHEMA_VERSION,
@@ -759,7 +760,8 @@ export class SummonSqliteStore {
 
       this.saveLocalAndSyncMetaInternal(local, syncMeta);
 
-      // Sync local card overrides & drafts for surviving cards cleanly
+      // Sync local card overrides & drafts for surviving cards cleanly (pruning cleared overrides/drafts!)
+      const activeOverrideCardIds = new Set<string>();
       const upsertOverride = this.db.prepare(`
         INSERT INTO card_local_overrides (
           card_id, terminal_directory_override, terminal_shell_override,
@@ -776,6 +778,7 @@ export class SummonSqliteStore {
       for (const [cardId, ov] of Object.entries(local.cardLocalOverrides)) {
         if (!survivingCardIds.has(cardId)) continue;
         if (isCardLocalOverrideEmpty(ov)) continue;
+        activeOverrideCardIds.add(cardId);
         upsertOverride.run(
           cardId,
           ov.terminalDirectoryOverride ?? null,
@@ -786,7 +789,15 @@ export class SummonSqliteStore {
           ov.pinnedState ? JSON.stringify(ov.pinnedState) : null
         );
       }
+      const existingOvRows = this.db.prepare('SELECT card_id FROM card_local_overrides;').all() as Array<{ card_id: string }>;
+      const delOverride = this.db.prepare('DELETE FROM card_local_overrides WHERE card_id = ?;');
+      for (const row of existingOvRows) {
+        if (!activeOverrideCardIds.has(String(row.card_id))) {
+          delOverride.run(String(row.card_id));
+        }
+      }
 
+      const activeDraftCardIds = new Set<string>();
       const upsertDraft = this.db.prepare(`
         INSERT INTO card_drafts (card_id, profile_id, unfinished_title, updated_at_ms)
         VALUES (?, ?, ?, ?)
@@ -797,7 +808,15 @@ export class SummonSqliteStore {
       `);
       for (const d of local.drafts) {
         if (!survivingCardIds.has(d.cardId) || !survivingProfileIds.has(d.profileId)) continue;
+        activeDraftCardIds.add(d.cardId);
         upsertDraft.run(d.cardId, d.profileId, d.unfinishedTitle ?? null, Date.parse(d.updatedAt) || nowMs);
+      }
+      const existingDraftRows = this.db.prepare('SELECT card_id FROM card_drafts;').all() as Array<{ card_id: string }>;
+      const delDraft = this.db.prepare('DELETE FROM card_drafts WHERE card_id = ?;');
+      for (const row of existingDraftRows) {
+        if (!activeDraftCardIds.has(String(row.card_id))) {
+          delDraft.run(String(row.card_id));
+        }
       }
     });
   }
@@ -822,11 +841,30 @@ export class SummonSqliteStore {
     }
   }
 
+  private hasPendingOutboxMutation(entityType: SyncEntityType, entityId: string): boolean {
+    const row = this.stmt('SELECT 1 FROM sync_outbox WHERE entity_type = ? AND entity_id = ? LIMIT 1;').get(
+      entityType,
+      entityId
+    );
+    return Boolean(row);
+  }
+
   /** Persists a pulled remote workspace delta directly into `profiles` (or deletes it on remote soft-delete). */
   public applyPulledProfile(
     profile: Profile,
     meta: { serverRev: number; fieldTimestamps: Record<string, number>; deletedAtMs: number | null }
   ): void {
+    const existingRow = this.stmt('SELECT sync_enabled, theme_settings_json FROM profiles WHERE id = ?;').get(
+      profile.id
+    ) as { sync_enabled?: number; theme_settings_json?: string | null } | undefined;
+    if (existingRow && Number(existingRow.sync_enabled ?? 1) === 0) {
+      // Never clobber an explicit Local-Only workspace during cloud pull.
+      return;
+    }
+    if (meta.deletedAtMs === null && this.hasPendingOutboxMutation('workspace', profile.id)) {
+      // Preserve in-flight local edits queued for push; next push reconciles with serverRev.
+      return;
+    }
     if (meta.deletedAtMs !== null) {
       // Preserve any local-only cards inside the deleted remote workspace by converting the workspace
       // to local-only and deleting only its synced cards; also never leave 0 profiles in the store.
@@ -859,12 +897,9 @@ export class SummonSqliteStore {
       return;
     }
     const nowMs = Date.now();
-    const existingThemeRow = this.stmt('SELECT theme_settings_json FROM profiles WHERE id = ?;').get(profile.id) as
-      | { theme_settings_json?: string | null }
-      | undefined;
     const themeSettingsJson = profile.themeSettings
       ? JSON.stringify(profile.themeSettings)
-      : (existingThemeRow?.theme_settings_json ?? JSON.stringify(createDefaultProfileThemeSettings()));
+      : (existingRow?.theme_settings_json ?? JSON.stringify(createDefaultProfileThemeSettings()));
     this.stmt(`
       INSERT INTO profiles (
         id, name, created_at_ms, updated_at_ms, creation_order,
@@ -904,12 +939,17 @@ export class SummonSqliteStore {
     zone: SpatialZone,
     meta: { serverRev: number; fieldTimestamps: Record<string, number>; deletedAtMs: number | null }
   ): void {
+    if (meta.deletedAtMs === null && this.hasPendingOutboxMutation('zone', zone.id)) {
+      return;
+    }
     if (meta.deletedAtMs !== null) {
       this.stmt('DELETE FROM zones WHERE id = ?;').run(zone.id);
       return;
     }
-    const parent = this.stmt('SELECT 1 FROM profiles WHERE id = ?;').get(zone.profileId);
-    if (!parent) return;
+    const parent = this.stmt('SELECT sync_enabled FROM profiles WHERE id = ?;').get(zone.profileId) as
+      | { sync_enabled?: number }
+      | undefined;
+    if (!parent || Number(parent.sync_enabled ?? 1) === 0) return;
     const nowMs = Date.now();
     this.stmt(`
       INSERT INTO zones (
@@ -945,17 +985,70 @@ export class SummonSqliteStore {
     );
   }
 
-  /** Persists a pulled remote card delta directly into `cards` (or deletes it on remote soft-delete). */
+  /** Persists a pulled remote card delta directly into `cards` (protecting `local_only` & in-flight local edits). */
   public applyPulledCard(
     card: Card,
     meta: { serverRev: number; fieldTimestamps: Record<string, number>; deletedAtMs: number | null }
   ): void {
+    const existingRow = this.stmt('SELECT * FROM cards WHERE id = ?;').get(card.id) as Record<string, unknown> | undefined;
+    if (existingRow && String(existingRow.sync_mode ?? 'synced') === 'local_only') {
+      // Never overwrite or delete a Local-Only card via remote pull.
+      return;
+    }
     if (meta.deletedAtMs !== null) {
+      if (this.hasPendingOutboxMutation('card', card.id)) {
+        // Local device has unpushed edits on this card; keep local copy so next push revives cleanly.
+        return;
+      }
       this.stmt('DELETE FROM cards WHERE id = ?;').run(card.id);
       return;
     }
-    const parent = this.stmt('SELECT 1 FROM profiles WHERE id = ?;').get(card.profileId);
-    if (!parent) return;
+    const parent = this.stmt('SELECT sync_enabled FROM profiles WHERE id = ?;').get(card.profileId) as
+      | { sync_enabled?: number }
+      | undefined;
+    if (!parent || Number(parent.sync_enabled ?? 1) === 0) return;
+
+    let cardToPersist = card;
+    let mergedFieldTimestamps = meta.fieldTimestamps;
+    let mergedServerRev = meta.serverRev;
+    if (existingRow && this.hasPendingOutboxMutation('card', card.id)) {
+      // Deterministic field-level conflict merge preserving in-flight local edits + saving conflict backup if needed!
+      const localCard = this.decodeCardRowSafe(existingRow);
+      if (localCard) {
+        let localFieldTs: Record<string, number> = {};
+        try {
+          const parsed = JSON.parse(String(existingRow.field_timestamps_json ?? '{}'));
+          if (parsed && typeof parsed === 'object') localFieldTs = parsed as Record<string, number>;
+        } catch {
+          localFieldTs = {};
+        }
+        const localServerRev = Number(existingRow.server_rev ?? 0);
+        const maxLocalTs = Math.max(Date.parse(localCard.updatedAt) || 0, ...Object.values(localFieldTs), 0);
+        const outcome = mergeCardDeterministic(
+          {
+            card,
+            serverRev: meta.serverRev,
+            deletedAtMs: null,
+            fieldTimestamps: meta.fieldTimestamps,
+          },
+          {
+            baseRev: localServerRev,
+            clientTimestampMs: maxLocalTs || Date.now(),
+            actorDeviceId: this.getSyncMetadata().deviceId,
+            actorDeviceName: os.hostname(),
+            changedFields: ALL_CARD_FIELD_GROUPS,
+            incomingCard: localCard,
+          }
+        );
+        cardToPersist = outcome.winningCard;
+        mergedFieldTimestamps = outcome.updatedFieldTimestamps;
+        mergedServerRev = Math.max(meta.serverRev, outcome.newServerRev);
+        if (outcome.conflictBackup) {
+          this.upsertRevision(outcome.conflictBackup);
+        }
+      }
+    }
+
     const nowMs = Date.now();
     this.stmt(`
       INSERT INTO cards (
@@ -994,45 +1087,100 @@ export class SummonSqliteStore {
         has_been_displayed = excluded.has_been_displayed,
         frame_json = excluded.frame_json,
         z_index = excluded.z_index,
-        sync_mode = 'synced',
+        sync_mode = CASE WHEN cards.sync_mode = 'local_only' THEN 'local_only' ELSE 'synced' END,
         server_rev = excluded.server_rev,
         field_timestamps_json = excluded.field_timestamps_json,
         extra_fields_json = excluded.extra_fields_json,
         updated_at_ms = excluded.updated_at_ms;
     `).run(
-      card.id,
-      card.profileId,
-      card.cardType,
-      card.title,
-      card.cardDescription,
-      JSON.stringify(card.segments),
-      card.labelMode,
-      card.showTitleOnCard ? 1 : 0,
-      card.symbolName ?? null,
-      card.imageAssetId ?? null,
-      card.terminalDirectory,
-      card.terminalCommand,
-      card.terminalShell ?? null,
-      card.showMiniTerminalOnCard ? 1 : 0,
-      card.browserURL,
-      card.browserExpandedFrame ? JSON.stringify(card.browserExpandedFrame) : null,
-      JSON.stringify(card.presets ?? []),
-      JSON.stringify(card.typePayload ?? {}),
-      card.backgroundColorHex,
-      card.foregroundColorHex,
-      card.darkBackgroundColorHex ?? null,
-      card.darkForegroundColorHex ?? null,
-      card.colorPresetId ?? null,
-      card.isDedicatedVisible ? 1 : 0,
-      card.hasBeenDisplayedOnCanvas ? 1 : 0,
-      JSON.stringify(card.frame),
-      card.zIndex,
-      meta.serverRev,
-      JSON.stringify(meta.fieldTimestamps),
-      JSON.stringify(card._unknownFields ?? {}),
-      Date.parse(card.createdAt) || nowMs,
-      Date.parse(card.updatedAt) || nowMs
+      cardToPersist.id,
+      cardToPersist.profileId,
+      cardToPersist.cardType,
+      cardToPersist.title,
+      cardToPersist.cardDescription,
+      JSON.stringify(cardToPersist.segments),
+      cardToPersist.labelMode,
+      cardToPersist.showTitleOnCard ? 1 : 0,
+      cardToPersist.symbolName ?? null,
+      cardToPersist.imageAssetId ?? null,
+      cardToPersist.terminalDirectory,
+      cardToPersist.terminalCommand,
+      cardToPersist.terminalShell ?? null,
+      cardToPersist.showMiniTerminalOnCard ? 1 : 0,
+      cardToPersist.browserURL,
+      cardToPersist.browserExpandedFrame ? JSON.stringify(cardToPersist.browserExpandedFrame) : null,
+      JSON.stringify(cardToPersist.presets ?? []),
+      JSON.stringify(cardToPersist.typePayload ?? {}),
+      cardToPersist.backgroundColorHex,
+      cardToPersist.foregroundColorHex,
+      cardToPersist.darkBackgroundColorHex ?? null,
+      cardToPersist.darkForegroundColorHex ?? null,
+      cardToPersist.colorPresetId ?? null,
+      cardToPersist.isDedicatedVisible ? 1 : 0,
+      cardToPersist.hasBeenDisplayedOnCanvas ? 1 : 0,
+      JSON.stringify(cardToPersist.frame),
+      cardToPersist.zIndex,
+      mergedServerRev,
+      JSON.stringify(mergedFieldTimestamps),
+      JSON.stringify(cardToPersist._unknownFields ?? {}),
+      Date.parse(cardToPersist.createdAt) || nowMs,
+      Date.parse(cardToPersist.updatedAt) || nowMs
     );
+  }
+
+  private safeJsonParse<T>(raw: unknown, fallback: T): T {
+    if (typeof raw !== 'string' || !raw.trim()) return fallback;
+    try {
+      return JSON.parse(raw) as T;
+    } catch {
+      return fallback;
+    }
+  }
+
+  private decodeCardRowSafe(r: Record<string, unknown>): Card | null {
+    const rawPayloadStr = String(r.type_payload_json ?? '{}');
+    let parsedPayload: Card['typePayload'] = null;
+    if (rawPayloadStr && rawPayloadStr !== '{}') {
+      const parsed = this.safeJsonParse<Record<string, unknown> | null>(rawPayloadStr, null);
+      if (parsed && typeof parsed === 'object' && Object.keys(parsed).length > 0) {
+        parsedPayload = parsed as unknown as Card['typePayload'];
+      }
+    }
+    const frame = this.safeJsonParse(r.frame_json, { x: 40, y: 40, width: 220, height: 112 });
+    const extraFields = this.safeJsonParse<Record<string, unknown>>(r.extra_fields_json, {});
+    const hasExtra = extraFields && typeof extraFields === 'object' && Object.keys(extraFields).length > 0;
+    return {
+      id: String(r.id),
+      profileId: String(r.profile_id),
+      cardType: String(r.card_type) as Card['cardType'],
+      title: String(r.title),
+      cardDescription: String(r.card_description ?? ''),
+      segments: this.safeJsonParse(r.segments_json, []),
+      labelMode: String(r.label_mode ?? 'text') as Card['labelMode'],
+      showTitleOnCard: Number(r.show_title_on_card) !== 0,
+      symbolName: r.symbol_name ? String(r.symbol_name) : null,
+      imageAssetId: r.image_asset_id ? String(r.image_asset_id) : null,
+      terminalDirectory: String(r.terminal_directory ?? ''),
+      terminalCommand: String(r.terminal_command ?? ''),
+      terminalShell: r.terminal_shell ? String(r.terminal_shell) : null,
+      showMiniTerminalOnCard: Number(r.show_mini_terminal) !== 0,
+      browserURL: String(r.browser_url ?? 'https://google.com'),
+      browserExpandedFrame: r.browser_expanded_frame_json ? this.safeJsonParse(r.browser_expanded_frame_json, null) : null,
+      presets: this.safeJsonParse(r.presets_json, []),
+      typePayload: parsedPayload,
+      backgroundColorHex: String(r.background_color_hex),
+      foregroundColorHex: String(r.foreground_color_hex),
+      darkBackgroundColorHex: r.dark_background_color_hex ? String(r.dark_background_color_hex) : null,
+      darkForegroundColorHex: r.dark_foreground_color_hex ? String(r.dark_foreground_color_hex) : null,
+      colorPresetId: r.color_preset_id ? String(r.color_preset_id) : null,
+      isDedicatedVisible: Number(r.is_dedicated_visible) !== 0,
+      hasBeenDisplayedOnCanvas: Number(r.has_been_displayed) !== 0,
+      frame,
+      zIndex: Number(r.z_index ?? 0),
+      createdAt: new Date(Number(r.created_at_ms)).toISOString(),
+      updatedAt: new Date(Number(r.updated_at_ms)).toISOString(),
+      ...(hasExtra ? { _unknownFields: extraFields } : {}),
+    };
   }
 
   /** Persists a pulled remote custom theme delta directly into `custom_themes` (or removes it on delete). */
@@ -1249,9 +1397,9 @@ export class SummonSqliteStore {
         name: String(r.name),
         createdAt: new Date(Number(r.created_at_ms)).toISOString(),
         creationOrder: Number(r.creation_order),
-        masterListFrame: JSON.parse(String(r.master_list_frame_json)),
+        masterListFrame: this.safeJsonParse(r.master_list_frame_json, { x: 24, y: 24, width: 320, height: 520 }),
         masterListScrollOffset: Number(r.master_list_scroll_offset),
-        appBindings: JSON.parse(String(r.app_bindings_json ?? '[]')),
+        appBindings: this.safeJsonParse(r.app_bindings_json, []),
         ...(decodedTheme ? { themeSettings: decodedTheme } : {}),
         ...(extras ? { _unknownFields: extras } : {}),
       };
@@ -1265,64 +1413,19 @@ export class SummonSqliteStore {
       profileId: String(r.profile_id),
       title: String(r.title),
       tint: String(r.tint ?? 'neutral') as SpatialZoneTint,
-      expandedFrame: JSON.parse(String(r.expanded_frame_json)),
-      collapsedFrame: JSON.parse(String(r.collapsed_frame_json)),
+      expandedFrame: this.safeJsonParse(r.expanded_frame_json, { x: 40, y: 40, width: 420, height: 300 }),
+      collapsedFrame: this.safeJsonParse(r.collapsed_frame_json, { x: 40, y: 40, width: 220, height: 44 }),
       isMinimized: Number(r.is_minimized ?? 0) !== 0,
-      minimizedCardIds: JSON.parse(String(r.minimized_card_ids_json ?? '[]')),
+      minimizedCardIds: this.safeJsonParse(r.minimized_card_ids_json, []),
       zIndex: Number(r.z_index ?? 0),
       createdAt: new Date(Number(r.created_at_ms)).toISOString(),
       updatedAt: new Date(Number(r.updated_at_ms)).toISOString(),
     }));
 
     const cardRows = this.db.prepare('SELECT * FROM cards;').all() as Array<Record<string, unknown>>;
-    const cards: Card[] = cardRows.map((r) => {
-      const rawPayloadStr = String(r.type_payload_json ?? '{}');
-      let parsedPayload: Card['typePayload'] = null;
-      if (rawPayloadStr && rawPayloadStr !== '{}') {
-        try {
-          const parsed = JSON.parse(rawPayloadStr);
-          if (parsed && typeof parsed === 'object' && Object.keys(parsed).length > 0) {
-            parsedPayload = parsed;
-          }
-        } catch {
-          parsedPayload = null;
-        }
-      }
-      return {
-        id: String(r.id),
-        profileId: String(r.profile_id),
-        cardType: String(r.card_type) as Card['cardType'],
-        title: String(r.title),
-        cardDescription: String(r.card_description ?? ''),
-        segments: JSON.parse(String(r.segments_json ?? '[]')),
-        labelMode: String(r.label_mode ?? 'text') as Card['labelMode'],
-        showTitleOnCard: Number(r.show_title_on_card) !== 0,
-        symbolName: r.symbol_name ? String(r.symbol_name) : null,
-        imageAssetId: r.image_asset_id ? String(r.image_asset_id) : null,
-        terminalDirectory: String(r.terminal_directory ?? ''),
-        terminalCommand: String(r.terminal_command ?? ''),
-        terminalShell: r.terminal_shell ? String(r.terminal_shell) : null,
-        showMiniTerminalOnCard: Number(r.show_mini_terminal) !== 0,
-        browserURL: String(r.browser_url ?? 'https://google.com'),
-        browserExpandedFrame: r.browser_expanded_frame_json
-          ? JSON.parse(String(r.browser_expanded_frame_json))
-          : null,
-        presets: JSON.parse(String(r.presets_json ?? '[]')),
-        typePayload: parsedPayload,
-        backgroundColorHex: String(r.background_color_hex),
-        foregroundColorHex: String(r.foreground_color_hex),
-        darkBackgroundColorHex: r.dark_background_color_hex ? String(r.dark_background_color_hex) : null,
-        darkForegroundColorHex: r.dark_foreground_color_hex ? String(r.dark_foreground_color_hex) : null,
-        colorPresetId: r.color_preset_id ? String(r.color_preset_id) : null,
-        isDedicatedVisible: Number(r.is_dedicated_visible) !== 0,
-        hasBeenDisplayedOnCanvas: Number(r.has_been_displayed) !== 0,
-        frame: JSON.parse(String(r.frame_json)),
-        zIndex: Number(r.z_index ?? 0),
-        createdAt: new Date(Number(r.created_at_ms)).toISOString(),
-        updatedAt: new Date(Number(r.updated_at_ms)).toISOString(),
-        ...(parseUnknownFields(r.extra_fields_json) ? { _unknownFields: parseUnknownFields(r.extra_fields_json) } : {}),
-      };
-    });
+    const cards: Card[] = cardRows
+      .map((r) => this.decodeCardRowSafe(r))
+      .filter((c): c is Card => c !== null);
 
     const themeRows = this.stmt(
       'SELECT payload_json FROM custom_themes ORDER BY created_at_ms ASC;'
@@ -1340,7 +1443,7 @@ export class SummonSqliteStore {
       .prepare('SELECT payload_json FROM portable_settings WHERE singleton_id = 1;')
       .get() as { payload_json: string } | undefined;
     const settings: PortableSettings = settingsRow
-      ? { ...decodePortableSettings(JSON.parse(settingsRow.payload_json)), customThemes }
+      ? { ...decodePortableSettings(this.safeJsonParse(settingsRow.payload_json, {})), customThemes }
       : { ...decodePortableSettings({}), customThemes };
 
     const overrideRows = this.db
@@ -1355,10 +1458,10 @@ export class SummonSqliteStore {
       cardLocalOverrides[String(o.card_id)] = {
         terminalDirectoryOverride: o.terminal_directory_override ? String(o.terminal_directory_override) : undefined,
         terminalShellOverride: o.terminal_shell_override ? String(o.terminal_shell_override) : undefined,
-        bookmarksByKey: JSON.parse(String(o.bookmarks_by_key_json ?? '{}')),
-        lastPlaceholderValues: JSON.parse(String(o.last_placeholder_values_json ?? '{}')),
-        recentPlaceholderValues: JSON.parse(String(o.recent_placeholder_values_json ?? '{}')),
-        pinnedState: o.pinned_state_json ? JSON.parse(String(o.pinned_state_json)) : null,
+        bookmarksByKey: this.safeJsonParse(o.bookmarks_by_key_json, {}),
+        lastPlaceholderValues: this.safeJsonParse(o.last_placeholder_values_json, {}),
+        recentPlaceholderValues: this.safeJsonParse(o.recent_placeholder_values_json, {}),
+        pinnedState: o.pinned_state_json ? this.safeJsonParse(o.pinned_state_json, null) : null,
       };
     }
 
@@ -1368,7 +1471,8 @@ export class SummonSqliteStore {
     const drafts: CardDraft[] = draftRows.map((d) => ({
       cardId: String(d.card_id),
       profileId: String(d.profile_id),
-      unfinishedTitle: d.unfinished_title ? String(d.unfinished_title) : null,
+      unfinishedTitle:
+        d.unfinished_title !== null && d.unfinished_title !== undefined ? String(d.unfinished_title) : null,
       updatedAt: new Date(Number(d.updated_at_ms)).toISOString(),
     }));
 
@@ -1378,7 +1482,7 @@ export class SummonSqliteStore {
     const local: LocalDeviceSettings = localRow
       ? {
           schemaVersion: 1,
-          shortcutsByOS: JSON.parse(String(localRow.shortcuts_by_os_json ?? '{}')),
+          shortcutsByOS: this.safeJsonParse(localRow.shortcuts_by_os_json, {}),
           launchAtLogin: Number(localRow.launch_at_login) !== 0,
           showInDockOrTaskbar: Number(localRow.show_in_dock_or_taskbar) !== 0,
           autoPasteEnabled: Number(localRow.auto_paste_enabled) !== 0,
@@ -1387,10 +1491,10 @@ export class SummonSqliteStore {
           lastSelectedProfileId: localRow.last_selected_profile_id ? String(localRow.last_selected_profile_id) : profiles[0].id,
           holdToPeekEnabled: localRow.hold_to_peek_enabled !== undefined ? Number(localRow.hold_to_peek_enabled) !== 0 : true,
           holdToPeekThresholdMs: Number(localRow.hold_to_peek_ms ?? 550),
-          peekShortcutsByOS: JSON.parse(String(localRow.peek_shortcuts_by_os_json ?? '{}')),
+          peekShortcutsByOS: this.safeJsonParse(localRow.peek_shortcuts_by_os_json, {}),
           autoSwitchProfiles: localRow.auto_switch_profiles !== undefined ? Number(localRow.auto_switch_profiles) !== 0 : true,
           restorePinsOnLaunch: localRow.restore_pins_on_launch !== undefined ? Number(localRow.restore_pins_on_launch) !== 0 : true,
-          customCLIAgents: JSON.parse(String(localRow.custom_cli_agents_json ?? '[]')),
+          customCLIAgents: this.safeJsonParse(localRow.custom_cli_agents_json, []),
           hasCompletedOnboarding: Number(localRow.has_completed_onboarding ?? 0) !== 0,
           developerMode: Number(localRow.developer_mode ?? 0) !== 0,
           cardLocalOverrides,

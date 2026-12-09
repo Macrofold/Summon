@@ -249,8 +249,10 @@ final class Wave1FlowMultipliersTests: XCTestCase {
         XCTAssertEqual(store.terminalViewState(for: termCard), .popout)
         XCTAssertFalse(store.card(by: termCard.id)?.showMiniTerminalOnCard ?? true)
 
-        // Spatial Zone focus does not close via closeFocusedWindow()
+        // Spatial Zone auto-focuses on creation, can be refocused, and does not close via closeFocusedWindow()
         let zone = store.createSpatialZone(title: "Dev Area")
+        XCTAssertEqual(store.focusedSurface, .zone(zone.id))
+        _ = store.focusSurface(.card(termCard.id))
         XCTAssertTrue(store.focusSurface(.zone(zone.id)))
         XCTAssertEqual(store.focusedSurface, .zone(zone.id))
         XCTAssertFalse(store.closeFocusedWindow())

@@ -2,7 +2,12 @@
 // Owns per-profile cached search index (for < 5 ms 3,000-card @ search) and 11-tier innermost-first Escape stack.
 
 import { create } from 'zustand';
-import { adaptedBrowserExpandedFrame } from '../../shared/geometryAdapter';
+import {
+  adaptedBrowserExpandedFrame,
+  adaptedCardFrame,
+  adaptedEditorFrame,
+  contextualEditorFrame,
+} from '../../shared/geometryAdapter';
 import {
   AITaskRunStatePayload,
   BrowserStateEvent,
@@ -38,6 +43,7 @@ import {
   Card,
   CardDraft,
   CardType,
+  StoredRect,
   ChecklistPayload,
   ExportScope,
   LauncherPayload,
@@ -48,6 +54,7 @@ import {
   Size,
   SpatialZone,
   ValidatedImportPayload,
+  cardDisplayTitle,
   compareCardsByTitleAndId,
   createDefaultLocalDeviceSettings,
   createDefaultPortableSettings,
@@ -64,7 +71,6 @@ export type OverlayFocusedSurface =
   | { kind: 'expandedTerminal'; cardId: string }
   | { kind: 'cardEditor'; cardId: string }
   | { kind: 'aiTaskWindow'; cardId: string }
-  | { kind: 'aiChatWindow'; cardId: string }
   | { kind: 'modal' };
 
 export interface EditorBackStackEntry {
@@ -107,6 +113,7 @@ export interface CanvasMirrorState {
   visibleCardIds: string[];
   zoneMemberCardIdsByZoneId: Record<string, string[]>;
   backlinksByTarget: Record<string, Record<string, number>>;
+  topZByProfile: Record<string, { maxZ: number; soleTopCardId: string | null }>;
 
   // Live Terminal, Browser & AI runtime statuses from Main
   terminalStatesByCardId: Record<string, TerminalProcessStateEvent>;
@@ -114,7 +121,6 @@ export interface CanvasMirrorState {
   aiTaskStatesByCardId: Record<string, AITaskRunStatePayload>;
   aiBadgeByCardId: Record<string, string>;
   openAITaskCardId: string | null;
-  openAIChatCardId: string | null;
   expandedTerminalCardIds: string[];
   browserSnapshotsByCardId: Record<string, string | null>;
   browserFindOpenByCardId: Record<string, boolean>;
@@ -139,11 +145,13 @@ export interface CanvasMirrorState {
   } | null;
   pendingLauncherConfirmCardId: string | null;
   pendingScratchpadFocusCardId: string | null;
+  pendingInlineRenameZoneId: string | null;
   hoveredCardId: string | null;
   highlightedCardId: string | null;
 
   // Modals & Editor navigation
   editingCardId: string | null;
+  activeEditorAnchorFrame: StoredRect | null;
   editorBackStack: EditorBackStackEntry[];
   editorRestoreCaretPos: number | null;
   activeFillerSession: ActivePlaceholderFillerSession | null;
@@ -162,6 +170,7 @@ export interface CanvasMirrorState {
   exportModalScope: ExportScope | null;
   importModalPayload: ValidatedImportPayload | null;
   deleteConfirmCardId: string | null;
+  filePreviewModalOpen: boolean;
   activePlanLimitPrompt: 'workspaces' | 'cards' | null;
   bannerToast: BannerToast | null;
 
@@ -184,6 +193,8 @@ export interface CanvasMirrorState {
   ) => void;
   setPendingLauncherConfirmCardId: (cardId: string | null) => void;
   clearPendingScratchpadFocus: (cardId: string) => void;
+  clearPendingInlineRenameZone: (zoneId: string) => void;
+  clearActiveEditorAnchorFrame: () => void;
   createZone: (title?: string) => Promise<void>;
   toggleZoneMinimized: (zoneId: string) => Promise<void>;
   commitZoneDrag: (zoneId: string, delta: { x: number; y: number }, memberCardIds: string[]) => Promise<void>;
@@ -210,6 +221,7 @@ export interface CanvasMirrorState {
   setExportModalScope: (scope: ExportScope | null) => void;
   setImportModalPayload: (payload: ValidatedImportPayload | null) => void;
   setDeleteConfirmCardId: (cardId: string | null) => void;
+  setFilePreviewModalOpen: (open: boolean) => void;
   setActivePlanLimitPrompt: (violation: 'workspaces' | 'cards' | null) => void;
   refreshSyncStatus: () => Promise<void>;
 
@@ -222,7 +234,6 @@ export interface CanvasMirrorState {
   syncBrowserOcclusion: () => Promise<void>;
 
   setOpenAITaskCardId: (cardId: string | null) => void;
-  setOpenAIChatCardId: (cardId: string | null) => void;
   openExpandedTerminal: (cardId: string) => void;
   closeExpandedTerminal: (cardId: string, terminateProcess?: boolean) => void;
   createCardAndEdit: (cardType: CardType) => Promise<void>;
@@ -236,7 +247,7 @@ let toastTimer: ReturnType<typeof setTimeout> | null = null;
 let subscriptionsWired = false;
 let lastOccludedState = false;
 let occlusionSeq = 0;
-const activeMacroControllers = new Map<string, { cancelled: boolean }>();
+const activeMacroControllers = new Map<string, { cancelled: boolean; waitingAITaskIds?: Set<string> }>();
 
 function indexFromCards(profileId: string, cardsById: Record<string, Card>): IndexedCardSearchEntry[] {
   return buildSearchIndex(profileId, Object.values(cardsById));
@@ -481,6 +492,35 @@ function isMainOverlayWindow(): boolean {
   return true;
 }
 
+function buildTopZByProfile(
+  cardsById: Readonly<Record<string, Card>>
+): Record<string, { maxZ: number; soleTopCardId: string | null }> {
+  const out: Record<string, { maxZ: number; soleTopCardId: string | null }> = {};
+  for (const card of Object.values(cardsById)) {
+    const cur = out[card.profileId];
+    if (!cur || card.zIndex > cur.maxZ) {
+      out[card.profileId] = { maxZ: card.zIndex, soleTopCardId: card.id };
+    } else if (card.zIndex === cur.maxZ) {
+      cur.soleTopCardId = null;
+    }
+  }
+  return out;
+}
+
+function computeContextualAnchorFrame(
+  targetCard: Card | undefined,
+  settings: PortableSettings,
+  usableSize: Size
+): StoredRect | null {
+  if (!targetCard || !targetCard.isDedicatedVisible) return null;
+  const baseEditor = adaptedEditorFrame(settings.editorFrame, usableSize);
+  return contextualEditorFrame(
+    adaptedCardFrame(targetCard.frame, usableSize),
+    { width: baseEditor.width, height: baseEditor.height },
+    usableSize
+  );
+}
+
 function hydrateBootstrap(data: WorkspaceBootstrapState): Partial<CanvasMirrorState> {
   const cardsById: Record<string, Card> = {};
   for (const c of data.cards) cardsById[c.id] = c;
@@ -507,6 +547,7 @@ function hydrateBootstrap(data: WorkspaceBootstrapState): Partial<CanvasMirrorSt
     visibleCardIds: buildVisibleCardIds(data.activeProfileId, cardsById, zonesById),
     zoneMemberCardIdsByZoneId: buildZoneMemberCardIdsMap(data.activeProfileId, cardsById, zonesById),
     backlinksByTarget: buildBacklinksForProfile(data.activeProfileId, cardsById),
+    topZByProfile: buildTopZByProfile(cardsById),
   };
 }
 
@@ -537,13 +578,13 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
   visibleCardIds: [],
   zoneMemberCardIdsByZoneId: {},
   backlinksByTarget: {},
+  topZByProfile: {},
 
   terminalStatesByCardId: {},
   browserStatesByCardId: {},
   aiTaskStatesByCardId: {},
   aiBadgeByCardId: {},
   openAITaskCardId: null,
-  openAIChatCardId: null,
   expandedTerminalCardIds: [],
   browserSnapshotsByCardId: {},
   browserFindOpenByCardId: {},
@@ -563,12 +604,14 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
   activeZoneDrag: null,
   pendingLauncherConfirmCardId: null,
   pendingScratchpadFocusCardId: null,
+  pendingInlineRenameZoneId: null,
   hoveredCardId: null,
   highlightedCardId: null,
   focusedSurface: { kind: 'none' },
   browserZOrder: [],
 
   editingCardId: null,
+  activeEditorAnchorFrame: null,
   editorBackStack: [],
   editorRestoreCaretPos: null,
   activeFillerSession: null,
@@ -588,6 +631,7 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
   exportModalScope: null,
   importModalPayload: null,
   deleteConfirmCardId: null,
+  filePreviewModalOpen: false,
   activePlanLimitPrompt: null,
   bannerToast: null,
 
@@ -646,6 +690,11 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
       api.onOverlayPeekStateChanged?.((payload) => {
         set({ isPeekingOverlay: Boolean(payload.peeking) });
       });
+      if (isMainOverlayWindow()) {
+        api.onOverlayOpenCardEditor?.((cardId) => {
+          get().openCardEditor(cardId);
+        });
+      }
       api.onAITaskStateChanged?.((payload) => {
         set((s) => ({
           aiTaskStatesByCardId: { ...s.aiTaskStatesByCardId, [payload.state.cardId]: payload.state },
@@ -790,11 +839,27 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
             ? buildZoneMemberCardIdsMap(s.activeProfileId, cardsById, s.zonesById, s.zoneMemberCardIdsByZoneId)
             : s.zoneMemberCardIdsByZoneId;
 
+          let topZByProfile = s.topZByProfile;
+          const prevProfileId = prevCard?.profileId;
+          const nextProfileId = delta.card.profileId;
+          if (!prevCard || prevProfileId !== nextProfileId || prevCard.zIndex !== delta.card.zIndex) {
+            const curTop = s.topZByProfile[nextProfileId];
+            if ((!prevCard || prevProfileId === nextProfileId) && (!curTop || delta.card.zIndex > curTop.maxZ)) {
+              topZByProfile = {
+                ...s.topZByProfile,
+                [nextProfileId]: { maxZ: delta.card.zIndex, soleTopCardId: delta.card.id },
+              };
+            } else {
+              topZByProfile = buildTopZByProfile(cardsById);
+            }
+          }
+
           return {
             cardsById,
             cardCount: prevCard ? s.cardCount : s.cardCount + 1,
             visibleCardIds,
             zoneMemberCardIdsByZoneId,
+            topZByProfile,
             searchIndex: upsertInSearchIndex(s.searchIndex, prevCard, delta.card, s.activeProfileId),
             backlinksByTarget: updateBacklinksOnCardChange(
               s.backlinksByTarget,
@@ -817,6 +882,10 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
             prevCard?.profileId === s.activeProfileId
               ? buildZoneMemberCardIdsMap(s.activeProfileId, cardsById, s.zonesById, s.zoneMemberCardIdsByZoneId)
               : s.zoneMemberCardIdsByZoneId;
+          const topZByProfile =
+            prevCard && s.topZByProfile[prevCard.profileId]?.maxZ === prevCard.zIndex
+              ? buildTopZByProfile(cardsById)
+              : s.topZByProfile;
           const termStates = { ...s.terminalStatesByCardId };
           delete termStates[delta.cardId];
           const browserStates = { ...s.browserStatesByCardId };
@@ -827,14 +896,14 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
             (s.focusedSurface.kind === 'card' ||
               s.focusedSurface.kind === 'expandedBrowser' ||
               s.focusedSurface.kind === 'cardEditor' ||
-              s.focusedSurface.kind === 'aiTaskWindow' ||
-              s.focusedSurface.kind === 'aiChatWindow') &&
+              s.focusedSurface.kind === 'aiTaskWindow') &&
             s.focusedSurface.cardId === delta.cardId;
           return {
             cardsById,
             cardCount: prevCard ? Math.max(0, s.cardCount - 1) : s.cardCount,
             visibleCardIds,
             zoneMemberCardIdsByZoneId,
+            topZByProfile,
             editingCardId,
             hoveredCardId: s.hoveredCardId === delta.cardId ? null : s.hoveredCardId,
             highlightedCardId: s.highlightedCardId === delta.cardId ? null : s.highlightedCardId,
@@ -846,7 +915,6 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
             browserClearConfirmCardId:
               s.browserClearConfirmCardId === delta.cardId ? null : s.browserClearConfirmCardId,
             openAITaskCardId: s.openAITaskCardId === delta.cardId ? null : s.openAITaskCardId,
-            openAIChatCardId: s.openAIChatCardId === delta.cardId ? null : s.openAIChatCardId,
             expandedTerminalCardIds: s.expandedTerminalCardIds.filter((id) => id !== delta.cardId),
             activeExpandedBrowserCardId:
               s.activeExpandedBrowserCardId === delta.cardId ? null : s.activeExpandedBrowserCardId,
@@ -957,6 +1025,7 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
             visibleCardIds: buildVisibleCardIds(activeProfileId, cardsById, zonesById),
             zoneMemberCardIdsByZoneId: buildZoneMemberCardIdsMap(activeProfileId, cardsById, zonesById),
             backlinksByTarget: buildBacklinksForProfile(activeProfileId, cardsById),
+            topZByProfile: buildTopZByProfile(cardsById),
           };
         }
 
@@ -1017,8 +1086,14 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
 
   clearToast: () => set({ bannerToast: null }),
 
-  setShiftHeld: (held) => set({ shiftHeld: held }),
-  setActiveSnapGuide: (pt) => set({ activeSnapGuide: pt }),
+  setShiftHeld: (held) => {
+    if (get().shiftHeld !== held) set({ shiftHeld: held });
+  },
+  setActiveSnapGuide: (pt) => {
+    const prev = get().activeSnapGuide;
+    if (prev === pt || (prev && pt && prev.x === pt.x && prev.y === pt.y)) return;
+    set({ activeSnapGuide: pt });
+  },
   setActiveZoneDrag: (drag) => set({ activeZoneDrag: drag }),
   setPendingLauncherConfirmCardId: (cardId) => {
     set({ pendingLauncherConfirmCardId: cardId });
@@ -1026,6 +1101,9 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
   },
   clearPendingScratchpadFocus: (cardId) =>
     set((s) => (s.pendingScratchpadFocusCardId === cardId ? { pendingScratchpadFocusCardId: null } : s)),
+  clearPendingInlineRenameZone: (zoneId) =>
+    set((s) => (s.pendingInlineRenameZoneId === zoneId ? { pendingInlineRenameZoneId: null } : s)),
+  clearActiveEditorAnchorFrame: () => set({ activeEditorAnchorFrame: null }),
   createZone: async (title) => {
     const s = get();
     const profileZones = Object.values(s.zonesById).filter((z) => z.profileId === s.activeProfileId);
@@ -1045,7 +1123,10 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
       createdAt: now,
       updatedAt: now,
     };
-    await s.mutate({ type: 'upsertZone', zone });
+    const res = await s.mutate({ type: 'upsertZone', zone });
+    if (res.ok) {
+      set({ pendingInlineRenameZoneId: zone.id });
+    }
   },
   toggleZoneMinimized: async (zoneId) => {
     const s = get();
@@ -1181,7 +1262,7 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
       if (!res.ok) {
         s.showToast(res.error ?? 'Launch failed.', 'error');
       } else {
-        s.showToast(`Launched “${card.title}”`, 'info');
+        s.showToast(`Launched “${cardDisplayTitle(card)}”`, 'info');
         if (lp.dismissOverlayOnLaunch) {
           void window.summon.hideOverlay({ restoreFocus: false, fastFade: true });
         }
@@ -1207,6 +1288,9 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
     const existingController = activeMacroControllers.get(cardId);
     if (existingController) {
       existingController.cancelled = true;
+      for (const waitId of existingController.waitingAITaskIds ?? []) {
+        void window.summon.aiTaskStop(waitId);
+      }
       activeMacroControllers.delete(cardId);
       set((st) => ({ aiBadgeByCardId: { ...st.aiBadgeByCardId, [cardId]: 'idle' } }));
       get().showToast('Macro cancelled.', 'info');
@@ -1239,13 +1323,16 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
 
     const waitForAITaskCompletion = (
       targetCardId: string,
-      controller: { cancelled: boolean }
+      controller: { cancelled: boolean; waitingAITaskIds?: Set<string> }
     ): Promise<'completed' | 'failed' | 'cancelled'> =>
       new Promise((resolve) => {
         let settled = false;
+        let surfacedApproval = false;
+        controller.waitingAITaskIds?.add(targetCardId);
         const finish = (outcome: 'completed' | 'failed' | 'cancelled') => {
           if (settled) return;
           settled = true;
+          controller.waitingAITaskIds?.delete(targetCardId);
           clearInterval(cancelCheck);
           unsub();
           resolve(outcome);
@@ -1253,6 +1340,10 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
         const checkState = (st: AITaskRunStatePayload | undefined) => {
           if (controller.cancelled) return finish('cancelled');
           if (!st) return;
+          if (st.status === 'needs_input' && !surfacedApproval) {
+            surfacedApproval = true;
+            get().setOpenAITaskCardId(targetCardId);
+          }
           if (st.status === 'completed') finish('completed');
           else if (st.status === 'failed' || st.status === 'idle') finish('failed');
         };
@@ -1266,7 +1357,10 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
       });
 
     const runSteps = async (values: Record<string, string>) => {
-      const controller = { cancelled: false };
+      const controller: { cancelled: boolean; waitingAITaskIds: Set<string> } = {
+        cancelled: false,
+        waitingAITaskIds: new Set<string>(),
+      };
       activeMacroControllers.set(cardId, controller);
       set((st) => ({ aiBadgeByCardId: { ...st.aiBadgeByCardId, [cardId]: 'running' } }));
 
@@ -1323,15 +1417,16 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
             }
             if (target.cardType === 'snippet') {
               const rt = await window.summon.aiGetRuntimeOutputs?.().catch(() => undefined);
+              const targetDisabled = isCardPlaceholdersDisabled(target);
               const res = resolveCard(target.id, target.profileId, get().cardsById, {
                 runtimeOutputs: rt,
-                escapeUntrustedPlaceholders: true,
+                escapeUntrustedPlaceholders: !targetDisabled,
               });
               if (!res.ok) {
                 if (handleStepFailure(res.message)) return;
                 continue;
               }
-              const renderedText = renderStr(res.text, isCardPlaceholdersDisabled(target), 'posix');
+              const renderedText = renderStr(res.text, targetDisabled, 'posix');
               if (isFinalStep && mp.dismissOverlayOnComplete && get().local.autoPasteEnabled) {
                 const copyRes = await window.summon.copySnippetAndDismiss({
                   cardId: target.id,
@@ -1408,9 +1503,10 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
               }
             } else if (target.cardType === 'ai_task') {
               const rt = await window.summon.aiGetRuntimeOutputs?.().catch(() => undefined);
+              const targetDisabled = isCardPlaceholdersDisabled(target);
               const res = resolveCard(target.id, target.profileId, get().cardsById, {
                 runtimeOutputs: rt,
-                escapeUntrustedPlaceholders: true,
+                escapeUntrustedPlaceholders: !targetDisabled,
               });
               if (!res.ok) {
                 if (handleStepFailure(res.message)) return;
@@ -1418,15 +1514,19 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
               }
               const started = await window.summon.aiTaskStart(
                 target.id,
-                renderStr(res.text, isCardPlaceholdersDisabled(target), 'posix')
+                renderStr(res.text, targetDisabled, 'posix')
               );
               if (!started) {
-                if (handleStepFailure(`Failed to start AI Task “${target.title}”.`)) return;
+                if (handleStepFailure(`Failed to start AI Task “${cardDisplayTitle(target)}”.`)) return;
                 continue;
               }
               set((st) => ({
                 aiTaskStatesByCardId: { ...st.aiTaskStatesByCardId, [target.id]: started },
               }));
+              const targetPayload = target.typePayload as { deliveryMode?: string } | null;
+              if (!targetPayload || targetPayload.deliveryMode === 'open_window_live') {
+                get().setOpenAITaskCardId(target.id);
+              }
               const laterStepDependsOnAI = flat.steps
                 .slice(idx + 1)
                 .some(
@@ -1438,19 +1538,19 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
               if (step.aiRunMode === 'wait' || laterStepDependsOnAI) {
                 // Only wait if `started` is still running/needs_input (prevents race with an immediate completion/failure).
                 if (started.status === 'failed' || started.status === 'idle') {
-                  if (handleStepFailure(`AI Task “${target.title}” did not complete.`)) return;
+                  if (handleStepFailure(`AI Task “${cardDisplayTitle(target)}” did not complete.`)) return;
                 } else if (started.status !== 'completed') {
                   const outcome = await waitForAITaskCompletion(target.id, controller);
                   if (outcome === 'cancelled') return;
-                  if (outcome === 'failed' && handleStepFailure(`AI Task “${target.title}” did not complete.`)) return;
+                  if (outcome === 'failed' && handleStepFailure(`AI Task “${cardDisplayTitle(target)}” did not complete.`)) return;
                 }
               }
             } else if (target.cardType === 'ai_chat') {
-              get().setOpenAIChatCardId(target.id);
+              get().setOpenAITaskCardId(target.id);
             }
           }
         }
-        get().showToast(`Macro “${card.title}” completed (${flat.steps.length} steps)`, 'info');
+        get().showToast(`Macro “${cardDisplayTitle(card)}” completed (${flat.steps.length} steps)`, 'info');
         if (mp.dismissOverlayOnComplete && !didAutoPasteDismiss) {
           void window.summon.hideOverlay({ restoreFocus: false, fastFade: true });
         }
@@ -1493,8 +1593,11 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
               },
             ]
           : s.editorBackStack;
+      const targetCard = s.cardsById[cardId];
+      const contextualAnchor = computeContextualAnchorFrame(targetCard, s.settings, s.usableSize);
       return {
         editingCardId: cardId,
+        activeEditorAnchorFrame: contextualAnchor,
         editorBackStack: nextStack,
         editorRestoreCaretPos: null,
         hoveredCardId: null,
@@ -1509,13 +1612,16 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
       if (s.editorBackStack.length === 0) {
         return {
           editingCardId: null,
+          activeEditorAnchorFrame: null,
           editorRestoreCaretPos: null,
           focusedSurface: s.focusedSurface.kind === 'cardEditor' ? { kind: 'none' } : s.focusedSurface,
         };
       }
       const prev = s.editorBackStack[s.editorBackStack.length - 1];
+      const prevCard = s.cardsById[prev.cardId];
       return {
         editingCardId: prev.cardId,
+        activeEditorAnchorFrame: computeContextualAnchorFrame(prevCard, s.settings, s.usableSize),
         editorBackStack: s.editorBackStack.slice(0, -1),
         editorRestoreCaretPos: prev.caretPos,
         focusedSurface: { kind: 'cardEditor', cardId: prev.cardId },
@@ -1526,6 +1632,7 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
   closeCardEditor: () => {
     set((s) => ({
       editingCardId: null,
+      activeEditorAnchorFrame: null,
       editorBackStack: [],
       editorRestoreCaretPos: null,
       highlightedCardId: null,
@@ -1601,6 +1708,12 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
 
   setDeleteConfirmCardId: (cardId) => {
     set({ deleteConfirmCardId: cardId });
+    void get().syncBrowserOcclusion();
+  },
+
+  setFilePreviewModalOpen: (open) => {
+    if (get().filePreviewModalOpen === open) return;
+    set({ filePreviewModalOpen: open });
     void get().syncBrowserOcclusion();
   },
 
@@ -1699,14 +1812,6 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
         s.setOpenAITaskCardId(null);
         return true;
       }
-      case 'aiChatWindow': {
-        if (s.openAIChatCardId !== s.focusedSurface.cardId) {
-          set({ focusedSurface: { kind: 'none' } });
-          return false;
-        }
-        s.setOpenAIChatCardId(null);
-        return true;
-      }
       case 'expandedTerminal': {
         const cid = s.focusedSurface.cardId;
         if (!s.expandedTerminalCardIds.includes(cid)) {
@@ -1731,18 +1836,6 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
           : s.focusedSurface,
     }));
     void window.summon.aiTaskSetOpenWindow?.(cardId);
-    void get().syncBrowserOcclusion();
-  },
-
-  setOpenAIChatCardId: (cardId) => {
-    set((s) => ({
-      openAIChatCardId: cardId,
-      focusedSurface: cardId
-        ? { kind: 'aiChatWindow', cardId }
-        : s.focusedSurface.kind === 'aiChatWindow'
-          ? { kind: 'none' }
-          : s.focusedSurface,
-    }));
     void get().syncBrowserOcclusion();
   },
 
@@ -1782,7 +1875,6 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
         s.activeFillerSession ||
         s.quickJumpOpen ||
         s.openAITaskCardId ||
-        s.openAIChatCardId ||
         s.expandedTerminalCardIds.length > 0 ||
         s.cardTypePickerOpen ||
         s.profileModalOpen ||
@@ -1793,6 +1885,7 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
         s.exportModalScope ||
         s.importModalPayload ||
         s.deleteConfirmCardId ||
+        s.filePreviewModalOpen ||
         s.pendingLauncherConfirmCardId ||
         s.activePlanLimitPrompt ||
         s.browserClearConfirmCardId
@@ -1818,7 +1911,7 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
       type: 'createCard',
       cardType,
       usableSize,
-      ...(instantZeroConfig ? { initialTitle: '' } : {}),
+      initialTitle: '',
     });
     if (res.ok && res.createdCardId) {
       if (instantZeroConfig) {
@@ -1905,7 +1998,7 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
       const runtimeOutputs = await window.summon.aiGetRuntimeOutputs?.().catch(() => undefined);
       const resolved = resolveCard(card.id, card.profileId, cardsById, {
         runtimeOutputs,
-        escapeUntrustedPlaceholders: true,
+        escapeUntrustedPlaceholders: !placeholdersDisabled,
       });
       if (!resolved.ok) {
         showToast(resolved.message, 'error');
@@ -1954,8 +2047,9 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
         }
         if (res.busy) {
           const procName = terminalStatesByCardId[card.id]?.processName;
+          const label = cardDisplayTitle(card);
           showToast(
-            procName ? `“${card.title}” is already running (${procName}).` : `“${card.title}” is already running.`,
+            procName ? `“${label}” is already running (${procName}).` : `“${label}” is already running.`,
             'info'
           );
           return false;
@@ -1991,9 +2085,13 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
       const runtimeOutputs = await window.summon.aiGetRuntimeOutputs?.().catch(() => undefined);
       const resolved = resolveCard(card.id, card.profileId, cardsById, {
         runtimeOutputs,
-        escapeUntrustedPlaceholders: true,
+        escapeUntrustedPlaceholders: !placeholdersDisabled,
       });
       if (!resolved.ok) {
+        if (resolved.error.kind === 'emptyResolvedOutput') {
+          get().setOpenAITaskCardId(card.id);
+          return true;
+        }
         showToast(resolved.message, 'error');
         return false;
       }
@@ -2006,6 +2104,8 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
           const payload = card.typePayload as { deliveryMode?: string } | null;
           if (!payload || payload.deliveryMode === 'open_window_live') {
             get().setOpenAITaskCardId(card.id);
+          } else if (payload.deliveryMode === 'auto_copy_paste') {
+            void window.summon.hideOverlay({ restoreFocus: true, fastFade: true });
           }
           return true;
         }
@@ -2014,7 +2114,24 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
     }
 
     if (card.cardType === 'ai_chat') {
-      get().setOpenAIChatCardId(card.id);
+      const chatPayload = card.typePayload as { initialPrompt?: string } | null;
+      const existing = get().aiTaskStatesByCardId[card.id];
+      const kickoff = chatPayload?.initialPrompt?.trim() ?? '';
+      if (kickoff && (!existing || (existing.status === 'idle' && existing.messages.length === 0))) {
+        return await runWithPlaceholders(kickoff, 'Start Chat ↵', 'posix', async (renderedKickoff) => {
+          get().setOpenAITaskCardId(card.id);
+          const nextState = await window.summon.aiTaskFollowUp(card.id, renderedKickoff, {
+            expandedPrompt: renderedKickoff,
+          });
+          if (nextState) {
+            set((s) => ({
+              aiTaskStatesByCardId: { ...s.aiTaskStatesByCardId, [card.id]: nextState },
+            }));
+          }
+          return true;
+        });
+      }
+      get().setOpenAITaskCardId(card.id);
       return true;
     }
 
@@ -2087,7 +2204,7 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
       s.setStarterBoardsModalOpen(false);
       return true;
     }
-    if (s.initialized && !s.onboardingDismissed && Object.keys(s.cardsById).length === 0) {
+    if (s.initialized && !s.onboardingDismissed && s.cardCount === 0) {
       s.dismissOnboarding();
       return true;
     }
@@ -2111,10 +2228,6 @@ export const useCanvasStore = create<CanvasMirrorState>((set, get) => ({
     // 5. Card Editor & AI Windows (pop Back stack first, then close editor)
     if (s.openAITaskCardId) {
       s.setOpenAITaskCardId(null);
-      return true;
-    }
-    if (s.openAIChatCardId) {
-      s.setOpenAIChatCardId(null);
       return true;
     }
     const activeExpandedTerms = s.expandedTerminalCardIds.filter(

@@ -68,8 +68,10 @@ public final class AuthSessionManager: NSObject, ASWebAuthenticationPresentation
     public let tokenStore: SessionTokenStoring
     private let urlSession: URLSession
     private var activeAuthSession: ASWebAuthenticationSession?
+    private var isInteractiveSignInActive: Bool = false
     private weak var presentationAnchorWindow: NSWindow?
     private var inFlightRefreshTask: Task<StoredAuthSession, Error>?
+    private var sessionEpoch: UInt64 = 0
 
     public init(
         config: Auth0Configuration = .production,
@@ -150,6 +152,9 @@ public final class AuthSessionManager: NSObject, ASWebAuthenticationPresentation
         forceFreshAuth: Bool = false,
         screenHint: String? = nil
     ) async throws -> StoredAuthSession {
+        guard !isInteractiveSignInActive && activeAuthSession == nil else {
+            throw AuthError.cancelled
+        }
         let pkce = Self.generatePKCEPair()
         let state = Self.randomURLSafeToken()
         let nonce = Self.randomURLSafeToken()
@@ -169,12 +174,13 @@ public final class AuthSessionManager: NSObject, ASWebAuthenticationPresentation
         }
         self.presentationAnchorWindow = window
 
-        let wasAuxiliary = store.isPresentingAuxiliaryModal
-        store.isPresentingAuxiliaryModal = true
+        isInteractiveSignInActive = true
+        store.beginAuxiliaryModal()
         NSApp.activate(ignoringOtherApps: true)
         defer {
-            store.isPresentingAuxiliaryModal = wasAuxiliary
+            store.endAuxiliaryModal()
             self.activeAuthSession = nil
+            self.isInteractiveSignInActive = false
         }
 
         let callbackURL: URL = try await withCheckedThrowingContinuation { continuation in
@@ -247,17 +253,27 @@ public final class AuthSessionManager: NSObject, ASWebAuthenticationPresentation
         guard let refreshToken = existing.refreshToken, !refreshToken.isEmpty else {
             throw AuthError.refreshFailed("Missing refresh token.")
         }
+        let capturedEpoch = sessionEpoch
         let refreshTask = Task { @MainActor in
             let refreshed = try await self.refreshAccessToken(refreshToken: refreshToken)
+            try Task.checkCancellation()
+            guard self.sessionEpoch == capturedEpoch else {
+                throw AuthError.cancelled
+            }
             try self.tokenStore.saveSession(refreshed)
             return refreshed
         }
         inFlightRefreshTask = refreshTask
-        defer { inFlightRefreshTask = nil }
+        defer {
+            if self.sessionEpoch == capturedEpoch {
+                inFlightRefreshTask = nil
+            }
+        }
         return try await refreshTask.value.accessToken
     }
 
     public func signOutLocally() {
+        sessionEpoch &+= 1
         inFlightRefreshTask?.cancel()
         inFlightRefreshTask = nil
         tokenStore.clearSession()

@@ -487,6 +487,7 @@ final class PortableStorageAndExchangeTests: XCTestCase {
             emailVerified: true,
             displayName: "Pro"
         )
+        store.bindOwnerUserId("USER-1")
         store.accountUIState = .activeCloudSync
         store.syncMetadata.entitlement = EntitlementState(
             source: .stripe,

@@ -57,11 +57,17 @@ export class WorkspaceExchangeError extends Error {
     | 'profileNotFound'
     | 'preImportBackupFailed'
     | 'writeFailed';
+  public readonly planLimitViolation?: 'workspaces' | 'cards';
 
-  constructor(code: WorkspaceExchangeError['code'], message: string) {
+  constructor(
+    code: WorkspaceExchangeError['code'],
+    message: string,
+    planLimitViolation?: 'workspaces' | 'cards'
+  ) {
     super(message);
     this.name = 'WorkspaceExchangeError';
     this.code = code;
+    this.planLimitViolation = planLimitViolation;
   }
 }
 

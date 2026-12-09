@@ -134,6 +134,7 @@ struct OnboardingStarterBoardView: View {
                 if isFirstRun && store.accountUIState == .signedOut {
                     Button("Sign in…") {
                         store.markOnboardingCompleted()
+                        store.requestedSettingsTab = .account
                         onDismiss()
                         onOpenSettings()
                     }

@@ -56,7 +56,7 @@ public struct IndexedCardSearchEntry: Sendable {
 
     public init(card: Card) {
         self.card = card
-        self.foldedTitle = SearchEngine.foldForPrefilter(card.title)
+        self.foldedTitle = SearchEngine.foldForPrefilter(card.displayTitle)
         self.foldedDescription = card.cardDescription.isEmpty
             ? ""
             : SearchEngine.foldForPrefilter(card.cardDescription)
@@ -129,13 +129,13 @@ public enum SearchEngine {
                 return .selfReference
             }
             if !CardBehaviorRegistry.descriptor(for: candidate.cardType).isProseReferenceTarget {
-                return .unsupportedTargetType(targetTitle: candidate.title, cardType: candidate.cardType)
+                return .unsupportedTargetType(targetTitle: candidate.displayTitle, cardType: candidate.cardType)
             }
             if disallowedCycleTargets.contains(candidate.id) {
-                return .circularReference(targetTitle: candidate.title)
+                return .circularReference(targetTitle: candidate.displayTitle)
             }
             if candidate.profileId != profileId {
-                return .crossProfile(targetTitle: candidate.title)
+                return .crossProfile(targetTitle: candidate.displayTitle)
             }
             return nil
         }
@@ -164,11 +164,12 @@ public enum SearchEngine {
         for entry in indexedEntries {
             let card = entry.card
 
-            // Tier 1: Full canonical title
+            // Tier 1: Full canonical display title (falls back to card-type name when untitled)
+            let searchableTitle = card.displayTitle
             if containsUTF8Bytes(haystack: entry.foldedTitle, needle: foldedQueryUTF8),
-               let range = card.title.range(of: query, options: options) {
-                let nsRange = NSRange(range, in: card.title)
-                let isPrefix = range.lowerBound == card.title.startIndex
+               let range = searchableTitle.range(of: query, options: options) {
+                let nsRange = NSRange(range, in: searchableTitle)
+                let isPrefix = range.lowerBound == searchableTitle.startIndex
                 results.append(CardSearchResult(
                     card: card,
                     tier: .title,

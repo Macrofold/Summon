@@ -390,7 +390,7 @@ private struct MasterListRowView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .summonTooltip(card.title, subtitle: card.hasDescription ? card.cardDescription : "Click to focus this card on the canvas")
+            .summonTooltip(card.displayTitle, subtitle: card.hasDescription ? card.cardDescription : "Click to focus this card on the canvas")
 
             // Edit button: visible on hover/focus and always reachable by VoiceOver/keyboard (§11, §14.1)
             Button {
@@ -407,8 +407,8 @@ private struct MasterListRowView: View {
             }
             .buttonStyle(.plain)
             .opacity(isHovering || isRowFocused || isEditing ? 1.0 : 0.001)
-            .summonTooltip("Edit “\(card.title)”")
-            .accessibilityLabel("Edit \(card.title)")
+            .summonTooltip("Edit “\(card.displayTitle)”")
+            .accessibilityLabel("Edit \(card.displayTitle)")
 
             if !store.isCardEffectivelySynced(card) {
                 Image(systemName: "icloud.slash")
@@ -433,7 +433,7 @@ private struct MasterListRowView: View {
             }
             .buttonStyle(.plain)
             .summonTooltip(card.isDedicatedVisible ? "Hide from canvas" : "Show on canvas", subtitle: card.isDedicatedVisible ? "Keep in list only" : "Display dedicated card on canvas")
-            .accessibilityLabel("Show dedicated card for \(card.title)")
+            .accessibilityLabel("Show dedicated card for \(card.displayTitle)")
             .accessibilityValue(card.isDedicatedVisible ? "Visible on canvas" : "List only")
         }
         .padding(.horizontal, 8)
@@ -459,7 +459,7 @@ private struct MasterListRowView: View {
             updateCanvasHighlight(active: isHovering || focused)
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(card.hasDescription ? "\(card.title). \(card.cardDescription)" : card.title)
+        .accessibilityLabel(card.hasDescription ? "\(card.displayTitle). \(card.cardDescription)" : card.displayTitle)
         .contextMenu {
             Button(isPinned ? "Unpin from Desktop" : "Pin to Desktop") {
                 store.onTogglePinCard?(card.id)

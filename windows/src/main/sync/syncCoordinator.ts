@@ -43,6 +43,41 @@ export class WindowsSyncCoordinator {
     { sha256: string; kind: 'image' | 'vault'; fileExt: string }
   >();
   private pendingCheckoutInBrowser = false;
+  private authEpoch = 0;
+  private activeAbortController: AbortController | null = null;
+
+  private parseOptionalTimestampMs(raw: unknown): number | null {
+    if (typeof raw !== 'string' || !raw.trim()) return null;
+    const ms = Date.parse(raw);
+    return Number.isFinite(ms) ? ms : null;
+  }
+
+  private getCurrentAbortSignal(): AbortSignal {
+    if (!this.activeAbortController || this.activeAbortController.signal.aborted) {
+      this.activeAbortController = new AbortController();
+    }
+    return this.activeAbortController.signal;
+  }
+
+  private createTimedFetchSignal(timeoutMs: number): { signal: AbortSignal; cleanup: () => void } {
+    const controller = new AbortController();
+    const sessionSignal = this.getCurrentAbortSignal();
+    const onSessionAbort = () => controller.abort();
+    if (sessionSignal.aborted) {
+      controller.abort();
+    } else {
+      sessionSignal.addEventListener('abort', onSessionAbort, { once: true });
+    }
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    timer.unref?.();
+    return {
+      signal: controller.signal,
+      cleanup: () => {
+        clearTimeout(timer);
+        sessionSignal.removeEventListener('abort', onSessionAbort);
+      },
+    };
+  }
 
   constructor(opts: {
     sqlite: SummonSqliteStore;
@@ -289,10 +324,20 @@ export class WindowsSyncCoordinator {
   }
 
   public dispose(): void {
+    this.authEpoch += 1;
+    if (this.activeAbortController) {
+      this.activeAbortController.abort();
+      this.activeAbortController = null;
+    }
+    this.auth.cancelPendingSignIn();
     if (this.debounceTimer) {
       clearTimeout(this.debounceTimer);
       this.debounceTimer = null;
     }
+  }
+
+  public cancelSignIn(): void {
+    this.auth.cancelPendingSignIn();
   }
 
   private emitStatus(): WindowsSyncStatusSnapshot {
@@ -392,15 +437,19 @@ export class WindowsSyncCoordinator {
   }
 
   public async bootstrapAndSync(): Promise<WindowsSyncStatusSnapshot> {
+    const capturedEpoch = this.authEpoch;
     try {
       const token = await this.auth.validAccessToken();
+      if (this.authEpoch !== capturedEpoch) return this.getStatus();
       const meta = this.sqlite.getSyncMetadata();
 
       // Register device FIRST so a previously revoked device un-revokes via fresh-auth re-registration
       // and cross-account `DEVICE_ID_CONFLICT` rotates `deviceId` before calling `/me`.
       await this.registerDeviceWithConflictRecovery(token, meta);
+      if (this.authEpoch !== capturedEpoch) return this.getStatus();
 
       const meRes = await this.apiFetch('/me', { method: 'GET' }, token, meta.deviceId);
+      if (this.authEpoch !== capturedEpoch) return this.getStatus();
       const me = (await meRes.json()) as {
         user: { id: string; email: string; emailVerified: boolean; displayName: string };
         entitlement: {
@@ -419,13 +468,10 @@ export class WindowsSyncCoordinator {
         cloudWorkspaceCount?: number;
         cloudCardCount?: number;
       };
+      if (this.authEpoch !== capturedEpoch) return this.getStatus();
 
-      const periodEndMs = me.entitlement.currentPeriodEnd
-        ? Date.parse(me.entitlement.currentPeriodEnd) || null
-        : null;
-      const archiveUntilMs = me.entitlement.cloudArchiveUntil
-        ? Date.parse(me.entitlement.cloudArchiveUntil) || null
-        : null;
+      const periodEndMs = this.parseOptionalTimestampMs(me.entitlement.currentPeriodEnd);
+      const archiveUntilMs = this.parseOptionalTimestampMs(me.entitlement.cloudArchiveUntil);
       const proPermanent = Boolean(me.entitlement.proUnlockedPermanently);
       const hasCloudSync =
         typeof me.entitlement.hasCloudSync === 'boolean'
@@ -440,7 +486,9 @@ export class WindowsSyncCoordinator {
       const tier: LocalSyncDeviceMetadata['cachedTier'] =
         me.entitlement.tier ?? (hasCloudSync ? 'cloud_sync' : hasLocalPro ? 'pro' : 'free');
 
-      const previousOwner = meta.ownerUserId;
+      // Re-read fresh metadata so concurrent toggles (e.g. syncActiveAppearance) are never overwritten by stale snapshots.
+      const freshMeta = this.sqlite.getSyncMetadata();
+      const previousOwner = freshMeta.ownerUserId;
       const switchedAccount = Boolean(previousOwner && previousOwner !== me.user.id);
       if (switchedAccount) {
         // Scenario D: Switching to a different account — clear old account's cursor, outbox, and serverRevs
@@ -448,21 +496,22 @@ export class WindowsSyncCoordinator {
           this.sqlite.clearAllOutbox();
           this.sqlite.resetAllSyncRevisionsToZero();
         });
-        meta.syncCursor = 0;
-        meta.lastSyncedAtMs = null;
+        freshMeta.syncCursor = 0;
+        freshMeta.lastSyncedAtMs = null;
         this.pendingMissingDownloads.clear();
       }
 
-      meta.ownerUserId = me.user.id;
-      meta.cachedTier = tier;
-      meta.cachedProUnlocked = proPermanent;
-      meta.cachedEntitlementSource = me.entitlement.source;
-      meta.cachedEntitlementStatus = me.entitlement.status;
-      meta.cachedBillingInterval = me.entitlement.billingInterval ?? null;
-      meta.cachedCancelAtPeriodEnd = Boolean(me.entitlement.cancelAtPeriodEnd);
-      meta.cachedPeriodEndMs = periodEndMs;
-      meta.cachedArchiveUntilMs = archiveUntilMs;
-      this.persistSyncMetadata(meta);
+      freshMeta.deviceId = meta.deviceId;
+      freshMeta.ownerUserId = me.user.id;
+      freshMeta.cachedTier = tier;
+      freshMeta.cachedProUnlocked = proPermanent;
+      freshMeta.cachedEntitlementSource = me.entitlement.source;
+      freshMeta.cachedEntitlementStatus = me.entitlement.status;
+      freshMeta.cachedBillingInterval = me.entitlement.billingInterval ?? null;
+      freshMeta.cachedCancelAtPeriodEnd = Boolean(me.entitlement.cancelAtPeriodEnd);
+      freshMeta.cachedPeriodEndMs = periodEndMs;
+      freshMeta.cachedArchiveUntilMs = archiveUntilMs;
+      this.persistSyncMetadata(freshMeta);
 
       // Scenario A: First sign-in into an empty cloud account — enqueue existing local synced entities for initial upload
       if (hasCloudSync && me.user.emailVerified && me.cloudWorkspaceCount === 0 && (previousOwner === null || switchedAccount)) {
@@ -488,7 +537,8 @@ export class WindowsSyncCoordinator {
 
       // Populate connected devices list (best-effort)
       try {
-        const devRes = await this.apiFetch('/devices', { method: 'GET' }, token, meta.deviceId);
+        const devRes = await this.apiFetch('/devices', { method: 'GET' }, token, freshMeta.deviceId);
+        if (this.authEpoch !== capturedEpoch) return this.getStatus();
         const devBody = (await devRes.json()) as { devices?: WindowsSyncStatusSnapshot['devices'] };
         if (Array.isArray(devBody.devices)) {
           this.status.devices = devBody.devices;
@@ -496,6 +546,7 @@ export class WindowsSyncCoordinator {
       } catch {
         // Non-fatal: keep existing devices cache
       }
+      if (this.authEpoch !== capturedEpoch) return this.getStatus();
 
       if (!me.user.emailVerified) {
         this.status.accountState = 'verificationPending';
@@ -516,6 +567,7 @@ export class WindowsSyncCoordinator {
       this.emitStatus();
       return await this.syncNow();
     } catch (err) {
+      if (this.authEpoch !== capturedEpoch) return this.getStatus();
       return this.handleError(err);
     }
   }
@@ -534,26 +586,47 @@ export class WindowsSyncCoordinator {
   }
 
   private async runSyncNowInternal(): Promise<WindowsSyncStatusSnapshot> {
+    const capturedEpoch = this.authEpoch;
     try {
       const token = await this.auth.validAccessToken();
-      const meta = this.sqlite.getSyncMetadata();
+      if (this.authEpoch !== capturedEpoch) return this.getStatus();
+      const initialMeta = this.sqlite.getSyncMetadata();
+      const deviceId = initialMeta.deviceId;
       const uploadedAssetsThisRun = new Set<string>();
 
       // 1. Drain ready outbox in batches of up to 100 mutations (bounded against runaway loops).
       for (let batch = 0; batch < 50; batch++) {
+        if (this.authEpoch !== capturedEpoch) return this.getStatus();
         const ready = this.sqlite.fetchReadyOutbox(100);
         if (ready.length === 0) break;
         this.status.syncLine = `Syncing ${ready.length} changes…`;
+
+        // Filter out any corrupt outbox JSON row so one bad row can never wedge the entire 100-item batch.
+        const validRows: typeof ready = [];
+        const parsedPayloads: Array<Record<string, unknown>> = [];
+        const corruptIds: string[] = [];
+        for (const r of ready) {
+          try {
+            parsedPayloads.push(JSON.parse(r.payloadJSON) as Record<string, unknown>);
+            validRows.push(r);
+          } catch {
+            corruptIds.push(r.mutationId);
+          }
+        }
+        if (corruptIds.length > 0) {
+          this.sqlite.removeOutboxMutations(corruptIds);
+        }
+        if (validRows.length === 0) continue;
+
         try {
-          const parsedPayloads = ready.map((r) => JSON.parse(r.payloadJSON) as Record<string, unknown>);
           // Batch-upload any referenced local PNG label assets AND File Board Managed Vault blobs before pushing card metadata
           if (this.imageStore) {
             const pendingUploads = new Map<
               string,
               { sha256: string; kind: 'image' | 'vault'; mimeType: string; fileExt: string }
             >();
-            for (let i = 0; i < ready.length; i++) {
-              if (ready[i].entityType !== 'card' || ready[i].operation !== 'upsert') continue;
+            for (let i = 0; i < validRows.length; i++) {
+              if (validRows[i].entityType !== 'card' || validRows[i].operation !== 'upsert') continue;
               const payload = parsedPayloads[i];
               const assetId = payload?.imageAssetId;
               if (typeof assetId === 'string' && isValidAssetId(assetId) && !uploadedAssetsThisRun.has(assetId)) {
@@ -585,9 +658,10 @@ export class WindowsSyncCoordinator {
               await this.uploadMissingAssets(
                 [...pendingUploads.values()],
                 token,
-                meta.deviceId,
+                deviceId,
                 uploadedAssetsThisRun
               );
+              if (this.authEpoch !== capturedEpoch) return this.getStatus();
             }
           }
 
@@ -596,7 +670,7 @@ export class WindowsSyncCoordinator {
             {
               method: 'POST',
               body: JSON.stringify({
-                mutations: ready.map((r, i) => ({
+                mutations: validRows.map((r, i) => ({
                   mutationId: r.mutationId,
                   entityType: r.entityType,
                   entityId: r.entityId,
@@ -609,12 +683,14 @@ export class WindowsSyncCoordinator {
               }),
             },
             token,
-            meta.deviceId
+            deviceId
           );
+          if (this.authEpoch !== capturedEpoch) return this.getStatus();
           const pushed = (await pushRes.json()) as {
             results: Array<{ mutationId: string; status?: string; serverRev?: number }>;
           };
-          const readyById = new Map(ready.map((r) => [r.mutationId, r]));
+          if (this.authEpoch !== capturedEpoch) return this.getStatus();
+          const readyById = new Map(validRows.map((r) => [r.mutationId, r]));
           const ackedIds: string[] = [];
           this.sqlite.runInTransaction(() => {
             for (const res of pushed.results ?? []) {
@@ -629,12 +705,19 @@ export class WindowsSyncCoordinator {
             }
           });
           if (ackedIds.length === 0) break;
-          if (ready.length < 100) break;
+          if (validRows.length < 100) break;
         } catch (pushErr) {
-          const maxRetry = Math.max(...ready.map((r) => r.retryCount), 0);
+          if (this.authEpoch !== capturedEpoch) return this.getStatus();
+          const typedPushErr = pushErr as Error & { status?: number };
+          if ((typedPushErr.status === 400 || typedPushErr.status === 422) && validRows.length === 1) {
+            // Quarantine a single permanently invalid mutation so subsequent local edits keep syncing.
+            this.sqlite.removeOutboxMutations([validRows[0].mutationId]);
+            continue;
+          }
+          const maxRetry = Math.max(...validRows.map((r) => r.retryCount), 0);
           const delayMs = Math.min(300_000, Math.pow(2, Math.min(maxRetry, 6)) * 5_000);
           this.sqlite.markOutboxRetry(
-            ready.map((r) => r.mutationId),
+            validRows.map((r) => r.mutationId),
             delayMs
           );
           throw pushErr;
@@ -642,16 +725,18 @@ export class WindowsSyncCoordinator {
       }
 
       // 2. Paginate `/sync/pull` until `hasMore === false` and persist each page inside ONE atomic transaction.
-      let cursor = meta.syncCursor;
+      let cursor = initialMeta.syncCursor;
       let appliedRemoteEntities = 0;
       const missingDownloads = new Map<string, { sha256: string; kind: 'image' | 'vault'; fileExt: string }>();
       for (let page = 0; page < 100; page++) {
+        if (this.authEpoch !== capturedEpoch) return this.getStatus();
         const pullRes = await this.apiFetch(
           `/sync/pull?cursor=${cursor}&limit=500`,
           { method: 'GET' },
           token,
-          meta.deviceId
+          deviceId
         );
+        if (this.authEpoch !== capturedEpoch) return this.getStatus();
         const pulled = (await pullRes.json()) as {
           changes: {
             workspaces?: Array<Record<string, unknown>>;
@@ -670,6 +755,7 @@ export class WindowsSyncCoordinator {
           nextCursor: number;
           hasMore?: boolean;
         };
+        if (this.authEpoch !== capturedEpoch) return this.getStatus();
 
         this.sqlite.runInTransaction(() => {
           const decodedWorkspaces: Array<{
@@ -682,7 +768,7 @@ export class WindowsSyncCoordinator {
           for (const wsRaw of pulled.changes.workspaces ?? []) {
             const profile = decodeProfile(wsRaw);
             if (!profile) continue;
-            const deletedAtMs = typeof wsRaw.deletedAt === 'string' ? Date.parse(wsRaw.deletedAt) : null;
+            const deletedAtMs = this.parseOptionalTimestampMs(wsRaw.deletedAt);
             decodedWorkspaces.push({
               profile,
               serverRev: Number(wsRaw.serverRev ?? 1),
@@ -722,7 +808,7 @@ export class WindowsSyncCoordinator {
           for (const zoneRaw of pulled.changes.zones ?? []) {
             const zone = decodeSpatialZone(zoneRaw);
             if (!zone) continue;
-            const deletedAtMs = typeof zoneRaw.deletedAt === 'string' ? Date.parse(zoneRaw.deletedAt) : null;
+            const deletedAtMs = this.parseOptionalTimestampMs(zoneRaw.deletedAt);
             this.sqlite.applyPulledZone(zone, {
               serverRev: Number(zoneRaw.serverRev ?? 1),
               fieldTimestamps:
@@ -737,7 +823,7 @@ export class WindowsSyncCoordinator {
           for (const cardRaw of pulled.changes.cards ?? []) {
             const card = decodeCard(cardRaw);
             if (!card) continue;
-            const deletedAtMs = typeof cardRaw.deletedAt === 'string' ? Date.parse(cardRaw.deletedAt) : null;
+            const deletedAtMs = this.parseOptionalTimestampMs(cardRaw.deletedAt);
             this.sqlite.applyPulledCard(card, {
               serverRev: Number(cardRaw.serverRev ?? 1),
               fieldTimestamps:
@@ -778,7 +864,7 @@ export class WindowsSyncCoordinator {
             if (!decodedTheme) continue;
             this.sqlite.applyPulledCustomTheme(decodedTheme, {
               serverRev: Number(themeRaw.serverRev ?? 1),
-              deletedAtMs: typeof themeRaw.deletedAt === 'string' ? Date.parse(themeRaw.deletedAt) : null,
+              deletedAtMs: this.parseOptionalTimestampMs(themeRaw.deletedAt),
             });
             appliedRemoteEntities += 1;
           }
@@ -872,16 +958,20 @@ export class WindowsSyncCoordinator {
         const downloaded = await this.downloadMissingAssets(
           [...this.pendingMissingDownloads.values()],
           token,
-          meta.deviceId
+          deviceId
         );
+        if (this.authEpoch !== capturedEpoch) return this.getStatus();
         if (downloaded > 0) {
           appliedRemoteEntities += downloaded;
         }
       }
 
-      meta.syncCursor = cursor;
-      meta.lastSyncedAtMs = Date.now();
-      this.persistSyncMetadata(meta);
+      if (this.authEpoch !== capturedEpoch) return this.getStatus();
+      // Re-read fresh metadata before persisting cursor so concurrent toggles (e.g. syncActiveAppearance) stay intact.
+      const freshMeta = this.sqlite.getSyncMetadata();
+      freshMeta.syncCursor = cursor;
+      freshMeta.lastSyncedAtMs = Date.now();
+      this.persistSyncMetadata(freshMeta);
 
       if (appliedRemoteEntities > 0) {
         this.onRemoteChangesApplied?.();
@@ -892,6 +982,7 @@ export class WindowsSyncCoordinator {
       this.status.errorMessage = null;
       return this.emitStatus();
     } catch (err) {
+      if (this.authEpoch !== capturedEpoch) return this.getStatus();
       return this.handleError(err);
     }
   }
@@ -969,11 +1060,18 @@ export class WindowsSyncCoordinator {
             ? this.imageStore.readAssetBytes(hash)
             : this.imageStore.readVaultAssetBytes(hash, entry.fileExt)?.bytes ?? null;
         if (!bytes || bytes.byteLength === 0) continue;
-        const putRes = await this.fetchImpl(item.putUrl, {
-          method: 'PUT',
-          headers: { 'Content-Type': entry.mimeType },
-          body: new Uint8Array(bytes),
-        });
+        const timed = this.createTimedFetchSignal(60_000);
+        let putRes: Response;
+        try {
+          putRes = await this.fetchImpl(item.putUrl, {
+            method: 'PUT',
+            headers: { 'Content-Type': entry.mimeType },
+            body: new Uint8Array(bytes),
+            signal: timed.signal,
+          });
+        } finally {
+          timed.cleanup();
+        }
         if (!putRes.ok) {
           throw new Error(`Asset upload failed (HTTP ${putRes.status})`);
         }
@@ -1015,7 +1113,13 @@ export class WindowsSyncCoordinator {
           const expected = byHash.get(hash);
           if (!item.getUrl || !expected) continue;
           try {
-            const dlRes = await this.fetchImpl(item.getUrl, { method: 'GET' });
+            const timed = this.createTimedFetchSignal(60_000);
+            let dlRes: Response;
+            try {
+              dlRes = await this.fetchImpl(item.getUrl, { method: 'GET', signal: timed.signal });
+            } finally {
+              timed.cleanup();
+            }
             if (!dlRes.ok) continue;
             const bytes = Buffer.from(await dlRes.arrayBuffer());
             const stored =
@@ -1063,15 +1167,22 @@ export class WindowsSyncCoordinator {
     accessToken: string,
     deviceId: string
   ): Promise<Response> {
-    const res = await this.fetchImpl(`${this.apiBaseUrl}${endpointPath}`, {
-      ...init,
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        'X-Summon-Device-Id': deviceId,
-        'Content-Type': 'application/json',
-        ...(init.headers ?? {}),
-      },
-    });
+    const timed = this.createTimedFetchSignal(25_000);
+    let res: Response;
+    try {
+      res = await this.fetchImpl(`${this.apiBaseUrl}${endpointPath}`, {
+        ...init,
+        signal: init.signal ?? timed.signal,
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'X-Summon-Device-Id': deviceId,
+          'Content-Type': 'application/json',
+          ...(init.headers ?? {}),
+        },
+      });
+    } finally {
+      timed.cleanup();
+    }
     if (!res.ok) {
       const errBody = (await res.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
       const err = new Error(errBody?.error?.message ?? `HTTP ${res.status}`) as Error & { status?: number; code?: string };

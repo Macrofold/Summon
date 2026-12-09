@@ -981,6 +981,7 @@ struct SummonInputWellModifier: ViewModifier {
     func body(content: Content) -> some View {
         let radius = cornerRadius ?? theme.traits.controlCornerRadius
         content
+            .textFieldStyle(.plain)
             .padding(.horizontal, horizontalPadding)
             .padding(.vertical, verticalPadding)
             .background(

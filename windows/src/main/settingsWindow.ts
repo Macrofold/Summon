@@ -15,6 +15,7 @@ export class SettingsWindowController {
   private readonly opts: SettingsWindowOptions;
   private win: BrowserWindow | null = null;
   private reportedVisible = false;
+  private pendingInitialTab: string | null = null;
 
   constructor(opts: SettingsWindowOptions) {
     this.opts = opts;
@@ -27,6 +28,9 @@ export class SettingsWindowController {
   }
 
   public open(initialTab?: string): BrowserWindow {
+    if (initialTab) {
+      this.pendingInitialTab = initialTab;
+    }
     if (this.win && !this.win.isDestroyed()) {
       // Arm auxiliary modal guard BEFORE showing so Windows WM_KILLFOCUS on Overlay never dismisses the overlay
       this.setReportedVisible(true);
@@ -59,8 +63,10 @@ export class SettingsWindowController {
       this.setReportedVisible(true);
       this.win?.show();
       this.win?.focus();
-      if (initialTab && this.win && !this.win.isDestroyed()) {
-        this.win.webContents.send(IPC_CHANNELS.SETTINGS_SELECT_TAB, initialTab);
+      const targetTab = this.pendingInitialTab;
+      this.pendingInitialTab = null;
+      if (targetTab && this.win && !this.win.isDestroyed()) {
+        this.win.webContents.send(IPC_CHANNELS.SETTINGS_SELECT_TAB, targetTab);
       }
     });
 

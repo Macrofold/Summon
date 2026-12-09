@@ -3,7 +3,7 @@
 // placeholder, and 8-edge window resize.
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { adaptedBrowserExpandedFrame, clampedDragOrigin } from '../../shared/geometryAdapter';
+import { adaptedBrowserExpandedFrame, clampedSnappedOrigin } from '../../shared/geometryAdapter';
 import { BrowserStateEvent } from '../../shared/ipcContract';
 import { Card, MIN_BROWSER_EXPANDED_SIZE, StoredRect } from '../../shared/types';
 import { IconGlyph } from '../components/IconGlyph';
@@ -30,6 +30,7 @@ export const ExpandedBrowserChrome: React.FC<ExpandedBrowserChromeProps> = ({
   const setBrowserFindOpen = useCanvasStore((s) => s.setBrowserFindOpen);
   const setBrowserHistoryOpen = useCanvasStore((s) => s.setBrowserHistoryOpen);
   const setActiveExpandedBrowserCardId = useCanvasStore((s) => s.setActiveExpandedBrowserCardId);
+  const setActiveSnapGuide = useCanvasStore((s) => s.setActiveSnapGuide);
   const isFocusedSurface = useCanvasStore(
     (s) => s.focusedSurface.kind === 'expandedBrowser' && s.focusedSurface.cardId === card.id
   );
@@ -133,16 +134,20 @@ export const ExpandedBrowserChrome: React.FC<ExpandedBrowserChromeProps> = ({
   const moveHeaderDrag = (e: React.PointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current;
     if (!drag) return;
-    const clamped = clampedDragOrigin(
+    const shouldSnap = !(useCanvasStore.getState().shiftHeld || e.shiftKey);
+    const clamped = clampedSnappedOrigin(
       {
         x: drag.originX + (e.clientX - drag.startX),
         y: drag.originY + (e.clientY - drag.startY),
       },
       { width: drag.width, height: drag.height },
-      usableSize
+      usableSize,
+      shouldSnap,
+      12
     );
     const next: StoredRect = { x: clamped.x, y: clamped.y, width: drag.width, height: drag.height };
     drag.latest = next;
+    setActiveSnapGuide(shouldSnap ? { x: next.x, y: next.y } : null);
     setLiveFrame(next);
   };
 
@@ -150,6 +155,7 @@ export const ExpandedBrowserChrome: React.FC<ExpandedBrowserChromeProps> = ({
     const drag = dragRef.current;
     if (!drag) return;
     dragRef.current = null;
+    setActiveSnapGuide(null);
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
     } catch {
@@ -158,7 +164,10 @@ export const ExpandedBrowserChrome: React.FC<ExpandedBrowserChromeProps> = ({
     if (drag.latest) {
       pendingCommitRef.current = drag.latest;
       setLiveFrame(drag.latest);
-      void mutate({ type: 'updateCard', cardId: card.id, patch: { browserExpandedFrame: drag.latest } });
+      void mutate({ type: 'updateCard', cardId: card.id, patch: { browserExpandedFrame: drag.latest } }).finally(() => {
+        pendingCommitRef.current = null;
+        setLiveFrame(null);
+      });
     } else {
       setLiveFrame(null);
     }
@@ -167,6 +176,7 @@ export const ExpandedBrowserChrome: React.FC<ExpandedBrowserChromeProps> = ({
   const cancelHeaderDrag = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragRef.current) return;
     dragRef.current = null;
+    setActiveSnapGuide(null);
     setLiveFrame(null);
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
@@ -196,6 +206,7 @@ export const ExpandedBrowserChrome: React.FC<ExpandedBrowserChromeProps> = ({
       onPointerDown={(e) => {
         e.stopPropagation();
         setActiveExpandedBrowserCardId(card.id);
+        void window.summon.browserBringToFront(card.id);
       }}
     >
       {/* Draggable Browser Toolbar */}
@@ -522,7 +533,10 @@ export const ExpandedBrowserChrome: React.FC<ExpandedBrowserChromeProps> = ({
         onResizeCommit={(final) => {
           pendingCommitRef.current = final;
           setLiveFrame(final);
-          void mutate({ type: 'updateCard', cardId: card.id, patch: { browserExpandedFrame: final } });
+          void mutate({ type: 'updateCard', cardId: card.id, patch: { browserExpandedFrame: final } }).finally(() => {
+            pendingCommitRef.current = null;
+            setLiveFrame(null);
+          });
         }}
       />
     </div>

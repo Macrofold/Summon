@@ -112,7 +112,8 @@ public actor GitWorktreeManager {
         baseBranch: String = "main",
         branchPattern: String = "summon/{slug}-{ts}",
         copyUntrackedEnv: Bool = true,
-        setupCommand: String = ""
+        setupCommand: String = "",
+        pathEntries: [String] = []
     ) async throws -> ManagedWorktreeInfo {
         #if DIRECT_DISTRIBUTION
         let expandedDir = (projectDirectory as NSString).expandingTildeInPath
@@ -138,7 +139,8 @@ public actor GitWorktreeManager {
             .trimmingCharacters(in: .whitespacesAndNewlines)
 
         let slug = Self.slugify(cardTitle)
-        let ts = String(Int(Date().timeIntervalSince1970) % 100_000)
+        let randHex = String(UUID().uuidString.prefix(4)).lowercased()
+        let ts = "\(Int(Date().timeIntervalSince1970) % 100_000)\(randHex)"
         var branchName = branchPattern
             .replacingOccurrences(of: "{slug}", with: slug)
             .replacingOccurrences(of: "{ts}", with: ts)
@@ -167,7 +169,7 @@ public actor GitWorktreeManager {
         let trimmedSetup = setupCommand.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedSetup.isEmpty {
             do {
-                try await runShellSetup(command: trimmedSetup, workingDirectory: targetURL.path)
+                try await runShellSetup(command: trimmedSetup, workingDirectory: targetURL.path, pathEntries: pathEntries)
             } catch {
                 // Roll back the newly created worktree and branch cleanly on setup failure.
                 _ = try? await runGit(in: topLevel, args: ["worktree", "remove", "--force", "--", targetURL.path])
@@ -385,13 +387,18 @@ public actor GitWorktreeManager {
     }
 
     /// Runs an optional worktree setup command off Swift's cooperative pool with `/dev/null` stdin and a 120 s timeout.
-    private func runShellSetup(command: String, workingDirectory: String, timeoutSeconds: TimeInterval = 120) async throws {
+    private func runShellSetup(command: String, workingDirectory: String, pathEntries: [String] = [], timeoutSeconds: TimeInterval = 120) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             DispatchQueue.global(qos: .userInitiated).async {
                 let proc = Process()
                 proc.executableURL = URL(fileURLWithPath: "/bin/zsh")
                 proc.arguments = ["-lc", command]
                 proc.currentDirectoryURL = URL(fileURLWithPath: workingDirectory)
+                if !pathEntries.isEmpty {
+                    var env = ProcessInfo.processInfo.environment
+                    env["PATH"] = pathEntries.joined(separator: ":")
+                    proc.environment = env
+                }
                 proc.standardInput = FileHandle.nullDevice
                 proc.standardOutput = FileHandle.nullDevice
                 let stderr = Pipe()

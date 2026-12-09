@@ -23,34 +23,43 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isFirstRun, on
   const mutate = useCanvasStore((s) => s.mutate);
   const showToast = useCanvasStore((s) => s.showToast);
   const dismissOnboarding = useCanvasStore((s) => s.dismissOnboarding);
+  const setActivePlanLimitPrompt = useCanvasStore((s) => s.setActivePlanLimitPrompt);
   const [installingId, setInstallingId] = useState<string | null>(null);
   const [applyBoardTheme, setApplyBoardTheme] = useState<boolean>(true);
 
   const handleInstall = async (board: StarterBoardDescriptor) => {
     if (installingId) return;
     setInstallingId(board.id);
-    const res = await window.summon.starterInstallBoard(board.filename);
-    setInstallingId(null);
-    if (!res.ok) {
-      showToast(res.error ?? `Could not install ${board.title}.`, 'error');
-      return;
+    try {
+      const res = await window.summon.starterInstallBoard(board.filename);
+      if (!res.ok) {
+        if (res.planLimitViolation) {
+          setActivePlanLimitPrompt(res.planLimitViolation);
+        }
+        showToast(res.error ?? `Could not install ${board.title}.`, 'error');
+        return;
+      }
+      if (applyBoardTheme) {
+        await mutate({
+          type: 'updateProfileTheme',
+          profileId: res.result?.firstImportedProfileId ?? undefined,
+          patch: {
+            themeId: board.themeId,
+            surfaceEffect: 'themeDefault',
+            runningGlowColorHex: defaultRunningGlowHexForTheme(board.themeId),
+            themeOverrides: {},
+            hasUnsavedThemeEdits: false,
+          },
+        });
+      }
+      dismissOnboarding();
+      showToast(`Installed “${board.title}” (${res.result?.importedCardCount ?? 0} cards)`, 'info');
+      onDismiss();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : `Could not install ${board.title}.`, 'error');
+    } finally {
+      setInstallingId(null);
     }
-    if (applyBoardTheme) {
-      await mutate({
-        type: 'updateProfileTheme',
-        profileId: res.result?.firstImportedProfileId ?? undefined,
-        patch: {
-          themeId: board.themeId,
-          surfaceEffect: 'themeDefault',
-          runningGlowColorHex: defaultRunningGlowHexForTheme(board.themeId),
-          themeOverrides: {},
-          hasUnsavedThemeEdits: false,
-        },
-      });
-    }
-    dismissOnboarding();
-    showToast(`Installed “${board.title}” (${res.result?.importedCardCount ?? 0} cards)`, 'info');
-    onDismiss();
   };
 
   return (
@@ -228,7 +237,14 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isFirstRun, on
               Already have a Summon account? Sign in
             </button>
           ) : (
-            <button type="button" className="summon-btn primary" onClick={onDismiss}>
+            <button
+              type="button"
+              className="summon-btn primary"
+              onClick={() => {
+                dismissOnboarding();
+                onDismiss();
+              }}
+            >
               Done
             </button>
           )}

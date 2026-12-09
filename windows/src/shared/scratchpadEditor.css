@@ -257,6 +257,76 @@
   color: inherit;
 }
 
+/* Shared `/` Slash Block-Insert Menu (macOS WKWebView + Windows Electron) */
+.sp-slash-menu {
+  position: fixed;
+  z-index: 9999;
+  width: 196px;
+  max-height: 230px;
+  overflow-y: auto;
+  padding: 4px;
+  border-radius: 10px;
+  border: 1px solid var(--sp-menu-border, var(--sp-border, rgba(128, 128, 128, 0.25)));
+  background: var(--sp-menu-bg, #ffffff);
+  color: var(--sp-menu-fg, #18181b);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sp-slash-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  padding: 5px 7px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.sp-slash-item.is-active {
+  background: var(--sp-menu-hover, rgba(75, 85, 200, 0.14));
+}
+
+.sp-slash-badge {
+  width: 24px;
+  height: 22px;
+  border-radius: 5px;
+  border: 1px solid var(--sp-menu-border, var(--sp-border, rgba(128, 128, 128, 0.24)));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10.5px;
+  font-weight: 650;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  flex-shrink: 0;
+}
+
+.sp-slash-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.sp-slash-label {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.sp-slash-hint {
+  font-size: 10px;
+  color: var(--sp-menu-muted, rgba(128, 128, 128, 0.72));
+  line-height: 1.25;
+}
+
 /* Horizontal Divider */
 .sp-editor-root .ProseMirror hr {
   border: none;

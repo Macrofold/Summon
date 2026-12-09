@@ -14,6 +14,8 @@ struct AISettingsTabView: View {
     @State private var newCustomArgs: String = "-p {prompt}"
     @State private var worktreeDirs: [URL] = []
     @State private var statusBanner: String? = nil
+    @State private var statusBannerIsError: Bool = false
+    @State private var testingProvider: BYOKProviderKind? = nil
     @Environment(\.resolvedTheme) private var theme
 
     private var registry: AIAgentRegistry { store.aiAgentRegistry }
@@ -45,20 +47,26 @@ struct AISettingsTabView: View {
                 }
 
                 if let statusBanner {
-                    Text(statusBanner)
-                        .font(LumenFontRegistry.uiFont(size: 12, weight: .medium))
-                        .foregroundStyle(theme.textPrimary)
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 7)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(
-                            RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
-                                .fill(theme.subtleFill)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
-                                .strokeBorder(theme.iconAccent.opacity(0.40), lineWidth: 1)
-                        )
+                    HStack(spacing: 7) {
+                        Image(systemName: statusBannerIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(statusBannerIsError ? .orange : .green)
+                        Text(statusBanner)
+                            .font(LumenFontRegistry.uiFont(size: 12, weight: .medium))
+                            .foregroundStyle(theme.textPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 7)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                            .fill(statusBannerIsError ? Color.orange.opacity(0.10) : theme.subtleFill)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: LumenTokens.radiusWell, style: .continuous)
+                            .strokeBorder((statusBannerIsError ? Color.orange : theme.iconAccent).opacity(0.42), lineWidth: 1)
+                    )
                 }
 
                 // 1. Subscription CLI Agents
@@ -137,6 +145,7 @@ struct AISettingsTabView: View {
                                     .textFieldStyle(.plain)
                                     .font(LumenFontRegistry.monoFont(size: 11.5, weight: .regular))
                                     .summonInputWell(horizontalPadding: 8, verticalPadding: 5)
+                                    .onSubmit { addCustomCLIAgent() }
                                 Button("Add") {
                                     addCustomCLIAgent()
                                 }
@@ -179,24 +188,25 @@ struct AISettingsTabView: View {
                                 .textFieldStyle(.plain)
                                 .font(LumenFontRegistry.uiFont(size: 12))
                                 .summonInputWell(horizontalPadding: 8, verticalPadding: 5)
-                                .frame(width: 196)
+                                .frame(width: 176)
+                                .onSubmit { saveBYOKKey(kind) }
 
                                 Button("Save") {
-                                    let val = draftKeys[kind] ?? ""
-                                    if registry.saveAPIKey(val, for: kind) {
-                                        draftKeys[kind] = ""
-                                        statusBanner = "Saved \(kind.displayName) API key in macOS Keychain."
-                                    } else {
-                                        statusBanner = "Could not save \(kind.displayName) key to macOS Keychain. Check Keychain access permissions."
-                                    }
+                                    saveBYOKKey(kind)
                                 }
                                 .buttonStyle(SummonPrimaryButtonStyle(compact: true))
                                 .disabled((draftKeys[kind] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
                                 if configured {
+                                    Button(testingProvider == kind ? "Testing…" : "Test") {
+                                        runBYOKTest(kind)
+                                    }
+                                    .buttonStyle(SummonSecondaryButtonStyle(compact: true))
+                                    .disabled(testingProvider != nil)
+
                                     Button("Remove", role: .destructive) {
                                         registry.removeAPIKey(for: kind)
-                                        statusBanner = "Removed \(kind.displayName) key from Keychain."
+                                        setBanner("Removed \(kind.displayName) key from Keychain.", isError: false)
                                     }
                                     .buttonStyle(SummonDestructiveButtonStyle(compact: true))
                                 }
@@ -214,9 +224,9 @@ struct AISettingsTabView: View {
                                 .textFieldStyle(.plain)
                                 .font(LumenFontRegistry.monoFont(size: 11.5, weight: .regular))
                                 .summonInputWell(horizontalPadding: 8, verticalPadding: 5)
+                                .onSubmit { applyCustomOpenAIURL() }
                             Button("Apply") {
-                                registry.updateCustomOpenAIBaseURL(customOpenAIURLInput)
-                                statusBanner = "Updated custom OpenAI-compatible base URL."
+                                applyCustomOpenAIURL()
                             }
                             .buttonStyle(SummonSecondaryButtonStyle(compact: true))
                         }
@@ -260,20 +270,30 @@ struct AISettingsTabView: View {
                                 .textFieldStyle(.plain)
                                 .font(LumenFontRegistry.monoFont(size: 11.5, weight: .regular))
                                 .summonInputWell(horizontalPadding: 8, verticalPadding: 5)
-                            Button("Detect Models") {
-                                registry.updateOllamaBaseURL(ollamaURLInput)
-                                Task { await registry.refreshAll(customProfiles: store.customCLIAgents) }
+                                .onSubmit { detectOllamaModels() }
+                            Button(registry.isRefreshing ? "Scanning…" : "Detect Models") {
+                                detectOllamaModels()
                             }
                             .buttonStyle(SummonSecondaryButtonStyle(compact: true))
+                            .disabled(registry.isRefreshing)
                         }
-                        if registry.ollamaModels.isEmpty {
-                            Text("No local Ollama models detected at \(registry.ollamaBaseURL).")
-                                .font(LumenFontRegistry.uiFont(size: 11.5))
-                                .foregroundStyle(theme.textSecondary)
-                        } else {
-                            Text("Detected models: \(registry.ollamaModels.joined(separator: ", "))")
+                        switch registry.ollamaProbeStatus {
+                        case .connected(let models):
+                            Text("Detected models: \(models.joined(separator: ", "))")
                                 .font(LumenFontRegistry.monoFont(size: 11, weight: .medium))
                                 .foregroundStyle(.green)
+                        case .connectedNoModels:
+                            Text("Ollama is running at \(registry.ollamaBaseURL), but no models are pulled yet. Run `ollama pull llama3.2` in Terminal.")
+                                .font(LumenFontRegistry.uiFont(size: 11.5))
+                                .foregroundStyle(.orange)
+                        case .unreachable(let reason):
+                            Text(reason)
+                                .font(LumenFontRegistry.uiFont(size: 11.5))
+                                .foregroundStyle(theme.textSecondary)
+                        case .notChecked:
+                            Text("Click Detect Models to scan \(registry.ollamaBaseURL).")
+                                .font(LumenFontRegistry.uiFont(size: 11.5))
+                                .foregroundStyle(theme.textSecondary)
                         }
                     }
                 }
@@ -371,6 +391,57 @@ struct AISettingsTabView: View {
         Task { await registry.refreshAll(customProfiles: store.customCLIAgents) }
     }
 
+    private func setBanner(_ message: String, isError: Bool) {
+        statusBanner = message
+        statusBannerIsError = isError
+    }
+
+    private func saveBYOKKey(_ kind: BYOKProviderKind) {
+        let val = (draftKeys[kind] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !val.isEmpty else { return }
+        if registry.saveAPIKey(val, for: kind) {
+            draftKeys[kind] = ""
+            setBanner("Saved \(kind.displayName) API key in macOS Keychain.", isError: false)
+        } else {
+            setBanner("Could not save \(kind.displayName) key to macOS Keychain. Check Keychain access permissions.", isError: true)
+        }
+    }
+
+    private func runBYOKTest(_ kind: BYOKProviderKind) {
+        guard testingProvider == nil else { return }
+        testingProvider = kind
+        Task {
+            let result = await registry.testBYOKConnection(for: kind)
+            testingProvider = nil
+            switch result {
+            case .success(let message):
+                setBanner(message, isError: false)
+            case .failure(let error):
+                setBanner(error.localizedDescription, isError: true)
+            }
+        }
+    }
+
+    private func applyCustomOpenAIURL() {
+        switch registry.updateCustomOpenAIBaseURL(customOpenAIURLInput) {
+        case .success(let normalized):
+            customOpenAIURLInput = normalized
+            setBanner("Updated custom OpenAI-compatible base URL to \(normalized).", isError: false)
+        case .failure(let error):
+            setBanner(error.localizedDescription, isError: true)
+        }
+    }
+
+    private func detectOllamaModels() {
+        switch registry.updateOllamaBaseURL(ollamaURLInput) {
+        case .success(let normalized):
+            ollamaURLInput = normalized
+            Task { await registry.refreshAll(customProfiles: store.customCLIAgents) }
+        case .failure(let error):
+            setBanner(error.localizedDescription, isError: true)
+        }
+    }
+
     #if DIRECT_DISTRIBUTION
     /// Opens an interactive Terminal window via a temporary executable `.command` file (no AppleEvents/osascript
     /// entitlement required under Hardened Runtime). Falls back to copying the command if Terminal launch fails.
@@ -391,16 +462,18 @@ struct AISettingsTabView: View {
             try scriptBody.write(to: scriptURL, atomically: true, encoding: .utf8)
             try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: scriptURL.path)
             if NSWorkspace.shared.open(scriptURL) {
-                statusBanner = "Opened Terminal to complete `\(command)`. Click Refresh when signed in."
+                setBanner("Opened Terminal to complete `\(command)`. Click Refresh when signed in.", isError: false)
             } else {
+                try? FileManager.default.removeItem(at: scriptURL)
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(command, forType: .string)
-                statusBanner = "Could not open Terminal automatically. Copied `\(command)` to clipboard."
+                setBanner("Could not open Terminal automatically. Copied `\(command)` to clipboard.", isError: true)
             }
         } catch {
+            try? FileManager.default.removeItem(at: scriptURL)
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(command, forType: .string)
-            statusBanner = "Could not launch Terminal (\(error.localizedDescription)). Copied `\(command)` to clipboard."
+            setBanner("Could not launch Terminal (\(error.localizedDescription)). Copied `\(command)` to clipboard.", isError: true)
         }
     }
     #endif

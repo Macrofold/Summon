@@ -33,7 +33,6 @@
     "name": "life-field",
     "tool": "Built-in image_gen",
     "prompt": "Use case: photorealistic-natural. Asset type: premium desktop wallpaper behind one large app window on the Summon marketing site. A tranquil sunny meadow with a magnificent mature oak tree and a simple wooden rope swing hanging from a low branch, a warm late-afternoon summer day. Landscape 2480 x 1560 or similar wide 16:10. Composition is crucial: the large oak trunk and hanging swing are both visible within the far LEFT 14 percent of the image; the crown stretches gently across the TOP edge; soft grasses and a few small sunlit wildflowers at the BOTTOM outer edge; distant soft meadow at right. Central 75 percent is calm open softly lit pale sky and softly defocused grassland, deliberately low detail because a large opaque app window will cover that area. Refined natural colour, soft golden greens, peaceful warm light, authentic photographic atmosphere, no exaggerated HDR. No people, buildings, text, logos, UI, watermarks, border or computer mockup. One seamless full-bleed photograph-like wallpaper, not a collage.",
-    "master": "/Users/mzw/.codex/generated_images/01a241e0-d009-7113-9583-758a9aba2dc4/exec-649f141b-b117-4842-a306-02b907ad09ab.png",
     "files": [
       "assets/wallpapers/life-field-768.avif",
       "assets/wallpapers/life-field-768.webp",
@@ -76,7 +75,6 @@
     "name": "writer-forest",
     "tool": "Built-in image_gen",
     "prompt": "Use case: photorealistic-natural. Asset type: premium desktop wallpaper behind one large app window on the Summon marketing site. A quiet misty conifer forest, elegantly framed by TWO dark textured evergreen tree trunks at the extreme left and extreme right edges. Landscape 2480 x 1560 or similar wide 16:10. Each foreground trunk occupies only the outermost 10 percent on its own side, with fine evergreen branches reaching inward only along the top edge. Faraway conifers recede into luminous silver sage fog. Forest floor with restrained moss and ferns along bottom edges. The central 75 percent is mostly soft luminous mist with extremely faint trees because a large opaque app window will cover it. Peaceful literary atmosphere, deep green, silver, gentle cool natural light, realistic photography, no heavy grain, no stylized geometric shapes. No people, buildings, text, logos, UI, watermarks, border or computer mockup. One seamless full-bleed wallpaper, not a collage.",
-    "master": "/Users/mzw/.codex/generated_images/01a241e0-d009-7113-9583-758a9aba2dc4/exec-1f8b3699-6bde-48e5-a715-923e24460de9.png",
     "files": [
       "assets/wallpapers/writer-forest-768.avif",
       "assets/wallpapers/writer-forest-768.webp",
@@ -119,7 +117,6 @@
     "name": "designer-house",
     "tool": "Built-in image_gen",
     "prompt": "Use case: photorealistic-natural. Asset type: refined architectural desktop wallpaper behind one large app window on the Summon marketing site. A minimalist white modern house beside a long reflecting pool at golden hour, photographed like a beautiful architectural magazine. Landscape 2480 x 1560 or similar wide 16:10. Composition deliberately places the legible white house facade, horizontal eaves and glass wall along the far RIGHT 16 percent; a sunlit pale limestone wall and one quiet olive branch frame the far LEFT edge; thin strips of reflecting pool water and golden reflections span the BOTTOM 12 percent; warm pale sky at top. Central 70 percent is a very quiet pale wall and soft sky, low contrast and low detail because a large opaque desktop app window will cover it. The white architecture and reflective water must remain recognizable in the exposed side and bottom margins. Creamy white, honey sunlight, subtle blue water, elegant restrained natural materials. No people, cars, furniture clutter, text, logos, UI, watermarks, border or computer mockup. One seamless full-bleed photograph-like wallpaper.",
-    "master": "/Users/mzw/.codex/generated_images/01a241e0-d009-7113-9583-758a9aba2dc4/exec-0384f592-a46a-4a1e-9ec2-25e4e9624b09.png",
     "files": [
       "assets/wallpapers/designer-house-768.avif",
       "assets/wallpapers/designer-house-768.webp",
@@ -162,7 +159,6 @@
     "name": "gamer-rpg",
     "tool": "Built-in image_gen",
     "prompt": "Use case: stylized-concept. Asset type: full-screen third-person RPG gameplay scene behind floating cards on a website. Create an ORIGINAL in-game screenshot-like scene with the grounded medieval dark-fantasy mood of Dragon Age Origins, but no copied characters, symbols, locations, logos or UI. Landscape 2480 x 1560 or similar wide 16:10. Third-person gameplay camera a little above and behind an adult armored adventurer, whole body visible at lower center-right, facing away from us, wearing worn practical plate and leather armour with a sword on their back. The character travels along a cobblestone path through a weathered stone gateway into an ancient forest fortress. Mossy ruined stone masonry to both sides, towering trees, smoky mist, distant castle towers, a few warm torchlights, muted desaturated evergreen and slate tones with amber light. Calm exploration rather than combat: no monsters, no violence, no gore. Clearly playable GAME CAMERA composition, not a cinematic close-up, no depth-of-field blur, not a desktop wallpaper abstract painting. Rich but restrained game-rendered environment, coherent realistic proportions, believable classic dark-fantasy RPG art direction. The path remains legible around the character; side architecture and torchlit edges carry the atmosphere when floating cards partially cover the scene. Image fills the entire game screen edge-to-edge with NO app window chrome, no desktop menu, no borders, no letters or numbers, no text, no HUD, no watermark. We add accessible HTML interface elements separately.",
-    "master": "/Users/mzw/.codex/generated_images/01a241e0-d009-7113-9583-758a9aba2dc4/exec-20b29c62-0dfc-44e5-bfba-9815bc44d97d.png",
     "files": [
       "assets/wallpapers/gamer-rpg-768.avif",
       "assets/wallpapers/gamer-rpg-768.webp",

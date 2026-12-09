@@ -152,7 +152,8 @@ export interface MacroPayload {
 export type AITaskNotifyMode = 'off' | 'finished_or_input' | 'input_only';
 export type AITaskDeliveryMode = 'save_in_card' | 'open_window_live' | 'auto_copy_paste';
 export type AITaskWorktreeMode = 'direct' | 'isolated_worktree';
-export type AITaskPermissionMode = 'interactive' | 'auto_edit' | 'autonomous_in_worktree';
+export type AITaskPermissionMode = 'interactive' | 'auto_edit' | 'autonomous_in_worktree' | 'auto' | 'plan';
+export type AIReasoningEffort = 'default' | 'low' | 'medium' | 'high' | 'max';
 
 export interface AITaskPayload {
   providerId: string;
@@ -171,6 +172,7 @@ export interface AITaskPayload {
   copyUntrackedEnv: boolean;
   setupCommand: string;
   permissionMode: AITaskPermissionMode;
+  reasoningEffort?: AIReasoningEffort;
   expandedFrame?: StoredRect | null;
 }
 
@@ -184,6 +186,9 @@ export interface AIChatPayload {
   baseBranch: string;
   copyUntrackedEnv: boolean;
   initialPrompt: string;
+  systemInstructions?: string;
+  permissionMode?: AITaskPermissionMode;
+  reasoningEffort?: AIReasoningEffort;
   notifyOnIdlePrompt: boolean;
   expandedFrame?: StoredRect | null;
 }
@@ -292,7 +297,7 @@ export const CARD_TYPE_META: Record<CardType, CardTypeMeta> = {
   snippet: {
     id: 'snippet',
     displayName: 'Snippet',
-    subtitle: 'Composable text snippet with live @ references, {{variables}}, and 1-click paste',
+    subtitle: 'Composable text snippet with live @ references, {{variables}}, and 1-click copy',
     badgeIconName: 'doc.on.doc',
     defaultTitle: 'Untitled Snippet',
     searchKeywords: 'snippet copy paste text prompt template note variable merge tag',
@@ -370,6 +375,15 @@ export const CARD_TYPE_META: Record<CardType, CardTypeMeta> = {
     searchKeywords: 'ai chat claude code codex interactive agent cli repl',
   },
 };
+
+/**
+ * Canonical non-empty display title for any card, falling back to its card-type display name
+ * when the user leaves the optional title blank.
+ */
+export function cardDisplayTitle(card: Pick<Card, 'title' | 'cardType'>): string {
+  const trimmed = card.title.trim();
+  return trimmed.length > 0 ? trimmed : CARD_TYPE_META[card.cardType].displayName;
+}
 
 export type LabelMode = 'text' | 'icon' | 'image';
 
@@ -752,6 +766,10 @@ export function canonicalizeAIProviderId(raw: string | null | undefined): string
       return 'agent:codex';
     case 'gemini':
       return 'agent:gemini';
+    case 'grok':
+    case 'grok-cli':
+    case 'xai':
+      return 'agent:grok';
     case 'opencode':
       return 'agent:opencode';
     default:

@@ -435,7 +435,12 @@ public enum AITaskDeliveryMode: String, Codable, CaseIterable, Hashable, Sendabl
         switch self {
         case .saveInCard: return "Save in Card (Background)"
         case .openWindowLive: return "Open Result Window Live"
-        case .autoCopyPaste: return "Copy / Auto-Paste When Done"
+        case .autoCopyPaste:
+            #if DIRECT_DISTRIBUTION
+            return "Copy / Auto-Paste When Done"
+            #else
+            return "Copy When Done"
+            #endif
         }
     }
 }

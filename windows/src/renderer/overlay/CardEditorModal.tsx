@@ -7,11 +7,11 @@ import {
   PRESET_THEME_DEFAULT,
   isLowContrast,
 } from '../../shared/colorPalette';
-import { adaptedEditorFrame, clampedDragOrigin } from '../../shared/geometryAdapter';
+import { adaptedEditorFrame, clampedSnappedOrigin } from '../../shared/geometryAdapter';
 import { resolveCardColorsForTheme } from '../../shared/themes';
 import { ResolvedTerminalConfigResponse } from '../../shared/ipcContract';
 import { AvailableShellInfo, normalizeForStorage } from '../../shared/terminalPathNormalizer';
-import { CARD_TYPE_META, LabelMode, StoredRect } from '../../shared/types';
+import { CARD_TYPE_META, LabelMode, StoredRect, cardDisplayTitle } from '../../shared/types';
 import { IconGlyph, SymbolPicker } from '../components/IconGlyph';
 import { CardVersionHistoryList } from '../components/SyncAndHistoryViews';
 import { getSortedBacklinksForCard, useCanvasStore } from '../store/useCanvasStore';
@@ -28,6 +28,9 @@ export const CardEditorModal: React.FC = () => {
   const backlinksByTarget = useCanvasStore((s) => s.backlinksByTarget);
   const usableSize = useCanvasStore((s) => s.usableSize);
   const storedEditorFrame = useCanvasStore((s) => s.settings.editorFrame);
+  const activeEditorAnchorFrame = useCanvasStore((s) => s.activeEditorAnchorFrame);
+  const clearActiveEditorAnchorFrame = useCanvasStore((s) => s.clearActiveEditorAnchorFrame);
+  const setActiveSnapGuide = useCanvasStore((s) => s.setActiveSnapGuide);
   const drafts = useCanvasStore((s) => s.local.drafts);
   const localOverride = useCanvasStore((s) =>
     s.editingCardId ? s.local.cardLocalOverrides[s.editingCardId] : undefined
@@ -50,7 +53,9 @@ export const CardEditorModal: React.FC = () => {
   const pendingCommitFrameRef = useRef<StoredRect | null>(null);
   const snippetInsertTextRef = useRef<((text: string) => void) | null>(null);
   const [titleInput, setTitleInput] = useState('');
+  const titleFocusedRef = useRef(false);
   const [symbolPickerOpen, setSymbolPickerOpen] = useState(false);
+  const [appearanceExpanded, setAppearanceExpanded] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [availableShells, setAvailableShells] = useState<AvailableShellInfo[]>([]);
   const [termResolution, setTermResolution] = useState<ResolvedTerminalConfigResponse | null>(null);
@@ -71,12 +76,14 @@ export const CardEditorModal: React.FC = () => {
     const draft = drafts.find((d) => d.cardId === card.id);
     setTitleInput(draft?.unfinishedTitle ?? card.title);
     setSymbolPickerOpen(false);
+    setAppearanceExpanded(false);
     setHistoryOpen(false);
   }, [card?.id]);
 
   // Keep title input aligned when card title changes externally (cloud sync pull or Version History restore)
+  // without clobbering fast local keystrokes while the Title field has focus.
   useEffect(() => {
-    if (!card) return;
+    if (!card || titleFocusedRef.current) return;
     const hasDraft = drafts.some((d) => d.cardId === card.id);
     if (!hasDraft) {
       setTitleInput((prev) => (prev === card.title ? prev : card.title));
@@ -85,11 +92,20 @@ export const CardEditorModal: React.FC = () => {
 
   // Fetch installed shells once per opened Terminal card (cached 30 s & async in Main)
   useEffect(() => {
-    if (card?.cardType !== 'terminal') return;
+    if (card?.cardType !== 'terminal') {
+      setTermResolution(null);
+      lastResolvedCardIdRef.current = null;
+      return;
+    }
     let cancelled = false;
-    void window.summon.termListShells().then((shells) => {
-      if (!cancelled) setAvailableShells(shells);
-    });
+    void window.summon
+      .termListShells()
+      .then((shells) => {
+        if (!cancelled) setAvailableShells(shells);
+      })
+      .catch(() => {
+        if (!cancelled) setAvailableShells([]);
+      });
     return () => {
       cancelled = true;
     };
@@ -135,7 +151,7 @@ export const CardEditorModal: React.FC = () => {
     return getSortedBacklinksForCard(card.id, backlinksByTarget, cardsById);
   }, [card, backlinksByTarget, cardsById]);
 
-  const adapted = adaptedEditorFrame(storedEditorFrame, usableSize);
+  const adapted = adaptedEditorFrame(activeEditorAnchorFrame ?? storedEditorFrame, usableSize);
 
   useEffect(() => {
     const pending = pendingCommitFrameRef.current;
@@ -156,26 +172,10 @@ export const CardEditorModal: React.FC = () => {
   const activeFrame = liveFrame ?? adapted;
   const resolvedColors = resolveCardColorsForTheme(card, resolvedTheme);
   const lowContrast = isLowContrast(resolvedColors.foregroundHex, resolvedColors.backgroundHex);
-  const optionalTitle =
-    card.cardType === 'scratchpad' || card.cardType === 'checklist' || card.cardType === 'file_board';
-  const titleInvalid = !optionalTitle && titleInput.trim().length === 0;
 
   const handleTitleChange = (val: string) => {
     setTitleInput(val);
-    if (!optionalTitle && val.trim().length === 0) {
-      void mutate({
-        type: 'setDraft',
-        draft: {
-          cardId: card.id,
-          profileId: card.profileId,
-          unfinishedTitle: val,
-          updatedAt: new Date().toISOString(),
-        },
-      });
-    } else {
-      // Main WorkspaceController.updateCard clears any unfinished draft atomically with the title update.
-      void mutate({ type: 'updateCard', cardId: card.id, patch: { title: val } });
-    }
+    void mutate({ type: 'updateCard', cardId: card.id, patch: { title: val } });
   };
 
   const handlePickImage = async () => {
@@ -236,16 +236,20 @@ export const CardEditorModal: React.FC = () => {
   const moveDrag = (e: React.PointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current;
     if (!drag) return;
-    const clamped = clampedDragOrigin(
+    const shouldSnap = !(useCanvasStore.getState().shiftHeld || e.shiftKey);
+    const clamped = clampedSnappedOrigin(
       {
         x: drag.originX + (e.clientX - drag.startX),
         y: drag.originY + (e.clientY - drag.startY),
       },
       { width: drag.width, height: drag.height },
-      usableSize
+      usableSize,
+      shouldSnap,
+      12
     );
     const next: StoredRect = { x: clamped.x, y: clamped.y, width: drag.width, height: drag.height };
     drag.latest = next;
+    setActiveSnapGuide(shouldSnap ? { x: next.x, y: next.y } : null);
     // GPU-only DOM transform during drag (0 React reconciliations per pixel!)
     if (panelElRef.current) {
       panelElRef.current.style.transform = `translate3d(${next.x}px, ${next.y}px, 0)`;
@@ -256,15 +260,23 @@ export const CardEditorModal: React.FC = () => {
     const drag = dragRef.current;
     if (!drag) return;
     dragRef.current = null;
+    setActiveSnapGuide(null);
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
     } catch {
       // Ignore
     }
     if (drag.latest) {
-      pendingCommitFrameRef.current = drag.latest;
-      setLiveFrame(drag.latest);
-      void mutate({ type: 'updatePortableSettings', patch: { editorFrame: drag.latest } });
+      const committed = drag.latest;
+      clearActiveEditorAnchorFrame();
+      pendingCommitFrameRef.current = committed;
+      setLiveFrame(committed);
+      void mutate({ type: 'updatePortableSettings', patch: { editorFrame: committed } }).then((res) => {
+        if (!res.ok && pendingCommitFrameRef.current === committed) {
+          pendingCommitFrameRef.current = null;
+          setLiveFrame(null);
+        }
+      });
     } else {
       setLiveFrame(null);
     }
@@ -273,6 +285,7 @@ export const CardEditorModal: React.FC = () => {
   const cancelDrag = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragRef.current) return;
     dragRef.current = null;
+    setActiveSnapGuide(null);
     if (panelElRef.current) {
       panelElRef.current.style.transform = `translate3d(${adapted.x}px, ${adapted.y}px, 0)`;
     }
@@ -373,20 +386,20 @@ export const CardEditorModal: React.FC = () => {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
-              {optionalTitle ? 'Title (optional)' : 'Title'}
+              Title (optional)
             </span>
             <input
               className="summon-input"
               value={titleInput}
+              onFocus={() => {
+                titleFocusedRef.current = true;
+              }}
+              onBlur={() => {
+                titleFocusedRef.current = false;
+              }}
               onChange={(e) => handleTitleChange(e.target.value)}
-              placeholder={optionalTitle ? 'Optional card title…' : 'Required card title…'}
-              style={{ borderColor: titleInvalid ? '#ef4444' : undefined }}
+              placeholder={`Optional title (defaults to ${CARD_TYPE_META[card.cardType].displayName} in lists)…`}
             />
-            {titleInvalid && (
-              <span style={{ fontSize: 11, color: '#f87171' }}>
-                Title cannot be empty — saved draft preserved locally until you enter a title.
-              </span>
-            )}
           </label>
 
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -464,21 +477,6 @@ export const CardEditorModal: React.FC = () => {
                   </button>
                 )
               )}
-              <label style={{ display: 'flex', alignItems: 'center', gap: 4, marginLeft: 'auto', cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={Boolean((card.typePayload as { disablePlaceholders?: boolean } | null)?.disablePlaceholders)}
-                  onChange={(e) => {
-                    const prev = (card.typePayload ?? {}) as Record<string, unknown>;
-                    void mutate({
-                      type: 'updateCard',
-                      cardId: card.id,
-                      patch: { typePayload: { ...prev, disablePlaceholders: e.target.checked } as typeof card.typePayload },
-                    });
-                  }}
-                />
-                Disable {'{{…}}'}
-              </label>
             </div>
 
             {backlinks.length > 0 && (
@@ -506,7 +504,7 @@ export const CardEditorModal: React.FC = () => {
                       onMouseLeave={() => setHighlightedCardId(null)}
                       onClick={() => openCardEditor(entry.parentCard.id, { caretPos: 1 })}
                     >
-                      {entry.parentCard.title}
+                      {cardDisplayTitle(entry.parentCard)}
                       {entry.occurrenceCount > 1 ? ` ×${entry.occurrenceCount}` : ''}
                     </button>
                   ))}
@@ -718,16 +716,90 @@ export const CardEditorModal: React.FC = () => {
           card.cardType === 'launcher' ||
           card.cardType === 'macro') && <WorkbenchCardEditorPanel card={card} />}
 
-        {/* Visual Label & Colors Section */}
+        {(card.cardType === 'ai_task' || card.cardType === 'ai_chat') && <AICardEditorPanel card={card} />}
+
+        {/* Shared Dynamic Placeholder Behavior Options (Snippet, Terminal, Browser, Launcher, AI Task, AI Chat, Macro) */}
+        {(card.cardType === 'snippet' ||
+          card.cardType === 'terminal' ||
+          card.cardType === 'browser' ||
+          card.cardType === 'launcher' ||
+          card.cardType === 'ai_task' ||
+          card.cardType === 'ai_chat' ||
+          card.cardType === 'macro') && (
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: 12,
+              padding: '7px 10px',
+              borderRadius: 8,
+              background: 'var(--bg-subtle)',
+              fontSize: 11.5,
+            }}
+          >
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={Boolean((card.typePayload as { disablePlaceholders?: boolean } | null)?.disablePlaceholders)}
+                onChange={(e) => {
+                  const prev = (card.typePayload ?? {}) as Record<string, unknown>;
+                  void mutate({
+                    type: 'updateCard',
+                    cardId: card.id,
+                    patch: { typePayload: { ...prev, disablePlaceholders: e.target.checked } as typeof card.typePayload },
+                  });
+                }}
+              />
+              Disable {'{{…}}'} placeholders
+            </label>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={(card.typePayload as { rememberLastUsedInputs?: boolean } | null)?.rememberLastUsedInputs !== false}
+                onChange={(e) => {
+                  const prev = (card.typePayload ?? {}) as Record<string, unknown>;
+                  void mutate({
+                    type: 'updateCard',
+                    cardId: card.id,
+                    patch: { typePayload: { ...prev, rememberLastUsedInputs: e.target.checked } as typeof card.typePayload },
+                  });
+                }}
+              />
+              Remember last-used placeholder inputs
+            </label>
+          </div>
+        )}
+
+        {/* Visual Label & Colors Section (collapsed by default so editing stays calm & focused) */}
         <div
           style={{
             borderTop: '1px solid var(--border)',
-            paddingTop: 12,
+            paddingTop: 10,
             display: 'flex',
             flexDirection: 'column',
             gap: 10,
           }}
         >
+          <button
+            type="button"
+            className="summon-btn"
+            style={{
+              justifyContent: 'space-between',
+              padding: '5px 9px',
+              fontSize: 12,
+              background: 'var(--bg-subtle)',
+            }}
+            onClick={() => setAppearanceExpanded((o) => !o)}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
+              <IconGlyph lucideName="Palette" size={13} />
+              Appearance (Label &amp; Colors)
+            </span>
+            <IconGlyph lucideName={appearanceExpanded ? 'ChevronUp' : 'ChevronDown'} size={13} />
+          </button>
+
+          {appearanceExpanded && (
+            <>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
             <div style={{ display: 'flex', gap: 5 }}>
               {(['text', 'icon', 'image'] as LabelMode[]).map((mode) => (
@@ -937,9 +1009,9 @@ export const CardEditorModal: React.FC = () => {
               Low text contrast (&lt; 4.5:1 WCAG AA). Consider choosing a darker ink or lighter background.
             </div>
           )}
+            </>
+          )}
         </div>
-
-        {(card.cardType === 'ai_task' || card.cardType === 'ai_chat') && <AICardEditorPanel card={card} />}
 
         {/* Version History (Collapsible) */}
         <div
@@ -963,10 +1035,12 @@ export const CardEditorModal: React.FC = () => {
           {historyOpen && (
             <CardVersionHistoryList
               cardId={card.id}
+              currentCard={card}
+              cardsById={cardsById}
               onRestored={() => {
                 const refreshed = useCanvasStore.getState().cardsById[card.id];
                 if (refreshed) setTitleInput(refreshed.title);
-                showToast(`Restored previous version of “${card.title}”.`, 'info');
+                showToast(`Restored previous version of “${cardDisplayTitle(refreshed ?? card)}”.`, 'info');
               }}
             />
           )}
@@ -989,12 +1063,7 @@ export const CardEditorModal: React.FC = () => {
           type="button"
           className="summon-btn danger"
           onClick={() => {
-            if (backlinks.length > 0) {
-              setDeleteConfirmCardId(card.id);
-            } else {
-              void mutate({ type: 'deleteCard', cardId: card.id, forceRemoveReferences: false });
-              closeCardEditor();
-            }
+            setDeleteConfirmCardId(card.id);
           }}
         >
           Delete Card
@@ -1013,9 +1082,15 @@ export const CardEditorModal: React.FC = () => {
         usableSize={usableSize}
         onResizePreview={(next) => setLiveFrame(next)}
         onResizeCommit={(final) => {
+          clearActiveEditorAnchorFrame();
           pendingCommitFrameRef.current = final;
           setLiveFrame(final);
-          void mutate({ type: 'updatePortableSettings', patch: { editorFrame: final } });
+          void mutate({ type: 'updatePortableSettings', patch: { editorFrame: final } }).then((res) => {
+            if (!res.ok && pendingCommitFrameRef.current === final) {
+              pendingCommitFrameRef.current = null;
+              setLiveFrame(null);
+            }
+          });
         }}
       />
     </div>

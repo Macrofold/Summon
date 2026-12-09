@@ -44,7 +44,7 @@ public final class InlineFillerSession: Identifiable {
         onCancel: @escaping () -> Void
     ) {
         self.cardId = card.id
-        self.cardTitle = card.title
+        self.cardTitle = card.displayTitle
         self.cardType = card.cardType
         self.document = document
         self.context = context

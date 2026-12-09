@@ -80,7 +80,8 @@ export class WindowsGitWorktreeManager {
     const baseCommitSHA = (await this.runGit(topLevel, ['rev-parse', resolvedBase])).trim();
 
     const slug = slugifyWorktreeName(opts.cardTitle);
-    const ts = String(Math.floor(Date.now() / 1000) % 100_000);
+    const runShort = crypto.randomBytes(3).toString('hex');
+    const ts = `${Math.floor(Date.now() / 1000) % 100_000}-${runShort.slice(0, 4)}`;
     const pattern = opts.branchPattern?.trim() || 'summon/{slug}-{ts}';
     const branchName = pattern.replace(/\{slug\}/g, slug).replace(/\{ts\}/g, ts);
     if (!branchName || branchName.startsWith('-')) {
@@ -94,10 +95,9 @@ export class WindowsGitWorktreeManager {
 
     const repoSlug = slugifyWorktreeName(path.basename(topLevel));
     const cardShort = opts.cardId.replace(/-/g, '').slice(0, 8).toLowerCase();
-    const runShort = crypto.randomBytes(3).toString('hex');
     const targetPath = path.join(this.worktreesRootDir, `${repoSlug}-${cardShort}-${runShort}`);
 
-    fs.mkdirSync(this.worktreesRootDir, { recursive: true });
+    await fs.promises.mkdir(this.worktreesRootDir, { recursive: true });
     await this.runGit(topLevel, ['worktree', 'add', '-b', branchName, targetPath, resolvedBase]);
 
     const copiedEnvFiles =
@@ -108,7 +108,12 @@ export class WindowsGitWorktreeManager {
       const shell = process.platform === 'win32' ? 'powershell.exe' : '/bin/sh';
       const args = process.platform === 'win32' ? ['-NoProfile', '-Command', setup] : ['-lc', setup];
       try {
-        await execFileAsync(shell, args, { cwd: targetPath, timeout: 120_000 });
+        await execFileAsync(shell, args, {
+          cwd: targetPath,
+          timeout: 120_000,
+          windowsHide: true,
+          maxBuffer: 16 * 1024 * 1024,
+        });
       } catch (err) {
         // Roll back newly created worktree and branch so failed setup never leaves an orphan on disk
         try {
@@ -137,7 +142,7 @@ export class WindowsGitWorktreeManager {
   }
 
   public async inspectStatus(info: ManagedWorktreeInfo): Promise<WorktreeDirtyStatus> {
-    if (!fs.existsSync(info.worktreePath)) {
+    if (!(await pathExistsAsync(info.worktreePath))) {
       return { dirtyFiles: [], unmergedCommits: [], isClean: true };
     }
     let dirtyFiles: string[] = [];
@@ -206,21 +211,22 @@ export class WindowsGitWorktreeManager {
     if (!relative || relative.startsWith('..') || path.isAbsolute(relative) || relative.includes(path.sep)) {
       return { ok: false, error: 'Refused to remove a path outside Summon managed worktrees.' };
     }
-    if (!fs.existsSync(resolvedTarget)) {
+    if (!(await pathExistsAsync(resolvedTarget))) {
       return { ok: true };
     }
     // Best-effort git worktree prune via the worktree's `.git` gitdir pointer
     try {
       const gitFile = path.join(resolvedTarget, '.git');
-      if (fs.existsSync(gitFile) && fs.statSync(gitFile).isFile()) {
-        const content = fs.readFileSync(gitFile, 'utf8');
+      const st = await fs.promises.stat(gitFile).catch(() => null);
+      if (st?.isFile()) {
+        const content = await fs.promises.readFile(gitFile, 'utf8');
         const match = /^gitdir:\s*(.+)$/im.exec(content);
         if (match) {
           const gitDir = path.resolve(resolvedTarget, match[1].trim());
           // Worktree gitdir lives at `<repo>/.git/worktrees/<name>`
           const repoGitDir = path.resolve(gitDir, '..', '..');
           const repoRoot = path.dirname(repoGitDir);
-          if (fs.existsSync(repoRoot)) {
+          if (await pathExistsAsync(repoRoot)) {
             await this.runGit(repoRoot, ['worktree', 'remove', '--force', resolvedTarget]).catch(() => undefined);
           }
         }
@@ -229,9 +235,7 @@ export class WindowsGitWorktreeManager {
       // Fall through to filesystem cleanup
     }
     try {
-      if (fs.existsSync(resolvedTarget)) {
-        fs.rmSync(resolvedTarget, { recursive: true, force: true });
-      }
+      await fs.promises.rm(resolvedTarget, { recursive: true, force: true });
       return { ok: true };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -242,7 +246,7 @@ export class WindowsGitWorktreeManager {
     const copied: string[] = [];
     let entries: fs.Dirent[] = [];
     try {
-      entries = fs.readdirSync(repoRoot, { withFileTypes: true });
+      entries = await fs.promises.readdir(repoRoot, { withFileTypes: true });
     } catch {
       return [];
     }
@@ -261,11 +265,11 @@ export class WindowsGitWorktreeManager {
       const dst = path.join(dstPath, ent.name);
       try {
         // Refuse symlinks so a crafted `.env` symlink cannot exfiltrate files outside the repository.
-        const lst = fs.lstatSync(src);
+        const lst = await fs.promises.lstat(src);
         if (lst.isSymbolicLink() || !lst.isFile()) continue;
-        fs.copyFileSync(src, dst);
+        await fs.promises.copyFile(src, dst);
         try {
-          fs.chmodSync(dst, 0o600);
+          await fs.promises.chmod(dst, 0o600);
         } catch {
           // Windows NTFS ACLs ignore POSIX chmod
         }
@@ -278,7 +282,20 @@ export class WindowsGitWorktreeManager {
   }
 
   private async runGit(cwd: string, args: string[]): Promise<string> {
-    const { stdout } = await execFileAsync('git', ['-C', cwd, ...args], { timeout: 30_000 });
+    const { stdout } = await execFileAsync('git', ['-C', cwd, ...args], {
+      timeout: 30_000,
+      windowsHide: true,
+      maxBuffer: 16 * 1024 * 1024,
+    });
     return stdout;
+  }
+}
+
+async function pathExistsAsync(target: string): Promise<boolean> {
+  try {
+    await fs.promises.access(target);
+    return true;
+  } catch {
+    return false;
   }
 }

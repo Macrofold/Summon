@@ -374,6 +374,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         }
 
         if let existing = settingsWindow {
+            store.isSettingsWindowVisible = true
             applyAppAppearance(store.settings.appearancePreference)
             existing.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
@@ -393,9 +394,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         window.delegate = self
 
         self.settingsWindow = window
+        store.isSettingsWindowVisible = true
         applyAppAppearance(store.settings.appearancePreference)
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if let closedWindow = notification.object as? NSWindow, closedWindow === settingsWindow {
+            store?.isSettingsWindowVisible = false
+        }
     }
 
     // MARK: - Standard Main Menu (Guarantees Cmd+C/V/X/Z/A work inside LSUIElement nonactivatingPanel!)

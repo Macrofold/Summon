@@ -43,9 +43,29 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
   const commitZoneDrag = useCanvasStore((s) => s.commitZoneDrag);
   const toggleZoneMinimized = useCanvasStore((s) => s.toggleZoneMinimized);
   const mutate = useCanvasStore((s) => s.mutate);
-  const termStates = useCanvasStore((s) => s.terminalStatesByCardId);
-  const browserStates = useCanvasStore((s) => s.browserStatesByCardId);
-  const aiBadges = useCanvasStore((s) => s.aiBadgeByCardId);
+  const setActiveSnapGuide = useCanvasStore((s) => s.setActiveSnapGuide);
+  const shouldStartInlineRename = useCanvasStore((s) => s.pendingInlineRenameZoneId === zone.id);
+  const clearPendingInlineRenameZone = useCanvasStore((s) => s.clearPendingInlineRenameZone);
+  // Single primitive aggregate-status selector scoped to this zone's members avoids
+  // re-rendering unrelated zones on every terminal/browser/AI tick across the workspace.
+  const aggregateStatus = useCanvasStore((s): 'idle' | 'running' | 'needsInput' => {
+    const ids = zone.isMinimized
+      ? zone.minimizedCardIds
+      : (s.zoneMemberCardIdsByZoneId[zone.id] ?? EMPTY_MEMBER_IDS);
+    let hasRunning = false;
+    for (const cid of ids) {
+      const badge = s.aiBadgeByCardId[cid];
+      if (badge === 'needsInput') return 'needsInput';
+      if (
+        badge === 'running' ||
+        s.terminalStatesByCardId[cid]?.running ||
+        s.browserStatesByCardId[cid]?.isAlive
+      ) {
+        hasRunning = true;
+      }
+    }
+    return hasRunning ? 'running' : 'idle';
+  });
   const glowHex = useCanvasStore((s) => {
     const owner = s.profiles.find((p) => p.id === zone.profileId) ?? s.profiles.find((p) => p.id === s.activeProfileId);
     return owner?.themeSettings?.runningGlowColorHex ?? s.settings.runningGlowColorHex;
@@ -55,6 +75,14 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
   const pendingResizeRef = useRef<StoredRect | null>(null);
   const [editingTitle, setEditingTitle] = useState(false);
   const [draftTitle, setDraftTitle] = useState(zone.title);
+
+  useEffect(() => {
+    if (shouldStartInlineRename) {
+      clearPendingInlineRenameZone(zone.id);
+      setDraftTitle(zone.title);
+      setEditingTitle(true);
+    }
+  }, [clearPendingInlineRenameZone, shouldStartInlineRename, zone.id, zone.title]);
   const [tintMenuAnchor, setTintMenuAnchor] = useState<{ left: number; top: number } | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
@@ -88,17 +116,6 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
     dx: number;
     dy: number;
   } | null>(null);
-
-  const aggregateStatus = useMemo<'idle' | 'running' | 'needsInput'>(() => {
-    let hasRunning = false;
-    for (const cid of memberIds) {
-      if (aiBadges[cid] === 'needsInput') return 'needsInput';
-      if (aiBadges[cid] === 'running' || termStates[cid]?.running || browserStates[cid]?.isAlive) {
-        hasRunning = true;
-      }
-    }
-    return hasRunning ? 'running' : 'idle';
-  }, [memberIds, aiBadges, termStates, browserStates]);
 
   const stored = zone.isMinimized ? zone.collapsedFrame : zone.expandedFrame;
   const minSize = zone.isMinimized ? MIN_COLLAPSED_ZONE : MIN_EXPANDED_ZONE;
@@ -146,7 +163,7 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
   const onHeaderPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current;
     if (!drag) return;
-    const shift = e.shiftKey || useCanvasStore.getState().shiftHeld;
+    const shouldSnap = !(e.shiftKey || useCanvasStore.getState().shiftHeld);
     const rawOrigin = {
       x: baseFrame.x + (e.clientX - drag.startX),
       y: baseFrame.y + (e.clientY - drag.startY),
@@ -155,12 +172,13 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
       rawOrigin,
       { width: baseFrame.width, height: baseFrame.height },
       usableSize,
-      shift
+      shouldSnap
     );
     const dx = snapped.x - baseFrame.x;
     const dy = snapped.y - baseFrame.y;
     drag.dx = dx;
     drag.dy = dy;
+    setActiveSnapGuide(shouldSnap ? { x: snapped.x, y: snapped.y } : null);
     setActiveZoneDrag({
       zoneId: zone.id,
       memberCardIds: drag.memberIds,
@@ -173,6 +191,7 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
     const drag = dragRef.current;
     if (!drag) return;
     dragRef.current = null;
+    setActiveSnapGuide(null);
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
     } catch {
@@ -188,6 +207,7 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
   const onHeaderPointerCancel = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragRef.current) return;
     dragRef.current = null;
+    setActiveSnapGuide(null);
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
     } catch {
@@ -314,13 +334,13 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
             onChange={(e) => setDraftTitle(e.target.value)}
             onBlur={() => {
               setEditingTitle(false);
-              void mutate({ type: 'upsertZone', zone: { ...zone, title: draftTitle.trim() || 'Zone' } });
+              void mutate({ type: 'upsertZone', zone: { ...zone, title: draftTitle.trim() || zone.title || 'Zone' } });
             }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 e.stopPropagation();
                 setEditingTitle(false);
-                void mutate({ type: 'upsertZone', zone: { ...zone, title: draftTitle.trim() || 'Zone' } });
+                void mutate({ type: 'upsertZone', zone: { ...zone, title: draftTitle.trim() || zone.title || 'Zone' } });
               } else if (e.key === 'Escape') {
                 e.stopPropagation();
                 setDraftTitle(zone.title);
@@ -330,7 +350,7 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
             style={{
               fontSize: 11.5,
               fontWeight: 600,
-              width: 140,
+              width: Math.max(76, Math.min(200, frame.width - 110)),
               background: 'var(--bg-input)',
               color: 'var(--text-primary)',
               border: '1px solid var(--border)',

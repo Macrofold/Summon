@@ -30,6 +30,9 @@ struct SettingsView: View {
         .onAppear {
             hasAccessibilityAccess = AutoPasteService.hasAccessibilityPermission
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            hasAccessibilityAccess = AutoPasteService.hasAccessibilityPermission
+        }
     }
 }
 
@@ -40,6 +43,7 @@ private struct SettingsThemedContent: View {
     @Binding var hasAccessibilityAccess: Bool
     @State private var selectedTab: SettingsTab = .appearance
     @State private var isExportSheetOpen = false
+    @State private var isInspectingImport = false
     @State private var pendingImportPayload: ValidatedImportPayload?
     @State private var exchangeStatusMessage: String?
     @State private var exchangeErrorMessage: String?
@@ -130,6 +134,44 @@ private struct SettingsThemedContent: View {
         }
         .frame(minWidth: 720, idealWidth: 860, minHeight: 600, idealHeight: 720)
         .background(resolvedTheme.panelSurface)
+        .sheet(isPresented: $isExportSheetOpen) {
+            ExportWorkspaceSheet(
+                store: store,
+                scope: .workspace,
+                profileName: nil,
+                onCompleted: { msg in
+                    exchangeStatusMessage = msg
+                    exchangeErrorMessage = nil
+                },
+                onDismiss: {
+                    isExportSheetOpen = false
+                }
+            )
+            .applyAppTheme(store: store)
+        }
+        .sheet(isPresented: Binding(
+            get: { pendingImportPayload != nil },
+            set: { if !$0 && !store.isExchangeOperationBusy { pendingImportPayload = nil } }
+        )) {
+            if let payload = pendingImportPayload {
+                ImportPreviewSheet(
+                    store: store,
+                    payload: payload,
+                    onCompleted: { result in
+                        let cardWord = result.importedCardCount == 1 ? "card" : "cards"
+                        let imagePart = result.importedImageCount > 0
+                            ? " and \(result.importedImageCount) \(result.importedImageCount == 1 ? "image" : "images")"
+                            : ""
+                        exchangeStatusMessage = "Imported \(result.importedCardCount) \(cardWord)\(imagePart)."
+                        exchangeErrorMessage = nil
+                    },
+                    onDismiss: {
+                        pendingImportPayload = nil
+                    }
+                )
+                .applyAppTheme(store: store)
+            }
+        }
     }
 
     // MARK: - Shortcut Tab (§4.1)
@@ -152,6 +194,7 @@ private struct SettingsThemedContent: View {
 
                             ShortcutRecorderControl(
                                 shortcut: store.settings.shortcut,
+                                hotKeyManager: hotKeyManager,
                                 onRecorded: { newShortcut in
                                     store.updateShortcut(newShortcut)
                                 }
@@ -355,6 +398,11 @@ private struct SettingsThemedContent: View {
                         ))
                         .font(LumenFontRegistry.uiFont(size: 12.5, weight: .medium))
                         .toggleStyle(.switch)
+
+                        Text("Canvas tip: Cards, zones, and floating panels snap to the subtle 16-pt grid by default. Hold Shift while dragging or resizing for free placement.")
+                            .font(LumenFontRegistry.uiFont(size: 11.5))
+                            .foregroundStyle(resolvedTheme.textSecondary)
+                            .padding(.top, 2)
                     }
                 }
 
@@ -570,9 +618,10 @@ private struct SettingsThemedContent: View {
                             Button {
                                 beginImportFromSettings()
                             } label: {
-                                Label("Import…", systemImage: "square.and.arrow.down")
+                                Label(isInspectingImport ? "Inspecting…" : "Import…", systemImage: "square.and.arrow.down")
                             }
                             .buttonStyle(SummonSecondaryButtonStyle(compact: true))
+                            .disabled(isInspectingImport)
                         }
 
                         if let exchangeStatusMessage {
@@ -630,44 +679,6 @@ private struct SettingsThemedContent: View {
             }
             .padding(.bottom, 10)
         }
-        .sheet(isPresented: $isExportSheetOpen) {
-            ExportWorkspaceSheet(
-                store: store,
-                scope: .workspace,
-                profileName: nil,
-                onCompleted: { msg in
-                    exchangeStatusMessage = msg
-                    exchangeErrorMessage = nil
-                },
-                onDismiss: {
-                    isExportSheetOpen = false
-                }
-            )
-            .applyAppTheme(store: store)
-        }
-        .sheet(isPresented: Binding(
-            get: { pendingImportPayload != nil },
-            set: { if !$0 { pendingImportPayload = nil } }
-        )) {
-            if let payload = pendingImportPayload {
-                ImportPreviewSheet(
-                    store: store,
-                    payload: payload,
-                    onCompleted: { result in
-                        let cardWord = result.importedCardCount == 1 ? "card" : "cards"
-                        let imagePart = result.importedImageCount > 0
-                            ? " and \(result.importedImageCount) \(result.importedImageCount == 1 ? "image" : "images")"
-                            : ""
-                        exchangeStatusMessage = "Imported \(result.importedCardCount) \(cardWord)\(imagePart)."
-                        exchangeErrorMessage = nil
-                    },
-                    onDismiss: {
-                        pendingImportPayload = nil
-                    }
-                )
-                .applyAppTheme(store: store)
-            }
-        }
     }
 
     private func storageMetricRow(label: String, value: String) -> some View {
@@ -683,19 +694,23 @@ private struct SettingsThemedContent: View {
     }
 
     private func beginImportFromSettings() {
+        guard !isInspectingImport else { return }
         exchangeStatusMessage = nil
         exchangeErrorMessage = nil
         guard let url = WorkspaceExchangePanelHelper.presentImportOpenPanel(store: store) else {
             return
         }
+        isInspectingImport = true
         Task.detached(priority: .userInitiated) {
             do {
                 let validated = try WorkspaceExchangeService.inspectImportFile(at: url)
                 await MainActor.run {
+                    isInspectingImport = false
                     pendingImportPayload = validated
                 }
             } catch {
                 await MainActor.run {
+                    isInspectingImport = false
                     exchangeErrorMessage = error.localizedDescription
                 }
             }
@@ -707,19 +722,34 @@ private struct SettingsThemedContent: View {
 
 private struct ShortcutRecorderControl: View {
     let shortcut: GlobalShortcut
+    let hotKeyManager: GlobalHotKeyManager
     let onRecorded: (GlobalShortcut) -> Void
 
     @State private var isRecording = false
     @State private var localMonitor: Any?
     @State private var recorderHint: String?
+    @State private var recordingWindowNumber: Int?
     @Environment(\.resolvedTheme) private var resolvedTheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    /// Single-Command system/editing shortcuts that would break basic macOS usage if hijacked globally.
+    private static let reservedSingleCommandKeyCodes: Set<UInt16> = [
+        12, // Q (Quit)
+        13, // W (Close Window)
+        4,  // H (Hide)
+        46, // M (Minimize)
+        8,  // C (Copy)
+        9,  // V (Paste)
+        7,  // X (Cut)
+        6,  // Z (Undo)
+        0   // A (Select All)
+    ]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Button {
                 if isRecording {
-                    stopRecording()
+                    stopRecording(restoreHotKeys: true)
                 } else {
                     startRecording()
                 }
@@ -752,24 +782,38 @@ private struct ShortcutRecorderControl: View {
             }
         }
         .onDisappear {
-            stopRecording()
+            stopRecording(restoreHotKeys: true)
         }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { _ in
-            if isRecording { stopRecording() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { note in
+            if isRecording, matchesRecorderWindow(note) {
+                stopRecording(restoreHotKeys: true)
+            }
         }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
-            if isRecording { stopRecording() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { note in
+            if isRecording, matchesRecorderWindow(note) {
+                stopRecording(restoreHotKeys: true)
+            }
         }
     }
 
+    private func matchesRecorderWindow(_ note: Notification) -> Bool {
+        guard let targetNum = recordingWindowNumber,
+              let window = note.object as? NSWindow else {
+            return true
+        }
+        return window.windowNumber == targetNum
+    }
+
     private func startRecording() {
-        stopRecording()
+        stopRecording(restoreHotKeys: false)
         isRecording = true
         recorderHint = nil
+        recordingWindowNumber = NSApp.keyWindow?.windowNumber
+        hotKeyManager.suspendForRecording()
 
         localMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { event in
             if event.keyCode == 53 && event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty {
-                stopRecording()
+                stopRecording(restoreHotKeys: true)
                 return nil
             }
 
@@ -781,18 +825,28 @@ private struct ShortcutRecorderControl: View {
                 return nil
             }
 
+            if mods == GlobalShortcut.commandMask && Self.reservedSingleCommandKeyCodes.contains(event.keyCode) {
+                recorderHint = "Standard macOS shortcuts (⌘Q, ⌘W, ⌘C, ⌘V, ⌘X, ⌘Z, ⌘A, ⌘H, ⌘M) cannot be used globally. Add Shift, Option, or Control."
+                return nil
+            }
+
             let recorded = GlobalShortcut(keyCode: UInt32(event.keyCode), carbonModifiers: mods)
-            stopRecording()
+            stopRecording(restoreHotKeys: false)
             onRecorded(recorded)
             return nil
         }
     }
 
-    private func stopRecording() {
+    private func stopRecording(restoreHotKeys: Bool) {
+        let wasRecording = isRecording
         isRecording = false
+        recordingWindowNumber = nil
         if let localMonitor {
             NSEvent.removeMonitor(localMonitor)
             self.localMonitor = nil
+        }
+        if wasRecording && restoreHotKeys {
+            hotKeyManager.resumeAfterRecording()
         }
     }
 }

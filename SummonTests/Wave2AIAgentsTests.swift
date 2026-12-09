@@ -484,7 +484,8 @@ final class Wave2AIAgentsTests: XCTestCase {
             systemInstructions: "",
             permissionMode: .autoEdit
         )
-        XCTAssertTrue(gemini.arguments.contains("--yolo"))
+        XCTAssertTrue(gemini.arguments.contains("--approval-mode"))
+        XCTAssertTrue(gemini.arguments.contains("auto_edit"))
         XCTAssertTrue(gemini.arguments.contains("gemini-2.5-pro"))
     }
 
@@ -648,5 +649,244 @@ final class Wave2AIAgentsTests: XCTestCase {
         XCTAssertTrue(gamerPrompts.contains { $0.title.localizedCaseInsensitiveContains("NPC") })
         let writerPrompts = AIOutputCanvasActions.starterPrompts(profileName: "Writer Studio", isGitRepo: false)
         XCTAssertTrue(writerPrompts.contains { $0.title.localizedCaseInsensitiveContains("draft") })
+    }
+
+    func testAIGitDiffLineAnnotatorAndBuiltInSlashCommandsAndURLValidation() {
+        let unified = """
+        diff --git a/App.swift b/App.swift
+        --- a/App.swift
+        +++ b/App.swift
+        @@ -10,3 +10,4 @@ func run() {
+         let keep = 1
+        -let oldVal = 2
+        +let newVal = 2
+        +let extra = 3
+        """
+        let lines = AIGitDiffParser.annotateDiffLines(unified, maxLines: 50)
+        let added = lines.filter(\.isAddition)
+        XCTAssertEqual(added.count, 2)
+        XCTAssertEqual(added[0].newLineNumber, 11)
+        XCTAssertNil(added[0].oldLineNumber)
+        XCTAssertEqual(added[1].newLineNumber, 12)
+        let removed = lines.first(where: \.isDeletion)
+        XCTAssertEqual(removed?.oldLineNumber, 11)
+        XCTAssertNil(removed?.newLineNumber)
+
+        let builtIns = AIWorkspaceCommandDiscovery.builtInCommands
+        for expected in ["diff", "clipboard", "checklist", "summarize", "snippet", "clear"] {
+            XCTAssertTrue(builtIns.contains { $0.name == expected }, "Missing built-in command /\(expected)")
+        }
+
+        // URL validation rejects empty, non-HTTP schemes, and remote http://; allows localhost http:// and remote https://
+        XCTAssertThrowsError(try AIAgentRegistry.validatedBaseURL("").get())
+        XCTAssertThrowsError(try AIAgentRegistry.validatedBaseURL("ftp://example.com").get())
+        XCTAssertThrowsError(try AIAgentRegistry.validatedBaseURL("http://api.example.com/v1", allowInsecureRemote: false).get())
+        XCTAssertEqual(try? AIAgentRegistry.validatedBaseURL("https://openrouter.ai/api/v1/", allowInsecureRemote: false).get(), "https://openrouter.ai/api/v1")
+        XCTAssertEqual(try? AIAgentRegistry.validatedBaseURL("http://127.0.0.1:11434/", allowInsecureRemote: false).get(), "http://127.0.0.1:11434")
+    }
+
+    @MainActor
+    func testAITaskCLIPlansGeminiStreamDirectLLMPayloadsAndCapabilities() throws {
+        // 1. Claude Code CLI plan: --append-system-prompt gated to turn 1, --permission-prompt-tool stdio on all non-bypass modes, no --permission-mode default
+        let claudeTurn1 = CLIAgentCommandBuilder.buildPlan(
+            providerId: "agent:claude-code",
+            modelId: "sonnet",
+            workingDirectory: "/tmp",
+            prompt: "Audit routes",
+            systemInstructions: "Be concise.",
+            permissionMode: .interactive,
+            reasoningEffort: .max
+        )
+        XCTAssertTrue(claudeTurn1.arguments.contains("--append-system-prompt"))
+        XCTAssertTrue(claudeTurn1.arguments.contains("--permission-prompt-tool"))
+        XCTAssertFalse(claudeTurn1.arguments.contains("--permission-mode"))
+        XCTAssertTrue(claudeTurn1.arguments.contains("max"))
+
+        let claudeAuto = CLIAgentCommandBuilder.buildPlan(
+            providerId: "agent:claude-code",
+            modelId: "default",
+            workingDirectory: "/tmp",
+            prompt: "Follow up",
+            systemInstructions: "Be concise.",
+            permissionMode: .auto,
+            resumeSessionId: "sess_1"
+        )
+        XCTAssertFalse(claudeAuto.arguments.contains("--append-system-prompt"), "Resume turns must not re-inject system prompt")
+        XCTAssertTrue(claudeAuto.arguments.contains("--permission-prompt-tool"))
+        XCTAssertTrue(claudeAuto.arguments.contains("--resume"))
+
+        // 2. Codex CLI plan: exec vs resume never passes --full-auto, resume uses -c sandbox_mode=..., images use -i
+        let codexInit = CLIAgentCommandBuilder.buildPlan(
+            providerId: "agent:codex",
+            modelId: "gpt-5-codex",
+            workingDirectory: "/tmp/repo",
+            prompt: "Fix bug",
+            systemInstructions: "System rule",
+            permissionMode: .auto,
+            reasoningEffort: .high,
+            imagePaths: ["/tmp/screen.png"]
+        )
+        XCTAssertFalse(codexInit.arguments.contains("--full-auto"))
+        XCTAssertTrue(codexInit.arguments.contains("--approve-for-me"))
+        XCTAssertTrue(codexInit.arguments.contains("-i"))
+        XCTAssertTrue(codexInit.arguments.contains("/tmp/screen.png"))
+
+        let codexResume = CLIAgentCommandBuilder.buildPlan(
+            providerId: "agent:codex",
+            modelId: "default",
+            workingDirectory: "/tmp/repo",
+            prompt: "Continue",
+            systemInstructions: "System rule",
+            permissionMode: .autoEdit,
+            resumeSessionId: "thr_99"
+        )
+        XCTAssertEqual(Array(codexResume.arguments.prefix(4)), ["exec", "resume", "thr_99", "--json"])
+        XCTAssertFalse(codexResume.arguments.contains("--sandbox"))
+        XCTAssertFalse(codexResume.arguments.contains("--full-auto"))
+        XCTAssertTrue(codexResume.arguments.contains("sandbox_mode=\"workspace-write\""))
+
+        // 3. Gemini CLI plan & stream-json parser
+        let geminiPlan = CLIAgentCommandBuilder.buildPlan(
+            providerId: "agent:gemini",
+            modelId: "gemini-2.5-pro",
+            workingDirectory: "/tmp/repo",
+            prompt: "Explain",
+            systemInstructions: "",
+            permissionMode: .plan,
+            resumeSessionId: "gem_1"
+        )
+        XCTAssertTrue(geminiPlan.usesGeminiStreamProtocol)
+        XCTAssertTrue(geminiPlan.arguments.contains("stream-json"))
+        XCTAssertTrue(geminiPlan.arguments.contains("--approval-mode"))
+        XCTAssertTrue(geminiPlan.arguments.contains("plan"))
+        XCTAssertTrue(geminiPlan.arguments.contains("-r"))
+
+        XCTAssertEqual(
+            GeminiStreamParser.parse(line: #"{"type":"init","session_id":"gem_42"}"#),
+            [.sessionStarted(sessionId: "gem_42")]
+        )
+        XCTAssertEqual(
+            GeminiStreamParser.parse(line: #"{"type":"message","role":"assistant","content":"Hi from Gemini"}"#),
+            [.assistantTextDelta("Hi from Gemini")]
+        )
+        XCTAssertEqual(
+            GeminiStreamParser.parse(line: #"{"type":"result","status":"success","response":"Done"}"#),
+            [.turnCompleted(finalMarkdown: "Done")]
+        )
+        XCTAssertEqual(
+            GeminiStreamParser.parse(line: "Plain fallback line"),
+            [.assistantTextDelta("Plain fallback line\n")]
+        )
+
+        // 4. Grok CLI plan: --rules gated to turn 1
+        let grokTurn1 = CLIAgentCommandBuilder.buildPlan(
+            providerId: "grok",
+            modelId: "grok-4",
+            workingDirectory: "/tmp",
+            prompt: "Summarize",
+            systemInstructions: "Use bullets.",
+            permissionMode: .interactive
+        )
+        XCTAssertTrue(grokTurn1.arguments.contains("--rules"))
+        XCTAssertTrue(grokTurn1.arguments.contains("Use bullets."))
+
+        // 5. Direct LLM attachments (image + text file) & thinking/reasoning guards
+        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("summon-direct-att-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+        let txtFile = tmpDir.appendingPathComponent("notes.md")
+        let imgFile = tmpDir.appendingPathComponent("pixel.png")
+        try "Hello from notes".write(to: txtFile, atomically: true, encoding: .utf8)
+        try Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A]).write(to: imgFile)
+
+        let prepared = DirectLLMStreamClient.prepareTurnPayloads(
+            for: DirectChatTurn(role: "user", content: "Inspect these", attachedFilePaths: [txtFile.path, imgFile.path])
+        )
+        XCTAssertEqual(prepared.images.count, 1)
+        XCTAssertEqual(prepared.images.first?.mimeType, "image/png")
+        XCTAssertTrue(prepared.text.contains("Hello from notes"))
+
+        XCTAssertNil(DirectLLMStreamClient.anthropicThinkingBudget(for: .high, modelId: "claude-3-5-haiku-latest"))
+        XCTAssertNotNil(DirectLLMStreamClient.anthropicThinkingBudget(for: .high, modelId: "claude-sonnet-4-5"))
+        XCTAssertNotNil(DirectLLMStreamClient.geminiThinkingBudget(for: .medium, modelId: "gemini-2.5-pro"))
+        XCTAssertNil(DirectLLMStreamClient.geminiThinkingBudget(for: .medium, modelId: "gemini-1.5-pro"))
+        XCTAssertTrue(DirectLLMStreamClient.supportsOpenAIReasoningEffort(modelId: "o3"))
+        XCTAssertTrue(DirectLLMStreamClient.supportsOpenAIReasoningEffort(modelId: "grok-3-mini"))
+        XCTAssertFalse(DirectLLMStreamClient.supportsOpenAIReasoningEffort(modelId: "gpt-4o"))
+
+        // Anthropic cache_creation_input_tokens counted in usage
+        let cacheEvents = DirectLLMStreamClient.parseAnthropicSSEData(
+            #"{"type":"message_start","message":{"usage":{"input_tokens":100,"cache_creation_input_tokens":250,"cache_read_input_tokens":50,"output_tokens":0}}}"#
+        )
+        XCTAssertEqual(cacheEvents, [.usageUpdated(AIContextUsage(inputTokens: 350, cachedInputTokens: 50, outputTokens: 0))])
+
+        // 6. Capabilities: Custom CLI hides permission picker; Macro placeholder scan tolerates un-run @AITask
+        XCTAssertTrue(AIProviderCapability.forProvider("agent:custom:my-cli").supportedPermissionModes.isEmpty)
+
+        let pid = UUID()
+        let aiStepCard = Card(
+            profileId: pid,
+            cardType: .aiTask,
+            title: "Draft Summary",
+            typePayload: .aiTask(AITaskPayload(promptSegments: [.text("Summarize {{topic}}")]))
+        )
+        let followUpSnippet = Card(
+            profileId: pid,
+            cardType: .snippet,
+            title: "Send Email",
+            segments: [
+                .text("Recipient: {{email}}\n"),
+                .reference(CardReference(targetCardId: aiStepCard.id))
+            ]
+        )
+        let combined = MacroExecutionEngine.combinedPlaceholderTemplate(
+            steps: [
+                MacroStep(kind: .card, targetCardId: aiStepCard.id),
+                MacroStep(kind: .card, targetCardId: followUpSnippet.id)
+            ],
+            snapshot: [aiStepCard.id: aiStepCard, followUpSnippet.id: followUpSnippet],
+            ownerProfileId: pid,
+            runtimeOutputs: RuntimeOutputSnapshot()
+        )
+        XCTAssertTrue(combined.contains("{{topic}}"))
+        XCTAssertTrue(combined.contains("{{email}}"))
+    }
+
+    @MainActor
+    func testReviewHardeningClampingDisplayTitleAndAutoSendGuard() {
+        // 1. Gemini CLI never escalates .auto to yolo; clamping maps .auto -> .autoEdit
+        let geminiCap = AIProviderCapability.forProvider("agent:gemini")
+        XCTAssertEqual(geminiCap.clampPermissionMode(.auto), .autoEdit)
+        let geminiAutoPlan = CLIAgentCommandBuilder.buildPlan(
+            providerId: "agent:gemini",
+            modelId: "gemini-2.5-pro",
+            workingDirectory: "/tmp/repo",
+            prompt: "Refactor",
+            systemInstructions: "",
+            permissionMode: .auto
+        )
+        XCTAssertTrue(geminiAutoPlan.arguments.contains("auto_edit"))
+        XCTAssertFalse(geminiAutoPlan.arguments.contains("yolo"))
+
+        // 2. Grok grok-3-mini only accepts low/high reasoning effort (medium clamps to high)
+        let grokMiniCap = AIProviderCapability.forProvider("byok:grok", modelId: "grok-3-mini")
+        XCTAssertEqual(grokMiniCap.clampReasoningEffort(.medium), .high)
+        XCTAssertEqual(DirectLLMStreamClient.resolvedOpenAIReasoningEffort(for: .medium, modelId: "grok-3-mini"), "high")
+        XCTAssertEqual(DirectLLMStreamClient.resolvedOpenAIReasoningEffort(for: .low, modelId: "grok-3-mini"), "low")
+
+        // 3. Optional blank title falls back to cardType.displayName and remains searchable
+        let pid = UUID()
+        let untitledSnippet = Card(profileId: pid, cardType: .snippet, title: "   ", segments: [.text("Body")])
+        XCTAssertEqual(untitledSnippet.displayTitle, CardType.snippet.displayName)
+        let matches = SearchEngine.search(query: "Snippet", in: pid, cards: [untitledSnippet])
+        XCTAssertEqual(matches.first?.card.id, untitledSnippet.id)
+        XCTAssertEqual(matches.first?.tier, .title)
+
+        // 4. Resetting an AI Chat suppresses initialPrompt auto-send on reopen in the same session
+        let mgr = AITaskSessionManager(registry: AIAgentRegistry())
+        let chatId = UUID()
+        XCTAssertTrue(mgr.shouldAutoSendInitialPrompt(for: chatId))
+        mgr.resetSession(for: chatId)
+        XCTAssertFalse(mgr.shouldAutoSendInitialPrompt(for: chatId))
     }
 }

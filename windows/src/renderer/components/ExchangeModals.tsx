@@ -48,21 +48,26 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const handleExport = async () => {
     setBusy(true);
     setError(null);
-    const options: ExportOptions = {
-      sanitizeForSharing,
-      clearTerminalCommands: sanitizeForSharing && clearTerminalCommands,
-      clearPrivateBrowserURLs: sanitizeForSharing && clearPrivateBrowserURLs,
-      omitImages,
-    };
-    const res = await window.summon.exportWorkspace(scope, options);
-    setBusy(false);
-    if (res.cancelled) return;
-    if (!res.ok) {
-      setError(res.error ?? 'Export failed.');
-      return;
+    try {
+      const options: ExportOptions = {
+        sanitizeForSharing,
+        clearTerminalCommands: sanitizeForSharing && clearTerminalCommands,
+        clearPrivateBrowserURLs: sanitizeForSharing && clearPrivateBrowserURLs,
+        omitImages,
+      };
+      const res = await window.summon.exportWorkspace(scope, options);
+      if (res.cancelled) return;
+      if (!res.ok) {
+        setError(res.error ?? 'Export failed.');
+        return;
+      }
+      if (res.filePath) onExported?.(res.filePath);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Export failed.');
+    } finally {
+      setBusy(false);
     }
-    if (res.filePath) onExported?.(res.filePath);
-    onClose();
   };
 
   return (
@@ -144,9 +149,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               style={{ marginTop: 3 }}
             />
             <div>
-              <div style={{ fontWeight: 600, fontSize: 13 }}>Omit Embedded Label Images</div>
+              <div style={{ fontWeight: 600, fontSize: 13 }}>Omit Embedded Label Images &amp; Vault Files</div>
               <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                Produces a smaller text-only file without Base64-encoded card PNGs.
+                Produces a smaller text-only file without Base64-encoded card PNGs or File Board vault attachments.
               </div>
             </div>
           </label>
@@ -189,11 +194,24 @@ export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
   onCommitted,
 }) => {
   const { summary, advisories } = payload;
+  const hasProfileThemes = payload.envelope.profiles.some((p) => Boolean(p.themeSettings));
   const [mode, setMode] = useState<ImportMode>('importAsNewProfiles');
   const [importCustomThemes, setImportCustomThemes] = useState(summary.customThemeCount > 0);
-  const [applyImportedActiveTheme, setApplyImportedActiveTheme] = useState(false);
+  const [applyImportedActiveTheme, setApplyImportedActiveTheme] = useState(
+    !summary.isWorkspaceScope && (hasProfileThemes || Boolean(payload.envelope.appearance))
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const nextHasProfileThemes = payload.envelope.profiles.some((p) => Boolean(p.themeSettings));
+    setMode('importAsNewProfiles');
+    setImportCustomThemes(payload.summary.customThemeCount > 0);
+    setApplyImportedActiveTheme(
+      !payload.summary.isWorkspaceScope && (nextHasProfileThemes || Boolean(payload.envelope.appearance))
+    );
+    setError(null);
+  }, [payload]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -211,6 +229,8 @@ export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
     setMode(nextMode);
     if (nextMode === 'replaceWorkspace') {
       setApplyImportedActiveTheme(true);
+    } else if (nextMode === 'importAsNewProfiles') {
+      setApplyImportedActiveTheme(!summary.isWorkspaceScope && (hasProfileThemes || Boolean(payload.envelope.appearance)));
     } else {
       setApplyImportedActiveTheme(false);
     }
@@ -219,19 +239,24 @@ export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
   const handleCommit = async () => {
     setBusy(true);
     setError(null);
-    const options: ImportOptions = {
-      mode,
-      importCustomThemes,
-      applyImportedActiveTheme,
-    };
-    const res = await window.summon.commitImport(payload, options);
-    setBusy(false);
-    if (!res.ok) {
-      setError(res.error ?? 'Import failed.');
-      return;
+    try {
+      const options: ImportOptions = {
+        mode,
+        importCustomThemes,
+        applyImportedActiveTheme,
+      };
+      const res = await window.summon.commitImport(payload, options);
+      if (!res.ok) {
+        setError(res.error ?? 'Import failed.');
+        return;
+      }
+      if (res.result) onCommitted?.(res.result);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Import failed.');
+    } finally {
+      setBusy(false);
     }
-    if (res.result) onCommitted?.(res.result);
-    onClose();
   };
 
   return (
@@ -436,14 +461,16 @@ export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
                 Import {summary.customThemeCount} Custom {summary.customThemeCount === 1 ? 'Theme' : 'Themes'} into My Themes
               </label>
             )}
-            {(payload.envelope.appearance || summary.customThemeCount === 1) && (
+            {(payload.envelope.appearance || hasProfileThemes || summary.customThemeCount > 0) && (
               <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12.5, cursor: 'pointer' }}>
                 <input
                   type="checkbox"
                   checked={applyImportedActiveTheme}
                   onChange={(e) => setApplyImportedActiveTheme(e.target.checked)}
                 />
-                Apply Imported Active Theme &amp; Appearance
+                {mode === 'importAsNewProfiles'
+                  ? 'Keep Imported Profile Theme(s)'
+                  : 'Apply Imported Active Theme & Appearance'}
               </label>
             )}
           </div>

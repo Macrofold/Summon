@@ -33,11 +33,51 @@ public enum AIWorkspaceCommandDiscovery {
 
     public static let builtInCommands: [AISlashCommandItem] = [
         AISlashCommandItem(name: "clear", description: "Start a fresh conversation in this window", source: .builtIn),
-        AISlashCommandItem(name: "compact", description: "Summarize history to free up context window", source: .builtIn),
+        AISlashCommandItem(name: "diff", description: "Attach current Git workspace diff into this prompt", source: .builtIn),
+        AISlashCommandItem(name: "clipboard", description: "Attach current clipboard text or screenshot", source: .builtIn),
+        AISlashCommandItem(
+            name: "checklist",
+            description: "Respond as an actionable Markdown checklist (1-click → Checklist card)",
+            source: .builtIn,
+            promptBody: "Respond as a concise, actionable Markdown checklist (`- [ ] ...`) ordered by priority. Avoid extra preamble."
+        ),
+        AISlashCommandItem(
+            name: "summarize",
+            description: "Distill into key takeaways, decisions, and next steps",
+            source: .builtIn,
+            promptBody: "Summarize cleanly into: 1) Key Takeaways (3–5 bullets), 2) Decisions/Risks, and 3) Concrete Next Steps."
+        ),
+        AISlashCommandItem(
+            name: "snippet",
+            description: "Draft a reusable template with {{placeholders}} (1-click → Snippet card)",
+            source: .builtIn,
+            promptBody: "Write a clean, reusable template using `{{placeholder}}` merge tags for variable fields so I can save it directly as a Summon Snippet card."
+        ),
+        AISlashCommandItem(
+            name: "compact",
+            description: "Summarize history to free up context window",
+            source: .builtIn,
+            promptBody: "Provide a compact summary of our conversation so far (goals, decisions made, files touched, and open next steps) so we can continue cleanly."
+        ),
         AISlashCommandItem(name: "cost", description: "Show current token & context window usage", source: .builtIn),
-        AISlashCommandItem(name: "review", description: "Review recent code changes for bugs & regressions", source: .builtIn),
-        AISlashCommandItem(name: "plan", description: "Propose a step-by-step plan before editing files", source: .builtIn),
-        AISlashCommandItem(name: "init", description: "Inspect project structure and summarize conventions", source: .builtIn)
+        AISlashCommandItem(
+            name: "review",
+            description: "Review recent code changes for bugs & regressions",
+            source: .builtIn,
+            promptBody: "Review the current changes or context for correctness bugs, edge cases, concurrency issues, security gaps, and missing tests."
+        ),
+        AISlashCommandItem(
+            name: "plan",
+            description: "Propose a step-by-step plan before editing files",
+            source: .builtIn,
+            promptBody: "Inspect the relevant context and propose a concise, step-by-step implementation plan with tradeoffs before making edits."
+        ),
+        AISlashCommandItem(
+            name: "init",
+            description: "Inspect project structure and summarize conventions",
+            source: .builtIn,
+            promptBody: "Inspect the project structure, key entry points, build/test commands, and coding conventions, and summarize them concisely."
+        )
     ]
 
     /// Discovers project + global slash commands and skills off `@MainActor`.

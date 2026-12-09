@@ -156,7 +156,7 @@ public struct AIProviderCapability: Equatable, Sendable {
             )
         case "agent:codex":
             return AIProviderCapability(
-                supportedPermissionModes: [.interactive, .autoEdit, .autonomousInWorktree],
+                supportedPermissionModes: [.interactive, .autoEdit, .auto, .autonomousInWorktree],
                 supportedEffortLevels: [.default, .low, .medium, .high],
                 defaultContextWindowTokens: 272_000,
                 supportsWorktrees: true,
@@ -175,7 +175,7 @@ public struct AIProviderCapability: Equatable, Sendable {
             )
         case "agent:gemini":
             return AIProviderCapability(
-                supportedPermissionModes: [.interactive, .autoEdit, .autonomousInWorktree],
+                supportedPermissionModes: [.interactive, .autoEdit, .plan, .autonomousInWorktree],
                 supportedEffortLevels: [],
                 defaultContextWindowTokens: 1_000_000,
                 supportsWorktrees: true,
@@ -184,7 +184,7 @@ public struct AIProviderCapability: Equatable, Sendable {
             )
         case _ where canonical.hasPrefix("agent:"):
             return AIProviderCapability(
-                supportedPermissionModes: [.interactive, .autoEdit, .autonomousInWorktree],
+                supportedPermissionModes: [],
                 supportedEffortLevels: [],
                 defaultContextWindowTokens: 128_000,
                 supportsWorktrees: true,
@@ -192,16 +192,17 @@ public struct AIProviderCapability: Equatable, Sendable {
                 isCLIAgent: true
             )
         case "byok:anthropic":
+            let supportsThinking = DirectLLMStreamClient.supportsAnthropicThinking(modelId: modelId)
             return AIProviderCapability(
                 supportedPermissionModes: [],
-                supportedEffortLevels: [],
+                supportedEffortLevels: supportsThinking ? [.default, .low, .medium, .high, .max] : [],
                 defaultContextWindowTokens: 200_000,
                 supportsWorktrees: false,
                 supportsSlashCommands: true,
                 isCLIAgent: false
             )
         case "byok:openai":
-            let supportsReasoning = lowModel.hasPrefix("o3") || lowModel.hasPrefix("o4") || lowModel.contains("gpt-5")
+            let supportsReasoning = DirectLLMStreamClient.supportsOpenAIReasoningEffort(modelId: modelId)
             return AIProviderCapability(
                 supportedPermissionModes: [],
                 supportedEffortLevels: supportsReasoning ? [.default, .low, .medium, .high] : [],
@@ -220,10 +221,21 @@ public struct AIProviderCapability: Equatable, Sendable {
                 supportsSlashCommands: true,
                 isCLIAgent: false
             )
-        case "byok:gemini":
+        case "byok:openrouter":
+            let supportsReasoning = DirectLLMStreamClient.supportsOpenAIReasoningEffort(modelId: modelId)
             return AIProviderCapability(
                 supportedPermissionModes: [],
-                supportedEffortLevels: [],
+                supportedEffortLevels: supportsReasoning ? [.default, .low, .medium, .high] : [],
+                defaultContextWindowTokens: 200_000,
+                supportsWorktrees: false,
+                supportsSlashCommands: true,
+                isCLIAgent: false
+            )
+        case "byok:gemini":
+            let supportsThinking = lowModel.contains("2.5") || lowModel.contains("3") || lowModel.contains("thinking")
+            return AIProviderCapability(
+                supportedPermissionModes: [],
+                supportedEffortLevels: supportsThinking ? [.default, .low, .medium, .high, .max] : [],
                 defaultContextWindowTokens: 1_000_000,
                 supportsWorktrees: false,
                 supportsSlashCommands: true,
@@ -248,6 +260,23 @@ public struct AIProviderCapability: Equatable, Sendable {
                 isCLIAgent: false
             )
         }
+    }
+
+    /// Clamps a permission mode to one supported by this provider (failing safe rather than escalating).
+    public func clampPermissionMode(_ mode: AITaskPermissionMode) -> AITaskPermissionMode {
+        guard !supportedPermissionModes.isEmpty else { return .interactive }
+        if supportedPermissionModes.contains(mode) { return mode }
+        if mode == .auto, supportedPermissionModes.contains(.autoEdit) { return .autoEdit }
+        return supportedPermissionModes.first ?? .interactive
+    }
+
+    /// Clamps a reasoning effort level to one supported by this provider + model.
+    public func clampReasoningEffort(_ effort: AIReasoningEffort) -> AIReasoningEffort {
+        guard !supportedEffortLevels.isEmpty else { return .default }
+        if supportedEffortLevels.contains(effort) { return effort }
+        if effort == .max, supportedEffortLevels.contains(.high) { return .high }
+        if effort == .medium, supportedEffortLevels.contains(.high) { return .high }
+        return .default
     }
 }
 
@@ -439,33 +468,135 @@ public final class AIAgentRegistry {
         keychainStore.readKey(for: providerId)
     }
 
-    public func updateOllamaBaseURL(_ raw: String) {
+    public enum OllamaProbeStatus: Equatable, Sendable {
+        case notChecked
+        case connected([String])
+        case connectedNoModels
+        case unreachable(String)
+    }
+
+    public private(set) var ollamaProbeStatus: OllamaProbeStatus = .notChecked
+    private var refreshGeneration: UInt64 = 0
+
+    /// Validates an HTTP(S) base URL before saving. Non-loopback endpoints require `https://` unless `allowInsecureRemote` is true.
+    public nonisolated static func validatedBaseURL(_ raw: String, allowInsecureRemote: Bool = false) -> Result<String, Error> {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty {
-            let normalized = trimmed.hasSuffix("/") ? String(trimmed.dropLast()) : trimmed
+        guard !trimmed.isEmpty else {
+            return .failure(NSError(domain: "SummonAI", code: 1, userInfo: [NSLocalizedDescriptionKey: "Enter a base URL (e.g. https://openrouter.ai/api/v1)."]))
+        }
+        guard let comps = URLComponents(string: trimmed),
+              let scheme = comps.scheme?.lowercased(),
+              (scheme == "https" || scheme == "http"),
+              let host = comps.host?.lowercased(),
+              !host.isEmpty else {
+            return .failure(NSError(domain: "SummonAI", code: 2, userInfo: [NSLocalizedDescriptionKey: "Enter a valid http:// or https:// URL with a hostname."]))
+        }
+        let isLoopback = host == "localhost" || host == "127.0.0.1" || host == "::1"
+        if scheme == "http" && !isLoopback && !allowInsecureRemote {
+            return .failure(NSError(domain: "SummonAI", code: 3, userInfo: [NSLocalizedDescriptionKey: "Remote API endpoints must use https:// (http:// is allowed only for localhost/127.0.0.1)."]))
+        }
+        let normalized = trimmed.hasSuffix("/") ? String(trimmed.dropLast()) : trimmed
+        return .success(normalized)
+    }
+
+    @discardableResult
+    public func updateOllamaBaseURL(_ raw: String) -> Result<String, Error> {
+        switch Self.validatedBaseURL(raw, allowInsecureRemote: true) {
+        case .success(let normalized):
             ollamaBaseURL = normalized
             UserDefaults.standard.set(normalized, forKey: Self.ollamaURLDefaultsKey)
+            return .success(normalized)
+        case .failure(let error):
+            return .failure(error)
         }
     }
 
-    public func updateCustomOpenAIBaseURL(_ raw: String) {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty {
-            let normalized = trimmed.hasSuffix("/") ? String(trimmed.dropLast()) : trimmed
+    @discardableResult
+    public func updateCustomOpenAIBaseURL(_ raw: String) -> Result<String, Error> {
+        switch Self.validatedBaseURL(raw, allowInsecureRemote: false) {
+        case .success(let normalized):
             customOpenAIBaseURL = normalized
             UserDefaults.standard.set(normalized, forKey: Self.customOpenAIURLDefaultsKey)
+            return .success(normalized)
+        case .failure(let error):
+            return .failure(error)
+        }
+    }
+
+    /// Lightweight read-only connection check for a saved BYOK API key (lists models — zero token spend).
+    public func testBYOKConnection(for kind: BYOKProviderKind) async -> Result<String, Error> {
+        let kcStore = keychainStore
+        let rawKey: String? = await Task.detached(priority: .userInitiated) {
+            kcStore.readKey(for: kind.rawValue)
+        }.value
+        guard let apiKey = rawKey, !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return .failure(NSError(domain: "SummonAI", code: 10, userInfo: [NSLocalizedDescriptionKey: "Save an API key for \(kind.displayName) first."]))
+        }
+
+        let endpoint: URL?
+        var headers: [String: String] = [:]
+        switch kind {
+        case .anthropic:
+            endpoint = URL(string: "https://api.anthropic.com/v1/models?limit=1")
+            headers = ["x-api-key": apiKey, "anthropic-version": "2023-06-01"]
+        case .openai:
+            endpoint = URL(string: "https://api.openai.com/v1/models")
+            headers = ["Authorization": "Bearer \(apiKey)"]
+        case .gemini:
+            endpoint = URL(string: "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1")
+            headers = ["x-goog-api-key": apiKey]
+        case .grok:
+            endpoint = URL(string: "https://api.x.ai/v1/models")
+            headers = ["Authorization": "Bearer \(apiKey)"]
+        case .openrouter:
+            endpoint = URL(string: "\(customOpenAIBaseURL)/models")
+            headers = ["Authorization": "Bearer \(apiKey)"]
+        }
+
+        guard let url = endpoint else {
+            return .failure(NSError(domain: "SummonAI", code: 11, userInfo: [NSLocalizedDescriptionKey: "Invalid endpoint URL for \(kind.displayName)."]))
+        }
+
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        req.timeoutInterval = 6.0
+        for (k, v) in headers {
+            req.setValue(v, forHTTPHeaderField: k)
+        }
+
+        do {
+            let (data, response) = try await URLSession.shared.data(for: req)
+            guard let http = response as? HTTPURLResponse else {
+                return .failure(NSError(domain: "SummonAI", code: 12, userInfo: [NSLocalizedDescriptionKey: "Unexpected network response."]))
+            }
+            if (200..<300).contains(http.statusCode) {
+                return .success("\(kind.displayName) key verified (HTTP \(http.statusCode)).")
+            }
+            if http.statusCode == 401 || http.statusCode == 403 {
+                return .failure(NSError(domain: "SummonAI", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: "\(kind.displayName) rejected the API key (HTTP \(http.statusCode)). Double-check your key."]))
+            }
+            let snippet = String(data: data.prefix(160), encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let detail = snippet.isEmpty ? "HTTP \(http.statusCode)" : "HTTP \(http.statusCode): \(snippet)"
+            return .failure(NSError(domain: "SummonAI", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: detail]))
+        } catch {
+            return .failure(error)
         }
     }
 
     /// Runs off-main-actor CLI discovery (`#if DIRECT_DISTRIBUTION`), localhost Ollama probe, and Apple Intelligence check.
+    /// Generation-guarded so overlapping refreshes never let stale results overwrite newer scans or clear `isRefreshing` early.
     public func refreshAll(customProfiles: [CustomCLIAgentProfile]? = nil) async {
         if let customProfiles {
             customCLIAgents = customProfiles
         }
+        refreshGeneration &+= 1
+        let myGen = refreshGeneration
         isRefreshing = true
         defer {
-            isRefreshing = false
-            lastRefreshedAt = Date()
+            if myGen == refreshGeneration {
+                isRefreshing = false
+                lastRefreshedAt = Date()
+            }
         }
 
         let byokVersion = byokStateVersion
@@ -482,15 +613,21 @@ public final class AIAgentRegistry {
             }
             return configured
         }.value
-        async let fetchedOllama = Self.probeOllamaModels(baseURL: baseOllama)
+        async let fetchedOllamaStatus = Self.probeOllamaStatus(baseURL: baseOllama)
         async let fetchedCLIs = Self.discoverCLIAgentsOffMainActor(customProfiles: customs)
 
         appleIntelligenceStatus = Self.probeAppleIntelligenceStatus()
-        let (configuredBYOK, models, cliResult) = await (fetchedBYOK, fetchedOllama, fetchedCLIs)
+        let (configuredBYOK, ollamaStatus, cliResult) = await (fetchedBYOK, fetchedOllamaStatus, fetchedCLIs)
+        guard myGen == refreshGeneration else { return }
         if byokStateVersion == byokVersion {
             configuredBYOKProviders = configuredBYOK
         }
-        ollamaModels = models
+        ollamaProbeStatus = ollamaStatus
+        if case .connected(let models) = ollamaStatus {
+            ollamaModels = models
+        } else {
+            ollamaModels = []
+        }
         cachedLoginPathEntries = cliResult.pathEntries
         detectedCLIAgents = cliResult.agents
     }
@@ -593,6 +730,31 @@ public final class AIAgentRegistry {
         return groups
     }
 
+    /// Picks the best default `(providerId, modelId)` for newly created AI cards in the current edition.
+    /// In Mac App Store builds (where CLI subprocess agents are excluded), picks Apple Intelligence when ready,
+    /// else the first configured BYOK provider, else the first local Ollama model, else Anthropic BYOK.
+    public func preferredDefaultProviderAndModel() -> (providerId: String, modelId: String) {
+        if Self.isDirectEdition {
+            if let ready = detectedCLIAgents.first(where: { $0.availability == .ready }) {
+                return (ready.id, "default")
+            }
+            if let installed = detectedCLIAgents.first(where: { $0.resolvedExecutablePath != nil }) {
+                return (installed.id, "default")
+            }
+            return ("agent:claude-code", "default")
+        }
+        if case .ready = appleIntelligenceStatus {
+            return ("apple:foundation", "default")
+        }
+        for kind in BYOKProviderKind.allCases where configuredBYOKProviders.contains(kind.rawValue) {
+            return (kind.rawValue, kind.defaultModels.first ?? "default")
+        }
+        if let firstOllama = ollamaModels.first {
+            return ("ollama:local", firstOllama)
+        }
+        return (BYOKProviderKind.anthropic.rawValue, BYOKProviderKind.anthropic.defaultModels.first ?? "claude-sonnet-4-5")
+    }
+
     public func resolvedExecutablePath(for providerId: String) -> String? {
         detectedCLIAgents.first(where: { $0.id == providerId })?.resolvedExecutablePath
     }
@@ -624,6 +786,22 @@ public final class AIAgentRegistry {
             case .ready: return nil
             case .unavailable(let reason): return reason
             case .hidden: return "Apple Intelligence requires macOS 26+ on Apple Silicon. Pick another configured model in the dropdown."
+            }
+        }
+        if canonical == "ollama:local" {
+            switch ollamaProbeStatus {
+            case .connected(let models):
+                return models.isEmpty ? "No local Ollama models detected. Pull a model (e.g. `ollama pull llama3.2`) and refresh." : nil
+            case .connectedNoModels:
+                return "No local Ollama models detected. Pull a model (e.g. `ollama pull llama3.2`) and refresh."
+            case .unreachable(let reason):
+                return reason.isEmpty
+                    ? "Ollama is not reachable at \(ollamaBaseURL). Start Ollama or verify the endpoint in Settings → AI & Agents."
+                    : reason
+            case .notChecked:
+                return ollamaModels.isEmpty
+                    ? "Ollama status has not been checked yet. Click Refresh or open Settings → AI & Agents."
+                    : nil
             }
         }
         if canonical.hasPrefix("byok:") {
@@ -660,18 +838,35 @@ public final class AIAgentRegistry {
     // MARK: - Localhost Ollama Probe
 
     public static func probeOllamaModels(baseURL: String) async -> [String] {
-        guard let url = URL(string: "\(baseURL)/api/tags") else { return [] }
+        if case .connected(let models) = await probeOllamaStatus(baseURL: baseURL) {
+            return models
+        }
+        return []
+    }
+
+    public static func probeOllamaStatus(baseURL: String) async -> OllamaProbeStatus {
+        guard let url = URL(string: "\(baseURL)/api/tags") else {
+            return .unreachable("Invalid Ollama URL.")
+        }
         var req = URLRequest(url: url)
         req.timeoutInterval = 1.5
         do {
             let (data, response) = try await URLSession.shared.data(for: req)
-            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return [] }
+            guard let http = response as? HTTPURLResponse else {
+                return .unreachable("Unexpected response from Ollama server.")
+            }
+            guard (200..<300).contains(http.statusCode) else {
+                return .unreachable("Ollama server returned HTTP \(http.statusCode).")
+            }
             struct OllamaTag: Decodable { let name: String }
             struct OllamaTagsResponse: Decodable { let models: [OllamaTag] }
             let decoded = try JSONDecoder().decode(OllamaTagsResponse.self, from: data)
-            return decoded.models.map(\.name).sorted()
+            let names = decoded.models.map(\.name).sorted()
+            return names.isEmpty ? .connectedNoModels : .connected(names)
+        } catch let urlErr as URLError where urlErr.code == .cannotConnectToHost || urlErr.code == .timedOut {
+            return .unreachable("Ollama is not running at \(baseURL).")
         } catch {
-            return []
+            return .unreachable("Could not reach \(baseURL): \(error.localizedDescription)")
         }
     }
 

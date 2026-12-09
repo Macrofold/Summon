@@ -56,7 +56,7 @@ public enum LauncherExecutor {
             case .success(let url):
                 let opened = NSWorkspace.shared.open(url)
                 return opened
-                    ? .success("Launched \(card.title)")
+                    ? .success("Launched \(card.displayTitle)")
                     : .failure(.launchFailed("macOS could not open \(url.absoluteString)."))
             }
 
@@ -344,6 +344,19 @@ public final class MacroExecutionEngine {
                     escapeUntrustedPlaceholders: true
                 ) {
                     parts.append(text)
+                } else {
+                    // If a step references an un-run upstream @AITask, still collect its own text segments
+                    // so interactive {{placeholders}} on downstream steps are never dropped!
+                    let segs: [ContentSegment] = card.cardType == .aiTask
+                        ? (card.typePayload.aiTaskPayload?.promptSegments ?? [])
+                        : card.segments
+                    let fallbackText = segs.compactMap { seg -> String? in
+                        if case .text(let s) = seg { return s }
+                        return nil
+                    }.joined()
+                    if !fallbackText.isEmpty {
+                        parts.append(fallbackText)
+                    }
                 }
             case .terminal:
                 parts.append(card.terminalCommand)
@@ -458,7 +471,7 @@ public final class MacroExecutionEngine {
 
             if !Task.isCancelled {
                 if errors.isEmpty {
-                    store.showToast("Macro “\(macroCard.title)” completed (\(flattenedSteps.count) steps)")
+                    store.showToast("Macro “\(macroCard.displayTitle)” completed (\(flattenedSteps.count) steps)")
                     if payload.dismissOverlayOnComplete {
                         store.onDismissOverlayForLaunch?()
                     }
@@ -629,13 +642,23 @@ public final class MacroExecutionEngine {
                 let dirOverride = store.localCardOverrides[card.id]?.terminalDirectoryOverride
                 store.aiTaskManager.startRun(card: card, resolvedPrompt: prompt, workingDirectoryOverride: dirOverride)
                 if forceWaitAI || step.aiRunMode == .wait {
+                    var openedForApproval = false
                     // Wait until task transitions out of running/needsInput or Macro is cancelled
                     while !Task.isCancelled {
                         let st = store.aiTaskManager.state(for: card.id).status
+                        if st == .needsInput && !openedForApproval {
+                            openedForApproval = true
+                            store.aiTaskManager.openResultWindow(for: card.id)
+                            _ = store.focusSurface(.aiTaskWindow(card.id))
+                            store.onRequestShowOverlayInteractive?()
+                        }
                         if st == .completed { return nil }
                         if st == .failed { return store.aiTaskManager.state(for: card.id).errorMessage ?? "AI Task failed." }
                         if st == .idle { return "AI Task was stopped before completion." }
                         try? await Task.sleep(nanoseconds: 150_000_000)
+                    }
+                    if Task.isCancelled {
+                        store.aiTaskManager.stopRun(cardId: card.id)
                     }
                 }
                 return nil
@@ -663,10 +686,10 @@ public final class MacroExecutionEngine {
             let name = store.profiles.first(where: { $0.id == step.targetProfileId })?.name ?? "Profile"
             return "Switch to \(name)"
         case .pinToggle:
-            let name = step.targetCardId.flatMap { store.cardsById[$0]?.title } ?? "Card"
+            let name = step.targetCardId.flatMap { store.cardsById[$0]?.displayTitle } ?? "Card"
             return "\(step.pinAction == .pin ? "Pin" : "Unpin") \(name)"
         case .card:
-            return step.targetCardId.flatMap { store.cardsById[$0]?.title } ?? "Card step"
+            return step.targetCardId.flatMap { store.cardsById[$0]?.displayTitle } ?? "Card step"
         }
     }
 }

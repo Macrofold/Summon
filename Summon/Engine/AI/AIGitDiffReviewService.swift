@@ -69,8 +69,92 @@ public struct AIGitDiffSnapshot: Equatable, Sendable {
     }
 }
 
+public struct AIGitAnnotatedDiffLine: Identifiable, Equatable, Sendable {
+    public let id: Int
+    public let text: String
+    public let oldLineNumber: Int?
+    public let newLineNumber: Int?
+    public let isAddition: Bool
+    public let isDeletion: Bool
+    public let isHunkHeader: Bool
+    public let isMetaHeader: Bool
+
+    public var targetLineNumber: Int? {
+        newLineNumber ?? oldLineNumber
+    }
+}
+
 /// Pure, unit-testable Git status & unified diff parsers + Canvas-native AI output transformers.
 public enum AIGitDiffParser {
+    private static let hunkHeaderRegex = try! NSRegularExpression(pattern: #"^@@\s+-(\d+)(?:,\d+)?\s+\+(\d+)(?:,\d+)?\s+@@"#)
+
+    /// Annotates unified diff lines with old/new file line numbers parsed from `@@ -a,b +c,d @@` hunks.
+    public static func annotateDiffLines(_ diffText: String, maxLines: Int = 600) -> [AIGitAnnotatedDiffLine] {
+        var out: [AIGitAnnotatedDiffLine] = []
+        var oldLine: Int?
+        var newLine: Int?
+
+        let rawLines = diffText.components(separatedBy: .newlines).prefix(maxLines)
+        out.reserveCapacity(rawLines.count)
+
+        for (idx, line) in rawLines.enumerated() {
+            let isMeta = line.hasPrefix("diff --git") || line.hasPrefix("index ")
+                || line.hasPrefix("---") || line.hasPrefix("+++")
+            let isHunk = line.hasPrefix("@@")
+            if isHunk {
+                let ns = line as NSString
+                if let match = hunkHeaderRegex.firstMatch(in: line, range: NSRange(location: 0, length: ns.length)),
+                   match.numberOfRanges >= 3 {
+                    oldLine = Int(ns.substring(with: match.range(at: 1)))
+                    newLine = Int(ns.substring(with: match.range(at: 2)))
+                }
+                out.append(AIGitAnnotatedDiffLine(
+                    id: idx, text: line, oldLineNumber: nil, newLineNumber: nil,
+                    isAddition: false, isDeletion: false, isHunkHeader: true, isMetaHeader: false
+                ))
+                continue
+            }
+
+            if isMeta {
+                oldLine = nil
+                newLine = nil
+                out.append(AIGitAnnotatedDiffLine(
+                    id: idx, text: line, oldLineNumber: nil, newLineNumber: nil,
+                    isAddition: false, isDeletion: false, isHunkHeader: false, isMetaHeader: true
+                ))
+                continue
+            }
+
+            let isAdd = line.hasPrefix("+")
+            let isDel = line.hasPrefix("-")
+            if isAdd {
+                let n = newLine
+                if let cur = newLine { newLine = cur + 1 }
+                out.append(AIGitAnnotatedDiffLine(
+                    id: idx, text: line, oldLineNumber: nil, newLineNumber: n,
+                    isAddition: true, isDeletion: false, isHunkHeader: false, isMetaHeader: false
+                ))
+            } else if isDel {
+                let o = oldLine
+                if let cur = oldLine { oldLine = cur + 1 }
+                out.append(AIGitAnnotatedDiffLine(
+                    id: idx, text: line, oldLineNumber: o, newLineNumber: nil,
+                    isAddition: false, isDeletion: true, isHunkHeader: false, isMetaHeader: false
+                ))
+            } else {
+                let o = oldLine
+                let n = newLine
+                if let cur = oldLine { oldLine = cur + 1 }
+                if let cur = newLine { newLine = cur + 1 }
+                out.append(AIGitAnnotatedDiffLine(
+                    id: idx, text: line, oldLineNumber: o, newLineNumber: n,
+                    isAddition: false, isDeletion: false, isHunkHeader: false, isMetaHeader: false
+                ))
+            }
+        }
+        return out
+    }
+
     /// Parses `git status --porcelain=v1` output into `(path, statusCode, isUntracked)` tuples.
     public static func parsePorcelainStatus(_ raw: String) -> [(path: String, statusCode: String, isUntracked: Bool)] {
         var results: [(String, String, Bool)] = []
@@ -169,9 +253,9 @@ public enum AIGitDiffReviewService {
         let expanded = directory.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? NSHomeDirectory()
             : (directory as NSString).expandingTildeInPath
-        guard FileManager.default.fileExists(atPath: expanded) else { return nil }
 
         return await Task.detached(priority: .utility) {
+            guard FileManager.default.fileExists(atPath: expanded) else { return nil }
             guard let topLevel = runGit(["rev-parse", "--show-toplevel"], in: expanded, timeout: 3.0)?
                 .trimmingCharacters(in: .whitespacesAndNewlines),
                   !topLevel.isEmpty else {
@@ -249,8 +333,63 @@ public enum AIGitDiffReviewService {
         #endif
     }
 
+    /// Safely reverts unstaged/staged changes for one file inside `repoRoot` (or removes an untracked file).
+    /// Canonicalizes paths off `@MainActor` to reject any traversal outside `repoRoot` and fails closed if git fails.
+    public static func discardFileChanges(relativePath: String, isUntracked: Bool, in repoRoot: String) async -> Bool {
+        #if DIRECT_DISTRIBUTION
+        let cleaned = relativePath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty, !cleaned.hasPrefix("/"), !cleaned.contains("..") else { return false }
+
+        return await Task.detached(priority: .utility) {
+            let rootURL = URL(fileURLWithPath: repoRoot, isDirectory: true).standardizedFileURL.resolvingSymlinksInPath()
+            let targetURL = rootURL.appendingPathComponent(cleaned).standardizedFileURL.resolvingSymlinksInPath()
+            guard targetURL.path.hasPrefix(rootURL.path + "/") else { return false }
+
+            if isUntracked {
+                do {
+                    if FileManager.default.fileExists(atPath: targetURL.path) {
+                        try FileManager.default.removeItem(at: targetURL)
+                    }
+                    return true
+                } catch {
+                    return false
+                }
+            }
+
+            // Check HEAD before modifying working tree: fail closed on git timeout / spawn error so a tracked file is NEVER unlinked!
+            guard let catResult = runGitWithStatus(["cat-file", "-e", "HEAD:\(cleaned)"], in: rootURL.path, timeout: 2.0) else {
+                return false
+            }
+            if catResult.status == 0 {
+                _ = runGit(["reset", "HEAD", "--", cleaned], in: rootURL.path, timeout: 4.0)
+                return runGit(["checkout", "--", cleaned], in: rootURL.path, timeout: 4.0) != nil
+            }
+            // Only unstage + remove newly staged files when git explicitly confirmed object absence (exit 128) and git itself is healthy.
+            guard catResult.status == 128,
+                  runGitWithStatus(["rev-parse", "--verify", "HEAD"], in: rootURL.path, timeout: 2.0) != nil else {
+                return false
+            }
+            _ = runGit(["reset", "HEAD", "--", cleaned], in: rootURL.path, timeout: 4.0)
+            do {
+                if FileManager.default.fileExists(atPath: targetURL.path) {
+                    try FileManager.default.removeItem(at: targetURL)
+                }
+                return true
+            } catch {
+                return false
+            }
+        }.value
+        #else
+        return false
+        #endif
+    }
+
     #if DIRECT_DISTRIBUTION
-    private static func runGit(_ args: [String], in directory: String, timeout: TimeInterval) -> String? {
+    private static func runGitWithStatus(
+        _ args: [String],
+        in directory: String,
+        timeout: TimeInterval
+    ) -> (status: Int32, stdout: String)? {
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/git")
         proc.arguments = args
@@ -283,8 +422,16 @@ public enum AIGitDiffReviewService {
             return nil
         }
         _ = group.wait(timeout: .now() + 1.0)
-        guard proc.terminationStatus == 0 else { return nil }
-        return String(data: box.get(), encoding: .utf8)
+        let text = String(data: box.get(), encoding: .utf8) ?? ""
+        return (proc.terminationStatus, text)
+    }
+
+    private static func runGit(_ args: [String], in directory: String, timeout: TimeInterval) -> String? {
+        guard let result = runGitWithStatus(args, in: directory, timeout: timeout),
+              result.status == 0 else {
+            return nil
+        }
+        return result.stdout
     }
 
     private final class DiffPipeBox: @unchecked Sendable {

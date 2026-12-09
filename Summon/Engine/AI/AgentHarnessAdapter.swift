@@ -110,19 +110,22 @@ public struct CLIAgentLaunchPlan: Equatable, Sendable {
     public let initialStdinPayload: String?
     public let usesClaudeStreamProtocol: Bool
     public let usesCodexStreamProtocol: Bool
+    public let usesGeminiStreamProtocol: Bool
 
     public init(
         arguments: [String],
         keepStdinOpen: Bool,
         initialStdinPayload: String?,
         usesClaudeStreamProtocol: Bool = false,
-        usesCodexStreamProtocol: Bool = false
+        usesCodexStreamProtocol: Bool = false,
+        usesGeminiStreamProtocol: Bool = false
     ) {
         self.arguments = arguments
         self.keepStdinOpen = keepStdinOpen
         self.initialStdinPayload = initialStdinPayload
         self.usesClaudeStreamProtocol = usesClaudeStreamProtocol
         self.usesCodexStreamProtocol = usesCodexStreamProtocol
+        self.usesGeminiStreamProtocol = usesGeminiStreamProtocol
     }
 }
 
@@ -136,11 +139,15 @@ public enum CLIAgentCommandBuilder {
         permissionMode: AITaskPermissionMode,
         reasoningEffort: AIReasoningEffort = .default,
         resumeSessionId: String? = nil,
+        imagePaths: [String] = [],
         customProfile: CustomCLIAgentProfile? = nil
     ) -> CLIAgentLaunchPlan {
-        let fullPrompt = systemInstructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let trimmedSystem = systemInstructions.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isResuming = !(resumeSessionId?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        let effectiveSystem = isResuming ? "" : trimmedSystem
+        let fullPrompt = effectiveSystem.isEmpty
             ? prompt
-            : "\(systemInstructions)\n\n\(prompt)"
+            : "\(effectiveSystem)\n\n\(prompt)"
         let canonicalProvider = canonicalizeAIProviderId(providerId)
         let expandedDir = (workingDirectory as NSString).expandingTildeInPath
 
@@ -158,21 +165,26 @@ public enum CLIAgentCommandBuilder {
             if reasoningEffort != .default {
                 args += ["--effort", reasoningEffort.rawValue]
             }
-            let permFlag: String = switch permissionMode {
-            case .interactive: "default"
-            case .autoEdit: "acceptEdits"
-            case .auto: "auto"
-            case .plan: "plan"
-            case .autonomousInWorktree: "bypassPermissions"
+            if !effectiveSystem.isEmpty {
+                args += ["--append-system-prompt", effectiveSystem]
             }
-            args += ["--permission-mode", permFlag]
-            if permissionMode == .interactive || permissionMode == .autoEdit || permissionMode == .auto {
+            switch permissionMode {
+            case .interactive:
+                // Omit `--permission-mode default` so Claude CLI uses its native interactive approval flow.
                 args += ["--permission-prompt-tool", "stdio"]
+            case .autoEdit:
+                args += ["--permission-mode", "acceptEdits", "--permission-prompt-tool", "stdio"]
+            case .auto:
+                args += ["--permission-mode", "auto", "--permission-prompt-tool", "stdio"]
+            case .plan:
+                args += ["--permission-mode", "plan", "--permission-prompt-tool", "stdio"]
+            case .autonomousInWorktree:
+                args += ["--permission-mode", "bypassPermissions"]
             }
             if let resumeSessionId, !resumeSessionId.isEmpty {
                 args += ["--resume", resumeSessionId]
             }
-            let initialFrame = ClaudeCodeStreamParser.buildUserMessageFrame(text: fullPrompt)
+            let initialFrame = ClaudeCodeStreamParser.buildUserMessageFrame(text: prompt)
             return CLIAgentLaunchPlan(
                 arguments: args,
                 keepStdinOpen: true,
@@ -184,17 +196,28 @@ public enum CLIAgentCommandBuilder {
         if canonicalProvider == "agent:codex" {
             var args: [String]
             if let resumeSessionId, !resumeSessionId.isEmpty {
+                // `codex exec resume` rejects `--sandbox` and `--full-auto`; configure sandbox via `-c sandbox_mode=...`.
                 args = ["exec", "resume", resumeSessionId, "--json"]
+                switch permissionMode {
+                case .interactive, .plan:
+                    args += ["-c", "sandbox_mode=\"read-only\""]
+                case .autoEdit, .auto:
+                    args += ["-c", "sandbox_mode=\"workspace-write\""]
+                case .autonomousInWorktree:
+                    args += ["--dangerously-bypass-approvals-and-sandbox"]
+                }
             } else {
                 args = ["exec", "--json", "-C", expandedDir]
-            }
-            switch permissionMode {
-            case .interactive, .plan:
-                args += ["--sandbox", "read-only"]
-            case .autoEdit, .auto:
-                args += ["--sandbox", "workspace-write"]
-            case .autonomousInWorktree:
-                args += ["--full-auto"]
+                switch permissionMode {
+                case .interactive, .plan:
+                    args += ["--sandbox", "read-only"]
+                case .autoEdit:
+                    args += ["--sandbox", "workspace-write"]
+                case .auto:
+                    args += ["--approve-for-me"]
+                case .autonomousInWorktree:
+                    args += ["--dangerously-bypass-approvals-and-sandbox"]
+                }
             }
             if modelId != "default" && !modelId.isEmpty {
                 args += ["-m", modelId]
@@ -202,6 +225,9 @@ public enum CLIAgentCommandBuilder {
             if reasoningEffort != .default {
                 let mappedEffort = reasoningEffort == .max ? "high" : reasoningEffort.rawValue
                 args += ["-c", "model_reasoning_effort=\(mappedEffort)"]
+            }
+            for imagePath in imagePaths where !imagePath.isEmpty {
+                args += ["-i", imagePath]
             }
             args += ["--", fullPrompt]
             return CLIAgentLaunchPlan(
@@ -226,6 +252,9 @@ public enum CLIAgentCommandBuilder {
                 let mappedEffort = reasoningEffort == .max ? "high" : reasoningEffort.rawValue
                 args += ["--reasoning-effort", mappedEffort]
             }
+            if !effectiveSystem.isEmpty {
+                args += ["--rules", effectiveSystem]
+            }
             let permFlag: String = switch permissionMode {
             case .interactive: "default"
             case .autoEdit: "acceptEdits"
@@ -237,7 +266,7 @@ public enum CLIAgentCommandBuilder {
             if let resumeSessionId, !resumeSessionId.isEmpty {
                 args += ["-r", resumeSessionId]
             }
-            args += ["--", fullPrompt]
+            args += ["--", prompt]
             return CLIAgentLaunchPlan(
                 arguments: args,
                 keepStdinOpen: false,
@@ -247,18 +276,26 @@ public enum CLIAgentCommandBuilder {
         }
 
         if canonicalProvider == "agent:gemini" {
-            var args: [String] = []
+            var args = ["-o", "stream-json"]
             if modelId != "default" && !modelId.isEmpty {
                 args += ["-m", modelId]
             }
-            if permissionMode == .autonomousInWorktree || permissionMode == .autoEdit || permissionMode == .auto {
-                args += ["--yolo"]
+            let approvalMode: String = switch permissionMode {
+            case .interactive: "default"
+            case .autoEdit, .auto: "auto_edit"
+            case .plan: "plan"
+            case .autonomousInWorktree: "yolo"
+            }
+            args += ["--approval-mode", approvalMode]
+            if let resumeSessionId, !resumeSessionId.isEmpty {
+                args += ["-r", resumeSessionId]
             }
             args += ["-p", fullPrompt]
             return CLIAgentLaunchPlan(
                 arguments: args,
                 keepStdinOpen: false,
-                initialStdinPayload: nil
+                initialStdinPayload: nil,
+                usesGeminiStreamProtocol: true
             )
         }
 
@@ -656,6 +693,75 @@ public enum CodexStreamParser {
         default:
             return []
         }
+    }
+}
+
+/// Parses newline-delimited JSON emitted by `gemini -o stream-json`, gracefully falling back to plain text.
+public enum GeminiStreamParser {
+    public static func parse(line: String) -> [AIStreamEvent] {
+        let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        guard trimmed.hasPrefix("{"),
+              let data = trimmed.data(using: .utf8),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return [.assistantTextDelta(line + "\n")]
+        }
+        var events: [AIStreamEvent] = []
+        if let sid = json["session_id"] as? String, !sid.isEmpty {
+            events.append(.sessionStarted(sessionId: sid))
+        }
+        let type = json["type"] as? String ?? ""
+        switch type {
+        case "init":
+            if let model = json["model"] as? String, !model.isEmpty {
+                events.append(.sessionCapabilities(slashCommands: [], model: model))
+            }
+        case "message":
+            let role = (json["role"] as? String) ?? "assistant"
+            if role == "assistant" || role == "model", let content = json["content"] as? String, !content.isEmpty {
+                events.append(.assistantTextDelta(content))
+            }
+        case "tool_use":
+            let id = (json["tool_id"] as? String) ?? UUID().uuidString
+            let name = (json["tool_name"] as? String) ?? "Tool"
+            let summary: String = {
+                if let params = json["parameters"] as? [String: Any],
+                   let raw = try? JSONSerialization.data(withJSONObject: params),
+                   let str = String(data: raw, encoding: .utf8) {
+                    return String(str.prefix(120))
+                }
+                return ""
+            }()
+            events.append(.toolCallStarted(id: id, name: name, summary: summary))
+        case "tool_result":
+            let id = (json["tool_id"] as? String) ?? ""
+            let status = (json["status"] as? String) ?? "success"
+            let output = (json["output"] as? String) ?? ""
+            events.append(.toolCallFinished(id: id, outputPreview: String(output.prefix(400)), isError: status == "error"))
+        case "result":
+            if let stats = json["stats"] as? [String: Any] {
+                let input = (stats["input_tokens"] as? Int) ?? 0
+                let cached = (stats["cached"] as? Int) ?? 0
+                let output = (stats["output_tokens"] as? Int) ?? 0
+                if input + cached + output > 0 {
+                    events.append(.usageUpdated(AIContextUsage(inputTokens: input, cachedInputTokens: cached, outputTokens: output)))
+                }
+            }
+            let status = (json["status"] as? String) ?? "success"
+            if status == "error" {
+                let msg = ((json["error"] as? [String: Any])?["message"] as? String) ?? "Gemini CLI turn failed."
+                events.append(.turnFailed(errorMessage: msg))
+            } else {
+                let finalText = (json["response"] as? String) ?? (json["result"] as? String) ?? ""
+                events.append(.turnCompleted(finalMarkdown: finalText))
+            }
+        case "error":
+            let msg = (json["message"] as? String) ?? "Gemini CLI error."
+            events.append(.turnFailed(errorMessage: msg))
+        default:
+            break
+        }
+        return events
     }
 }
 
@@ -1060,6 +1166,7 @@ public enum AgentHarnessLauncher {
         permissionMode: AITaskPermissionMode,
         reasoningEffort: AIReasoningEffort = .default,
         resumeSessionId: String?,
+        imagePaths: [String] = [],
         pathEntries: [String],
         customProfile: CustomCLIAgentProfile?,
         onEvent: @escaping @Sendable (AIStreamEvent) -> Void,
@@ -1074,6 +1181,7 @@ public enum AgentHarnessLauncher {
             permissionMode: permissionMode,
             reasoningEffort: reasoningEffort,
             resumeSessionId: resumeSessionId,
+            imagePaths: imagePaths,
             customProfile: customProfile
         )
 
@@ -1083,6 +1191,8 @@ public enum AgentHarnessLauncher {
             parser = { sessionParser.parse(line: $0) }
         } else if plan.usesCodexStreamProtocol {
             parser = { CodexStreamParser.parse(line: $0) }
+        } else if plan.usesGeminiStreamProtocol {
+            parser = { GeminiStreamParser.parse(line: $0) }
         } else {
             parser = { line in [.assistantTextDelta(line + "\n")] }
         }

@@ -8,6 +8,7 @@ import {
   ChecklistPayload,
   ContentSegment,
   ScratchpadPayload,
+  cardDisplayTitle,
 } from './types';
 import { escapeLiteralPlaceholderText } from './placeholderEngine';
 
@@ -125,6 +126,8 @@ export interface ResolveOptions {
   maxOutputBytes?: number;
   runtimeOutputs?: RuntimeOutputSnapshot;
   escapeUntrustedPlaceholders?: boolean;
+  /** Tolerates un-run `@Terminal` / `@AITask` references during static placeholder scanning (e.g. Macro preflight). */
+  allowMissingRuntimeOutputs?: boolean;
   signal?: AbortSignal;
   isCancelled?: () => boolean;
 }
@@ -180,7 +183,7 @@ function resolveTerminalOutput(
       ok: false,
       error: {
         kind: 'runtimeOutputUnavailable',
-        cardTitle: card.title,
+        cardTitle: cardDisplayTitle(card),
         reason: 'Terminal is not running. Start it first or enable “Allow empty output”.',
       },
     };
@@ -197,7 +200,7 @@ function resolveTerminalOutput(
       ok: false,
       error: {
         kind: 'runtimeOutputUnavailable',
-        cardTitle: card.title,
+        cardTitle: cardDisplayTitle(card),
         reason: 'Terminal has no output yet.',
       },
     };
@@ -219,7 +222,7 @@ function resolveAITaskOutput(
       ok: false,
       error: {
         kind: 'runtimeOutputUnavailable',
-        cardTitle: card.title,
+        cardTitle: cardDisplayTitle(card),
         reason: 'Run this AI Task first or enable “Allow empty output”.',
       },
     };
@@ -238,11 +241,12 @@ export function resolveCard(
     const error: ResolutionError = { kind: 'cardNotFound', cardId };
     return { ok: false, error, message: formatResolutionError(error) };
   }
+  const rootLabel = cardDisplayTitle(root);
   if (root.profileId !== ownerProfileId) {
     const error: ResolutionError = {
       kind: 'crossProfileReference',
-      parentTitle: root.title,
-      targetTitle: root.title,
+      parentTitle: rootLabel,
+      targetTitle: rootLabel,
       targetCardId: root.id,
     };
     return { ok: false, error, message: formatResolutionError(error) };
@@ -275,16 +279,17 @@ export function resolveCard(
   return resolveSegmentsInternal(
     initialSegments,
     root.id,
-    root.title,
+    rootLabel,
     ownerProfileId,
     snapshot,
     options.maxOutputBytes ?? DEFAULT_MAX_RESOLVED_OUTPUT_BYTES,
-    false,
+    Boolean(options.allowMissingRuntimeOutputs),
     initialJoinSep,
     initialItemPrefix,
     escapeUntrusted,
     rootEscapePlaceholders,
     options.runtimeOutputs,
+    Boolean(options.allowMissingRuntimeOutputs),
     options.signal,
     options.isCancelled
   );
@@ -311,6 +316,7 @@ export function resolveSelection(
     Boolean(options.escapeUntrustedPlaceholders),
     false,
     options.runtimeOutputs,
+    Boolean(options.allowMissingRuntimeOutputs),
     options.signal,
     options.isCancelled
   );
@@ -341,6 +347,7 @@ function resolveSegmentsInternal(
   escapeUntrustedPlaceholders: boolean,
   rootEscapePlaceholders: boolean,
   runtimeOutputs?: RuntimeOutputSnapshot,
+  allowMissingRuntimeOutputs = false,
   signal?: AbortSignal,
   isCancelled?: () => boolean
 ): ResolutionResult {
@@ -436,11 +443,12 @@ function resolveSegmentsInternal(
         };
         return { ok: false, error, message: formatResolutionError(error) };
       }
+      const childLabel = cardDisplayTitle(child);
       if (child.profileId !== ownerProfileId) {
         const error: ResolutionError = {
           kind: 'crossProfileReference',
           parentTitle,
-          targetTitle: child.title,
+          targetTitle: childLabel,
           targetCardId: child.id,
         };
         return { ok: false, error, message: formatResolutionError(error) };
@@ -451,12 +459,13 @@ function resolveSegmentsInternal(
         if (cycleStartIdx >= 0) {
           for (let i = cycleStartIdx; i < activePath.length; i++) {
             const id = activePath[i];
-            chainTitles.push(snapshot[id]?.title ?? id);
+            const pathCard = snapshot[id];
+            chainTitles.push(pathCard ? cardDisplayTitle(pathCard) : id);
           }
         } else {
           chainTitles.push(parentTitle);
         }
-        chainTitles.push(child.title);
+        chainTitles.push(childLabel);
         const error: ResolutionError = { kind: 'circularReference', chainTitles };
         return { ok: false, error, message: formatResolutionError(error) };
       }
@@ -470,7 +479,7 @@ function resolveSegmentsInternal(
         activePathSet.add(child.id);
         stack.push({
           cardId: child.id,
-          cardTitle: child.title,
+          cardTitle: childLabel,
           segments: child.segments,
           nextIndex: 0,
           joinSeparator: null,
@@ -493,7 +502,7 @@ function resolveSegmentsInternal(
         activePathSet.add(child.id);
         stack.push({
           cardId: child.id,
-          cardTitle: child.title,
+          cardTitle: childLabel,
           segments: exp.segments,
           nextIndex: 0,
           joinSeparator: exp.joinSeparator,
@@ -503,14 +512,20 @@ function resolveSegmentsInternal(
           escapePlaceholders: childEscape,
         });
       } else if (child.cardType === 'terminal') {
-        const res = resolveTerminalOutput(child, seg.reference.options, runtimeOutputs);
+        const effectiveOpts = allowMissingRuntimeOutputs
+          ? { ...(seg.reference.options ?? {}), allowEmpty: true }
+          : seg.reference.options;
+        const res = resolveTerminalOutput(child, effectiveOpts, runtimeOutputs);
         if (!res.ok) return { ok: false, error: res.error, message: formatResolutionError(res.error) };
         if (!res.text) continue;
         if (hasChecklistDelimiter) top.needsDelimiterBeforeNextEmission = true;
         const err = appendContent(res.text, escapeUntrustedPlaceholders || childEscape);
         if (err) return { ok: false, error: err, message: formatResolutionError(err) };
       } else if (child.cardType === 'ai_task') {
-        const res = resolveAITaskOutput(child, seg.reference.options, runtimeOutputs);
+        const effectiveOpts = allowMissingRuntimeOutputs
+          ? { ...(seg.reference.options ?? {}), allowEmpty: true }
+          : seg.reference.options;
+        const res = resolveAITaskOutput(child, effectiveOpts, runtimeOutputs);
         if (!res.ok) return { ok: false, error: res.error, message: formatResolutionError(res.error) };
         if (!res.text) continue;
         if (hasChecklistDelimiter) top.needsDelimiterBeforeNextEmission = true;

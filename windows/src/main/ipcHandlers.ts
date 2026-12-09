@@ -45,9 +45,14 @@ import {
   suggestedExportFilename,
 } from './persistence/workspaceExchange';
 import { SettingsWindowController } from './settingsWindow';
-import { PinnedWindowManager } from './pinnedWindowManager';
+import { PinnedWindowManager, canvasFrameToScreenRect } from './pinnedWindowManager';
 import { WindowsAIAgentRegistry } from './ai/aiAgentRegistry';
 import { WindowsAITaskManager } from './ai/aiTaskManager';
+import {
+  discardGitFileChanges,
+  discoverWorkspaceContext,
+  inspectGitDiff,
+} from './ai/gitDiffService';
 import { WindowsSyncCoordinator } from './sync/syncCoordinator';
 import { TerminalManager } from './terminalManager';
 import { WindowsUpdateService } from './updateService';
@@ -69,6 +74,7 @@ export interface IpcWiringContext {
   updates?: WindowsUpdateService;
   broadcastToAllWindows: (channel: string, payload: unknown) => void;
   rebuildTrayMenu: () => void;
+  openCardInOverlayEditor?: (cardId: string) => void;
 }
 
 export function registerIpcHandlers(ctx: IpcWiringContext): void {
@@ -189,8 +195,27 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
       ctx.pinned.unpinCard(cardId);
       return { ok: true, pinned: false };
     }
+    const card = ctx.workspace.getCard(cardId);
     const saved = ctx.workspace.getLocalSettings().cardLocalOverrides[cardId]?.pinnedState ?? undefined;
-    const res = ctx.pinned.pinCard(cardId, saved);
+    const workArea = ctx.overlay.getLastWorkArea();
+    const isBrowser = card?.cardType === 'browser';
+    const minSize = isBrowser ? { width: 320, height: 240 } : { width: 220, height: 120 };
+    const preferredSize = isBrowser
+      ? card.browserExpandedFrame
+        ? { width: card.browserExpandedFrame.width, height: card.browserExpandedFrame.height }
+        : { width: 640, height: 460 }
+      : undefined;
+    // Seed manual tear-off pins in-place at the card's current canvas frame (preserving opacity & screen-share hide).
+    const inPlaceFrame = card
+      ? canvasFrameToScreenRect(card.frame, workArea, { minSize, preferredSize })
+      : saved?.frame;
+    const initialState = inPlaceFrame
+      ? { ...saved, frame: inPlaceFrame }
+      : saved;
+    const pinOpts = isBrowser
+      ? { defaultSize: preferredSize, minSize }
+      : { minSize };
+    const res = ctx.pinned.pinCard(cardId, initialState, pinOpts);
     return { ...res, pinned: res.ok };
   });
 
@@ -204,6 +229,10 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
 
   ipcMain.handle(IPC_CHANNELS.PIN_SET_HIDE_CAPTURE, (_e, cardId: string, hidden: boolean) => {
     ctx.pinned?.setHideFromCapture(cardId, hidden);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.PIN_OPEN_IN_EDITOR, (_e, cardId: string) => {
+    ctx.openCardInOverlayEditor?.(cardId);
   });
 
   // MARK: - Terminal PTY
@@ -274,12 +303,26 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
 
   ipcMain.handle(
     IPC_CHANNELS.BROWSER_EXPAND,
-    (_e, cardId: string, url: string, viewportRect: StoredRect) =>
-      ctx.browser.expand(cardId, url, viewportRect)
+    (event, cardId: string, url: string, viewportRect: StoredRect) => {
+      const pinnedWin = ctx.pinned?.getWindow(cardId) ?? null;
+      if (pinnedWin && !pinnedWin.isDestroyed() && pinnedWin.webContents.id === event.sender.id) {
+        return ctx.browser.attachToPinnedWindow(cardId, pinnedWin, url, viewportRect);
+      }
+      return ctx.browser.expand(cardId, url, viewportRect);
+    }
   );
 
-  ipcMain.handle(IPC_CHANNELS.BROWSER_UPDATE_BOUNDS, (_e, cardId: string, viewportRect: StoredRect) => {
-    ctx.browser.updateBounds(cardId, viewportRect);
+  ipcMain.handle(IPC_CHANNELS.BROWSER_BRING_TO_FRONT, (_e, cardId: string) => {
+    ctx.browser.bringToFront(cardId);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.BROWSER_UPDATE_BOUNDS, (event, cardId: string, viewportRect: StoredRect) => {
+    const pinnedWin = ctx.pinned?.getWindow(cardId) ?? null;
+    const mode =
+      pinnedWin && !pinnedWin.isDestroyed() && pinnedWin.webContents.id === event.sender.id
+        ? 'pinned'
+        : 'overlay';
+    ctx.browser.updateBounds(cardId, viewportRect, mode);
   });
 
   ipcMain.handle(IPC_CHANNELS.BROWSER_MINIMIZE, (_e, cardId: string) => {
@@ -459,7 +502,13 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
         ctx.sync?.scheduleDebouncedSync();
         return { ok: true, result };
       } catch (err) {
-        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+          ...(err instanceof WorkspaceExchangeError && err.planLimitViolation
+            ? { planLimitViolation: err.planLimitViolation }
+            : {}),
+        };
       }
     }
   );
@@ -481,6 +530,9 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
 
   ipcMain.handle(IPC_CHANNELS.SYNC_GET_STATUS, () => ctx.sync?.getStatus() ?? null);
   ipcMain.handle(IPC_CHANNELS.SYNC_SIGN_IN, async () => (await ctx.sync?.signIn()) ?? null);
+  ipcMain.handle(IPC_CHANNELS.SYNC_CANCEL_SIGN_IN, () => {
+    ctx.sync?.cancelSignIn();
+  });
   ipcMain.handle(IPC_CHANNELS.SYNC_SIGN_OUT, () => ctx.sync?.signOut() ?? null);
   ipcMain.handle(IPC_CHANNELS.SYNC_NOW, async () => (await ctx.sync?.syncNow()) ?? null);
   ipcMain.handle(IPC_CHANNELS.SYNC_RESEND_VERIFICATION, async () =>
@@ -575,11 +627,25 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
   ipcMain.handle(IPC_CHANNELS.AI_SAVE_API_KEY, (_e, providerId: string, apiKey: string) =>
     ctx.aiRegistry?.saveApiKey(providerId, apiKey) ?? false
   );
+  ipcMain.handle(IPC_CHANNELS.AI_TEST_BYOK_CONNECTION, async (_e, providerId: string) =>
+    (await ctx.aiRegistry?.testBYOKConnection(providerId)) ?? {
+      ok: false,
+      message: 'AI registry is unavailable.',
+    }
+  );
   ipcMain.handle(
     IPC_CHANNELS.AI_SET_ENDPOINTS,
     (_e, opts: { ollamaBaseURL?: string; customOpenAIBaseURL?: string }) => {
-      if (opts?.ollamaBaseURL) ctx.aiRegistry?.setOllamaBaseURL(opts.ollamaBaseURL);
-      if (opts?.customOpenAIBaseURL) ctx.aiRegistry?.setCustomOpenAIBaseURL(opts.customOpenAIBaseURL);
+      if (!ctx.aiRegistry) return { ok: false, error: 'AI registry is unavailable.' };
+      if (opts?.ollamaBaseURL !== undefined) {
+        const res = ctx.aiRegistry.setOllamaBaseURL(opts.ollamaBaseURL);
+        if (!res.ok) return res;
+      }
+      if (opts?.customOpenAIBaseURL !== undefined) {
+        const res = ctx.aiRegistry.setCustomOpenAIBaseURL(opts.customOpenAIBaseURL);
+        if (!res.ok) return res;
+      }
+      return { ok: true };
     }
   );
   ipcMain.handle(IPC_CHANNELS.AI_LIST_WORKTREES, () =>
@@ -599,12 +665,29 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
     const originatingHwnd = Number(ctx.overlay.getPreviousHwnd()) || null;
     return ctx.aiTaskManager.startRun(card, resolvedPrompt, override, originatingHwnd);
   });
-  ipcMain.handle(IPC_CHANNELS.AI_TASK_FOLLOW_UP, async (_e, cardId: string, text: string) => {
+  ipcMain.handle(
+    IPC_CHANNELS.AI_TASK_FOLLOW_UP,
+    async (
+      _e,
+      cardId: string,
+      text: string,
+      opts?: { expandedPrompt?: string; attachedFilePaths?: string[] }
+    ) => {
+      const card = ctx.workspace.getCard(cardId);
+      if (!card || !ctx.aiTaskManager) return null;
+      const override = ctx.workspace.getLocalSettings().cardLocalOverrides[cardId]?.terminalDirectoryOverride ?? null;
+      return ctx.aiTaskManager.sendFollowUp(card, text, override, opts);
+    }
+  );
+  ipcMain.handle(IPC_CHANNELS.AI_TASK_RETRY_LAST_TURN, async (_e, cardId: string) => {
     const card = ctx.workspace.getCard(cardId);
     if (!card || !ctx.aiTaskManager) return null;
     const override = ctx.workspace.getLocalSettings().cardLocalOverrides[cardId]?.terminalDirectoryOverride ?? null;
-    return ctx.aiTaskManager.sendFollowUp(card, text, override);
+    return ctx.aiTaskManager.retryLastTurn(card, override);
   });
+  ipcMain.handle(IPC_CHANNELS.AI_TASK_CLEAR_CONVERSATION, (_e, cardId: string) =>
+    ctx.aiTaskManager?.clearConversation(cardId) ?? null
+  );
   ipcMain.handle(
     IPC_CHANNELS.AI_TASK_RESPOND_APPROVAL,
     (_e, cardId: string, requestId: string, allow: boolean) => {
@@ -636,6 +719,60 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
     terminalLinesByCardId: ctx.terminal.snapshotTerminalLines(),
     aiTaskOutputByCardId: ctx.aiTaskManager?.snapshotCompletedOutputs() ?? {},
   }));
+
+  ipcMain.handle(IPC_CHANNELS.AI_GIT_INSPECT_DIFF, async (_e, directory: string) =>
+    inspectGitDiff(directory)
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.AI_GIT_DISCARD_FILE,
+    async (_e, directory: string, relativePath: string, isUntracked: boolean) =>
+      discardGitFileChanges(directory, relativePath, Boolean(isUntracked))
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.AI_DISCOVER_WORKSPACE,
+    async (_e, workingDirectory: string, sessionCommands?: string[]) =>
+      discoverWorkspaceContext(workingDirectory, sessionCommands ?? [])
+  );
+
+  ipcMain.handle(IPC_CHANNELS.AI_ATTACH_CLIPBOARD, async () => {
+    try {
+      const img = clipboard.readImage();
+      if (!img.isEmpty()) {
+        const png = img.toPNG();
+        if (png.byteLength > 0 && png.byteLength <= 15 * 1024 * 1024) {
+          const outPath = path.join(os.tmpdir(), `summon-clip-${newUpperUUID()}.png`);
+          await fs.promises.writeFile(outPath, png);
+          return { kind: 'image' as const, filePath: outPath };
+        }
+      }
+      const text = clipboard.readText().trim();
+      if (text) {
+        return { kind: 'text' as const, text: text.slice(0, 40_000) };
+      }
+      return { kind: 'empty' as const };
+    } catch {
+      return { kind: 'empty' as const };
+    }
+  });
+
+  ipcMain.handle(IPC_CHANNELS.AI_REVEAL_PATH, async (_e, dirPath: string) => {
+    const trimmed = (dirPath ?? '').trim();
+    if (!trimmed) return;
+    const expanded = trimmed.replace(/^~(?=$|[\\/])/, os.homedir());
+    if (!fs.existsSync(expanded)) return;
+    try {
+      const stat = await fs.promises.stat(expanded);
+      if (stat.isDirectory()) {
+        await shell.openPath(expanded);
+      } else {
+        shell.showItemInFolder(expanded);
+      }
+    } catch {
+      // Ignore shell errors
+    }
+  });
 
   // MARK: - Wave 3 Workbench Cards (File Board & Launcher) (`EXP04`, `EXP06`)
 
@@ -1012,18 +1149,32 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
     }
   );
 
+  const resolveAuthorizedFileBoardItem = (cardId: string, itemId: string) => {
+    const card = ctx.workspace.getCard(cardId);
+    if (!card || card.cardType !== 'file_board') return null;
+    const payload = card.typePayload as { items?: Array<{
+      id: string;
+      mode: 'managed' | 'shortcut' | 'url';
+      assetSha256: string | null;
+      fileExt: string;
+      shortcutPath: string | null;
+      webUrl: string | null;
+      name: string;
+    }> } | null;
+    if (!payload || !Array.isArray(payload.items)) return null;
+    return payload.items.find((i) => i.id === itemId) ?? null;
+  };
+
   ipcMain.handle(
     IPC_CHANNELS.FILE_BOARD_OPEN_ITEM,
-    async (
-      _e,
-      item: {
-        mode: 'managed' | 'shortcut' | 'url';
-        assetSha256: string | null;
-        fileExt: string;
-        shortcutPath: string | null;
-        webUrl: string | null;
+    async (_e, req: { cardId: string; itemId: string }) => {
+      if (!req?.cardId || !req?.itemId) {
+        return { ok: false, error: 'Invalid File Board item reference.' };
       }
-    ) => {
+      const item = resolveAuthorizedFileBoardItem(req.cardId, req.itemId);
+      if (!item) {
+        return { ok: false, error: 'File Board item was not found.' };
+      }
       if (item.mode === 'url' && item.webUrl) {
         const v = validateLauncherUrlTarget(item.webUrl);
         if (!v.ok) return { ok: false, error: v.error };
@@ -1032,13 +1183,112 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
       }
       const targetPath =
         item.mode === 'managed' && item.assetSha256
-          ? ctx.workspace.imageStore.findVaultAssetPath(item.assetSha256, item.fileExt)
+          ? await ctx.workspace.imageStore.findVaultAssetPathAsync(item.assetSha256, item.fileExt)
           : item.shortcutPath;
-      if (!targetPath || !fs.existsSync(targetPath)) {
+      if (!targetPath) {
+        return { ok: false, error: 'Staged file was not found on this PC.' };
+      }
+      try {
+        await fs.promises.access(targetPath);
+      } catch {
         return { ok: false, error: 'Staged file was not found on this PC.' };
       }
       const errMsg = await shell.openPath(targetPath);
       return errMsg ? { ok: false, error: errMsg } : { ok: true };
+    }
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.FILE_BOARD_PREVIEW_ITEM,
+    async (_e, req: { cardId: string; itemId: string }) => {
+      if (!req?.cardId || !req?.itemId) {
+        return { ok: false, error: 'Invalid File Board item reference.' };
+      }
+      const item = resolveAuthorizedFileBoardItem(req.cardId, req.itemId);
+      if (!item || item.mode === 'url') {
+        return { ok: false, error: 'File Board item was not found.' };
+      }
+      const targetPath =
+        item.mode === 'managed' && item.assetSha256
+          ? await ctx.workspace.imageStore.findVaultAssetPathAsync(item.assetSha256, item.fileExt)
+          : item.shortcutPath;
+      if (!targetPath) {
+        return { ok: false, error: 'Staged file was not found on this PC.' };
+      }
+      try {
+        const stat = await fs.promises.stat(targetPath);
+        if (!stat.isFile()) {
+          return { ok: true, kind: 'unsupported' as const, byteSize: 0 };
+        }
+        const ext = (item.fileExt || path.extname(targetPath).replace(/^\./, '')).toLowerCase();
+        const imageMimes: Record<string, string> = {
+          png: 'image/png',
+          jpg: 'image/jpeg',
+          jpeg: 'image/jpeg',
+          gif: 'image/gif',
+          webp: 'image/webp',
+          bmp: 'image/bmp',
+          svg: 'image/svg+xml',
+        };
+        if (imageMimes[ext]) {
+          if (stat.size > 10 * 1024 * 1024) {
+            return { ok: false, error: 'Image is larger than 10 MB preview limit. Use Open instead.' };
+          }
+          const buf = await fs.promises.readFile(targetPath);
+          return {
+            ok: true,
+            kind: 'image' as const,
+            dataUrl: `data:${imageMimes[ext]};base64,${buf.toString('base64')}`,
+            byteSize: stat.size,
+          };
+        }
+        if (ext === 'pdf') {
+          if (stat.size > 12 * 1024 * 1024) {
+            return { ok: false, error: 'PDF is larger than 12 MB preview limit. Use Open instead.' };
+          }
+          const buf = await fs.promises.readFile(targetPath);
+          return {
+            ok: true,
+            kind: 'pdf' as const,
+            pdfBase64: buf.toString('base64'),
+            byteSize: stat.size,
+          };
+        }
+        const textExts = new Set([
+          'txt', 'md', 'markdown', 'json', 'yaml', 'yml', 'toml', 'xml', 'csv', 'tsv', 'log', 'env',
+          'ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'swift', 'py', 'rb', 'rs', 'go', 'java', 'kt',
+          'c', 'h', 'cpp', 'hpp', 'cs', 'php', 'sh', 'bash', 'zsh', 'ps1', 'sql', 'html', 'css', 'scss',
+        ]);
+        if (textExts.has(ext)) {
+          const maxBytes = 256 * 1024;
+          const fh = await fs.promises.open(targetPath, 'r');
+          try {
+            const readLen = Math.min(stat.size, maxBytes);
+            const buf = Buffer.alloc(readLen);
+            const { bytesRead } = await fh.read(buf, 0, readLen, 0);
+            const actual = buf.subarray(0, bytesRead);
+            // Reject disguised binary files containing NUL bytes in the leading 8 KB probe window
+            const probeEnd = Math.min(actual.length, 8192);
+            for (let i = 0; i < probeEnd; i++) {
+              if (actual[i] === 0) {
+                return { ok: true, kind: 'unsupported' as const, byteSize: stat.size };
+              }
+            }
+            return {
+              ok: true,
+              kind: 'text' as const,
+              text: actual.toString('utf8'),
+              truncated: stat.size > maxBytes,
+              byteSize: stat.size,
+            };
+          } finally {
+            await fh.close();
+          }
+        }
+        return { ok: true, kind: 'unsupported' as const, byteSize: stat.size };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : 'Unable to preview file.' };
+      }
     }
   );
 
@@ -1092,7 +1342,13 @@ export function registerIpcHandlers(ctx: IpcWiringContext): void {
       ctx.sync?.scheduleDebouncedSync();
       return { ok: true, result };
     } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : 'Failed to install starter board.' };
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to install starter board.',
+        ...(err instanceof WorkspaceExchangeError && err.planLimitViolation
+          ? { planLimitViolation: err.planLimitViolation }
+          : {}),
+      };
     }
   });
 }

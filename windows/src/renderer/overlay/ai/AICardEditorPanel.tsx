@@ -1,10 +1,16 @@
 // Modular Card Editor sections for `ai_task`, `ai_chat`, and `TokenMetricsFooter` (`EXP07`, `EXP09`).
 
 import React, { useEffect, useState } from 'react';
+import {
+  AI_PERMISSION_MODE_LABELS,
+  clampAIOptionsForProvider,
+  getAIProviderCapability,
+} from '../../../shared/aiHelpers';
 import { AIAgentRegistrySnapshotPayload } from '../../../shared/ipcContract';
 import { analyzeCardTokens, formatDetailedTokenFooter } from '../../../shared/tokenEstimator';
 import {
   AIChatPayload,
+  AIReasoningEffort,
   AITaskDeliveryMode,
   AITaskNotifyMode,
   AITaskPayload,
@@ -154,13 +160,25 @@ export const AICardEditorPanel: React.FC<{ card: Card }> = ({ card }) => {
       permissionMode: 'interactive',
       expandedFrame: null,
     };
-    const isCLI = p.providerId.startsWith('agent:');
+    const cap = getAIProviderCapability(p.providerId, p.modelId);
+    const isCLI = cap.isCLIAgent;
 
     const patchPayload = (partial: Partial<AITaskPayload>) => {
+      const next = { ...p, ...partial };
+      if (partial.providerId !== undefined || partial.modelId !== undefined) {
+        const clamped = clampAIOptionsForProvider(
+          next.providerId,
+          next.modelId,
+          next.permissionMode,
+          next.reasoningEffort ?? 'default'
+        );
+        next.permissionMode = clamped.permissionMode;
+        next.reasoningEffort = clamped.reasoningEffort;
+      }
       void mutate({
         type: 'updateCard',
         cardId: card.id,
-        patch: { typePayload: { ...p, ...partial } },
+        patch: { typePayload: next },
       });
     };
 
@@ -271,25 +289,58 @@ export const AICardEditorPanel: React.FC<{ card: Card }> = ({ card }) => {
                 <option value="direct">Run in Folder Directly</option>
                 <option value="isolated_worktree">Isolated Git Worktree</option>
               </select>
-              <select
-                className="summon-input"
-                value={p.permissionMode}
-                onChange={(e) => patchPayload({ permissionMode: e.target.value as AITaskPermissionMode })}
-                style={{ flex: 1 }}
-              >
-                <option value="interactive">Interactive (Ask)</option>
-                <option value="auto_edit">Auto-Approve Edits</option>
-                <option value="autonomous_in_worktree">Autonomous Worktree</option>
-              </select>
+              {cap.supportsPermissionMode && (
+                <select
+                  className="summon-input"
+                  value={
+                    cap.supportedPermissionModes.includes(p.permissionMode)
+                      ? p.permissionMode
+                      : cap.supportedPermissionModes[0]
+                  }
+                  onChange={(e) => patchPayload({ permissionMode: e.target.value as AITaskPermissionMode })}
+                  style={{ flex: 1 }}
+                >
+                  {cap.supportedPermissionModes.map((mode) => (
+                    <option key={mode} value={mode}>
+                      {AI_PERMISSION_MODE_LABELS[mode]}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
             {p.worktreeMode === 'isolated_worktree' && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <input
-                  className="summon-input"
-                  value={p.baseBranch}
-                  onChange={(e) => patchPayload({ baseBranch: e.target.value })}
-                  placeholder="Base branch (main)"
-                />
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <label style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 3 }}>
+                    <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>Base Branch</span>
+                    <input
+                      className="summon-input"
+                      value={p.baseBranch}
+                      onChange={(e) => patchPayload({ baseBranch: e.target.value })}
+                      placeholder="main"
+                    />
+                  </label>
+                  <label style={{ flex: 1.4, display: 'flex', flexDirection: 'column', gap: 3 }}>
+                    <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>Branch Pattern</span>
+                    <input
+                      className="summon-input"
+                      value={p.branchPattern}
+                      onChange={(e) => patchPayload({ branchPattern: e.target.value })}
+                      placeholder="summon/{slug}-{ts}"
+                      style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}
+                    />
+                  </label>
+                </div>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                  <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>Worktree Setup Command (Optional)</span>
+                  <input
+                    className="summon-input"
+                    value={p.setupCommand}
+                    onChange={(e) => patchPayload({ setupCommand: e.target.value })}
+                    placeholder="e.g. npm ci"
+                    style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}
+                  />
+                </label>
                 <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12 }}>
                   <input
                     type="checkbox"
@@ -301,6 +352,23 @@ export const AICardEditorPanel: React.FC<{ card: Card }> = ({ card }) => {
               </div>
             )}
           </div>
+        )}
+
+        {cap.supportsReasoningEffort && (
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>Reasoning Effort</span>
+            <select
+              className="summon-input"
+              value={p.reasoningEffort ?? 'default'}
+              onChange={(e) => patchPayload({ reasoningEffort: e.target.value as AIReasoningEffort })}
+            >
+              <option value="default">Default</option>
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+              <option value="max">Max</option>
+            </select>
+          </label>
         )}
       </div>
     );
@@ -315,14 +383,27 @@ export const AICardEditorPanel: React.FC<{ card: Card }> = ({ card }) => {
       baseBranch: 'main',
       copyUntrackedEnv: true,
       initialPrompt: '',
+      systemInstructions: '',
       notifyOnIdlePrompt: true,
       expandedFrame: null,
     };
+    const chatCap = getAIProviderCapability(p.providerId, p.modelId);
     const patchPayload = (partial: Partial<AIChatPayload>) => {
+      const next = { ...p, ...partial };
+      if (partial.providerId !== undefined || partial.modelId !== undefined) {
+        const clamped = clampAIOptionsForProvider(
+          next.providerId,
+          next.modelId,
+          next.permissionMode ?? 'interactive',
+          next.reasoningEffort ?? 'default'
+        );
+        next.permissionMode = clamped.permissionMode;
+        next.reasoningEffort = clamped.reasoningEffort;
+      }
       void mutate({
         type: 'updateCard',
         cardId: card.id,
-        patch: { typePayload: { ...p, ...partial } },
+        patch: { typePayload: next },
       });
     };
 
@@ -352,32 +433,125 @@ export const AICardEditorPanel: React.FC<{ card: Card }> = ({ card }) => {
           />
         </div>
 
-        <div style={{ display: 'flex', gap: 6 }}>
-          <input
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>System Instructions (Optional)</span>
+          <textarea
             className="summon-input"
-            value={p.workingDirectory}
-            onChange={(e) => patchPayload({ workingDirectory: e.target.value })}
-            placeholder="Working directory (~)"
-            style={{ flex: 1 }}
+            rows={2}
+            value={p.systemInstructions ?? ''}
+            onChange={(e) => patchPayload({ systemInstructions: e.target.value })}
+            placeholder="Optional system prompt or role instructions…"
           />
-          <button
-            type="button"
-            className="summon-btn"
-            onClick={async () => {
-              const picked = await window.summon.pickDirectory(p.workingDirectory);
-              if (picked) patchPayload({ workingDirectory: picked });
-            }}
-          >
-            Choose…
-          </button>
-        </div>
+        </label>
+
+        {chatCap.isCLIAgent && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 6, borderTop: '1px solid var(--border)' }}>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <input
+                className="summon-input"
+                value={p.workingDirectory}
+                onChange={(e) => patchPayload({ workingDirectory: e.target.value })}
+                placeholder="Working directory (~)"
+                style={{ flex: 1 }}
+              />
+              <button
+                type="button"
+                className="summon-btn"
+                onClick={async () => {
+                  const picked = await window.summon.pickDirectory(p.workingDirectory);
+                  if (picked) patchPayload({ workingDirectory: picked });
+                }}
+              >
+                Choose…
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', gap: 8 }}>
+              <select
+                className="summon-input"
+                value={p.worktreeMode === 'isolated_worktree' ? 'isolated_worktree' : 'off'}
+                onChange={(e) => patchPayload({ worktreeMode: e.target.value as 'off' | 'isolated_worktree' })}
+                style={{ flex: 1 }}
+              >
+                <option value="off">Run in Folder Directly</option>
+                <option value="isolated_worktree">Isolated Git Worktree</option>
+              </select>
+              {chatCap.supportsPermissionMode && (
+                <select
+                  className="summon-input"
+                  value={
+                    chatCap.supportedPermissionModes.includes(p.permissionMode ?? 'interactive')
+                      ? (p.permissionMode ?? 'interactive')
+                      : chatCap.supportedPermissionModes[0]
+                  }
+                  onChange={(e) => patchPayload({ permissionMode: e.target.value as AITaskPermissionMode })}
+                  style={{ flex: 1 }}
+                >
+                  {chatCap.supportedPermissionModes.map((mode) => (
+                    <option key={mode} value={mode}>
+                      {AI_PERMISSION_MODE_LABELS[mode]}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+
+            {p.worktreeMode === 'isolated_worktree' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                  <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>Base Branch</span>
+                  <input
+                    className="summon-input"
+                    value={p.baseBranch}
+                    onChange={(e) => patchPayload({ baseBranch: e.target.value })}
+                    placeholder="main"
+                  />
+                </label>
+                <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12 }}>
+                  <input
+                    type="checkbox"
+                    checked={p.copyUntrackedEnv}
+                    onChange={(e) => patchPayload({ copyUntrackedEnv: e.target.checked })}
+                  />
+                  Copy untracked .env* files locally (never staged)
+                </label>
+              </div>
+            )}
+          </div>
+        )}
+
+        {chatCap.supportsReasoningEffort && (
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>Reasoning Effort</span>
+            <select
+              className="summon-input"
+              value={p.reasoningEffort ?? 'default'}
+              onChange={(e) => patchPayload({ reasoningEffort: e.target.value as AIReasoningEffort })}
+            >
+              <option value="default">Effort: Default</option>
+              <option value="low">Effort: Low</option>
+              <option value="medium">Effort: Medium</option>
+              <option value="high">Effort: High</option>
+              <option value="max">Effort: Max</option>
+            </select>
+          </label>
+        )}
 
         <input
           className="summon-input"
           value={p.initialPrompt}
           onChange={(e) => patchPayload({ initialPrompt: e.target.value })}
-          placeholder="Optional kickoff prompt or /command"
+          placeholder="Optional kickoff prompt (supports {{placeholders}})"
         />
+
+        <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12 }}>
+          <input
+            type="checkbox"
+            checked={p.notifyOnIdlePrompt !== false}
+            onChange={(e) => patchPayload({ notifyOnIdlePrompt: e.target.checked })}
+          />
+          Notify when response or approval needs attention
+        </label>
       </div>
     );
   }

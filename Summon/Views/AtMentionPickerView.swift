@@ -103,7 +103,7 @@ private struct AtMentionResultRow: View {
 
                 // Title (highlighted if Tier 1 Title match)
                 highlightedText(
-                    card.title,
+                    card.displayTitle,
                     range: result.titleHighlightRange,
                     baseFont: .system(size: 12.5 * scale.multiplier, weight: .semibold),
                     baseColor: result.isSelectable ? .primary : .secondary

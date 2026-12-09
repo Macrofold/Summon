@@ -26,10 +26,10 @@ final class AppStoreScreenshotGeneratorTests: XCTestCase {
 
         let canvasSize = CGSize(width: 1280, height: 800)
 
-        // Screenshot 1: Studio (Light) — Freeform canvas with styled cards, icons, hover description, and Master List
+        // Screenshot 1: Lumen (Default Light) — Freeform canvas with styled cards, icons, hover description, and floating HUD
         do {
             let store = makeSampleStore(tempDir: tempDir.appendingPathComponent("s1"), canvasSize: canvasSize)
-            store.updateTheme(id: ThemeCatalog.studio.id)
+            store.updateTheme(id: ThemeCatalog.lumen.id)
             store.updateAppearance(.light)
             let reviewCardId = store.activeProfileCardsSorted.first(where: { $0.title == "Code Review Prompt" })?.id
             let view = simulatedDesktopWrapper(darkBackdrop: false, size: canvasSize) {

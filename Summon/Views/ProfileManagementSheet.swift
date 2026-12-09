@@ -229,19 +229,35 @@ struct ManageProfilesModalView: View {
         .padding(18)
         .frame(width: 460)
         .contentPanelSurface(cornerRadius: max(10, theme.traits.panelCornerRadius), elevation: 22, isFocused: true)
-        .sheet(item: $exportingProfile) { profile in
-            ExportWorkspaceSheet(
-                store: store,
-                scope: .profile(profile.id),
-                profileName: profile.name,
-                onCompleted: { msg in
-                    exportStatusMessage = msg
-                },
-                onDismiss: {
-                    exportingProfile = nil
+        .overlay {
+            if let profile = exportingProfile {
+                ZStack {
+                    Color.black.opacity(0.32)
+                        .clipShape(RoundedRectangle(cornerRadius: max(10, theme.traits.panelCornerRadius), style: .continuous))
+                        .onTapGesture {
+                            if !store.isExchangeOperationBusy {
+                                exportingProfile = nil
+                            }
+                        }
+                    ExportWorkspaceSheet(
+                        store: store,
+                        scope: .profile(profile.id),
+                        profileName: profile.name,
+                        onCompleted: { msg in
+                            exportStatusMessage = msg
+                        },
+                        onDismiss: {
+                            exportingProfile = nil
+                        }
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: max(10, theme.traits.panelCornerRadius), style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: max(10, theme.traits.panelCornerRadius), style: .continuous)
+                            .strokeBorder(theme.border, lineWidth: 1)
+                    )
+                    .shadow(color: Color.black.opacity(0.28), radius: 22, y: 10)
                 }
-            )
-            .applyAppTheme(store: store)
+            }
         }
     }
 

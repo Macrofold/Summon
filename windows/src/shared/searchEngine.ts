@@ -3,7 +3,7 @@
 // Mirrors Summon/Engine/SearchEngine.swift 1:1.
 
 import { ReferenceRejectionReason } from './referenceGraph';
-import { Card, compareCardsByTitleAndId } from './types';
+import { Card, cardDisplayTitle, compareCardsByTitleAndId } from './types';
 import { getOutgoingReferencedCardIds, getSearchableLiteralRuns, isProseReferenceTarget } from './cardBehaviorRegistry';
 
 export type SearchMatchTier = 1 | 2 | 3; // 1 = title, 2 = description, 3 = content
@@ -61,7 +61,7 @@ export function buildSearchIndexEntry(card: Card): IndexedCardSearchEntry {
   const literalRuns = getSearchableLiteralRuns(card);
   return {
     card,
-    foldedTitle: foldForPrefilter(card.title),
+    foldedTitle: foldForPrefilter(cardDisplayTitle(card)),
     foldedDescription: card.cardDescription ? foldForPrefilter(card.cardDescription) : '',
     literalRuns,
     foldedLiteralRuns: literalRuns.map(foldForPrefilter),
@@ -305,13 +305,13 @@ export function searchIndexedCards(
     if (!sourceCardId) return null;
     if (candidate.id === sourceCardId) return { kind: 'selfReference' };
     if (!isProseReferenceTarget(candidate.cardType)) {
-      return { kind: 'unsupportedTargetType', targetTitle: candidate.title, cardType: candidate.cardType };
+      return { kind: 'unsupportedTargetType', targetTitle: cardDisplayTitle(candidate), cardType: candidate.cardType };
     }
     if (disallowedCycleTargets.has(candidate.id)) {
-      return { kind: 'circularReference', targetTitle: candidate.title };
+      return { kind: 'circularReference', targetTitle: cardDisplayTitle(candidate) };
     }
     if (candidate.profileId !== profileId) {
-      return { kind: 'crossProfile', targetTitle: candidate.title };
+      return { kind: 'crossProfile', targetTitle: cardDisplayTitle(candidate) };
     }
     return null;
   };
@@ -338,9 +338,9 @@ export function searchIndexedCards(
     const entry = indexedEntries[i];
     const card = entry.card;
 
-    // Tier 1: Full canonical title
+    // Tier 1: Full canonical display title
     if (entry.foldedTitle.includes(foldedQuery)) {
-      const range = findDiacriticInsensitiveRange(card.title, query);
+      const range = findDiacriticInsensitiveRange(cardDisplayTitle(card), query);
       if (range) {
         const reason = disabledReasonFor(card);
         results.push({

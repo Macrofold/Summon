@@ -3,12 +3,18 @@
 // Verified against `shared/sync-contract/conflict-test-vectors.json` identically with macOS Swift & Backend TS.
 
 import {
+  AIChatPayload,
+  AITaskPayload,
   Card,
   CardPayload,
   CardPlaceholderPreset,
   ChecklistPayload,
   ContentSegment,
+  FileBoardPayload,
+  LauncherPayload,
+  MacroPayload,
   Profile,
+  ScratchpadPayload,
   SpatialZone,
   newUpperUUID,
 } from './types';
@@ -505,4 +511,285 @@ export function duplicateProfileAsLocalOnly(
     )
   );
   return { profile: dupProfile, zones: dupZones, cards: dupCards };
+}
+
+// MARK: - Visual Word/Line Diff Engine for Card Version History
+
+export type DiffChunkKind = 'equal' | 'added' | 'removed';
+
+export interface DiffChunk {
+  kind: DiffChunkKind;
+  text: string;
+}
+
+export interface RevisionFieldChange {
+  field: string;
+  oldValue: string;
+  newValue: string;
+}
+
+export interface CardRevisionDiffResult {
+  fieldChanges: RevisionFieldChange[];
+  textChunks: DiffChunk[];
+  isIdentical: boolean;
+  usedLineFallback: boolean;
+}
+
+const WORD_DIFF_CHAR_BUDGET = 100_000;
+const LCS_CELL_BUDGET = 250_000;
+
+function appendChunk(out: DiffChunk[], kind: DiffChunkKind, text: string): void {
+  if (!text) return;
+  const last = out[out.length - 1];
+  if (last && last.kind === kind) {
+    last.text += text;
+  } else {
+    out.push({ kind, text });
+  }
+}
+
+function lcsDiffTokens(a: string[], b: string[]): DiffChunk[] | null {
+  const m = a.length;
+  const n = b.length;
+  if (m === 0 && n === 0) return [];
+  if (m === 0) return [{ kind: 'added', text: b.join('') }];
+  if (n === 0) return [{ kind: 'removed', text: a.join('') }];
+  if (m * n > LCS_CELL_BUDGET) return null;
+
+  const stride = n + 1;
+  const dp = new Uint32Array((m + 1) * stride);
+  for (let i = m - 1; i >= 0; i--) {
+    const rowOff = i * stride;
+    const nextRowOff = (i + 1) * stride;
+    const ai = a[i];
+    for (let j = n - 1; j >= 0; j--) {
+      if (ai === b[j]) {
+        dp[rowOff + j] = dp[nextRowOff + j + 1] + 1;
+      } else {
+        const down = dp[nextRowOff + j];
+        const right = dp[rowOff + j + 1];
+        dp[rowOff + j] = down >= right ? down : right;
+      }
+    }
+  }
+
+  const chunks: DiffChunk[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < m && j < n) {
+    if (a[i] === b[j]) {
+      appendChunk(chunks, 'equal', a[i]);
+      i++;
+      j++;
+    } else if (dp[(i + 1) * stride + j] >= dp[i * stride + (j + 1)]) {
+      appendChunk(chunks, 'removed', a[i]);
+      i++;
+    } else {
+      appendChunk(chunks, 'added', b[j]);
+      j++;
+    }
+  }
+  while (i < m) appendChunk(chunks, 'removed', a[i++]);
+  while (j < n) appendChunk(chunks, 'added', b[j++]);
+  return chunks;
+}
+
+function diffTokenSequence(a: string[], b: string[]): DiffChunk[] | null {
+  let prefixLen = 0;
+  const minLen = Math.min(a.length, b.length);
+  while (prefixLen < minLen && a[prefixLen] === b[prefixLen]) prefixLen++;
+
+  let suffixLen = 0;
+  while (
+    suffixLen < minLen - prefixLen &&
+    a[a.length - 1 - suffixLen] === b[b.length - 1 - suffixLen]
+  ) {
+    suffixLen++;
+  }
+
+  const midA = a.slice(prefixLen, a.length - suffixLen);
+  const midB = b.slice(prefixLen, b.length - suffixLen);
+  const midChunks = lcsDiffTokens(midA, midB);
+  if (midChunks === null) return null;
+
+  const out: DiffChunk[] = [];
+  if (prefixLen > 0) appendChunk(out, 'equal', a.slice(0, prefixLen).join(''));
+  for (const c of midChunks) appendChunk(out, c.kind, c.text);
+  if (suffixLen > 0) appendChunk(out, 'equal', a.slice(a.length - suffixLen).join(''));
+  return out;
+}
+
+/**
+ * Computes a fast, bounded word-level diff between two strings, falling back to line-level
+ * diffing above 100 KB or when the middle edit region exceeds the DP budget (mirroring macOS `SnippetDiffEngine`).
+ */
+export function computeTextDiff(
+  oldText: string,
+  newText: string
+): { chunks: DiffChunk[]; usedLineFallback: boolean } {
+  if (oldText === newText) {
+    return {
+      chunks: oldText ? [{ kind: 'equal', text: oldText }] : [],
+      usedLineFallback: false,
+    };
+  }
+
+  if (oldText.length + newText.length <= WORD_DIFF_CHAR_BUDGET) {
+    const oldWords = oldText.match(/\S+|\s+/g) ?? [];
+    const newWords = newText.match(/\S+|\s+/g) ?? [];
+    const wordChunks = diffTokenSequence(oldWords, newWords);
+    if (wordChunks !== null) {
+      return { chunks: wordChunks, usedLineFallback: false };
+    }
+  }
+
+  // Line-level fallback for large documents (> 100 KB or very large diffs)
+  const oldLines = oldText.split(/(?<=\n)/);
+  const newLines = newText.split(/(?<=\n)/);
+  const lineChunks = diffTokenSequence(oldLines, newLines);
+  if (lineChunks !== null) {
+    return { chunks: lineChunks, usedLineFallback: true };
+  }
+
+  // Bounded worst-case fallback: preserve common prefix/suffix lines and show changed block cleanly
+  let prefix = 0;
+  const minLines = Math.min(oldLines.length, newLines.length);
+  while (prefix < minLines && oldLines[prefix] === newLines[prefix]) prefix++;
+  let suffix = 0;
+  while (
+    suffix < minLines - prefix &&
+    oldLines[oldLines.length - 1 - suffix] === newLines[newLines.length - 1 - suffix]
+  ) {
+    suffix++;
+  }
+  const chunks: DiffChunk[] = [];
+  if (prefix > 0) appendChunk(chunks, 'equal', oldLines.slice(0, prefix).join(''));
+  const removedMid = oldLines.slice(prefix, oldLines.length - suffix).join('');
+  const addedMid = newLines.slice(prefix, newLines.length - suffix).join('');
+  if (removedMid) appendChunk(chunks, 'removed', removedMid);
+  if (addedMid) appendChunk(chunks, 'added', addedMid);
+  if (suffix > 0) appendChunk(chunks, 'equal', oldLines.slice(oldLines.length - suffix).join(''));
+  return { chunks, usedLineFallback: true };
+}
+
+function serializeSegmentsForDiff(
+  segments: ContentSegment[] | undefined,
+  cardsById?: Record<string, Card>
+): string {
+  if (!segments || segments.length === 0) return '';
+  return segments
+    .map((seg) => {
+      if (seg.type === 'text') return seg.text;
+      const targetTitle = cardsById?.[seg.reference.targetCardId]?.title?.trim();
+      return `@[${targetTitle || seg.reference.targetCardId.slice(0, 8)}]`;
+    })
+    .join('');
+}
+
+function extractRevisionBodyText(
+  source: Pick<CardRevisionSnapshot, 'cardType' | 'segments' | 'terminalCommand' | 'browserURL' | 'typePayload'>,
+  cardsById?: Record<string, Card>
+): string {
+  switch (source.cardType) {
+    case 'snippet':
+      return serializeSegmentsForDiff(source.segments, cardsById);
+    case 'scratchpad':
+      return (source.typePayload as ScratchpadPayload | null | undefined)?.markdown ?? '';
+    case 'checklist': {
+      const items = (source.typePayload as ChecklistPayload | null | undefined)?.items ?? [];
+      return items.map((it) => `${it.isChecked ? '[x]' : '[ ]'} ${it.text}`).join('\n');
+    }
+    case 'ai_task': {
+      const payload = source.typePayload as AITaskPayload | null | undefined;
+      return serializeSegmentsForDiff(payload?.promptSegments ?? source.segments, cardsById);
+    }
+    case 'ai_chat':
+      return (source.typePayload as AIChatPayload | null | undefined)?.initialPrompt ?? '';
+    case 'terminal':
+      return source.terminalCommand ?? '';
+    case 'browser':
+      return source.browserURL ?? '';
+    case 'launcher':
+      return (source.typePayload as LauncherPayload | null | undefined)?.target ?? '';
+    case 'file_board': {
+      const items = (source.typePayload as FileBoardPayload | null | undefined)?.items ?? [];
+      return items.map((it) => `${it.name} (${it.mode})`).join('\n');
+    }
+    case 'macro': {
+      const steps = (source.typePayload as MacroPayload | null | undefined)?.steps ?? [];
+      return steps
+        .map((s, idx) => {
+          const target = s.targetCardId ? cardsById?.[s.targetCardId]?.title?.trim() || s.targetCardId.slice(0, 8) : '';
+          return `${idx + 1}. ${s.kind}${target ? ` → ${target}` : ''}${s.kind === 'delay' ? ` (${s.delaySeconds}s)` : ''}`;
+        })
+        .join('\n');
+    }
+    default:
+      return serializeSegmentsForDiff(source.segments, cardsById);
+  }
+}
+
+/**
+ * Compares a historical `CardRevisionSnapshot` (old) against the live `currentCard` (new),
+ * returning changed metadata fields and word/line diff chunks for the primary card body.
+ */
+export function computeCardRevisionDiff(
+  snapshot: CardRevisionSnapshot,
+  currentCard: Card,
+  cardsById?: Record<string, Card>
+): CardRevisionDiffResult {
+  const fieldChanges: RevisionFieldChange[] = [];
+  const pushIfChanged = (field: string, oldVal: string | null | undefined, newVal: string | null | undefined) => {
+    const a = (oldVal ?? '').trim();
+    const b = (newVal ?? '').trim();
+    if (a !== b) {
+      fieldChanges.push({ field, oldValue: a || '(empty)', newValue: b || '(empty)' });
+    }
+  };
+
+  pushIfChanged('Title', snapshot.title, currentCard.title);
+  pushIfChanged('Description', snapshot.cardDescription, currentCard.cardDescription);
+
+  if (currentCard.cardType === 'terminal' || snapshot.cardType === 'terminal') {
+    pushIfChanged('Directory', snapshot.terminalDirectory, currentCard.terminalDirectory);
+    pushIfChanged('Shell', snapshot.terminalShell ?? 'Default', currentCard.terminalShell ?? 'Default');
+  }
+
+  if (currentCard.cardType === 'ai_task' || currentCard.cardType === 'ai_chat') {
+    const oldAi = snapshot.typePayload as (Partial<AITaskPayload> & Partial<AIChatPayload>) | null | undefined;
+    const newAi = currentCard.typePayload as (Partial<AITaskPayload> & Partial<AIChatPayload>) | null | undefined;
+    pushIfChanged(
+      'Agent / Model',
+      [oldAi?.providerId, oldAi?.modelId].filter(Boolean).join(' · '),
+      [newAi?.providerId, newAi?.modelId].filter(Boolean).join(' · ')
+    );
+    pushIfChanged('Working Directory', oldAi?.workingDirectory, newAi?.workingDirectory);
+    if (currentCard.cardType === 'ai_task') {
+      pushIfChanged('Branch Pattern', oldAi?.branchPattern, newAi?.branchPattern);
+      pushIfChanged('Setup Command', oldAi?.setupCommand, newAi?.setupCommand);
+    }
+  }
+
+  if (
+    snapshot.colorPresetId !== currentCard.colorPresetId ||
+    snapshot.backgroundColorHex !== currentCard.backgroundColorHex
+  ) {
+    pushIfChanged(
+      'Color',
+      snapshot.colorPresetId || snapshot.backgroundColorHex,
+      currentCard.colorPresetId || currentCard.backgroundColorHex
+    );
+  }
+
+  const oldBody = extractRevisionBodyText(snapshot, cardsById);
+  const newBody = extractRevisionBodyText(currentCard, cardsById);
+  const { chunks: textChunks, usedLineFallback } = computeTextDiff(oldBody, newBody);
+  const hasBodyChange = textChunks.some((c) => c.kind !== 'equal');
+
+  return {
+    fieldChanges,
+    textChunks,
+    isIdentical: fieldChanges.length === 0 && !hasBodyChange,
+    usedLineFallback,
+  };
 }

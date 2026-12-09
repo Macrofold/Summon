@@ -9,7 +9,7 @@ import {
 } from '../../shared/geometryAdapter';
 import { resolveCardColorsForTheme } from '../../shared/themes';
 import { SEARCH_TIER_LABEL, searchIndexedCards } from '../../shared/searchEngine';
-import { CARD_TYPE_META, MIN_MASTER_LIST_SIZE, StoredRect } from '../../shared/types';
+import { CARD_TYPE_META, MIN_MASTER_LIST_SIZE, StoredRect, cardDisplayTitle } from '../../shared/types';
 import { IconGlyph } from '../components/IconGlyph';
 import { PlatformBrandBadge } from '../components/InstantTooltip';
 import { SummonLogoKeyMark } from '../components/SummonBrandMark';
@@ -36,7 +36,6 @@ export const MasterListPanel: React.FC = () => {
   const mutate = useCanvasStore((s) => s.mutate);
   const openCardEditor = useCanvasStore((s) => s.openCardEditor);
   const setCardTypePickerOpen = useCanvasStore((s) => s.setCardTypePickerOpen);
-  const createZone = useCanvasStore((s) => s.createZone);
   const setProfileModalOpen = useCanvasStore((s) => s.setProfileModalOpen);
   const setThemePopoverOpen = useCanvasStore((s) => s.setThemePopoverOpen);
   const setTrashModalOpen = useCanvasStore((s) => s.setTrashModalOpen);
@@ -108,7 +107,7 @@ export const MasterListPanel: React.FC = () => {
   const moveDrag = (e: React.PointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current;
     if (!drag) return;
-    const isShift = useCanvasStore.getState().shiftHeld || e.shiftKey;
+    const shouldSnap = !(useCanvasStore.getState().shiftHeld || e.shiftKey);
     const raw = {
       x: drag.originX + (e.clientX - drag.startX),
       y: drag.originY + (e.clientY - drag.startY),
@@ -117,12 +116,12 @@ export const MasterListPanel: React.FC = () => {
       raw,
       { width: activeFrame.width, height: activeFrame.height },
       usableSize,
-      isShift
+      shouldSnap
     );
     const next: StoredRect = { ...activeFrame, x: clamped.x, y: clamped.y };
     drag.latest = next;
     setLiveFrame(next);
-    setActiveSnapGuide(isShift ? { x: next.x, y: next.y } : null);
+    setActiveSnapGuide(shouldSnap ? { x: next.x, y: next.y } : null);
   };
 
   const endDrag = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -195,14 +194,22 @@ export const MasterListPanel: React.FC = () => {
         onPointerUp={endDrag}
         onPointerCancel={cancelDrag}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        {/* Row 1: Logo + full-width Workspace Picker (never crushed!) + Primary + New Card/Zone CTA */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
           <SummonLogoKeyMark size={22} />
           <select
-            aria-label="Active Profile"
+            aria-label="Active Workspace"
             value={activeProfileId}
             onChange={(e) => void mutate({ type: 'switchProfile', profileId: e.target.value })}
             className="summon-input"
-            style={{ flex: 1, padding: '4px 8px', fontWeight: 600, fontSize: 12.5, cursor: 'pointer' }}
+            style={{
+              flex: 1,
+              minWidth: 120,
+              padding: '5px 8px',
+              fontWeight: 600,
+              fontSize: 13,
+              cursor: 'pointer',
+            }}
           >
             {profiles.map((p) => (
               <option key={p.id} value={p.id}>
@@ -213,8 +220,51 @@ export const MasterListPanel: React.FC = () => {
 
           <button
             type="button"
+            className="summon-btn primary"
+            title="New card or Spatial Zone"
+            onClick={() => setCardTypePickerOpen(true)}
+            style={{ padding: '5px 10px', fontSize: 12.5, flexShrink: 0 }}
+          >
+            <IconGlyph lucideName="Plus" size={14} />
+            New card
+          </button>
+        </div>
+
+        {/* Row 2: Search + Compact Workspace Utility Actions */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+          <div style={{ position: 'relative', display: 'flex', alignItems: 'center', flex: 1, minWidth: 0 }}>
+            <input
+              className="summon-input"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (query) setQuery('');
+                  else e.currentTarget.blur();
+                }
+              }}
+              placeholder={`Search ${searchIndex.length} ${searchIndex.length === 1 ? 'card' : 'cards'}…`}
+              style={{ padding: '5px 26px 5px 9px', fontSize: 12 }}
+            />
+            {query && (
+              <button
+                type="button"
+                className="summon-icon-btn"
+                onClick={() => setQuery('')}
+                aria-label="Clear search"
+                style={{ position: 'absolute', right: 2, width: 22, height: 22 }}
+              >
+                <IconGlyph lucideName="X" size={13} />
+              </button>
+            )}
+          </div>
+
+          <button
+            type="button"
             className="summon-icon-btn"
-            title="Manage Profiles, Export & Import"
+            title="Manage Workspaces, Export & Import"
             onClick={() => setProfileModalOpen(true)}
           >
             <IconGlyph lucideName="Folder" size={15} />
@@ -237,27 +287,6 @@ export const MasterListPanel: React.FC = () => {
             onClick={() => setTrashModalOpen(true)}
           >
             <IconGlyph lucideName="Trash2" size={14} />
-          </button>
-
-          <button
-            type="button"
-            className="summon-btn"
-            title="Create new Spatial Zone"
-            onClick={() => void createZone()}
-            style={{ padding: '4px 8px', fontSize: 12 }}
-          >
-            + Zone
-          </button>
-
-          <button
-            type="button"
-            className="summon-btn primary"
-            title="Create new card"
-            onClick={() => setCardTypePickerOpen(true)}
-            style={{ padding: '4px 9px', fontSize: 12 }}
-          >
-            <IconGlyph lucideName="Plus" size={14} />
-            New
           </button>
 
           <button
@@ -294,35 +323,6 @@ export const MasterListPanel: React.FC = () => {
               />
             )}
           </button>
-        </div>
-
-        <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-          <input
-            className="summon-input"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') {
-                e.preventDefault();
-                e.stopPropagation();
-                if (query) setQuery('');
-                else e.currentTarget.blur();
-              }
-            }}
-            placeholder={`Search ${searchIndex.length} ${searchIndex.length === 1 ? 'card' : 'cards'}…`}
-            style={{ padding: '5px 26px 5px 9px', fontSize: 12 }}
-          />
-          {query && (
-            <button
-              type="button"
-              className="summon-icon-btn"
-              onClick={() => setQuery('')}
-              aria-label="Clear search"
-              style={{ position: 'absolute', right: 2, width: 22, height: 22 }}
-            >
-              <IconGlyph lucideName="X" size={13} />
-            </button>
-          )}
         </div>
       </div>
 
@@ -399,19 +399,21 @@ export const MasterListPanel: React.FC = () => {
                     role="button"
                     tabIndex={0}
                     onClick={() => {
-                      if (card.isDedicatedVisible) {
-                        void mutate({ type: 'bringCardToFront', cardId: card.id });
-                        setHighlightedCardId(card.id);
+                      if (!card.isDedicatedVisible) {
+                        void mutate({ type: 'updateCard', cardId: card.id, patch: { isDedicatedVisible: true } });
                       }
+                      void mutate({ type: 'bringCardToFront', cardId: card.id });
+                      setHighlightedCardId(card.id);
                       focusSurface({ kind: 'card', cardId: card.id });
                     }}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
-                        if (card.isDedicatedVisible) {
-                          void mutate({ type: 'bringCardToFront', cardId: card.id });
-                          setHighlightedCardId(card.id);
+                        if (!card.isDedicatedVisible) {
+                          void mutate({ type: 'updateCard', cardId: card.id, patch: { isDedicatedVisible: true } });
                         }
+                        void mutate({ type: 'bringCardToFront', cardId: card.id });
+                        setHighlightedCardId(card.id);
                         focusSurface({ kind: 'card', cardId: card.id });
                       }
                     }}
@@ -525,7 +527,7 @@ export const MasterListPanel: React.FC = () => {
                     <button
                       type="button"
                       className="summon-icon-btn"
-                      title={`Edit “${card.title}”`}
+                      title={`Edit “${cardDisplayTitle(card)}”`}
                       onClick={(e) => {
                         e.stopPropagation();
                         openCardEditor(card.id);

@@ -4,11 +4,13 @@
 
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { safeStorage } from 'electron';
 import { CardType, CustomCLIAgentProfile, canonicalizeAIProviderId } from '../../shared/types';
 import { parseWslListOutput } from '../../shared/terminalPathNormalizer';
+import { resolveNpmCmdShimToNode } from './agentHarnessAdapters';
 
 const execFileAsync = promisify(execFile);
 
@@ -43,6 +45,8 @@ export interface AIProviderOption {
 export interface AIAgentRegistrySnapshot {
   detectedCLIAgents: DetectedCLIAgent[];
   ollamaModels: string[];
+  ollamaProbeStatus?: 'not_checked' | 'connected' | 'connected_no_models' | 'unreachable';
+  ollamaStatusMessage?: string | null;
   ollamaBaseURL: string;
   customOpenAIBaseURL: string;
   configuredBYOKProviders: string[];
@@ -67,6 +71,8 @@ export class WindowsAIAgentRegistry {
   private readonly endpointsPath: string;
   private detectedCLIAgents: DetectedCLIAgent[] = [];
   private ollamaModels: string[] = [];
+  private ollamaProbeStatus: 'not_checked' | 'connected' | 'connected_no_models' | 'unreachable' = 'not_checked';
+  private ollamaStatusMessage: string | null = null;
   private ollamaBaseURL = 'http://127.0.0.1:11434';
   private customOpenAIBaseURL = 'https://openrouter.ai/api/v1';
   private customCLIAgents: CustomCLIAgentProfile[] = [];
@@ -126,19 +132,92 @@ export class WindowsAIAgentRegistry {
     }
   }
 
-  public setOllamaBaseURL(raw: string): void {
+  public setOllamaBaseURL(raw: string): { ok: boolean; error?: string } {
     const trimmed = raw.trim().replace(/\/+$/, '');
-    if (trimmed) {
-      this.ollamaBaseURL = trimmed;
-      this.persistEndpoints();
+    if (!trimmed) return { ok: false, error: 'Enter an Ollama server URL (e.g. http://127.0.0.1:11434).' };
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        return { ok: false, error: 'Ollama URL must start with http:// or https://.' };
+      }
+    } catch {
+      return { ok: false, error: 'Invalid Ollama URL.' };
     }
+    this.ollamaBaseURL = trimmed;
+    this.persistEndpoints();
+    return { ok: true };
   }
 
-  public setCustomOpenAIBaseURL(raw: string): void {
+  public setCustomOpenAIBaseURL(raw: string): { ok: boolean; error?: string } {
     const trimmed = raw.trim().replace(/\/+$/, '');
-    if (trimmed) {
-      this.customOpenAIBaseURL = trimmed;
-      this.persistEndpoints();
+    if (!trimmed) return { ok: false, error: 'Enter a base URL (e.g. https://openrouter.ai/api/v1).' };
+    try {
+      const parsed = new URL(trimmed);
+      const host = parsed.hostname.toLowerCase();
+      const isLoopback = host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
+      if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && isLoopback)) {
+        return { ok: false, error: 'Remote OpenAI-compatible endpoints must use https://.' };
+      }
+    } catch {
+      return { ok: false, error: 'Invalid OpenRouter / Custom Base URL.' };
+    }
+    this.customOpenAIBaseURL = trimmed;
+    this.persistEndpoints();
+    return { ok: true };
+  }
+
+  /** Lightweight read-only connection verification against the provider's `/models` endpoint (zero token spend). */
+  public async testBYOKConnection(providerId: string): Promise<{ ok: boolean; message: string }> {
+    const canonical = canonicalizeAIProviderId(providerId);
+    const provMeta = BYOK_PROVIDERS.find((p) => p.id === canonical);
+    const label = provMeta?.displayName ?? canonical;
+    const apiKey = this.readApiKey(canonical);
+    if (!apiKey) {
+      return { ok: false, message: `Save an API key for ${label} first.` };
+    }
+
+    let url: string;
+    const headers: Record<string, string> = {};
+    if (canonical === 'byok:anthropic') {
+      url = 'https://api.anthropic.com/v1/models?limit=1';
+      headers['x-api-key'] = apiKey;
+      headers['anthropic-version'] = '2023-06-01';
+    } else if (canonical === 'byok:openai') {
+      url = 'https://api.openai.com/v1/models';
+      headers.Authorization = `Bearer ${apiKey}`;
+    } else if (canonical === 'byok:gemini') {
+      url = 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1';
+      headers['x-goog-api-key'] = apiKey;
+    } else if (canonical === 'byok:grok') {
+      url = 'https://api.x.ai/v1/models';
+      headers.Authorization = `Bearer ${apiKey}`;
+    } else if (canonical === 'byok:openrouter') {
+      url = `${this.customOpenAIBaseURL.replace(/\/+$/, '')}/models`;
+      headers.Authorization = `Bearer ${apiKey}`;
+    } else {
+      return { ok: false, message: `Unsupported BYOK provider: ${canonical}` };
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6_000);
+    timer.unref?.();
+    try {
+      const res = await fetch(url, { method: 'GET', headers, signal: controller.signal });
+      if (res.ok) {
+        return { ok: true, message: `${label} key verified (HTTP ${res.status}).` };
+      }
+      if (res.status === 401 || res.status === 403) {
+        return { ok: false, message: `${label} rejected the API key (HTTP ${res.status}). Double-check your key.` };
+      }
+      const snippet = (await res.text().catch(() => '')).trim().slice(0, 140);
+      return {
+        ok: false,
+        message: snippet ? `${label} returned HTTP ${res.status}: ${snippet}` : `${label} returned HTTP ${res.status}.`,
+      };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : `Could not reach ${label}.` };
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -169,12 +248,14 @@ export class WindowsAIAgentRegistry {
     if (customProfiles) this.customCLIAgents = [...customProfiles];
     if (this.refreshInFlight) return this.refreshInFlight;
     const run = (async () => {
-      const [cliAgents, ollama] = await Promise.all([
+      const [cliAgents, ollamaResult] = await Promise.all([
         this.discoverCLIAgents(),
         this.probeOllamaModels(),
       ]);
       this.detectedCLIAgents = cliAgents;
-      this.ollamaModels = ollama;
+      this.ollamaModels = ollamaResult.models;
+      this.ollamaProbeStatus = ollamaResult.status;
+      this.ollamaStatusMessage = ollamaResult.message;
       this.refreshedOnce = true;
       return this.getSnapshot();
     })();
@@ -193,6 +274,8 @@ export class WindowsAIAgentRegistry {
     return {
       detectedCLIAgents: [...this.detectedCLIAgents],
       ollamaModels: [...this.ollamaModels],
+      ollamaProbeStatus: this.ollamaProbeStatus,
+      ollamaStatusMessage: this.ollamaStatusMessage,
       ollamaBaseURL: this.ollamaBaseURL,
       customOpenAIBaseURL: this.customOpenAIBaseURL,
       configuredBYOKProviders: configured,
@@ -202,7 +285,7 @@ export class WindowsAIAgentRegistry {
   }
 
   private buildGroupedOptions(
-    cardType: CardType,
+    _cardType: CardType,
   ): Array<{ category: AIProviderCategory; title: string; options: AIProviderOption[] }> {
     const groups: Array<{ category: AIProviderCategory; title: string; options: AIProviderOption[] }> = [];
 
@@ -231,7 +314,7 @@ export class WindowsAIAgentRegistry {
     if (cliOpts.length > 0) {
       groups.push({ category: 'cli_agent', title: 'Coding & Desktop Agents (Subscriptions)', options: cliOpts });
     }
-    if (cardType === 'ai_chat') return groups;
+    // Unified AI Quick Chat & AI Task picker (Gap #1 closure): expose Ollama + BYOK alongside CLI Agents!
 
     if (this.ollamaModels.length > 0) {
       groups.push({
@@ -270,20 +353,36 @@ export class WindowsAIAgentRegistry {
     return groups;
   }
 
-  private async probeOllamaModels(): Promise<string[]> {
+  private async probeOllamaModels(): Promise<{
+    models: string[];
+    status: 'connected' | 'connected_no_models' | 'unreachable';
+    message: string | null;
+  }> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 1500);
+    timer.unref?.();
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 1500);
       const res = await fetch(`${this.ollamaBaseURL}/api/tags`, { signal: controller.signal });
-      clearTimeout(timer);
-      if (!res.ok) return [];
+      if (!res.ok) {
+        return { models: [], status: 'unreachable', message: `Ollama server returned HTTP ${res.status}.` };
+      }
       const body = (await res.json()) as { models?: Array<{ name?: string }> };
-      return (body.models ?? [])
+      const models = (body.models ?? [])
         .map((m) => m.name)
         .filter((n): n is string => typeof n === 'string' && n.length > 0)
         .sort();
+      if (models.length === 0) {
+        return {
+          models: [],
+          status: 'connected_no_models',
+          message: `Ollama is running at ${this.ollamaBaseURL}, but no models are pulled yet (run \`ollama pull llama3.2\`).`,
+        };
+      }
+      return { models, status: 'connected', message: null };
     } catch {
-      return [];
+      return { models: [], status: 'unreachable', message: `Ollama is not running at ${this.ollamaBaseURL}.` };
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -329,14 +428,18 @@ export class WindowsAIAgentRegistry {
     for (const spec of builtIns) {
       const nativePath = await this.findExecutableOnHost(spec.exe);
       if (nativePath) {
+        const authCheck = await this.probeCLIAuthStatus(spec.id, nativePath, null);
         out.push({
           id: spec.id,
           name: spec.name,
           executableName: spec.exe,
           resolvedExecutablePath: nativePath,
           wslDistro: null,
-          availability: 'ready',
-          statusDetail: `Ready (${nativePath})`,
+          availability: authCheck.availability,
+          statusDetail:
+            authCheck.availability === 'sign_in_needed'
+              ? `Sign in needed — run: ${spec.login}`
+              : `Ready (${nativePath})`,
           installCommand: spec.install,
           loginCommand: spec.login,
           modelAliases: spec.aliases,
@@ -357,14 +460,18 @@ export class WindowsAIAgentRegistry {
         }
       }
       if (foundDistro && wslPath) {
+        const authCheck = await this.probeCLIAuthStatus(spec.id, wslPath, foundDistro);
         out.push({
           id: spec.id,
           name: `${spec.name} (WSL: ${foundDistro})`,
           executableName: spec.exe,
           resolvedExecutablePath: wslPath,
           wslDistro: foundDistro,
-          availability: 'ready',
-          statusDetail: `Ready in WSL ${foundDistro} (${wslPath})`,
+          availability: authCheck.availability,
+          statusDetail:
+            authCheck.availability === 'sign_in_needed'
+              ? `Sign in needed in WSL ${foundDistro} — run: ${spec.login}`
+              : `Ready in WSL ${foundDistro} (${wslPath})`,
           installCommand: spec.install,
           loginCommand: spec.login,
           modelAliases: spec.aliases,
@@ -405,6 +512,89 @@ export class WindowsAIAgentRegistry {
     }
 
     return out;
+  }
+
+  private async probeCLIAuthStatus(
+    agentId: string,
+    executablePath: string,
+    wslDistro: string | null
+  ): Promise<{ availability: 'ready' | 'sign_in_needed' }> {
+    const runProbe = async (args: string[]): Promise<{ exitCode: number; output: string } | null> => {
+      try {
+        let execCmd = wslDistro ? 'wsl.exe' : executablePath;
+        let execArgs = wslDistro ? ['-d', wslDistro, '--', executablePath, ...args] : args;
+        let useShell = false;
+        if (!wslDistro && process.platform === 'win32' && /\.(cmd|bat)$/i.test(executablePath)) {
+          const directNode = resolveNpmCmdShimToNode(executablePath);
+          if (directNode) {
+            execCmd = directNode.executable;
+            execArgs = [...directNode.prefixArgs, ...args];
+          } else {
+            // Node >= 20 rejects direct spawn of .cmd/.bat without shell; args here are fixed built-in literals.
+            useShell = true;
+          }
+        }
+        const { stdout, stderr } = await execFileAsync(execCmd, execArgs, {
+          timeout: 2500,
+          windowsHide: true,
+          shell: useShell,
+        });
+        return { exitCode: 0, output: `${stdout ?? ''}\n${stderr ?? ''}` };
+      } catch (err: unknown) {
+        const e = err as { code?: string | number; killed?: boolean; stdout?: string; stderr?: string };
+        // Fail open on timeout / missing probe command / Node spawn error so a working CLI is never blocked
+        if (e?.killed || e?.code === 'ETIMEDOUT' || e?.code === 'ENOENT' || e?.code === 'EINVAL') {
+          return null;
+        }
+        const exitCode = typeof e?.code === 'number' ? e.code : 1;
+        return { exitCode, output: `${e?.stdout ?? ''}\n${e?.stderr ?? ''}` };
+      }
+    };
+
+    if (agentId === 'agent:claude-code') {
+      if (process.env.ANTHROPIC_API_KEY?.trim()) return { availability: 'ready' };
+      const res = await runProbe(['auth', 'status']);
+      if (!res) return { availability: 'ready' };
+      return { availability: parseCLIAuthStatusOutput(agentId, res.exitCode, res.output) };
+    }
+
+    if (agentId === 'agent:codex') {
+      if (process.env.OPENAI_API_KEY?.trim()) return { availability: 'ready' };
+      const res = await runProbe(['login', 'status']);
+      if (!res) return { availability: 'ready' };
+      return { availability: parseCLIAuthStatusOutput(agentId, res.exitCode, res.output) };
+    }
+
+    if (agentId === 'agent:gemini') {
+      if (wslDistro) return { availability: 'ready' };
+      if (process.env.GEMINI_API_KEY?.trim() || process.env.GOOGLE_API_KEY?.trim()) {
+        return { availability: 'ready' };
+      }
+      const home = os.homedir();
+      const hasCreds =
+        fs.existsSync(path.join(home, '.gemini', 'oauth_creds.json')) ||
+        fs.existsSync(path.join(home, '.gemini', 'google_accounts.json'));
+      return { availability: hasCreds ? 'ready' : 'sign_in_needed' };
+    }
+
+    if (agentId === 'agent:grok') {
+      if (wslDistro) return { availability: 'ready' };
+      if (process.env.XAI_API_KEY?.trim()) return { availability: 'ready' };
+      const grokCfg = path.join(os.homedir(), '.grok', 'user-settings.json');
+      try {
+        if (fs.existsSync(grokCfg)) {
+          const parsed = JSON.parse(fs.readFileSync(grokCfg, 'utf8')) as Record<string, unknown>;
+          if (typeof parsed.apiKey === 'string' && parsed.apiKey.trim().length > 0) {
+            return { availability: 'ready' };
+          }
+        }
+      } catch {
+        // Fall through
+      }
+      return { availability: 'sign_in_needed' };
+    }
+
+    return { availability: 'ready' };
   }
 
   private async findExecutableOnHost(exe: string): Promise<string | null> {
@@ -507,4 +697,54 @@ export class WindowsAIAgentRegistry {
       // Best-effort
     }
   }
+}
+
+/**
+ * Pure parser classifying CLI `auth status` / `login status` stdout+stderr into `'ready'` vs `'sign_in_needed'`.
+ * Fails open (`'ready'`) when an unrecognized CLI version prints an unknown flag error so working agents aren't blocked.
+ */
+export function parseCLIAuthStatusOutput(
+  agentId: string,
+  exitCode: number,
+  combinedOutput: string
+): 'ready' | 'sign_in_needed' {
+  const lower = combinedOutput.toLowerCase();
+  if (
+    lower.includes('unknown command') ||
+    lower.includes('unknown subcommand') ||
+    lower.includes('unrecognized subcommand') ||
+    lower.includes('unknown option') ||
+    lower.includes('unrecognized option')
+  ) {
+    return 'ready';
+  }
+  if (agentId === 'agent:claude-code') {
+    if (/"loggedin"\s*:\s*false/.test(lower)) return 'sign_in_needed';
+    if (/"loggedin"\s*:\s*true/.test(lower)) return 'ready';
+    if (
+      lower.includes('not logged in') ||
+      lower.includes('not authenticated') ||
+      lower.includes('login required') ||
+      lower.includes('please log in') ||
+      lower.includes('session expired')
+    ) {
+      return 'sign_in_needed';
+    }
+    return exitCode === 0 ? 'ready' : 'sign_in_needed';
+  }
+  if (agentId === 'agent:codex') {
+    if (
+      lower.includes('not logged in') ||
+      lower.includes('not authenticated') ||
+      lower.includes('unauthenticated') ||
+      lower.includes('login required')
+    ) {
+      return 'sign_in_needed';
+    }
+    if (lower.includes('logged in') || lower.includes('authenticated')) {
+      return 'ready';
+    }
+    return exitCode === 0 ? 'ready' : 'sign_in_needed';
+  }
+  return 'ready';
 }

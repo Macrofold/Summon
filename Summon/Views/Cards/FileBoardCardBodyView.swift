@@ -56,6 +56,7 @@ private final class FileBoardQuickLookPresenter: NSObject, QLPreviewPanelDataSou
     static let shared = FileBoardQuickLookPresenter()
     private var previewURL: URL?
     private var didStartSecurityScope = false
+    private var closeObserver: NSObjectProtocol?
 
     func present(url: URL) {
         releaseScope()
@@ -63,11 +64,40 @@ private final class FileBoardQuickLookPresenter: NSObject, QLPreviewPanelDataSou
             didStartSecurityScope = url.startAccessingSecurityScopedResource()
         }
         previewURL = url
-        guard let panel = QLPreviewPanel.shared() else { return }
+        guard let panel = QLPreviewPanel.shared() else {
+            releaseScope()
+            return
+        }
+        installCloseObserver(for: panel)
         panel.dataSource = self
         panel.level = .floating
         panel.reloadData()
         panel.makeKeyAndOrderFront(nil)
+    }
+
+    private func installCloseObserver(for panel: QLPreviewPanel) {
+        if let closeObserver {
+            NotificationCenter.default.removeObserver(closeObserver)
+            self.closeObserver = nil
+        }
+        closeObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification,
+            object: panel,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.handlePanelClosed()
+            }
+        }
+    }
+
+    private func handlePanelClosed() {
+        releaseScope()
+        previewURL = nil
+        if let closeObserver {
+            NotificationCenter.default.removeObserver(closeObserver)
+            self.closeObserver = nil
+        }
     }
 
     private func releaseScope() {
@@ -448,6 +478,10 @@ struct FileBoardCardBodyView: View {
                         .multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    _ = store.focusSurface(.card(card.id))
+                }
                 .padding(8)
             } else if payload.viewMode == .grid {
                 ScrollView {

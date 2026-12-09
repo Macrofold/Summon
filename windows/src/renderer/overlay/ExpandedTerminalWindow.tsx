@@ -1,6 +1,7 @@
 // Movable, 8-edge-resizable floating Pop-Out Terminal Window for Windows (fixes non-Mini Terminal cards having no reachable UI).
 
 import React, { useRef, useState } from 'react';
+import { clampedSnappedOrigin } from '../../shared/geometryAdapter';
 import { Card, StoredRect } from '../../shared/types';
 import { IconGlyph } from '../components/IconGlyph';
 import { useCanvasStore } from '../store/useCanvasStore';
@@ -22,6 +23,7 @@ export const ExpandedTerminalWindow: React.FC<ExpandedTerminalWindowProps> = ({
   const mutate = useCanvasStore((s) => s.mutate);
   const openCardEditor = useCanvasStore((s) => s.openCardEditor);
   const focusSurface = useCanvasStore((s) => s.focusSurface);
+  const setActiveSnapGuide = useCanvasStore((s) => s.setActiveSnapGuide);
   const isFocusedSurface = useCanvasStore(
     (s) => s.focusedSurface.kind === 'expandedTerminal' && s.focusedSurface.cardId === card.id
   );
@@ -84,15 +86,24 @@ export const ExpandedTerminalWindow: React.FC<ExpandedTerminalWindowProps> = ({
         onPointerMove={(e) => {
           const d = dragRef.current;
           if (!d) return;
-          const nx = Math.min(Math.max(12, d.ox + (e.clientX - d.startX)), Math.max(12, usableSize.width - clampedW - 12));
-          const ny = Math.min(Math.max(12, d.oy + (e.clientY - d.startY)), Math.max(12, usableSize.height - clampedH - 12));
-          setFrame((prev) => ({ ...prev, x: nx, y: ny }));
+          const shouldSnap = !(useCanvasStore.getState().shiftHeld || e.shiftKey);
+          const snapped = clampedSnappedOrigin(
+            { x: d.ox + (e.clientX - d.startX), y: d.oy + (e.clientY - d.startY) },
+            { width: clampedW, height: clampedH },
+            usableSize,
+            shouldSnap,
+            12
+          );
+          setActiveSnapGuide(shouldSnap ? { x: snapped.x, y: snapped.y } : null);
+          setFrame((prev) => ({ ...prev, x: snapped.x, y: snapped.y }));
         }}
         onPointerUp={() => {
           dragRef.current = null;
+          setActiveSnapGuide(null);
         }}
         onPointerCancel={() => {
           dragRef.current = null;
+          setActiveSnapGuide(null);
         }}
       >
         <button

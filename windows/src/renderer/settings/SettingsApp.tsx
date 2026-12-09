@@ -140,7 +140,7 @@ export const SettingsApp: React.FC = () => {
   }, [hotkeyStatus]);
 
   useEffect(() => {
-    void window.summon.termListShells().then(setShells);
+    void window.summon.termListShells().then(setShells).catch(() => setShells([]));
     void window.summon.updateGetStatus().then(setUpdateStatus).catch(() => null);
     const unsubTab = window.summon.onSettingsSelectTab?.((nextTab) => {
       if (VALID_SETTINGS_TABS.has(nextTab as SettingsTab)) {
@@ -164,9 +164,14 @@ export const SettingsApp: React.FC = () => {
       const accel = keyboardEventToElectronAccelerator(e);
       if (!accel) return;
       setRecordingShortcut(false);
-      void window.summon.registerHotkey(accel).then((st) => {
-        setLiveHotkeyStatus(st);
-      });
+      void window.summon
+        .registerHotkey(accel)
+        .then((st) => {
+          setLiveHotkeyStatus(st);
+        })
+        .catch(() => {
+          setStatusMessage('Could not register global shortcut.');
+        });
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
@@ -294,8 +299,8 @@ export const SettingsApp: React.FC = () => {
               <span
                 className="summon-tag-pill"
                 style={{
-                  color: liveHotkeyStatus.registered ? '#15803d' : '#dc2626',
-                  borderColor: liveHotkeyStatus.registered ? 'rgba(21,128,61,0.35)' : 'rgba(220,38,38,0.4)',
+                  color: liveHotkeyStatus.registered ? '#22c55e' : '#ef4444',
+                  borderColor: liveHotkeyStatus.registered ? 'rgba(34,197,94,0.4)' : 'rgba(239,68,68,0.45)',
                 }}
               >
                 {liveHotkeyStatus.registered ? 'ACTIVE' : 'CONFLICT'}
@@ -322,7 +327,12 @@ export const SettingsApp: React.FC = () => {
                       key={alt}
                       type="button"
                       className="summon-btn"
-                      onClick={() => void window.summon.registerHotkey(alt).then(setLiveHotkeyStatus)}
+                      onClick={() =>
+                        void window.summon
+                          .registerHotkey(alt)
+                          .then(setLiveHotkeyStatus)
+                          .catch(() => setStatusMessage('Could not register global shortcut.'))
+                      }
                     >
                       Use {alt}
                     </button>
@@ -396,6 +406,11 @@ export const SettingsApp: React.FC = () => {
                 </div>
               </div>
             </label>
+
+            <div style={{ fontSize: 12, color: 'var(--text-secondary)', paddingTop: 2 }}>
+              <strong>Canvas tip:</strong> Cards, zones, and floating windows snap to the subtle 16-pt grid by default. Hold{' '}
+              <strong>Shift</strong> while dragging or resizing for free placement.
+            </div>
 
             </div>
 
@@ -525,6 +540,12 @@ export const SettingsApp: React.FC = () => {
                   }
                 >
                   <option value="">Automatic (PowerShell 7 → Windows PowerShell)</option>
+                  {local.defaultTerminalShell &&
+                    !shells.some((sh) => sh.id === local.defaultTerminalShell) && (
+                      <option value={local.defaultTerminalShell}>
+                        {local.defaultTerminalShell} (Not currently installed)
+                      </option>
+                    )}
                   {shells.map((sh) => (
                     <option key={sh.id} value={sh.id}>
                       {sh.label}
@@ -586,6 +607,8 @@ export const SettingsApp: React.FC = () => {
                       try {
                         const next = await window.summon.updateCheck();
                         setUpdateStatus(next);
+                      } catch {
+                        setStatusMessage('Could not check for updates right now.');
                       } finally {
                         setCheckingUpdate(false);
                       }
@@ -664,9 +687,13 @@ export const SettingsApp: React.FC = () => {
                     type="button"
                     className="summon-btn danger"
                     onClick={async () => {
-                      await window.summon.browserClearData();
-                      setConfirmClearBrowser(false);
-                      setStatusMessage('Browser cookies and cache cleared.');
+                      try {
+                        await window.summon.browserClearData();
+                        setConfirmClearBrowser(false);
+                        setStatusMessage('Browser cookies and cache cleared.');
+                      } catch {
+                        setStatusMessage('Could not clear browser data.');
+                      }
                     }}
                   >
                     Confirm Clear

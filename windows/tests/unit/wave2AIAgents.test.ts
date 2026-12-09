@@ -324,4 +324,382 @@ describe('Wave 2 AI Suite & Token Metrics (Windows)', () => {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }
   });
+
+  it('builds accurate Windows CLI plans (Claude/Codex/Gemini/Grok), parses Gemini stream-json, and validates Direct LLM requests', async () => {
+    const { buildWindowsCLITaskInvocation, parseGeminiStreamLine } = await import('../../src/main/ai/agentHarnessAdapters');
+    const { buildDirectLLMRequestConfig, loadDirectAttachments } = await import('../../src/main/ai/directLlmClient');
+    const { getAIProviderCapability, unifiedAITaskPayload } = await import('../../src/shared/aiHelpers');
+    const { canonicalizeAIProviderId } = await import('../../src/shared/types');
+    const { combinedMacroPlaceholderTemplate } = await import('../../src/shared/launcherAndMacro');
+    const { contextualEditorFrame, resizedRect } = await import('../../src/shared/geometryAdapter');
+    const { filterScratchpadSlashCommands } = await import('../../src/shared/scratchpadExtensions');
+
+    // 1. Canonicalization & capability matrix
+    expect(canonicalizeAIProviderId('grok')).toBe('agent:grok');
+    expect(canonicalizeAIProviderId('xai')).toBe('agent:grok');
+    expect(getAIProviderCapability('agent:custom:my-cli').supportedPermissionModes).toEqual([]);
+    expect(getAIProviderCapability('byok:anthropic', 'claude-3-5-haiku-latest').supportsReasoningEffort).toBe(false);
+    expect(getAIProviderCapability('byok:anthropic', 'claude-sonnet-4-5').supportsReasoningEffort).toBe(true);
+    expect(getAIProviderCapability('byok:gemini', 'gemini-2.5-pro').supportsReasoningEffort).toBe(true);
+
+    // 2. Claude Code: turn 1 vs resume
+    const claude1 = buildWindowsCLITaskInvocation({
+      agentId: 'agent:claude-code',
+      modelId: 'sonnet',
+      workingDirectory: '/tmp/repo',
+      prompt: 'Audit auth',
+      systemInstructions: 'Be terse.',
+      permissionMode: 'interactive',
+      reasoningEffort: 'max',
+      resumeSessionId: null,
+      customProfile: null,
+    });
+    expect(claude1.cliArgs).toContain('--append-system-prompt');
+    expect(claude1.cliArgs).toContain('--permission-prompt-tool');
+    expect(claude1.cliArgs).not.toContain('--permission-mode');
+    expect(claude1.cliArgs).toContain('max');
+
+    const claude2 = buildWindowsCLITaskInvocation({
+      agentId: 'agent:claude-code',
+      modelId: 'default',
+      workingDirectory: '/tmp/repo',
+      prompt: 'Follow up',
+      systemInstructions: 'Be terse.',
+      permissionMode: 'auto',
+      resumeSessionId: 'sess_42',
+      customProfile: null,
+    });
+    expect(claude2.cliArgs).not.toContain('--append-system-prompt');
+    expect(claude2.cliArgs).toContain('--permission-prompt-tool');
+    expect(claude2.cliArgs).toContain('--resume');
+
+    // 3. Codex CLI: exec vs resume (never --full-auto, resume uses -c sandbox_mode=..., images use -i)
+    const codex1 = buildWindowsCLITaskInvocation({
+      agentId: 'agent:codex',
+      modelId: 'gpt-5-codex',
+      workingDirectory: '/tmp/repo',
+      prompt: 'Fix tests',
+      systemInstructions: 'Rule',
+      permissionMode: 'auto',
+      reasoningEffort: 'high',
+      resumeSessionId: null,
+      imagePaths: ['/tmp/shot.png'],
+      customProfile: null,
+    });
+    expect(codex1.cliArgs).not.toContain('--full-auto');
+    expect(codex1.cliArgs).toContain('--approve-for-me');
+    expect(codex1.cliArgs).toContain('-i');
+    expect(codex1.cliArgs).toContain('/tmp/shot.png');
+
+    const codex2 = buildWindowsCLITaskInvocation({
+      agentId: 'agent:codex',
+      modelId: 'default',
+      workingDirectory: '/tmp/repo',
+      prompt: 'Next',
+      systemInstructions: 'Rule',
+      permissionMode: 'auto_edit',
+      resumeSessionId: 'thr_123',
+      customProfile: null,
+    });
+    expect(codex2.cliArgs.slice(0, 4)).toEqual(['exec', 'resume', 'thr_123', '--json']);
+    expect(codex2.cliArgs).not.toContain('--sandbox');
+    expect(codex2.cliArgs).not.toContain('--full-auto');
+    expect(codex2.cliArgs).toContain('sandbox_mode="workspace-write"');
+
+    // 4. Gemini CLI & stream-json parser
+    const gem = buildWindowsCLITaskInvocation({
+      agentId: 'agent:gemini',
+      modelId: 'gemini-2.5-pro',
+      workingDirectory: '/tmp/repo',
+      prompt: 'Explain',
+      systemInstructions: '',
+      permissionMode: 'plan',
+      resumeSessionId: 'gem_1',
+      customProfile: null,
+    });
+    expect(gem.parserKind).toBe('gemini');
+    expect(gem.cliArgs).toContain('stream-json');
+    expect(gem.cliArgs).toContain('--approval-mode');
+    expect(gem.cliArgs).toContain('plan');
+    expect(gem.cliArgs).toContain('-r');
+
+    expect(parseGeminiStreamLine(JSON.stringify({ type: 'init', session_id: 'g_99' }))).toEqual([
+      { type: 'session_started', sessionId: 'g_99' },
+    ]);
+    expect(parseGeminiStreamLine(JSON.stringify({ type: 'message', role: 'assistant', content: 'Hello' }))).toEqual([
+      { type: 'assistant_delta', text: 'Hello' },
+    ]);
+    expect(parseGeminiStreamLine(JSON.stringify({ type: 'result', status: 'success', response: 'Done' }))).toEqual([
+      { type: 'turn_completed', finalMarkdown: 'Done' },
+    ]);
+    expect(parseGeminiStreamLine('Plain fallback')).toEqual([{ type: 'assistant_delta', text: 'Plain fallback\n' }]);
+
+    // 5. Grok CLI
+    const grok1 = buildWindowsCLITaskInvocation({
+      agentId: 'agent:grok',
+      modelId: 'grok-4',
+      workingDirectory: '/tmp/repo',
+      prompt: 'Summarize',
+      systemInstructions: 'Use bullets',
+      permissionMode: 'interactive',
+      resumeSessionId: null,
+      customProfile: null,
+    });
+    expect(grok1.parserKind).toBe('claude');
+    expect(grok1.cliArgs).toContain('--rules');
+
+    // 6. Direct LLM request config & attachments
+    const appleFail = buildDirectLLMRequestConfig({
+      providerId: 'apple:foundation',
+      modelId: 'default',
+      systemInstructions: '',
+      history: [{ role: 'user', content: 'Hi' }],
+      images: [],
+      textFiles: [],
+      apiKey: null,
+      ollamaBaseURL: 'http://127.0.0.1:11434',
+      customOpenAIBaseURL: 'https://openrouter.ai/api/v1',
+    });
+    expect(appleFail.ok).toBe(false);
+
+    const haikuReq = buildDirectLLMRequestConfig({
+      providerId: 'byok:anthropic',
+      modelId: 'claude-3-5-haiku-latest',
+      systemInstructions: '',
+      history: [{ role: 'user', content: 'Hi' }],
+      reasoningEffort: 'high',
+      images: [],
+      textFiles: [],
+      apiKey: 'sk-test',
+      ollamaBaseURL: 'http://127.0.0.1:11434',
+      customOpenAIBaseURL: 'https://openrouter.ai/api/v1',
+    });
+    expect(haikuReq.ok).toBe(true);
+    if (haikuReq.ok) expect(haikuReq.body.thinking).toBeUndefined();
+
+    const geminiReq = buildDirectLLMRequestConfig({
+      providerId: 'byok:gemini',
+      modelId: 'gemini-2.5-pro',
+      systemInstructions: '',
+      history: [{ role: 'user', content: 'Hi' }],
+      reasoningEffort: 'medium',
+      images: [],
+      textFiles: [{ name: 'spec.md', content: 'Spec body', truncated: false }],
+      apiKey: 'gm-test',
+      ollamaBaseURL: 'http://127.0.0.1:11434',
+      customOpenAIBaseURL: 'https://openrouter.ai/api/v1',
+    });
+    expect(geminiReq.ok).toBe(true);
+    if (geminiReq.ok) {
+      expect(geminiReq.body.generationConfig).toEqual({ thinkingConfig: { thinkingBudget: 4096 } });
+      expect(JSON.stringify(geminiReq.body.contents)).toContain('Spec body');
+    }
+
+    const tmpAttDir = fs.mkdtempSync(path.join(os.tmpdir(), 'summon-win-att-'));
+    try {
+      const txtPath = path.join(tmpAttDir, 'readme.txt');
+      const pngPath = path.join(tmpAttDir, 'icon.png');
+      fs.writeFileSync(txtPath, 'Attached text payload', 'utf8');
+      fs.writeFileSync(pngPath, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+      const loaded = await loadDirectAttachments([txtPath, pngPath]);
+      expect(loaded.images.length).toBe(1);
+      expect(loaded.textFiles.length).toBe(1);
+      expect(loaded.textFiles[0].content).toBe('Attached text payload');
+    } finally {
+      fs.rmSync(tmpAttDir, { recursive: true, force: true });
+    }
+
+    // 7. unifiedAITaskPayload maps notifyOnIdlePrompt -> notifyMode & Macro tolerates un-run @AITask
+    const pid = 'AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA';
+    const chatCard = makeCard({
+      id: '11111111-1111-4111-8111-111111111112',
+      profileId: pid,
+      cardType: 'ai_chat',
+      title: 'Quick Chat',
+      typePayload: {
+        providerId: 'agent:claude-code',
+        modelId: 'default',
+        workingDirectory: '~',
+        worktreeMode: 'off',
+        baseBranch: 'main',
+        copyUntrackedEnv: true,
+        initialPrompt: '',
+        notifyOnIdlePrompt: false,
+      },
+    });
+    expect(unifiedAITaskPayload(chatCard).notifyMode).toBe('off');
+
+    const step1AI = makeCard({
+      id: '22222222-2222-4222-8222-222222222222',
+      profileId: pid,
+      cardType: 'ai_task',
+      title: 'Research',
+      typePayload: {
+        providerId: 'agent:claude-code',
+        modelId: 'default',
+        promptSegments: [{ type: 'text', text: 'Analyze {{topic}}' }],
+        systemInstructions: '',
+        rememberLastUsedInputs: false,
+        notifyMode: 'off',
+        deliveryMode: 'open_window_live',
+        workingDirectory: '~',
+        worktreeMode: 'direct',
+        baseBranch: 'main',
+        branchPattern: 'summon/{slug}-{ts}',
+        copyUntrackedEnv: true,
+        setupCommand: '',
+        permissionMode: 'interactive',
+      },
+    });
+    const step2Snippet = makeCard({
+      id: '33333333-3333-4333-8333-333333333333',
+      profileId: pid,
+      cardType: 'snippet',
+      title: 'Summary Mail',
+      segments: [
+        { type: 'text', text: 'To: {{recipient}}\n' },
+        { type: 'reference', reference: { occurrenceId: 'R1', targetCardId: step1AI.id } },
+      ],
+    });
+    const combinedMacro = combinedMacroPlaceholderTemplate(
+      [
+        { id: 'm1', kind: 'card', targetCardId: step1AI.id, aiRunMode: 'wait', browserAction: 'open', pinAction: 'pin', delaySeconds: 0 },
+        { id: 'm2', kind: 'card', targetCardId: step2Snippet.id, aiRunMode: 'wait', browserAction: 'open', pinAction: 'pin', delaySeconds: 0 },
+      ],
+      { [step1AI.id]: step1AI, [step2Snippet.id]: step2Snippet },
+      pid
+    );
+    expect(combinedMacro).toContain('{{topic}}');
+    expect(combinedMacro).toContain('{{recipient}}');
+
+    // 8. Contextual editor placement, grid resize bounds & Scratchpad slash command filtering
+    const rightEditor = contextualEditorFrame({ x: 80, y: 120, width: 280, height: 180 }, { width: 520, height: 600 }, { width: 1440, height: 900 });
+    expect(rightEditor.x).toBe(374);
+    const flippedLeft = contextualEditorFrame({ x: 1080, y: 120, width: 280, height: 180 }, { width: 520, height: 600 }, { width: 1440, height: 900 });
+    expect(flippedLeft.x).toBe(546);
+    const snappedResize = resizedRect(
+      { x: 16, y: 16, width: 208, height: 160 },
+      'left',
+      { dx: -200, dy: 0 },
+      { width: 120, height: 80 },
+      { width: 1440, height: 900 },
+      12,
+      true
+    );
+    expect(snappedResize.x % 16).toBe(0);
+    expect(filterScratchpadSlashCommands('check').some((c) => c.id === 'taskList')).toBe(true);
+    expect(filterScratchpadSlashCommands('table').some((c) => c.id === 'table')).toBe(true);
+  });
+
+  it('enforces AI option clamping, Grok flags, multi-turn attachments, displayTitle & slash menu contrast vars', async () => {
+    const { buildWindowsCLITaskInvocation } = await import('../../src/main/ai/agentHarnessAdapters');
+    const { buildDirectLLMRequestConfig } = await import('../../src/main/ai/directLlmClient');
+    const { clampAIOptionsForProvider } = await import('../../src/shared/aiHelpers');
+    const { cardDisplayTitle } = await import('../../src/shared/types');
+    const { buildSearchIndex, searchIndexedCards } = await import('../../src/shared/searchEngine');
+    const { buildScratchpadThemeVars } = await import('../../src/shared/scratchpadExtensions');
+
+    // 1. Gemini .auto clamps to auto_edit and CLI never emits yolo
+    expect(clampAIOptionsForProvider('agent:gemini', 'default', 'auto', 'default').permissionMode).toBe('auto_edit');
+    const gemAuto = buildWindowsCLITaskInvocation({
+      agentId: 'agent:gemini',
+      modelId: 'gemini-2.5-pro',
+      workingDirectory: '/tmp/repo',
+      prompt: 'Refactor',
+      systemInstructions: '',
+      permissionMode: 'auto',
+      resumeSessionId: null,
+      customProfile: null,
+    });
+    expect(gemAuto.cliArgs).toContain('auto_edit');
+    expect(gemAuto.cliArgs).not.toContain('yolo');
+
+    // 2. Grok clamping + CLI reasoning/permission flags
+    expect(clampAIOptionsForProvider('byok:grok', 'grok-3-mini', 'interactive', 'medium').reasoningEffort).toBe('high');
+    const grokFlags = buildWindowsCLITaskInvocation({
+      agentId: 'agent:grok',
+      modelId: 'grok-4',
+      workingDirectory: '/tmp/repo',
+      prompt: 'Audit',
+      systemInstructions: '',
+      permissionMode: 'auto_edit',
+      reasoningEffort: 'max',
+      resumeSessionId: null,
+      customProfile: null,
+    });
+    expect(grokFlags.cliArgs).toContain('--reasoning-effort');
+    expect(grokFlags.cliArgs).toContain('high');
+    expect(grokFlags.cliArgs).toContain('--permission-mode');
+    expect(grokFlags.cliArgs).toContain('acceptEdits');
+
+    // 3. Direct LLM: Anthropic Haiku 3 skips thinking & uses 8192 max_tokens; Grok mini clamps medium -> high; Turn 1 attachments survive Turn 2
+    const haiku3 = buildDirectLLMRequestConfig({
+      providerId: 'byok:anthropic',
+      modelId: 'claude-3-haiku-20240307',
+      systemInstructions: '',
+      history: [{ role: 'user', content: 'Hi' }],
+      reasoningEffort: 'high',
+      images: [],
+      textFiles: [],
+      apiKey: 'sk-ant',
+      ollamaBaseURL: 'http://127.0.0.1:11434',
+      customOpenAIBaseURL: 'https://openrouter.ai/api/v1',
+    });
+    expect(haiku3.ok).toBe(true);
+    if (haiku3.ok) {
+      expect(haiku3.body.thinking).toBeUndefined();
+      expect(haiku3.body.max_tokens).toBe(8192);
+    }
+
+    const grokMultiTurn = buildDirectLLMRequestConfig({
+      providerId: 'byok:grok',
+      modelId: 'grok-3-mini',
+      systemInstructions: '',
+      history: [
+        {
+          role: 'user',
+          content: 'Read spec',
+          textFiles: [{ name: 'turn1.md', content: 'TURN_ONE_SPEC_BODY', truncated: false }],
+        },
+        { role: 'assistant', content: 'Read it.' },
+        { role: 'user', content: 'Follow up question' },
+      ],
+      reasoningEffort: 'medium',
+      images: [],
+      textFiles: [],
+      apiKey: 'xai-test',
+      ollamaBaseURL: 'http://127.0.0.1:11434',
+      customOpenAIBaseURL: 'https://openrouter.ai/api/v1',
+    });
+    expect(grokMultiTurn.ok).toBe(true);
+    if (grokMultiTurn.ok) {
+      expect(grokMultiTurn.body.reasoning_effort).toBe('high');
+      expect(JSON.stringify(grokMultiTurn.body.messages)).toContain('TURN_ONE_SPEC_BODY');
+    }
+
+    // 4. Optional blank title falls back to type display name and matches title search
+    const pid = 'BBBBBBBB-BBBB-4BBB-8BBB-BBBBBBBBBBBB';
+    const untitled = makeCard({
+      id: '44444444-4444-4444-8444-444444444444',
+      profileId: pid,
+      cardType: 'scratchpad',
+      title: '   ',
+    });
+    expect(cardDisplayTitle(untitled)).toBe('Scratchpad');
+    const results = searchIndexedCards('Scratchpad', pid, buildSearchIndex(pid, [untitled]));
+    expect(results[0]?.card.id).toBe(untitled.id);
+    expect(results[0]?.tier).toBe(1);
+
+    // 5. Shared Scratchpad slash-menu theme vars include explicit high-contrast foreground/muted/border tokens
+    const vars = buildScratchpadThemeVars({
+      bgHex: '#18181b',
+      fgHex: '#f4f4f6',
+      accentHex: '#60a5fa',
+      isDark: true,
+      fontSize: 13,
+    });
+    expect(vars['--sp-menu-fg']).toBeTruthy();
+    expect(vars['--sp-menu-muted']).toBeTruthy();
+    expect(vars['--sp-menu-border']).toBeTruthy();
+  });
 });

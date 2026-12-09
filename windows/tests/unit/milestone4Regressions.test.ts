@@ -80,7 +80,7 @@ describe('Milestone 4 Windows bug & parity regressions', () => {
     expect(combined).toContain('{{env}}');
   });
 
-  it('buildSafeQuickChatCommand supports agent:grok and sanitized custom interactiveArgs', () => {
+  it('buildSafeQuickChatCommand supports agent:grok, permission flags, and sanitized custom interactiveArgs', () => {
     expect(
       buildSafeQuickChatCommand(
         {
@@ -95,7 +95,24 @@ describe('Milestone 4 Windows bug & parity regressions', () => {
         },
         []
       )
-    ).toBe('grok --model grok-4');
+    ).toBe('grok -m grok-4');
+
+    expect(
+      buildSafeQuickChatCommand(
+        {
+          providerId: 'agent:claude-code',
+          modelId: 'sonnet',
+          permissionMode: 'auto_edit',
+          workingDirectory: '~',
+          worktreeMode: 'off',
+          baseBranch: 'main',
+          copyUntrackedEnv: true,
+          initialPrompt: '',
+          notifyOnIdlePrompt: true,
+        },
+        []
+      )
+    ).toBe('claude --model sonnet --permission-mode acceptEdits');
 
     expect(
       buildSafeQuickChatCommand(

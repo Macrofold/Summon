@@ -58,7 +58,6 @@ import {
   ProfileThemeSettings,
   SpatialZone,
   ValidatedImportPayload,
-  CARD_TYPE_META,
   clampNumber,
   createDefaultProfileThemeSettings,
   decodeCard,
@@ -415,7 +414,7 @@ export class WorkspaceController {
       case 'deleteZone':
         return this.deleteZone(cmd.zoneId, Boolean(cmd.deleteContainedCards));
       case 'createCard':
-        return this.createCard(cmd.cardType, cmd.usableSize, cmd.initialTitle);
+        return this.createCard(cmd.cardType, cmd.usableSize, cmd.initialTitle, cmd.initialPatch);
       case 'updateCard':
         return this.updateCard(cmd.cardId, cmd.patch);
       case 'bringCardToFront':
@@ -559,7 +558,7 @@ export class WorkspaceController {
         deletedCards.push(card);
         if (card.cardType === 'terminal' || card.cardType === 'ai_chat') this.hooks.onTerminateTerminal?.(card.id);
         if (card.cardType === 'browser') this.hooks.onCloseBrowser?.(card.id);
-        if (card.cardType === 'ai_task') this.hooks.onStopAITask?.(card.id);
+        if (card.cardType === 'ai_task' || card.cardType === 'ai_chat') this.hooks.onStopAITask?.(card.id);
         this.hooks.onUnpinCard?.(card.id);
       }
     }
@@ -824,7 +823,8 @@ export class WorkspaceController {
   private createCard(
     cardType: CardType,
     usableSize: { width: number; height: number },
-    initialTitle?: string
+    initialTitle?: string,
+    initialPatch?: Extract<WorkspaceMutation, { type: 'createCard' }>['initialPatch']
   ): WorkspaceMutationResult {
     const activeProfile = this.profiles.find((p) => p.id === this.activeProfileId);
     if (!activeProfile) return { ok: false, error: 'No active profile.' };
@@ -849,48 +849,89 @@ export class WorkspaceController {
       colorPresetId: preset.id,
     };
 
-    const optionalTitle = cardType === 'scratchpad' || cardType === 'checklist' || cardType === 'file_board';
-    const resolvedTitle =
-      initialTitle !== undefined
-        ? optionalTitle
-          ? initialTitle.trim()
-          : initialTitle.trim() || CARD_TYPE_META[cardType].defaultTitle
-        : optionalTitle
-          ? ''
-          : CARD_TYPE_META[cardType].defaultTitle;
+    // Titles are optional across every card type so creation is never blocked on naming.
+    const rawTitleCandidate = initialPatch?.title !== undefined ? initialPatch.title : initialTitle;
+    const resolvedTitle = rawTitleCandidate !== undefined ? rawTitleCandidate.trim() : '';
+
+    const cardId = newUpperUUID();
+    let normalizedSegments = initialPatch?.segments ? normalizeSegments(initialPatch.segments) : [];
+    if (normalizedSegments.length > 0) {
+      const segRejection = validateSegments(normalizedSegments, cardId, activeProfile.id, this.cardsById);
+      if (segRejection) {
+        return { ok: false, error: formatRejectionDetailed(segRejection) };
+      }
+    }
+
+    const patchColorPresetId = initialPatch?.colorPresetId ?? defaultColors.colorPresetId;
+    const isThemeDefault = patchColorPresetId === PRESET_THEME_DEFAULT.id;
+    const resolvedDarkBg = isThemeDefault
+      ? null
+      : initialPatch?.darkBackgroundColorHex === undefined
+        ? defaultColors.darkBackgroundColorHex
+        : initialPatch.darkBackgroundColorHex
+          ? normalizeHex(initialPatch.darkBackgroundColorHex)
+          : null;
+    const resolvedDarkFg = isThemeDefault
+      ? null
+      : initialPatch?.darkForegroundColorHex === undefined
+        ? defaultColors.darkForegroundColorHex
+        : initialPatch.darkForegroundColorHex
+          ? normalizeHex(initialPatch.darkForegroundColorHex)
+          : null;
 
     const now = formatIso8601UtcSeconds();
     const card: Card = {
-      id: newUpperUUID(),
+      id: cardId,
       profileId: activeProfile.id,
       cardType,
       title: resolvedTitle,
-      cardDescription: '',
-      segments: [],
-      labelMode: 'text',
-      showTitleOnCard: true,
-      symbolName: null,
-      imageAssetId: null,
-      terminalDirectory: '',
-      terminalCommand: '',
-      terminalShell: null,
-      showMiniTerminalOnCard: cardType === 'terminal',
-      browserURL: 'https://google.com',
-      browserExpandedFrame: null,
-      presets: [],
-      typePayload: defaultPayloadForCardType(cardType),
-      backgroundColorHex: defaultColors.backgroundColorHex,
-      foregroundColorHex: defaultColors.foregroundColorHex,
-      darkBackgroundColorHex: defaultColors.darkBackgroundColorHex,
-      darkForegroundColorHex: defaultColors.darkForegroundColorHex,
-      colorPresetId: defaultColors.colorPresetId,
-      isDedicatedVisible: true,
-      hasBeenDisplayedOnCanvas: true,
-      frame,
-      zIndex: maxZ + 1,
+      cardDescription: initialPatch?.cardDescription ?? '',
+      segments: normalizedSegments,
+      labelMode: initialPatch?.labelMode ?? 'text',
+      showTitleOnCard: initialPatch?.showTitleOnCard ?? true,
+      symbolName: initialPatch?.symbolName ?? null,
+      imageAssetId: initialPatch?.imageAssetId ?? null,
+      terminalDirectory: initialPatch?.terminalDirectory
+        ? normalizeForStorage(initialPatch.terminalDirectory, os.homedir())
+        : '',
+      terminalCommand: initialPatch?.terminalCommand ?? '',
+      terminalShell: initialPatch?.terminalShell ?? null,
+      showMiniTerminalOnCard: initialPatch?.showMiniTerminalOnCard ?? (cardType === 'terminal'),
+      browserURL: initialPatch?.browserURL ?? 'https://google.com',
+      browserExpandedFrame: initialPatch?.browserExpandedFrame ?? null,
+      presets: initialPatch?.presets ?? [],
+      typePayload: initialPatch?.typePayload ?? defaultPayloadForCardType(cardType),
+      backgroundColorHex: initialPatch?.backgroundColorHex
+        ? normalizeHex(initialPatch.backgroundColorHex)
+        : defaultColors.backgroundColorHex,
+      foregroundColorHex: initialPatch?.foregroundColorHex
+        ? normalizeHex(initialPatch.foregroundColorHex)
+        : defaultColors.foregroundColorHex,
+      darkBackgroundColorHex: resolvedDarkBg,
+      darkForegroundColorHex: resolvedDarkFg,
+      colorPresetId: patchColorPresetId,
+      isDedicatedVisible: initialPatch?.isDedicatedVisible ?? true,
+      hasBeenDisplayedOnCanvas: initialPatch?.hasBeenDisplayedOnCanvas ?? true,
+      frame: initialPatch?.frame ?? frame,
+      zIndex: initialPatch?.zIndex ?? (maxZ + 1),
       createdAt: now,
       updatedAt: now,
     };
+
+    if (initialPatch?.typePayload !== undefined) {
+      const requireProse = card.cardType === 'ai_task' || card.cardType === 'launcher';
+      const outgoing = getOutgoingReferencedCardIds(card);
+      const payloadRejection = validateOutgoingCardReferences(
+        outgoing,
+        cardId,
+        activeProfile.id,
+        this.cardsById,
+        requireProse
+      );
+      if (payloadRejection) {
+        return { ok: false, error: formatRejectionDetailed(payloadRejection) };
+      }
+    }
 
     this.cardsById[card.id] = card;
     this.indexCardAdd(card);
@@ -929,14 +970,7 @@ export class WorkspaceController {
     const existing = this.cardsById[cardId];
     if (!existing) return { ok: false, error: 'Card not found.' };
 
-    const optionalTitle =
-      existing.cardType === 'scratchpad' ||
-      existing.cardType === 'checklist' ||
-      existing.cardType === 'file_board';
-    if (patch.title !== undefined && !optionalTitle && patch.title.trim().length === 0) {
-      return { ok: false, error: 'Card title cannot be empty.' };
-    }
-
+    // Titles are optional across all card types; clearing a title is always allowed.
     let nextSegments = existing.segments;
     if (patch.segments !== undefined) {
       const normalized = normalizeSegments(patch.segments);
@@ -969,7 +1003,7 @@ export class WorkspaceController {
     const updated: Card = {
       ...existing,
       ...patch,
-      title: patch.title !== undefined && optionalTitle ? patch.title.trim() : (patch.title ?? existing.title),
+      title: patch.title !== undefined ? patch.title.trim() : existing.title,
       terminalDirectory: normalizedTerminalDirectory,
       segments: nextSegments,
       backgroundColorHex: patch.backgroundColorHex
@@ -1179,7 +1213,7 @@ export class WorkspaceController {
 
     if (existing.cardType === 'terminal' || existing.cardType === 'ai_chat') this.hooks.onTerminateTerminal?.(cardId);
     if (existing.cardType === 'browser') this.hooks.onCloseBrowser?.(cardId);
-    if (existing.cardType === 'ai_task') this.hooks.onStopAITask?.(cardId);
+    if (existing.cardType === 'ai_task' || existing.cardType === 'ai_chat') this.hooks.onStopAITask?.(cardId);
     this.hooks.onUnpinCard?.(cardId);
 
     const updatedZones: SpatialZone[] = [];
@@ -1965,7 +1999,7 @@ export class WorkspaceController {
               addCards: envelope.cards.length,
             });
     if (preflightPlanErr) {
-      throw new WorkspaceExchangeError('invalidFormat', preflightPlanErr.message);
+      throw new WorkspaceExchangeError('invalidFormat', preflightPlanErr.message, preflightPlanErr.violation);
     }
 
     // Stage 3A: Sanitize & stage all embedded PNGs + File Board Managed Vault files

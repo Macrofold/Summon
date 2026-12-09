@@ -608,6 +608,7 @@ struct AIChatMessageRowView: View {
     let statusSubtitle: String
     let onCopyText: (String, String) -> Void
     var onPasteIntoApp: ((String) -> Void)? = nil
+    var onSaveAsSnippet: ((String) -> Void)? = nil
     var onSaveAsScratchpad: ((String) -> Void)? = nil
     var onCreateChecklist: ((String) -> Void)? = nil
 
@@ -732,6 +733,21 @@ struct AIChatMessageRowView: View {
                             }
                             .buttonStyle(.plain)
                             .summonTooltip("Paste directly into your previous app")
+                        }
+
+                        if !isActivelyStreaming, let onSaveAsSnippet {
+                            Button {
+                                onSaveAsSnippet(message.markdown)
+                            } label: {
+                                Image(systemName: "doc.badge.plus")
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(theme.textSecondary)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2.5)
+                                    .background(Capsule().fill(theme.subtleFill.opacity(isHoveringMessage ? 0.9 : 0.45)))
+                            }
+                            .buttonStyle(.plain)
+                            .summonTooltip("Save answer as reusable Snippet card")
                         }
 
                         if !isActivelyStreaming, let onSaveAsScratchpad {

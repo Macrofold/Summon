@@ -21,6 +21,8 @@ struct AccountSettingsTabView: View {
     @State private var isRenamingDevice: Bool = false
     @State private var deviceNameDraft: String = ""
     @State private var statusFeedback: String?
+    @State private var isResettingSyncCache: Bool = false
+    @State private var isRestoringPurchases: Bool = false
 
     var body: some View {
         ScrollView {
@@ -82,8 +84,8 @@ struct AccountSettingsTabView: View {
             .applyAppTheme(store: store)
         }
         .sheet(item: Binding(
-            get: { store.isOverlayVisible ? nil : store.pendingFirstSignIn },
-            set: { if $0 == nil { store.pendingFirstSignIn = nil } }
+            get: { store.isSettingsWindowVisible ? store.pendingFirstSignIn : nil },
+            set: { if $0 == nil { store.cancelPendingFirstSignIn() } }
         )) { context in
             FirstSignInMergeModalView(
                 context: context,
@@ -94,7 +96,7 @@ struct AccountSettingsTabView: View {
                     Task { await store.applyAccountSwitchChoice(choice) }
                 },
                 onCancel: {
-                    store.pendingFirstSignIn = nil
+                    store.cancelPendingFirstSignIn()
                 }
             )
             .applyAppTheme(store: store)
@@ -121,12 +123,13 @@ struct AccountSettingsTabView: View {
                     .fixedSize(horizontal: false, vertical: true)
 
                 HStack(spacing: 12) {
-                    Button("Sign In or Create Account") {
+                    Button(store.isAccountSignInInFlight ? "Signing In…" : "Sign In or Create Account") {
                         Task {
                             await store.syncCoordinator.beginInteractiveSignIn()
                         }
                     }
                     .buttonStyle(SummonPrimaryButtonStyle())
+                    .disabled(store.isAccountSignInInFlight)
 
                     #if DIRECT_DISTRIBUTION
                     Button("Unlock Summon Pro — $29") {
@@ -243,6 +246,29 @@ struct AccountSettingsTabView: View {
                 showManagePortal: true
             )
 
+            if store.needsFirstSignInSetupResolution && store.pendingFirstSignIn == nil {
+                HStack(alignment: .center, spacing: 10) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Cloud Sync setup incomplete")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(theme.textPrimary)
+                        Text("Choose how to handle local workspaces before syncing with this account.")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(theme.textSecondary)
+                    }
+                    Spacer()
+                    Button("Finish Setup") {
+                        Task { await store.syncCoordinator.bootstrapAccountAndSync(triggerFirstSignInChecks: true) }
+                    }
+                    .buttonStyle(SummonPrimaryButtonStyle(compact: true))
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(cardSurface(tint: Color.orange.opacity(0.08), border: Color.orange.opacity(0.28)))
+            }
+
             if ent.status == .gracePeriod {
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill")
@@ -278,10 +304,15 @@ struct AccountSettingsTabView: View {
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(theme.textPrimary)
                     Spacer()
-                    Button("Sync Now") {
+                    let isSyncRunning: Bool = {
+                        if case .syncing = store.syncStatus { return true }
+                        return false
+                    }()
+                    Button(isSyncRunning ? "Syncing…" : "Sync Now") {
                         Task { await store.syncCoordinator.syncNow() }
                     }
                     .controlSize(.small)
+                    .disabled(isSyncRunning || isResettingSyncCache || store.needsFirstSignInSetupResolution)
                 }
 
                 Divider().opacity(0.5)
@@ -344,13 +375,19 @@ struct AccountSettingsTabView: View {
                                 .foregroundStyle(theme.textSecondary)
                         }
                         Spacer()
-                        Button("Reset & Re-Sync") {
+                        Button(isResettingSyncCache ? "Resetting…" : "Reset & Re-Sync") {
+                            isResettingSyncCache = true
+                            statusFeedback = nil
                             Task {
-                                await store.resetLocalSyncCacheAndResync()
-                                statusFeedback = "Local sync cache refreshed."
+                                let ok = await store.resetLocalSyncCacheAndResync()
+                                isResettingSyncCache = false
+                                if ok {
+                                    statusFeedback = "Local sync cache refreshed."
+                                }
                             }
                         }
                         .controlSize(.small)
+                        .disabled(isResettingSyncCache)
                     }
 
                     Divider().opacity(0.5)
@@ -539,12 +576,21 @@ struct AccountSettingsTabView: View {
                 .buttonStyle(SummonSecondaryButtonStyle())
                 .disabled(billing.isPurchasing)
 
-                Button("Restore Purchases") {
+                Button(isRestoringPurchases ? "Restoring…" : "Restore Purchases") {
+                    isRestoringPurchases = true
+                    statusFeedback = nil
                     Task {
-                        _ = await billing.restorePurchases()
+                        let restored = await billing.restorePurchases()
+                        isRestoringPurchases = false
+                        if restored {
+                            statusFeedback = "Previous App Store purchases restored."
+                        } else if billing.lastErrorMessage == nil {
+                            statusFeedback = "No active App Store purchases were found for this Apple Account."
+                        }
                     }
                 }
                 .buttonStyle(SummonSecondaryButtonStyle())
+                .disabled(billing.isPurchasing || isRestoringPurchases)
             }
 
             if let billingErr = billing.lastErrorMessage {
@@ -577,10 +623,11 @@ struct AccountSettingsTabView: View {
                 .foregroundStyle(theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 10) {
-                Button("Sign In Again") {
+                Button(store.isAccountSignInInFlight ? "Signing In…" : "Sign In Again") {
                     Task { await store.syncCoordinator.beginInteractiveSignIn() }
                 }
                 .buttonStyle(SummonPrimaryButtonStyle())
+                .disabled(store.isAccountSignInInFlight)
 
                 Button("Sign Out Locally") {
                     Task { await store.syncCoordinator.signOutCurrentDevice() }
@@ -672,10 +719,17 @@ struct AccountSettingsTabView: View {
                             if isCurrent && isRenamingDevice {
                                 TextField("Device name", text: $deviceNameDraft)
                                     .summonInputWell(horizontalPadding: 8, verticalPadding: 4)
-                                    .frame(maxWidth: 200)
-                                    .onSubmit { commitDeviceRename() }
+                                    .frame(maxWidth: 180)
+                                    .onSubmit {
+                                        if !deviceNameDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                            commitDeviceRename()
+                                        }
+                                    }
                                 Button("Save") { commitDeviceRename() }
                                     .buttonStyle(SummonPrimaryButtonStyle(compact: true))
+                                    .disabled(deviceNameDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                                Button("Cancel") { isRenamingDevice = false }
+                                    .buttonStyle(SummonSecondaryButtonStyle(compact: true))
                             } else {
                                 Text(device.deviceName)
                                     .font(.system(size: 13, weight: .medium))

@@ -14,7 +14,7 @@ struct CardEditorView: View {
     @State private var terminalDirectoryInput: String = ""
     @State private var terminalCommandInput: String = ""
     @State private var browserURLInput: String = ""
-    @State private var isAppearanceExpanded: Bool = true
+    @State private var isAppearanceExpanded: Bool = false
     @State private var editingColorMode: ColorScheme? = nil
     @State private var imageErrorBanner: String?
     @State private var isDropTargeted: Bool = false
@@ -122,7 +122,8 @@ struct CardEditorView: View {
                             appearanceSection(scale: scale)
 
                             // 5.5 Dynamic Placeholders & Presets + Cloud Sync in Lumen hairline / dashed advanced well
-                            if card.cardType == .snippet || card.cardType == .terminal || card.cardType == .browser || card.cardType == .launcher || card.cardType == .aiTask || card.cardType == .macro {
+                            let supportsPlaceholders = card.cardType == .snippet || card.cardType == .terminal || card.cardType == .browser || card.cardType == .launcher || card.cardType == .aiTask || card.cardType == .aiChat || card.cardType == .macro
+                            if supportsPlaceholders {
                                 if card.cardType != .macro {
                                     HStack {
                                         SummonMonoEyebrow(text: "Dynamic Variables & Presets")
@@ -188,7 +189,6 @@ struct CardEditorView: View {
 
                             // 6. Advanced Options (Placeholders behavior & Cloud Sync) in Lumen dashed well (collapsed by default)
                             let workspaceSynced = store.isProfileSyncEnabled(card.profileId)
-                            let supportsPlaceholders = card.cardType == .snippet || card.cardType == .terminal || card.cardType == .browser || card.cardType == .launcher || card.cardType == .aiTask || card.cardType == .macro
                             SummonAdvancedDisclosureWell(
                                 title: "Advanced · Placeholders & Cloud Sync",
                                 subtitle: workspaceSynced
@@ -284,7 +284,7 @@ struct CardEditorView: View {
             }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Card editor for \(card.title)")
+        .accessibilityLabel("Card editor for \(card.displayTitle)")
     }
 
     // MARK: - Header
@@ -308,8 +308,8 @@ struct CardEditorView: View {
                 .adaptiveGlassControl(cornerRadius: 7)
             }
             .buttonStyle(.plain)
-            .summonTooltip("Return to “\(prevCard.title)”")
-            .accessibilityLabel("Back to \(prevCard.title)")
+            .summonTooltip("Return to “\(prevCard.displayTitle)”")
+            .accessibilityLabel("Back to \(prevCard.displayTitle)")
             }
 
             // Draggable header label + immutable Lumen Card Type tag (entire header bar is draggable via FloatingOverlayWindow!)
@@ -383,7 +383,7 @@ struct CardEditorView: View {
             }
             .buttonStyle(.plain)
             .summonTooltip("Version History", subtitle: "Compare or restore previous versions of this card")
-            .accessibilityLabel("Version History for \(card.title)")
+            .accessibilityLabel("Version History for \(card.displayTitle)")
 
             if store.accountUIState != .signedOut {
                 let isSynced = store.isCardEffectivelySynced(card)
@@ -426,10 +426,9 @@ struct CardEditorView: View {
 
     @ViewBuilder
     private func titleFieldSection(scale: ReadingTextScale) -> some View {
-        let allowsBlank = (card.cardType == .scratchpad || card.cardType == .checklist || card.cardType == .fileBoard)
         VStack(alignment: .leading, spacing: 5) {
             HStack {
-                Text(allowsBlank ? "Title (optional)" : "Title")
+                Text("Title (optional)")
                     .font(AppTypography.caption(scale))
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -440,7 +439,7 @@ struct CardEditorView: View {
                 }
             }
 
-            TextField(allowsBlank ? "Optional card title" : "Card title", text: $titleInput)
+            TextField("Optional title (defaults to \(card.cardType.displayName) in lists)", text: $titleInput)
                 .textFieldStyle(.plain)
                 .font(AppTypography.title(scale, traits: theme.traits))
                 .foregroundStyle(theme.textPrimary)
@@ -452,26 +451,12 @@ struct CardEditorView: View {
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: theme.traits.controlCornerRadius, style: .continuous)
-                        .strokeBorder(
-                            (!allowsBlank && store.hasUnfinishedTitleDraft(for: card.id))
-                                ? Color.orange.opacity(0.75)
-                                : theme.border,
-                            lineWidth: 1
-                        )
+                        .strokeBorder(theme.border, lineWidth: 1)
                 )
                 .onChange(of: titleInput) { _, newValue in
                     guard !isHydrating else { return }
                     store.updateCardTitle(cardId: card.id, rawInput: newValue)
                 }
-
-            if !allowsBlank && store.hasUnfinishedTitleDraft(for: card.id) {
-                Label(
-                    "Title is currently blank. Keeping “\(card.title)” until you enter a nonblank title.",
-                    systemImage: "info.circle"
-                )
-                .font(.system(size: 11.5))
-                .foregroundStyle(.orange)
-            }
         }
     }
 
@@ -558,10 +543,7 @@ struct CardEditorView: View {
 
                 // Anchored scrollable `@` typeahead picker (§8.1, §8.2)
                 if mentionSession.isOpen {
-                    let editorW = GeometryAdapter.adaptedEditorFrame(
-                        stored: store.settings.editorFrame?.cgRect,
-                        usableSize: store.usableCanvasSize
-                    ).width
+                    let editorW = baseFrame.width
                     let anchorX = min(max(8, mentionSession.caretAnchorRect.minX), max(8, editorW - 376))
                     let anchorY = min(mentionSession.caretAnchorRect.maxY + 4, 150)
 
@@ -1485,7 +1467,7 @@ struct CardEditorView: View {
     private func syncExternalCardMutationsIfNeeded() {
         guard !isHydrating else { return }
         let storeTitle = store.editorTitleInput(for: card.id)
-        if titleInput != storeTitle && store.draftsByCardId[card.id]?.unfinishedTitle == nil {
+        if titleInput != storeTitle {
             titleInput = storeTitle
         }
         if descriptionInput != card.cardDescription {
@@ -1541,6 +1523,10 @@ struct CardEditorView: View {
             p.promptSegments.append(.text(token))
             store.updateCardTypePayload(cardId: card.id, typePayload: .aiTask(p))
             store.editorReloadVersion &+= 1
+        case .aiChat:
+            var p = card.typePayload.aiChatPayload ?? AIChatPayload()
+            p.initialPrompt += token
+            store.updateCardTypePayload(cardId: card.id, typePayload: .aiChat(p))
         default:
             break
         }
@@ -1564,7 +1550,7 @@ private struct BacklinkRowView: View {
             HStack(alignment: .center, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
-                        Text(parent.title)
+                        Text(parent.displayTitle)
                             .font(AppTypography.bodyMedium(scale, traits: theme.traits))
                             .foregroundStyle(theme.textPrimary)
                             .lineLimit(1)
@@ -1632,7 +1618,7 @@ private struct BacklinkRowView: View {
     }
 
     private var accessibleBacklinkLabel: String {
-        var parts = [entry.parentCard.title]
+        var parts = [entry.parentCard.displayTitle]
         if entry.occurrenceCount > 1 { parts.append("referenced \(entry.occurrenceCount) times") }
         if !entry.parentCard.isDedicatedVisible { parts.append("list only") }
         if entry.parentCard.hasDescription { parts.append(entry.parentCard.cardDescription) }

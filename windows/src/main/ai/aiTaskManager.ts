@@ -6,7 +6,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { Notification } from 'electron';
 import { CardRuntimeBadgeState } from '../../shared/activeCardRuntimeRegistry';
-import { AITaskPayload, Card, canonicalizeAIProviderId } from '../../shared/types';
+import { clampAIOptionsForProvider, unifiedAITaskPayload } from '../../shared/aiHelpers';
+import { AITaskPayload, Card, cardDisplayTitle } from '../../shared/types';
 import { WindowsAIAgentRegistry } from './aiAgentRegistry';
 import {
   AIStreamEvent,
@@ -32,6 +33,9 @@ export interface AITaskMessage {
   id: string;
   role: 'user' | 'assistant';
   markdown: string;
+  /** Full prompt delivered to the model (including expanded @Card/clipboard/slash context) for multi-turn replay & retry. */
+  modelPrompt?: string;
+  attachedFilePaths?: string[];
   thinkingText: string;
   toolCalls: AIToolTraceItem[];
   timestampMs: number;
@@ -41,6 +45,8 @@ export interface AITaskRunState {
   cardId: string;
   status: AITaskExecutionStatus;
   sessionId: string | null;
+  /** Provider ID that created `sessionId` so switching providers never forwards a foreign session ID. */
+  sessionProviderId?: string | null;
   messages: AITaskMessage[];
   pendingApproval: PendingApprovalRequest | null;
   pendingApprovals: PendingApprovalRequest[];
@@ -137,17 +143,28 @@ export class WindowsAITaskManager {
     }
   }
 
+  private async reconcileWorktreeForPayload(st: AITaskRunState, payload: AITaskPayload): Promise<void> {
+    if (payload.worktreeMode === 'direct') {
+      st.worktree = null;
+      return;
+    }
+    if (st.worktree) {
+      try {
+        await fs.promises.access(st.worktree.worktreePath);
+      } catch {
+        st.worktree = null;
+        st.sessionId = null;
+      }
+    }
+  }
+
   public async startRun(
     card: Card,
     resolvedPrompt: string,
     workingDirectoryOverride?: string | null,
     originatingHwnd?: number | null,
   ): Promise<AITaskRunState> {
-    const rawPayload = (card.typePayload as AITaskPayload | null) ?? defaultAITaskPayload();
-    const payload: AITaskPayload = {
-      ...rawPayload,
-      providerId: canonicalizeAIProviderId(rawPayload.providerId),
-    };
+    const payload = unifiedAITaskPayload(card);
     const existing = this.states.get(card.id);
     if (existing && (existing.status === 'running' || existing.status === 'needs_input')) {
       return existing;
@@ -158,13 +175,11 @@ export class WindowsAITaskManager {
     this.needsParagraphBreak.delete(card.id);
 
     const st: AITaskRunState = existing ?? this.getState(card.id);
-    if (payload.worktreeMode === 'direct') {
-      st.worktree = null;
-    } else if (st.worktree && !fs.existsSync(st.worktree.worktreePath)) {
-      st.worktree = null;
-    }
+    await this.reconcileWorktreeForPayload(st, payload);
+    if (this.runGeneration.get(card.id) !== gen) return st;
     st.status = 'running';
     st.sessionId = null;
+    st.sessionProviderId = payload.providerId;
     st.pendingApproval = null;
     st.pendingApprovals = [];
     st.errorMessage = null;
@@ -172,14 +187,23 @@ export class WindowsAITaskManager {
     st.rawLines = [];
     st.statusSubtitle = payload.worktreeMode === 'isolated_worktree' ? 'Preparing worktree…' : 'Running…';
     st.messages = [
-      { id: crypto.randomUUID(), role: 'user', markdown: resolvedPrompt, thinkingText: '', toolCalls: [], timestampMs: Date.now() },
+      {
+        id: crypto.randomUUID(),
+        role: 'user',
+        markdown: resolvedPrompt,
+        modelPrompt: resolvedPrompt,
+        attachedFilePaths: [],
+        thinkingText: '',
+        toolCalls: [],
+        timestampMs: Date.now(),
+      },
       { id: crypto.randomUUID(), role: 'assistant', markdown: '', thinkingText: '', toolCalls: [], timestampMs: Date.now() },
     ];
     this.states.set(card.id, st);
     this.originatingHwnds.set(card.id, originatingHwnd ?? this.callbacks.getCurrentForegroundHwnd());
     this.emitState(st);
 
-    void this.launchExecution(card, payload, resolvedPrompt, workingDirectoryOverride ?? null, false, gen);
+    void this.launchExecution(card, payload, resolvedPrompt, workingDirectoryOverride ?? null, false, gen, []);
     return st;
   }
 
@@ -187,41 +211,149 @@ export class WindowsAITaskManager {
     card: Card,
     text: string,
     workingDirectoryOverride?: string | null,
+    opts?: { expandedPrompt?: string; attachedFilePaths?: string[] },
   ): Promise<AITaskRunState> {
     const trimmed = text.trim();
+    const attachedFiles = opts?.attachedFilePaths ?? [];
     const st = this.getState(card.id);
-    if (!trimmed || st.status === 'running' || st.status === 'needs_input') return st;
+    if ((!trimmed && attachedFiles.length === 0) || st.status === 'running' || st.status === 'needs_input') return st;
 
-    const rawPayload = (card.typePayload as AITaskPayload | null) ?? defaultAITaskPayload();
-    const payload: AITaskPayload = {
-      ...rawPayload,
-      providerId: canonicalizeAIProviderId(rawPayload.providerId),
-    };
+    const payload = unifiedAITaskPayload(card);
+    const isFirstTurn = st.messages.length === 0;
     const gen = (this.runGeneration.get(card.id) ?? 0) + 1;
     this.runGeneration.set(card.id, gen);
     this.needsParagraphBreak.delete(card.id);
-    if (payload.worktreeMode === 'direct') {
-      st.worktree = null;
-    } else if (st.worktree && !fs.existsSync(st.worktree.worktreePath)) {
-      st.worktree = null;
+    // Auto-paste only applies to initial one-shot `startRun`, never interactive follow-up chat turns.
+    this.originatingHwnds.delete(card.id);
+    if (st.sessionProviderId && st.sessionProviderId !== payload.providerId) {
+      st.sessionId = null;
     }
+    st.sessionProviderId = payload.providerId;
+    await this.reconcileWorktreeForPayload(st, payload);
+    if (this.runGeneration.get(card.id) !== gen) return st;
+
+    const effectivePrompt = opts?.expandedPrompt?.trim() ? opts.expandedPrompt.trim() : trimmed;
 
     st.status = 'running';
     st.pendingApproval = null;
     st.pendingApprovals = [];
     st.errorMessage = null;
     st.hasUnreadResult = false;
-    st.statusSubtitle = 'Continuing…';
+    st.statusSubtitle = isFirstTurn
+      ? payload.worktreeMode === 'isolated_worktree'
+        ? 'Preparing worktree…'
+        : 'Running…'
+      : 'Continuing…';
     st.messages = [
       ...st.messages,
-      { id: crypto.randomUUID(), role: 'user', markdown: trimmed, thinkingText: '', toolCalls: [], timestampMs: Date.now() },
+      {
+        id: crypto.randomUUID(),
+        role: 'user',
+        markdown: trimmed,
+        modelPrompt: effectivePrompt,
+        attachedFilePaths: [...attachedFiles],
+        thinkingText: '',
+        toolCalls: [],
+        timestampMs: Date.now(),
+      },
       { id: crypto.randomUUID(), role: 'assistant', markdown: '', thinkingText: '', toolCalls: [], timestampMs: Date.now() },
     ];
     this.states.set(card.id, st);
     this.emitState(st);
 
-    void this.launchExecution(card, payload, trimmed, workingDirectoryOverride ?? null, true, gen);
+    void this.launchExecution(
+      card,
+      payload,
+      effectivePrompt,
+      workingDirectoryOverride ?? null,
+      !isFirstTurn,
+      gen,
+      attachedFiles,
+    );
     return st;
+  }
+
+  public async retryLastTurn(
+    card: Card,
+    workingDirectoryOverride?: string | null,
+  ): Promise<AITaskRunState> {
+    const st = this.getState(card.id);
+    if (st.status === 'running' || st.status === 'needs_input') return st;
+    const lastUserIdx = [...st.messages].reverse().findIndex((m) => m.role === 'user');
+    if (lastUserIdx < 0) return st;
+    const realIdx = st.messages.length - 1 - lastUserIdx;
+    const lastUser = st.messages[realIdx];
+    const payload = unifiedAITaskPayload(card);
+    const gen = (this.runGeneration.get(card.id) ?? 0) + 1;
+    this.runGeneration.set(card.id, gen);
+    this.needsParagraphBreak.delete(card.id);
+    this.originatingHwnds.delete(card.id);
+    if (st.sessionProviderId && st.sessionProviderId !== payload.providerId) {
+      st.sessionId = null;
+    }
+    st.sessionProviderId = payload.providerId;
+    await this.reconcileWorktreeForPayload(st, payload);
+    if (this.runGeneration.get(card.id) !== gen) return st;
+
+    // Trim any failed/partial assistant messages after the last user message before re-running
+    st.messages = [
+      ...st.messages.slice(0, realIdx + 1),
+      { id: crypto.randomUUID(), role: 'assistant', markdown: '', thinkingText: '', toolCalls: [], timestampMs: Date.now() },
+    ];
+    st.status = 'running';
+    st.pendingApproval = null;
+    st.pendingApprovals = [];
+    st.errorMessage = null;
+    st.hasUnreadResult = false;
+    st.statusSubtitle = 'Retrying…';
+    this.states.set(card.id, st);
+    this.emitState(st);
+
+    const isFollowUp = realIdx > 0;
+    const promptToSend = lastUser.modelPrompt?.trim() ? lastUser.modelPrompt.trim() : lastUser.markdown;
+    void this.launchExecution(
+      card,
+      payload,
+      promptToSend,
+      workingDirectoryOverride ?? null,
+      isFollowUp,
+      gen,
+      lastUser.attachedFilePaths ?? [],
+    );
+    return st;
+  }
+
+  public clearConversation(cardId: string): AITaskRunState {
+    this.stopRun(cardId);
+    const prev = this.states.get(cardId);
+    const fresh: AITaskRunState = {
+      cardId,
+      status: 'idle',
+      sessionId: null,
+      sessionProviderId: null,
+      messages: [],
+      pendingApproval: null,
+      pendingApprovals: [],
+      rawLines: [],
+      worktree: prev?.worktree ?? null,
+      errorMessage: null,
+      hasUnreadResult: false,
+      statusSubtitle: 'Ready',
+      lastCompletedMarkdown: '',
+    };
+    this.states.set(cardId, fresh);
+    this.emitState(fresh);
+    return fresh;
+  }
+
+  public evictCardState(cardId: string): void {
+    this.stopRun(cardId);
+    this.states.delete(cardId);
+    this.originatingHwnds.delete(cardId);
+    this.runGeneration.delete(cardId);
+    if (this.openResultCardId === cardId) {
+      this.openResultCardId = null;
+    }
   }
 
   public respondToApproval(cardId: string, requestId: string, allow: boolean): void {
@@ -273,6 +405,16 @@ export class WindowsAITaskManager {
     const st = this.states.get(cardId);
     if (st) {
       this.reconcileOpenToolCalls(st, false, 'Stopped');
+      const lastMsg = st.messages[st.messages.length - 1];
+      if (
+        lastMsg &&
+        lastMsg.role === 'assistant' &&
+        !lastMsg.markdown.trim() &&
+        !lastMsg.thinkingText.trim() &&
+        lastMsg.toolCalls.length === 0
+      ) {
+        st.messages.pop();
+      }
       st.status = 'idle';
       st.pendingApproval = null;
       st.pendingApprovals = [];
@@ -361,6 +503,7 @@ export class WindowsAITaskManager {
     switch (event.type) {
       case 'session_started':
         st.sessionId = event.sessionId;
+        st.sessionProviderId = payload.providerId;
         break;
       case 'raw_line':
         st.rawLines.push(event.line);
@@ -508,8 +651,16 @@ export class WindowsAITaskManager {
     workingDirectoryOverride: string | null,
     isFollowUp: boolean,
     expectedGeneration: number,
+    attachedFilePaths: readonly string[],
   ): Promise<void> {
     const isStale = () => this.runGeneration.get(card.id) !== expectedGeneration;
+    const cardLabel = cardDisplayTitle(card);
+    const clampedOptions = clampAIOptionsForProvider(
+      payload.providerId,
+      payload.modelId,
+      payload.permissionMode,
+      payload.reasoningEffort
+    );
 
     if (payload.providerId.startsWith('agent:')) {
       const st = this.states.get(card.id);
@@ -526,7 +677,7 @@ export class WindowsAITaskManager {
         this.applyStreamEvent(
           { type: 'turn_failed', errorMessage: `CLI agent (${payload.providerId}) is not ready. Check Settings → AI & Agents.` },
           card.id,
-          card.title,
+          cardLabel,
           payload,
         );
         return;
@@ -538,17 +689,18 @@ export class WindowsAITaskManager {
           const wt = await this.worktreeManager.createWorktree({
             projectDirectory: effectiveDir,
             cardId: card.id,
-            cardTitle: card.title,
+            cardTitle: cardLabel,
             baseBranch: payload.baseBranch,
             branchPattern: payload.branchPattern,
             copyUntrackedEnv: payload.copyUntrackedEnv,
             setupCommand: payload.setupCommand,
           });
-          st.worktree = wt;
           if (isStale()) {
-            // Stop/Clean Up happened while worktree was being created; do not spawn an orphan agent process!
+            // Stop/Clean Up happened while worktree was being created; roll back immediately so no orphan remains!
+            void this.worktreeManager.removeWorktree(wt, { force: true, keepBranch: false }).catch(() => undefined);
             return;
           }
+          st.worktree = wt;
           st.statusSubtitle = `Running in ${wt.branchName}…`;
           this.emitState(st);
           effectiveDir = wt.worktreePath;
@@ -557,7 +709,7 @@ export class WindowsAITaskManager {
           this.applyStreamEvent(
             { type: 'turn_failed', errorMessage: err instanceof Error ? err.message : String(err) },
             card.id,
-            card.title,
+            cardLabel,
             payload,
           );
           return;
@@ -568,29 +720,40 @@ export class WindowsAITaskManager {
 
       if (isStale()) return;
 
+      const imagePaths = attachedFilePaths.filter((p) => /\.(png|jpe?g|webp|gif)$/i.test(p));
+      const nonImageFiles = attachedFilePaths.filter((p) => !/\.(png|jpe?g|webp|gif)$/i.test(p));
+      const filesForPromptText = agent.id === 'agent:codex' ? nonImageFiles : attachedFilePaths;
+      const cliPrompt =
+        filesForPromptText.length > 0
+          ? `${promptText}\n\nAttached files:\n${filesForPromptText.map((p) => `- ${p}`).join('\n')}`
+          : promptText;
+      const canResume =
+        isFollowUp && Boolean(st.sessionId) && (!st.sessionProviderId || st.sessionProviderId === payload.providerId);
       const handle = launchWindowsCLITask({
         agent,
         modelId: payload.modelId,
         workingDirectory: effectiveDir,
-        prompt: promptText,
-        systemInstructions: isFollowUp ? '' : payload.systemInstructions,
-        permissionMode: payload.permissionMode,
-        resumeSessionId: isFollowUp ? st.sessionId : null,
+        prompt: cliPrompt,
+        systemInstructions: canResume ? '' : payload.systemInstructions,
+        permissionMode: clampedOptions.permissionMode,
+        reasoningEffort: clampedOptions.reasoningEffort,
+        resumeSessionId: canResume ? st.sessionId : null,
+        imagePaths,
         customProfile: this.registry.findCustomProfile(payload.providerId),
         onEvent: (ev) => {
-          if (!isStale()) this.applyStreamEvent(ev, card.id, card.title, payload);
+          if (!isStale()) this.applyStreamEvent(ev, card.id, cardLabel, payload);
         },
         onExit: (code, stderr) => {
           if (isStale()) return;
           const current = this.states.get(card.id);
           if (!current || (current.status !== 'running' && current.status !== 'needs_input')) return;
           if (code === 0) {
-            this.applyStreamEvent({ type: 'turn_completed', finalMarkdown: '' }, card.id, card.title, payload);
+            this.applyStreamEvent({ type: 'turn_completed', finalMarkdown: '' }, card.id, cardLabel, payload);
           } else {
             this.applyStreamEvent(
               { type: 'turn_failed', errorMessage: stderr.trim().slice(0, 300) || `Agent exited with code ${code}.` },
               card.id,
-              card.title,
+              cardLabel,
               payload,
             );
           }
@@ -602,17 +765,35 @@ export class WindowsAITaskManager {
 
     if (isStale()) return;
 
-    // Direct API / Ollama — filter empty turns and coalesce adjacent same-role turns so Anthropic never returns HTTP 400
+    // Direct API / Ollama — replay stored `modelPrompt` & per-turn `attachedFilePaths` (preserving Turn 1+ context)
+    // and coalesce adjacent same-role turns so Anthropic never returns HTTP 400.
     const st = this.states.get(card.id);
     const rawHistory: DirectChatTurn[] = (st?.messages ?? [])
       .slice(0, -1)
-      .map((m) => ({ role: m.role, content: m.markdown }));
+      .map((m, idx, arr) => ({
+        role: m.role,
+        content:
+          idx === arr.length - 1 && m.role === 'user'
+            ? promptText
+            : m.role === 'user'
+              ? m.modelPrompt || m.markdown
+              : m.markdown,
+        attachedFilePaths:
+          m.role === 'user'
+            ? idx === arr.length - 1 && attachedFilePaths.length > 0
+              ? attachedFilePaths
+              : m.attachedFilePaths
+            : undefined,
+      }));
     const history: DirectChatTurn[] = [];
     for (const turn of rawHistory) {
-      if (!turn.content.trim()) continue;
+      const hasAttachments = Boolean(turn.attachedFilePaths && turn.attachedFilePaths.length > 0);
+      if (!turn.content.trim() && !hasAttachments) continue;
       const prev = history[history.length - 1];
       if (prev && prev.role === turn.role) {
-        prev.content = `${prev.content}\n\n${turn.content}`;
+        prev.content = [prev.content, turn.content].filter((c) => c.trim().length > 0).join('\n\n');
+        const mergedPaths = [...(prev.attachedFilePaths ?? []), ...(turn.attachedFilePaths ?? [])];
+        if (mergedPaths.length > 0) prev.attachedFilePaths = mergedPaths;
       } else {
         history.push({ ...turn });
       }
@@ -623,11 +804,13 @@ export class WindowsAITaskManager {
       modelId: payload.modelId,
       systemInstructions: payload.systemInstructions,
       history,
+      reasoningEffort: clampedOptions.reasoningEffort,
+      attachedFilePaths,
       apiKey: this.registry.readApiKey(payload.providerId),
       ollamaBaseURL: this.registry.getOllamaBaseURL(),
       customOpenAIBaseURL: this.registry.getCustomOpenAIBaseURL(),
       onEvent: (ev) => {
-        if (!isStale()) this.applyStreamEvent(ev, card.id, card.title, payload);
+        if (!isStale()) this.applyStreamEvent(ev, card.id, cardLabel, payload);
       },
     });
     this.handles.set(card.id, handle);
@@ -680,24 +863,4 @@ export class WindowsAITaskManager {
       // Ignore in headless/test environments
     }
   }
-}
-
-function defaultAITaskPayload(): AITaskPayload {
-  return {
-    providerId: 'agent:claude-code',
-    modelId: 'default',
-    promptSegments: [],
-    systemInstructions: '',
-    rememberLastUsedInputs: false,
-    notifyMode: 'finished_or_input',
-    deliveryMode: 'open_window_live',
-    workingDirectory: '~',
-    worktreeMode: 'direct',
-    baseBranch: 'main',
-    branchPattern: 'summon/{slug}-{ts}',
-    copyUntrackedEnv: true,
-    setupCommand: '',
-    permissionMode: 'interactive',
-    expandedFrame: null,
-  };
 }

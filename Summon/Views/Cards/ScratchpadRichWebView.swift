@@ -428,19 +428,6 @@ struct ScratchpadRichWebViewRepresentable: NSViewRepresentable {
     static func dismantleNSView(_ webView: ScratchpadRichWebView, coordinator: Coordinator) {
         coordinator.revealFallbackTask?.cancel()
         coordinator.revealFallbackTask = nil
-        if coordinator.isReady && !coordinator.parent.isLocked {
-            let onChanged = coordinator.parent.onMarkdownChanged
-            let fallback = coordinator.parent.markdown
-            webView.evaluateJavaScript("window.summonScratchpad?.flushNow();") { result, _ in
-                if let md = result as? String, md != fallback {
-                    Task { @MainActor in onChanged(md) }
-                }
-            }
-        }
-        webView.stopLoading()
-        webView.configuration.userContentController.removeScriptMessageHandler(
-            forName: ScratchpadRichWebViewPool.messageHandlerName
-        )
         webView.navigationDelegate = nil
         webView.onInteractionStart = nil
         webView.onRunFormatCommand = nil
@@ -449,6 +436,28 @@ struct ScratchpadRichWebViewRepresentable: NSViewRepresentable {
         if coordinator.parent.controller.webView === webView {
             coordinator.parent.controller.webView = nil
             coordinator.parent.controller.isEditorReady = false
+        }
+
+        let tearDown: @MainActor () -> Void = {
+            webView.stopLoading()
+            webView.configuration.userContentController.removeScriptMessageHandler(
+                forName: ScratchpadRichWebViewPool.messageHandlerName
+            )
+        }
+
+        if coordinator.isReady && !coordinator.parent.isLocked {
+            let onChanged = coordinator.parent.onMarkdownChanged
+            let fallback = coordinator.parent.markdown
+            webView.evaluateJavaScript("window.summonScratchpad?.flushNow();") { result, _ in
+                Task { @MainActor in
+                    if let md = result as? String, md != fallback {
+                        onChanged(md)
+                    }
+                    tearDown()
+                }
+            }
+        } else {
+            tearDown()
         }
     }
 

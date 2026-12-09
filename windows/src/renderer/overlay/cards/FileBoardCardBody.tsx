@@ -2,7 +2,8 @@
 // Grid/List staging shelf for Managed Vault files (<= 25 MB/file, <= 100 MB/board), Local Shortcuts, and URLs,
 // with safe outward OS drag-and-drop (keeps overlay shown at opacity=0 until drop ends) and Drag All (N).
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   MANAGED_VAULT_MAX_BOARD_BYTES,
   MANAGED_VAULT_MAX_FILE_BYTES,
@@ -26,6 +27,105 @@ export const FileBoardCardBody: React.FC<FileBoardCardBodyProps> = ({ card }) =>
   const showToast = useCanvasStore((s) => s.showToast);
   const [isDropOver, setIsDropOver] = useState(false);
   const [oversizedPaths, setOversizedPaths] = useState<string[]>([]);
+  const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
+  const [previewState, setPreviewState] = useState<{
+    item: FileBoardItem;
+    loading: boolean;
+    kind?: 'image' | 'text' | 'pdf' | 'unsupported';
+    dataUrl?: string;
+    blobUrl?: string;
+    text?: string;
+    truncated?: boolean;
+    error?: string;
+  } | null>(null);
+  const previewReqIdRef = useRef(0);
+  const mountedRef = useRef(true);
+  const activeBlobUrlRef = useRef<string | null>(null);
+
+  const revokeActiveBlobUrl = () => {
+    if (activeBlobUrlRef.current) {
+      URL.revokeObjectURL(activeBlobUrlRef.current);
+      activeBlobUrlRef.current = null;
+    }
+  };
+
+  const closePreview = () => {
+    previewReqIdRef.current += 1;
+    revokeActiveBlobUrl();
+    setPreviewState(null);
+  };
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      previewReqIdRef.current += 1;
+      revokeActiveBlobUrl();
+      useCanvasStore.getState().setFilePreviewModalOpen(false);
+    };
+  }, []);
+
+  useEffect(() => {
+    const isOpen = Boolean(previewState);
+    useCanvasStore.getState().setFilePreviewModalOpen(isOpen);
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        closePreview();
+      } else if (e.key === ' ') {
+        const target = e.target as HTMLElement | null;
+        if (target?.closest('button, a, input, textarea, pre, iframe')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        closePreview();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [Boolean(previewState)]);
+
+  const openInAppPreview = async (item: FileBoardItem) => {
+    if (item.mode === 'url') {
+      const res = await window.summon.fileBoardOpenItem({ cardId: card.id, itemId: item.id });
+      if (res && !res.ok && res.error) showToast(res.error, 'error');
+      return;
+    }
+    const reqId = ++previewReqIdRef.current;
+    revokeActiveBlobUrl();
+    setPreviewState({ item, loading: true });
+    const res = await window.summon.fileBoardPreviewItem({ cardId: card.id, itemId: item.id });
+    if (!mountedRef.current || previewReqIdRef.current !== reqId) return;
+    if (!res.ok) {
+      setPreviewState({ item, loading: false, error: res.error ?? 'Preview unavailable.' });
+      return;
+    }
+    let blobUrl: string | undefined;
+    if (res.kind === 'pdf' && res.pdfBase64) {
+      try {
+        const binary = window.atob(res.pdfBase64);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        blobUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+        activeBlobUrlRef.current = blobUrl;
+      } catch {
+        setPreviewState({ item, loading: false, error: 'Unable to decode PDF preview.' });
+        return;
+      }
+    }
+    setPreviewState({
+      item,
+      loading: false,
+      kind: res.kind,
+      dataUrl: res.dataUrl,
+      blobUrl,
+      text: res.text,
+      truncated: res.truncated,
+    });
+  };
 
   const payload: FileBoardPayload =
     card.typePayload && 'viewMode' in card.typePayload && 'defaultStorageMode' in card.typePayload
@@ -205,6 +305,14 @@ export const FileBoardCardBody: React.FC<FileBoardCardBodyProps> = ({ card }) =>
           e.preventDefault();
           e.stopPropagation();
           void handlePasteFromClipboard();
+        } else if (e.key === ' ' && payload.items.length > 0) {
+          const target = e.target as HTMLElement | null;
+          if (target?.closest('button, a, input, textarea, select')) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const targetItem =
+            payload.items.find((i) => i.id === selectedItemId) ?? payload.items[0];
+          if (targetItem) void openInAppPreview(targetItem);
         }
       }}
       onDragOver={(e) => {
@@ -333,10 +441,13 @@ export const FileBoardCardBody: React.FC<FileBoardCardBodyProps> = ({ card }) =>
             gap: 4,
           }}
         >
-          {payload.items.map((item) => (
+          {payload.items.map((item) => {
+            const isSelected = selectedItemId === item.id;
+            return (
             <div
               key={item.id}
               draggable={item.mode !== 'url'}
+              onClick={() => setSelectedItemId(item.id)}
               onDragStart={(e) => {
                 if (item.mode === 'url') return;
                 e.preventDefault();
@@ -344,13 +455,7 @@ export const FileBoardCardBody: React.FC<FileBoardCardBodyProps> = ({ card }) =>
               }}
               onDoubleClick={() => {
                 void window.summon
-                  .fileBoardOpenItem({
-                    mode: item.mode,
-                    assetSha256: item.assetSha256 ?? null,
-                    fileExt: item.fileExt,
-                    shortcutPath: item.shortcutPath ?? null,
-                    webUrl: item.webUrl ?? null,
-                  })
+                  .fileBoardOpenItem({ cardId: card.id, itemId: item.id })
                   .then((res) => {
                     if (res && !res.ok && res.error) showToast(res.error, 'error');
                   });
@@ -361,11 +466,12 @@ export const FileBoardCardBody: React.FC<FileBoardCardBodyProps> = ({ card }) =>
                 gap: 5,
                 padding: '4px 6px',
                 borderRadius: 6,
-                background: 'rgba(128,128,128,0.12)',
+                background: isSelected ? 'var(--bg-subtle)' : 'rgba(128,128,128,0.12)',
+                outline: isSelected ? '1px solid var(--accent)' : undefined,
                 fontSize: 11.5,
                 cursor: item.mode === 'url' ? 'pointer' : 'grab',
               }}
-              title={`${item.name} (${item.mode === 'managed' ? formatBytes(item.byteSize) : item.mode})`}
+              title={`${item.name} (${item.mode === 'managed' ? formatBytes(item.byteSize) : item.mode}) · Space to preview`}
             >
               <IconGlyph
                 lucideName={item.mode === 'url' ? 'Link' : item.mode === 'shortcut' ? 'ExternalLink' : 'File'}
@@ -375,6 +481,21 @@ export const FileBoardCardBody: React.FC<FileBoardCardBodyProps> = ({ card }) =>
               <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {item.name}
               </span>
+              {item.mode !== 'url' && (
+                <button
+                  type="button"
+                  className="summon-icon-btn"
+                  title="Quick Preview (Space)"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSelectedItemId(item.id);
+                    void openInAppPreview(item);
+                  }}
+                  style={{ padding: 1, opacity: 0.7 }}
+                >
+                  <IconGlyph lucideName="Eye" size={11} />
+                </button>
+              )}
               <button
                 type="button"
                 className="summon-icon-btn"
@@ -388,9 +509,140 @@ export const FileBoardCardBody: React.FC<FileBoardCardBodyProps> = ({ card }) =>
                 <IconGlyph lucideName="X" size={10} />
               </button>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
+
+      {previewState &&
+        createPortal(
+          <div
+            style={{
+              position: 'fixed',
+              inset: 0,
+              zIndex: 960,
+              background: 'rgba(0,0,0,0.52)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: 24,
+            }}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              if (e.target === e.currentTarget) closePreview();
+            }}
+          >
+            <div
+              className="summon-panel"
+              style={{
+                width: 'min(760px, 90vw)',
+                maxHeight: '82vh',
+                display: 'flex',
+                flexDirection: 'column',
+                overflow: 'hidden',
+              }}
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  padding: '10px 14px',
+                  borderBottom: '1px solid var(--border)',
+                  background: 'var(--bg-header)',
+                }}
+              >
+                <IconGlyph lucideName="File" size={14} />
+                <strong style={{ flex: 1, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {previewState.item.name}
+                </strong>
+                <button
+                  type="button"
+                  className="summon-btn"
+                  style={{ fontSize: 11.5, padding: '3px 9px' }}
+                  onClick={() => {
+                    void window.summon.fileBoardOpenItem({ cardId: card.id, itemId: previewState.item.id });
+                  }}
+                >
+                  Open Externally
+                </button>
+                <button
+                  type="button"
+                  className="summon-icon-btn"
+                  aria-label="Close preview"
+                  onClick={closePreview}
+                >
+                  <IconGlyph lucideName="X" size={15} />
+                </button>
+              </div>
+              <div
+                style={{
+                  flex: 1,
+                  minHeight: 180,
+                  overflow: 'auto',
+                  padding: 14,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: previewState.kind === 'text' ? 'stretch' : 'center',
+                  justifyContent: previewState.kind === 'text' ? 'flex-start' : 'center',
+                }}
+              >
+                {previewState.loading ? (
+                  <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>Loading preview…</div>
+                ) : previewState.error ? (
+                  <div style={{ fontSize: 12.5, color: '#f87171' }}>{previewState.error}</div>
+                ) : previewState.kind === 'image' && previewState.dataUrl ? (
+                  <img
+                    src={previewState.dataUrl}
+                    alt={previewState.item.name}
+                    style={{ maxWidth: '100%', maxHeight: '68vh', objectFit: 'contain', borderRadius: 6 }}
+                  />
+                ) : previewState.kind === 'pdf' && previewState.blobUrl ? (
+                  <iframe
+                    src={previewState.blobUrl}
+                    title={previewState.item.name}
+                    style={{ width: '100%', height: '68vh', border: 'none', borderRadius: 6 }}
+                  />
+                ) : previewState.kind === 'text' ? (
+                  <div style={{ width: '100%' }}>
+                    <pre
+                      style={{
+                        margin: 0,
+                        whiteSpace: 'pre-wrap',
+                        wordBreak: 'break-word',
+                        fontFamily: 'var(--font-mono)',
+                        fontSize: 12,
+                        lineHeight: 1.5,
+                      }}
+                    >
+                      {previewState.text}
+                    </pre>
+                    {previewState.truncated && (
+                      <div style={{ marginTop: 8, fontSize: 11, color: 'var(--text-secondary)' }}>
+                        Preview truncated at 256 KB. Click “Open Externally” to view the full file.
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div style={{ textAlign: 'center', fontSize: 12.5, color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    <div>No inline preview for `.{previewState.item.fileExt || 'file'}` files.</div>
+                    <button
+                      type="button"
+                      className="summon-btn primary"
+                      onClick={() => {
+                        void window.summon.fileBoardOpenItem({ cardId: card.id, itemId: previewState.item.id });
+                      }}
+                    >
+                      Open in Default App
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

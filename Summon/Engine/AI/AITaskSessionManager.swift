@@ -42,6 +42,9 @@ public struct AITaskMessage: Identifiable, Equatable, Sendable {
     public let id: UUID
     public let role: String // "user" | "assistant"
     public var markdown: String
+    /// Full expanded prompt sent to the model (including `@Card` / clipboard / `/slash` context) so Turn 2+
+    /// Direct API replay preserves Turn 1 context while `markdown` stays clean in the chat UI.
+    public var modelPrompt: String?
     public var thinkingText: String
     public var thinkingDurationSeconds: Double?
     public var isThinkingComplete: Bool
@@ -53,6 +56,7 @@ public struct AITaskMessage: Identifiable, Equatable, Sendable {
         id: UUID = UUID(),
         role: String,
         markdown: String,
+        modelPrompt: String? = nil,
         thinkingText: String = "",
         thinkingDurationSeconds: Double? = nil,
         isThinkingComplete: Bool = false,
@@ -63,6 +67,7 @@ public struct AITaskMessage: Identifiable, Equatable, Sendable {
         self.id = id
         self.role = role
         self.markdown = markdown
+        self.modelPrompt = modelPrompt
         self.thinkingText = thinkingText
         self.thinkingDurationSeconds = thinkingDurationSeconds
         self.isThinkingComplete = isThinkingComplete
@@ -75,6 +80,8 @@ public struct AITaskMessage: Identifiable, Equatable, Sendable {
 public struct AITaskRunState: Equatable, Sendable {
     public var status: AITaskExecutionStatus = .idle
     public var sessionId: String? = nil
+    /// Canonical provider ID that created `sessionId` so switching providers mid-thread never passes a foreign session ID.
+    public var sessionProviderId: String? = nil
     public var messages: [AITaskMessage] = []
     /// FIFO queue of pending tool-permission approval requests so parallel tool calls (e.g. multiple WebSearches)
     /// NEVER overwrite earlier pending requests.
@@ -263,8 +270,19 @@ public final class AITaskSessionManager {
         }
     }
 
+    /// True when opening an `AI Chat` card should auto-send its configured `initialPrompt`
+    /// (empty idle thread that was NOT explicitly cleared via "New Chat" in this session).
+    public func shouldAutoSendInitialPrompt(for cardId: UUID) -> Bool {
+        let st = statesByCardId[cardId] ?? AITaskRunState()
+        return st.messages.isEmpty && st.status == .idle && !userResetCardIds.contains(cardId)
+    }
+
     /// Opens an interactive `AI Chat` (or ready-to-chat `AI Task`) card directly inside the unified Native AI Chat window.
-    public func openChatSession(for card: Card, workingDirectoryOverride: String? = nil) {
+    public func openChatSession(
+        for card: Card,
+        workingDirectoryOverride: String? = nil,
+        renderedInitialPrompt: String? = nil
+    ) {
         let payload = Self.unifiedPayload(for: card)
         var st = statesByCardId[card.id] ?? AITaskRunState()
         let baseDir = st.worktree?.worktreePath ?? (workingDirectoryOverride ?? payload.workingDirectory)
@@ -280,13 +298,12 @@ public final class AITaskSessionManager {
 
         // If this is a fresh AI Chat card with a configured initial prompt, start it automatically
         // (unless the user explicitly clicked "New Chat" to clear the thread in this session).
-        if card.cardType == .aiChat,
-           st.messages.isEmpty,
-           st.status == .idle,
-           !userResetCardIds.contains(card.id),
-           let initial = card.typePayload.aiChatPayload?.initialPrompt.trimmingCharacters(in: .whitespacesAndNewlines),
-           !initial.isEmpty {
-            sendFollowUp(card: card, text: initial, workingDirectoryOverride: workingDirectoryOverride)
+        if card.cardType == .aiChat, shouldAutoSendInitialPrompt(for: card.id) {
+            let initial = (renderedInitialPrompt ?? card.typePayload.aiChatPayload?.initialPrompt ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !initial.isEmpty {
+                sendFollowUp(card: card, text: initial, workingDirectoryOverride: workingDirectoryOverride)
+            }
         }
     }
 
@@ -297,10 +314,33 @@ public final class AITaskSessionManager {
     /// Clears any cached CLI session ID for `cardId` (called when switching AI provider mid-conversation
     /// so we never pass e.g. a Claude Code session UUID to Codex or Gemini CLI).
     public func clearSessionId(for cardId: UUID) {
-        if var st = statesByCardId[cardId], st.sessionId != nil {
+        if var st = statesByCardId[cardId], st.sessionId != nil || st.sessionProviderId != nil {
             st.sessionId = nil
+            st.sessionProviderId = nil
             statesByCardId[cardId] = st
         }
+    }
+
+    /// Immediately reflects a user's folder switch in the live AI window when no isolated worktree is active.
+    public func updateEffectiveWorkingDirectory(for cardId: UUID, directory: String) {
+        let expanded = directory.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? NSHomeDirectory()
+            : (directory as NSString).expandingTildeInPath
+        if var st = statesByCardId[cardId] {
+            guard st.worktree == nil else { return }
+            if st.effectiveWorkingDirectory != expanded {
+                st.effectiveWorkingDirectory = expanded
+                // Never resume a CLI session scoped to a different project directory.
+                st.sessionId = nil
+                st.sessionProviderId = nil
+                statesByCardId[cardId] = st
+            }
+        } else {
+            var fresh = AITaskRunState()
+            fresh.effectiveWorkingDirectory = expanded
+            statesByCardId[cardId] = fresh
+        }
+        refreshGitBranch(for: cardId, directory: expanded)
     }
 
     /// Resets the conversation history and context usage for `cardId` while keeping the chat window open.
@@ -317,17 +357,41 @@ public final class AITaskSessionManager {
         syncRuntimeBadge(for: cardId, state: fresh)
     }
 
+    /// Retries the most recent user turn after a failed or stopped run without duplicating the user bubble or attachments.
+    public func retryLastTurn(card: Card, workingDirectoryOverride: String? = nil) {
+        guard var st = statesByCardId[card.id], st.status != .running && st.status != .needsInput else { return }
+        guard let lastUserIdx = st.messages.lastIndex(where: { $0.role == "user" }) else { return }
+        let lastUser = st.messages[lastUserIdx]
+        // Drop the failed user message (and any empty assistant stub after it) so sendFollowUp re-adds cleanly.
+        st.messages.removeSubrange(lastUserIdx..<st.messages.count)
+        st.errorMessage = nil
+        st.status = .idle
+        statesByCardId[card.id] = st
+        sendFollowUp(
+            card: card,
+            text: lastUser.markdown,
+            attachedFilePaths: lastUser.attachedFilePaths,
+            workingDirectoryOverride: workingDirectoryOverride,
+            expandedSlashPrompt: lastUser.modelPrompt,
+            promptAlreadyIncludesAttachments: lastUser.modelPrompt != nil
+        )
+    }
+
     /// Filters empty assistant/user turns and coalesces consecutive same-role turns before calling Direct LLM APIs
     /// (prevents Anthropic HTTP 400 errors after a failed/stopped turn left an empty assistant placeholder).
     public static func sanitizeDirectHistory(_ turns: [DirectChatTurn]) -> [DirectChatTurn] {
         var cleaned: [DirectChatTurn] = []
         for turn in turns {
             let trimmed = turn.content.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty else { continue }
+            guard !trimmed.isEmpty || !turn.attachedFilePaths.isEmpty else { continue }
             if let last = cleaned.last, last.role == turn.role {
+                let mergedText = [last.content, turn.content]
+                    .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+                    .joined(separator: "\n\n")
                 cleaned[cleaned.count - 1] = DirectChatTurn(
                     role: last.role,
-                    content: last.content + "\n\n" + turn.content
+                    content: mergedText,
+                    attachedFilePaths: last.attachedFilePaths + turn.attachedFilePaths
                 )
             } else {
                 cleaned.append(turn)
@@ -387,8 +451,6 @@ public final class AITaskSessionManager {
         eventMailbox.removeAll(for: card.id)
         if payload.worktreeMode == .direct {
             st.worktree = nil
-        } else if let existingWT = st.worktree, !FileManager.default.fileExists(atPath: existingWT.worktreePath) {
-            st.worktree = nil
         }
         let baseDir = workingDirectoryOverride ?? payload.workingDirectory
         st.effectiveWorkingDirectory = baseDir.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -404,8 +466,9 @@ public final class AITaskSessionManager {
         st.startedAt = Date()
         st.completedAt = nil
         st.sessionId = nil
+        st.sessionProviderId = nil
         st.messages = [
-            AITaskMessage(role: "user", markdown: resolvedPrompt),
+            AITaskMessage(role: "user", markdown: resolvedPrompt, modelPrompt: resolvedPrompt),
             AITaskMessage(role: "assistant", markdown: "")
         ]
         st.rawLines = []
@@ -438,7 +501,8 @@ public final class AITaskSessionManager {
         text: String,
         attachedFilePaths: [String] = [],
         workingDirectoryOverride: String? = nil,
-        expandedSlashPrompt: String? = nil
+        expandedSlashPrompt: String? = nil,
+        promptAlreadyIncludesAttachments: Bool = false
     ) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || !attachedFilePaths.isEmpty else { return }
@@ -480,8 +544,6 @@ public final class AITaskSessionManager {
         eventMailbox.removeAll(for: card.id)
         if payload.worktreeMode == .direct {
             st.worktree = nil
-        } else if let existingWT = st.worktree, !FileManager.default.fileExists(atPath: existingWT.worktreePath) {
-            st.worktree = nil
         }
         let baseDir = st.worktree?.worktreePath ?? (workingDirectoryOverride ?? payload.workingDirectory)
         st.effectiveWorkingDirectory = baseDir.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -489,7 +551,7 @@ public final class AITaskSessionManager {
             : (baseDir as NSString).expandingTildeInPath
         let effectiveText = expandedSlashPrompt ?? trimmed
         let promptForModel: String = {
-            guard !attachedFilePaths.isEmpty else { return effectiveText }
+            guard !attachedFilePaths.isEmpty, !promptAlreadyIncludesAttachments else { return effectiveText }
             let fileSection = attachedFilePaths.map { "- \($0)" }.joined(separator: "\n")
             if effectiveText.isEmpty {
                 return "Attached files:\n\(fileSection)"
@@ -501,8 +563,16 @@ public final class AITaskSessionManager {
         st.pendingApprovals = []
         st.errorMessage = nil
         st.hasUnreadResult = false
+        // Follow-up turns inside the chat window must never auto-paste back into a previous external app.
+        st.originatingExternalPid = nil
+        st.contextUsage.outputTokens = 0
         st.statusSubtitle = hasPriorTurns ? "Continuing…" : "Running…"
-        st.messages.append(AITaskMessage(role: "user", markdown: trimmed, attachedFilePaths: attachedFilePaths))
+        st.messages.append(AITaskMessage(
+            role: "user",
+            markdown: trimmed,
+            modelPrompt: promptForModel,
+            attachedFilePaths: attachedFilePaths
+        ))
         st.messages.append(AITaskMessage(role: "assistant", markdown: ""))
         statesByCardId[card.id] = st
         syncRuntimeBadge(for: card.id, state: st)
@@ -512,6 +582,7 @@ public final class AITaskSessionManager {
             card: card,
             payload: payload,
             promptText: promptForModel,
+            attachedFilePaths: attachedFilePaths,
             workingDirectoryOverride: workingDirectoryOverride,
             isFollowUp: hasPriorTurns,
             runGeneration: nextGen
@@ -588,6 +659,18 @@ public final class AITaskSessionManager {
             st.statusSubtitle = "Stopped"
             statesByCardId[cardId] = st
             syncRuntimeBadge(for: cardId, state: st)
+        }
+    }
+
+    /// Stops any active run and evicts all in-memory state, logs, branch tasks, and open windows for a deleted card.
+    public func evictCardState(for cardId: UUID) {
+        stopRun(cardId: cardId)
+        branchTasksByCardId.removeValue(forKey: cardId)?.cancel()
+        statesByCardId.removeValue(forKey: cardId)
+        runGenerationByCardId.removeValue(forKey: cardId)
+        runtimeRegistry?.clearState(for: cardId)
+        if openResultWindowCardId == cardId {
+            openResultWindowCardId = nil
         }
     }
 
@@ -795,6 +878,7 @@ public final class AITaskSessionManager {
         switch event {
         case .sessionStarted(let sid):
             st.sessionId = sid
+            st.sessionProviderId = canonicalizeAIProviderId(payload.providerId)
 
         case .sessionCapabilities(let slashCommands, let model):
             if !slashCommands.isEmpty {
@@ -959,12 +1043,13 @@ public final class AITaskSessionManager {
         card: Card,
         payload: AITaskPayload,
         promptText: String,
+        attachedFilePaths: [String] = [],
         workingDirectoryOverride: String?,
         isFollowUp: Bool,
         runGeneration: UInt64
     ) {
         let cardId = card.id
-        let cardTitle = card.title
+        let cardTitle = card.displayTitle
         let providerId = canonicalizeAIProviderId(payload.providerId)
 
         if providerId.hasPrefix("agent:") {
@@ -993,6 +1078,24 @@ public final class AITaskSessionManager {
                 let baseDir = workingDirectoryOverride ?? payload.workingDirectory
                 var effectiveDir = baseDir.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? NSHomeDirectory() : baseDir
 
+                // Verify any previously tracked worktree still exists off `@MainActor` before reusing it.
+                if payload.worktreeMode == .isolatedWorktree,
+                   let existingWT = self.statesByCardId[cardId]?.worktree {
+                    let wtPath = existingWT.worktreePath
+                    let wtExists = await Task.detached(priority: .utility) {
+                        FileManager.default.fileExists(atPath: wtPath)
+                    }.value
+                    guard !Task.isCancelled,
+                          self.runGenerationByCardId[cardId] == runGeneration,
+                          self.statesByCardId[cardId]?.status == .running else { return }
+                    if !wtExists, var st = self.statesByCardId[cardId] {
+                        st.worktree = nil
+                        st.sessionId = nil
+                        st.sessionProviderId = nil
+                        self.statesByCardId[cardId] = st
+                    }
+                }
+
                 if payload.worktreeMode == .isolatedWorktree && self.statesByCardId[cardId]?.worktree == nil {
                     do {
                         let wt = try await self.worktreeManager.createWorktree(
@@ -1002,7 +1105,8 @@ public final class AITaskSessionManager {
                             baseBranch: payload.baseBranch,
                             branchPattern: payload.branchPattern,
                             copyUntrackedEnv: payload.copyUntrackedEnv,
-                            setupCommand: payload.setupCommand
+                            setupCommand: payload.setupCommand,
+                            pathEntries: self.registry.cachedLoginPathEntries
                         )
                         if Task.isCancelled || self.runGenerationByCardId[cardId] != runGeneration || self.statesByCardId[cardId]?.status != .running {
                             try? await self.worktreeManager.removeWorktree(wt, force: true, keepBranch: false)
@@ -1029,9 +1133,17 @@ public final class AITaskSessionManager {
                 guard !Task.isCancelled,
                       self.runGenerationByCardId[cardId] == runGeneration,
                       self.statesByCardId[cardId]?.status == .running else { return }
-                let resumeId = isFollowUp ? self.statesByCardId[cardId]?.sessionId : nil
+                let cachedState = self.statesByCardId[cardId]
+                let canResume = isFollowUp
+                    && cachedState?.sessionProviderId == providerId
+                    && !(cachedState?.sessionId?.isEmpty ?? true)
+                let resumeId = canResume ? cachedState?.sessionId : nil
                 let pathEntries = self.registry.cachedLoginPathEntries
                 let customProfile = self.registry.customProfile(for: providerId)
+                let imageExts: Set<String> = ["png", "jpg", "jpeg", "gif", "webp"]
+                let imagePaths = attachedFilePaths.filter { p in
+                    imageExts.contains(URL(fileURLWithPath: p).pathExtension.lowercased())
+                }
 
                 do {
                     let handle = try AgentHarnessLauncher.launchCLITask(
@@ -1040,10 +1152,11 @@ public final class AITaskSessionManager {
                         executablePath: exePath,
                         workingDirectory: effectiveDir,
                         prompt: promptText,
-                        systemInstructions: isFollowUp ? "" : payload.systemInstructions,
+                        systemInstructions: resumeId == nil ? payload.systemInstructions : "",
                         permissionMode: payload.permissionMode,
                         reasoningEffort: payload.reasoningEffort,
                         resumeSessionId: resumeId,
+                        imagePaths: imagePaths,
                         pathEntries: pathEntries,
                         customProfile: customProfile,
                         onEvent: { [weak self] ev in
@@ -1098,14 +1211,24 @@ public final class AITaskSessionManager {
         // Direct API BYOK / Local Ollama / On-Device Apple Intelligence (works in BOTH Mac App Store & Direct!)
         var historyTurns: [DirectChatTurn] = (statesByCardId[cardId]?.messages ?? [])
             .dropLast() // exclude trailing empty assistant placeholder
-            .map { DirectChatTurn(role: $0.role, content: $0.markdown) }
+            .map { msg in
+                DirectChatTurn(
+                    role: msg.role,
+                    content: msg.role == "user" ? (msg.modelPrompt ?? msg.markdown) : msg.markdown,
+                    attachedFilePaths: msg.role == "user" ? msg.attachedFilePaths : []
+                )
+            }
         // Ensure expanded slash-command prompts and attached file paths reach Direct API / Ollama / Apple models
         // instead of only the raw user display text stored in `st.messages`.
-        if !promptText.isEmpty {
+        if !promptText.isEmpty || !attachedFilePaths.isEmpty {
             if let lastUserIdx = historyTurns.lastIndex(where: { $0.role == "user" }) {
-                historyTurns[lastUserIdx] = DirectChatTurn(role: "user", content: promptText)
+                historyTurns[lastUserIdx] = DirectChatTurn(
+                    role: "user",
+                    content: promptText,
+                    attachedFilePaths: attachedFilePaths.isEmpty ? historyTurns[lastUserIdx].attachedFilePaths : attachedFilePaths
+                )
             } else {
-                historyTurns.append(DirectChatTurn(role: "user", content: promptText))
+                historyTurns.append(DirectChatTurn(role: "user", content: promptText, attachedFilePaths: attachedFilePaths))
             }
         }
         historyTurns = Self.sanitizeDirectHistory(historyTurns)

@@ -74,7 +74,7 @@ struct VersionHistoryModalView: View {
         .frame(minWidth: 680, idealWidth: 760, maxWidth: 960, minHeight: 460, idealHeight: 520, maxHeight: 680)
         .contentPanelSurface(cornerRadius: max(10, theme.traits.panelCornerRadius), elevation: 24, isFocused: true)
         .onAppear {
-            store.sealActiveEditingRevisionIfNeeded()
+            store.sealActiveEditingRevisionIfNeeded(for: cardId)
             reloadRevisions()
             isTimelineFocused = true
         }
@@ -89,34 +89,46 @@ struct VersionHistoryModalView: View {
             diffTask?.cancel()
             reloadTask?.cancel()
         }
-        .sheet(item: $namingSheetMode) { mode in
-            let sheetTitle: String = {
-                switch mode {
-                case .newCurrentVersion: return "Name Current Version"
-                case .existing(let rev): return rev.isPinned ? "Rename Pinned Version" : "Name & Pin Version"
-                }
-            }()
-            VStack(alignment: .leading, spacing: 12) {
-                Text(sheetTitle)
-                    .font(.system(size: 14, weight: .semibold))
-                Text("Pinned Named Versions are preserved forever (never pruned by 90-day or 30-revision retention).")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(theme.textSecondary)
-                TextField("e.g. v1 — Production Baseline", text: $customVersionName)
-                    .summonInputWell()
-                    .onSubmit { commitNamingSheet(mode) }
-                HStack {
-                    Spacer()
-                    Button("Cancel") { namingSheetMode = nil }
-                        .buttonStyle(SummonSecondaryButtonStyle())
-                    Button("Save") { commitNamingSheet(mode) }
-                        .buttonStyle(SummonPrimaryButtonStyle())
-                        .disabled(customVersionName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        .overlay {
+            if let mode = namingSheetMode {
+                let sheetTitle: String = {
+                    switch mode {
+                    case .newCurrentVersion: return "Name Current Version"
+                    case .existing(let rev): return rev.isPinned ? "Rename Pinned Version" : "Name & Pin Version"
+                    }
+                }()
+                ZStack {
+                    Color.black.opacity(0.32)
+                        .clipShape(RoundedRectangle(cornerRadius: max(10, theme.traits.panelCornerRadius), style: .continuous))
+                        .onTapGesture { namingSheetMode = nil }
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text(sheetTitle)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(theme.textPrimary)
+                        Text("Pinned Named Versions are preserved forever (never pruned by 90-day or 30-revision retention).")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(theme.textSecondary)
+                        TextField("e.g. v1 — Production Baseline", text: $customVersionName)
+                            .summonInputWell()
+                            .onSubmit {
+                                if !customVersionName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                    commitNamingSheet(mode)
+                                }
+                            }
+                        HStack {
+                            Spacer()
+                            Button("Cancel") { namingSheetMode = nil }
+                                .buttonStyle(SummonSecondaryButtonStyle())
+                            Button("Save") { commitNamingSheet(mode) }
+                                .buttonStyle(SummonPrimaryButtonStyle())
+                                .disabled(customVersionName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
+                    }
+                    .padding(18)
+                    .frame(width: 360)
+                    .contentPanelSurface(cornerRadius: max(10, theme.traits.panelCornerRadius), elevation: 24, isFocused: true)
                 }
             }
-            .padding(18)
-            .frame(width: 360)
-            .applyAppTheme(store: store)
         }
         .alert("Circular @ Reference Detected", isPresented: Binding(
             get: { cycleAlertMessage != nil },
@@ -145,7 +157,7 @@ struct VersionHistoryModalView: View {
         HStack(spacing: 12) {
             Image(systemName: "clock.arrow.circlepath")
                 .foregroundStyle(theme.textSecondary)
-            Text("Version History · \(currentCard?.title ?? "Card")")
+            Text("Version History · \(currentCard?.displayTitle ?? "Card")")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(theme.textPrimary)
                 .lineLimit(1)
@@ -371,6 +383,15 @@ struct VersionHistoryModalView: View {
                 .font(.system(size: 11.5))
                 .foregroundStyle(theme.textSecondary)
         }
+
+        if diff.fieldChanges.isEmpty && diff.snippetChunks.isEmpty && diff.appearanceChanges.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                Label("Identical to the current version of this card", systemImage: "checkmark.circle")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(theme.textSecondary)
+                cleanPreviewView(snapshot: snapshot)
+            }
+        }
     }
 
     /// Linear O(N) coalesced `AttributedString` renderer (avoids SwiftUI `Text + Text` quadratic tree depth on 100 KB snippets).
@@ -425,8 +446,9 @@ struct VersionHistoryModalView: View {
     }
 
     private func cleanPreviewView(snapshot: CardRevisionSnapshot) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(snapshot.title)
+        let snapTitle = snapshot.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(snapTitle.isEmpty ? snapshot.cardType.displayName : snapTitle)
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(theme.textPrimary)
             if !snapshot.cardDescription.isEmpty {
@@ -516,11 +538,14 @@ struct VersionHistoryModalView: View {
             Image(systemName: "arrow.uturn.backward.circle.fill")
                 .foregroundStyle(theme.accent)
             if let first = trashedReferencesBanner.first {
-                Text("@\(first.title) is in 30-day Trash.")
+                let firstLabel = first.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ? (first.cardType?.displayName ?? "Card")
+                    : first.title
+                Text("@\(firstLabel) is in 30-day Trash.")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(theme.textPrimary)
                 Spacer()
-                Button("Restore @\(first.title) Too") {
+                Button("Restore @\(firstLabel) Too") {
                     _ = store.restoreTrashItem(first)
                     trashedReferencesBanner.removeAll { $0.id == first.id }
                 }
@@ -626,7 +651,7 @@ struct VersionHistoryModalView: View {
         for snap in snapshots {
             for targetId in CardBehaviorRegistry.outgoingReferencedCardIds(in: snap) where lookup[targetId] == nil {
                 if let target = store.cardsById[targetId] {
-                    lookup[targetId] = target.title
+                    lookup[targetId] = target.displayTitle
                 }
             }
         }
@@ -691,7 +716,7 @@ struct VersionHistoryModalView: View {
         segments.map { seg in
             switch seg {
             case .text(let s): return s
-            case .reference(let ref): return "@\(store.card(by: ref.targetCardId)?.title ?? "Card")"
+            case .reference(let ref): return "@\(store.card(by: ref.targetCardId)?.displayTitle ?? "Card")"
             }
         }.joined()
     }

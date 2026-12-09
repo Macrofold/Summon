@@ -194,15 +194,20 @@ export function resizedRect(
   let minY = start.y;
   let maxY = start.y + start.height;
 
-  const boundMaxX = Math.max(margin + minSize.width, usableSize.width - margin);
-  const boundMaxY = Math.max(margin + minSize.height, usableSize.height - margin);
+  const minEdgeBound = snapToGridFlag ? Math.ceil(margin / GRID_SPACING) * GRID_SPACING : margin;
+  const boundMaxX = snapToGridFlag
+    ? Math.max(minEdgeBound + minSize.width, Math.floor((usableSize.width - margin) / GRID_SPACING) * GRID_SPACING)
+    : Math.max(margin + minSize.width, usableSize.width - margin);
+  const boundMaxY = snapToGridFlag
+    ? Math.max(minEdgeBound + minSize.height, Math.floor((usableSize.height - margin) / GRID_SPACING) * GRID_SPACING)
+    : Math.max(margin + minSize.height, usableSize.height - margin);
 
   const snap = (v: number): number =>
     snapToGridFlag ? Math.round(v / GRID_SPACING) * GRID_SPACING : v;
 
   if (edgeResizesLeft(edge)) {
     const proposed = snap(start.x + delta.dx);
-    minX = Math.min(Math.max(proposed, margin), maxX - minSize.width);
+    minX = Math.min(Math.max(proposed, minEdgeBound), maxX - minSize.width);
   }
   if (edgeResizesRight(edge)) {
     const proposed = snap(start.x + start.width + delta.dx);
@@ -210,7 +215,7 @@ export function resizedRect(
   }
   if (edgeResizesTop(edge)) {
     const proposed = snap(start.y + delta.dy);
-    minY = Math.min(Math.max(proposed, margin), maxY - minSize.height);
+    minY = Math.min(Math.max(proposed, minEdgeBound), maxY - minSize.height);
   }
   if (edgeResizesBottom(edge)) {
     const proposed = snap(start.y + start.height + delta.dy);
@@ -306,6 +311,52 @@ export function adaptedEditorFrame(stored: StoredRect | null, usableSize: Size):
     width,
     height,
   };
+}
+
+/**
+ * Places the Card Editor cleanly beside the edited/newly created card (Right → Left → Below → Above)
+ * so the user can see their live card update while editing without covering it.
+ */
+export function contextualEditorFrame(
+  near: StoredRect,
+  preferredSize: Size,
+  usableSize: Size,
+  gap = 14,
+  margin = 12
+): StoredRect {
+  const minW = Math.min(420, Math.max(320, usableSize.width - margin * 2));
+  const minH = Math.min(440, Math.max(320, usableSize.height - margin * 2));
+  const width = Math.min(Math.max(preferredSize.width, minW), Math.max(minW, usableSize.width - margin * 2));
+  const height = Math.min(Math.max(preferredSize.height, minH), Math.max(minH, usableSize.height - margin * 2));
+
+  const clampX = (x: number) => Math.min(Math.max(x, margin), Math.max(margin, usableSize.width - width - margin));
+  const clampY = (y: number) => Math.min(Math.max(y, margin), Math.max(margin, usableSize.height - height - margin));
+
+  // 1. Right of card
+  const rightX = near.x + near.width + gap;
+  if (rightX + width <= usableSize.width - margin) {
+    return { x: rightX, y: clampY(near.y), width, height };
+  }
+  // 2. Left of card
+  const leftX = near.x - gap - width;
+  if (leftX >= margin) {
+    return { x: leftX, y: clampY(near.y), width, height };
+  }
+  // 3. Below card
+  const belowY = near.y + near.height + gap;
+  if (belowY + height <= usableSize.height - margin) {
+    return { x: clampX(near.x), y: belowY, width, height };
+  }
+  // 4. Above card
+  const aboveY = near.y - gap - height;
+  if (aboveY >= margin) {
+    return { x: clampX(near.x), y: aboveY, width, height };
+  }
+  // 5. Fallback: pick whichever side leaves more room, clamped cleanly on screen
+  const spaceRight = usableSize.width - (near.x + near.width);
+  const spaceLeft = near.x;
+  const x = spaceRight >= spaceLeft ? clampX(rightX) : clampX(leftX);
+  return { x, y: clampY(near.y), width, height };
 }
 
 export function defaultMasterListFrame(usableSize: Size): StoredRect {

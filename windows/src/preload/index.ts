@@ -48,10 +48,12 @@ const api: SummonPreloadAPI = {
   },
   onOverlayPeekStateChanged: (listener) =>
     subscribe<{ peeking: boolean }>(IPC_CHANNELS.OVERLAY_PEEK_STATE_CHANGED, listener),
+  onOverlayOpenCardEditor: (listener) => subscribe<string>(IPC_CHANNELS.OVERLAY_OPEN_CARD_EDITOR, listener),
   pinToggle: (cardId) => ipcRenderer.invoke(IPC_CHANNELS.PIN_TOGGLE, cardId),
   pinSetOpacity: (cardId, opacity) => ipcRenderer.invoke(IPC_CHANNELS.PIN_SET_OPACITY, cardId, opacity),
   pinSetClickThrough: (cardId, enabled) => ipcRenderer.invoke(IPC_CHANNELS.PIN_SET_CLICK_THROUGH, cardId, enabled),
   pinSetHideCapture: (cardId, hidden) => ipcRenderer.invoke(IPC_CHANNELS.PIN_SET_HIDE_CAPTURE, cardId, hidden),
+  pinOpenInEditor: (cardId) => ipcRenderer.invoke(IPC_CHANNELS.PIN_OPEN_IN_EDITOR, cardId),
   onSystemAppearanceChanged: (listener) =>
     subscribe<SystemAppearancePayload>(IPC_CHANNELS.SYSTEM_APPEARANCE_CHANGED, listener),
 
@@ -83,6 +85,7 @@ const api: SummonPreloadAPI = {
   // Browser Cards
   browserExpand: (cardId, url, viewportRect) =>
     ipcRenderer.invoke(IPC_CHANNELS.BROWSER_EXPAND, cardId, url, viewportRect),
+  browserBringToFront: (cardId) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_BRING_TO_FRONT, cardId),
   browserUpdateBounds: (cardId, viewportRect) =>
     ipcRenderer.invoke(IPC_CHANNELS.BROWSER_UPDATE_BOUNDS, cardId, viewportRect),
   browserMinimize: (cardId) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_MINIMIZE, cardId),
@@ -115,6 +118,7 @@ const api: SummonPreloadAPI = {
   // Personal Cloud Sync & Version History (SYN06)
   syncGetStatus: () => ipcRenderer.invoke(IPC_CHANNELS.SYNC_GET_STATUS),
   syncSignIn: () => ipcRenderer.invoke(IPC_CHANNELS.SYNC_SIGN_IN),
+  syncCancelSignIn: () => ipcRenderer.invoke(IPC_CHANNELS.SYNC_CANCEL_SIGN_IN),
   syncSignOut: () => ipcRenderer.invoke(IPC_CHANNELS.SYNC_SIGN_OUT),
   syncNow: () => ipcRenderer.invoke(IPC_CHANNELS.SYNC_NOW),
   syncResendVerification: () => ipcRenderer.invoke(IPC_CHANNELS.SYNC_RESEND_VERIFICATION),
@@ -142,12 +146,15 @@ const api: SummonPreloadAPI = {
   aiGetRegistry: () => ipcRenderer.invoke(IPC_CHANNELS.AI_GET_REGISTRY),
   aiRefreshRegistry: () => ipcRenderer.invoke(IPC_CHANNELS.AI_REFRESH_REGISTRY),
   aiSaveApiKey: (providerId, apiKey) => ipcRenderer.invoke(IPC_CHANNELS.AI_SAVE_API_KEY, providerId, apiKey),
+  aiTestByokConnection: (providerId) => ipcRenderer.invoke(IPC_CHANNELS.AI_TEST_BYOK_CONNECTION, providerId),
   aiSetEndpoints: (opts) => ipcRenderer.invoke(IPC_CHANNELS.AI_SET_ENDPOINTS, opts),
   aiListWorktrees: () => ipcRenderer.invoke(IPC_CHANNELS.AI_LIST_WORKTREES),
   aiRemoveWorktree: (worktreePath) => ipcRenderer.invoke(IPC_CHANNELS.AI_REMOVE_WORKTREE, worktreePath),
   aiTaskGetAllStates: () => ipcRenderer.invoke(IPC_CHANNELS.AI_TASK_GET_ALL_STATES),
   aiTaskStart: (cardId, resolvedPrompt) => ipcRenderer.invoke(IPC_CHANNELS.AI_TASK_START, cardId, resolvedPrompt),
-  aiTaskFollowUp: (cardId, text) => ipcRenderer.invoke(IPC_CHANNELS.AI_TASK_FOLLOW_UP, cardId, text),
+  aiTaskFollowUp: (cardId, text, opts) => ipcRenderer.invoke(IPC_CHANNELS.AI_TASK_FOLLOW_UP, cardId, text, opts),
+  aiTaskRetryLastTurn: (cardId) => ipcRenderer.invoke(IPC_CHANNELS.AI_TASK_RETRY_LAST_TURN, cardId),
+  aiTaskClearConversation: (cardId) => ipcRenderer.invoke(IPC_CHANNELS.AI_TASK_CLEAR_CONVERSATION, cardId),
   aiTaskRespondApproval: (cardId, requestId, allow) =>
     ipcRenderer.invoke(IPC_CHANNELS.AI_TASK_RESPOND_APPROVAL, cardId, requestId, allow),
   aiTaskRespondAllApprovals: (cardId, allow) =>
@@ -158,6 +165,13 @@ const api: SummonPreloadAPI = {
   aiTaskSetOpenWindow: (cardId) => ipcRenderer.invoke(IPC_CHANNELS.AI_TASK_SET_OPEN_WINDOW, cardId),
   onAITaskStateChanged: (listener) => subscribe(IPC_CHANNELS.AI_TASK_STATE_CHANGED, listener),
   aiGetRuntimeOutputs: () => ipcRenderer.invoke(IPC_CHANNELS.AI_GET_RUNTIME_OUTPUTS),
+  aiGitInspectDiff: (directory) => ipcRenderer.invoke(IPC_CHANNELS.AI_GIT_INSPECT_DIFF, directory),
+  aiGitDiscardFile: (directory, relativePath, isUntracked) =>
+    ipcRenderer.invoke(IPC_CHANNELS.AI_GIT_DISCARD_FILE, directory, relativePath, isUntracked),
+  aiDiscoverWorkspace: (workingDirectory, sessionCommands) =>
+    ipcRenderer.invoke(IPC_CHANNELS.AI_DISCOVER_WORKSPACE, workingDirectory, sessionCommands),
+  aiAttachClipboard: () => ipcRenderer.invoke(IPC_CHANNELS.AI_ATTACH_CLIPBOARD),
+  aiRevealPath: (dirPath) => ipcRenderer.invoke(IPC_CHANNELS.AI_REVEAL_PATH, dirPath),
 
   // Wave 3 Workbench Cards (`EXP04`, `EXP06`)
   getPathForFile: (file) => {
@@ -172,6 +186,7 @@ const api: SummonPreloadAPI = {
   fileBoardPasteClipboard: (req) => ipcRenderer.invoke(IPC_CHANNELS.FILE_BOARD_PASTE_CLIPBOARD, req),
   fileBoardStartOutwardDrag: (items) => ipcRenderer.invoke(IPC_CHANNELS.FILE_BOARD_START_OUTWARD_DRAG, items),
   fileBoardOpenItem: (item) => ipcRenderer.invoke(IPC_CHANNELS.FILE_BOARD_OPEN_ITEM, item),
+  fileBoardPreviewItem: (item) => ipcRenderer.invoke(IPC_CHANNELS.FILE_BOARD_PREVIEW_ITEM, item),
   launcherExecute: (req) => ipcRenderer.invoke(IPC_CHANNELS.LAUNCHER_EXECUTE, req),
   pinUnpinAll: () => ipcRenderer.invoke(IPC_CHANNELS.PIN_UNPIN_ALL),
 

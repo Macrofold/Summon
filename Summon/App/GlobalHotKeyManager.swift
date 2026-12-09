@@ -49,6 +49,7 @@ public final class GlobalHotKeyManager {
 
     @ObservationIgnored private var isMainHotKeyDown = false
     @ObservationIgnored private var isPeekHotKeyDown = false
+    @ObservationIgnored private var isSuspendedForRecording = false
     @ObservationIgnored private var releaseWatchdogTask: Task<Void, Never>?
     @ObservationIgnored private var releaseWatchdogGeneration: UInt64 = 0
 
@@ -161,10 +162,42 @@ public final class GlobalHotKeyManager {
     }
 
     public func unregisterCurrentHotKey() {
+        isSuspendedForRecording = false
         unregisterMainHotKey()
         unregisterPeekHotKey()
         releaseWatchdogTask?.cancel()
         releaseWatchdogTask = nil
+    }
+
+    /// Temporarily unregisters active Carbon hotkeys while the Shortcut Recorder listens for a new keystroke
+    /// so pressing the current shortcut does not summon the overlay and steal focus mid-recording.
+    public func suspendForRecording() {
+        guard !isSuspendedForRecording else { return }
+        isSuspendedForRecording = true
+        if let ref = mainHotKeyRef {
+            UnregisterEventHotKey(ref)
+            mainHotKeyRef = nil
+        }
+        if let ref = peekHotKeyRef {
+            UnregisterEventHotKey(ref)
+            peekHotKeyRef = nil
+        }
+        isMainHotKeyDown = false
+        isPeekHotKeyDown = false
+        releaseWatchdogTask?.cancel()
+        releaseWatchdogTask = nil
+    }
+
+    /// Re-registers the previously active Carbon hotkeys when the Shortcut Recorder finishes or cancels.
+    public func resumeAfterRecording() {
+        guard isSuspendedForRecording else { return }
+        isSuspendedForRecording = false
+        if let shortcut = mainShortcut, let onPressed = onMainPressed {
+            register(shortcut: shortcut, onPressed: onPressed, onReleased: onMainReleased)
+        }
+        if let peek = peekShortcut, let onPressed = onPeekPressed, let onReleased = onPeekReleased {
+            registerDedicatedPeek(shortcut: peek, onPressed: onPressed, onReleased: onReleased)
+        }
     }
 
     private func unregisterMainHotKey() {

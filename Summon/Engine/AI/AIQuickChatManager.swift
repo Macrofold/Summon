@@ -79,13 +79,14 @@ public final class AIQuickChatManager {
         return (info, status)
     }
 
-    /// Synchronously cancels any in-flight boot task and terminates the PTY (used when deleting cards).
+    /// Synchronously cancels any in-flight boot task, terminates the PTY, and clears card-scoped tracking (used when deleting cards).
     public func stopAndReset(cardId: UUID) {
         bootTasksByCardId.removeValue(forKey: cardId)?.cancel()
         sessionsByCardId[cardId]?.terminate()
         sessionsByCardId.removeValue(forKey: cardId)
         windowStateByCardId.removeValue(forKey: cardId)
         statusErrorByCardId.removeValue(forKey: cardId)
+        activeWorktreeByCardId.removeValue(forKey: cardId)
         if expandedCardId == cardId {
             expandedCardId = nil
         }
@@ -93,8 +94,9 @@ public final class AIQuickChatManager {
     }
 
     public func endAndCleanUp(cardId: UUID, forceDeleteWorktree: Bool = false, keepBranch: Bool = false) async {
+        let worktreeToRemove = activeWorktreeByCardId.removeValue(forKey: cardId)
         stopAndReset(cardId: cardId)
-        if let info = activeWorktreeByCardId.removeValue(forKey: cardId) {
+        if let info = worktreeToRemove {
             try? await worktreeManager.removeWorktree(info, force: forceDeleteWorktree, keepBranch: keepBranch)
         }
     }
@@ -114,6 +116,8 @@ public final class AIQuickChatManager {
         }
         sessionsByCardId.removeAll()
         windowStateByCardId.removeAll()
+        statusErrorByCardId.removeAll()
+        activeWorktreeByCardId.removeAll()
         expandedCardId = nil
     }
 
@@ -222,7 +226,7 @@ public final class AIQuickChatManager {
         if providerId == "agent:codex" {
             return (modelId != "default" && !modelId.isEmpty) ? ["-m", modelId] : []
         }
-        if providerId == "agent:gemini" {
+        if providerId == "agent:gemini" || providerId == "agent:grok" {
             return (modelId != "default" && !modelId.isEmpty) ? ["-m", modelId] : []
         }
         return []

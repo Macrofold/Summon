@@ -775,10 +775,14 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
 
     private func updateShiftGridState(shiftDown: Bool) {
         guard isOverlayShown else { return }
-        let showGrid = shiftDown && !isTextOrEmbeddedSurfaceFocused()
-        if store.isShiftSnappingActive != showGrid {
-            store.isShiftSnappingActive = showGrid
-            if !showGrid && store.activeSnapPoint != nil {
+        // Only an active drag/resize surface registers `activeShiftDragHandler`, so typing Shift
+        // in text fields causes zero `@Observable` invalidations, while mid-drag Shift toggles
+        // work even if a Scratchpad, editor, or Terminal currently holds first responder.
+        if let handler = store.activeShiftDragHandler {
+            handler(shiftDown)
+        } else if shiftDown && store.isShiftSnappingActive {
+            store.isShiftSnappingActive = false
+            if store.activeSnapPoint != nil {
                 store.activeSnapPoint = nil
             }
         }

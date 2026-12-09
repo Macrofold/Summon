@@ -72,7 +72,7 @@ struct SegmentPromptEditorView: View {
                         Text("No referenceable cards in profile")
                     } else {
                         ForEach(linkableProseCards) { candidate in
-                            Button("@\(candidate.title)") {
+                            Button("@\(candidate.displayTitle)") {
                                 if let tv = activeTextView {
                                     tv.insertCardReferenceAtSelection(candidate)
                                 } else {
@@ -316,10 +316,7 @@ struct AITaskEditorSectionView: View {
                     store: store,
                     triggerStyle: .formField
                 ) { nextProvider, nextModel in
-                    mutatePayload { p in
-                        p.providerId = nextProvider
-                        p.modelId = nextModel
-                    }
+                    store.updateCardAIOptions(cardId: card.id, providerId: nextProvider, modelId: nextModel)
                 }
             }
 
@@ -379,7 +376,7 @@ struct AITaskEditorSectionView: View {
                 }
             }
 
-            if isCLIAgent {
+            if isCLIAgent && AIAgentRegistry.isDirectEdition {
                 Divider().opacity(0.35)
                 Text("Workspace, Branch & Git Worktree Isolation")
                     .font(.system(size: 11.5, weight: .semibold))
@@ -439,12 +436,15 @@ struct AITaskEditorSectionView: View {
                         }
                 }
 
-                Picker("Permission Mode", selection: Binding(
-                    get: { payload.permissionMode },
-                    set: { val in mutatePayload { $0.permissionMode = val } }
-                )) {
-                    ForEach(AITaskPermissionMode.allCases, id: \.self) { m in
-                        Text(m.displayName).tag(m)
+                let taskCap = AIProviderCapability.forProvider(payload.providerId, modelId: payload.modelId)
+                if !taskCap.supportedPermissionModes.isEmpty {
+                    Picker("Permission Mode", selection: Binding(
+                        get: { taskCap.clampPermissionMode(payload.permissionMode) },
+                        set: { val in mutatePayload { $0.permissionMode = val } }
+                    )) {
+                        ForEach(taskCap.supportedPermissionModes, id: \.self) { m in
+                            Text(m.displayName).tag(m)
+                        }
                     }
                 }
             }
@@ -452,7 +452,7 @@ struct AITaskEditorSectionView: View {
             let cap = AIProviderCapability.forProvider(payload.providerId, modelId: payload.modelId)
             if !cap.supportedEffortLevels.isEmpty {
                 Picker("Reasoning Effort", selection: Binding(
-                    get: { payload.reasoningEffort },
+                    get: { cap.clampReasoningEffort(payload.reasoningEffort) },
                     set: { val in mutatePayload { $0.reasoningEffort = val } }
                 )) {
                     ForEach(cap.supportedEffortLevels, id: \.self) { level in
@@ -518,6 +518,7 @@ struct AIChatEditorSectionView: View {
     @State private var workingDirText: String = ""
     @State private var baseBranchText: String = ""
     @State private var initialPromptText: String = ""
+    @State private var systemText: String = ""
     @State private var isHydrating: Bool = false
 
     private var payload: AIChatPayload {
@@ -552,17 +553,14 @@ struct AIChatEditorSectionView: View {
                     store: store,
                     triggerStyle: .formField
                 ) { nextProvider, nextModel in
-                    mutatePayload { p in
-                        p.providerId = nextProvider
-                        p.modelId = nextModel
-                    }
+                    store.updateCardAIOptions(cardId: card.id, providerId: nextProvider, modelId: nextModel)
                 }
             }
 
             let chatCap = AIProviderCapability.forProvider(payload.providerId, modelId: payload.modelId)
-            if !chatCap.supportedPermissionModes.isEmpty {
+            if AIAgentRegistry.isDirectEdition && !chatCap.supportedPermissionModes.isEmpty {
                 Picker("Permission Mode", selection: Binding(
-                    get: { payload.permissionMode },
+                    get: { chatCap.clampPermissionMode(payload.permissionMode) },
                     set: { val in mutatePayload { $0.permissionMode = val } }
                 )) {
                     ForEach(chatCap.supportedPermissionModes, id: \.self) { m in
@@ -572,7 +570,7 @@ struct AIChatEditorSectionView: View {
             }
             if !chatCap.supportedEffortLevels.isEmpty {
                 Picker("Reasoning Effort", selection: Binding(
-                    get: { payload.reasoningEffort },
+                    get: { chatCap.clampReasoningEffort(payload.reasoningEffort) },
                     set: { val in mutatePayload { $0.reasoningEffort = val } }
                 )) {
                     ForEach(chatCap.supportedEffortLevels, id: \.self) { level in
@@ -593,45 +591,47 @@ struct AIChatEditorSectionView: View {
                 .background(RoundedRectangle(cornerRadius: 8).fill(Color.orange.opacity(0.10)))
             }
 
-            HStack(spacing: 8) {
-                TextField("Working directory (~)", text: $workingDirText)
-                    .summonInputWell()
-                    .onChange(of: workingDirText) { _, val in
-                        let normalized = TerminalPathNormalizer.normalizeForStorage(val)
-                        guard !isHydrating, normalized != payload.workingDirectory else { return }
-                        mutatePayload { $0.workingDirectory = normalized }
+            if chatCap.isCLIAgent && AIAgentRegistry.isDirectEdition {
+                HStack(spacing: 8) {
+                    TextField("Working directory (~)", text: $workingDirText)
+                        .summonInputWell()
+                        .onChange(of: workingDirText) { _, val in
+                            let normalized = TerminalPathNormalizer.normalizeForStorage(val)
+                            guard !isHydrating, normalized != payload.workingDirectory else { return }
+                            mutatePayload { $0.workingDirectory = normalized }
+                        }
+                    Button("Choose…") {
+                        let panel = NSOpenPanel()
+                        panel.canChooseDirectories = true
+                        panel.canChooseFiles = false
+                        panel.level = .floating
+                        if NativePanelPresenter.runModal(panel, store: store) == .OK, let url = panel.url {
+                            workingDirText = TerminalPathNormalizer.normalizeForStorage(url.path)
+                            mutatePayload { $0.workingDirectory = workingDirText }
+                        }
                     }
-                Button("Choose…") {
-                    let panel = NSOpenPanel()
-                    panel.canChooseDirectories = true
-                    panel.canChooseFiles = false
-                    panel.level = .floating
-                    if NativePanelPresenter.runModal(panel, store: store) == .OK, let url = panel.url {
-                        workingDirText = TerminalPathNormalizer.normalizeForStorage(url.path)
-                        mutatePayload { $0.workingDirectory = workingDirText }
-                    }
+                    .buttonStyle(SummonSecondaryButtonStyle(compact: true))
                 }
-                .buttonStyle(SummonSecondaryButtonStyle(compact: true))
-            }
 
-            Toggle("Start each session in an isolated Git worktree", isOn: Binding(
-                get: { payload.worktreeMode == .isolatedWorktree },
-                set: { on in mutatePayload { $0.worktreeMode = on ? .isolatedWorktree : .off } }
-            ))
-            .toggleStyle(.switch)
-
-            if payload.worktreeMode == .isolatedWorktree {
-                TextField("Base branch (main)", text: $baseBranchText)
-                    .summonInputWell()
-                    .onChange(of: baseBranchText) { _, val in
-                        guard !isHydrating, val != payload.baseBranch else { return }
-                        mutatePayload { $0.baseBranch = val }
-                    }
-                Toggle("Copy untracked .env* files (0600)", isOn: Binding(
-                    get: { payload.copyUntrackedEnv },
-                    set: { val in mutatePayload { $0.copyUntrackedEnv = val } }
+                Toggle("Start each session in an isolated Git worktree", isOn: Binding(
+                    get: { payload.worktreeMode == .isolatedWorktree },
+                    set: { on in mutatePayload { $0.worktreeMode = on ? .isolatedWorktree : .off } }
                 ))
                 .toggleStyle(.switch)
+
+                if payload.worktreeMode == .isolatedWorktree {
+                    TextField("Base branch (main)", text: $baseBranchText)
+                        .summonInputWell()
+                        .onChange(of: baseBranchText) { _, val in
+                            guard !isHydrating, val != payload.baseBranch else { return }
+                            mutatePayload { $0.baseBranch = val }
+                        }
+                    Toggle("Copy untracked .env* files (0600)", isOn: Binding(
+                        get: { payload.copyUntrackedEnv },
+                        set: { val in mutatePayload { $0.copyUntrackedEnv = val } }
+                    ))
+                    .toggleStyle(.switch)
+                }
             }
 
             TextField("Optional initial kickoff prompt or /command", text: $initialPromptText)
@@ -640,6 +640,19 @@ struct AIChatEditorSectionView: View {
                     guard !isHydrating, val != payload.initialPrompt else { return }
                     mutatePayload { $0.initialPrompt = val }
                 }
+
+            DisclosureGroup("System / Role Instructions (Optional)") {
+                TextEditor(text: $systemText)
+                    .font(.system(size: 12))
+                    .frame(minHeight: 54, maxHeight: 100)
+                    .padding(5)
+                    .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.04)))
+                    .onChange(of: systemText) { _, newValue in
+                        guard !isHydrating, newValue != payload.systemInstructions else { return }
+                        mutatePayload { $0.systemInstructions = newValue }
+                    }
+            }
+            .font(.system(size: 11.5, weight: .medium))
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.035)))
@@ -650,6 +663,7 @@ struct AIChatEditorSectionView: View {
             if workingDirText != payload.workingDirectory { workingDirText = payload.workingDirectory }
             if baseBranchText != payload.baseBranch { baseBranchText = payload.baseBranch }
             if initialPromptText != payload.initialPrompt { initialPromptText = payload.initialPrompt }
+            if systemText != payload.systemInstructions { systemText = payload.systemInstructions }
         }
     }
 
@@ -658,6 +672,7 @@ struct AIChatEditorSectionView: View {
         workingDirText = payload.workingDirectory
         baseBranchText = payload.baseBranch
         initialPromptText = payload.initialPrompt
+        systemText = payload.systemInstructions
         DispatchQueue.main.async { isHydrating = false }
         let registry = store.aiAgentRegistry
         let stale = registry.lastRefreshedAt.map { Date().timeIntervalSince($0) > 60 } ?? true

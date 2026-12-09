@@ -36,7 +36,22 @@ extension CanvasStore {
     public var canRunCloudSync: Bool {
         guard let user = signedInUser, user.emailVerified else { return false }
         guard accountUIState == .activeCloudSync else { return false }
-        return syncMetadata.entitlement.hasCloudSync
+        guard syncMetadata.entitlement.hasCloudSync else { return false }
+        guard pendingFirstSignIn == nil else { return false }
+        return syncMetadata.ownerUserId == user.id
+    }
+
+    public var needsFirstSignInSetupResolution: Bool {
+        guard let user = signedInUser, user.emailVerified else { return false }
+        guard accountUIState == .activeCloudSync, syncMetadata.entitlement.hasCloudSync else { return false }
+        return syncMetadata.ownerUserId != user.id
+    }
+
+    public func cancelPendingFirstSignIn() {
+        pendingFirstSignIn = nil
+        if needsFirstSignInSetupResolution {
+            syncStatus = .attention("Finish sync setup in Account Settings")
+        }
     }
 
     public var isUntouchedDefaultWorkspace: Bool {
@@ -337,27 +352,43 @@ extension CanvasStore {
     }
 
     private func scheduleIdleRevisionTimer(for cardId: UUID) {
-        editingRevisionIdleTask?.cancel()
-        editingRevisionIdleTask = Task { @MainActor [weak self] in
+        editingRevisionIdleTasks[cardId]?.cancel()
+        editingRevisionIdleTasks[cardId] = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(VersionHistoryRecorder.idleThresholdMs) * 1_000_000)
             guard let self, !Task.isCancelled else { return }
+            self.editingRevisionIdleTasks.removeValue(forKey: cardId)
             if let card = self.cardsById[cardId], self.editingCardDirtySinceMs[cardId] != nil {
                 self.sealCardRevision(for: card, kind: .auto)
                 self.editingCardDirtySinceMs.removeValue(forKey: cardId)
+                self.editingCardDirtyFields.removeValue(forKey: cardId)
                 self.markDirtyAndCommitAsync(portable: true, local: false)
             }
         }
     }
 
-    internal func sealActiveEditingRevisionIfNeeded() {
-        editingRevisionIdleTask?.cancel()
-        editingRevisionIdleTask = nil
-        guard let editingId = editingCardId,
-              editingCardDirtySinceMs.removeValue(forKey: editingId) != nil,
-              let card = cardsById[editingId] else {
+    internal func sealActiveEditingRevisionIfNeeded(for specificCardId: UUID? = nil) {
+        if let targetId = specificCardId {
+            editingRevisionIdleTasks.removeValue(forKey: targetId)?.cancel()
+            guard editingCardDirtySinceMs.removeValue(forKey: targetId) != nil else { return }
+            editingCardDirtyFields.removeValue(forKey: targetId)
+            if let card = cardsById[targetId] {
+                sealCardRevision(for: card, kind: .auto)
+            }
             return
         }
-        sealCardRevision(for: card, kind: .auto)
+
+        for task in editingRevisionIdleTasks.values {
+            task.cancel()
+        }
+        editingRevisionIdleTasks.removeAll()
+        let dirtyIds = Array(editingCardDirtySinceMs.keys)
+        editingCardDirtySinceMs.removeAll()
+        editingCardDirtyFields.removeAll()
+        for cardId in dirtyIds {
+            if let card = cardsById[cardId] {
+                sealCardRevision(for: card, kind: .auto)
+            }
+        }
     }
 
     internal func recordInitialRevisionAndActivity(for card: Card) {
@@ -560,8 +591,7 @@ extension CanvasStore {
             card = restoredCard
         }
         // Restoring should not queue a redundant delayed auto-revision 2 minutes later.
-        editingRevisionIdleTask?.cancel()
-        editingRevisionIdleTask = nil
+        editingRevisionIdleTasks.removeValue(forKey: currentCard.id)?.cancel()
         editingCardDirtySinceMs.removeValue(forKey: currentCard.id)
         editingCardDirtyFields.removeValue(forKey: currentCard.id)
         dismissConflictBanner(for: currentCard.id)
@@ -618,7 +648,8 @@ extension CanvasStore {
             return .failure(err)
         case .success(let created):
             var copy = revision.snapshot.applying(to: created)
-            copy.title = "\(revision.snapshot.title) (Restored Copy)"
+            let snapTitle = revision.snapshot.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            copy.title = "\(snapTitle.isEmpty ? revision.snapshot.cardType.displayName : snapTitle) (Restored Copy)"
             mutateCard(created.id) { card in
                 card = copy
             }
@@ -636,13 +667,13 @@ extension CanvasStore {
                 id: card.id,
                 itemType: .card,
                 profileId: card.profileId,
-                title: card.title,
+                title: card.displayTitle,
                 cardType: card.cardType,
                 snapshotJSON: json,
                 deletedByDevice: currentDeviceName
             ))
         }
-        recordActivity(profileId: card.profileId, eventType: .cardDeleted, targetCardId: card.id, targetTitle: card.title)
+        recordActivity(profileId: card.profileId, eventType: .cardDeleted, targetCardId: card.id, targetTitle: card.displayTitle)
     }
 
     internal func stageProfileTrashSnapshot(profile: Profile, zones: [SpatialZone] = [], cards: [Card]) {
@@ -733,8 +764,19 @@ extension CanvasStore {
             }
             guard !profiles.contains(where: { $0.id == bundle.profile.id }) else { return false }
             var restoredProfile = bundle.profile
+            let existingNames = Set(profiles.map { $0.name.lowercased() })
+            if existingNames.contains(restoredProfile.name.lowercased()) {
+                var candidate = "\(restoredProfile.name) (Restored)"
+                var suffix = 2
+                while existingNames.contains(candidate.lowercased()) {
+                    candidate = "\(restoredProfile.name) (Restored \(suffix))"
+                    suffix += 1
+                }
+                restoredProfile.name = candidate
+            }
             restoredProfile.creationOrder = (profiles.map(\.creationOrder).max() ?? -1) + 1
             profiles.append(restoredProfile)
+            invalidateProfileBindingCache()
             cardIdsByProfile[restoredProfile.id] = []
             zoneIdsByProfile[restoredProfile.id] = []
             profileSyncMeta[restoredProfile.id] = SyncEntityMeta(syncEnabled: true, serverRev: 0)
@@ -1287,10 +1329,18 @@ extension CanvasStore {
         markDirtyAndCommitAsync(portable: true, local: true)
     }
 
-    public func resetLocalSyncCacheAndResync() async {
+    @discardableResult
+    public func resetLocalSyncCacheAndResync() async -> Bool {
+        syncCoordinator.clearKnownAssetUploadCache()
         clearAllPendingOutboxAndLocalCache()
         resetCursorForFullPull(preserveLocalOnlyProfiles: true)
         await syncCoordinator.syncNow()
+        switch syncStatus {
+        case .synced, .idle:
+            return true
+        case .syncing, .offline, .attention:
+            return false
+        }
     }
 
     public func resetCursorForFullPull(preserveLocalOnlyProfiles: Bool) {
@@ -1311,8 +1361,10 @@ extension CanvasStore {
         macroEngine.stopAll()
         runtimeRegistry.clearAll()
         onUnpinAllCards?()
-        editingRevisionIdleTask?.cancel()
-        editingRevisionIdleTask = nil
+        for task in editingRevisionIdleTasks.values {
+            task.cancel()
+        }
+        editingRevisionIdleTasks.removeAll()
         editingCardDirtySinceMs.removeAll()
         editingCardDirtyFields.removeAll()
         deferredRemoteCardUpdates.removeAll()
@@ -1367,11 +1419,12 @@ extension CanvasStore {
     /// Resolves Scenario C (First Sign-In Merge modal) and starts syncing immediately.
     public func applyFirstSignInMergeChoice(_ choice: FirstSignInMergeChoice) async {
         guard let user = signedInUser else { return }
-        pendingFirstSignIn = nil
-        bindOwnerUserId(user.id)
+        accountErrorMessage = nil
 
         switch choice {
         case .mergeBoth:
+            pendingFirstSignIn = nil
+            bindOwnerUserId(user.id)
             // Disambiguate local profile & custom theme names to prevent collisions, then pull + push.
             for idx in profiles.indices {
                 dirtyProfileIds.insert(profiles[idx].id)
@@ -1382,6 +1435,8 @@ extension CanvasStore {
             markDirtyAndCommitAsync(portable: true, local: true)
 
         case .keepLocalAsLocalOnlyAndDownloadCloud:
+            pendingFirstSignIn = nil
+            bindOwnerUserId(user.id)
             for profile in profiles {
                 profileSyncMeta[profile.id] = SyncEntityMeta(syncEnabled: false, serverRev: 0)
                 dirtyProfileIds.insert(profile.id)
@@ -1400,7 +1455,13 @@ extension CanvasStore {
 
         case .replaceLocalWithCloud:
             let backupURL = persistence.baseDirectory.appendingPathComponent("summon.pre-sync.sqlite", isDirectory: false)
-            _ = await persistence.writePreImportBackupAsync(to: backupURL)
+            let backupSucceeded = await persistence.writePreImportBackupAsync(to: backupURL)
+            guard backupSucceeded else {
+                accountErrorMessage = "Could not create safety backup at \(backupURL.lastPathComponent). Your local workspaces were left untouched."
+                return
+            }
+            pendingFirstSignIn = nil
+            bindOwnerUserId(user.id)
             clearAllPendingOutboxAndLocalCache()
             resetWorkspaceToFreshLocal()
             syncMetadata.syncCursor = 0
@@ -1413,10 +1474,15 @@ extension CanvasStore {
     /// Resolves Scenario D (Account Switch modal — defaults to Start Clean with automatic safety backup).
     public func applyAccountSwitchChoice(_ choice: AccountSwitchChoice) async {
         guard let user = signedInUser else { return }
-        pendingFirstSignIn = nil
+        accountErrorMessage = nil
 
         let backupURL = persistence.baseDirectory.appendingPathComponent("summon.prev-account.sqlite", isDirectory: false)
-        _ = await persistence.writePreImportBackupAsync(to: backupURL)
+        let backupSucceeded = await persistence.writePreImportBackupAsync(to: backupURL)
+        guard backupSucceeded else {
+            accountErrorMessage = "Could not create safety backup at \(backupURL.lastPathComponent). Your previous account's local workspaces were left untouched."
+            return
+        }
+        pendingFirstSignIn = nil
         clearAllPendingOutboxAndLocalCache()
         bindOwnerUserId(user.id)
 

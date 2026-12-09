@@ -71,6 +71,7 @@
 		46990C8775056AB5ADAB8E9F /* QuickLookUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 61D0863FD49027DA1DB1E62B /* QuickLookUI.framework */; };
 		4810A40625346F4CF72B8375 /* GeometryAndLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B57B21D4A26E90C258ED813B /* GeometryAndLayoutTests.swift */; };
 		48272D8296828DAA530DD17F /* TokenEstimator.swift in Sources */ = {isa = PBXBuildFile; fileRef = CBF0FC54EDB03B79CC51546E /* TokenEstimator.swift */; };
+		48D8850BE72FCD892A36E32B /* ActiveAIRunsHudPill.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEBC99A45891F931AF0EF680 /* ActiveAIRunsHudPill.swift */; };
 		49DE7FD95FB7D5CEFBD7DD43 /* PerformanceBenchmarkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D34EC88D602D159C59708D7 /* PerformanceBenchmarkTests.swift */; };
 		4BE3356678E6A41BDE4FA0B9 /* AVFAudio.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 732FA2E1246E17ADC2D98E3F /* AVFAudio.framework */; };
 		4C35EC94479AD567D0000BDD /* ServiceManagement.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 287BFFD1F2231E217C34E4A6 /* ServiceManagement.framework */; };
@@ -157,6 +158,7 @@
 		9E86196D342333E0471442D8 /* StoreKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0377FFDE80AF4448686322B1 /* StoreKit.framework */; };
 		9FF547ECEE608E1F7F7D7192 /* WorkspaceExchangeService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2AD1A5D5884019D4CD7BDC5 /* WorkspaceExchangeService.swift */; };
 		A0950E88A24B378830F16C06 /* SummonApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21FDE072CEC92F95FC28E027 /* SummonApp.swift */; };
+		A176903BC4C8CB19786B7E30 /* ActiveAIRunsHudPill.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEBC99A45891F931AF0EF680 /* ActiveAIRunsHudPill.swift */; };
 		A19DB5F552BB13B7DB727DAA /* SyncStatusViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44D45E2E8BAC95F96F83EA34 /* SyncStatusViews.swift */; };
 		A3805010734FC95AC842BE8E /* StoreKitBillingManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F45EA85DDCAA8080F248F8D /* StoreKitBillingManager.swift */; };
 		A4A6CD63862F79AB1CF76D98 /* scratchpad-editor.html in Resources */ = {isa = PBXBuildFile; fileRef = F30C05BA219CCC46B5909B79 /* scratchpad-editor.html */; };
@@ -396,6 +398,7 @@
 		DD410192A7F4BCE8A89ACCF9 /* UniformTypeIdentifiers.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UniformTypeIdentifiers.framework; path = System/Library/Frameworks/UniformTypeIdentifiers.framework; sourceTree = SDKROOT; };
 		DDF332C0BEE1859C5A3A3D24 /* SpeechDictationController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechDictationController.swift; sourceTree = "<group>"; };
 		DE002CDBDAE5735A7A73ABF4 /* PinnedCardsWindowManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinnedCardsWindowManager.swift; sourceTree = "<group>"; };
+		DEBC99A45891F931AF0EF680 /* ActiveAIRunsHudPill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActiveAIRunsHudPill.swift; sourceTree = "<group>"; };
 		DFA23A08F048715BDE323E88 /* StarterBoardCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StarterBoardCatalog.swift; sourceTree = "<group>"; };
 		E4C78F5BF4407D6A3CD63457 /* AIGitDiffReviewService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIGitDiffReviewService.swift; sourceTree = "<group>"; };
 		E8259475C84266A81C1C7DAB /* ExpandedBrowserCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExpandedBrowserCardView.swift; sourceTree = "<group>"; };
@@ -599,6 +602,7 @@
 		A0DC7BFEB52A85351C9B89BD /* AI */ = {
 			isa = PBXGroup;
 			children = (
+				DEBC99A45891F931AF0EF680 /* ActiveAIRunsHudPill.swift */,
 				9546F1661C4D7310BCBBD824 /* AIAgentModelPickerView.swift */,
 				92EA3EB46E65692146EDEA41 /* AICardEditorSections.swift */,
 				5AD5208B5A5FEE9AADE1FA83 /* AIChatMessageViews.swift */,
@@ -897,6 +901,7 @@
 				030F1987928EFE1B345E541D /* AITaskSessionManager.swift in Sources */,
 				17BD31008ECD001F1C2E4A55 /* AIWorkspaceCommandDiscovery.swift in Sources */,
 				25FCD5794A28CF8EF408BB4D /* AccountSettingsTabView.swift in Sources */,
+				A176903BC4C8CB19786B7E30 /* ActiveAIRunsHudPill.swift in Sources */,
 				8683C54DD554950B576E248F /* ActiveCardRuntimeRegistry.swift in Sources */,
 				3B9279FFC86BDFE41E8B27A0 /* AdaptiveSurface.swift in Sources */,
 				01EF1065A2E41085F03CA7A1 /* AgentHarnessAdapter.swift in Sources */,
@@ -997,6 +1002,7 @@
 				B0E0C59DB0AC273C22C84737 /* AITaskSessionManager.swift in Sources */,
 				59F3A3A3F2342EB65831F8CA /* AIWorkspaceCommandDiscovery.swift in Sources */,
 				FFCC934512D730A453FDFD74 /* AccountSettingsTabView.swift in Sources */,
+				48D8850BE72FCD892A36E32B /* ActiveAIRunsHudPill.swift in Sources */,
 				151D21529CE3D8BA8B82AFAA /* ActiveCardRuntimeRegistry.swift in Sources */,
 				72E694973DF793CC134EA58F /* AdaptiveSurface.swift in Sources */,
 				4C95FA62DDEE5D029859CA39 /* AgentHarnessAdapter.swift in Sources */,

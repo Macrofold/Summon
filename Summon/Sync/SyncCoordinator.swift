@@ -86,6 +86,9 @@ public final class SyncCoordinator {
 
     public func beginInteractiveSignIn(anchorWindow: NSWindow? = nil, forceFreshAuth: Bool = false) async {
         guard let store else { return }
+        guard !store.isAccountSignInInFlight else { return }
+        store.isAccountSignInInFlight = true
+        defer { store.isAccountSignInInFlight = false }
         store.accountErrorMessage = nil
         do {
             _ = try await authManager.signIn(store: store, anchorWindow: anchorWindow, forceFreshAuth: forceFreshAuth)
@@ -101,10 +104,28 @@ public final class SyncCoordinator {
         guard let store else { return }
         // Best-effort flush before clearing local session
         _ = await flushOutboxNow(timeoutSeconds: 2.0)
+        // Best-effort server-side device revocation so signed-out Macs do not linger in "Signed-In Devices".
+        if let token = try? await authManager.validAccessToken() {
+            let deviceId = store.syncMetadata.deviceId
+            let revokeTask = Task { [apiClient] in
+                try? await apiClient.revokeDevice(accessToken: token, deviceId: deviceId, targetDeviceId: deviceId)
+            }
+            let timeoutTask = Task {
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                revokeTask.cancel()
+            }
+            await revokeTask.value
+            timeoutTask.cancel()
+        }
         knownUploadedAssetIds.removeAll()
         pendingMissingAssetIds.removeAll()
         authManager.signOutLocally()
         store.clearSignedInSessionUIState(keepLocalData: true)
+    }
+
+    internal func clearKnownAssetUploadCache() {
+        knownUploadedAssetIds.removeAll()
+        pendingMissingAssetIds.removeAll()
     }
 
     public func resendVerificationEmail() async -> Result<Void, Error> {
@@ -293,7 +314,8 @@ public final class SyncCoordinator {
                 return
             }
 
-            if triggerFirstSignInChecks {
+            let needsOwnershipResolution = triggerFirstSignInChecks || store.syncMetadata.ownerUserId != me.user.id
+            if needsOwnershipResolution {
                 // Scenario D: Account Switch on a machine previously bound to a different Summon user_id
                 if let previousOwner = store.syncMetadata.ownerUserId, previousOwner != me.user.id {
                     store.pendingFirstSignIn = PendingFirstSignInContext(
@@ -304,6 +326,7 @@ public final class SyncCoordinator {
                         cloudWorkspaceCount: me.cloudWorkspaceCount,
                         cloudCardCount: me.cloudCardCount
                     )
+                    store.syncStatus = .attention("Choose how to handle local workspaces before syncing")
                     return
                 }
 
@@ -333,6 +356,7 @@ public final class SyncCoordinator {
                         cloudWorkspaceCount: me.cloudWorkspaceCount,
                         cloudCardCount: me.cloudCardCount
                     )
+                    store.syncStatus = .attention("Choose how to merge local and cloud workspaces")
                     return
                 }
             }

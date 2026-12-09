@@ -423,6 +423,33 @@ export class ImageAssetStore {
     return null;
   }
 
+  public async findVaultAssetPathAsync(sha256: string, preferredExt?: string): Promise<string | null> {
+    const normalized = sha256.trim().toLowerCase();
+    if (!isValidAssetId(normalized)) return null;
+    if (preferredExt) {
+      const direct = this.vaultAssetPath(normalized, preferredExt);
+      if (direct) {
+        try {
+          await fs.promises.access(direct);
+          return direct;
+        } catch {
+          // Fall through to directory scan
+        }
+      }
+    }
+    try {
+      const entries = await fs.promises.readdir(this.vaultDirectory);
+      for (const entry of entries) {
+        const dot = entry.lastIndexOf('.');
+        const stem = dot > 0 ? entry.slice(0, dot) : entry;
+        if (stem === normalized) return path.join(this.vaultDirectory, entry);
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
   public importVaultBuffer(data: Buffer, fileExt: string): string {
     if (data.byteLength === 0) {
       throw new ImageAssetError('unsupportedFormat', 'File is empty.');

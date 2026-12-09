@@ -1,6 +1,6 @@
 // Reference DAG backlinks, validation & O(V+E) linear cycle counter mirroring Summon/Engine/ReferenceGraph.swift 1:1.
 
-import { CARD_TYPE_META, Card, CardType, ContentSegment, compareCardsByTitleAndId } from './types';
+import { CARD_TYPE_META, Card, CardType, ContentSegment, cardDisplayTitle, compareCardsByTitleAndId } from './types';
 import { getOutgoingReferencedCardIds, isProseReferenceTarget } from './cardBehaviorRegistry';
 
 export interface BacklinkEntry {
@@ -129,16 +129,16 @@ export function validateReference(
     return { kind: 'missingTarget', targetId: targetCardId };
   }
   if (target.profileId !== profileId) {
-    return { kind: 'crossProfile', targetTitle: target.title };
+    return { kind: 'crossProfile', targetTitle: cardDisplayTitle(target) };
   }
   if (sourceCardId === targetCardId) {
     return { kind: 'selfReference' };
   }
   if (requireProseReferenceTarget && !isProseReferenceTarget(target.cardType)) {
-    return { kind: 'unsupportedTargetType', targetTitle: target.title, cardType: target.cardType };
+    return { kind: 'unsupportedTargetType', targetTitle: cardDisplayTitle(target), cardType: target.cardType };
   }
   if (canReach(targetCardId, sourceCardId, profileId, cardsById)) {
-    return { kind: 'circularReference', targetTitle: target.title };
+    return { kind: 'circularReference', targetTitle: cardDisplayTitle(target) };
   }
   return null;
 }

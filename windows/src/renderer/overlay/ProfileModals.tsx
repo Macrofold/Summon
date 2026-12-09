@@ -20,6 +20,7 @@ export const ProfileModals: React.FC = () => {
   const [newName, setNewName] = useState('');
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const cardCountsByProfile = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -255,15 +256,39 @@ export const ProfileModals: React.FC = () => {
                     >
                       <IconGlyph lucideName="Archive" size={14} />
                     </button>
-                    <button
-                      type="button"
-                      className="summon-icon-btn"
-                      title="Delete profile"
-                      disabled={profiles.length <= 1}
-                      onClick={() => void mutate({ type: 'deleteProfile', profileId: p.id })}
-                    >
-                      <IconGlyph lucideName="Trash2" size={14} />
-                    </button>
+                    {confirmDeleteId === p.id ? (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                        <button
+                          type="button"
+                          className="summon-btn danger"
+                          style={{ padding: '2px 7px', fontSize: 11 }}
+                          onClick={() => {
+                            setConfirmDeleteId(null);
+                            void mutate({ type: 'deleteProfile', profileId: p.id });
+                          }}
+                        >
+                          Delete
+                        </button>
+                        <button
+                          type="button"
+                          className="summon-btn"
+                          style={{ padding: '2px 6px', fontSize: 11 }}
+                          onClick={() => setConfirmDeleteId(null)}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        className="summon-icon-btn"
+                        title="Delete profile"
+                        disabled={profiles.length <= 1}
+                        onClick={() => setConfirmDeleteId(p.id)}
+                      >
+                        <IconGlyph lucideName="Trash2" size={14} />
+                      </button>
+                    )}
                   </>
                 )}
               </div>

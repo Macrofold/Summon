@@ -989,12 +989,13 @@ public final class SummonSQLiteStore {
         Set(try fetchUnreviewedConflicts().keys)
     }
 
-    /// Returns cardId -> most recent actorDeviceName for cards with an undismissed `conflict_backup`.
+    /// Returns cardId -> most recent actorDeviceName for live cards with an undismissed `conflict_backup`.
     public func fetchUnreviewedConflicts() throws -> [UUID: String] {
         let rows: [(UUID, String)] = try db.query("""
-            SELECT card_id, actor_device_name FROM card_revisions
-            WHERE revision_kind = 'conflict_backup' AND conflict_dismissed = 0
-            ORDER BY created_at_ms DESC;
+            SELECT r.card_id, r.actor_device_name FROM card_revisions r
+            INNER JOIN cards c ON c.id = r.card_id
+            WHERE r.revision_kind = 'conflict_backup' AND r.conflict_dismissed = 0
+            ORDER BY r.created_at_ms DESC;
             """) { stmt in
             let id = UUID(uuidString: SQLiteDatabase.columnString(stmt, index: 0) ?? "") ?? UUID()
             let device = SQLiteDatabase.columnString(stmt, index: 1) ?? "another computer"

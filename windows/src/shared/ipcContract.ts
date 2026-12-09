@@ -67,6 +67,35 @@ export type WorkspaceMutation =
       cardType: CardType;
       usableSize: { width: number; height: number };
       initialTitle?: string;
+      initialPatch?: Partial<
+        Pick<
+          Card,
+          | 'title'
+          | 'cardDescription'
+          | 'segments'
+          | 'labelMode'
+          | 'showTitleOnCard'
+          | 'symbolName'
+          | 'imageAssetId'
+          | 'terminalDirectory'
+          | 'terminalCommand'
+          | 'terminalShell'
+          | 'showMiniTerminalOnCard'
+          | 'browserURL'
+          | 'browserExpandedFrame'
+          | 'presets'
+          | 'typePayload'
+          | 'backgroundColorHex'
+          | 'foregroundColorHex'
+          | 'darkBackgroundColorHex'
+          | 'darkForegroundColorHex'
+          | 'colorPresetId'
+          | 'isDedicatedVisible'
+          | 'hasBeenDisplayedOnCanvas'
+          | 'frame'
+          | 'zIndex'
+        >
+      >;
     }
   | {
       type: 'updateCard';
@@ -294,6 +323,7 @@ export interface InspectImportResponse {
 export interface CommitImportResponse {
   ok: boolean;
   result?: ImportCommitResult;
+  planLimitViolation?: 'workspaces' | 'cards';
   error?: string;
 }
 
@@ -317,10 +347,12 @@ export const IPC_CHANNELS = {
   OVERLAY_SHOWN: 'overlay:shown',
   OVERLAY_HIDDEN: 'overlay:hidden',
   OVERLAY_PEEK_STATE_CHANGED: 'overlay:peekStateChanged',
+  OVERLAY_OPEN_CARD_EDITOR: 'overlay:openCardEditor',
   PIN_TOGGLE: 'pin:toggle',
   PIN_SET_OPACITY: 'pin:setOpacity',
   PIN_SET_CLICK_THROUGH: 'pin:setClickThrough',
   PIN_SET_HIDE_CAPTURE: 'pin:setHideCapture',
+  PIN_OPEN_IN_EDITOR: 'pin:openInEditor',
   SYSTEM_APPEARANCE_CHANGED: 'system:appearanceChanged',
 
   // Clipboard & Auto-Paste
@@ -348,6 +380,7 @@ export const IPC_CHANNELS = {
 
   // Browser Cards
   BROWSER_EXPAND: 'browser:expand',
+  BROWSER_BRING_TO_FRONT: 'browser:bringToFront',
   BROWSER_UPDATE_BOUNDS: 'browser:updateBounds',
   BROWSER_MINIMIZE: 'browser:minimize',
   BROWSER_CLOSE: 'browser:close',
@@ -379,6 +412,7 @@ export const IPC_CHANNELS = {
   // Personal Cloud Sync & Version History (SYN06)
   SYNC_GET_STATUS: 'sync:getStatus',
   SYNC_SIGN_IN: 'sync:signIn',
+  SYNC_CANCEL_SIGN_IN: 'sync:cancelSignIn',
   SYNC_SIGN_OUT: 'sync:signOut',
   SYNC_NOW: 'sync:syncNow',
   SYNC_RESEND_VERIFICATION: 'sync:resendVerification',
@@ -403,12 +437,15 @@ export const IPC_CHANNELS = {
   AI_GET_REGISTRY: 'ai:getRegistry',
   AI_REFRESH_REGISTRY: 'ai:refreshRegistry',
   AI_SAVE_API_KEY: 'ai:saveApiKey',
+  AI_TEST_BYOK_CONNECTION: 'ai:testByokConnection',
   AI_SET_ENDPOINTS: 'ai:setEndpoints',
   AI_LIST_WORKTREES: 'ai:listWorktrees',
   AI_REMOVE_WORKTREE: 'ai:removeWorktree',
   AI_TASK_GET_ALL_STATES: 'ai:taskGetAllStates',
   AI_TASK_START: 'ai:taskStart',
   AI_TASK_FOLLOW_UP: 'ai:taskFollowUp',
+  AI_TASK_RETRY_LAST_TURN: 'ai:taskRetryLastTurn',
+  AI_TASK_CLEAR_CONVERSATION: 'ai:taskClearConversation',
   AI_TASK_RESPOND_APPROVAL: 'ai:taskRespondApproval',
   AI_TASK_RESPOND_ALL_APPROVALS: 'ai:taskRespondAllApprovals',
   AI_TASK_STOP: 'ai:taskStop',
@@ -417,6 +454,11 @@ export const IPC_CHANNELS = {
   AI_TASK_SET_OPEN_WINDOW: 'ai:taskSetOpenWindow',
   AI_TASK_STATE_CHANGED: 'ai:taskStateChanged',
   AI_GET_RUNTIME_OUTPUTS: 'ai:getRuntimeOutputs',
+  AI_GIT_INSPECT_DIFF: 'ai:gitInspectDiff',
+  AI_GIT_DISCARD_FILE: 'ai:gitDiscardFile',
+  AI_DISCOVER_WORKSPACE: 'ai:discoverWorkspace',
+  AI_ATTACH_CLIPBOARD: 'ai:attachClipboard',
+  AI_REVEAL_PATH: 'ai:revealPath',
 
   // Wave 3 Workbench Cards (File Board & Launcher) (`EXP04`, `EXP06`)
   FILE_BOARD_PICK_FILES: 'fileBoard:pickFiles',
@@ -424,6 +466,7 @@ export const IPC_CHANNELS = {
   FILE_BOARD_PASTE_CLIPBOARD: 'fileBoard:pasteClipboard',
   FILE_BOARD_START_OUTWARD_DRAG: 'fileBoard:startOutwardDrag',
   FILE_BOARD_OPEN_ITEM: 'fileBoard:openItem',
+  FILE_BOARD_PREVIEW_ITEM: 'fileBoard:previewItem',
   LAUNCHER_EXECUTE: 'launcher:execute',
   PIN_UNPIN_ALL: 'pin:unpinAll',
 
@@ -499,6 +542,8 @@ export interface AIAgentRegistrySnapshotPayload {
     isCustom: boolean;
   }>;
   ollamaModels: string[];
+  ollamaProbeStatus?: 'not_checked' | 'connected' | 'connected_no_models' | 'unreachable';
+  ollamaStatusMessage?: string | null;
   ollamaBaseURL: string;
   customOpenAIBaseURL: string;
   configuredBYOKProviders: string[];
@@ -550,6 +595,42 @@ export interface AITaskRunStatePayload {
   lastCompletedMarkdown: string;
 }
 
+export interface AIGitChangedFile {
+  path: string;
+  statusCode: string;
+  additions: number;
+  deletions: number;
+  isUntracked: boolean;
+}
+
+export interface AIGitDiffSnapshot {
+  directory: string;
+  branchName: string | null;
+  files: AIGitChangedFile[];
+  diffByPath: Record<string, string>;
+  rawDiff: string;
+  isTruncated: boolean;
+}
+
+export interface AIWorkspaceSlashCommand {
+  name: string;
+  description: string;
+  source: 'built_in' | 'project' | 'global' | 'session';
+  promptBody?: string | null;
+}
+
+export interface AIWorkspaceDiscoveryResult {
+  isGitRepo: boolean;
+  branchName: string | null;
+  commands: AIWorkspaceSlashCommand[];
+  files: string[];
+}
+
+export type AIClipboardAttachmentResult =
+  | { kind: 'image'; filePath: string }
+  | { kind: 'text'; text: string }
+  | { kind: 'empty' };
+
 export interface ResolvedTerminalConfigResponse {
   effectiveDirectory: string;
   configuredPath: string;
@@ -581,10 +662,12 @@ export interface SummonPreloadAPI {
   onOverlayShown(listener: (payload: OverlayShownPayload) => void): () => void;
   onOverlayHidden(listener: () => void): () => void;
   onOverlayPeekStateChanged(listener: (payload: { peeking: boolean }) => void): () => void;
+  onOverlayOpenCardEditor(listener: (cardId: string) => void): () => void;
   pinToggle(cardId: string): Promise<{ ok: boolean; pinned?: boolean; error?: string }>;
   pinSetOpacity(cardId: string, opacity: number): Promise<void>;
   pinSetClickThrough(cardId: string, enabled: boolean): Promise<void>;
   pinSetHideCapture(cardId: string, hidden: boolean): Promise<void>;
+  pinOpenInEditor(cardId: string): Promise<void>;
   onSystemAppearanceChanged(listener: (payload: SystemAppearancePayload) => void): () => void;
 
   // Clipboard & Auto-Paste
@@ -612,6 +695,7 @@ export interface SummonPreloadAPI {
 
   // Browser Cards
   browserExpand(cardId: string, url: string, viewportRect: StoredRect): Promise<BrowserStateEvent>;
+  browserBringToFront(cardId: string): Promise<void>;
   browserUpdateBounds(cardId: string, viewportRect: StoredRect): Promise<void>;
   browserMinimize(cardId: string): Promise<void>;
   browserClose(cardId: string): Promise<void>;
@@ -643,6 +727,7 @@ export interface SummonPreloadAPI {
   // Personal Cloud Sync & Version History (SYN06)
   syncGetStatus(): Promise<WindowsSyncStatusSnapshot | null>;
   syncSignIn(): Promise<WindowsSyncStatusSnapshot | null>;
+  syncCancelSignIn(): Promise<void>;
   syncSignOut(): Promise<WindowsSyncStatusSnapshot | null>;
   syncNow(): Promise<WindowsSyncStatusSnapshot | null>;
   syncResendVerification(): Promise<{ ok: boolean; error?: string }>;
@@ -679,12 +764,19 @@ export interface SummonPreloadAPI {
   aiGetRegistry(): Promise<AIAgentRegistrySnapshotPayload>;
   aiRefreshRegistry(): Promise<AIAgentRegistrySnapshotPayload>;
   aiSaveApiKey(providerId: string, apiKey: string): Promise<boolean>;
-  aiSetEndpoints(opts: { ollamaBaseURL?: string; customOpenAIBaseURL?: string }): Promise<void>;
+  aiTestByokConnection(providerId: string): Promise<{ ok: boolean; message: string }>;
+  aiSetEndpoints(opts: { ollamaBaseURL?: string; customOpenAIBaseURL?: string }): Promise<{ ok: boolean; error?: string }>;
   aiListWorktrees(): Promise<string[]>;
   aiRemoveWorktree(worktreePath: string): Promise<{ ok: boolean; error?: string }>;
   aiTaskGetAllStates(): Promise<Record<string, AITaskRunStatePayload>>;
   aiTaskStart(cardId: string, resolvedPrompt: string): Promise<AITaskRunStatePayload | null>;
-  aiTaskFollowUp(cardId: string, text: string): Promise<AITaskRunStatePayload | null>;
+  aiTaskFollowUp(
+    cardId: string,
+    text: string,
+    opts?: { expandedPrompt?: string; attachedFilePaths?: string[] }
+  ): Promise<AITaskRunStatePayload | null>;
+  aiTaskRetryLastTurn(cardId: string): Promise<AITaskRunStatePayload | null>;
+  aiTaskClearConversation(cardId: string): Promise<AITaskRunStatePayload | null>;
   aiTaskRespondApproval(cardId: string, requestId: string, allow: boolean): Promise<void>;
   aiTaskRespondAllApprovals(cardId: string, allow: boolean): Promise<void>;
   aiTaskStop(cardId: string): Promise<void>;
@@ -701,6 +793,15 @@ export interface SummonPreloadAPI {
     terminalLinesByCardId: Record<string, string[]>;
     aiTaskOutputByCardId: Record<string, string>;
   }>;
+  aiGitInspectDiff(directory: string): Promise<AIGitDiffSnapshot | null>;
+  aiGitDiscardFile(
+    directory: string,
+    relativePath: string,
+    isUntracked: boolean
+  ): Promise<{ ok: boolean; error?: string }>;
+  aiDiscoverWorkspace(workingDirectory: string, sessionCommands?: string[]): Promise<AIWorkspaceDiscoveryResult>;
+  aiAttachClipboard(): Promise<AIClipboardAttachmentResult>;
+  aiRevealPath(dirPath: string): Promise<void>;
 
   // Wave 3 Workbench Cards (`EXP04`, `EXP06`)
   getPathForFile(file: File): string;
@@ -723,13 +824,17 @@ export interface SummonPreloadAPI {
       name: string;
     }>
   ): Promise<void>;
-  fileBoardOpenItem(item: {
-    mode: 'managed' | 'shortcut' | 'url';
-    assetSha256: string | null;
-    fileExt: string;
-    shortcutPath: string | null;
-    webUrl: string | null;
-  }): Promise<{ ok: boolean; error?: string }>;
+  fileBoardOpenItem(req: { cardId: string; itemId: string }): Promise<{ ok: boolean; error?: string }>;
+  fileBoardPreviewItem(req: { cardId: string; itemId: string }): Promise<{
+    ok: boolean;
+    kind?: 'image' | 'text' | 'pdf' | 'unsupported';
+    dataUrl?: string;
+    pdfBase64?: string;
+    text?: string;
+    truncated?: boolean;
+    byteSize?: number;
+    error?: string;
+  }>;
   launcherExecute(req: {
     kind: 'url' | 'open_target';
     target: string;

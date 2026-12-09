@@ -3,7 +3,7 @@
 // optional `@Card` linked pill with hover highlight, and 4-second undoable Reset (`↺`).
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Card, ChecklistItem, ChecklistPayload, newUpperUUID } from '../../../shared/types';
+import { Card, ChecklistItem, ChecklistPayload, cardDisplayTitle, newUpperUUID } from '../../../shared/types';
 import { IconGlyph } from '../../components/IconGlyph';
 import { InstantTooltip } from '../../components/InstantTooltip';
 import { useCanvasStore } from '../../store/useCanvasStore';
@@ -28,7 +28,8 @@ export const ChecklistCardBody: React.FC<ChecklistCardBodyProps> = ({ card }) =>
     let out = '';
     for (const item of payload.items) {
       if (item.linkedCardId) {
-        const title = s.cardsById[item.linkedCardId]?.title ?? '';
+        const target = s.cardsById[item.linkedCardId];
+        const title = target ? cardDisplayTitle(target) : '';
         out += `${item.linkedCardId}\x1f${title}\x1e`;
       }
     }

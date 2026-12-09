@@ -98,16 +98,18 @@ export const EdgeResizeOverlay: React.FC<EdgeResizeOverlayProps> = ({
       latestFrame: { ...frame },
     };
     // Subscribe to Shift ONLY while actively resizing so idle Shift presses trigger zero card re-renders.
+    // Snaps to the 16-pt grid by default; holding Shift disables snapping for free-form sizing.
     sess.unsubShift = useCanvasStore.subscribe((state, prev) => {
       if (state.shiftHeld === prev.shiftHeld || activeSessionRef.current !== sess) return;
       const dx = sess.lastPointerX - sess.startPointerX;
       const dy = sess.lastPointerY - sess.startPointerY;
       const { minSize: ms, usableSize: us, onResizePreview: preview, setActiveSnapGuide: setGuide } =
         latestPropsRef.current;
-      const next = resizedRect(sess.startFrame, sess.edge, { dx, dy }, ms, us, 8, state.shiftHeld);
+      const shouldSnap = !state.shiftHeld;
+      const next = resizedRect(sess.startFrame, sess.edge, { dx, dy }, ms, us, 8, shouldSnap);
       sess.latestFrame = next;
       preview(next);
-      setGuide(state.shiftHeld ? activeSnapGuidePoint(next, sess.edge) : null);
+      setGuide(shouldSnap ? activeSnapGuidePoint(next, sess.edge) : null);
     });
     activeSessionRef.current = sess;
   };
@@ -120,11 +122,11 @@ export const EdgeResizeOverlay: React.FC<EdgeResizeOverlayProps> = ({
     sess.lastPointerY = e.clientY;
     const dx = e.clientX - sess.startPointerX;
     const dy = e.clientY - sess.startPointerY;
-    const isShift = useCanvasStore.getState().shiftHeld || e.shiftKey;
-    const next = resizedRect(sess.startFrame, sess.edge, { dx, dy }, minSize, usableSize, 8, isShift);
+    const shouldSnap = !(useCanvasStore.getState().shiftHeld || e.shiftKey);
+    const next = resizedRect(sess.startFrame, sess.edge, { dx, dy }, minSize, usableSize, 8, shouldSnap);
     sess.latestFrame = next;
     onResizePreview(next);
-    setActiveSnapGuide(isShift ? activeSnapGuidePoint(next, sess.edge) : null);
+    setActiveSnapGuide(shouldSnap ? activeSnapGuidePoint(next, sess.edge) : null);
   };
 
   const endResize = (e: React.PointerEvent<HTMLDivElement>) => {

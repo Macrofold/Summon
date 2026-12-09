@@ -114,7 +114,7 @@ private struct ChecklistEditorRow: View {
     let onDelete: () -> Void
 
     var body: some View {
-        let linkedTitle = item.linkedCardId.flatMap { store.cardsById[$0]?.title }
+        let linkedTitle = item.linkedCardId.flatMap { store.cardsById[$0]?.displayTitle }
         HStack(spacing: 6) {
             Button(action: onToggleChecked) {
                 Image(systemName: item.isChecked ? "checkmark.square.fill" : "square")
@@ -131,7 +131,7 @@ private struct ChecklistEditorRow: View {
                 }
                 Divider()
                 ForEach(linkableCards) { candidate in
-                    Button("@\(candidate.title)") {
+                    Button("@\(candidate.displayTitle)") {
                         if let rejection = ReferenceGraph.validateReference(
                             from: card.id,
                             to: candidate.id,
@@ -593,11 +593,11 @@ private struct MacroEditorSection: View {
 
                 Menu("+ Pin/Unpin") {
                     ForEach(sameProfileCards) { c in
-                        Button("Pin \(c.title)") {
+                        Button("Pin \(c.displayTitle)") {
                             guard payload.steps.count < MacroExecutionEngine.maxFlattenedSteps else { return }
                             mutate { $0.steps.append(MacroStep(kind: .pinToggle, targetCardId: c.id, pinAction: .pin)) }
                         }
-                        Button("Unpin \(c.title)") {
+                        Button("Unpin \(c.displayTitle)") {
                             guard payload.steps.count < MacroExecutionEngine.maxFlattenedSteps else { return }
                             mutate { $0.steps.append(MacroStep(kind: .pinToggle, targetCardId: c.id, pinAction: .unpin)) }
                         }
@@ -760,11 +760,11 @@ private struct MacroEditorSection: View {
         switch step.kind {
         case .card:
             let c = step.targetCardId.flatMap { store.cardsById[$0] }
-            return c.map { "\($0.title) (\($0.cardType.displayName))" } ?? "Missing card"
+            return c.map { "\($0.displayTitle) (\($0.cardType.displayName))" } ?? "Missing card"
         case .delay:
             return "Wait"
         case .pinToggle:
-            let title = step.targetCardId.flatMap { store.cardsById[$0]?.title } ?? "Card"
+            let title = step.targetCardId.flatMap { store.cardsById[$0]?.displayTitle } ?? "Card"
             return "\(step.pinAction == .pin ? "Pin" : "Unpin") \(title)"
         case .switchProfile:
             let name = store.profiles.first(where: { $0.id == step.targetProfileId })?.name ?? "Profile"

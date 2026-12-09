@@ -11,11 +11,11 @@ enum NativePanelPresenter {
     static func runModal(_ panel: NSSavePanel, store: CanvasStore) -> NSApplication.ModalResponse {
         panel.level = .modalPanel
         let overlayWasVisible = store.isOverlayVisible
-        store.isPresentingAuxiliaryModal = true
+        store.beginAuxiliaryModal()
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
         let response = panel.runModal()
-        store.isPresentingAuxiliaryModal = false
+        store.endAuxiliaryModal()
         if overlayWasVisible {
             NSApp.windows.first(where: { $0 is OverlayPanel })?.makeKey()
         }
@@ -105,6 +105,7 @@ struct ExportWorkspaceSheet: View {
                         .font(.system(size: 11, weight: .semibold))
                 }
                 .buttonStyle(SummonGhostIconButtonStyle(size: 26))
+                .disabled(isExporting)
                 .accessibilityLabel("Close Export Options")
             }
 
@@ -137,9 +138,9 @@ struct ExportWorkspaceSheet: View {
 
                 Divider().overlay(theme.border)
 
-                Toggle("Omit label images (text-only JSON)", isOn: $options.omitImages)
+                Toggle("Omit label images & vault files (text-only JSON)", isOn: $options.omitImages)
                     .font(LumenFontRegistry.uiFont(size: 12.5, weight: .medium))
-                Text("Useful for compact Git diffs. Leave off to bundle custom card PNGs inside one portable .summon.json file.")
+                Text("Useful for compact Git diffs. Leave off to bundle custom card PNGs and Managed Vault attachments inside one portable .summon.json file.")
                     .font(LumenFontRegistry.uiFont(size: 11))
                     .foregroundStyle(theme.textSecondary)
                     .padding(.leading, 20)
@@ -203,6 +204,7 @@ struct ExportWorkspaceSheet: View {
         let chosenOptions = options
         let chosenScope = scope
         isExporting = true
+        store.isExchangeOperationBusy = true
 
         Task.detached(priority: .userInitiated) {
             do {
@@ -219,12 +221,14 @@ struct ExportWorkspaceSheet: View {
                 let filename = destinationURL.lastPathComponent
                 await MainActor.run {
                     isExporting = false
+                    store.isExchangeOperationBusy = false
                     onCompleted("Exported to \(filename)")
                     onDismiss()
                 }
             } catch {
                 await MainActor.run {
                     isExporting = false
+                    store.isExchangeOperationBusy = false
                     errorMessage = error.localizedDescription
                 }
             }
@@ -257,6 +261,9 @@ struct ImportPreviewSheet: View {
         self.onCompleted = onCompleted
         self.onDismiss = onDismiss
         _importCustomThemes = State(initialValue: payload.summary.customThemeCount > 0)
+        let hasSingleProfileTheme = !payload.summary.isWorkspaceScope
+            && payload.envelope.profiles.contains(where: { $0.themeSettings != nil })
+        _applyImportedActiveTheme = State(initialValue: hasSingleProfileTheme)
     }
 
     private var availableModes: [ImportMode] {
@@ -297,6 +304,7 @@ struct ImportPreviewSheet: View {
                         .frame(width: 24, height: 24)
                 }
                 .buttonStyle(.plain)
+                .disabled(isImporting)
                 .accessibilityLabel("Close Import Preview")
             }
 
@@ -459,13 +467,14 @@ struct ImportPreviewSheet: View {
                     }
 
                     // Theme Import Checkboxes
-                    if summary.customThemeCount > 0 || payload.envelope.appearance != nil {
+                    let hasProfileThemes = payload.envelope.profiles.contains(where: { $0.themeSettings != nil })
+                    if summary.customThemeCount > 0 || payload.envelope.appearance != nil || hasProfileThemes {
                         VStack(alignment: .leading, spacing: 6) {
                             if summary.customThemeCount > 0 {
                                 Toggle("Import Custom Themes into My Themes (\(summary.customThemeCount))", isOn: $importCustomThemes)
                                     .font(.system(size: 12))
                             }
-                            Toggle("Apply imported active theme", isOn: $applyImportedActiveTheme)
+                            Toggle(summary.isWorkspaceScope ? "Apply imported active theme" : "Preserve imported profile theme", isOn: $applyImportedActiveTheme)
                                 .font(.system(size: 12))
                         }
                         .padding(.top, 2)
@@ -536,6 +545,7 @@ struct ImportPreviewSheet: View {
             return
         }
         isImporting = true
+        store.isExchangeOperationBusy = true
 
         let embeddedAssets = payload.envelope.embeddedAssets
         let embeddedVaultAssets = payload.envelope.embeddedVaultAssets
@@ -556,6 +566,7 @@ struct ImportPreviewSheet: View {
                     let message = WorkspaceExchangeError.preImportBackupFailed(error.localizedDescription).localizedDescription
                     await MainActor.run {
                         isImporting = false
+                        store.isExchangeOperationBusy = false
                         errorMessage = message
                     }
                     return
@@ -578,10 +589,12 @@ struct ImportPreviewSheet: View {
                         preImportBackupAlreadySaved: needsPreImportBackup
                     )
                     isImporting = false
+                    store.isExchangeOperationBusy = false
                     onCompleted(result)
                     onDismiss()
                 } catch {
                     isImporting = false
+                    store.isExchangeOperationBusy = false
                     errorMessage = error.localizedDescription
                 }
             }

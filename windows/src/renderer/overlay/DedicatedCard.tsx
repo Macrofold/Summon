@@ -4,6 +4,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { formatWindowsAIProviderName } from '../../shared/aiHelpers';
 import { contrastingInkHex, hexToRgba, subtleBorderCss } from '../../shared/colorPalette';
 import {
   DRAG_THRESHOLD,
@@ -21,6 +22,7 @@ import {
   MIN_CARD_SIZE,
   MacroPayload,
   StoredRect,
+  cardDisplayTitle,
   truncateGraphemes,
 } from '../../shared/types';
 import { IconGlyph } from '../components/IconGlyph';
@@ -65,7 +67,8 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
       let out = '';
       for (const seg of cur.segments) {
         if (seg.type === 'reference') {
-          const title = s.cardsById[seg.reference.targetCardId]?.title ?? '';
+          const target = s.cardsById[seg.reference.targetCardId];
+          const title = target ? cardDisplayTitle(target) : '';
           out += `${seg.reference.targetCardId}\x1f${title}\x1e`;
         }
       }
@@ -76,7 +79,8 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
       let out = '';
       for (const seg of segs) {
         if (seg.type === 'reference') {
-          const title = s.cardsById[seg.reference.targetCardId]?.title ?? '';
+          const target = s.cardsById[seg.reference.targetCardId];
+          const title = target ? cardDisplayTitle(target) : '';
           out += `${seg.reference.targetCardId}\x1f${title}\x1e`;
         }
       }
@@ -87,7 +91,8 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
       let out = '';
       for (const step of steps) {
         if (step.targetCardId) {
-          const title = s.cardsById[step.targetCardId]?.title ?? '';
+          const target = s.cardsById[step.targetCardId];
+          const title = target ? cardDisplayTitle(target) : '';
           out += `${step.targetCardId}\x1f${title}\x1e`;
         }
       }
@@ -156,6 +161,7 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
   const cardElRef = useRef<HTMLDivElement | null>(null);
   const [liveFrame, setLiveFrame] = useState<StoredRect | null>(null);
   const [isCardHovering, setIsCardHovering] = useState(false);
+  const [isWellHovering, setIsWellHovering] = useState(false);
   const [editingTitleInline, setEditingTitleInline] = useState(false);
   const [inlineTitleDraft, setInlineTitleDraft] = useState('');
   const [titleHovered, setTitleHovered] = useState(false);
@@ -176,6 +182,7 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
     width: number;
     height: number;
     hasCrossedThreshold: boolean;
+    activateMode: 'none' | 'primary' | 'editor';
     latestFrame: StoredRect;
   } | null>(null);
 
@@ -255,15 +262,36 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
     aiBadge === 'running' ||
     aiBadge === 'needsInput';
 
+  const showMiniTerminal = card.cardType === 'terminal' && card.showMiniTerminalOnCard && activeFrame.height >= 120;
+  const showInlineScratchpad = card.cardType === 'scratchpad' && activeFrame.width >= 160 && activeFrame.height >= 100;
+  const showInlineChecklist = card.cardType === 'checklist' && activeFrame.width >= 160 && activeFrame.height >= 100;
+  const showInlineFileBoard = card.cardType === 'file_board' && activeFrame.width >= 170 && activeFrame.height >= 110;
+  const showCompactHeaderTitle = showMiniTerminal || showInlineScratchpad || showInlineChecklist || showInlineFileBoard;
+  const useLumenStructuredFace =
+    !showCompactHeaderTitle &&
+    (card.labelMode === 'text' || card.showTitleOnCard) &&
+    activeFrame.width >= 164 &&
+    activeFrame.height >= 96;
+
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     focusSurface({ kind: 'card', cardId: card.id });
     if (e.button !== 0) return;
-    if ((e.target as HTMLElement).closest('button, input, textarea, [data-resize-edge], .summon-xterm-host')) {
+    const target = e.target as HTMLElement;
+    if (target.closest('button, input, textarea, [data-resize-edge], .summon-xterm-host')) {
       return;
     }
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
-    void mutate({ type: 'bringCardToFront', cardId: card.id });
+
+    // Structured & inline cards ONLY fire primary action when clicking inside their explicit preview well;
+    // clicking card edges, header, or whitespace only focuses/selects or drags!
+    const wellEl = target.closest('[data-card-action-well]') as HTMLElement | null;
+    let activateMode: 'none' | 'primary' | 'editor' = 'none';
+    if (wellEl) {
+      activateMode = wellEl.dataset.cardActionWell === 'editor' ? 'editor' : 'primary';
+    } else if (!useLumenStructuredFace && !showCompactHeaderTitle) {
+      activateMode = 'primary';
+    }
 
     dragRef.current = {
       pointerId: e.pointerId,
@@ -276,26 +304,29 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
       width: adapted.width,
       height: adapted.height,
       hasCrossedThreshold: false,
+      activateMode,
       latestFrame: { ...adapted },
     };
 
     // Subscribe to Shift ONLY while actively dragging so pressing Shift never re-renders 150 idle cards!
+    // Snaps to the 16-pt grid by default; holding Shift disables snapping for free placement.
     stopShiftSubscription();
     shiftUnsubRef.current = useCanvasStore.subscribe((state, prev) => {
       if (state.shiftHeld === prev.shiftHeld) return;
       const drag = dragRef.current;
       if (!drag || !drag.hasCrossedThreshold) return;
+      const shouldSnap = !state.shiftHeld;
       const rawOrigin = {
         x: drag.originX + (drag.lastX - drag.startX),
         y: drag.originY + (drag.lastY - drag.startY),
       };
-      const clamped = clampedSnappedOrigin(rawOrigin, { width: drag.width, height: drag.height }, state.usableSize, state.shiftHeld);
+      const clamped = clampedSnappedOrigin(rawOrigin, { width: drag.width, height: drag.height }, state.usableSize, shouldSnap);
       const next: StoredRect = { x: clamped.x, y: clamped.y, width: drag.width, height: drag.height };
       drag.latestFrame = next;
       if (cardElRef.current) {
         cardElRef.current.style.transform = `translate3d(${next.x}px, ${next.y}px, 0)`;
       }
-      setActiveSnapGuide(state.shiftHeld ? { x: next.x, y: next.y } : null);
+      setActiveSnapGuide(shouldSnap ? { x: next.x, y: next.y } : null);
     });
   };
 
@@ -318,6 +349,7 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
     if (!drag.hasCrossedThreshold) {
       if (Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
       drag.hasCrossedThreshold = true;
+      setIsWellHovering(false);
       setHoveredCardId(null);
       if (cardElRef.current) {
         cardElRef.current.classList.add('is-dragging');
@@ -325,16 +357,16 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
       }
     }
 
-    const isShift = useCanvasStore.getState().shiftHeld || e.shiftKey;
+    const shouldSnap = !(useCanvasStore.getState().shiftHeld || e.shiftKey);
     const rawOrigin = { x: drag.originX + dx, y: drag.originY + dy };
-    const clamped = clampedSnappedOrigin(rawOrigin, { width: drag.width, height: drag.height }, usableSize, isShift);
+    const clamped = clampedSnappedOrigin(rawOrigin, { width: drag.width, height: drag.height }, usableSize, shouldSnap);
     const next: StoredRect = { x: clamped.x, y: clamped.y, width: drag.width, height: drag.height };
     drag.latestFrame = next;
     // GPU-only DOM transform during drag (0 React reconciliations per pixel!)
     if (cardElRef.current) {
       cardElRef.current.style.transform = `translate3d(${next.x}px, ${next.y}px, 0)`;
     }
-    setActiveSnapGuide(isShift ? { x: next.x, y: next.y } : null);
+    setActiveSnapGuide(shouldSnap ? { x: next.x, y: next.y } : null);
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -357,7 +389,9 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
       pendingCommitFrameRef.current = committed;
       setLiveFrame(committed);
       void mutate({ type: 'updateCard', cardId: card.id, patch: { frame: committed } });
-    } else {
+    } else if (drag.activateMode === 'editor') {
+      openCardEditor(card.id);
+    } else if (drag.activateMode === 'primary') {
       void activateCard(card.id, { skipAutoPaste: e.altKey });
     }
   };
@@ -379,11 +413,6 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
     }
   };
 
-  const showMiniTerminal = card.cardType === 'terminal' && card.showMiniTerminalOnCard && activeFrame.height >= 120;
-  const showInlineScratchpad = card.cardType === 'scratchpad' && activeFrame.width >= 160 && activeFrame.height >= 100;
-  const showInlineChecklist = card.cardType === 'checklist' && activeFrame.width >= 160 && activeFrame.height >= 100;
-  const showInlineFileBoard = card.cardType === 'file_board' && activeFrame.width >= 170 && activeFrame.height >= 110;
-  const showCompactHeaderTitle = showMiniTerminal || showInlineScratchpad || showInlineChecklist || showInlineFileBoard;
   const displayTitle = truncateGraphemes(card.title, 32);
   const resolvedColors = resolveCardColorsForTheme(card, resolvedTheme);
   const isDefaultSurface = usesThemeDefaultSurface(card);
@@ -404,11 +433,11 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
       ? ((card.typePayload as { providerId?: string } | null)?.providerId ?? null)
       : null;
 
-  const useLumenStructuredFace =
-    !showCompactHeaderTitle &&
-    (card.labelMode === 'text' || card.showTitleOnCard) &&
-    activeFrame.width >= 164 &&
-    activeFrame.height >= 96;
+  const friendlyAIModelChip = (modelId?: string, providerId?: string): string => {
+    const m = (modelId ?? '').trim();
+    if (m && m.toLowerCase() !== 'default') return m;
+    return providerId ? formatWindowsAIProviderName(providerId) : 'AI';
+  };
 
   const renderSegmentExcerpt = (segs: readonly ContentSegment[]) =>
     segs
@@ -432,11 +461,82 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
   const commitInlineTitle = () => {
     setEditingTitleInline(false);
     const trimmed = inlineTitleDraft.trim();
-    const optional = card.cardType === 'scratchpad' || card.cardType === 'checklist' || card.cardType === 'file_board';
-    if (!optional && !trimmed) return;
     if (trimmed !== card.title) {
       void mutate({ type: 'updateCard', cardId: card.id, patch: { title: trimmed } });
     }
+  };
+
+  const hasTitleText = card.title.trim().length > 0;
+
+  const renderInteractiveActionWell = (
+    opts: {
+      icon: string;
+      label: string;
+      mode?: 'primary' | 'editor';
+    },
+    content: React.ReactNode
+  ) => {
+    const showBadge = isWellHovering && !dragRef.current && !editingTitleInline;
+    return (
+      <div
+        data-card-action-well={opts.mode ?? 'primary'}
+        onMouseEnter={() => setIsWellHovering(true)}
+        onMouseLeave={() => setIsWellHovering(false)}
+        style={{
+          position: 'relative',
+          borderRadius: 'var(--radius-well, 8px)',
+          cursor: 'pointer',
+          outline: showBadge ? '1.2px solid var(--icon-accent, var(--accent))' : '1.2px solid transparent',
+          flex: 1,
+          minHeight: 0,
+          display: 'flex',
+          flexDirection: 'column',
+        }}
+      >
+        <div
+          style={{
+            flex: 1,
+            minHeight: 0,
+            display: 'flex',
+            flexDirection: 'column',
+            opacity: showBadge ? 0.55 : 1,
+          }}
+        >
+          {content}
+        </div>
+        {showBadge && (
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              pointerEvents: 'none',
+              zIndex: 4,
+            }}
+          >
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                padding: '5px 11px',
+                borderRadius: 'var(--radius-control, 8px)',
+                background: 'var(--accent)',
+                color: 'var(--accent-text, #FFFFFF)',
+                fontSize: 11.5,
+                fontWeight: 600,
+                boxShadow: '0 6px 16px rgba(14,15,18,0.28)',
+              }}
+            >
+              <IconGlyph lucideName={opts.icon} size={12} />
+              {opts.label}
+            </span>
+          </div>
+        )}
+      </div>
+    );
   };
 
   return (
@@ -452,7 +552,7 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
         background: resolvedColors.backgroundHex,
         color: resolvedColors.foregroundHex,
         border: isFocusedSurface ? '1.5px solid var(--icon-accent, var(--accent))' : `1px solid ${borderCss}`,
-        cursor: 'pointer',
+        cursor: useLumenStructuredFace || showCompactHeaderTitle ? 'default' : 'pointer',
         ...(isDefaultSurface
           ? {}
           : ({
@@ -466,11 +566,8 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
       }}
       onPointerDownCapture={() => {
         focusSurface({ kind: 'card', cardId: card.id });
-        const allCards = useCanvasStore.getState().cardsById;
-        const needsFront = Object.values(allCards).some(
-          (other) => other.profileId === card.profileId && other.id !== card.id && other.zIndex >= card.zIndex
-        );
-        if (needsFront) {
+        const topZ = useCanvasStore.getState().topZByProfile[card.profileId];
+        if (!topZ || card.zIndex < topZ.maxZ || topZ.soleTopCardId !== card.id) {
           void mutate({ type: 'bringCardToFront', cardId: card.id });
         }
       }}
@@ -495,6 +592,7 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
       }}
       onMouseLeave={() => {
         setIsCardHovering(false);
+        setIsWellHovering(false);
         if (cardElRef.current) {
           cardElRef.current.style.setProperty('--sheen-active', '0');
         }
@@ -522,11 +620,7 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
             minWidth: 0,
           }}
         >
-          {isLiveRunning ? (
-            <InstantTooltip label={termState?.processName || 'Live session'}>
-              <span className="live-status-dot" />
-            </InstantTooltip>
-          ) : aiProviderId ? (
+          {aiProviderId ? (
             <PlatformBrandBadge providerId={aiProviderId} size={14} />
           ) : (
             <IconGlyph
@@ -535,6 +629,11 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
               size={12.5}
               style={{ color: iconAccentColor, flexShrink: 0 }}
             />
+          )}
+          {isLiveRunning && (
+            <InstantTooltip label={termState?.processName || 'Live session'}>
+              <span className="live-status-dot" />
+            </InstantTooltip>
           )}
           {!showCompactHeaderTitle && activeFrame.width >= 132 && (
             <span
@@ -552,6 +651,35 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
             >
               {CARD_TYPE_META[card.cardType].displayName}
             </span>
+          )}
+          {!showCompactHeaderTitle && !hasTitleText && !editingTitleInline && isCardHovering && activeFrame.width >= 180 && (
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                setInlineTitleDraft(card.title);
+                setEditingTitleInline(true);
+              }}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 3,
+                padding: '1px 6px',
+                borderRadius: 999,
+                border: `1px solid ${borderCss}`,
+                background: wellBg,
+                color: resolvedColors.foregroundHex,
+                opacity: 0.78,
+                fontSize: 10,
+                fontWeight: 500,
+                cursor: 'pointer',
+                flexShrink: 0,
+              }}
+            >
+              <IconGlyph lucideName="Pencil" size={9} />
+              Add title
+            </button>
           )}
           {showCompactHeaderTitle &&
             (editingTitleInline ? (
@@ -574,7 +702,7 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
                 style={{
                   fontSize: 12,
                   fontWeight: 600,
-                  width: Math.max(80, activeFrame.width - 96),
+                  width: Math.max(76, activeFrame.width - 110),
                   background: 'rgba(128,128,128,0.16)',
                   color: 'inherit',
                   border: '1px solid var(--accent)',
@@ -582,7 +710,7 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
                   padding: '0 4px',
                 }}
               />
-            ) : (
+            ) : hasTitleText ? (
               <div
                 onMouseEnter={() => setTitleHovered(true)}
                 onMouseLeave={() => setTitleHovered(false)}
@@ -601,12 +729,11 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
                     overflow: 'hidden',
                     textOverflow: 'ellipsis',
                     whiteSpace: 'nowrap',
-                    opacity: displayTitle ? 1 : 0.45,
                   }}
                 >
-                  {displayTitle || 'Add title…'}
+                  {displayTitle}
                 </span>
-                {titleHovered && (
+                {(titleHovered || isCardHovering) && (
                   <InstantTooltip label="Rename card">
                     <button
                       type="button"
@@ -624,6 +751,48 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
                   </InstantTooltip>
                 )}
               </div>
+            ) : isCardHovering ? (
+              <button
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setInlineTitleDraft('');
+                  setEditingTitleInline(true);
+                }}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 3,
+                  padding: '1px 6px',
+                  borderRadius: 999,
+                  border: `1px solid ${borderCss}`,
+                  background: wellBg,
+                  color: resolvedColors.foregroundHex,
+                  opacity: 0.78,
+                  fontSize: 10,
+                  fontWeight: 500,
+                  cursor: 'pointer',
+                  flexShrink: 0,
+                }}
+              >
+                <IconGlyph lucideName="Pencil" size={9} />
+                Add title
+              </button>
+            ) : (
+              <span
+                style={{
+                  fontFamily: 'var(--font-mono)',
+                  fontSize: 9.5,
+                  fontWeight: 600,
+                  letterSpacing: '0.06em',
+                  textTransform: 'uppercase',
+                  opacity: 0.62,
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {CARD_TYPE_META[card.cardType].displayName}
+              </span>
             ))}
         </div>
 
@@ -632,8 +801,8 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
             display: 'flex',
             alignItems: 'center',
             gap: 2,
-            opacity: isCardHovering || isFocusedSurface ? 1 : 0.42,
-            transition: 'opacity 110ms ease',
+            opacity: isCardHovering || isFocusedSurface ? 1 : 0,
+            pointerEvents: isCardHovering || isFocusedSurface ? 'auto' : 'none',
           }}
         >
           <InstantTooltip label={`Pin ${card.title ? `“${card.title}”` : 'card'} as floating window`}>
@@ -662,7 +831,7 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
               }}
               style={{ width: 22, height: 22, color: resolvedColors.foregroundHex }}
             >
-              <IconGlyph lucideName="Pencil" size={12} />
+              <IconGlyph lucideName="SlidersHorizontal" size={12} />
             </button>
           </InstantTooltip>
         </div>
@@ -695,7 +864,7 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
             overflow: 'hidden',
           }}
         >
-          {isCardHovering && !dragRef.current && !editingTitleInline && (
+          {!useLumenStructuredFace && isCardHovering && !dragRef.current && !editingTitleInline && (
             <div
               style={{
                 position: 'absolute',
@@ -715,8 +884,8 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
                   gap: 5,
                   padding: '4px 10px',
                   borderRadius: 999,
-                  background: '#0E0F12',
-                  color: '#FFFFFF',
+                  background: 'var(--accent)',
+                  color: 'var(--accent-text, #FFFFFF)',
                   border: '1px solid rgba(255,255,255,0.16)',
                   fontSize: 11,
                   fontWeight: 600,
@@ -742,6 +911,8 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
                     ? 'Open'
                     : card.cardType === 'ai_chat'
                     ? 'Chat'
+                    : card.cardType === 'launcher'
+                    ? 'Launch'
                     : 'Run')}
               </span>
             </div>
@@ -749,59 +920,130 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
 
           {useLumenStructuredFace ? (
             <>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-                {card.labelMode === 'image' && imageDataUrl ? (
-                  <img
-                    src={imageDataUrl}
-                    alt=""
-                    draggable={false}
-                    style={{ width: 18, height: 18, borderRadius: 4, objectFit: 'cover', flexShrink: 0 }}
-                  />
-                ) : card.labelMode === 'icon' ? (
-                  <IconGlyph
-                    symbolName={card.symbolName}
-                    fallbackCardType={card.cardType}
-                    size={15}
-                    style={{ color: iconAccentColor, flexShrink: 0 }}
-                  />
-                ) : null}
-                <div
-                  style={{
-                    fontFamily: 'var(--font-title)',
-                    fontWeight: 'var(--title-weight, 600)' as unknown as number,
-                    fontSize: 14,
-                    lineHeight: 1.24,
-                    letterSpacing: '-0.01em',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                    flex: 1,
-                  }}
-                >
-                  {displayTitle}
-                </div>
-              </div>
+              {(hasTitleText || editingTitleInline || (card.labelMode === 'image' && imageDataUrl) || card.labelMode === 'icon') && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                  {card.labelMode === 'image' && imageDataUrl ? (
+                    <img
+                      src={imageDataUrl}
+                      alt=""
+                      draggable={false}
+                      style={{ width: 18, height: 18, borderRadius: 4, objectFit: 'cover', flexShrink: 0 }}
+                    />
+                  ) : card.labelMode === 'icon' ? (
+                    <IconGlyph
+                      symbolName={card.symbolName}
+                      fallbackCardType={card.cardType}
+                      size={15}
+                      style={{ color: iconAccentColor, flexShrink: 0 }}
+                    />
+                  ) : null}
 
-              {/* Type-specific structured Lumen preview well */}
+                  {editingTitleInline ? (
+                    <input
+                      type="text"
+                      autoFocus
+                      value={inlineTitleDraft}
+                      placeholder="Add title…"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onChange={(e) => setInlineTitleDraft(e.target.value)}
+                      onBlur={commitInlineTitle}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.stopPropagation();
+                          commitInlineTitle();
+                        } else if (e.key === 'Escape') {
+                          e.stopPropagation();
+                          setEditingTitleInline(false);
+                        }
+                      }}
+                      style={{
+                        flex: 1,
+                        minWidth: 64,
+                        fontFamily: 'var(--font-title)',
+                        fontWeight: 600,
+                        fontSize: 13.5,
+                        background: 'rgba(128,128,128,0.16)',
+                        color: 'inherit',
+                        border: '1px solid var(--accent)',
+                        borderRadius: 5,
+                        padding: '1px 6px',
+                      }}
+                    />
+                  ) : hasTitleText ? (
+                    <div
+                      onMouseEnter={() => setTitleHovered(true)}
+                      onMouseLeave={() => setTitleHovered(false)}
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                        setInlineTitleDraft(card.title);
+                        setEditingTitleInline(true);
+                      }}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: 4, minWidth: 0, maxWidth: '100%' }}
+                    >
+                      <div
+                        style={{
+                          fontFamily: 'var(--font-title)',
+                          fontWeight: 'var(--title-weight, 600)' as unknown as number,
+                          fontSize: 14,
+                          lineHeight: 1.24,
+                          letterSpacing: '-0.01em',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {displayTitle}
+                      </div>
+                      {(titleHovered || isCardHovering) && (
+                        <InstantTooltip label="Rename title">
+                          <button
+                            type="button"
+                            className="summon-icon-btn"
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setInlineTitleDraft(card.title);
+                              setEditingTitleInline(true);
+                            }}
+                            style={{ width: 17, height: 17, padding: 0, color: resolvedColors.foregroundHex, flexShrink: 0 }}
+                          >
+                            <IconGlyph lucideName="Pencil" size={9.5} />
+                          </button>
+                        </InstantTooltip>
+                      )}
+                    </div>
+                  ) : null}
+                </div>
+              )}
+
+              {/* Type-specific structured Lumen preview well (ONLY this inset box triggers the card's primary action!) */}
               {card.cardType === 'snippet' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 5, flex: 1, minHeight: 0 }}>
-                  <div
-                    style={{
-                      borderRadius: 'var(--radius-well, 8px)',
-                      border: `1px solid ${borderCss}`,
-                      background: wellBg,
-                      padding: '6px 8px',
-                      fontSize: 11.5,
-                      lineHeight: 1.38,
-                      opacity: snippetSummary.excerpt ? 0.84 : 0.48,
-                      overflow: 'hidden',
-                      display: '-webkit-box',
-                      WebkitLineClamp: activeFrame.height >= 164 ? 3 : 2,
-                      WebkitBoxOrient: 'vertical',
-                    }}
-                  >
-                    {snippetSummary.excerpt || card.cardDescription || 'Click to copy snippet'}
-                  </div>
+                  {renderInteractiveActionWell(
+                    {
+                      icon: snippetSummary.excerpt ? 'Copy' : 'Pencil',
+                      label: snippetSummary.excerpt ? 'Copy' : 'Add Text',
+                      mode: snippetSummary.excerpt ? 'primary' : 'editor',
+                    },
+                    <div
+                      style={{
+                        flex: 1,
+                        borderRadius: 'var(--radius-well, 8px)',
+                        border: `1px solid ${borderCss}`,
+                        background: wellBg,
+                        padding: '7px 9px',
+                        fontSize: 11.5,
+                        lineHeight: 1.38,
+                        opacity: snippetSummary.excerpt ? 0.86 : 0.5,
+                        overflow: 'hidden',
+                        display: '-webkit-box',
+                        WebkitLineClamp: activeFrame.height >= 164 ? 3 : 2,
+                        WebkitBoxOrient: 'vertical',
+                      }}
+                    >
+                      {snippetSummary.excerpt || 'Click to add snippet text…'}
+                    </div>
+                  )}
                   {(snippetSummary.tokens.length > 0 || (card.presets && card.presets.length > 0)) && (
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, alignItems: 'center' }}>
                       {snippetSummary.tokens.map((tok) => (
@@ -819,69 +1061,79 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
                 </div>
               )}
 
-              {card.cardType === 'terminal' && (
-                <div className="summon-term-well" style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1, minHeight: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, overflow: 'hidden' }}>
-                    <span style={{ color: 'var(--term-prompt)', fontWeight: 700 }}>$</span>
-                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {card.terminalCommand.trim() || 'Open terminal shell'}
+              {card.cardType === 'terminal' &&
+                renderInteractiveActionWell(
+                  {
+                    icon: isLiveRunning ? 'Terminal' : 'Play',
+                    label: isLiveRunning ? 'Open' : 'Run',
+                  },
+                  <div className="summon-term-well" style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1, minHeight: 0 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, overflow: 'hidden' }}>
+                      <span style={{ color: 'var(--term-prompt)', fontWeight: 700 }}>$</span>
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {card.terminalCommand.trim() || 'Open terminal shell'}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 10, color: 'var(--term-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {termState?.running && termState.processName
+                        ? `Running: ${termState.processName}`
+                        : card.terminalDirectory.trim() || '~'}
+                    </div>
+                  </div>
+                )}
+
+              {card.cardType === 'browser' && (() => {
+                const hasUrl = card.browserURL.trim().length > 0;
+                return renderInteractiveActionWell(
+                  { icon: hasUrl ? 'Globe' : 'Pencil', label: hasUrl ? 'Open' : 'Add URL', mode: hasUrl ? 'primary' : 'editor' },
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      padding: '7px 10px',
+                      borderRadius: 'var(--radius-well, 8px)',
+                      border: `1px solid ${borderCss}`,
+                      background: wellBg,
+                      fontSize: 11.5,
+                    }}
+                  >
+                    <IconGlyph lucideName="Globe" size={12} style={{ color: iconAccentColor, flexShrink: 0 }} />
+                    <span style={{ fontFamily: 'var(--font-mono)', fontSize: 10.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', opacity: hasUrl ? 0.85 : 0.5 }}>
+                      {hasUrl ? shortUrl(card.browserURL) : 'Click to add URL…'}
                     </span>
                   </div>
-                  <div style={{ fontSize: 10, color: 'var(--term-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {termState?.running && termState.processName
-                      ? `Running: ${termState.processName}`
-                      : card.terminalDirectory.trim() || '~'}
-                  </div>
-                </div>
-              )}
-
-              {card.cardType === 'browser' && (
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    padding: '6px 10px',
-                    borderRadius: 999,
-                    border: `1px solid ${borderCss}`,
-                    background: wellBg,
-                    fontSize: 11.5,
-                  }}
-                >
-                  <IconGlyph lucideName="Globe" size={12} style={{ color: iconAccentColor, flexShrink: 0 }} />
-                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: 10.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', opacity: 0.85 }}>
-                    {shortUrl(card.browserURL)}
-                  </span>
-                </div>
-              )}
+                );
+              })()}
 
               {card.cardType === 'ai_task' && (() => {
                 const payload = (card.typePayload as AITaskPayload | null) ?? null;
                 const excerpt = payload ? renderSegmentExcerpt(payload.promptSegments) : '';
-                return (
+                return renderInteractiveActionWell(
+                  {
+                    icon: isLiveRunning ? 'Sparkles' : 'Play',
+                    label: isLiveRunning ? 'Open' : 'Run',
+                  },
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 5, flex: 1, minHeight: 0 }}>
                     <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                      <span className="summon-tag-pill">{payload?.modelId || payload?.providerId || 'AI Task'}</span>
+                      <span className="summon-tag-pill">{friendlyAIModelChip(payload?.modelId, payload?.providerId)}</span>
                       {payload?.worktreeMode === 'isolated_worktree' && (
                         <span className="summon-dashed-token">Worktree</span>
                       )}
                     </div>
                     <div
                       style={{
+                        flex: 1,
                         borderRadius: 'var(--radius-well, 8px)',
                         border: `1px solid ${borderCss}`,
                         background: wellBg,
-                        padding: '6px 8px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 6,
+                        padding: '7px 9px',
                       }}
                     >
                       <span
                         style={{
-                          flex: 1,
                           fontSize: 11.5,
-                          opacity: excerpt ? 0.82 : 0.5,
+                          opacity: excerpt ? 0.84 : 0.5,
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
                           display: '-webkit-box',
@@ -891,21 +1143,6 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
                       >
                         {excerpt || card.cardDescription || 'Run AI task…'}
                       </span>
-                      <span
-                        style={{
-                          width: 22,
-                          height: 22,
-                          borderRadius: 999,
-                          background: 'var(--accent)',
-                          color: 'var(--accent-text)',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          flexShrink: 0,
-                        }}
-                      >
-                        <IconGlyph lucideName="Play" size={10} />
-                      </span>
                     </div>
                   </div>
                 );
@@ -913,10 +1150,11 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
 
               {card.cardType === 'ai_chat' && (() => {
                 const payload = (card.typePayload as AIChatPayload | null) ?? null;
-                return (
+                return renderInteractiveActionWell(
+                  { icon: 'MessageSquare', label: 'Chat' },
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 5, flex: 1, minHeight: 0 }}>
                     <span className="summon-tag-pill" style={{ alignSelf: 'flex-start' }}>
-                      {payload?.modelId || payload?.providerId || 'AI Chat'}
+                      {friendlyAIModelChip(payload?.modelId, payload?.providerId)}
                     </span>
                     {payload?.initialPrompt?.trim() && (
                       <div
@@ -941,7 +1179,7 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
                         borderRadius: 8,
                         border: `1px solid ${borderCss}`,
                         background: wellBg,
-                        padding: '5px 8px',
+                        padding: '6px 9px',
                         fontSize: 11,
                         opacity: 0.78,
                         overflow: 'hidden',
@@ -957,13 +1195,19 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
 
               {card.cardType === 'launcher' && (() => {
                 const payload = (card.typePayload as LauncherPayload | null) ?? null;
-                return (
+                const hasTarget = Boolean(payload?.target?.trim());
+                return renderInteractiveActionWell(
+                  {
+                    icon: hasTarget ? 'Play' : 'SlidersHorizontal',
+                    label: hasTarget ? 'Launch' : 'Configure',
+                    mode: hasTarget ? 'primary' : 'editor',
+                  },
                   <div
                     style={{
                       display: 'flex',
                       alignItems: 'center',
                       gap: 7,
-                      padding: '7px 9px',
+                      padding: '8px 10px',
                       borderRadius: 'var(--radius-well, 8px)',
                       border: `1px solid ${borderCss}`,
                       background: wellBg,
@@ -976,7 +1220,7 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
                       style={{ color: iconAccentColor, flexShrink: 0 }}
                     />
                     <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 500 }}>
-                      {payload?.target?.trim() || 'Configure target'}
+                      {payload?.target?.trim() || 'Click to configure target…'}
                     </span>
                   </div>
                 );
@@ -985,57 +1229,119 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
               {card.cardType === 'macro' && (() => {
                 const steps = (card.typePayload as MacroPayload | null)?.steps ?? [];
                 const visible = steps.slice(0, activeFrame.height >= 165 ? 3 : 2);
-                return (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1, minHeight: 0 }}>
-                    {visible.map((step, i) => (
-                      <div key={step.id} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11 }}>
-                        <span
-                          style={{
-                            width: 15,
-                            height: 15,
-                            borderRadius: 999,
-                            background: iconAccentColor,
-                            color: iconAccentInkColor,
-                            fontFamily: 'var(--font-mono)',
-                            fontSize: 9,
-                            fontWeight: 700,
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            flexShrink: 0,
-                          }}
-                        >
-                          {i + 1}
-                        </span>
-                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', opacity: 0.85 }}>
-                          {step.targetCardId
-                            ? referencedTitleById[step.targetCardId] ?? 'Card step'
-                            : step.kind === 'delay'
-                              ? `Wait ${step.delaySeconds}s`
-                              : step.kind}
-                        </span>
-                      </div>
-                    ))}
-                    {steps.length > 0 && activeFrame.height >= 142 && (
-                      <div
-                        style={{
-                          marginTop: 'auto',
-                          padding: '4px 8px',
-                          borderRadius: 'var(--radius-well, 8px)',
-                          background: 'var(--accent)',
-                          color: 'var(--accent-text)',
-                          textAlign: 'center',
-                          fontSize: 11,
-                          fontWeight: 600,
-                        }}
-                      >
-                        Run all {steps.length} {steps.length === 1 ? 'step' : 'steps'}
-                      </div>
+                return renderInteractiveActionWell(
+                  {
+                    icon: steps.length > 0 ? 'Play' : 'SlidersHorizontal',
+                    label: steps.length > 0 ? 'Run' : 'Add Steps',
+                    mode: steps.length > 0 ? 'primary' : 'editor',
+                  },
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 4,
+                      flex: 1,
+                      minHeight: 0,
+                      padding: '7px 9px',
+                      borderRadius: 'var(--radius-well, 8px)',
+                      border: `1px solid ${borderCss}`,
+                      background: wellBg,
+                    }}
+                  >
+                    {steps.length === 0 ? (
+                      <div style={{ fontSize: 11.5, opacity: 0.55 }}>Click to add automation steps…</div>
+                    ) : (
+                      <>
+                        {visible.map((step, i) => (
+                          <div key={step.id} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11 }}>
+                            <span
+                              style={{
+                                width: 15,
+                                height: 15,
+                                borderRadius: 999,
+                                background: iconAccentColor,
+                                color: iconAccentInkColor,
+                                fontFamily: 'var(--font-mono)',
+                                fontSize: 9,
+                                fontWeight: 700,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                flexShrink: 0,
+                              }}
+                            >
+                              {i + 1}
+                            </span>
+                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', opacity: 0.85 }}>
+                              {step.targetCardId
+                                ? referencedTitleById[step.targetCardId] ?? 'Card step'
+                                : step.kind === 'delay'
+                                  ? `Wait ${step.delaySeconds}s`
+                                  : step.kind}
+                            </span>
+                          </div>
+                        ))}
+                        {steps.length > visible.length && (
+                          <div style={{ fontSize: 10, opacity: 0.58, paddingLeft: 21 }}>
+                            +{steps.length - visible.length} more {steps.length - visible.length === 1 ? 'step' : 'steps'}
+                          </div>
+                        )}
+                      </>
                     )}
                   </div>
                 );
               })()}
+
+              {(card.cardType === 'scratchpad' || card.cardType === 'checklist' || card.cardType === 'file_board') &&
+                renderInteractiveActionWell(
+                  { icon: 'SlidersHorizontal', label: 'Open', mode: 'editor' },
+                  <div
+                    style={{
+                      flex: 1,
+                      borderRadius: 'var(--radius-well, 8px)',
+                      border: `1px solid ${borderCss}`,
+                      background: wellBg,
+                      padding: '7px 9px',
+                      fontSize: 11.5,
+                      opacity: card.cardDescription ? 0.78 : 0.5,
+                    }}
+                  >
+                    {card.cardDescription || `Open ${CARD_TYPE_META[card.cardType].displayName.toLowerCase()}…`}
+                  </div>
+                )}
             </>
+          ) : editingTitleInline ? (
+            <input
+              type="text"
+              autoFocus
+              value={inlineTitleDraft}
+              placeholder="Card title…"
+              onPointerDown={(e) => e.stopPropagation()}
+              onChange={(e) => setInlineTitleDraft(e.target.value)}
+              onBlur={commitInlineTitle}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.stopPropagation();
+                  commitInlineTitle();
+                } else if (e.key === 'Escape') {
+                  e.stopPropagation();
+                  setEditingTitleInline(false);
+                }
+              }}
+              style={{
+                width: '100%',
+                maxWidth: Math.max(80, activeFrame.width - 28),
+                textAlign: 'center',
+                fontFamily: 'var(--font-title)',
+                fontWeight: 600,
+                fontSize: activeFrame.height < 76 ? 12 : 13.5,
+                background: 'rgba(128,128,128,0.16)',
+                color: 'inherit',
+                border: '1px solid var(--accent)',
+                borderRadius: 5,
+                padding: '2px 6px',
+              }}
+            />
           ) : (
             <>
               {card.labelMode === 'image' && imageDataUrl ? (
@@ -1074,7 +1380,7 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
                     WebkitBoxOrient: 'vertical',
                   }}
                 >
-                  {displayTitle}
+                  {displayTitle || CARD_TYPE_META[card.cardType].displayName}
                 </div>
               )}
 
@@ -1123,10 +1429,23 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
               style={{ justifyContent: 'flex-start', border: 'none', background: 'transparent', fontSize: 12, padding: '5px 8px' }}
               onClick={() => {
                 setContextMenu(null);
-                openCardEditor(card.id);
+                setInlineTitleDraft(card.title);
+                setEditingTitleInline(true);
               }}
             >
               <IconGlyph lucideName="Pencil" size={12} />
+              {hasTitleText ? 'Rename' : 'Add Title'}
+            </button>
+            <button
+              type="button"
+              className="summon-btn"
+              style={{ justifyContent: 'flex-start', border: 'none', background: 'transparent', fontSize: 12, padding: '5px 8px' }}
+              onClick={() => {
+                setContextMenu(null);
+                openCardEditor(card.id);
+              }}
+            >
+              <IconGlyph lucideName="SlidersHorizontal" size={12} />
               Edit Card
             </button>
             <button

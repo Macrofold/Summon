@@ -17,7 +17,7 @@ import {
 } from 'electron';
 import { IPC_CHANNELS } from '../shared/ipcContract';
 import { extractSummonDeepLinkFromArgv } from '../shared/planCapacityPolicy';
-import { DEFAULT_WINDOWS_ACCELERATOR } from '../shared/types';
+import { DEFAULT_WINDOWS_ACCELERATOR, cardDisplayTitle } from '../shared/types';
 import { AutoPasteService } from './autoPasteService';
 import { BackdropBlurService } from './backdropBlurService';
 import { BrowserManager } from './browserManager';
@@ -26,7 +26,7 @@ import { ElevatedToastWindow } from './elevatedToastWindow';
 import { HotkeyManager } from './hotkeyManager';
 import { registerIpcHandlers } from './ipcHandlers';
 import { OverlayWindowController, resolveRendererPaths } from './overlayWindow';
-import { PinnedWindowManager } from './pinnedWindowManager';
+import { PinnedWindowManager, screenRectToCanvasFrame } from './pinnedWindowManager';
 import { WindowsAIAgentRegistry } from './ai/aiAgentRegistry';
 import { WindowsAITaskManager } from './ai/aiTaskManager';
 import { WindowsGitWorktreeManager } from './ai/gitWorktreeManager';
@@ -160,7 +160,8 @@ function rebuildTrayMenu(): void {
             label: `Pinned Cards (${pinnedIds.length})`,
             submenu: [
               ...pinnedIds.map((cardId) => {
-                const cardTitle = workspace?.getCard(cardId)?.title ?? 'Card';
+                const pinnedCard = workspace?.getCard(cardId);
+                const cardTitle = pinnedCard ? cardDisplayTitle(pinnedCard) : 'Card';
                 const isClickThrough = Boolean(pinnedManager?.getState(cardId)?.clickThrough);
                 return {
                   label: cardTitle,
@@ -331,7 +332,7 @@ app.whenReady().then(() => {
     isSyncOutboxEnabled: () => syncCoordinator?.isSignedInAndCloudSync() ?? false,
     onTerminateTerminal: (cardId) => terminalManager?.terminate(cardId),
     onCloseBrowser: (cardId) => browserManager?.close(cardId),
-    onStopAITask: (cardId) => aiTaskManagerRef?.stopRun(cardId),
+    onStopAITask: (cardId) => aiTaskManagerRef?.evictCardState(cardId),
     onUnpinCard: (cardId) => pinnedManager?.unpinCard(cardId),
     onTerminateAllSessions: () => {
       terminalManager?.terminateAll();
@@ -408,6 +409,27 @@ app.whenReady().then(() => {
       });
     },
     onPinnedListChanged: () => rebuildTrayMenu(),
+    onBeforeWindowClose: (cardId) => browserManager?.detachFromPinnedWindow(cardId),
+    onUnpinFrameSync: (cardId, finalScreenRect) => {
+      const card = workspace?.getCard(cardId);
+      if (!card || !overlay) return;
+      const workArea = overlay.getLastWorkArea();
+      const canvasFrame = screenRectToCanvasFrame(finalScreenRect, workArea);
+      if (card.cardType === 'browser') {
+        // Keep compact Browser canvas tile intact; persist the expanded window dimensions instead.
+        workspace?.applyMutation({
+          type: 'updateCard',
+          cardId,
+          patch: { browserExpandedFrame: canvasFrame },
+        });
+      } else {
+        workspace?.applyMutation({
+          type: 'updateCard',
+          cardId,
+          patch: { frame: canvasFrame },
+        });
+      }
+    },
   });
 
   settingsWindow = new SettingsWindowController({
@@ -460,8 +482,9 @@ app.whenReady().then(() => {
     onStateChanged: (state, badge) => {
       sendToCanvasWindows(IPC_CHANNELS.AI_TASK_STATE_CHANGED, { state, badge: badge.kind });
     },
-    onAutoCopyOrPasteResult: (_cardTitle, finalMarkdown, safeToAutoPaste) => {
+    onAutoCopyOrPasteResult: (cardTitle, finalMarkdown, safeToAutoPaste) => {
       clipboardService.writePlainText(finalMarkdown);
+      const label = cardTitle.trim() || 'AI Task';
       if (safeToAutoPaste && workspace?.getLocalSettings().autoPasteEnabled) {
         const hwnd = win32.getForegroundWindow();
         if (hwnd > 0n) {
@@ -469,9 +492,18 @@ app.whenReady().then(() => {
             elevatedToast?.show(overlay?.getLastWorkArea());
           } else {
             win32.sendCtrlV();
+            sendToCanvasWindows(IPC_CHANNELS.BROWSER_TOAST, {
+              cardId: '',
+              message: `Pasted “${label}” output`,
+            });
           }
+          return;
         }
       }
+      sendToCanvasWindows(IPC_CHANNELS.BROWSER_TOAST, {
+        cardId: '',
+        message: `Copied “${label}” output to clipboard`,
+      });
     },
     onNotificationOpenCard: (cardId) => {
       overlay?.show(getOwnHwnds());
@@ -504,14 +536,15 @@ app.whenReady().then(() => {
 
   browserManager = new BrowserManager({
     getOverlayWindow: () => overlay?.getWindow() ?? null,
+    getPinnedWindowForCard: (cardId) => pinnedManager?.getWindow(cardId) ?? null,
     isCardInActiveProfile: (cardId) => {
       const card = workspace?.getCard(cardId);
       return Boolean(card && card.profileId === workspace?.getActiveProfileId());
     },
     setAuxiliaryModalOpen: (open) => overlay?.setAuxiliaryModalOpen(open),
-    onStateChanged: (state) => sendToOverlayWindow(IPC_CHANNELS.BROWSER_STATE, state),
-    onToast: (event) => sendToOverlayWindow(IPC_CHANNELS.BROWSER_TOAST, event),
-    onMenuAction: (event) => sendToOverlayWindow(IPC_CHANNELS.BROWSER_MENU_ACTION, event),
+    onStateChanged: (state) => sendToCanvasWindows(IPC_CHANNELS.BROWSER_STATE, state),
+    onToast: (event) => sendToCanvasWindows(IPC_CHANNELS.BROWSER_TOAST, event),
+    onMenuAction: (event) => sendToCanvasWindows(IPC_CHANNELS.BROWSER_MENU_ACTION, event),
   });
 
   hotkey = new HotkeyManager(() => {
@@ -582,6 +615,15 @@ app.whenReady().then(() => {
     updates: updateService,
     broadcastToAllWindows,
     rebuildTrayMenu,
+    openCardInOverlayEditor: (cardId: string) => {
+      const card = workspace?.getCard(cardId);
+      if (!card) return;
+      if (workspace && card.profileId !== workspace.getActiveProfileId()) {
+        workspace.applyMutation({ type: 'switchProfile', profileId: card.profileId });
+      }
+      overlay?.show(getOwnHwnds());
+      sendToOverlayWindow(IPC_CHANNELS.OVERLAY_OPEN_CARD_EDITOR, cardId);
+    },
   });
 
   // Listen to OS Light/Dark, High Contrast & Transparency changes
@@ -623,8 +665,19 @@ app.whenReady().then(() => {
   const initialLocal = workspace.getLocalSettings();
   if (initialLocal.restorePinsOnLaunch) {
     for (const [cardId, override] of Object.entries(initialLocal.cardLocalOverrides)) {
-      if (override.pinnedState?.isPinned && workspace.getCard(cardId)) {
-        pinnedManager.pinCard(cardId, override.pinnedState);
+      const card = workspace.getCard(cardId);
+      if (override.pinnedState?.isPinned && card) {
+        const pinOpts =
+          card.cardType === 'browser'
+            ? {
+                preserveClickThrough: true,
+                defaultSize: card.browserExpandedFrame
+                  ? { width: card.browserExpandedFrame.width, height: card.browserExpandedFrame.height }
+                  : { width: 640, height: 460 },
+                minSize: { width: 320, height: 240 },
+              }
+            : { preserveClickThrough: true };
+        pinnedManager.pinCard(cardId, override.pinnedState, pinOpts);
       }
     }
   }

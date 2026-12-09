@@ -81,7 +81,12 @@ export function isOAuthOrPopupRequest(details: {
   disposition?: string;
   features?: string;
 }): boolean {
-  const lowerUrl = details.url.toLowerCase();
+  const trimmed = details.url.trim();
+  const lowerUrl = trimmed.toLowerCase();
+  // Strictly allow only HTTP(S) or about:blank popups — never file:// or javascript:.
+  if (!/^https?:\/\//i.test(trimmed) && lowerUrl !== 'about:blank') {
+    return false;
+  }
   if (OAUTH_HOST_PATTERNS.some((p) => lowerUrl.includes(p))) {
     return true;
   }
@@ -96,6 +101,7 @@ export function isOAuthOrPopupRequest(details: {
 
 export interface BrowserManagerCallbacks {
   getOverlayWindow: () => BrowserWindow | null;
+  getPinnedWindowForCard?: (cardId: string) => BrowserWindow | null;
   isCardInActiveProfile?: (cardId: string) => boolean;
   setAuxiliaryModalOpen: (open: boolean) => void;
   onStateChanged: (state: BrowserStateEvent) => void;
@@ -106,9 +112,12 @@ export interface BrowserManagerCallbacks {
 interface ManagedBrowserSession {
   cardId: string;
   view: WebContentsView;
+  hostMode: 'overlay' | 'pinned';
+  attachedWindow: BrowserWindow | null;
   isExpanded: boolean;
   isAttached: boolean;
   viewportRect: StoredRect;
+  lastRequestedInitialUrl: string;
   url: string;
   title: string;
   isLoading: boolean;
@@ -135,10 +144,8 @@ export class BrowserManager {
     return [...this.sessions.values()].map((s) => this.buildState(s));
   }
 
-  public expand(cardId: string, initialUrl: string, viewportRect: StoredRect): BrowserStateEvent {
+  private getOrCreateSession(cardId: string, resolvedUrl: string, viewportRect: StoredRect, hostMode: 'overlay' | 'pinned'): ManagedBrowserSession {
     let managed = this.sessions.get(cardId);
-    const resolvedUrl = resolveBrowserNavigationInput(initialUrl);
-
     if (!managed) {
       const view = new WebContentsView({
         webPreferences: {
@@ -153,9 +160,12 @@ export class BrowserManager {
       managed = {
         cardId,
         view,
-        isExpanded: true,
+        hostMode,
+        attachedWindow: null,
+        isExpanded: hostMode === 'overlay',
         isAttached: false,
         viewportRect: { ...viewportRect },
+        lastRequestedInitialUrl: resolvedUrl,
         url: resolvedUrl,
         title: resolvedUrl,
         isLoading: true,
@@ -172,13 +182,32 @@ export class BrowserManager {
       void view.webContents.loadURL(resolvedUrl).catch(() => {
         // Navigation errors surface cleanly via did-fail-load
       });
-    } else {
-      managed.isExpanded = true;
-      managed.viewportRect = { ...viewportRect };
+      return managed;
     }
 
-    if (!this.occluded) {
-      this.attachView(managed);
+    managed.viewportRect = { ...viewportRect };
+    if (resolvedUrl && resolvedUrl !== managed.lastRequestedInitialUrl) {
+      managed.lastRequestedInitialUrl = resolvedUrl;
+      managed.url = resolvedUrl;
+      managed.isLoading = true;
+      managed.progress = 0.2;
+      if (!managed.view.webContents.isDestroyed()) {
+        void managed.view.webContents.loadURL(resolvedUrl).catch(() => {
+          // Handled via did-fail-load
+        });
+      }
+    }
+    return managed;
+  }
+
+  public expand(cardId: string, initialUrl: string, viewportRect: StoredRect): BrowserStateEvent {
+    const resolvedUrl = resolveBrowserNavigationInput(initialUrl);
+    const managed = this.getOrCreateSession(cardId, resolvedUrl, viewportRect, 'overlay');
+    managed.isExpanded = true;
+
+    // If the browser card is currently hosted in a tear-off Pinned window, keep it attached there!
+    if (managed.hostMode === 'overlay' && !this.occluded) {
+      this.attachViewToWindow(managed, this.callbacks.getOverlayWindow());
     }
 
     const state = this.buildState(managed);
@@ -186,10 +215,52 @@ export class BrowserManager {
     return state;
   }
 
-  public updateBounds(cardId: string, viewportRect: StoredRect): void {
+  /** Promotes an expanded overlay Browser's native `WebContentsView` to the front when clicked among 2+ browsers. */
+  public bringToFront(cardId: string): void {
+    const managed = this.sessions.get(cardId);
+    if (!managed || managed.hostMode !== 'overlay' || !managed.isExpanded || this.occluded) return;
+    this.attachViewToWindow(managed, this.callbacks.getOverlayWindow());
+  }
+
+  /** Attaches (or hands off seamlessly without reload!) a Browser card's `WebContentsView` to its tear-off Pinned window. */
+  public attachToPinnedWindow(
+    cardId: string,
+    pinnedWin: BrowserWindow,
+    initialUrl: string,
+    viewportRect: StoredRect
+  ): BrowserStateEvent {
+    const resolvedUrl = resolveBrowserNavigationInput(initialUrl);
+    const managed = this.getOrCreateSession(cardId, resolvedUrl, viewportRect, 'pinned');
+    managed.hostMode = 'pinned';
+    this.attachViewToWindow(managed, pinnedWin);
+    const state = this.buildState(managed);
+    this.callbacks.onStateChanged(state);
+    return state;
+  }
+
+  /** Detaches a Browser card's `WebContentsView` from its Pinned window before close, preserving warm session in RAM. */
+  public detachFromPinnedWindow(cardId: string): void {
+    const managed = this.sessions.get(cardId);
+    if (!managed || managed.hostMode !== 'pinned') return;
+    this.detachView(managed);
+    managed.hostMode = 'overlay';
+    if (managed.isExpanded && !this.occluded && this.isCardVisibleInActiveProfile(managed.cardId)) {
+      this.attachViewToWindow(managed, this.callbacks.getOverlayWindow());
+    }
+    this.callbacks.onStateChanged(this.buildState(managed));
+  }
+
+  public updateBounds(cardId: string, viewportRect: StoredRect, hostMode: 'overlay' | 'pinned' = 'overlay'): void {
     const managed = this.sessions.get(cardId);
     if (!managed) return;
+    if (managed.hostMode !== hostMode) return;
     managed.viewportRect = { ...viewportRect };
+    if (managed.hostMode === 'pinned') {
+      if (managed.isAttached) {
+        this.applyBounds(managed);
+      }
+      return;
+    }
     if (managed.isExpanded && managed.isAttached && !this.occluded) {
       this.applyBounds(managed);
     }
@@ -199,28 +270,42 @@ export class BrowserManager {
     const managed = this.sessions.get(cardId);
     if (!managed) return;
     managed.isExpanded = false;
-    this.detachView(managed);
+    if (managed.hostMode === 'overlay') {
+      this.detachView(managed);
+    }
     this.callbacks.onStateChanged(this.buildState(managed));
   }
 
   public close(cardId: string): void {
     const managed = this.sessions.get(cardId);
     if (!managed) return;
+    managed.isExpanded = false;
     this.detachView(managed);
+    this.sessions.delete(cardId);
+
     const popups = [...managed.activePopups];
     managed.activePopups.clear();
     for (const popup of popups) {
       this.callbacks.setAuxiliaryModalOpen(false);
-      if (!popup.isDestroyed()) popup.close();
+      if (!popup.isDestroyed()) {
+        try {
+          popup.destroy();
+        } catch {
+          // Ignore already destroyed popup
+        }
+      }
     }
     try {
-      if (!managed.view.webContents.isDestroyed()) {
-        managed.view.webContents.close();
+      const wc = managed.view.webContents;
+      if (!wc.isDestroyed()) {
+        wc.removeAllListeners();
+        // Bypass page `beforeunload` prompts so closed cards never leak zombie Chromium renderers.
+        wc.on('will-prevent-unload', (e) => e.preventDefault());
+        wc.close({ waitForBeforeUnload: false });
       }
     } catch {
       // Ignore already destroyed webContents
     }
-    this.sessions.delete(cardId);
     this.callbacks.onStateChanged({
       cardId,
       isAlive: false,
@@ -245,36 +330,37 @@ export class BrowserManager {
     }
   }
 
-  /** Detaches all attached views temporarily while the overlay is hidden (keeps live pages warm in RAM). */
+  /** Detaches overlay-hosted views temporarily while the overlay is hidden (keeps pinned & warm pages live). */
   public onOverlayHidden(): void {
     for (const managed of this.sessions.values()) {
-      if (managed.isAttached) {
+      if (managed.hostMode === 'overlay' && managed.isAttached) {
         this.detachView(managed);
       }
     }
   }
 
-  /** Re-attaches any expanded Browser card views belonging to the active profile when the overlay re-opens. */
+  /** Re-attaches any overlay-hosted expanded Browser card views belonging to the active profile when the overlay re-opens. */
   public onOverlayShown(): void {
     this.syncActiveProfileViews();
   }
 
   /**
    * Keeps native `WebContentsView` attachment synchronized with the active profile:
-   * detaches expanded browsers from inactive profiles (leaving pages warm in RAM) and re-attaches
-   * expanded browsers belonging to the newly active profile (when the overlay is visible and unoccluded).
+   * detaches overlay-hosted browsers from inactive profiles (leaving pages warm in RAM) and re-attaches
+   * overlay-hosted browsers belonging to the newly active profile (never touching pinned Browser windows!).
    */
   public syncActiveProfileViews(): void {
     const overlay = this.callbacks.getOverlayWindow();
     const overlayShowing = Boolean(overlay && !overlay.isDestroyed() && overlay.isVisible());
     for (const managed of this.sessions.values()) {
+      if (managed.hostMode === 'pinned') continue;
       const inActive = this.isCardVisibleInActiveProfile(managed.cardId);
       if (!inActive) {
         if (managed.isAttached) {
           this.detachView(managed);
         }
       } else if (managed.isExpanded && !managed.isAttached && !this.occluded && overlayShowing) {
-        this.attachView(managed);
+        this.attachViewToWindow(managed, overlay);
       }
     }
   }
@@ -284,10 +370,8 @@ export class BrowserManager {
   }
 
   /**
-   * Native z-order protection: when any modal (Card Editor, Picker, Import Preview, Clear Data confirm)
-   * opens above expanded Browser cards, captures `50 ms`-bounded snapshots in parallel and detaches child views
-   * so HTML modals never render underneath Chromium `WebContentsView` surfaces.
-   * Monotonic `occlusionSeq` prevents a stale in-flight `setOccluded(true)` from detaching views after `false`.
+   * Native z-order protection: when any overlay modal opens above overlay-hosted expanded Browser cards,
+   * captures `50 ms`-bounded snapshots in parallel and detaches overlay-hosted child views (never touching pinned browsers!).
    */
   public async setOccluded(occluded: boolean): Promise<Record<string, string | null>> {
     const seq = ++this.occlusionSeq;
@@ -295,7 +379,9 @@ export class BrowserManager {
     const snapshots: Record<string, string | null> = {};
 
     if (occluded) {
-      const expanded = [...this.sessions.values()].filter((s) => s.isExpanded && s.isAttached);
+      const expanded = [...this.sessions.values()].filter(
+        (s) => s.hostMode === 'overlay' && s.isExpanded && s.isAttached
+      );
       const captured = await Promise.all(
         expanded.map(async (managed) => ({
           managed,
@@ -307,16 +393,22 @@ export class BrowserManager {
       }
       for (const { managed, dataUrl } of captured) {
         snapshots[managed.cardId] = dataUrl;
-        if (managed.isExpanded) {
+        if (managed.hostMode === 'overlay' && managed.isExpanded) {
           this.detachView(managed);
         }
       }
       return snapshots;
     }
 
+    const overlay = this.callbacks.getOverlayWindow();
     for (const managed of this.sessions.values()) {
-      if (managed.isExpanded && !managed.isAttached && this.isCardVisibleInActiveProfile(managed.cardId)) {
-        this.attachView(managed);
+      if (
+        managed.hostMode === 'overlay' &&
+        managed.isExpanded &&
+        !managed.isAttached &&
+        this.isCardVisibleInActiveProfile(managed.cardId)
+      ) {
+        this.attachViewToWindow(managed, overlay);
       }
     }
     return snapshots;
@@ -436,8 +528,9 @@ export class BrowserManager {
     const ses = session.fromPartition(BROWSER_PARTITION);
     await ses.clearStorageData();
     await ses.clearCache();
-    for (const managed of this.sessions.values()) {
-      this.callbacks.onToast({ cardId: managed.cardId, message: 'Browsing data cleared' });
+    const first = this.sessions.values().next().value as ManagedBrowserSession | undefined;
+    if (first) {
+      this.callbacks.onToast({ cardId: first.cardId, message: 'Browsing data cleared' });
     }
   }
 
@@ -452,8 +545,10 @@ export class BrowserManager {
    */
   public popupSettingsMenu(cardId: string, anchor: { x: number; y: number }): void {
     const managed = this.sessions.get(cardId);
-    const overlay = this.callbacks.getOverlayWindow();
-    if (!managed || !overlay || overlay.isDestroyed()) return;
+    const hostWin =
+      (managed?.attachedWindow && !managed.attachedWindow.isDestroyed() ? managed.attachedWindow : null) ??
+      this.callbacks.getOverlayWindow();
+    if (!managed || !hostWin || hostWin.isDestroyed()) return;
 
     const zoomPercent = Math.round(managed.zoomFactor * 100);
     const template: MenuItemConstructorOptions[] = [
@@ -506,7 +601,7 @@ export class BrowserManager {
     const menu = Menu.buildFromTemplate(template);
     this.callbacks.setAuxiliaryModalOpen(true);
     menu.popup({
-      window: overlay,
+      window: hostWin,
       x: Math.round(anchor.x),
       y: Math.round(anchor.y),
       callback: () => {
@@ -517,17 +612,21 @@ export class BrowserManager {
 
   private wireWebContentsEvents(managed: ManagedBrowserSession): void {
     const wc = managed.view.webContents;
+    const isCurrentSession = () => this.sessions.get(managed.cardId) === managed;
 
     // OAuth / SSO popups spawn a linked 520x680 parented BrowserWindow; standard target="_blank" stays inside the card
     wc.setWindowOpenHandler((details) => {
+      if (!isCurrentSession()) return { action: 'deny' };
       if (isOAuthOrPopupRequest(details)) {
-        const overlay = this.callbacks.getOverlayWindow();
+        const hostWin =
+          (managed.attachedWindow && !managed.attachedWindow.isDestroyed() ? managed.attachedWindow : null) ??
+          this.callbacks.getOverlayWindow();
         return {
           action: 'allow',
           overrideBrowserWindowOptions: {
             width: 520,
             height: 680,
-            parent: overlay ?? undefined,
+            parent: hostWin ?? undefined,
             alwaysOnTop: true,
             autoHideMenuBar: true,
             title: 'Sign In — Summon',
@@ -549,6 +648,10 @@ export class BrowserManager {
     });
 
     wc.on('did-create-window', (childWindow) => {
+      if (!isCurrentSession()) {
+        if (!childWindow.isDestroyed()) childWindow.destroy();
+        return;
+      }
       managed.activePopups.add(childWindow);
       this.callbacks.setAuxiliaryModalOpen(true);
       childWindow.once('closed', () => {
@@ -559,12 +662,14 @@ export class BrowserManager {
     });
 
     wc.on('did-start-loading', () => {
+      if (!isCurrentSession()) return;
       managed.isLoading = true;
       managed.progress = 0.25;
       this.callbacks.onStateChanged(this.buildState(managed));
     });
 
     wc.on('did-stop-loading', () => {
+      if (!isCurrentSession()) return;
       managed.isLoading = false;
       managed.progress = 1;
       managed.url = wc.getURL() || managed.url;
@@ -573,6 +678,7 @@ export class BrowserManager {
     });
 
     wc.on('did-fail-load', (_e, errorCode, errorDescription, validatedURL, isMainFrame) => {
+      if (!isCurrentSession()) return;
       // Ignore ERR_ABORTED (-3) triggered by normal redirects or Stop button
       if (!isMainFrame || errorCode === -3) return;
       managed.isLoading = false;
@@ -585,46 +691,58 @@ export class BrowserManager {
     });
 
     wc.on('did-navigate', (_e, url) => {
+      if (!isCurrentSession()) return;
       managed.url = url;
       this.callbacks.onStateChanged(this.buildState(managed));
     });
 
     wc.on('did-navigate-in-page', (_e, url) => {
+      if (!isCurrentSession()) return;
       managed.url = url;
       this.callbacks.onStateChanged(this.buildState(managed));
     });
 
     wc.on('page-title-updated', (_e, title) => {
+      if (!isCurrentSession()) return;
       managed.title = title;
       this.callbacks.onStateChanged(this.buildState(managed));
     });
 
     wc.on('found-in-page', (_e, result) => {
+      if (!isCurrentSession()) return;
       managed.findMatchCount = result.matches;
       managed.findActiveOrdinal = result.activeMatchOrdinal;
       this.callbacks.onStateChanged(this.buildState(managed));
     });
   }
 
-  private attachView(managed: ManagedBrowserSession): void {
-    const overlay = this.callbacks.getOverlayWindow();
-    if (!overlay || overlay.isDestroyed() || !overlay.isVisible()) return;
-    if (!this.isCardVisibleInActiveProfile(managed.cardId)) return;
-    // Re-adding an already attached WebContentsView promotes it to the top of Electron's native child-view z-order
-    overlay.contentView.addChildView(managed.view);
+  private attachViewToWindow(managed: ManagedBrowserSession, targetWin: BrowserWindow | null): void {
+    if (!targetWin || targetWin.isDestroyed()) return;
+    if (managed.hostMode === 'overlay') {
+      if (!targetWin.isVisible()) return;
+      if (!this.isCardVisibleInActiveProfile(managed.cardId)) return;
+    }
+    // Enforce Electron's single-parent rule: detach from any previous host window before reparenting.
+    if (managed.attachedWindow && managed.attachedWindow !== targetWin) {
+      this.detachView(managed);
+    }
+    // Re-adding an already attached WebContentsView promotes it to the top of Electron's native child-view z-order.
+    targetWin.contentView.addChildView(managed.view);
+    managed.attachedWindow = targetWin;
     managed.isAttached = true;
     this.applyBounds(managed);
   }
 
   private detachView(managed: ManagedBrowserSession): void {
-    const overlay = this.callbacks.getOverlayWindow();
-    if (managed.isAttached && overlay && !overlay.isDestroyed()) {
+    const hostWin = managed.attachedWindow;
+    if (managed.isAttached && hostWin && !hostWin.isDestroyed()) {
       try {
-        overlay.contentView.removeChildView(managed.view);
+        hostWin.contentView.removeChildView(managed.view);
       } catch {
         // Ignore if already removed
       }
     }
+    managed.attachedWindow = null;
     managed.isAttached = false;
   }
 
@@ -653,15 +771,20 @@ export class BrowserManager {
     timeoutMs: number
   ): Promise<string | null> {
     if (managed.view.webContents.isDestroyed()) return null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
     try {
-      const img = await Promise.race([
-        managed.view.webContents.capturePage(),
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), timeoutMs)),
-      ]);
+      const capturePromise = managed.view.webContents.capturePage().catch(() => null);
+      const timeoutPromise = new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), timeoutMs);
+        timer.unref?.();
+      });
+      const img = await Promise.race([capturePromise, timeoutPromise]);
       if (!img || img.isEmpty()) return null;
       return `data:image/jpeg;base64,${img.toJPEG(75).toString('base64')}`;
     } catch {
       return null;
+    } finally {
+      if (timer) clearTimeout(timer);
     }
   }
 

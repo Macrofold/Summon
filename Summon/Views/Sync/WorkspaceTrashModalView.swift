@@ -23,6 +23,7 @@ struct WorkspaceTrashModalView: View {
     @State private var trashItems: [TrashItemRecord] = []
     @State private var activities: [WorkspaceActivityRecord] = []
     @State private var isConfirmingEmptyTrash: Bool = false
+    @State private var confirmingDeleteItemId: UUID? = nil
     @State private var reloadTask: Task<Void, Never>?
 
     var body: some View {
@@ -130,14 +131,17 @@ struct WorkspaceTrashModalView: View {
     }
 
     private func trashRow(_ item: TrashItemRecord) -> some View {
-        HStack(spacing: 10) {
+        let itemLabel = item.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? (item.cardType?.displayName ?? "Card")
+            : item.title
+        return HStack(spacing: 10) {
             Image(systemName: item.cardType?.badgeIconName ?? "square.stack.3d.up")
                 .font(.system(size: 13))
                 .foregroundStyle(theme.textSecondary)
                 .frame(width: 22)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.title)
+                Text(itemLabel)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(theme.textPrimary)
                     .lineLimit(1)
@@ -149,20 +153,39 @@ struct WorkspaceTrashModalView: View {
             Spacer()
 
             Button("Restore") {
-                _ = store.restoreTrashItem(item)
+                confirmingDeleteItemId = nil
+                let restored = store.restoreTrashItem(item)
+                if restored {
+                    store.showToast("Restored \"\(itemLabel)\"")
+                } else if store.activePlanLimitPrompt == nil {
+                    store.showToast("Could not restore \"\(itemLabel)\"")
+                }
                 reload()
             }
             .buttonStyle(SummonPrimaryButtonStyle(compact: true))
 
-            Button(role: .destructive) {
-                store.deleteTrashItemPermanently(item)
-                reload()
-            } label: {
-                Image(systemName: "trash")
-                    .font(.system(size: 11.5))
+            if confirmingDeleteItemId == item.id {
+                Button("Confirm Delete", role: .destructive) {
+                    confirmingDeleteItemId = nil
+                    store.deleteTrashItemPermanently(item)
+                    reload()
+                }
+                .buttonStyle(SummonDestructiveButtonStyle(compact: true))
+
+                Button("Cancel") {
+                    confirmingDeleteItemId = nil
+                }
+                .buttonStyle(SummonSecondaryButtonStyle(compact: true))
+            } else {
+                Button(role: .destructive) {
+                    confirmingDeleteItemId = item.id
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 11.5))
+                }
+                .buttonStyle(SummonSecondaryButtonStyle(compact: true))
+                .summonTooltip("Delete Permanently")
             }
-            .buttonStyle(SummonSecondaryButtonStyle(compact: true))
-            .summonTooltip("Delete Permanently")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)

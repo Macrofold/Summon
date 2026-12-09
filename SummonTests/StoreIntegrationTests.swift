@@ -110,8 +110,8 @@ final class StoreIntegrationTests: XCTestCase {
         XCTAssertNil(relaunched.card(by: avinaCard.id))
     }
 
-    // A24, A30, A36: Unfinished title drafts survive profile switches & relaunch without corrupting canonical title;
-    // persistence failure retains drafts & stays Unsaved even after successful copy (§7.2)
+    // A24, A30, A36: Optional blank titles clear cleanly across all card types, transient UI closes on profile switch,
+    // and persistence failure retains unsaved state even after successful copy (§7.2)
     func testUnfinishedDraftsAndPersistenceFailureBehavior() {
         let profile1Id = store.activeProfileId
         let profile2 = try! store.createProfile(named: "Work").get()
@@ -122,13 +122,13 @@ final class StoreIntegrationTests: XCTestCase {
         store.updateCardSegments(cardId: card.id, segments: [.text("Copyable body text")])
         store.flushPendingSave()
 
-        // Clear title to whitespace -> canonical title stays valid while unfinished draft is preserved!
+        // Clearing title to whitespace is allowed (titles are optional across all card types) with graceful fallback
         store.updateCardTitle(cardId: card.id, rawInput: "   ")
-        XCTAssertEqual(store.card(by: card.id)?.title, "Valid Canonical Title")
-        XCTAssertEqual(store.editorTitleInput(for: card.id), "   ")
-        XCTAssertTrue(store.hasUnfinishedTitleDraft(for: card.id))
+        XCTAssertEqual(store.card(by: card.id)?.title, "")
+        XCTAssertEqual(store.card(by: card.id)?.displayTitle, "Snippet")
+        XCTAssertEqual(store.card(by: card.id)?.displayShortTitle, "Snippet")
 
-        // Open picker then switch profile (A36): transient UI closes, clipboard untouched, draft survives!
+        // Open picker then switch profile (A36): transient UI closes, clipboard untouched!
         store.isIconPickerOpen = true
         clipboard.plainText = "Preexisting Clipboard"
         store.switchProfile(to: profile2.id)
@@ -136,11 +136,10 @@ final class StoreIntegrationTests: XCTestCase {
         XCTAssertFalse(store.isIconPickerOpen)
         XCTAssertEqual(clipboard.plainText, "Preexisting Clipboard")
 
-        // Switch back & reopen card -> unfinished draft recovered!
+        // Switch back & reopen card -> blank title persists cleanly
         store.switchProfile(to: profile1Id)
         store.openEditor(for: card.id)
-        XCTAssertEqual(store.editorTitleInput(for: card.id), "   ")
-        XCTAssertEqual(store.card(by: card.id)?.title, "Valid Canonical Title")
+        XCTAssertEqual(store.card(by: card.id)?.title, "")
 
         // Simulate disk write failure (§7.2): Unsaved state persists and is NOT cleared by successful copy!
         persistence.simulateWriteFailure = true

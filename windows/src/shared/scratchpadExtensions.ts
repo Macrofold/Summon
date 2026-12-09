@@ -2,6 +2,7 @@
 // and smart Markdown paste behavior shared identically between macOS WKWebView and Windows Electron.
 
 import { Editor, Extension, InputRule, type AnyExtension } from '@tiptap/core';
+import { Plugin, PluginKey } from '@tiptap/pm/state';
 import StarterKit from '@tiptap/starter-kit';
 import CodeBlock from '@tiptap/extension-code-block';
 import Link from '@tiptap/extension-link';
@@ -99,6 +100,11 @@ export function buildScratchpadThemeVars(input: ScratchpadThemeInput): Record<st
     '--sp-header-bg': scratchpadHexToRgba(fgHex, input.isDark ? 0.1 : 0.06),
     '--sp-checkbox-border': scratchpadHexToRgba(fgHex, input.isDark ? 0.48 : 0.42),
     '--sp-selection-bg': scratchpadHexToRgba(accentHex, 0.2),
+    '--sp-menu-bg': input.isDark ? '#1c1d24' : '#ffffff',
+    '--sp-menu-fg': input.isDark ? '#f4f4f6' : '#18181b',
+    '--sp-menu-muted': input.isDark ? 'rgba(244, 244, 246, 0.58)' : 'rgba(24, 24, 27, 0.56)',
+    '--sp-menu-border': input.isDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(24, 24, 27, 0.14)',
+    '--sp-menu-hover': scratchpadHexToRgba(accentHex, input.isDark ? 0.22 : 0.11),
     '--sp-font-size': `${Math.max(10, Math.min(24, input.fontSize || 12.5))}px`,
   };
   if (input.padX) vars['--sp-pad-x'] = input.padX;
@@ -128,6 +134,63 @@ export function areScratchpadActiveStatesEqual(
     a.link === b.link &&
     a.inTable === b.inTable
   );
+}
+
+export interface ScratchpadSlashCommandItem {
+  id: ScratchpadFormatCommand;
+  label: string;
+  hint: string;
+  badge: string;
+  keywords: string;
+}
+
+export const SCRATCHPAD_SLASH_COMMANDS: readonly ScratchpadSlashCommandItem[] = [
+  { id: 'h1', label: 'Heading 1', hint: 'Large title', badge: 'H1', keywords: 'h1 heading title large' },
+  { id: 'h2', label: 'Heading 2', hint: 'Section heading', badge: 'H2', keywords: 'h2 heading section' },
+  { id: 'h3', label: 'Heading 3', hint: 'Subheading', badge: 'H3', keywords: 'h3 heading sub' },
+  { id: 'taskList', label: 'Checklist', hint: 'Interactive to-do list', badge: '☑', keywords: 'todo task checklist checkbox check' },
+  { id: 'bulletList', label: 'Bullet List', hint: 'Bulleted items', badge: '•', keywords: 'bullet ul list' },
+  { id: 'orderedList', label: 'Numbered List', hint: '1. 2. 3. steps', badge: '1.', keywords: 'numbered ordered ol list steps' },
+  { id: 'codeBlock', label: 'Code Block', hint: 'Monospace fenced code', badge: '</>', keywords: 'code block snippet pre' },
+  { id: 'blockquote', label: 'Quote', hint: 'Indented callout', badge: '“', keywords: 'quote blockquote callout' },
+  { id: 'table', label: 'Table', hint: '2×2 header table', badge: '⊞', keywords: 'table grid columns rows' },
+  { id: 'hr', label: 'Divider', hint: 'Horizontal rule', badge: '—', keywords: 'divider rule hr line separator' },
+  { id: 'timestamp', label: 'Timestamp', hint: 'Current HH:MM heading', badge: '⏱', keywords: 'timestamp time now date log' },
+];
+
+export function filterScratchpadSlashCommands(rawQuery: string): ScratchpadSlashCommandItem[] {
+  const q = rawQuery.trim().toLowerCase();
+  if (!q) return [...SCRATCHPAD_SLASH_COMMANDS];
+  return SCRATCHPAD_SLASH_COMMANDS.filter(
+    (item) =>
+      item.label.toLowerCase().includes(q) ||
+      item.hint.toLowerCase().includes(q) ||
+      item.keywords.includes(q)
+  );
+}
+
+const SLASH_MENU_PLUGIN_KEY = new PluginKey('summonScratchpadSlashMenu');
+
+interface ActiveSlashTrigger {
+  from: number;
+  to: number;
+  query: string;
+}
+
+function findSlashTrigger(editor: Editor): ActiveSlashTrigger | null {
+  if (!editor.isEditable || editor.isActive('codeBlock')) return null;
+  const { selection } = editor.state;
+  if (!selection.empty) return null;
+  const { $from } = selection;
+  if (!$from.parent.isTextblock) return null;
+  const textBefore = $from.parent.textBetween(0, $from.parentOffset, '\n', '\0');
+  const match = /(?:^|\s)\/([a-zA-Z0-9_-]{0,20})$/.exec(textBefore);
+  if (!match) return null;
+  const slashLen = match[1].length + 1;
+  const to = selection.from;
+  const from = to - slashLen;
+  if (from < 0) return null;
+  return { from, to, query: match[1] };
 }
 
 export interface CreateScratchpadExtensionsOptions {
@@ -284,6 +347,260 @@ export function createScratchpadExtensions(options: CreateScratchpadExtensionsOp
     },
   });
 
+  // Notion-style `/` slash block-insert menu shared identically across macOS WKWebView and Windows Electron.
+  // Registered BEFORE ScratchpadKeymap so Escape closes the menu first without blurring the card or closing the overlay.
+  const ScratchpadSlashMenu = Extension.create({
+    name: 'summonScratchpadSlashMenu',
+    addProseMirrorPlugins() {
+      const editor = this.editor;
+      let popupEl: HTMLDivElement | null = null;
+      let itemButtons: HTMLButtonElement[] = [];
+      let renderedItemsKey = '';
+      let activeTrigger: ActiveSlashTrigger | null = null;
+      let filteredItems: ScratchpadSlashCommandItem[] = [];
+      let selectedIndex = 0;
+      let dismissedAtFrom: number | null = null;
+      let scrollTarget: EventTarget | null = null;
+
+      const onScrollClose = () => {
+        closePopup();
+      };
+
+      const closePopup = () => {
+        if (scrollTarget) {
+          scrollTarget.removeEventListener('scroll', onScrollClose, true);
+          scrollTarget = null;
+        }
+        if (popupEl) {
+          popupEl.remove();
+          popupEl = null;
+        }
+        itemButtons = [];
+        renderedItemsKey = '';
+        activeTrigger = null;
+        filteredItems = [];
+      };
+
+      const syncActiveSelection = (scrollIntoView: boolean) => {
+        for (let i = 0; i < itemButtons.length; i++) {
+          const isAct = i === selectedIndex;
+          itemButtons[i].classList.toggle('is-active', isAct);
+          itemButtons[i].setAttribute('aria-selected', isAct ? 'true' : 'false');
+        }
+        if (scrollIntoView && itemButtons[selectedIndex]) {
+          itemButtons[selectedIndex].scrollIntoView?.({ block: 'nearest' });
+        }
+      };
+
+      const syncPopupThemeVars = (el: HTMLDivElement) => {
+        const rootEl = (editor.view.dom.closest('.sp-editor-root') as HTMLElement | null) ?? document.documentElement;
+        const cs = window.getComputedStyle(rootEl);
+        for (const prop of [
+          '--sp-menu-bg',
+          '--sp-menu-fg',
+          '--sp-menu-muted',
+          '--sp-menu-border',
+          '--sp-menu-hover',
+          '--sp-accent',
+        ]) {
+          const v = cs.getPropertyValue(prop);
+          if (v) el.style.setProperty(prop, v);
+        }
+      };
+
+      const executeItem = (item: ScratchpadSlashCommandItem) => {
+        const trigger = activeTrigger;
+        closePopup();
+        if (!trigger) return;
+        const range = { from: trigger.from, to: trigger.to };
+        if (item.id === 'table' && editor.isActive('table')) {
+          editor.chain().focus().deleteRange(range).run();
+          return;
+        }
+        editor.chain().focus().deleteRange(range).run();
+        runScratchpadCommand(editor, item.id);
+      };
+
+      const positionPopup = () => {
+        if (!popupEl || !activeTrigger) return;
+        try {
+          const coords = editor.view.coordsAtPos(activeTrigger.to);
+          const vw = window.innerWidth || 800;
+          const vh = window.innerHeight || 600;
+          const menuWidth = Math.min(196, Math.max(140, vw - 16));
+          popupEl.style.width = `${menuWidth}px`;
+          const spaceBelow = Math.max(0, vh - coords.bottom - 14);
+          const spaceAbove = Math.max(0, coords.top - 14);
+          const openBelow = spaceBelow >= 120 || spaceBelow >= spaceAbove;
+          const availableHeight = Math.max(84, Math.min(230, openBelow ? spaceBelow : spaceAbove));
+          popupEl.style.maxHeight = `${Math.round(availableHeight)}px`;
+          const actualHeight = Math.min(availableHeight, popupEl.scrollHeight || availableHeight);
+          const left = Math.max(8, Math.min(vw - menuWidth - 8, coords.left));
+          const top = openBelow
+            ? Math.min(vh - actualHeight - 8, coords.bottom + 6)
+            : Math.max(8, coords.top - actualHeight - 6);
+          popupEl.style.left = `${Math.round(left)}px`;
+          popupEl.style.top = `${Math.round(Math.max(8, top))}px`;
+        } catch {
+          // Ignore coordinate calculation if editor isn't mounted in DOM (e.g. jsdom unit tests)
+        }
+      };
+
+      const renderPopup = () => {
+        if (typeof document === 'undefined' || !activeTrigger || filteredItems.length === 0) {
+          closePopup();
+          return;
+        }
+        if (!popupEl) {
+          popupEl = document.createElement('div');
+          popupEl.className = 'sp-slash-menu';
+          popupEl.setAttribute('role', 'listbox');
+          popupEl.addEventListener('mousedown', (e) => {
+            // Allow dragging the scrollable menu's own scrollbar thumb while preventing blur on option clicks.
+            if (e.target !== popupEl) {
+              e.preventDefault();
+            }
+            e.stopPropagation();
+          });
+          document.body.appendChild(popupEl);
+          scrollTarget = window;
+          window.addEventListener('scroll', onScrollClose, true);
+        }
+        syncPopupThemeVars(popupEl);
+
+        const nextKey = filteredItems.map((it) => it.id).join(',');
+        if (nextKey !== renderedItemsKey) {
+          renderedItemsKey = nextKey;
+          popupEl.innerHTML = '';
+          itemButtons = filteredItems.map((item, idx) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = idx === selectedIndex ? 'sp-slash-item is-active' : 'sp-slash-item';
+            btn.setAttribute('role', 'option');
+            btn.setAttribute('aria-selected', idx === selectedIndex ? 'true' : 'false');
+
+            const badge = document.createElement('span');
+            badge.className = 'sp-slash-badge';
+            badge.textContent = item.badge;
+
+            const body = document.createElement('span');
+            body.className = 'sp-slash-text';
+            const label = document.createElement('span');
+            label.className = 'sp-slash-label';
+            label.textContent = item.label;
+            const hint = document.createElement('span');
+            hint.className = 'sp-slash-hint';
+            hint.textContent = item.hint;
+            body.appendChild(label);
+            body.appendChild(hint);
+
+            btn.appendChild(badge);
+            btn.appendChild(body);
+            btn.addEventListener('mouseenter', () => {
+              if (selectedIndex !== idx) {
+                selectedIndex = idx;
+                syncActiveSelection(false);
+              }
+            });
+            btn.addEventListener('click', (e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              executeItem(item);
+            });
+            popupEl!.appendChild(btn);
+            return btn;
+          });
+        } else {
+          syncActiveSelection(false);
+        }
+
+        positionPopup();
+      };
+
+      const syncTrigger = () => {
+        const next = findSlashTrigger(editor);
+        if (!next) {
+          dismissedAtFrom = null;
+          closePopup();
+          return;
+        }
+        if (dismissedAtFrom !== null && dismissedAtFrom === next.from) {
+          closePopup();
+          return;
+        }
+        dismissedAtFrom = null;
+        const inTable = editor.isActive('table');
+        const nextItems = filterScratchpadSlashCommands(next.query).filter((it) => !inTable || it.id !== 'table');
+        if (nextItems.length === 0) {
+          closePopup();
+          return;
+        }
+        const queryChanged = activeTrigger?.query !== next.query || activeTrigger?.from !== next.from;
+        activeTrigger = next;
+        filteredItems = nextItems;
+        if (queryChanged) {
+          selectedIndex = 0;
+        } else if (selectedIndex >= nextItems.length) {
+          selectedIndex = 0;
+        }
+        renderPopup();
+      };
+
+      return [
+        new Plugin({
+          key: SLASH_MENU_PLUGIN_KEY,
+          view() {
+            return {
+              update() {
+                syncTrigger();
+              },
+              destroy() {
+                closePopup();
+              },
+            };
+          },
+          props: {
+            handleDOMEvents: {
+              blur() {
+                closePopup();
+                return false;
+              },
+            },
+            handleKeyDown(_view, event) {
+              if (!activeTrigger || filteredItems.length === 0) return false;
+              if (event.key === 'ArrowDown') {
+                event.preventDefault();
+                selectedIndex = (selectedIndex + 1) % filteredItems.length;
+                syncActiveSelection(true);
+                return true;
+              }
+              if (event.key === 'ArrowUp') {
+                event.preventDefault();
+                selectedIndex = (selectedIndex - 1 + filteredItems.length) % filteredItems.length;
+                syncActiveSelection(true);
+                return true;
+              }
+              if (event.key === 'Enter' || event.key === 'Tab') {
+                event.preventDefault();
+                const chosen = filteredItems[selectedIndex];
+                if (chosen) executeItem(chosen);
+                return true;
+              }
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                dismissedAtFrom = activeTrigger.from;
+                closePopup();
+                return true;
+              }
+              return false;
+            },
+          },
+        }),
+      ];
+    },
+  });
+
   return [
     StarterKit.configure({
       heading: { levels: [1, 2, 3, 4] },
@@ -316,8 +633,9 @@ export function createScratchpadExtensions(options: CreateScratchpadExtensionsOp
     TableHeader,
     TableCell,
     Placeholder.configure({
-      placeholder: options.placeholder ?? 'Start writing…',
+      placeholder: options.placeholder ?? 'Start writing… (type / for blocks)',
     }),
+    ScratchpadSlashMenu,
     ScratchpadKeymap,
   ];
 }

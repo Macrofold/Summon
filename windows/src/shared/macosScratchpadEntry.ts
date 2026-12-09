@@ -117,7 +117,6 @@ if (mountEl) {
   const editor: Editor = new Editor({
     element: mountEl,
     extensions: createScratchpadExtensions({
-      placeholder: 'Start writing…',
       onOpenLinkPopover: () => {
         if (!editorRef) return;
         const { from, to } = editorRef.state.selection;

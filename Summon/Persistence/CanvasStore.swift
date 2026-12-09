@@ -171,9 +171,12 @@ public final class CanvasStore {
     public var requestedSettingsTab: SettingsTab?
     public var billingToastMessage: String?
     public var undoRestoreToast: (cardId: UUID, message: String, preRestoreRevisionId: UUID)?
+    public var isAccountSignInInFlight: Bool = false
+    public var isSettingsWindowVisible: Bool = false
+    public var isExchangeOperationBusy: Bool = false
     @ObservationIgnored internal var billingToastTask: Task<Void, Never>?
     @ObservationIgnored internal var undoRestoreToastTask: Task<Void, Never>?
-    @ObservationIgnored internal var editingRevisionIdleTask: Task<Void, Never>?
+    @ObservationIgnored internal var editingRevisionIdleTasks: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored internal var editingCardDirtySinceMs: [UUID: Int64] = [:]
     @ObservationIgnored internal var editingCardDirtyFields: [UUID: Set<CardFieldGroup>] = [:]
     @ObservationIgnored internal var latestRevisionCacheByCardId: [UUID: CardRevisionRecord] = [:]
@@ -278,6 +281,19 @@ public final class CanvasStore {
     public private(set) var currentInvocationToken: UUID = UUID()
     public var usableCanvasSize: CGSize = CGSize(width: 1440, height: 900)
     public var isPresentingAuxiliaryModal: Bool = false
+    @ObservationIgnored private var auxiliaryModalDepth: Int = 0
+
+    /// Reference-counted guard for system modals (`ASWebAuthenticationSession`, `NSOpenPanel`, `NSSavePanel`)
+    /// so overlapping modal flows can never leave `isPresentingAuxiliaryModal` permanently stuck `true`.
+    public func beginAuxiliaryModal() {
+        auxiliaryModalDepth += 1
+        isPresentingAuxiliaryModal = auxiliaryModalDepth > 0
+    }
+
+    public func endAuxiliaryModal() {
+        auxiliaryModalDepth = max(0, auxiliaryModalDepth - 1)
+        isPresentingAuxiliaryModal = auxiliaryModalDepth > 0
+    }
 
     // Editor & Back Stack (§7.1, §7.2)
     public var editingCardId: UUID?
@@ -322,7 +338,7 @@ public final class CanvasStore {
         }
         return nil
     }()
-    public var hudBarMeasuredSize: CGSize = CGSize(width: 440, height: 34)
+    public var hudBarMeasuredSize: CGSize = CGSize(width: 520, height: 44)
     /// Supplies the live OverlayPanel visible screen frame so Tear-Off Pinning spawns at the exact card position.
     @ObservationIgnored public var overlayScreenFrameProvider: (() -> NSRect?)?
 
@@ -331,8 +347,13 @@ public final class CanvasStore {
     public internal(set) var flashedCardId: UUID?
     public internal(set) var flashPulseVersion: Int = 0
     public var activeDescriptionCardId: UUID?
+    /// Tracks whether the subtle 16-pt alignment grid is currently visible (active drag/resize with Shift NOT held).
     public var isShiftSnappingActive: Bool = false
+    /// Non-observed live Shift callback registered ONLY by the single actively dragging/resizing surface,
+    /// eliminating `@Observable` redraw fan-out across 150 idle cards on every Shift keypress.
+    @ObservationIgnored public var activeShiftDragHandler: ((Bool) -> Void)?
     public var activeSnapPoint: CGPoint?
+    public var pendingInlineRenameZoneId: UUID? = nil
     @ObservationIgnored private var flashGlowTask: Task<Void, Never>?
 
     // Whole-Card Copy State, Auto-Dismissing Notice Banner & Cancellation (§12.2, A41, A43)
@@ -692,10 +713,6 @@ public final class CanvasStore {
         return cardsById[cardId]?.title ?? ""
     }
 
-    public func hasUnfinishedTitleDraft(for cardId: UUID) -> Bool {
-        draftsByCardId[cardId]?.unfinishedTitle != nil
-    }
-
     // MARK: - Overlay Lifecycle
 
     public func beginOverlayInvocation(usableSize: CGSize, preserveActiveModal: Bool = false) {
@@ -812,7 +829,9 @@ public final class CanvasStore {
         flashGlowTask = nil
         if activeDescriptionCardId != nil { activeDescriptionCardId = nil }
         if isShiftSnappingActive { isShiftSnappingActive = false }
+        activeShiftDragHandler = nil
         if activeSnapPoint != nil { activeSnapPoint = nil }
+        if pendingInlineRenameZoneId != nil { pendingInlineRenameZoneId = nil }
         if copiedToast != nil { copiedToast = nil }
         toastDismissTask?.cancel()
         toastDismissTask = nil
@@ -1074,7 +1093,11 @@ public final class CanvasStore {
                 return true
             }
             if pendingLauncherConfirmCardId != nil { pendingLauncherConfirmCardId = nil; return true }
-            if pendingExternalImportPayload != nil { pendingExternalImportPayload = nil; return true }
+            if pendingExternalImportPayload != nil {
+                if isExchangeOperationBusy { return true }
+                pendingExternalImportPayload = nil
+                return true
+            }
             if isStarterBoardsGalleryOpen { isStarterBoardsGalleryOpen = false; return true }
             if shouldShowFirstRunOnboarding { markOnboardingCompleted(); return true }
             if isQuickJumpOpen { isQuickJumpOpen = false; return true }
@@ -1084,7 +1107,10 @@ public final class CanvasStore {
             if isMasterListDropdownOpen { isMasterListDropdownOpen = false; return true }
             if pendingSyncOffTarget != nil { pendingSyncOffTarget = nil; return true }
             if activePlanLimitPrompt != nil { activePlanLimitPrompt = nil; return true }
-            if pendingFirstSignIn != nil { pendingFirstSignIn = nil; return true }
+            if pendingFirstSignIn != nil {
+                cancelPendingFirstSignIn()
+                return true
+            }
             if historyModalCardId != nil { historyModalCardId = nil; return true }
             if isWorkspaceTrashOpen { isWorkspaceTrashOpen = false; return true }
             if deleteBlockedParents != nil {
@@ -1592,9 +1618,25 @@ public final class CanvasStore {
     @discardableResult
     public func createCard(ofType cardType: CardType = .snippet, openInEditor: Bool = true) -> Card {
         let preferredColor = preferredNewCardColor(for: cardType)
+        var initialPayload = CardPayload.defaultPayload(for: cardType)
+        #if !DIRECT_DISTRIBUTION
+        if cardType == .aiTask {
+            let def = aiAgentRegistry.preferredDefaultProviderAndModel()
+            var p = initialPayload.aiTaskPayload ?? AITaskPayload()
+            p.providerId = def.providerId
+            p.modelId = def.modelId
+            initialPayload = .aiTask(p)
+        } else if cardType == .aiChat {
+            let def = aiAgentRegistry.preferredDefaultProviderAndModel()
+            var p = initialPayload.aiChatPayload ?? AIChatPayload()
+            p.providerId = def.providerId
+            p.modelId = def.modelId
+            initialPayload = .aiChat(p)
+        }
+        #endif
         let draft = NewCardCreationDraft(
             cardType: cardType,
-            title: cardType.defaultTitle,
+            title: "",
             cardDescription: "",
             backgroundColorHex: preferredColor.backgroundHex,
             foregroundColorHex: preferredColor.foregroundHex,
@@ -1606,7 +1648,7 @@ public final class CanvasStore {
             terminalCommand: "",
             showMiniTerminalOnCard: false,
             browserURL: "https://google.com",
-            typePayload: CardPayload.defaultPayload(for: cardType)
+            typePayload: initialPayload
         )
         return createConfiguredCard(draft: draft, openInEditor: openInEditor)
     }
@@ -1639,9 +1681,8 @@ public final class CanvasStore {
         activeMaxZIndex += 1
 
         let trimmedTitle = draft.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        // Scratchpad, Checklist, and File Board cards never require a title; other types fall back to their default title if left blank.
-        let allowsBlankTitle = (cardType == .scratchpad || cardType == .checklist || cardType == .fileBoard)
-        let finalTitle = allowsBlankTitle ? trimmedTitle : (trimmedTitle.isEmpty ? cardType.defaultTitle : trimmedTitle)
+        // Titles are optional across every card type so creation is never blocked on naming.
+        let finalTitle = trimmedTitle
         let normalizedBg = ColorPalette.normalizeHex(draft.backgroundColorHex)
         let normalizedFg = ColorPalette.normalizeHex(draft.foregroundColorHex)
         let isThemeDefault = (draft.colorPresetId == ColorPalette.themeDefault.id)
@@ -1977,6 +2018,13 @@ public final class CanvasStore {
                 return
             }
             let dirOverride = localCardOverrides[cardId]?.terminalDirectoryOverride
+            if templatePrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                aiTaskManager.openChatSession(for: card, workingDirectoryOverride: dirOverride)
+                _ = focusSurface(.aiTaskWindow(cardId))
+                onRequestShowOverlayInteractive?()
+                return
+            }
+            let deliveryMode = card.typePayload.aiTaskPayload?.deliveryMode ?? .openWindowLive
             runTemplateWithPlaceholders(
                 for: card,
                 template: templatePrompt,
@@ -2000,15 +2048,36 @@ public final class CanvasStore {
                     workingDirectoryOverride: dirOverride,
                     originatingExternalPid: originatingPid
                 )
-                if self.aiTaskManager.openResultWindowCardId == card.id {
+                if deliveryMode == .autoCopyPaste {
+                    self.onDismissOverlayForLaunch?()
+                } else if self.aiTaskManager.openResultWindowCardId == card.id {
                     _ = self.focusSurface(.aiTaskWindow(card.id))
                 }
             }
         case .aiChat:
             let dirOverride = localCardOverrides[cardId]?.terminalDirectoryOverride
-            aiTaskManager.openChatSession(for: card, workingDirectoryOverride: dirOverride)
-            _ = focusSurface(.aiTaskWindow(cardId))
-            onRequestShowOverlayInteractive?()
+            let initialPrompt = card.typePayload.aiChatPayload?.initialPrompt.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if !initialPrompt.isEmpty && aiTaskManager.shouldAutoSendInitialPrompt(for: cardId) {
+                runTemplateWithPlaceholders(
+                    for: card,
+                    template: initialPrompt,
+                    primaryActionLabel: "Start Chat ↵",
+                    skipAutoPaste: true
+                ) { [weak self] rendered, _ in
+                    guard let self else { return }
+                    self.aiTaskManager.openChatSession(
+                        for: card,
+                        workingDirectoryOverride: dirOverride,
+                        renderedInitialPrompt: rendered
+                    )
+                    _ = self.focusSurface(.aiTaskWindow(cardId))
+                    self.onRequestShowOverlayInteractive?()
+                }
+            } else {
+                aiTaskManager.openChatSession(for: card, workingDirectoryOverride: dirOverride)
+                _ = focusSurface(.aiTaskWindow(cardId))
+                onRequestShowOverlayInteractive?()
+            }
         case .launcher:
             let lp = card.typePayload.launcherPayload ?? LauncherPayload()
             if lp.confirmBeforeLaunch {
@@ -2113,7 +2182,7 @@ public final class CanvasStore {
         guard let card = cardsById[cardId], card.cardType == .macro else { return }
         if macroEngine.activeRunsByCardId[cardId] != nil {
             macroEngine.stop(macroCardId: cardId)
-            showToast("Stopped Macro “\(card.title)”")
+            showToast("Stopped Macro “\(card.displayTitle)”")
             return
         }
         switch MacroExecutionEngine.flattenSteps(rootCardId: cardId, snapshot: cardsById) {
@@ -2197,7 +2266,11 @@ public final class CanvasStore {
     }
 
     @discardableResult
-    public func createSpatialZone(title: String = "New Zone", tint: SpatialZoneTint = .slate) -> SpatialZone {
+    public func createSpatialZone(
+        title: String = "New Zone",
+        tint: SpatialZoneTint = .slate,
+        focusInlineRename: Bool = false
+    ) -> SpatialZone {
         let nextZ = (activeZonesOrdered.map(\.zIndex).max() ?? 0) + 1
         let originX = max(40.0, min(usableCanvasSize.width - 460, 120 + Double(activeZonesOrdered.count * 36)))
         let originY = max(60.0, min(usableCanvasSize.height - 360, 100 + Double(activeZonesOrdered.count * 28)))
@@ -2214,6 +2287,10 @@ public final class CanvasStore {
             zIndex: nextZ
         )
         upsertZone(zone)
+        _ = focusSurface(.zone(zone.id))
+        if focusInlineRename {
+            pendingInlineRenameZoneId = zone.id
+        }
         return zone
     }
 
@@ -2702,31 +2779,7 @@ public final class CanvasStore {
         }
 
         // Compute contextual placement right next to the target card whenever opening fresh (or switching cards).
-        let preferredSize = settings.editorFrame.map { CGSize(width: $0.width, height: $0.height) }
-            ?? CGSize(width: 500, height: 580)
-        if target.isDedicatedVisible && !pinnedCardIds.contains(target.id) {
-            let cardDisplayFrame = GeometryAdapter.adaptedCardFrame(
-                stored: target.frame.cgRect,
-                usableSize: usableCanvasSize
-            )
-            activeEditorAnchorFrame = GeometryAdapter.contextualEditorFrame(
-                near: cardDisplayFrame,
-                preferredSize: preferredSize,
-                usableSize: usableCanvasSize,
-                gap: 14,
-                margin: 12
-            )
-        } else {
-            activeEditorAnchorFrame = GeometryAdapter.adaptedEditorFrame(
-                stored: CGRect(
-                    x: (usableCanvasSize.width - preferredSize.width) / 2,
-                    y: (usableCanvasSize.height - preferredSize.height) / 2,
-                    width: preferredSize.width,
-                    height: preferredSize.height
-                ),
-                usableSize: usableCanvasSize
-            )
-        }
+        activeEditorAnchorFrame = computeContextualEditorFrame(for: target)
 
         editingCardId = cardId
         currentEditorCaretLocation = 0
@@ -2738,9 +2791,36 @@ public final class CanvasStore {
         warmLatestRevisionCacheAsync(for: cardId)
     }
 
+    private func computeContextualEditorFrame(for target: Card) -> CGRect {
+        let preferredSize = settings.editorFrame.map { CGSize(width: $0.width, height: $0.height) }
+            ?? CGSize(width: 500, height: 580)
+        if target.isDedicatedVisible && !pinnedCardIds.contains(target.id) {
+            let cardDisplayFrame = GeometryAdapter.adaptedCardFrame(
+                stored: target.frame.cgRect,
+                usableSize: usableCanvasSize
+            )
+            return GeometryAdapter.contextualEditorFrame(
+                near: cardDisplayFrame,
+                preferredSize: preferredSize,
+                usableSize: usableCanvasSize,
+                gap: 14,
+                margin: 12
+            )
+        }
+        return GeometryAdapter.adaptedEditorFrame(
+            stored: CGRect(
+                x: (usableCanvasSize.width - preferredSize.width) / 2,
+                y: (usableCanvasSize.height - preferredSize.height) / 2,
+                width: preferredSize.width,
+                height: preferredSize.height
+            ),
+            usableSize: usableCanvasSize
+        )
+    }
+
     public func navigateEditorBack() {
         guard let previous = editorBackStack.popLast() else { return }
-        guard previous.profileId == activeProfileId, cardsById[previous.cardId] != nil else {
+        guard previous.profileId == activeProfileId, let previousCard = cardsById[previous.cardId] else {
             editorBackStack.removeAll()
             return
         }
@@ -2750,6 +2830,7 @@ public final class CanvasStore {
         isNewCardTypePickerOpen = false
         isAtPickerOpen = false
         isIconPickerOpen = false
+        activeEditorAnchorFrame = computeContextualEditorFrame(for: previousCard)
         editingCardId = previous.cardId
         currentEditorCaretLocation = previous.caretLocation
         editorReloadVersion += 1
@@ -2783,27 +2864,11 @@ public final class CanvasStore {
         }
     }
 
-    /// Updates card title; for cards requiring a title (e.g. Snippet), an empty/blank input is stored as a
-    /// recoverable draft without corrupting canonical `Card.title` (§7.2, A30, A36). Optional-title canvas cards
-    /// (Scratchpad, Checklist, File Board) allow clearing the title directly.
+    /// Updates card title; titles are optional across every card type so users can leave a card untitled
+    /// and name it later in-place or in the Card Editor.
     public func updateCardTitle(cardId: UUID, rawInput: String) {
         guard let existing = cardsById[cardId] else { return }
         let trimmed = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        let allowsBlankTitle = (existing.cardType == .scratchpad || existing.cardType == .checklist || existing.cardType == .fileBoard)
-
-        if trimmed.isEmpty && !allowsBlankTitle {
-            if draftsByCardId[cardId]?.unfinishedTitle == rawInput { return }
-            draftsByCardId[cardId] = CardDraft(
-                cardId: cardId,
-                profileId: existing.profileId,
-                unfinishedTitle: rawInput,
-                updatedAt: Date()
-            )
-            deletedDraftCardIds.remove(cardId)
-            dirtyDraftCardIds.insert(cardId)
-            markDirtyAndScheduleSave(portable: false, local: true)
-            return
-        }
 
         let hadDraft = draftsByCardId.removeValue(forKey: cardId) != nil
         if hadDraft {
@@ -3005,6 +3070,9 @@ public final class CanvasStore {
             if let permissionMode { payload.permissionMode = permissionMode }
             if let reasoningEffort { payload.reasoningEffort = reasoningEffort }
             if let workingDirectory { payload.workingDirectory = TerminalPathNormalizer.normalizeForStorage(workingDirectory) }
+            let cap = AIProviderCapability.forProvider(payload.providerId, modelId: payload.modelId)
+            payload.permissionMode = cap.clampPermissionMode(payload.permissionMode)
+            payload.reasoningEffort = cap.clampReasoningEffort(payload.reasoningEffort)
             if canonicalizeAIProviderId(payload.providerId) != previousProvider {
                 aiTaskManager.clearSessionId(for: cardId)
             }
@@ -3017,6 +3085,9 @@ public final class CanvasStore {
             if let permissionMode { payload.permissionMode = permissionMode }
             if let reasoningEffort { payload.reasoningEffort = reasoningEffort }
             if let workingDirectory { payload.workingDirectory = TerminalPathNormalizer.normalizeForStorage(workingDirectory) }
+            let cap = AIProviderCapability.forProvider(payload.providerId, modelId: payload.modelId)
+            payload.permissionMode = cap.clampPermissionMode(payload.permissionMode)
+            payload.reasoningEffort = cap.clampReasoningEffort(payload.reasoningEffort)
             if canonicalizeAIProviderId(payload.providerId) != previousProvider {
                 aiTaskManager.clearSessionId(for: cardId)
             }
@@ -3337,11 +3408,23 @@ public final class CanvasStore {
             terminalManager.terminateSession(for: cardId)
             terminalViewStateByCardId.removeValue(forKey: cardId)
             closeBrowser(cardId: cardId)
-            aiTaskManager.stopRun(cardId: cardId)
+            aiTaskManager.evictCardState(for: cardId)
             aiQuickChatManager.stopAndReset(cardId: cardId)
             macroEngine.stop(macroCardId: cardId)
             runtimeRegistry.clearState(for: cardId)
             onUnpinCard?(cardId)
+            editingRevisionIdleTasks.removeValue(forKey: cardId)?.cancel()
+            editingCardDirtySinceMs.removeValue(forKey: cardId)
+            editingCardDirtyFields.removeValue(forKey: cardId)
+            latestRevisionCacheByCardId.removeValue(forKey: cardId)
+            deferredRemoteCardUpdates.removeValue(forKey: cardId)
+            if unreviewedConflictCardIds.remove(cardId) != nil {
+                conflictDeviceNameByCardId.removeValue(forKey: cardId)
+                persistence.dismissConflicts(for: cardId)
+            } else {
+                conflictDeviceNameByCardId.removeValue(forKey: cardId)
+            }
+            if historyModalCardId == cardId { historyModalCardId = nil }
             if activeDescriptionCardId == cardId { activeDescriptionCardId = nil }
             if highlightedCardId == cardId { highlightedCardId = nil }
             if flashedCardId == cardId { flashedCardId = nil }
@@ -3555,7 +3638,11 @@ public final class CanvasStore {
         case .success(let resolvedText):
             if let card = cardsById[cardId],
                (card.cardType == .snippet || card.cardType == .checklist || card.cardType == .scratchpad) {
-                let primaryLabel = (settings.autoPasteEnabled && !skipAutoPaste) ? "Paste ↵" : "Copy ↵"
+                let willAutoPaste = AutoPasteService.isSupportedInBuild
+                    && AutoPasteService.hasAccessibilityPermission
+                    && settings.autoPasteEnabled
+                    && !skipAutoPaste
+                let primaryLabel = willAutoPaste ? "Paste ↵" : "Copy ↵"
                 runTemplateWithPlaceholders(
                     for: card,
                     template: resolvedText,
@@ -3757,7 +3844,8 @@ public final class CanvasStore {
             && envelope.profiles.count == 1
             && PlanCapacityPolicy.shouldReplaceEmptySingleWorkspace(
                 profileCount: profiles.count,
-                activeCardCount: totalCardCount
+                activeCardCount: totalCardCount,
+                zoneCount: zonesById.count
             )
     }
 
@@ -3865,6 +3953,13 @@ public final class CanvasStore {
         // onto a single empty default workspace replaces the empty placeholder cleanly in place.
         if shouldReplaceEmptyDefaultWorkspaceOnImport(envelope: envelope, mode: .importAsNewProfiles),
            let placeholder = profiles.first {
+            let orphanedZoneIds = zoneIdsByProfile.removeValue(forKey: placeholder.id) ?? []
+            for zoneId in orphanedZoneIds {
+                zonesById.removeValue(forKey: zoneId)
+                zoneSyncMeta.removeValue(forKey: zoneId)
+                deletedZoneIds.insert(zoneId)
+            }
+            enqueueWorkspaceDeleteIfSynced(profileId: placeholder.id)
             profiles.removeAll()
             cardIdsByProfile.removeValue(forKey: placeholder.id)
             profileSyncMeta.removeValue(forKey: placeholder.id)
@@ -4430,7 +4525,15 @@ public final class CanvasStore {
     }
 
     internal func commitPendingSaveAsyncIfDirty() {
-        guard hasUnsavedChanges || persistenceError != nil else { return }
+        let hasPendingColdRecords = !pendingRevisions.isEmpty
+            || !pendingTrashItems.isEmpty
+            || !pendingDeletedTrashIds.isEmpty
+            || !pendingOutboxRecords.isEmpty
+            || !pendingActivities.isEmpty
+        guard hasUnsavedChanges || hasPendingColdRecords || persistenceError != nil else { return }
+        if hasPendingColdRecords {
+            latestPortableGeneration &+= 1
+        }
         pendingSaveTask?.cancel()
         pendingSaveTask = nil
         enqueueBackgroundSave()

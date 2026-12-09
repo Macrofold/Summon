@@ -1084,6 +1084,104 @@ final class SyncAndVersionHistoryTests: XCTestCase {
         XCTAssertLessThan(ms500, 250.0)
     }
 
+    @MainActor
+    func testPass2SyncOwnershipGuardInlineRevisionsConflictCleanupAndAuxModalDepth() async throws {
+        let storeDir = tempDir.appendingPathComponent("pass2_sync_safety", isDirectory: true)
+        try FileManager.default.createDirectory(at: storeDir, withIntermediateDirectories: true)
+
+        let tokenStore = InMemorySessionStore(initial: StoredAuthSession(
+            accessToken: "acc-token",
+            refreshToken: "ref-token",
+            expiresAt: Date().addingTimeInterval(3600)
+        ))
+        let cloudSyncEntitlement = EntitlementState(
+            source: .stripe,
+            status: .active,
+            billingInterval: .annual,
+            currentPeriodEnd: Date().addingTimeInterval(86_400 * 365)
+        )
+        // Cloud has existing workspaces AND local has cards -> Scenario C must block silent sync even if canceled or relaunched!
+        let mockAPI = MockSyncAPIClient(bootstrap: AccountBootstrapResponse(
+            user: AccountUserProfile(id: "USER-NEW", email: "new@getsummon.app", emailVerified: true, displayName: "New"),
+            identities: [],
+            entitlement: cloudSyncEntitlement,
+            cloudWorkspaceCount: 2,
+            cloudCardCount: 5,
+            latestCursor: 10
+        ))
+        let auth = AuthSessionManager(tokenStore: tokenStore)
+        let coordinator = SyncCoordinator(apiClient: mockAPI, authManager: auth)
+        let store = CanvasStore(
+            persistence: CanvasStorePersistence(baseDirectory: storeDir),
+            clipboard: MockClipboard(),
+            syncCoordinator: coordinator,
+            enforcePlanLimits: false,
+            startSyncObservers: false
+        )
+        store.autosaveDebounceNanoseconds = 0
+
+        // 1. Auxiliary modal depth counter prevents nested modal unlock bugs
+        XCTAssertFalse(store.isPresentingAuxiliaryModal)
+        store.beginAuxiliaryModal()
+        store.beginAuxiliaryModal()
+        store.endAuxiliaryModal()
+        XCTAssertTrue(store.isPresentingAuxiliaryModal)
+        store.endAuxiliaryModal()
+        XCTAssertFalse(store.isPresentingAuxiliaryModal)
+
+        // 2. Seed local Scratchpad and Checklist inline edits (editingCardId == nil!) and verify BOTH seal cleanly
+        let scratch = store.createCard(ofType: .scratchpad, openInEditor: false)
+        let checklist = store.createCard(ofType: .checklist, openInEditor: false)
+        _ = store.flushPendingSave()
+
+        store.updateCardTypePayload(cardId: scratch.id, typePayload: .scratchpad(ScratchpadPayload(markdown: "# Inline draft note")))
+        store.updateCardTypePayload(cardId: checklist.id, typePayload: .checklist(ChecklistPayload(items: [ChecklistItem(text: "Verify inline revision sealing")])))
+        XCTAssertNil(store.editingCardId)
+
+        store.sealActiveEditingRevisionIfNeeded(for: scratch.id)
+        store.commitPendingSaveAsyncIfDirty()
+        let scratchRevs = await store.persistence.fetchRevisionsAsync(for: scratch.id, pinnedOnly: false)
+        XCTAssertEqual(
+            scratchRevs.first?.snapshot.typePayload.scratchpadPayload?.markdown,
+            "# Inline draft note",
+            "Inline scratchpad edits must seal & flush to SQLite before modal fetch"
+        )
+
+        store.sealActiveEditingRevisionIfNeeded()
+        _ = store.flushPendingSave()
+        let checklistRevs = await store.persistence.fetchRevisionsAsync(for: checklist.id, pinnedOnly: false)
+        XCTAssertEqual(
+            checklistRevs.first?.snapshot.typePayload.checklistPayload?.items.first?.text,
+            "Verify inline revision sealing",
+            "Editing a second card must not drop the first card's dirty revision"
+        )
+
+        // 3. Scenario C blocks sync even after cancel AND even when relaunched with triggerFirstSignInChecks: false
+        await coordinator.bootstrapAccountAndSync(triggerFirstSignInChecks: false)
+        XCTAssertNotNil(store.pendingFirstSignIn, "Mismatched/nil ownerUserId must still require Scenario C/D choice on relaunch")
+        XCTAssertFalse(store.canRunCloudSync)
+
+        store.cancelPendingFirstSignIn()
+        XCTAssertNil(store.pendingFirstSignIn)
+        XCTAssertTrue(store.needsFirstSignInSetupResolution)
+        XCTAssertFalse(store.canRunCloudSync, "Canceling Scenario C modal must NEVER enable silent cross-account sync")
+        await coordinator.syncNow()
+        XCTAssertTrue(mockAPI.pushedMutations.isEmpty, "syncNow must not push mutations before ownership choice is resolved")
+
+        // 4. Deleting a card with an unreviewed conflict clears the conflict indicator permanently
+        let conflictCard = store.createCard(ofType: .snippet, openInEditor: false)
+        _ = store.sealCardRevision(for: conflictCard, kind: .conflictBackup)
+        _ = store.flushPendingSave()
+        store.unreviewedConflictCardIds.insert(conflictCard.id)
+        XCTAssertTrue(store.unreviewedConflictCardIds.contains(conflictCard.id))
+
+        _ = store.deleteCard(cardId: conflictCard.id)
+        _ = store.flushPendingSave()
+        XCTAssertFalse(store.unreviewedConflictCardIds.contains(conflictCard.id))
+        let persistedConflicts = store.persistence.fetchUnreviewedConflicts()
+        XCTAssertNil(persistedConflicts[conflictCard.id], "Deleted cards must not resurrect unreviewed conflict banners on restart")
+    }
+
     private func makeSolidPNGData() -> Data {
         let rep = NSBitmapImageRep(
             bitmapDataPlanes: nil,

@@ -1,21 +1,26 @@
 // Windows Settings -> Account tab, Floating Workspace Trash/Activity Modal, and Card Version History drawer.
 // Harmonized with Summon's ResolvedTheme CSS variables (`--bg-panel`, `--bg-subtle`, `--border`, `--text-primary`, `--accent`).
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { WindowsSyncStatusSnapshot } from '../../shared/ipcContract';
 import {
   CardRevisionRecord,
   TrashItemRecord,
   WorkspaceActivityRecord,
+  computeCardRevisionDiff,
 } from '../../shared/syncConflictResolver';
+import { Card } from '../../shared/types';
 
 const ACTIVITY_EVENT_LABELS: Record<string, string> = {
   card_created: 'Created card',
   card_edited: 'Edited card',
   card_deleted: 'Deleted card',
   card_restored: 'Restored card',
+  conflict_saved: 'Saved conflict backup',
+  version_restored: 'Restored version',
   revision_restored: 'Restored version',
   version_saved: 'Saved named version',
+  renamed: 'Renamed workspace',
   workspace_created: 'Created workspace',
   workspace_renamed: 'Renamed workspace',
   workspace_deleted: 'Deleted workspace',
@@ -39,38 +44,77 @@ export const AccountSettingsTab: React.FC<{
 }> = ({ profileCount, cardCount, activeProfileId }) => {
   const [status, setStatus] = useState<WindowsSyncStatusSnapshot | null>(null);
   const [busy, setBusy] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
   const [showTrash, setShowTrash] = useState(false);
   const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const reload = useCallback(async () => {
-    const res = await window.summon.syncGetStatus();
-    setStatus(res);
+    try {
+      const res = await window.summon.syncGetStatus();
+      if (mountedRef.current) setStatus(res);
+    } catch {
+      // Ignore transient IPC read errors
+    }
   }, []);
 
   useEffect(() => {
     void reload();
     const unsub = window.summon.onSyncStatusChanged((next) => {
-      setStatus(next);
+      if (mountedRef.current) setStatus(next);
     });
     return unsub;
   }, [reload]);
 
   const handleSignIn = async () => {
     setBusy(true);
+    setSigningIn(true);
     setNotice(null);
     try {
       const next = await window.summon.syncSignIn();
-      setStatus(next);
+      if (mountedRef.current) setStatus(next);
+    } catch (err) {
+      if (mountedRef.current) {
+        setNotice(err instanceof Error ? err.message : 'Sign-in could not be completed.');
+      }
     } finally {
-      setBusy(false);
+      if (mountedRef.current) {
+        setBusy(false);
+        setSigningIn(false);
+      }
+    }
+  };
+
+  const handleCancelSignIn = async () => {
+    try {
+      await window.summon.syncCancelSignIn();
+      if (mountedRef.current) setNotice('Sign-in cancelled.');
+    } catch {
+      // Ignore
     }
   };
 
   const handleSignOut = async () => {
+    setBusy(true);
     setNotice(null);
-    const next = await window.summon.syncSignOut();
-    setStatus(next);
+    try {
+      const next = await window.summon.syncSignOut();
+      if (mountedRef.current) setStatus(next);
+    } catch (err) {
+      if (mountedRef.current) {
+        setNotice(err instanceof Error ? err.message : 'Could not sign out.');
+      }
+    } finally {
+      if (mountedRef.current) setBusy(false);
+    }
   };
 
   const handleSyncNow = async () => {
@@ -78,9 +122,13 @@ export const AccountSettingsTab: React.FC<{
     setNotice(null);
     try {
       const next = await window.summon.syncNow();
-      setStatus(next);
+      if (mountedRef.current) setStatus(next);
+    } catch (err) {
+      if (mountedRef.current) {
+        setNotice(err instanceof Error ? err.message : 'Sync failed.');
+      }
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   };
 
@@ -89,9 +137,15 @@ export const AccountSettingsTab: React.FC<{
     setNotice(null);
     try {
       const res = await window.summon.syncResendVerification();
-      setNotice(res.ok ? 'Verification email sent. Check your inbox.' : (res.error ?? 'Could not send email.'));
+      if (mountedRef.current) {
+        setNotice(res.ok ? 'Verification email sent. Check your inbox.' : (res.error ?? 'Could not send email.'));
+      }
+    } catch (err) {
+      if (mountedRef.current) {
+        setNotice(err instanceof Error ? err.message : 'Could not send verification email.');
+      }
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   };
 
@@ -100,6 +154,7 @@ export const AccountSettingsTab: React.FC<{
     setNotice(null);
     try {
       const res = await window.summon.syncDeleteAccount();
+      if (!mountedRef.current) return;
       setConfirmDeleteAccount(false);
       if (res.status) {
         setStatus(res.status);
@@ -109,8 +164,12 @@ export const AccountSettingsTab: React.FC<{
           ? 'Account deletion scheduled. Your local workspaces remain safely on this PC.'
           : (res.error ?? 'Could not delete account.')
       );
+    } catch (err) {
+      if (mountedRef.current) {
+        setNotice(err instanceof Error ? err.message : 'Could not delete account.');
+      }
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   };
 
@@ -136,8 +195,13 @@ export const AccountSettingsTab: React.FC<{
             </p>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button type="button" className="summon-btn primary" disabled={busy} onClick={() => void handleSignIn()}>
-                {busy ? 'Opening Browser…' : 'Sign In or Create Account'}
+                {signingIn ? 'Waiting for Browser Sign-In…' : 'Sign In or Create Account'}
               </button>
+              {signingIn && (
+                <button type="button" className="summon-btn" onClick={() => void handleCancelSignIn()}>
+                  Cancel
+                </button>
+              )}
               <button
                 type="button"
                 className="summon-btn"
@@ -202,7 +266,7 @@ export const AccountSettingsTab: React.FC<{
                 >
                   {status.proUnlockedPermanently ? 'Manage Billing ↗' : 'Pro ($29) / Sync ($3.99/mo) ↗'}
                 </button>
-                <button type="button" className="summon-btn" onClick={() => void handleSignOut()}>
+                <button type="button" className="summon-btn" disabled={busy} onClick={() => void handleSignOut()}>
                   Sign Out
                 </button>
               </div>
@@ -215,15 +279,20 @@ export const AccountSettingsTab: React.FC<{
               <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
                 Your local workspaces are safe. Sign in again to resume Personal Cloud Sync.
               </div>
-              <div>
+              <div style={{ display: 'flex', gap: 8 }}>
                 <button
                   type="button"
                   className="summon-btn primary"
                   disabled={busy}
                   onClick={() => void handleSignIn()}
                 >
-                  {busy ? 'Opening Browser…' : 'Sign In Again'}
+                  {signingIn ? 'Waiting for Browser Sign-In…' : 'Sign In Again'}
                 </button>
+                {signingIn && (
+                  <button type="button" className="summon-btn" onClick={() => void handleCancelSignIn()}>
+                    Cancel
+                  </button>
+                )}
               </div>
             </div>
           )}
@@ -411,16 +480,24 @@ export const WorkspaceTrashPanel: React.FC<{
   const [trash, setTrash] = useState<TrashItemRecord[]>([]);
   const [activity, setActivity] = useState<WorkspaceActivityRecord[]>([]);
   const [confirmEmpty, setConfirmEmpty] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [localMsg, setLocalMsg] = useState<string | null>(null);
+  const reqSeqRef = useRef(0);
 
   const reload = useCallback(async () => {
-    const [t, a] = await Promise.all([
-      window.summon.syncListTrash(),
-      window.summon.syncListActivity(profileId),
-    ]);
-    setTrash(t);
-    setActivity(a);
+    const seq = ++reqSeqRef.current;
+    try {
+      const [t, a] = await Promise.all([
+        window.summon.syncListTrash(),
+        window.summon.syncListActivity(profileId),
+      ]);
+      if (reqSeqRef.current !== seq) return;
+      setTrash(t);
+      setActivity(a);
+    } catch {
+      // Ignore transient IPC failures
+    }
   }, [profileId]);
 
   useEffect(() => {
@@ -449,6 +526,7 @@ export const WorkspaceTrashPanel: React.FC<{
 
   const handleDeletePermanent = async (item: TrashItemRecord) => {
     setBusyId(item.id);
+    setConfirmDeleteId(null);
     try {
       const res = await window.summon.syncDeleteTrash(item.id);
       if (!res.ok) {
@@ -457,6 +535,8 @@ export const WorkspaceTrashPanel: React.FC<{
         report(`Permanently removed “${item.title}”.`);
         await reload();
       }
+    } catch (err) {
+      report(err instanceof Error ? err.message : 'Could not delete item.', 'error');
     } finally {
       setBusyId(null);
     }
@@ -584,24 +664,48 @@ export const WorkspaceTrashPanel: React.FC<{
                     </div>
                   </div>
                   <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
-                    <button
-                      type="button"
-                      className="summon-btn primary"
-                      style={{ padding: '3px 8px', fontSize: 11 }}
-                      disabled={busyId === item.id}
-                      onClick={() => void handleRestore(item)}
-                    >
-                      Restore
-                    </button>
-                    <button
-                      type="button"
-                      className="summon-btn danger"
-                      style={{ padding: '3px 7px', fontSize: 11 }}
-                      disabled={busyId === item.id}
-                      onClick={() => void handleDeletePermanent(item)}
-                    >
-                      Delete
-                    </button>
+                    {confirmDeleteId === item.id ? (
+                      <>
+                        <button
+                          type="button"
+                          className="summon-btn danger"
+                          style={{ padding: '3px 7px', fontSize: 11 }}
+                          disabled={busyId === item.id}
+                          onClick={() => void handleDeletePermanent(item)}
+                        >
+                          Confirm
+                        </button>
+                        <button
+                          type="button"
+                          className="summon-btn"
+                          style={{ padding: '3px 7px', fontSize: 11 }}
+                          onClick={() => setConfirmDeleteId(null)}
+                        >
+                          Cancel
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          className="summon-btn primary"
+                          style={{ padding: '3px 8px', fontSize: 11 }}
+                          disabled={busyId === item.id}
+                          onClick={() => void handleRestore(item)}
+                        >
+                          Restore
+                        </button>
+                        <button
+                          type="button"
+                          className="summon-btn danger"
+                          style={{ padding: '3px 7px', fontSize: 11 }}
+                          disabled={busyId === item.id}
+                          onClick={() => setConfirmDeleteId(item.id)}
+                        >
+                          Delete
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
               );
@@ -644,17 +748,42 @@ export const WorkspaceTrashPanel: React.FC<{
 
 export const CardVersionHistoryList: React.FC<{
   cardId: string;
+  currentCard?: Card;
+  cardsById?: Record<string, Card>;
   onRestored?: () => void;
-}> = ({ cardId, onRestored }) => {
+}> = ({ cardId, currentCard, cardsById, onRestored }) => {
   const [revisions, setRevisions] = useState<CardRevisionRecord[]>([]);
+  const [totalCount, setTotalCount] = useState<number>(0);
   const [pinnedOnly, setPinnedOnly] = useState(false);
   const [namedLabel, setNamedLabel] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [selectedDiffRevId, setSelectedDiffRevId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const reqSeqRef = useRef(0);
+
+  const selectedDiffRev = useMemo(
+    () => (selectedDiffRevId ? revisions.find((r) => r.id === selectedDiffRevId) ?? null : null),
+    [revisions, selectedDiffRevId]
+  );
+
+  const activeDiff = useMemo(() => {
+    if (!selectedDiffRev || !currentCard) return null;
+    return computeCardRevisionDiff(selectedDiffRev.snapshot, currentCard, cardsById);
+  }, [cardsById, currentCard, selectedDiffRev]);
 
   const reload = useCallback(async () => {
-    const r = await window.summon.syncListRevisions(cardId, pinnedOnly);
-    setRevisions(r);
+    const seq = ++reqSeqRef.current;
+    try {
+      const [allRevs, filtered] = await Promise.all([
+        window.summon.syncListRevisions(cardId, false),
+        pinnedOnly ? window.summon.syncListRevisions(cardId, true) : Promise.resolve(null),
+      ]);
+      if (reqSeqRef.current !== seq) return;
+      setTotalCount(allRevs.length);
+      setRevisions(filtered ?? allRevs);
+    } catch {
+      // Ignore transient IPC error
+    }
   }, [cardId, pinnedOnly]);
 
   useEffect(() => {
@@ -676,6 +805,8 @@ export const CardVersionHistoryList: React.FC<{
         setNotice(`Saved pinned version “${trimmed}”.`);
         await reload();
       }
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Could not save version.');
     } finally {
       setBusyId(null);
     }
@@ -683,9 +814,16 @@ export const CardVersionHistoryList: React.FC<{
 
   const handleTogglePin = async (rev: CardRevisionRecord) => {
     setBusyId(rev.id);
+    setNotice(null);
     try {
       const res = await window.summon.syncPinRevision(rev.id, !rev.isPinned, rev.label);
-      if (res.ok) await reload();
+      if (!res.ok) {
+        setNotice(res.error ?? 'Could not update pin state.');
+      } else {
+        await reload();
+      }
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Could not update pin state.');
     } finally {
       setBusyId(null);
     }
@@ -703,6 +841,8 @@ export const CardVersionHistoryList: React.FC<{
         await reload();
         onRestored?.();
       }
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Restore failed.');
     } finally {
       setBusyId(null);
     }
@@ -736,7 +876,7 @@ export const CardVersionHistoryList: React.FC<{
             style={{ padding: '2px 8px', fontSize: 11 }}
             onClick={() => setPinnedOnly(false)}
           >
-            All ({revisions.length})
+            All ({totalCount})
           </button>
           <button
             type="button"
@@ -795,6 +935,16 @@ export const CardVersionHistoryList: React.FC<{
                 </div>
               </div>
               <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
+                {currentCard && (
+                  <button
+                    type="button"
+                    className={`summon-btn${selectedDiffRevId === rev.id ? ' primary' : ''}`}
+                    style={{ padding: '2px 7px', fontSize: 11 }}
+                    onClick={() => setSelectedDiffRevId((cur) => (cur === rev.id ? null : rev.id))}
+                  >
+                    {selectedDiffRevId === rev.id ? 'Hide Diff' : 'Diff'}
+                  </button>
+                )}
                 <button
                   type="button"
                   className="summon-btn"
@@ -816,6 +966,113 @@ export const CardVersionHistoryList: React.FC<{
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {selectedDiffRev && activeDiff && (
+        <div
+          style={{
+            padding: '9px 10px',
+            borderRadius: 8,
+            border: '1px solid var(--border)',
+            background: 'var(--bg-panel)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+            fontSize: 11.5,
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+            <strong style={{ fontSize: 11.5 }}>
+              Changes since “{selectedDiffRev.label || new Date(selectedDiffRev.createdAtMs).toLocaleString()}”
+            </strong>
+            <span style={{ fontSize: 10.5, color: 'var(--text-secondary)' }}>
+              {activeDiff.usedLineFallback ? 'Line diff' : 'Word diff'} · Red = Snapshot · Green = Current
+            </span>
+          </div>
+
+          {activeDiff.isIdentical ? (
+            <div style={{ color: 'var(--text-secondary)', fontStyle: 'italic' }}>
+              Identical to the current card.
+            </div>
+          ) : (
+            <>
+              {activeDiff.fieldChanges.length > 0 && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                  {activeDiff.fieldChanges.map((fc) => (
+                    <span
+                      key={fc.field}
+                      style={{
+                        fontSize: 10.5,
+                        padding: '2px 7px',
+                        borderRadius: 6,
+                        background: 'var(--bg-subtle)',
+                        border: '1px solid var(--border)',
+                      }}
+                    >
+                      <strong>{fc.field}:</strong>{' '}
+                      <span style={{ color: '#f87171', textDecoration: 'line-through' }}>{fc.oldValue}</span>{' '}
+                      → <span style={{ color: '#22c55e', fontWeight: 600 }}>{fc.newValue}</span>
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {activeDiff.textChunks.some((c) => c.kind !== 'equal') && (
+                <div
+                  style={{
+                    maxHeight: 160,
+                    overflowY: 'auto',
+                    padding: '7px 9px',
+                    borderRadius: 6,
+                    background: 'var(--bg-subtle)',
+                    border: '1px solid var(--border)',
+                    whiteSpace: 'pre-wrap',
+                    wordBreak: 'break-word',
+                    fontFamily: 'monospace',
+                    fontSize: 11.5,
+                    lineHeight: 1.5,
+                    userSelect: 'text',
+                  }}
+                >
+                  {activeDiff.textChunks.map((chunk, idx) => {
+                    if (chunk.kind === 'added') {
+                      return (
+                        <span
+                          key={idx}
+                          style={{
+                            background: 'rgba(34, 197, 94, 0.22)',
+                            color: '#16a34a',
+                            borderRadius: 3,
+                            padding: '0 2px',
+                          }}
+                        >
+                          {chunk.text}
+                        </span>
+                      );
+                    }
+                    if (chunk.kind === 'removed') {
+                      return (
+                        <span
+                          key={idx}
+                          style={{
+                            background: 'rgba(239, 68, 68, 0.22)',
+                            color: '#ef4444',
+                            textDecoration: 'line-through',
+                            borderRadius: 3,
+                            padding: '0 2px',
+                          }}
+                        >
+                          {chunk.text}
+                        </span>
+                      );
+                    }
+                    return <React.Fragment key={idx}>{chunk.text}</React.Fragment>;
+                  })}
+                </div>
+              )}
+            </>
+          )}
         </div>
       )}
     </div>

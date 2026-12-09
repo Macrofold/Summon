@@ -166,7 +166,7 @@ public enum CardType: String, Codable, CaseIterable, Identifiable, Hashable, Sen
 
     public var subtitle: String {
         switch self {
-        case .snippet: return "Composable text snippet with live @ references, {{tags}}, and 1-click copy/paste"
+        case .snippet: return "Composable text snippet with live @ references, {{tags}}, and 1-click copy"
         case .terminal: return "Embedded interactive shell & 1-click command runner (servers, Claude, CLIs)"
         case .browser: return "Expandable persistent-cookie web browser card with saved home URL"
         case .checklist: return "Resettable on-canvas checklist & conditional @ clause builder"
@@ -190,7 +190,7 @@ public enum CardType: String, Codable, CaseIterable, Identifiable, Hashable, Sen
         case .launcher: return "bolt.fill"
         case .macro: return "square.stack.3d.up"
         case .aiTask: return "sparkles"
-        case .aiChat: return "terminal.fill"
+        case .aiChat: return "bubble.left.and.text.bubble.right"
         }
     }
 
@@ -411,6 +411,13 @@ public struct Card: Identifiable, Codable, Equatable, Hashable, Sendable {
         !cardDescription.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    /// Canonical non-empty display title for any card, falling back to its card-type display name
+    /// when the user leaves the optional title blank.
+    public var displayTitle: String {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? cardType.displayName : trimmed
+    }
+
     /// True when this card dynamically follows the active theme's Light/Dark default surface palette
     /// rather than a custom colored card preset or custom hex override (`colorPresetId == nil`).
     public var usesThemeDefaultSurface: Bool {
@@ -458,14 +465,19 @@ public struct Card: Identifiable, Codable, Equatable, Hashable, Sendable {
     }
 
     /// Short display title truncated to 32 grapheme clusters without altering canonical title.
+    /// Falls back to `cardType.displayName` when the user leaves a card intentionally untitled.
     public var displayShortTitle: String {
-        UnicodeDisplayLimiter.truncate(title, maxGraphemes: 32)
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return cardType.displayName }
+        return UnicodeDisplayLimiter.truncate(trimmed, maxGraphemes: 32)
     }
 
     /// Fallback description text for embedded reference presentation (§9.1).
     public var embeddedReferenceSubtitle: String {
         let trimmed = cardDescription.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? title : cardDescription
+        if !trimmed.isEmpty { return cardDescription }
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmedTitle.isEmpty ? cardType.displayName : title
     }
 
     /// Canonical case-insensitive title comparator with stable UUID tie-breaker (§8.2, §10, §11).

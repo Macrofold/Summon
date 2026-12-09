@@ -18,6 +18,7 @@ import {
   CARD_TYPE_META,
   Card,
   CardPlaceholderPreset,
+  cardDisplayTitle,
   newUpperUUID,
 } from '../../shared/types';
 import { estimateTokens } from '../../shared/tokenEstimator';
@@ -261,7 +262,7 @@ export const InlineMergeTagFillerModal: React.FC = () => {
             size={15}
           />
           <div style={{ fontWeight: 650, fontSize: 14, flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {card.title}
+            {cardDisplayTitle(card)}
           </div>
 
           {/* Preset Dropdown */}

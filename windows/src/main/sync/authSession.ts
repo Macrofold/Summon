@@ -71,6 +71,8 @@ export class WindowsAuthSessionManager {
   private readonly openExternal: (url: string) => Promise<void>;
   private readonly fetchImpl: typeof fetch;
   private inFlightRefreshPromise: Promise<string> | null = null;
+  private sessionEpoch = 0;
+  private activeLoopbackCancel: (() => void) | null = null;
   /** In-memory cache preventing repeated synchronous disk reads + DPAPI decrypts on hot mutation paths. */
   private sessionCacheLoaded = false;
   private cachedSession: StoredWindowsSession | null = null;
@@ -128,7 +130,15 @@ export class WindowsAuthSessionManager {
     this.sessionCacheLoaded = true;
   }
 
+  public cancelPendingSignIn(): void {
+    const cancel = this.activeLoopbackCancel;
+    this.activeLoopbackCancel = null;
+    cancel?.();
+  }
+
   public clearSession(): void {
+    this.sessionEpoch += 1;
+    this.cancelPendingSignIn();
     this.inFlightRefreshPromise = null;
     this.cachedSession = null;
     this.sessionCacheLoaded = true;
@@ -137,19 +147,27 @@ export class WindowsAuthSessionManager {
     }
   }
 
+  private createAuthError(message: string, status: number, code?: string): Error & { status?: number; code?: string } {
+    const err = new Error(message) as Error & { status?: number; code?: string };
+    err.status = status;
+    if (code) err.code = code;
+    return err;
+  }
+
   public async validAccessToken(): Promise<string> {
     const existing = this.loadSession();
-    if (!existing) throw new Error('Not signed in.');
+    if (!existing) throw this.createAuthError('Not signed in.', 401, 'NOT_SIGNED_IN');
     if (existing.expiresAtMs - Date.now() > 90_000) {
       return existing.accessToken;
     }
     if (!existing.refreshToken) {
-      throw new Error('Session expired — please sign in again.');
+      throw this.createAuthError('Session expired — please sign in again.', 401, 'MISSING_REFRESH_TOKEN');
     }
     if (this.inFlightRefreshPromise) {
       return this.inFlightRefreshPromise;
     }
     const refreshToken = existing.refreshToken;
+    const capturedEpoch = this.sessionEpoch;
     const refreshPromise = (async () => {
       const refreshed = await this.postTokenEndpoint(
         {
@@ -159,6 +177,9 @@ export class WindowsAuthSessionManager {
         },
         refreshToken
       );
+      if (this.sessionEpoch !== capturedEpoch) {
+        throw this.createAuthError('Signed out during token refresh.', 401, 'SIGNED_OUT');
+      }
       this.saveSession(refreshed);
       return refreshed.accessToken;
     })();
@@ -174,6 +195,9 @@ export class WindowsAuthSessionManager {
 
   /** Launches Auth0 Universal Login in the system default browser using an ephemeral 127.0.0.1 loopback callback. */
   public async signInWithSystemBrowser(opts?: { forceFreshAuth?: boolean; timeoutMs?: number }): Promise<StoredWindowsSession> {
+    // Close any prior dangling loopback server before starting a fresh sign-in flow.
+    this.cancelPendingSignIn();
+    const capturedEpoch = this.sessionEpoch;
     const pkce = generatePkcePair();
     const state = crypto.randomBytes(24).toString('base64url');
     const nonce = crypto.randomBytes(24).toString('base64url');
@@ -181,6 +205,26 @@ export class WindowsAuthSessionManager {
 
     const { code, redirectUri } = await new Promise<{ code: string; redirectUri: string }>((resolve, reject) => {
       let settled = false;
+      const cleanup = () => {
+        clearTimeout(timer);
+        if (this.activeLoopbackCancel === cancel) {
+          this.activeLoopbackCancel = null;
+        }
+        try {
+          server.close();
+        } catch {
+          // Ignore
+        }
+      };
+      const cancel = () => {
+        if (!settled) {
+          settled = true;
+          cleanup();
+          reject(new Error('Sign-in cancelled.'));
+        }
+      };
+      this.activeLoopbackCancel = cancel;
+
       const server = http.createServer((req, res) => {
         if (!req.url || !req.url.startsWith('/callback')) {
           res.writeHead(404);
@@ -193,8 +237,7 @@ export class WindowsAuthSessionManager {
           res.end('<html><body style="font-family:sans-serif;text-align:center;padding:48px"><h2>Signed in to Summon</h2><p>You can close this tab and return to Summon.</p></body></html>');
           if (!settled) {
             settled = true;
-            clearTimeout(timer);
-            server.close();
+            cleanup();
             resolve({ code: parsed.code, redirectUri });
           }
         } catch (err) {
@@ -202,8 +245,7 @@ export class WindowsAuthSessionManager {
           res.end(err instanceof Error ? err.message : 'Sign-in failed');
           if (!settled) {
             settled = true;
-            clearTimeout(timer);
-            server.close();
+            cleanup();
             reject(err);
           }
         }
@@ -213,20 +255,16 @@ export class WindowsAuthSessionManager {
       const timer = setTimeout(() => {
         if (!settled) {
           settled = true;
-          server.close();
+          cleanup();
           reject(new Error('Sign-in timed out.'));
         }
       }, timeoutMs);
+      timer.unref?.();
 
       server.on('error', (err) => {
         if (!settled) {
           settled = true;
-          clearTimeout(timer);
-          try {
-            server.close();
-          } catch {
-            // Ignore
-          }
+          cleanup();
           reject(err);
         }
       });
@@ -235,8 +273,7 @@ export class WindowsAuthSessionManager {
         const addr = server.address();
         if (!addr || typeof addr === 'string') {
           settled = true;
-          clearTimeout(timer);
-          server.close();
+          cleanup();
           reject(new Error('Failed to bind ephemeral loopback port.'));
           return;
         }
@@ -258,8 +295,7 @@ export class WindowsAuthSessionManager {
         void this.openExternal(authUrl.toString()).catch((err) => {
           if (!settled) {
             settled = true;
-            clearTimeout(timer);
-            server.close();
+            cleanup();
             reject(err);
           }
         });
@@ -276,6 +312,9 @@ export class WindowsAuthSessionManager {
       },
       null
     );
+    if (this.sessionEpoch !== capturedEpoch) {
+      throw this.createAuthError('Sign-in cancelled.', 401, 'CANCELLED');
+    }
     this.saveSession(session);
     return session;
   }
@@ -284,13 +323,37 @@ export class WindowsAuthSessionManager {
     body: Record<string, string>,
     fallbackRefresh: string | null
   ): Promise<StoredWindowsSession> {
-    const res = await this.fetchImpl(`https://${this.config.domain}/oauth/token`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20_000);
+    timer.unref?.();
+    let res: Response;
+    try {
+      res = await this.fetchImpl(`https://${this.config.domain}/oauth/token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
     if (!res.ok) {
-      throw new Error(`Token exchange failed (HTTP ${res.status})`);
+      const errBody = (await res.json().catch(() => null)) as {
+        error?: string;
+        error_description?: string;
+      } | null;
+      const oauthErr = errBody?.error ?? '';
+      const desc = errBody?.error_description || oauthErr || `HTTP ${res.status}`;
+      const isRevokedOrExpired =
+        res.status === 401 ||
+        res.status === 403 ||
+        oauthErr === 'invalid_grant' ||
+        oauthErr === 'unauthorized_client' ||
+        (body.grant_type === 'refresh_token' && res.status === 400);
+      if (isRevokedOrExpired) {
+        throw this.createAuthError(`Session expired (${desc}). Please sign in again.`, 401, oauthErr || 'INVALID_GRANT');
+      }
+      throw new Error(`Token exchange failed (${desc})`);
     }
     const data = (await res.json()) as {
       access_token: string;

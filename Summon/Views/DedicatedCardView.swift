@@ -15,7 +15,6 @@ struct DedicatedCardView: View {
 
     @State private var isHovering = false
     @State private var isHoveringActionBody = false
-    @State private var isHoveringFocusBar = false
     @State private var isEditingTitle = false
     @State private var dragState = LivePositionDragState()
     @State private var dragStartOrigin: CGPoint?
@@ -26,7 +25,6 @@ struct DedicatedCardView: View {
     @State private var activeResizeEdge: ResizeEdge?
     @State private var lastResizeDelta: CGSize = .zero
     @State private var liveFrame: CGRect?
-    @State private var shiftMonitor: Any? = nil
 
     @FocusState private var isCardFocused: Bool
     @Environment(\.resolvedTheme) private var theme
@@ -42,7 +40,7 @@ struct DedicatedCardView: View {
     private var bgColor: Color { ColorPalette.color(fromHex: resolvedCardColors.backgroundHex) }
 
     private var allowsBlankTitle: Bool {
-        card.cardType == .scratchpad || card.cardType == .checklist || card.cardType == .fileBoard
+        true
     }
 
     var body: some View {
@@ -58,11 +56,16 @@ struct DedicatedCardView: View {
         let showInlineChecklist = card.cardType == .checklist && size.width >= 170 && size.height >= 110
         let showInlineFileBoard = card.cardType == .fileBoard && size.width >= 170 && size.height >= 110
         let isActionableHeaderCard = !showMiniTerm && !showInlineScratchpad && !showInlineChecklist && !showInlineFileBoard
-        // Only show hover action pill when hovering the interior body (below top focus bar & inside 7 pt resize rim)
-        // so moving the cursor across edges toward the top handlebar or editing the title inline never flashes the overlay.
-        let showHoverActionOverlay = isActionableHeaderCard && isHoveringActionBody && !isHoveringFocusBar && !isEditingTitle && !isDragging && !isResizing && !isJustCopied
+        let usesStructuredFace = isActionableHeaderCard && CardHeaderOnlyContentView.usesStructuredFace(
+            for: card,
+            size: size,
+            isCompact: isCompact,
+            store: store
+        )
+        // Compact/hero icon or image tiles (without a separate preview well) show a centered hover veil.
+        // Full structured cards keep edges drag/focus-only and reveal hover affordance strictly inside their preview well.
+        let showCompactHoverVeil = isActionableHeaderCard && !usesStructuredFace && isHoveringActionBody && !isEditingTitle && !isDragging && !isResizing && !isJustCopied
         let isFocused = isCardFocused || isFocusedSurface
-        let topFocusBarHeight: CGFloat = isCompact ? 18 : 24
         let currentBaseFrame = CGRect(origin: liveFrame?.origin ?? displayFrame.origin, size: size)
 
         PositionOffsetShell(
@@ -73,164 +76,21 @@ struct DedicatedCardView: View {
         ) {
             ZStack(alignment: .topLeading) {
                 // 1. Tactile card surface + interactive body (Mini-Terminal / Scratchpad / Checklist / File Board / Header-Only)
-                Group {
-                    if showMiniTerm {
-                        miniTerminalCardBody(
-                            size: size,
-                            displayFrame: currentBaseFrame,
-                            isCompact: isCompact,
-                            isRunning: isRunning,
-                            isFocused: isFocused
-                        )
-                    } else if showInlineScratchpad || showInlineChecklist || showInlineFileBoard {
-                        let hasTitle = !card.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                        VStack(alignment: .leading, spacing: 0) {
-                            // Top Lumen header drag bar (clears top-left `[Icon] TYPE` badge & top-right Pin/Edit controls)
-                            cardDragHitOverlay(activateOnClick: false)
-                                .frame(height: isCompact ? 24 : 28)
-                                .contentShape(Rectangle())
-                                .onHover { isHoveringFocusBar = $0 }
-
-                            // Crisp left-aligned inline-editable title in theme's display font
-                            // (hides cleanly when blank & unhovered so blank-title notes stay clutter-free)
-                            if hasTitle || isHoveringFocusBar || isEditingTitle {
-                                InlineEditableCardTitleView(
-                                    title: card.title,
-                                    placeholder: "Add title…",
-                                    foregroundColor: fgColor,
-                                    font: LumenFontRegistry.displayFont(size: 14, traits: theme.traits),
-                                    alignment: .leading,
-                                    lineLimit: 1,
-                                    maxFieldWidth: max(80, size.width - 28),
-                                    isParentHeaderHovered: isHoveringFocusBar,
-                                    showEmptyHintOnHover: true,
-                                    allowEmptyCommit: allowsBlankTitle,
-                                    opacityWhenIdle: isFocused ? 1.0 : 0.92,
-                                    isEditing: $isEditingTitle,
-                                    onCommit: { store.updateCardTitle(cardId: card.id, rawInput: $0) }
-                                )
-                                .padding(.horizontal, LumenTokens.spaceCard)
-                                .padding(.bottom, 5)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(Rectangle())
-                                .onHover { isHoveringFocusBar = $0 }
-                            }
-
-                            Divider().overlay(fgColor.opacity(0.10))
-
-                            if showInlineScratchpad {
-                                ScratchpadCardBodyView(card: card, store: store, foregroundColor: fgColor, showPermanentToolbar: false)
-                            } else if showInlineChecklist {
-                                ChecklistCardBodyView(card: card, store: store, foregroundColor: fgColor)
-                            } else {
-                                FileBoardCardBodyView(card: card, store: store, foregroundColor: fgColor)
-                            }
-                        }
-                    } else {
-                        ZStack(alignment: .top) {
-                            if isEditingTitle {
-                                VStack {
-                                    Spacer()
-                                    InlineEditableCardTitleView(
-                                        title: card.title,
-                                        placeholder: "Card title…",
-                                        foregroundColor: fgColor,
-                                        font: LumenFontRegistry.displayFont(size: isCompact ? 13 : 15, traits: theme.traits),
-                                        alignment: .center,
-                                        lineLimit: 1,
-                                        maxFieldWidth: max(80, size.width - 32),
-                                        isParentHeaderHovered: true,
-                                        showEmptyHintOnHover: false,
-                                        allowEmptyCommit: allowsBlankTitle,
-                                        isEditing: $isEditingTitle,
-                                        onCommit: { store.updateCardTitle(cardId: card.id, rawInput: $0) }
-                                    )
-                                    Spacer()
-                                }
-                                .frame(width: size.width, height: size.height)
-                            } else {
-                                CardHeaderOnlyContentView(
-                                    card: card,
-                                    size: size,
-                                    fgColor: fgColor,
-                                    isCompact: isCompact,
-                                    store: store
-                                )
-                                .allowsHitTesting(false)
-
-                                // Clickable/draggable body below the top focus bar with interior-only hover tracking
-                                // (insets 7 pt from left/right/bottom resize edges so edge hover never flashes the overlay!)
-                                cardDragHitOverlay(
-                                    activateOnClick: true,
-                                    hoverEdgeInset: 7,
-                                    onHoverInteriorChanged: { inside in
-                                        isHoveringActionBody = inside
-                                    }
-                                )
-                                .padding(.top, topFocusBarHeight)
-
-                                if showHoverActionOverlay {
-                                    let meta = hoverActionMeta(isRunning: isRunning)
-                                    CardHoverActionVeil(
-                                        symbol: meta.symbol,
-                                        label: meta.label,
-                                        foregroundColor: fgColor,
-                                        backgroundColor: bgColor,
-                                        cornerRadius: cornerRadius,
-                                        isCompact: isCompact
-                                    )
-                                }
-                            }
-                        }
-                        // Full-width top focus/drag bar: clicking focuses/selects WITHOUT activating/copying; dragging moves card.
-                        // Hovering reveals a quick inline rename pen right in the top bar for instant 1-click title editing.
-                        .overlay(alignment: .top) {
-                            if !isEditingTitle {
-                                ZStack {
-                                    cardDragHitOverlay(activateOnClick: false)
-
-                                    if isHoveringFocusBar && !isDragging && !isResizing && !isCompact {
-                                        Button {
-                                            isHoveringActionBody = false
-                                            isEditingTitle = true
-                                        } label: {
-                                            HStack(spacing: 3) {
-                                                Image(systemName: "pencil")
-                                                    .font(.system(size: 8.5, weight: .semibold))
-                                                Text("Rename")
-                                                    .font(LumenFontRegistry.monoFont(size: 9.5, weight: .medium))
-                                            }
-                                            .foregroundStyle(fgColor.opacity(0.84))
-                                            .padding(.horizontal, 6.5)
-                                            .padding(.vertical, 2)
-                                            .background(
-                                                RoundedRectangle(cornerRadius: LumenTokens.radiusChip, style: .continuous)
-                                                    .fill(fgColor.opacity(0.08))
-                                            )
-                                            .overlay(
-                                                RoundedRectangle(cornerRadius: LumenTokens.radiusChip, style: .continuous)
-                                                    .strokeBorder(fgColor.opacity(0.14), lineWidth: 0.8)
-                                            )
-                                        }
-                                        .buttonStyle(.plain)
-                                        .highPriorityGesture(TapGesture().onEnded {
-                                            isHoveringActionBody = false
-                                            isEditingTitle = true
-                                        })
-                                        .summonTooltip("Rename title inline")
-                                    }
-                                }
-                                .frame(width: size.width, height: topFocusBarHeight)
-                                .onHover { hovering in
-                                    isHoveringFocusBar = hovering
-                                    if hovering {
-                                        isHoveringActionBody = false
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                cardPrimaryBody(
+                    size: size,
+                    cornerRadius: cornerRadius,
+                    isCompact: isCompact,
+                    isRunning: isRunning,
+                    isFocused: isFocused,
+                    currentBaseFrame: currentBaseFrame,
+                    showMiniTerm: showMiniTerm,
+                    showInlineScratchpad: showInlineScratchpad,
+                    showInlineChecklist: showInlineChecklist,
+                    showInlineFileBoard: showInlineFileBoard,
+                    usesStructuredFace: usesStructuredFace,
+                    showCompactHoverVeil: showCompactHoverVeil,
+                    isDragging: isDragging
+                )
                 .frame(width: size.width, height: size.height)
                 .themedCardSurface(
                     backgroundHex: resolvedCardColors.backgroundHex,
@@ -240,17 +100,6 @@ struct DedicatedCardView: View {
                     isFocused: isFocused,
                     isJustCopied: isJustCopied
                 )
-
-                // 1.5 Hover-revealed subtle short fading 1px gray top focus-bar hairline
-                //     ONLY on header-only cards (never on Mini-Terminal, Scratchpad, Checklist, or File Board;
-                //     automatically reappears on Terminal cards when the mini-terminal is hidden/closed).
-                if isActionableHeaderCard && isHovering && !isDragging && !isResizing && !isEditingTitle {
-                    CardTopFocusHairline(
-                        cardWidth: size.width,
-                        topFocusBarHeight: topFocusBarHeight,
-                        isHoveringFocusBar: isHoveringFocusBar
-                    )
-                }
 
                 // 2. Native macOS 8-edge & corner invisible resize perimeter (disabled while dragging for 120 Hz smoothness)
                 if !isDragging {
@@ -262,13 +111,16 @@ struct DedicatedCardView: View {
                                 activeResizeEdge = edge
                                 store.activeDescriptionCardId = nil
                                 store.bringCardToFront(cardId: card.id)
-                                installShiftMonitorIfNeeded()
+                                store.activeShiftDragHandler = { shiftHeld in
+                                    if let activeEdge = activeResizeEdge {
+                                        applyResize(edge: activeEdge, delta: lastResizeDelta, shiftHeld: shiftHeld)
+                                    }
+                                }
                             }
                             lastResizeDelta = delta
                             applyResize(edge: edge, delta: delta, shiftHeld: NSEvent.modifierFlags.contains(.shift))
                         },
                         onResizeEnded: { _ in
-                            removeShiftMonitor()
                             if let finalFrame = liveFrame {
                                 store.commitCardFrame(cardId: card.id, frame: finalFrame)
                             }
@@ -276,84 +128,117 @@ struct DedicatedCardView: View {
                             resizeStartFrame = nil
                             activeResizeEdge = nil
                             liveFrame = nil
+                            store.activeShiftDragHandler = nil
                             store.activeSnapPoint = nil
-                            if !NSEvent.modifierFlags.contains(.shift) {
+                            if store.isShiftSnappingActive {
                                 store.isShiftSnappingActive = false
                             }
                         }
                     )
                 }
 
-                // 3. Top-left Lumen Card Type header (`[Icon] UPPERCASE TYPE`) + AI platform logo & status tags
+                // 3. Unified Top Header Strip: Left Lumen Type Badge + Status Tags + Hover "Add title" | Spacer | Right Controls
+                // Single HStack guarantees left badges / "Add title" never overlap top-right Pin/Edit/Mini-Terminal buttons.
                 let runtimeBadge = store.runtimeBadgeState(for: card)
                 let showLumenTypeHeader = !isCompact && size.width >= 158
                 let effectiveIconColor = cardEffectiveIconAccent(for: card, theme: theme, foregroundColor: fgColor)
-                HStack(spacing: 5) {
-                    CardTypeCornerBadgeView(
-                        cardType: card.cardType,
-                        foregroundColor: fgColor,
-                        isRunning: isRunning,
-                        runningGlowHex: runtimeBadge == .needsInput ? "#F59E0B" : store.activeThemeSettings.runningGlowColorHex,
-                        isFocused: isFocused,
-                        compact: isCompact,
-                        showTypeLabel: showLumenTypeHeader,
-                        iconAccentColor: effectiveIconColor,
-                        isAnimationActive: isRunning && store.isOverlayVisible
-                    )
-                    if let aiProviderId = cardAIProviderId {
-                        PlatformBrandLogoView(providerId: aiProviderId, size: isCompact ? 14 : 15)
-                            .opacity(isFocused ? 1.0 : 0.78)
+                HStack(spacing: 4) {
+                    HStack(spacing: 5) {
+                        CardTypeCornerBadgeView(
+                            cardType: card.cardType,
+                            foregroundColor: fgColor,
+                            isRunning: isRunning,
+                            runningGlowHex: runtimeBadge == .needsInput ? "#F59E0B" : store.activeThemeSettings.runningGlowColorHex,
+                            isFocused: isFocused,
+                            compact: isCompact,
+                            showTypeLabel: showLumenTypeHeader,
+                            iconAccentColor: effectiveIconColor,
+                            isAnimationActive: isRunning && store.isOverlayVisible
+                        )
+                        if let aiProviderId = cardAIProviderId {
+                            PlatformBrandLogoView(providerId: aiProviderId, size: isCompact ? 14 : 15)
+                                .opacity(isFocused ? 1.0 : 0.78)
+                        }
+                        if runtimeBadge == .needsInput && !isCompact {
+                            SummonTagPill(text: "Needs input", tintColor: .orange)
+                        } else if runtimeBadge == .finishedUnread && !isCompact {
+                            SummonTagPill(text: "Ready", icon: "checkmark", tintColor: effectiveIconColor)
+                        } else if card.cardType == .scratchpad && card.typePayload.scratchpadPayload?.isLocked == true && !isCompact {
+                            SummonTagPill(text: "Locked")
+                        }
+                        // Hover-only "Add title" chip in top header strip for untitled cards — zero layout jump!
+                        if isHovering && !isDragging && !isResizing && !isEditingTitle && !isCompact
+                            && card.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            && size.width >= (showMiniTerm ? 270 : 210) {
+                            Button {
+                                isEditingTitle = true
+                            } label: {
+                                HStack(spacing: 3) {
+                                    Image(systemName: "pencil")
+                                        .font(.system(size: 8.5, weight: .semibold))
+                                    Text("Add title")
+                                        .font(LumenFontRegistry.uiFont(size: 10, weight: .medium))
+                                        .lineLimit(1)
+                                }
+                                .foregroundStyle(fgColor.opacity(0.75))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(fgColor.opacity(0.08)))
+                                .overlay(Capsule().strokeBorder(fgColor.opacity(0.14), lineWidth: 0.75))
+                            }
+                            .buttonStyle(.plain)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .highPriorityGesture(TapGesture().onEnded { isEditingTitle = true })
+                            .summonTooltip("Add a title to this card")
+                        }
                     }
-                    if runtimeBadge == .needsInput && !isCompact {
-                        SummonTagPill(text: "Needs input", tintColor: .orange)
-                    } else if runtimeBadge == .finishedUnread && !isCompact {
-                        SummonTagPill(text: "Ready", icon: "checkmark", tintColor: effectiveIconColor)
-                    } else if card.cardType == .scratchpad && card.typePayload.scratchpadPayload?.isLocked == true && !isCompact {
-                        SummonTagPill(text: "Locked")
+                    .layoutPriority(0)
+
+                    Spacer(minLength: 4)
+
+                    HStack(spacing: 5) {
+                        if showMiniTerm && !isDragging && !isResizing {
+                            miniTerminalHeaderButton(
+                                symbol: "arrow.up.left.and.arrow.down.right",
+                                tooltip: "Pop out terminal",
+                                subtitle: "Open in a movable floating window",
+                                isCompact: isCompact
+                            ) {
+                                store.popOutTerminal(cardId: card.id)
+                            }
+                            miniTerminalHeaderButton(
+                                symbol: "minus",
+                                tooltip: "Hide terminal view",
+                                subtitle: "Keeps the process running in the background",
+                                isCompact: isCompact
+                            ) {
+                                store.hideTerminalView(cardId: card.id)
+                            }
+                            miniTerminalHeaderButton(
+                                symbol: "xmark",
+                                tooltip: "Close & stop terminal",
+                                subtitle: "Stops the shell process to save memory",
+                                isCompact: isCompact,
+                                isDestructive: true
+                            ) {
+                                store.closeAndStopTerminal(cardId: card.id)
+                            }
+                        }
+                        if card.cardType == .browser && !isDragging && !isResizing {
+                            openInSystemBrowserButton(isCompact: isCompact)
+                        }
+                        if showEditControl {
+                            pinButton(isCompact: isCompact)
+                            editButton(isCompact: isCompact)
+                        }
                     }
+                    .fixedSize(horizontal: true, vertical: false)
+                    .layoutPriority(1)
                 }
                 .padding(.top, isCompact ? 5 : 8)
                 .padding(.leading, isCompact ? 5 : LumenTokens.spaceCard)
-
-                // 4. Top-right controls: Mini-Terminal actions (Pop-Out / Hide / Stop), Browser (↗), Pin & Edit buttons
-                HStack(spacing: 5) {
-                    Spacer()
-                    if showMiniTerm && !isDragging && !isResizing {
-                        miniTerminalHeaderButton(
-                            symbol: "arrow.up.left.and.arrow.down.right",
-                            tooltip: "Pop out terminal",
-                            subtitle: "Open in a movable floating window",
-                            isCompact: isCompact
-                        ) {
-                            store.popOutTerminal(cardId: card.id)
-                        }
-                        miniTerminalHeaderButton(
-                            symbol: "minus",
-                            tooltip: "Hide terminal view",
-                            subtitle: "Keeps the process running in the background",
-                            isCompact: isCompact
-                        ) {
-                            store.hideTerminalView(cardId: card.id)
-                        }
-                        miniTerminalHeaderButton(
-                            symbol: "xmark",
-                            tooltip: "Close & stop terminal",
-                            subtitle: "Stops the shell process to save memory",
-                            isCompact: isCompact,
-                            isDestructive: true
-                        ) {
-                            store.closeAndStopTerminal(cardId: card.id)
-                        }
-                    }
-                    if card.cardType == .browser && !isDragging && !isResizing {
-                        openInSystemBrowserButton(isCompact: isCompact)
-                    }
-                    if showEditControl {
-                        pinButton(isCompact: isCompact)
-                        editButton(isCompact: isCompact)
-                    }
-                }
-                .padding(isCompact ? 5 : 8)
+                .padding(.trailing, isCompact ? 5 : 8)
+                .frame(width: size.width, alignment: .topLeading)
 
                 // 5. Copied/Pasting confirmation badge
                 if isJustCopied {
@@ -378,7 +263,6 @@ struct DedicatedCardView: View {
             .onHover { hovering in
                 isHovering = hovering
                 if !hovering {
-                    isHoveringFocusBar = false
                     isHoveringActionBody = false
                 }
                 if !dragState.isDragging && !isResizing {
@@ -387,9 +271,18 @@ struct DedicatedCardView: View {
             }
             .contextMenu {
                 Button {
+                    isEditingTitle = true
+                } label: {
+                    Label(
+                        card.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Add Title" : "Rename",
+                        systemImage: "pencil"
+                    )
+                }
+
+                Button {
                     store.openEditor(for: card.id, pushCurrentToBackStack: false)
                 } label: {
-                    Label("Edit Card…", systemImage: "pencil")
+                    Label("Edit Card…", systemImage: "slider.horizontal.3")
                 }
 
                 Button {
@@ -441,12 +334,14 @@ struct DedicatedCardView: View {
             .onChange(of: store.currentInvocationToken) { _, _ in
                 isHovering = false
                 isHoveringActionBody = false
-                isHoveringFocusBar = false
                 isEditingTitle = false
                 isCardFocused = false
+                cancelInFlightDragOrResize()
             }
-            .onDisappear {
-                removeShiftMonitor()
+            .onChange(of: store.isOverlayVisible) { _, visible in
+                if !visible {
+                    cancelInFlightDragOrResize()
+                }
             }
             .onKeyPress(.return) {
                 if shouldIgnoreCardActivationKey(inlineBodyActive: showInlineScratchpad || showInlineChecklist || showInlineFileBoard) {
@@ -477,6 +372,150 @@ struct DedicatedCardView: View {
         }
     }
 
+    @ViewBuilder
+    private func cardPrimaryBody(
+        size: CGSize,
+        cornerRadius: CGFloat,
+        isCompact: Bool,
+        isRunning: Bool,
+        isFocused: Bool,
+        currentBaseFrame: CGRect,
+        showMiniTerm: Bool,
+        showInlineScratchpad: Bool,
+        showInlineChecklist: Bool,
+        showInlineFileBoard: Bool,
+        usesStructuredFace: Bool,
+        showCompactHoverVeil: Bool,
+        isDragging: Bool
+    ) -> some View {
+        if showMiniTerm {
+            miniTerminalCardBody(
+                size: size,
+                displayFrame: currentBaseFrame,
+                isCompact: isCompact,
+                isRunning: isRunning,
+                isFocused: isFocused
+            )
+        } else if showInlineScratchpad || showInlineChecklist || showInlineFileBoard {
+            let hasTitle = !card.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            VStack(alignment: .leading, spacing: 0) {
+                cardDragHitOverlay(activateOnClick: false)
+                    .frame(height: isCompact ? 24 : 28)
+
+                if hasTitle || isEditingTitle {
+                    InlineEditableCardTitleView(
+                        title: card.title,
+                        placeholder: "Add title…",
+                        foregroundColor: fgColor,
+                        font: LumenFontRegistry.displayFont(size: 14, traits: theme.traits),
+                        alignment: .leading,
+                        lineLimit: 1,
+                        maxFieldWidth: max(80, size.width - 28),
+                        isParentHeaderHovered: isHovering,
+                        showEmptyHintOnHover: false,
+                        allowEmptyCommit: allowsBlankTitle,
+                        opacityWhenIdle: isFocused ? 1.0 : 0.92,
+                        isEditing: $isEditingTitle,
+                        onCommit: { store.updateCardTitle(cardId: card.id, rawInput: $0) }
+                    )
+                    .padding(.horizontal, LumenTokens.spaceCard)
+                    .padding(.bottom, 5)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                Divider().overlay(fgColor.opacity(0.10))
+
+                if showInlineScratchpad {
+                    ScratchpadCardBodyView(card: card, store: store, foregroundColor: fgColor, showPermanentToolbar: false)
+                } else if showInlineChecklist {
+                    ChecklistCardBodyView(card: card, store: store, foregroundColor: fgColor)
+                } else {
+                    FileBoardCardBodyView(card: card, store: store, foregroundColor: fgColor)
+                }
+            }
+        } else if usesStructuredFace {
+            ZStack(alignment: .topLeading) {
+                cardDragHitOverlay(activateOnClick: false)
+
+                CardHeaderOnlyContentView(
+                    card: card,
+                    size: size,
+                    fgColor: fgColor,
+                    isCompact: isCompact,
+                    store: store,
+                    isParentCardHovered: isHovering && !isDragging && !isResizing,
+                    isRunning: isRunning,
+                    isJustCopied: isJustCopied,
+                    isEditingTitle: $isEditingTitle,
+                    onCommitTitle: { store.updateCardTitle(cardId: card.id, rawInput: $0) },
+                    onPrimaryAction: {
+                        store.activateCard(cardId: card.id, skipAutoPaste: NSEvent.modifierFlags.contains(.option))
+                    },
+                    onOpenEditor: {
+                        store.openEditor(for: card.id, pushCurrentToBackStack: false)
+                    },
+                    onDragStarted: {
+                        beginCardDrag()
+                    },
+                    onDragChanged: { delta in
+                        updateCardDrag(delta: delta)
+                    },
+                    onDragEnded: { _ in
+                        endCardDrag()
+                    }
+                )
+            }
+        } else {
+            ZStack(alignment: .center) {
+                if isEditingTitle {
+                    InlineEditableCardTitleView(
+                        title: card.title,
+                        placeholder: "Card title…",
+                        foregroundColor: fgColor,
+                        font: LumenFontRegistry.displayFont(size: isCompact ? 13 : 15, traits: theme.traits),
+                        alignment: .center,
+                        lineLimit: 1,
+                        maxFieldWidth: max(80, size.width - 32),
+                        isParentHeaderHovered: true,
+                        showEmptyHintOnHover: false,
+                        allowEmptyCommit: allowsBlankTitle,
+                        isEditing: $isEditingTitle,
+                        onCommit: { store.updateCardTitle(cardId: card.id, rawInput: $0) }
+                    )
+                } else {
+                    CardHeaderOnlyContentView(
+                        card: card,
+                        size: size,
+                        fgColor: fgColor,
+                        isCompact: isCompact,
+                        store: store
+                    )
+                    .allowsHitTesting(false)
+
+                    cardDragHitOverlay(
+                        activateOnClick: true,
+                        hoverEdgeInset: 7,
+                        onHoverInteriorChanged: { inside in
+                            isHoveringActionBody = inside
+                        }
+                    )
+
+                    if showCompactHoverVeil {
+                        let meta = hoverActionMeta(isRunning: isRunning)
+                        CardHoverActionVeil(
+                            symbol: meta.symbol,
+                            label: meta.label,
+                            foregroundColor: fgColor,
+                            backgroundColor: bgColor,
+                            cornerRadius: cornerRadius,
+                            isCompact: true
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     // MARK: - Top-Right Action Controls & Hover Action Overlay
 
     private var cardAIProviderId: String? {
@@ -493,7 +532,7 @@ struct DedicatedCardView: View {
     private func hoverActionMeta(isRunning: Bool) -> (symbol: String, label: String) {
         switch card.cardType {
         case .snippet:
-            return ("doc.on.doc.fill", store.settings.autoPasteEnabled ? "Copy & Paste" : "Copy")
+            return ("doc.on.doc", "Copy")
         case .browser:
             return ("safari.fill", "Open")
         case .terminal:
@@ -557,7 +596,7 @@ struct DedicatedCardView: View {
             store.browserManager.openInSystemBrowser(card: card)
         })
         .summonTooltip("Open in default system browser")
-        .accessibilityLabel("Open \(card.title) in default system browser")
+        .accessibilityLabel("Open \(card.displayTitle) in default system browser")
     }
 
     @ViewBuilder
@@ -597,7 +636,7 @@ struct DedicatedCardView: View {
         Button {
             store.openEditor(for: card.id, pushCurrentToBackStack: false)
         } label: {
-            Image(systemName: "pencil")
+            Image(systemName: "slider.horizontal.3")
                 .font(.system(size: isCompact ? 9.5 : 10.5, weight: .semibold))
                 .foregroundStyle(fgColor.opacity(0.88))
                 .frame(width: size, height: size)
@@ -628,45 +667,46 @@ struct DedicatedCardView: View {
         let session = store.terminalManager.getOrCreateSession(for: card, workingDirectoryOverride: effectiveDir)
         let glowColor = ColorPalette.color(fromHex: store.activeThemeSettings.runningGlowColorHex)
 
+        let hasTitle = !card.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         VStack(alignment: .leading, spacing: 6) {
             // Draggable top bar clearing top-left type badge & top-right mini-terminal buttons
             cardDragHitOverlay(activateOnClick: false)
                 .frame(height: isCompact ? 20 : 24)
-                .contentShape(Rectangle())
-                .onHover { isHoveringFocusBar = $0 }
 
-            HStack(spacing: 6) {
-                InlineEditableCardTitleView(
-                    title: card.title,
-                    placeholder: card.cardType.defaultTitle,
-                    foregroundColor: fgColor,
-                    font: LumenFontRegistry.displayFont(size: 13.5, traits: theme.traits),
-                    alignment: .leading,
-                    lineLimit: 1,
-                    maxFieldWidth: max(70, size.width - 64),
-                    isParentHeaderHovered: isHoveringFocusBar,
-                    showEmptyHintOnHover: false,
-                    allowEmptyCommit: false,
-                    opacityWhenIdle: isFocused ? 1.0 : 0.88,
-                    isEditing: $isEditingTitle,
-                    onCommit: { store.updateCardTitle(cardId: card.id, rawInput: $0) }
-                )
+            if hasTitle || isEditingTitle || (isRunning && session.runningProcessName != nil) {
+                HStack(spacing: 6) {
+                    if hasTitle || isEditingTitle {
+                        InlineEditableCardTitleView(
+                            title: card.title,
+                            placeholder: "Add title…",
+                            foregroundColor: fgColor,
+                            font: LumenFontRegistry.displayFont(size: 13.5, traits: theme.traits),
+                            alignment: .leading,
+                            lineLimit: 1,
+                            maxFieldWidth: max(70, size.width - 64),
+                            isParentHeaderHovered: isHovering,
+                            showEmptyHintOnHover: false,
+                            allowEmptyCommit: true,
+                            opacityWhenIdle: isFocused ? 1.0 : 0.88,
+                            isEditing: $isEditingTitle,
+                            onCommit: { store.updateCardTitle(cardId: card.id, rawInput: $0) }
+                        )
+                    }
 
-                Spacer(minLength: 4)
+                    Spacer(minLength: 4)
 
-                if isRunning, let proc = session.runningProcessName {
-                    Text(proc)
-                        .font(LumenFontRegistry.monoFont(size: 9.5, weight: .medium))
-                        .foregroundStyle(glowColor)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1.5)
-                        .background(Capsule().fill(glowColor.opacity(0.16)))
-                        .lineLimit(1)
-                        .allowsHitTesting(false)
+                    if isRunning, let proc = session.runningProcessName {
+                        Text(proc)
+                            .font(LumenFontRegistry.monoFont(size: 9.5, weight: .medium))
+                            .foregroundStyle(glowColor)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(Capsule().fill(glowColor.opacity(0.16)))
+                            .lineLimit(1)
+                            .allowsHitTesting(false)
+                    }
                 }
             }
-            .contentShape(Rectangle())
-            .onHover { isHoveringFocusBar = $0 }
 
             // Real interactive SwiftTerm PTY directly inside the card (exclusive: never simultaneously in Pop-Out or Editor)
             if session.sandboxBlockedMessage != nil {
@@ -714,45 +754,32 @@ struct DedicatedCardView: View {
         return false
     }
 
-    private func installShiftMonitorIfNeeded() {
-        guard shiftMonitor == nil else { return }
-        shiftMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { event in
-            let shiftHeld = event.modifierFlags.contains(.shift)
-            Task { @MainActor in
-                if dragState.isDragging, let raw = rawDragOrigin {
-                    if store.isShiftSnappingActive != shiftHeld {
-                        store.isShiftSnappingActive = shiftHeld
-                    }
-                    let clamped = GeometryAdapter.clampedSnappedOrigin(
-                        raw,
-                        size: displayFrame.size,
-                        usableSize: store.usableCanvasSize,
-                        snapToGrid: shiftHeld
-                    )
-                    dragState.liveOrigin = clamped
-                    let nextSnap: CGPoint? = shiftHeld ? clamped : nil
-                    if store.activeSnapPoint != nextSnap {
-                        store.activeSnapPoint = nextSnap
-                    }
-                } else if isResizing, let edge = activeResizeEdge {
-                    applyResize(edge: edge, delta: lastResizeDelta, shiftHeld: shiftHeld)
-                }
-            }
-            return event
+    private func cancelInFlightDragOrResize() {
+        if dragState.isDragging {
+            dragState.isDragging = false
+            dragState.liveOrigin = nil
+            dragStartOrigin = nil
+            rawDragOrigin = nil
+            store.activeShiftDragHandler = nil
+            store.isShiftSnappingActive = false
+            store.activeSnapPoint = nil
         }
-    }
-
-    private func removeShiftMonitor() {
-        if let monitor = shiftMonitor {
-            NSEvent.removeMonitor(monitor)
-            shiftMonitor = nil
+        if isResizing {
+            isResizing = false
+            activeResizeEdge = nil
+            resizeStartFrame = nil
+            liveFrame = nil
+            store.activeShiftDragHandler = nil
+            store.isShiftSnappingActive = false
+            store.activeSnapPoint = nil
         }
     }
 
     private func applyResize(edge: ResizeEdge, delta: CGSize, shiftHeld: Bool) {
         guard let start = resizeStartFrame else { return }
-        if store.isShiftSnappingActive != shiftHeld {
-            store.isShiftSnappingActive = shiftHeld
+        let shouldSnap = !shiftHeld
+        if store.isShiftSnappingActive != shouldSnap {
+            store.isShiftSnappingActive = shouldSnap
         }
         let resized = GeometryAdapter.resizedRect(
             from: start,
@@ -760,12 +787,77 @@ struct DedicatedCardView: View {
             delta: delta,
             minSize: Card.minimumSize,
             usableSize: store.usableCanvasSize,
-            snapToGrid: shiftHeld
+            snapToGrid: shouldSnap
         )
         liveFrame = resized
-        let nextSnap: CGPoint? = shiftHeld ? GeometryAdapter.activeSnapGuidePoint(for: resized, edge: edge) : nil
+        let nextSnap: CGPoint? = shouldSnap ? GeometryAdapter.activeSnapGuidePoint(for: resized, edge: edge) : nil
         if store.activeSnapPoint != nextSnap {
             store.activeSnapPoint = nextSnap
+        }
+    }
+
+    private func beginCardDrag() {
+        dragState.isDragging = true
+        dragStartOrigin = displayFrame.origin
+        store.activeDescriptionCardId = nil
+        store.bringCardToFront(cardId: card.id)
+        let shouldSnap = !NSEvent.modifierFlags.contains(.shift)
+        store.isShiftSnappingActive = shouldSnap
+        let cardSize = displayFrame.size
+        store.activeShiftDragHandler = { shiftHeld in
+            guard dragState.isDragging, let raw = rawDragOrigin else { return }
+            let nextSnapEnabled = !shiftHeld
+            if store.isShiftSnappingActive != nextSnapEnabled {
+                store.isShiftSnappingActive = nextSnapEnabled
+            }
+            let clamped = GeometryAdapter.clampedSnappedOrigin(
+                raw,
+                size: cardSize,
+                usableSize: store.usableCanvasSize,
+                snapToGrid: nextSnapEnabled
+            )
+            dragState.liveOrigin = clamped
+            let nextSnap: CGPoint? = nextSnapEnabled ? clamped : nil
+            if store.activeSnapPoint != nextSnap {
+                store.activeSnapPoint = nextSnap
+            }
+        }
+    }
+
+    private func updateCardDrag(delta: CGSize) {
+        guard let start = dragStartOrigin else { return }
+        let rawOrigin = CGPoint(x: start.x + delta.width, y: start.y + delta.height)
+        rawDragOrigin = rawOrigin
+        let shouldSnap = !NSEvent.modifierFlags.contains(.shift)
+        if store.isShiftSnappingActive != shouldSnap {
+            store.isShiftSnappingActive = shouldSnap
+        }
+        let clamped = GeometryAdapter.clampedSnappedOrigin(
+            rawOrigin,
+            size: displayFrame.size,
+            usableSize: store.usableCanvasSize,
+            snapToGrid: shouldSnap
+        )
+        dragState.liveOrigin = clamped
+        let nextSnap: CGPoint? = shouldSnap ? clamped : nil
+        if store.activeSnapPoint != nextSnap {
+            store.activeSnapPoint = nextSnap
+        }
+    }
+
+    private func endCardDrag() {
+        if let finalOrigin = dragState.liveOrigin {
+            let finalFrame = CGRect(origin: finalOrigin, size: displayFrame.size)
+            store.commitCardFrame(cardId: card.id, frame: finalFrame)
+        }
+        dragState.isDragging = false
+        dragState.liveOrigin = nil
+        dragStartOrigin = nil
+        rawDragOrigin = nil
+        store.activeShiftDragHandler = nil
+        store.activeSnapPoint = nil
+        if store.isShiftSnappingActive {
+            store.isShiftSnappingActive = false
         }
     }
 
@@ -780,46 +872,13 @@ struct DedicatedCardView: View {
             hoverEdgeInset: hoverEdgeInset,
             onHoverInteriorChanged: onHoverInteriorChanged,
             onDragStarted: {
-                dragState.isDragging = true
-                dragStartOrigin = displayFrame.origin
-                store.activeDescriptionCardId = nil
-                store.bringCardToFront(cardId: card.id)
-                installShiftMonitorIfNeeded()
+                beginCardDrag()
             },
             onDragChanged: { delta in
-                guard let start = dragStartOrigin else { return }
-                let rawOrigin = CGPoint(x: start.x + delta.width, y: start.y + delta.height)
-                rawDragOrigin = rawOrigin
-                let shiftHeld = NSEvent.modifierFlags.contains(.shift)
-                if store.isShiftSnappingActive != shiftHeld {
-                    store.isShiftSnappingActive = shiftHeld
-                }
-                let clamped = GeometryAdapter.clampedSnappedOrigin(
-                    rawOrigin,
-                    size: displayFrame.size,
-                    usableSize: store.usableCanvasSize,
-                    snapToGrid: shiftHeld
-                )
-                dragState.liveOrigin = clamped
-                let nextSnap: CGPoint? = shiftHeld ? clamped : nil
-                if store.activeSnapPoint != nextSnap {
-                    store.activeSnapPoint = nextSnap
-                }
+                updateCardDrag(delta: delta)
             },
             onDragEnded: { _ in
-                removeShiftMonitor()
-                if let finalOrigin = dragState.liveOrigin {
-                    let finalFrame = CGRect(origin: finalOrigin, size: displayFrame.size)
-                    store.commitCardFrame(cardId: card.id, frame: finalFrame)
-                }
-                dragState.isDragging = false
-                dragState.liveOrigin = nil
-                dragStartOrigin = nil
-                rawDragOrigin = nil
-                store.activeSnapPoint = nil
-                if !NSEvent.modifierFlags.contains(.shift) {
-                    store.isShiftSnappingActive = false
-                }
+                endCardDrag()
             },
             onClick: {
                 if activateOnClick {
@@ -834,9 +893,9 @@ struct DedicatedCardView: View {
 
     private var accessibleCardLabel: String {
         if card.hasDescription {
-            return "\(card.title) (\(card.cardType.displayName)). \(card.cardDescription)"
+            return "\(card.displayTitle) (\(card.cardType.displayName)). \(card.cardDescription)"
         }
-        return "\(card.title) (\(card.cardType.displayName))"
+        return "\(card.displayTitle) (\(card.cardType.displayName))"
     }
 
     private var accessibleHint: String {
@@ -867,7 +926,8 @@ struct FloatingCardDescriptionView: View {
 
     var body: some View {
         let scale = store.settings.readingTextScale
-        let showTitleHeader = !card.showTitleOnCard && card.labelMode != .text
+        let trimmedTitle = card.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let showTitleHeader = !card.showTitleOnCard && card.labelMode != .text && !trimmedTitle.isEmpty
         let hasDesc = card.hasDescription
         let isLongScrollable = card.cardDescription.count > 220
 
@@ -929,7 +989,7 @@ struct FloatingCardDescriptionView: View {
         }
         .offset(x: popoverRect.minX, y: popoverRect.minY)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Description for \(card.title): \(card.cardDescription)")
+        .accessibilityLabel("Description for \(card.displayTitle): \(card.cardDescription)")
     }
 
     @ViewBuilder

@@ -6,11 +6,18 @@ import FoundationModels
 public struct DirectChatTurn: Equatable, Sendable {
     public let role: String // "user" | "assistant"
     public let content: String
+    public let attachedFilePaths: [String]
 
-    public init(role: String, content: String) {
+    public init(role: String, content: String, attachedFilePaths: [String] = []) {
         self.role = role
         self.content = content
+        self.attachedFilePaths = attachedFilePaths
     }
+}
+
+public struct PreparedDirectTurnPayloads: Sendable {
+    public let text: String
+    public let images: [(mimeType: String, base64: String)]
 }
 
 /// Zero-dependency HTTPS SSE / NDJSON streaming client for BYOK APIs (Anthropic, OpenAI/OpenRouter, Gemini),
@@ -78,6 +85,7 @@ public enum DirectLLMStreamClient {
                         modelId: modelId,
                         systemInstructions: systemInstructions,
                         history: history,
+                        reasoningEffort: reasoningEffort,
                         onEvent: onEvent
                     )
                 case "byok:openai":
@@ -117,6 +125,7 @@ public enum DirectLLMStreamClient {
                         modelId: modelId,
                         systemInstructions: systemInstructions,
                         history: history,
+                        reasoningEffort: reasoningEffort,
                         onEvent: onEvent
                     )
                 default:
@@ -145,10 +154,11 @@ public enum DirectLLMStreamClient {
            let msg = obj["message"] as? [String: Any],
            let usage = msg["usage"] as? [String: Any] {
             let input = (usage["input_tokens"] as? Int) ?? 0
-            let cached = (usage["cache_read_input_tokens"] as? Int) ?? 0
+            let cacheRead = (usage["cache_read_input_tokens"] as? Int) ?? 0
+            let cacheCreate = (usage["cache_creation_input_tokens"] as? Int) ?? 0
             let output = (usage["output_tokens"] as? Int) ?? 0
-            if input + cached + output > 0 {
-                return [.usageUpdated(AIContextUsage(inputTokens: input, cachedInputTokens: cached, outputTokens: output))]
+            if input + cacheRead + cacheCreate + output > 0 {
+                return [.usageUpdated(AIContextUsage(inputTokens: input + cacheCreate, cachedInputTokens: cacheRead, outputTokens: output))]
             }
         }
         if type == "message_delta",
@@ -258,6 +268,15 @@ public enum DirectLLMStreamClient {
 
     // MARK: - Provider Streaming Implementations
 
+    private static func prepareHistoryPayloads(_ history: [DirectChatTurn]) async -> [PreparedDirectTurnPayloads] {
+        guard history.contains(where: { !$0.attachedFilePaths.isEmpty }) else {
+            return history.map { PreparedDirectTurnPayloads(text: $0.content, images: []) }
+        }
+        return await Task.detached(priority: .userInitiated) {
+            history.map(prepareTurnPayloads(for:))
+        }.value
+    }
+
     private static func streamAppleFoundation(
         systemInstructions: String,
         history: [DirectChatTurn],
@@ -269,7 +288,10 @@ public enum DirectLLMStreamClient {
             let session = instructions.isEmpty
                 ? LanguageModelSession()
                 : LanguageModelSession(instructions: instructions)
-            let combinedPrompt = history.map { "\($0.role == "assistant" ? "Assistant" : "User"): \($0.content)" }.joined(separator: "\n\n")
+            let preparedHistory = await prepareHistoryPayloads(history)
+            let combinedPrompt = zip(history, preparedHistory).map { turn, prepared in
+                "\(turn.role == "assistant" ? "Assistant" : "User"): \(prepared.text)"
+            }.joined(separator: "\n\n")
             var emitted = ""
             var latestContent = ""
             for try await partial in session.streamResponse(to: combinedPrompt) {
@@ -298,11 +320,103 @@ public enum DirectLLMStreamClient {
         onEvent(.turnFailed(errorMessage: "Apple Intelligence requires macOS 26+ on Apple Silicon."))
     }
 
+    /// Prepares multimodal images (base64, <= 10 MB, up to 4 per turn) and bounded UTF-8 text attachments (<= 64 KB each)
+    /// for Direct HTTPS APIs and Ollama. Exposed `public` for deterministic unit testing.
+    public static func prepareTurnPayloads(for turn: DirectChatTurn) -> PreparedDirectTurnPayloads {
+        guard !turn.attachedFilePaths.isEmpty else {
+            return PreparedDirectTurnPayloads(text: turn.content, images: [])
+        }
+        let imageMimes: [String: String] = [
+            "png": "image/png",
+            "jpg": "image/jpeg",
+            "jpeg": "image/jpeg",
+            "gif": "image/gif",
+            "webp": "image/webp"
+        ]
+        let textExts: Set<String> = [
+            "txt", "md", "markdown", "json", "yaml", "yml", "toml", "xml", "csv", "tsv", "log",
+            "swift", "ts", "tsx", "js", "jsx", "py", "rb", "rs", "go", "java", "kt", "c", "h", "cpp",
+            "cs", "sh", "zsh", "bash", "sql", "html", "css", "scss"
+        ]
+        var images: [(mimeType: String, base64: String)] = []
+        var inlinedTextBlocks: [String] = []
+        let maxImageBytes = 10 * 1024 * 1024
+        let maxTextBytes = 64 * 1024
+
+        for rawPath in turn.attachedFilePaths {
+            let path = (rawPath as NSString).expandingTildeInPath
+            guard let attrs = try? FileManager.default.attributesOfItem(atPath: path),
+                  let fileSize = attrs[.size] as? Int,
+                  fileSize > 0 else { continue }
+            let url = URL(fileURLWithPath: path)
+            let ext = url.pathExtension.lowercased()
+            if let mime = imageMimes[ext], images.count < 4, fileSize <= maxImageBytes,
+               let data = try? Data(contentsOf: url) {
+                images.append((mimeType: mime, base64: data.base64EncodedString()))
+            } else if textExts.contains(ext), fileSize <= maxTextBytes,
+                      let data = try? Data(contentsOf: url),
+                      let text = String(data: data, encoding: .utf8) {
+                let name = url.lastPathComponent
+                inlinedTextBlocks.append("Attached file `\(name)`:\n```\(ext)\n\(text)\n```")
+            }
+        }
+
+        let finalText = inlinedTextBlocks.isEmpty
+            ? turn.content
+            : (turn.content.isEmpty ? inlinedTextBlocks.joined(separator: "\n\n") : "\(turn.content)\n\n\(inlinedTextBlocks.joined(separator: "\n\n"))")
+        return PreparedDirectTurnPayloads(text: finalText, images: images)
+    }
+
+    public static func supportsAnthropicThinking(modelId: String) -> Bool {
+        let low = modelId.lowercased()
+        // Claude Haiku 3 and 3.5 do not support extended thinking budgets.
+        return !(low.contains("haiku-3") || low.contains("3-haiku") || low.contains("3-5-haiku") || low.contains("3.5-haiku"))
+    }
+
+    public static func anthropicThinkingBudget(for effort: AIReasoningEffort, modelId: String) -> Int? {
+        guard effort != .default, supportsAnthropicThinking(modelId: modelId) else { return nil }
+        switch effort {
+        case .default: return nil
+        case .low: return 2_048
+        case .medium: return 8_192
+        case .high: return 16_384
+        case .max: return 32_768
+        }
+    }
+
+    public static func geminiThinkingBudget(for effort: AIReasoningEffort, modelId: String) -> Int? {
+        guard effort != .default else { return nil }
+        let low = modelId.lowercased()
+        guard low.contains("2.5") || low.contains("3") || low.contains("thinking") else { return nil }
+        switch effort {
+        case .default: return nil
+        case .low: return 1_024
+        case .medium: return 8_192
+        case .high: return 16_384
+        case .max: return 24_576
+        }
+    }
+
+    public static func supportsOpenAIReasoningEffort(modelId: String) -> Bool {
+        let low = modelId.lowercased()
+        let base = low.split(separator: "/").last.map(String.init) ?? low
+        return base.hasPrefix("o3") || base.hasPrefix("o4") || base.contains("gpt-5") || base.contains("grok-3-mini")
+    }
+
+    public static func resolvedOpenAIReasoningEffort(for effort: AIReasoningEffort, modelId: String) -> String? {
+        guard effort != .default, supportsOpenAIReasoningEffort(modelId: modelId) else { return nil }
+        if modelId.lowercased().contains("grok-3-mini") {
+            return effort == .low ? "low" : "high"
+        }
+        return effort == .max ? "high" : effort.rawValue
+    }
+
     private static func streamAnthropic(
         apiKey: String,
         modelId: String,
         systemInstructions: String,
         history: [DirectChatTurn],
+        reasoningEffort: AIReasoningEffort = .default,
         onEvent: @escaping @Sendable (AIStreamEvent) -> Void
     ) async throws {
         guard let url = URL(string: "https://api.anthropic.com/v1/messages") else { return }
@@ -313,12 +427,38 @@ public enum DirectLLMStreamClient {
         req.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
         req.setValue("application/json", forHTTPHeaderField: "content-type")
 
+        let preparedHistory = await prepareHistoryPayloads(history)
+        let messagesPayload: [[String: Any]] = zip(history, preparedHistory).map { turn, prepared in
+            if prepared.images.isEmpty {
+                return ["role": turn.role, "content": prepared.text]
+            }
+            var blocks: [[String: Any]] = prepared.images.map { img in
+                [
+                    "type": "image",
+                    "source": [
+                        "type": "base64",
+                        "media_type": img.mimeType,
+                        "data": img.base64
+                    ]
+                ]
+            }
+            if !prepared.text.isEmpty {
+                blocks.append(["type": "text", "text": prepared.text])
+            }
+            return ["role": turn.role, "content": blocks]
+        }
+
+        var maxTokens = 8192
         var body: [String: Any] = [
             "model": modelId,
-            "max_tokens": 8192,
             "stream": true,
-            "messages": history.map { ["role": $0.role, "content": $0.content] }
+            "messages": messagesPayload
         ]
+        if let budget = anthropicThinkingBudget(for: reasoningEffort, modelId: modelId) {
+            maxTokens = max(maxTokens, budget + 4096)
+            body["thinking"] = ["type": "enabled", "budget_tokens": budget]
+        }
+        body["max_tokens"] = maxTokens
         if !systemInstructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             body["system"] = systemInstructions
         }
@@ -366,11 +506,28 @@ public enum DirectLLMStreamClient {
         req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
-        var messages: [[String: String]] = []
+        var messages: [[String: Any]] = []
         if !systemInstructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             messages.append(["role": "system", "content": systemInstructions])
         }
-        messages.append(contentsOf: history.map { ["role": $0.role, "content": $0.content] })
+        let preparedHistory = await prepareHistoryPayloads(history)
+        for (turn, prepared) in zip(history, preparedHistory) {
+            if prepared.images.isEmpty {
+                messages.append(["role": turn.role, "content": prepared.text])
+            } else {
+                var parts: [[String: Any]] = []
+                if !prepared.text.isEmpty {
+                    parts.append(["type": "text", "text": prepared.text])
+                }
+                for img in prepared.images {
+                    parts.append([
+                        "type": "image_url",
+                        "image_url": ["url": "data:\(img.mimeType);base64,\(img.base64)"]
+                    ])
+                }
+                messages.append(["role": turn.role, "content": parts])
+            }
+        }
 
         var body: [String: Any] = [
             "model": modelId,
@@ -380,11 +537,8 @@ public enum DirectLLMStreamClient {
         if host.contains("openai.com") || host.contains("openrouter.ai") || host.contains("x.ai") {
             body["stream_options"] = ["include_usage": true]
         }
-        if reasoningEffort != .default {
-            let lowModel = modelId.lowercased()
-            if lowModel.hasPrefix("o3") || lowModel.hasPrefix("o4") || lowModel.contains("gpt-5") || lowModel.contains("grok-3-mini") {
-                body["reasoning_effort"] = (reasoningEffort == .max ? "high" : reasoningEffort.rawValue)
-            }
+        if let resolvedEffort = resolvedOpenAIReasoningEffort(for: reasoningEffort, modelId: modelId) {
+            body["reasoning_effort"] = resolvedEffort
         }
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
 
@@ -411,6 +565,7 @@ public enum DirectLLMStreamClient {
         modelId: String,
         systemInstructions: String,
         history: [DirectChatTurn],
+        reasoningEffort: AIReasoningEffort = .default,
         onEvent: @escaping @Sendable (AIStreamEvent) -> Void
     ) async throws {
         let trimmedModel = modelId.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -428,16 +583,32 @@ public enum DirectLLMStreamClient {
         req.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
-        var body: [String: Any] = [
-            "contents": history.map { turn in
-                [
-                    "role": turn.role == "assistant" ? "model" : "user",
-                    "parts": [["text": turn.content]]
-                ]
+        let preparedHistory = await prepareHistoryPayloads(history)
+        let contents: [[String: Any]] = zip(history, preparedHistory).map { turn, prepared in
+            var parts: [[String: Any]] = []
+            if !prepared.text.isEmpty || prepared.images.isEmpty {
+                parts.append(["text": prepared.text])
             }
-        ]
+            for img in prepared.images {
+                parts.append([
+                    "inlineData": [
+                        "mimeType": img.mimeType,
+                        "data": img.base64
+                    ]
+                ])
+            }
+            return [
+                "role": turn.role == "assistant" ? "model" : "user",
+                "parts": parts
+            ]
+        }
+
+        var body: [String: Any] = ["contents": contents]
         if !systemInstructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             body["systemInstruction"] = ["parts": [["text": systemInstructions]]]
+        }
+        if let budget = geminiThinkingBudget(for: reasoningEffort, modelId: trimmedModel) {
+            body["generationConfig"] = ["thinkingConfig": ["thinkingBudget": budget]]
         }
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
 
@@ -475,11 +646,18 @@ public enum DirectLLMStreamClient {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
-        var messages: [[String: String]] = []
+        var messages: [[String: Any]] = []
         if !systemInstructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             messages.append(["role": "system", "content": systemInstructions])
         }
-        messages.append(contentsOf: history.map { ["role": $0.role, "content": $0.content] })
+        let preparedHistory = await prepareHistoryPayloads(history)
+        for (turn, prepared) in zip(history, preparedHistory) {
+            var msg: [String: Any] = ["role": turn.role, "content": prepared.text]
+            if !prepared.images.isEmpty {
+                msg["images"] = prepared.images.map(\.base64)
+            }
+            messages.append(msg)
+        }
 
         let body: [String: Any] = [
             "model": modelId,

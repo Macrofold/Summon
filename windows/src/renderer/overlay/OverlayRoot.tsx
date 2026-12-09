@@ -6,6 +6,7 @@ import {
   adaptedCardFrame,
   floatingDescriptionFrame,
 } from '../../shared/geometryAdapter';
+import { cardDisplayTitle } from '../../shared/types';
 import {
   resolveBackdropBlurFilterSpec,
   resolveBackdropScrimCss,
@@ -26,8 +27,8 @@ import { MasterListPanel } from './MasterListPanel';
 import { ProfileModals } from './ProfileModals';
 import { OnboardingModal } from './OnboardingModal';
 import { QuickJumpModal } from './QuickJumpModal';
+import { ActiveAIRunsHudPill } from './ai/ActiveAIRunsHudPill';
 import { AITaskResultWindow } from './ai/AITaskResultWindow';
-import { AIQuickChatWindow } from './ai/AIQuickChatWindow';
 import { SpatialZonesLayer } from './cards/SpatialZonesLayer';
 
 /** Isolated HUD Theme Studio popover whose dimensions expand per route (Overview -> Edit -> Browse). */
@@ -78,42 +79,36 @@ const ThemePopoverOverlay: React.FC<{ onClose: () => void }> = ({ onClose }) => 
   );
 };
 
-/** GPU-tiled 16-pt Shift alignment grid & snap crosshair (zero canvas redraws or card re-renders!). */
+/** GPU-tiled subtle 16-pt alignment grid & snap crosshair (visible only while actively snapping; Shift disables!). */
 const ShiftGridCanvasLayer: React.FC = () => {
-  const shiftHeld = useCanvasStore((s) => s.shiftHeld);
   const activeSnapGuide = useCanvasStore((s) => s.activeSnapGuide);
 
-  const visible = shiftHeld || activeSnapGuide !== null;
-  if (!visible) return null;
+  if (activeSnapGuide === null) return null;
 
   return (
     <div className="shift-grid-layer" aria-hidden="true">
-      {activeSnapGuide && (
-        <>
-          <div
-            style={{
-              position: 'fixed',
-              left: activeSnapGuide.x,
-              top: 0,
-              bottom: 0,
-              width: 1,
-              background: 'var(--accent)',
-              opacity: 0.65,
-            }}
-          />
-          <div
-            style={{
-              position: 'fixed',
-              top: activeSnapGuide.y,
-              left: 0,
-              right: 0,
-              height: 1,
-              background: 'var(--accent)',
-              opacity: 0.65,
-            }}
-          />
-        </>
-      )}
+      <div
+        style={{
+          position: 'fixed',
+          left: activeSnapGuide.x,
+          top: 0,
+          bottom: 0,
+          width: 0,
+          borderLeft: '1px dashed var(--accent)',
+          opacity: 0.28,
+        }}
+      />
+      <div
+        style={{
+          position: 'fixed',
+          top: activeSnapGuide.y,
+          left: 0,
+          right: 0,
+          height: 0,
+          borderTop: '1px dashed var(--accent)',
+          opacity: 0.28,
+        }}
+      />
     </div>
   );
 };
@@ -125,6 +120,11 @@ const ShiftGridCanvasLayer: React.FC = () => {
  */
 const DedicatedCardsLayer: React.FC = () => {
   const visibleCardIds = useCanvasStore((s) => s.visibleCardIds);
+  const cardLocalOverrides = useCanvasStore((s) => s.local.cardLocalOverrides);
+  const unpinnedVisibleCardIds = useMemo(
+    () => visibleCardIds.filter((cardId) => !cardLocalOverrides[cardId]?.pinnedState?.isPinned),
+    [visibleCardIds, cardLocalOverrides]
+  );
   return (
     <div
       style={{
@@ -135,7 +135,7 @@ const DedicatedCardsLayer: React.FC = () => {
         pointerEvents: 'none',
       }}
     >
-      {visibleCardIds.map((cardId) => (
+      {unpinnedVisibleCardIds.map((cardId) => (
         <DedicatedCard key={cardId} cardId={cardId} />
       ))}
     </div>
@@ -148,12 +148,15 @@ const HoverDescriptionLayer: React.FC = () => {
   const editingCardId = useCanvasStore((s) => s.editingCardId);
   const usableSize = useCanvasStore((s) => s.usableSize);
   const hoveredCard = useCanvasStore((s) => (s.hoveredCardId ? s.cardsById[s.hoveredCardId] : undefined));
+  const isHoveredPinned = useCanvasStore((s) =>
+    Boolean(s.hoveredCardId && s.local.cardLocalOverrides[s.hoveredCardId]?.pinnedState?.isPinned)
+  );
 
   const hoverPopoverFrame = useMemo(() => {
-    if (!hoveredCard || editingCardId || !hoveredCard.cardDescription.trim()) return null;
+    if (!hoveredCard || isHoveredPinned || editingCardId || !hoveredCard.cardDescription.trim()) return null;
     const cardRect = adaptedCardFrame(hoveredCard.frame, usableSize);
     return floatingDescriptionFrame(cardRect, { width: Math.max(240, cardRect.width), height: 76 }, usableSize);
-  }, [hoveredCard, editingCardId, usableSize]);
+  }, [hoveredCard, isHoveredPinned, editingCardId, usableSize]);
 
   if (!hoveredCardId || !hoverPopoverFrame || !hoveredCard) return null;
   return (
@@ -192,7 +195,6 @@ const ExpandedBrowsersLayer: React.FC = () => {
         s.activeFillerSession ||
         s.quickJumpOpen ||
         s.openAITaskCardId ||
-        s.openAIChatCardId ||
         s.expandedTerminalCardIds.length > 0 ||
         s.cardTypePickerOpen ||
         s.profileModalOpen ||
@@ -203,6 +205,7 @@ const ExpandedBrowsersLayer: React.FC = () => {
         s.exportModalScope ||
         s.importModalPayload ||
         s.deleteConfirmCardId ||
+        s.filePreviewModalOpen ||
         s.pendingLauncherConfirmCardId ||
         s.activePlanLimitPrompt ||
         s.browserClearConfirmCardId
@@ -210,16 +213,22 @@ const ExpandedBrowsersLayer: React.FC = () => {
   );
 
   const browserZOrder = useCanvasStore((s) => s.browserZOrder);
+  const cardLocalOverrides = useCanvasStore((s) => s.local.cardLocalOverrides);
 
   const expandedBrowsers = useMemo(() => {
     return Object.values(browserStatesByCardId)
-      .filter((b) => b.isExpanded && cardsById[b.cardId]?.profileId === activeProfileId)
+      .filter(
+        (b) =>
+          b.isExpanded &&
+          cardsById[b.cardId]?.profileId === activeProfileId &&
+          !cardLocalOverrides[b.cardId]?.pinnedState?.isPinned
+      )
       .sort((a, b) => {
         const ai = browserZOrder.indexOf(a.cardId);
         const bi = browserZOrder.indexOf(b.cardId);
         return ai - bi;
       });
-  }, [browserStatesByCardId, cardsById, activeProfileId, browserZOrder]);
+  }, [browserStatesByCardId, cardsById, activeProfileId, browserZOrder, cardLocalOverrides]);
 
   if (expandedBrowsers.length === 0) return null;
   return (
@@ -241,79 +250,66 @@ const ExpandedBrowsersLayer: React.FC = () => {
   );
 };
 
+const ExpandedTerminalWindowSlot: React.FC<{ cardId: string; activeProfileId: string }> = React.memo(
+  ({ cardId, activeProfileId }) => {
+    const card = useCanvasStore((s) => s.cardsById[cardId]);
+    const closeExpandedTerminal = useCanvasStore((s) => s.closeExpandedTerminal);
+    if (!card || card.cardType !== 'terminal' || card.profileId !== activeProfileId) return null;
+    return (
+      <ExpandedTerminalWindow
+        card={card}
+        onMinimize={() => closeExpandedTerminal(card.id)}
+        onCloseAndStop={() => {
+          void window.summon.termTerminate(card.id);
+          closeExpandedTerminal(card.id);
+        }}
+      />
+    );
+  }
+);
+
 /** Layer 6b: Floating Pop-Out Terminal Windows for non-mini Terminal cards. */
 const ExpandedTerminalsLayer: React.FC = () => {
   const activeProfileId = useCanvasStore((s) => s.activeProfileId);
   const expandedTerminalCardIds = useCanvasStore((s) => s.expandedTerminalCardIds);
-  const cardsById = useCanvasStore((s) => s.cardsById);
-  const closeExpandedTerminal = useCanvasStore((s) => s.closeExpandedTerminal);
 
-  const terminalCards = useMemo(
-    () =>
-      expandedTerminalCardIds
-        .map((id) => cardsById[id])
-        .filter((c): c is NonNullable<typeof c> => Boolean(c && c.cardType === 'terminal' && c.profileId === activeProfileId)),
-    [expandedTerminalCardIds, cardsById, activeProfileId]
-  );
-
-  if (terminalCards.length === 0) return null;
+  if (expandedTerminalCardIds.length === 0) return null;
   return (
     <>
-      {terminalCards.map((card) => (
-        <ExpandedTerminalWindow
-          key={card.id}
-          card={card}
-          onMinimize={() => closeExpandedTerminal(card.id)}
-          onCloseAndStop={() => {
-            void window.summon.termTerminate(card.id);
-            closeExpandedTerminal(card.id);
-          }}
-        />
+      {expandedTerminalCardIds.map((id) => (
+        <ExpandedTerminalWindowSlot key={id} cardId={id} activeProfileId={activeProfileId} />
       ))}
     </>
   );
 };
 
-/** Layer 8b: Floating AI Task Result & AI Quick Chat Windows (`EXP07`). */
+/** Layer 8b: Floating AI Task Result & AI Chat Window (`EXP07`). */
 const AIWindowsLayer: React.FC = () => {
-  const openAITaskCardId = useCanvasStore((s) => s.openAITaskCardId);
-  const openAIChatCardId = useCanvasStore((s) => s.openAIChatCardId);
-  const cardsById = useCanvasStore((s) => s.cardsById);
+  const aiTaskCard = useCanvasStore((s) => (s.openAITaskCardId ? s.cardsById[s.openAITaskCardId] ?? null : null));
   const setOpenAITaskCardId = useCanvasStore((s) => s.setOpenAITaskCardId);
-  const setOpenAIChatCardId = useCanvasStore((s) => s.setOpenAIChatCardId);
 
-  const aiTaskCard = openAITaskCardId ? cardsById[openAITaskCardId] : null;
-  const aiChatCard = openAIChatCardId ? cardsById[openAIChatCardId] : null;
-
-  return (
-    <>
-      {aiTaskCard && (
-        <AITaskResultWindow key={aiTaskCard.id} card={aiTaskCard} onClose={() => setOpenAITaskCardId(null)} />
-      )}
-      {aiChatCard && (
-        <AIQuickChatWindow
-          key={aiChatCard.id}
-          card={aiChatCard}
-          onMinimize={() => setOpenAIChatCardId(null)}
-          onEndAndCleanUp={() => setOpenAIChatCardId(null)}
-        />
-      )}
-    </>
-  );
+  if (!aiTaskCard) return null;
+  return <AITaskResultWindow key={aiTaskCard.id} card={aiTaskCard} onClose={() => setOpenAITaskCardId(null)} />;
 };
 
 /** Layer 9: Exchange modals & destructive confirmations. */
 const ExchangeAndConfirmModalsLayer: React.FC = () => {
   const profiles = useCanvasStore((s) => s.profiles);
   const activeProfileId = useCanvasStore((s) => s.activeProfileId);
+  const cardCount = useCanvasStore((s) => s.cardCount);
   const exportModalScope = useCanvasStore((s) => s.exportModalScope);
   const importModalPayload = useCanvasStore((s) => s.importModalPayload);
-  const deleteConfirmCardId = useCanvasStore((s) => s.deleteConfirmCardId);
-  const pendingLauncherConfirmCardId = useCanvasStore((s) => s.pendingLauncherConfirmCardId);
+  const deleteConfirmCard = useCanvasStore((s) =>
+    s.deleteConfirmCardId ? s.cardsById[s.deleteConfirmCardId] : undefined
+  );
+  const launcherConfirmCard = useCanvasStore((s) =>
+    s.pendingLauncherConfirmCardId ? s.cardsById[s.pendingLauncherConfirmCardId] : undefined
+  );
   const activePlanLimitPrompt = useCanvasStore((s) => s.activePlanLimitPrompt);
   const browserClearConfirmCardId = useCanvasStore((s) => s.browserClearConfirmCardId);
-  const cardsById = useCanvasStore((s) => s.cardsById);
-  const backlinksByTarget = useCanvasStore((s) => s.backlinksByTarget);
+  const deleteBacklinksEntry = useCanvasStore((s) =>
+    s.deleteConfirmCardId ? s.backlinksByTarget[s.deleteConfirmCardId] : undefined
+  );
 
   const setExportModalScope = useCanvasStore((s) => s.setExportModalScope);
   const setImportModalPayload = useCanvasStore((s) => s.setImportModalPayload);
@@ -326,11 +322,11 @@ const ExchangeAndConfirmModalsLayer: React.FC = () => {
   const mutate = useCanvasStore((s) => s.mutate);
   const showToast = useCanvasStore((s) => s.showToast);
 
-  const deleteConfirmCard = deleteConfirmCardId ? cardsById[deleteConfirmCardId] : undefined;
   const deleteBacklinks = useMemo(() => {
     if (!deleteConfirmCard) return [];
-    return getSortedBacklinksForCard(deleteConfirmCard.id, backlinksByTarget, cardsById);
-  }, [deleteConfirmCard, backlinksByTarget, cardsById]);
+    const st = useCanvasStore.getState();
+    return getSortedBacklinksForCard(deleteConfirmCard.id, st.backlinksByTarget, st.cardsById);
+  }, [deleteConfirmCard, deleteBacklinksEntry]);
 
   const activeProfileName = profiles.find((p) => p.id === activeProfileId)?.name ?? 'Profile';
 
@@ -353,7 +349,7 @@ const ExchangeAndConfirmModalsLayer: React.FC = () => {
         <ImportPreviewModal
           payload={importModalPayload}
           currentProfileCount={profiles.length}
-          currentCardCount={Object.keys(cardsById).length}
+          currentCardCount={cardCount}
           activeProfileName={activeProfileName}
           onClose={() => setImportModalPayload(null)}
           onCommitted={(res) =>
@@ -399,7 +395,7 @@ const ExchangeAndConfirmModalsLayer: React.FC = () => {
                 <>
                   This card is currently referenced via <code>@</code> inside {deleteBacklinks.length}{' '}
                   {deleteBacklinks.length === 1 ? 'other card' : 'other cards'}:{' '}
-                  {deleteBacklinks.map((b) => `“${b.parentCard.title}”`).join(', ')}. Deleting it will remove those reference pills.
+                  {deleteBacklinks.map((b) => `“${cardDisplayTitle(b.parentCard)}”`).join(', ')}. Deleting it will remove those reference pills.
                 </>
               ) : (
                 'This removes the card and its canvas layout from this profile. You can restore it from History & Trash.'
@@ -429,7 +425,7 @@ const ExchangeAndConfirmModalsLayer: React.FC = () => {
         </div>
       )}
 
-      {pendingLauncherConfirmCardId && cardsById[pendingLauncherConfirmCardId] && (
+      {launcherConfirmCard && (
         <div
           style={{
             position: 'fixed',
@@ -446,10 +442,10 @@ const ExchangeAndConfirmModalsLayer: React.FC = () => {
         >
           <div className="summon-panel" style={{ width: 380, padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={{ fontWeight: 700, fontSize: 14.5 }}>
-              Launch “{cardsById[pendingLauncherConfirmCardId].title}”?
+              Launch “{cardDisplayTitle(launcherConfirmCard)}”?
             </div>
             <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', wordBreak: 'break-all' }}>
-              {(cardsById[pendingLauncherConfirmCardId].typePayload as { target?: string } | null)?.target ?? ''}
+              {(launcherConfirmCard.typePayload as { target?: string } | null)?.target ?? ''}
             </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
               <button type="button" className="summon-btn" onClick={() => setPendingLauncherConfirmCardId(null)}>
@@ -459,7 +455,7 @@ const ExchangeAndConfirmModalsLayer: React.FC = () => {
                 type="button"
                 className="summon-btn primary"
                 onClick={() => {
-                  const cid = pendingLauncherConfirmCardId;
+                  const cid = launcherConfirmCard.id;
                   setPendingLauncherConfirmCardId(null);
                   void executeLauncherCard(cid);
                 }}
@@ -682,6 +678,7 @@ export const OverlayRoot: React.FC = () => {
         void window.summon.promotePeek?.();
       }
       if (e.key === 'Shift') {
+        if (e.repeat) return;
         if (!isInputFocused()) {
           setShiftHeld(true);
         }
@@ -723,8 +720,8 @@ export const OverlayRoot: React.FC = () => {
             st.pendingLauncherConfirmCardId ||
             st.activePlanLimitPrompt ||
             st.browserClearConfirmCardId ||
+            st.filePreviewModalOpen ||
             st.openAITaskCardId ||
-            st.openAIChatCardId ||
             st.expandedTerminalCardIds.length > 0
         );
         if (!hasOpenModal && st.focusedSurface.kind === 'card') {
@@ -913,52 +910,53 @@ export const OverlayRoot: React.FC = () => {
       {editingCardId && <CardEditorModal />}
 
       {/* Layer 8: Quick-Jump, Inline Merge-Tag Filler, Card Type Picker, Profile Modals, Floating Theme Studio & 30-Day Trash */}
-      {(isPeekingOverlay || autoSwitchedAppName || isProfileLocked) && (
-        <div
-          style={{
-            position: 'fixed',
-            top: 14,
-            left: '50%',
-            transform: 'translateX(-50%)',
-            zIndex: 780,
-            display: 'flex',
-            gap: 8,
-            pointerEvents: 'auto',
-          }}
-        >
-          {isPeekingOverlay && (
-            <div
-              className="summon-panel"
-              style={{ padding: '6px 14px', borderRadius: 999, fontSize: 12.5, fontWeight: 600 }}
+      <div
+        style={{
+          position: 'fixed',
+          top: 14,
+          left: '50%',
+          transform: 'translateX(-50%)',
+          zIndex: 780,
+          display: 'flex',
+          gap: 8,
+          alignItems: 'center',
+          pointerEvents: 'none',
+        }}
+      >
+        <ActiveAIRunsHudPill />
+        {isPeekingOverlay && (
+          <div
+            className="summon-panel"
+            style={{ padding: '6px 14px', borderRadius: 999, fontSize: 12.5, fontWeight: 600, pointerEvents: 'auto' }}
+          >
+            Peeking · release to hide
+          </div>
+        )}
+        {(autoSwitchedAppName || isProfileLocked) && (
+          <div
+            className="summon-panel"
+            style={{
+              padding: '5px 12px',
+              borderRadius: 999,
+              fontSize: 11.5,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              pointerEvents: 'auto',
+            }}
+          >
+            <span>{autoSwitchedAppName ? `Auto · ${autoSwitchedAppName}` : 'Profile Locked'}</span>
+            <button
+              type="button"
+              className="summon-btn"
+              style={{ fontSize: 11, padding: '2px 7px' }}
+              onClick={() => setProfileLocked(!isProfileLocked)}
             >
-              Peeking · release to hide
-            </div>
-          )}
-          {(autoSwitchedAppName || isProfileLocked) && (
-            <div
-              className="summon-panel"
-              style={{
-                padding: '5px 12px',
-                borderRadius: 999,
-                fontSize: 11.5,
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-              }}
-            >
-              <span>{autoSwitchedAppName ? `Auto · ${autoSwitchedAppName}` : 'Profile Locked'}</span>
-              <button
-                type="button"
-                className="summon-btn"
-                style={{ fontSize: 11, padding: '2px 7px' }}
-                onClick={() => setProfileLocked(!isProfileLocked)}
-              >
-                {isProfileLocked ? 'Unlock' : 'Lock Profile'}
-              </button>
-            </div>
-          )}
-        </div>
-      )}
+              {isProfileLocked ? 'Unlock' : 'Lock Profile'}
+            </button>
+          </div>
+        )}
+      </div>
       {quickJumpOpen && <QuickJumpModal />}
       {hasActiveFillerSession && <InlineMergeTagFillerModal />}
       <AIWindowsLayer />

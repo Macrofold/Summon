@@ -45,7 +45,7 @@ export const ScratchpadCardBody: React.FC<ScratchpadCardBodyProps> = ({ card }) 
   const mutate = useCanvasStore((s) => s.mutate);
   const showToast = useCanvasStore((s) => s.showToast);
   const readingTextScale = useCanvasStore((s) => s.settings.readingTextScale);
-  const pendingScratchpadFocusCardId = useCanvasStore((s) => s.pendingScratchpadFocusCardId);
+  const shouldAutoFocus = useCanvasStore((s) => s.pendingScratchpadFocusCardId === card.id);
   const clearPendingScratchpadFocus = useCanvasStore((s) => s.clearPendingScratchpadFocus);
   const resolvedTheme = useResolvedTheme();
 
@@ -116,11 +116,11 @@ export const ScratchpadCardBody: React.FC<ScratchpadCardBodyProps> = ({ card }) 
   const extensions = useMemo(
     () =>
       createScratchpadExtensions({
-        placeholder: 'Start writing…',
         onOpenLinkPopover: () => openRichLinkPopoverRef.current(),
         onEscape: () => {
           setLinkPopoverOpen(false);
           setFocused(false);
+          editorRef.current?.commands.blur();
         },
         onCopyText: (text) => {
           void window.summon.writePlainClipboard(text);
@@ -233,10 +233,10 @@ export const ScratchpadCardBody: React.FC<ScratchpadCardBodyProps> = ({ card }) 
 
   // Auto-focus newly created 1-click Scratchpad cards immediately on mount
   useEffect(() => {
-    if (pendingScratchpadFocusCardId !== card.id || !editor || payload.isLocked || showRawMarkdown) return;
+    if (!shouldAutoFocus || !editor || payload.isLocked || showRawMarkdown) return;
     clearPendingScratchpadFocus(card.id);
     window.requestAnimationFrame(() => editor.commands.focus('end'));
-  }, [pendingScratchpadFocusCardId, card.id, editor, payload.isLocked, showRawMarkdown, clearPendingScratchpadFocus]);
+  }, [shouldAutoFocus, card.id, editor, payload.isLocked, showRawMarkdown, clearPendingScratchpadFocus]);
 
   // Flush any pending serialized edit or debounced IPC write on unmount
   useEffect(() => {

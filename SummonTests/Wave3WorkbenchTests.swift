@@ -630,23 +630,24 @@ final class Wave3WorkbenchTests: XCTestCase {
     }
 
     @MainActor
-    func testOptionalBlankTitlesAllowedForScratchpadChecklistFileBoardAndRejectedForSnippet() {
+    func testOptionalBlankTitlesAllowedForAllCardTypesAndZoneInPicker() {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("summon-blank-title-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
         let store = CanvasStore(persistence: CanvasStorePersistence(baseDirectory: dir))
 
-        for cardType in [CardType.scratchpad, .checklist, .fileBoard] {
+        for cardType in CardType.allCases {
             let created = store.createCard(ofType: cardType, openInEditor: false)
+            store.updateCardTitle(cardId: created.id, rawInput: "Temporary Title")
+            XCTAssertEqual(store.card(by: created.id)?.title, "Temporary Title")
             store.updateCardTitle(cardId: created.id, rawInput: "   ")
             XCTAssertEqual(store.card(by: created.id)?.title, "", "\(cardType.rawValue) should allow clearing title to blank")
+            XCTAssertFalse(store.card(by: created.id)?.displayShortTitle.isEmpty ?? true)
             XCTAssertNil(store.draftsByCardId[created.id])
         }
 
-        let snippet = store.createCard(ofType: .snippet, openInEditor: false)
-        store.updateCardTitle(cardId: snippet.id, rawInput: "My Prompt")
-        store.updateCardTitle(cardId: snippet.id, rawInput: "   ")
-        XCTAssertEqual(store.card(by: snippet.id)?.title, "My Prompt", "Snippet must retain canonical title on blank input")
-        XCTAssertEqual(store.draftsByCardId[snippet.id]?.unfinishedTitle, "   ")
+        let pickerSections = CardTypePickerCatalog.optionSections(matching: "")
+        let allOptions = pickerSections.flatMap(\.options)
+        XCTAssertTrue(allOptions.contains(.spatialZone), "New Card picker should expose 1-click Spatial Zone creation")
     }
 
     func testOfflineSubscriptionExpirationRevokesCloudSyncWhileHonoringPermanentPro() {

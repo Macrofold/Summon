@@ -112,7 +112,8 @@ private struct OverlayThemedCanvasView: View {
     // MARK: - Hover Description Timing (§6.2, A08)
 
     private func shouldShowHoverTooltip(for card: Card) -> Bool {
-        card.hasDescription || (!card.showTitleOnCard && card.labelMode != .text)
+        let hasNonEmptyTitle = !card.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return card.hasDescription || (!card.showTitleOnCard && card.labelMode != .text && hasNonEmptyTitle)
     }
 
     private func handleCardHover(cardId: UUID, hovering: Bool) {
@@ -208,17 +209,22 @@ private enum ShiftGridTileCache {
         ctx.scaleBy(x: scale, y: scale)
         ctx.clear(CGRect(x: 0, y: 0, width: spacing, height: spacing))
 
-        // Subtle 0.5 pt grid hairlines along x=0 and y=0 (tiles cleanly across the whole screen)
-        let lineAlpha: CGFloat = isDark ? 0.095 : 0.075
+        // Subtle 0.5 pt grid hairlines along x=0 and y=0 (whisper-quiet while snapping)
+        let lineAlpha: CGFloat = isDark ? 0.042 : 0.032
         let rgb: CGFloat = isDark ? 1.0 : 0.0
         ctx.setFillColor(red: rgb, green: rgb, blue: rgb, alpha: lineAlpha)
         ctx.fill(CGRect(x: 0, y: 0, width: spacing, height: 0.5))
         ctx.fill(CGRect(x: 0, y: 0, width: 0.5, height: spacing))
 
-        // Crisp 2.0 pt intersection dot at (0, 0) for effortless visual alignment
-        let dotAlpha: CGFloat = isDark ? 0.24 : 0.20
+        // Delicate 1.4 pt intersection dot centered cleanly at the (0.25, 0.25) hairline crossing
+        let dotAlpha: CGFloat = isDark ? 0.11 : 0.09
         ctx.setFillColor(red: rgb, green: rgb, blue: rgb, alpha: dotAlpha)
-        ctx.fillEllipse(in: CGRect(x: 0, y: 0, width: 2.0, height: 2.0))
+        let r: CGFloat = 0.7
+        for ox in [0.25, spacing + 0.25] {
+            for oy in [0.25, spacing + 0.25] {
+                ctx.fillEllipse(in: CGRect(x: ox - r, y: oy - r, width: r * 2, height: r * 2))
+            }
+        }
 
         guard let cg = ctx.makeImage() else {
             return NSImage(size: NSSize(width: spacing, height: spacing))
@@ -244,16 +250,16 @@ private struct ShiftGridOverlayLayer: View {
 
                 if let snap = store.activeSnapPoint {
                     Canvas { context, size in
-                        let guideColor = theme.accent.opacity(0.45)
+                        let guideColor = theme.accent.opacity(0.26)
                         var hLine = Path()
                         hLine.move(to: CGPoint(x: 0, y: snap.y))
                         hLine.addLine(to: CGPoint(x: size.width, y: snap.y))
-                        context.stroke(hLine, with: .color(guideColor), style: StrokeStyle(lineWidth: 0.9, dash: [4, 4]))
+                        context.stroke(hLine, with: .color(guideColor), style: StrokeStyle(lineWidth: 0.75, dash: [4, 4]))
 
                         var vLine = Path()
                         vLine.move(to: CGPoint(x: snap.x, y: 0))
                         vLine.addLine(to: CGPoint(x: snap.x, y: size.height))
-                        context.stroke(vLine, with: .color(guideColor), style: StrokeStyle(lineWidth: 0.9, dash: [4, 4]))
+                        context.stroke(vLine, with: .color(guideColor), style: StrokeStyle(lineWidth: 0.75, dash: [4, 4]))
                     }
                     .frame(width: usableSize.width, height: usableSize.height)
                 }
@@ -310,7 +316,7 @@ private struct HoverDescriptionLayer: View {
                   let descCard = store.card(by: descCardId),
                   descCard.isDedicatedVisible,
                   !store.pinnedCardIds.contains(descCard.id),
-                  (descCard.hasDescription || (!descCard.showTitleOnCard && descCard.labelMode != .text)),
+                  (descCard.hasDescription || (!descCard.showTitleOnCard && descCard.labelMode != .text && !descCard.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)),
                   store.editingCardId == nil else {
                 return []
             }
@@ -515,6 +521,7 @@ private struct OverlayTopChromeLayer: View {
     let onOpenSettings: () -> Void
     @State private var dragState = LivePositionDragState()
     @State private var dragStartOrigin: CGPoint?
+    @State private var rawDragOrigin: CGPoint?
     @Environment(\.resolvedTheme) private var theme
 
     var body: some View {
@@ -526,12 +533,15 @@ private struct OverlayTopChromeLayer: View {
             PositionOffsetShell(baseOrigin: baseBarFrame.origin, dragState: dragState) {
                 let controlRadius = LumenTokens.radiusControl
                 let controlShape = RoundedRectangle(cornerRadius: controlRadius, style: .continuous)
+                let controlHeight: CGFloat = 33
+                let displayedProfileName = UnicodeDisplayLimiter.truncate(store.activeProfile.name, maxGraphemes: 28)
+                let displayedThemeName = UnicodeDisplayLimiter.truncate(store.activeThemeDisplayName, maxGraphemes: 20)
 
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     // Native AppKit drag grip handle: WindowServer `.pointingHand` cursor + pixel-1 instant drag + double-click center
                     ZStack {
                         Image(systemName: "line.3.horizontal")
-                            .font(.system(size: 10.5, weight: .semibold))
+                            .font(.system(size: 11.5, weight: .semibold))
                             .foregroundStyle(theme.textTertiary)
                             .allowsHitTesting(false)
 
@@ -539,6 +549,27 @@ private struct OverlayTopChromeLayer: View {
                             onDragStarted: {
                                 dragState.isDragging = true
                                 dragStartOrigin = baseBarFrame.origin
+                                let shouldSnap = !NSEvent.modifierFlags.contains(.shift)
+                                store.isShiftSnappingActive = shouldSnap
+                                let barSize = baseBarFrame.size
+                                store.activeShiftDragHandler = { shiftHeld in
+                                    guard dragState.isDragging, let raw = rawDragOrigin else { return }
+                                    let nextSnapEnabled = !shiftHeld
+                                    if store.isShiftSnappingActive != nextSnapEnabled {
+                                        store.isShiftSnappingActive = nextSnapEnabled
+                                    }
+                                    let clamped = GeometryAdapter.clampedSnappedOrigin(
+                                        raw,
+                                        size: barSize,
+                                        usableSize: usableSize,
+                                        snapToGrid: nextSnapEnabled
+                                    )
+                                    dragState.liveOrigin = clamped
+                                    let nextSnap: CGPoint? = nextSnapEnabled ? clamped : nil
+                                    if store.activeSnapPoint != nextSnap {
+                                        store.activeSnapPoint = nextSnap
+                                    }
+                                }
                                 if store.isProfileSwitcherOpen { store.isProfileSwitcherOpen = false }
                                 if store.isThemePickerOpen { store.isThemePickerOpen = false }
                                 if store.isMasterListDropdownOpen { store.isMasterListDropdownOpen = false }
@@ -546,18 +577,19 @@ private struct OverlayTopChromeLayer: View {
                             onDragChanged: { delta in
                                 guard let start = dragStartOrigin else { return }
                                 let raw = CGPoint(x: start.x + delta.width, y: start.y + delta.height)
-                                let shiftHeld = NSEvent.modifierFlags.contains(.shift)
-                                if store.isShiftSnappingActive != shiftHeld {
-                                    store.isShiftSnappingActive = shiftHeld
+                                rawDragOrigin = raw
+                                let shouldSnap = !NSEvent.modifierFlags.contains(.shift)
+                                if store.isShiftSnappingActive != shouldSnap {
+                                    store.isShiftSnappingActive = shouldSnap
                                 }
                                 let clamped = GeometryAdapter.clampedSnappedOrigin(
                                     raw,
                                     size: baseBarFrame.size,
                                     usableSize: usableSize,
-                                    snapToGrid: shiftHeld
+                                    snapToGrid: shouldSnap
                                 )
                                 dragState.liveOrigin = clamped
-                                let nextSnap: CGPoint? = shiftHeld ? clamped : nil
+                                let nextSnap: CGPoint? = shouldSnap ? clamped : nil
                                 if store.activeSnapPoint != nextSnap {
                                     store.activeSnapPoint = nextSnap
                                 }
@@ -569,18 +601,18 @@ private struct OverlayTopChromeLayer: View {
                                 dragState.isDragging = false
                                 dragState.liveOrigin = nil
                                 dragStartOrigin = nil
+                                rawDragOrigin = nil
+                                store.activeShiftDragHandler = nil
                                 if store.activeSnapPoint != nil { store.activeSnapPoint = nil }
-                                if !NSEvent.modifierFlags.contains(.shift), store.isShiftSnappingActive {
-                                    store.isShiftSnappingActive = false
-                                }
+                                if store.isShiftSnappingActive { store.isShiftSnappingActive = false }
                             },
                             onDoubleClick: {
                                 store.commitHudBarOrigin(nil)
                             }
                         )
                     }
-                    .frame(width: 22, height: 28)
-                    .summonTooltip("Drag to move control bar", subtitle: "Double-click to center · Hold Shift to snap")
+                    .frame(width: 24, height: controlHeight)
+                    .summonTooltip("Drag to move control bar", subtitle: "Double-click to center · Hold Shift for free placement")
                     .accessibilityLabel("Move control bar")
 
                     // Role / Profile switcher pill (`.sm-hud-role`) with Summon foil-key logo mark
@@ -588,17 +620,21 @@ private struct OverlayTopChromeLayer: View {
                         store.toggleProfileSwitcher(from: .topHudPill)
                     } label: {
                         let active = store.isProfileSwitcherOpen && store.profileSwitcherAnchor == .topHudPill
-                        HStack(spacing: 6) {
-                            SummonLogoKeyMark(size: 16, showFoilEdge: false)
-                            Text(store.activeProfile.name)
-                                .font(LumenFontRegistry.uiFont(size: 12, weight: .semibold))
+                        HStack(spacing: 7) {
+                            SummonLogoKeyMark(size: 17, showFoilEdge: false)
+                            Text(displayedProfileName)
+                                .font(LumenFontRegistry.uiFont(size: 13, weight: .semibold))
                                 .foregroundStyle(theme.textPrimary)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                                .frame(maxWidth: 196, alignment: .leading)
+                                .fixedSize(horizontal: true, vertical: false)
                             Image(systemName: "chevron.up.chevron.down")
-                                .font(.system(size: 8.5, weight: .semibold))
+                                .font(.system(size: 9, weight: .semibold))
                                 .foregroundStyle(theme.textSecondary)
                         }
-                        .padding(.horizontal, 9)
-                        .frame(height: 28)
+                        .padding(.horizontal, 11)
+                        .frame(height: controlHeight)
                         .background(
                             controlShape.fill(active ? theme.iconAccent.opacity(0.12) : theme.subtleFill)
                         )
@@ -608,8 +644,8 @@ private struct OverlayTopChromeLayer: View {
                         .contentShape(controlShape)
                     }
                     .buttonStyle(.plain)
-                    .summonTooltip("Switch or manage profiles")
-                    .accessibilityLabel("Profile switcher, active profile \(store.activeProfile.name)")
+                    .summonTooltip("Switch or manage workspaces")
+                    .accessibilityLabel("Workspace switcher, active workspace \(store.activeProfile.name)")
 
                     // Primary Lumen "+ New card" CTA (`.sm-hud-new`)
                     Button {
@@ -618,20 +654,22 @@ private struct OverlayTopChromeLayer: View {
                         store.isThemePickerOpen = false
                         store.isNewCardTypePickerOpen = true
                     } label: {
-                        HStack(spacing: 4.5) {
+                        HStack(spacing: 5.5) {
                             Image(systemName: "plus")
-                                .font(.system(size: 10.5, weight: .bold))
+                                .font(.system(size: 11.5, weight: .bold))
                             Text("New card")
-                                .font(LumenFontRegistry.uiFont(size: 12, weight: .semibold))
+                                .font(LumenFontRegistry.uiFont(size: 13, weight: .semibold))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
                         }
                         .foregroundStyle(theme.accentText)
-                        .padding(.horizontal, 10)
-                        .frame(height: 28)
+                        .padding(.horizontal, 13)
+                        .frame(height: controlHeight)
                         .background(controlShape.fill(theme.accent))
                         .contentShape(controlShape)
                     }
                     .buttonStyle(.plain)
-                    .summonTooltip("New Card", subtitle: "Create a new card in \(store.activeProfile.name)")
+                    .summonTooltip("New Card or Zone", subtitle: "Add a card or Spatial Zone to \(store.activeProfile.name)")
                     .accessibilityLabel("New Card")
 
                     // Attached Cards List dropdown toggle
@@ -639,28 +677,30 @@ private struct OverlayTopChromeLayer: View {
                         store.toggleMasterListDropdown()
                     } label: {
                         let open = store.isMasterListDropdownOpen
-                        HStack(spacing: 5) {
+                        HStack(spacing: 6) {
                             Image(systemName: "list.bullet.rectangle.portrait")
-                                .font(.system(size: 10.5, weight: .medium))
+                                .font(.system(size: 11.5, weight: .medium))
                             Text("Cards")
-                                .font(LumenFontRegistry.uiFont(size: 12, weight: .medium))
+                                .font(LumenFontRegistry.uiFont(size: 12.5, weight: .medium))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
                             Text("\(store.activeProfileCardsSorted.count)")
-                                .font(LumenFontRegistry.monoFont(size: 10, weight: .medium))
+                                .font(LumenFontRegistry.monoFont(size: 10.5, weight: .medium))
                                 .foregroundStyle(open ? theme.iconAccent : theme.textSecondary)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1)
+                                .padding(.horizontal, 5.5)
+                                .padding(.vertical, 1.5)
                                 .background(
-                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                    RoundedRectangle(cornerRadius: 4.5, style: .continuous)
                                         .fill(open ? theme.iconAccent.opacity(0.14) : theme.panelSurface)
                                 )
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                    RoundedRectangle(cornerRadius: 4.5, style: .continuous)
                                         .strokeBorder(open ? theme.iconAccent.opacity(0.30) : theme.border, lineWidth: 0.75)
                                 )
                         }
                         .foregroundStyle(open ? theme.iconAccent : theme.textPrimary)
-                        .padding(.horizontal, 8.5)
-                        .frame(height: 28)
+                        .padding(.horizontal, 10.5)
+                        .frame(height: controlHeight)
                         .background(
                             controlShape.fill(open ? theme.iconAccent.opacity(0.10) : theme.subtleFill.opacity(0.70))
                         )
@@ -670,37 +710,33 @@ private struct OverlayTopChromeLayer: View {
                         .contentShape(controlShape)
                     }
                     .buttonStyle(.plain)
-                    .summonTooltip("Show all cards", subtitle: "Browse, filter, show/hide cards on canvas, or add a zone")
+                    .summonTooltip("Show all cards", subtitle: "Browse, filter, or show/hide cards on canvas")
                     .accessibilityLabel("Cards list dropdown, \(store.activeProfileCardsSorted.count) cards")
 
                     Rectangle()
                         .fill(theme.border)
-                        .frame(width: 1, height: 16)
+                        .frame(width: 1, height: 18)
                         .padding(.horizontal, 2)
-
-                    // Tactile Summon shortcut keycap
-                    SummonKeycapView(
-                        label: KeyCodeTranslator.displayString(for: store.settings.shortcut),
-                        height: 21,
-                        showFoilEdge: true
-                    )
-                    .summonTooltip("Global shortcut", subtitle: "Press \(KeyCodeTranslator.displayString(for: store.settings.shortcut)) or Esc to hide Summon")
 
                     // Quick live Theme, Surface Effect & Light/Dark/System Switcher right on the floating canvas
                     Button {
                         store.toggleThemePicker()
                     } label: {
                         let open = store.isThemePickerOpen
-                        HStack(spacing: 5.5) {
+                        HStack(spacing: 6) {
                             Circle()
                                 .fill(theme.iconAccent)
-                                .frame(width: 6.5, height: 6.5)
-                            Text(store.activeThemeDisplayName)
-                                .font(LumenFontRegistry.uiFont(size: 11.5, weight: .medium))
+                                .frame(width: 7, height: 7)
+                            Text(displayedThemeName)
+                                .font(LumenFontRegistry.uiFont(size: 12.5, weight: .medium))
                                 .foregroundStyle(open ? theme.iconAccent : theme.textPrimary)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                                .frame(maxWidth: 132, alignment: .leading)
+                                .fixedSize(horizontal: true, vertical: false)
                         }
-                        .padding(.horizontal, 9)
-                        .frame(height: 28)
+                        .padding(.horizontal, 11)
+                        .frame(height: controlHeight)
                         .background(
                             controlShape.fill(open ? theme.iconAccent.opacity(0.12) : theme.subtleFill.opacity(0.75))
                         )
@@ -715,33 +751,38 @@ private struct OverlayTopChromeLayer: View {
 
                     Button(action: onOpenSettings) {
                         Image(systemName: "gearshape")
-                            .font(.system(size: 12.5, weight: .medium))
+                            .font(.system(size: 13.5, weight: .medium))
                     }
-                    .buttonStyle(SummonGhostIconButtonStyle(size: 28))
+                    .buttonStyle(SummonGhostIconButtonStyle(size: controlHeight))
                     .summonTooltip("Open Settings")
                     .accessibilityLabel("Settings")
+
+                    // Live multi-agent supervision pill (hidden when all AI cards are idle)
+                    ActiveAIRunsHudPill(store: store)
 
                     // Direct build: quick 1-click Accessibility setup pill when Auto-Paste is enabled but not yet granted
                     if AutoPasteService.isSupportedInBuild && store.settings.autoPasteEnabled && !AutoPasteService.hasAccessibilityPermission {
                         Button {
                             AutoPasteService.requestAccessibilityPermission(openSystemSettings: true)
                         } label: {
-                            HStack(spacing: 4) {
+                            HStack(spacing: 5) {
                                 Image(systemName: "hand.raised.fill")
-                                    .font(.system(size: 10.5, weight: .semibold))
+                                    .font(.system(size: 11, weight: .semibold))
                                 Text("Enable Auto-Paste")
-                                    .font(LumenFontRegistry.uiFont(size: 11, weight: .semibold))
+                                    .font(LumenFontRegistry.uiFont(size: 12, weight: .semibold))
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
                             }
                             .foregroundStyle(.orange)
-                            .padding(.horizontal, 8)
-                            .frame(height: 28)
+                            .padding(.horizontal, 10)
+                            .frame(height: controlHeight)
                             .background(controlShape.fill(Color.orange.opacity(0.12)))
                             .overlay(controlShape.strokeBorder(Color.orange.opacity(0.32), lineWidth: 1))
                         }
                         .buttonStyle(.plain)
                         .summonTooltip(
                             "Enable Auto-Paste (⌘V)",
-                            subtitle: "Grant Accessibility permission so clicking a card pastes straight into your active app"
+                            subtitle: "Grant Accessibility permission so clicking a snippet pastes straight into your active app"
                         )
                     }
 
@@ -785,15 +826,15 @@ private struct OverlayTopChromeLayer: View {
                     } label: {
                         ZStack(alignment: .topTrailing) {
                             Image(systemName: "ellipsis")
-                                .font(.system(size: 12, weight: .semibold))
+                                .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(theme.textSecondary)
-                                .frame(width: 28, height: 28)
+                                .frame(width: controlHeight, height: controlHeight)
                                 .contentShape(controlShape)
                             if store.hasSyncAttentionIndicator {
                                 Circle()
                                     .fill(Color.orange)
                                     .frame(width: 6, height: 6)
-                                    .offset(x: -3, y: 4)
+                                    .offset(x: -4, y: 5)
                             }
                         }
                     }
@@ -804,9 +845,10 @@ private struct OverlayTopChromeLayer: View {
                     .accessibilityLabel("Summon menu")
                     .accessibilityValue(store.hasSyncAttentionIndicator ? "Sync attention needed" : "")
                 }
-                .padding(.horizontal, 6)
-                .padding(.vertical, 5)
-                .frame(minHeight: 38)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 6)
+                .frame(minHeight: 45)
+                .fixedSize(horizontal: true, vertical: false)
                 .adaptiveGlassControl(cornerRadius: LumenTokens.radiusHud)
                 .background(
                     GeometryReader { geo in
@@ -938,6 +980,17 @@ private struct OverlayTopChromeLayer: View {
             .padding(.top, 56)
         }
         .frame(width: usableSize.width, height: usableSize.height, alignment: .topLeading)
+        .onChange(of: store.isOverlayVisible) { _, visible in
+            if !visible && dragState.isDragging {
+                dragState.isDragging = false
+                dragState.liveOrigin = nil
+                dragStartOrigin = nil
+                rawDragOrigin = nil
+                store.activeShiftDragHandler = nil
+                if store.activeSnapPoint != nil { store.activeSnapPoint = nil }
+                if store.isShiftSnappingActive { store.isShiftSnappingActive = false }
+            }
+        }
     }
 
     private func updateMeasuredBarSize(_ size: CGSize) {
@@ -1435,6 +1488,7 @@ private struct OverlayModalsLayer: View {
 
             if let externalImport = store.pendingExternalImportPayload {
                 modalScrim {
+                    guard !store.isExchangeOperationBusy else { return }
                     store.pendingExternalImportPayload = nil
                 } content: {
                     ImportPreviewSheet(
@@ -1455,9 +1509,9 @@ private struct OverlayModalsLayer: View {
                 BillingToastOverlayView(message: billingToast)
             }
 
-            if let firstSignIn = store.pendingFirstSignIn {
+            if let firstSignIn = store.pendingFirstSignIn, !store.isSettingsWindowVisible {
                 modalScrim {
-                    store.pendingFirstSignIn = nil
+                    store.cancelPendingFirstSignIn()
                 } content: {
                     FirstSignInMergeModalView(
                         context: firstSignIn,
@@ -1468,7 +1522,7 @@ private struct OverlayModalsLayer: View {
                             Task { await store.applyAccountSwitchChoice(choice) }
                         },
                         onCancel: {
-                            store.pendingFirstSignIn = nil
+                            store.cancelPendingFirstSignIn()
                         }
                     )
                 }
@@ -1535,7 +1589,6 @@ private struct DeleteCardConfirmationModalView: View {
                     .keyboardShortcut(.cancelAction)
                 Button("Delete Card", role: .destructive, action: onConfirm)
                     .buttonStyle(SummonDestructiveButtonStyle())
-                    .keyboardShortcut(.defaultAction)
             }
         }
         .padding(18)
@@ -1562,7 +1615,7 @@ private struct DeleteBlockedModalView: View {
                     .foregroundStyle(theme.textPrimary)
             }
 
-            Text("“\(cardTitle)” is referenced by \(parents.count) \(parents.count == 1 ? "card" : "cards"). Remove or replace those references first, or hide its dedicated card from the canvas instead.")
+            Text("“\(cardTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "This card" : cardTitle)” is referenced by \(parents.count) \(parents.count == 1 ? "card" : "cards"). Remove or replace those references first, or hide its dedicated card from the canvas instead.")
                 .font(LumenFontRegistry.uiFont(size: 12.5))
                 .foregroundStyle(theme.textSecondary)
 
@@ -1573,7 +1626,7 @@ private struct DeleteBlockedModalView: View {
                             onOpenParent(entry.parentCard.id)
                         } label: {
                             HStack {
-                                Text(entry.parentCard.title)
+                                Text(entry.parentCard.displayTitle)
                                     .font(LumenFontRegistry.uiFont(size: 12.5, weight: .medium))
                                     .foregroundStyle(theme.textPrimary)
                                 if entry.occurrenceCount > 1 {
@@ -1628,7 +1681,7 @@ private struct LauncherConfirmModalView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {
                 LumenCardTypeIcon(cardType: .launcher, size: 15)
-                Text("Launch “\(card.title)”?")
+                Text("Launch “\(card.displayTitle)”?")
                     .font(LumenFontRegistry.displayFont(size: 15, traits: theme.traits, weight: .semibold))
                     .foregroundStyle(theme.textPrimary)
             }

@@ -362,7 +362,7 @@ struct ExpandedTerminalCardView: View {
                             .fill(isRunning ? glowColor : theme.textTertiary.opacity(0.45))
                             .frame(width: 7, height: 7)
                             .shadow(color: isRunning ? glowColor.opacity(0.75) : .clear, radius: 4)
-                        Text(card.title)
+                        Text(card.displayTitle)
                             .font(.system(size: 13, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
                             .foregroundStyle(theme.textPrimary)
                             .lineLimit(1)

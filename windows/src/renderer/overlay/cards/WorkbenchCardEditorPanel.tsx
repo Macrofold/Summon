@@ -16,6 +16,7 @@ import {
   MacroPayload,
   MacroStep,
   ScratchpadPayload,
+  cardDisplayTitle,
   newUpperUUID,
 } from '../../../shared/types';
 import { useCanvasStore } from '../../store/useCanvasStore';
@@ -148,7 +149,7 @@ export const WorkbenchCardEditorPanel: React.FC<WorkbenchCardEditorPanelProps> =
                   .filter((c) => c.cardType === 'snippet' || c.cardType === 'scratchpad')
                   .map((c) => (
                     <option key={c.id} value={c.id}>
-                      @{c.title}
+                      @{cardDisplayTitle(c)}
                     </option>
                   ))}
               </select>
@@ -432,7 +433,7 @@ export const WorkbenchCardEditorPanel: React.FC<WorkbenchCardEditorPanelProps> =
                     <option value="">Choose card…</option>
                     {profileCards.map((c) => (
                       <option key={c.id} value={c.id}>
-                        {c.title} ({c.cardType})
+                        {cardDisplayTitle(c)} ({c.cardType})
                       </option>
                     ))}
                   </select>

@@ -329,6 +329,244 @@ export function parseCodexJSONLLine(line: string): AIStreamEvent[] {
   return [];
 }
 
+/** Parses Gemini CLI `-o stream-json` NDJSON frames with plain-text fallback for older CLI builds. */
+export function parseGeminiStreamLine(line: string): AIStreamEvent[] {
+  const trimmed = line.trim();
+  if (!trimmed) return [];
+  if (!trimmed.startsWith('{')) {
+    return [{ type: 'assistant_delta', text: `${line}\n` }];
+  }
+  let json: Record<string, unknown>;
+  try {
+    json = JSON.parse(trimmed) as Record<string, unknown>;
+  } catch {
+    return [{ type: 'assistant_delta', text: `${line}\n` }];
+  }
+
+  const events: AIStreamEvent[] = [];
+  if (typeof json.session_id === 'string' && json.session_id) {
+    events.push({ type: 'session_started', sessionId: json.session_id });
+  }
+  const type = typeof json.type === 'string' ? json.type : '';
+  if (type === 'init') {
+    return events;
+  }
+  if (type === 'message') {
+    const role = typeof json.role === 'string' ? json.role : '';
+    const content = typeof json.content === 'string' ? json.content : '';
+    if ((role === 'assistant' || role === 'model') && content) {
+      events.push({ type: 'assistant_delta', text: content });
+    }
+    return events;
+  }
+  if (type === 'tool_use') {
+    const id = (typeof json.tool_id === 'string' && json.tool_id) || (typeof json.id === 'string' && json.id) || crypto.randomUUID();
+    const name = (typeof json.tool_name === 'string' && json.tool_name) || (typeof json.name === 'string' && json.name) || 'Tool';
+    const params = json.parameters && typeof json.parameters === 'object' ? (json.parameters as Record<string, unknown>) : {};
+    const summary =
+      (typeof params.command === 'string' && params.command.slice(0, 120)) ||
+      (typeof params.file_path === 'string' && params.file_path) ||
+      (typeof params.path === 'string' && params.path) ||
+      JSON.stringify(params).slice(0, 120);
+    events.push({ type: 'tool_started', id, name, summary });
+    return events;
+  }
+  if (type === 'tool_result') {
+    const id = (typeof json.tool_id === 'string' && json.tool_id) || (typeof json.id === 'string' && json.id) || '';
+    const status = typeof json.status === 'string' ? json.status : '';
+    const isError = status === 'error' || Boolean(json.is_error);
+    const preview =
+      typeof json.output === 'string'
+        ? json.output.trim().slice(0, 400)
+        : isError
+          ? 'Tool error'
+          : 'Completed';
+    events.push({ type: 'tool_finished', id, outputPreview: preview || (isError ? 'Tool error' : 'Completed'), isError });
+    return events;
+  }
+  if (type === 'result') {
+    const status = typeof json.status === 'string' ? json.status : '';
+    if (status === 'error' || json.is_error === true) {
+      const errMsg =
+        (typeof json.error === 'string' && json.error) ||
+        (json.error && typeof json.error === 'object' && typeof (json.error as Record<string, unknown>).message === 'string'
+          ? String((json.error as Record<string, unknown>).message)
+          : '') ||
+        'Gemini CLI reported an error.';
+      events.push({ type: 'turn_failed', errorMessage: errMsg });
+    } else {
+      const finalText = typeof json.response === 'string' ? json.response : typeof json.result === 'string' ? json.result : '';
+      events.push({ type: 'turn_completed', finalMarkdown: finalText });
+    }
+    return events;
+  }
+  if (type === 'error') {
+    const msg =
+      (typeof json.message === 'string' && json.message) ||
+      (typeof json.error === 'string' && json.error) ||
+      'Gemini CLI error.';
+    events.push({ type: 'turn_failed', errorMessage: msg });
+    return events;
+  }
+  return events;
+}
+
+export interface WindowsCLITaskInvocation {
+  cliArgs: string[];
+  initialStdin: string | null;
+  keepStdinOpen: boolean;
+  parserKind: 'claude' | 'codex' | 'gemini' | 'raw';
+}
+
+/** Pure CLI argument builder shared between runtime spawning and unit tests for every supported harness. */
+export function buildWindowsCLITaskInvocation(opts: {
+  agentId: string;
+  wslDistro?: string | null;
+  modelId: string;
+  workingDirectory: string;
+  prompt: string;
+  systemInstructions: string;
+  permissionMode: AITaskPermissionMode;
+  reasoningEffort?: 'default' | 'low' | 'medium' | 'high' | 'max';
+  resumeSessionId: string | null;
+  imagePaths?: readonly string[];
+  customProfile: CustomCLIAgentProfile | null;
+}): WindowsCLITaskInvocation {
+  const expandedDir = opts.workingDirectory.startsWith('~')
+    ? path.join(os.homedir(), opts.workingDirectory.slice(1))
+    : opts.workingDirectory;
+  const trimmedSystem = !opts.resumeSessionId ? opts.systemInstructions.trim() : '';
+  const combinedPrompt = trimmedSystem ? `${trimmedSystem}\n\n${opts.prompt}` : opts.prompt;
+
+  if (opts.agentId === 'agent:claude-code') {
+    const cliArgs = [
+      '-p',
+      '--input-format',
+      'stream-json',
+      '--output-format',
+      'stream-json',
+      '--include-partial-messages',
+      '--verbose',
+    ];
+    if (opts.modelId && opts.modelId !== 'default') cliArgs.push('--model', opts.modelId);
+    if (opts.reasoningEffort && opts.reasoningEffort !== 'default') {
+      cliArgs.push('--effort', opts.reasoningEffort);
+    }
+    if (trimmedSystem) {
+      cliArgs.push('--append-system-prompt', trimmedSystem);
+    }
+    if (opts.permissionMode === 'auto_edit') {
+      cliArgs.push('--permission-mode', 'acceptEdits');
+    } else if (opts.permissionMode === 'plan') {
+      cliArgs.push('--permission-mode', 'plan');
+    } else if (opts.permissionMode === 'auto') {
+      cliArgs.push('--permission-mode', 'auto');
+    } else if (opts.permissionMode === 'autonomous_in_worktree') {
+      cliArgs.push('--permission-mode', 'bypassPermissions');
+    }
+    if (opts.permissionMode !== 'autonomous_in_worktree') {
+      cliArgs.push('--permission-prompt-tool', 'stdio');
+    }
+    if (opts.resumeSessionId) cliArgs.push('--resume', opts.resumeSessionId);
+    return {
+      cliArgs,
+      initialStdin: buildClaudeUserMessageFrame(opts.prompt),
+      keepStdinOpen: true,
+      parserKind: 'claude',
+    };
+  }
+
+  if (opts.agentId === 'agent:codex') {
+    const cwdForCodex = opts.wslDistro ? translateToWSLPath(expandedDir) : expandedDir;
+    const cliArgs = opts.resumeSessionId
+      ? ['exec', 'resume', opts.resumeSessionId, '--json']
+      : ['exec', '--json', '-C', cwdForCodex];
+
+    if (opts.resumeSessionId) {
+      // `codex exec resume` rejects `--sandbox` and `--full-auto`; configure sandbox via `-c sandbox_mode=...`.
+      if (opts.permissionMode === 'interactive' || opts.permissionMode === 'plan') {
+        cliArgs.push('-c', 'sandbox_mode="read-only"');
+      } else if (opts.permissionMode === 'auto_edit' || opts.permissionMode === 'auto') {
+        cliArgs.push('-c', 'sandbox_mode="workspace-write"');
+      } else {
+        cliArgs.push('--dangerously-bypass-approvals-and-sandbox');
+      }
+    } else {
+      if (opts.permissionMode === 'interactive' || opts.permissionMode === 'plan') {
+        cliArgs.push('--sandbox', 'read-only');
+      } else if (opts.permissionMode === 'auto_edit') {
+        cliArgs.push('--sandbox', 'workspace-write');
+      } else if (opts.permissionMode === 'auto') {
+        cliArgs.push('--approve-for-me');
+      } else {
+        cliArgs.push('--dangerously-bypass-approvals-and-sandbox');
+      }
+    }
+    if (opts.modelId && opts.modelId !== 'default') cliArgs.push('-m', opts.modelId);
+    if (opts.reasoningEffort && opts.reasoningEffort !== 'default') {
+      cliArgs.push('-c', `model_reasoning_effort="${opts.reasoningEffort === 'max' ? 'high' : opts.reasoningEffort}"`);
+    }
+    for (const imgPath of (opts.imagePaths ?? []).slice(0, 4)) {
+      const normalizedImg = opts.wslDistro ? translateToWSLPath(imgPath) : imgPath;
+      cliArgs.push('-i', normalizedImg);
+    }
+    cliArgs.push('--', combinedPrompt);
+    return { cliArgs, initialStdin: null, keepStdinOpen: false, parserKind: 'codex' };
+  }
+
+  if (opts.agentId === 'agent:gemini') {
+    const cliArgs = ['-o', 'stream-json'];
+    if (opts.modelId && opts.modelId !== 'default') cliArgs.push('-m', opts.modelId);
+    const approvalMode =
+      opts.permissionMode === 'auto_edit' || opts.permissionMode === 'auto'
+        ? 'auto_edit'
+        : opts.permissionMode === 'plan'
+          ? 'plan'
+          : opts.permissionMode === 'autonomous_in_worktree'
+            ? 'yolo'
+            : 'default';
+    cliArgs.push('--approval-mode', approvalMode);
+    if (opts.resumeSessionId) cliArgs.push('-r', opts.resumeSessionId);
+    cliArgs.push('-p', combinedPrompt);
+    return { cliArgs, initialStdin: null, keepStdinOpen: false, parserKind: 'gemini' };
+  }
+
+  if (opts.agentId === 'agent:grok') {
+    const cwdForGrok = opts.wslDistro ? translateToWSLPath(expandedDir) : expandedDir;
+    const cliArgs = [
+      '-p',
+      '--output-format',
+      'stream-json',
+      '--include-partial-messages',
+      '--cwd',
+      cwdForGrok,
+    ];
+    if (opts.modelId && opts.modelId !== 'default') cliArgs.push('-m', opts.modelId);
+    if (trimmedSystem) cliArgs.push('--rules', trimmedSystem);
+    if (opts.reasoningEffort && opts.reasoningEffort !== 'default') {
+      cliArgs.push('--reasoning-effort', opts.reasoningEffort === 'max' ? 'high' : opts.reasoningEffort);
+    }
+    const permFlag =
+      opts.permissionMode === 'auto_edit'
+        ? 'acceptEdits'
+        : opts.permissionMode === 'auto'
+          ? 'auto'
+          : opts.permissionMode === 'plan'
+            ? 'plan'
+            : opts.permissionMode === 'autonomous_in_worktree'
+              ? 'bypassPermissions'
+              : 'default';
+    cliArgs.push('--permission-mode', permFlag);
+    if (opts.resumeSessionId) cliArgs.push('-r', opts.resumeSessionId);
+    cliArgs.push('--', opts.prompt);
+    return { cliArgs, initialStdin: null, keepStdinOpen: false, parserKind: 'claude' };
+  }
+
+  const template = opts.customProfile?.headlessTemplateArgs ?? ['-p', '{prompt}'];
+  const cliArgs = template.map((arg) => arg.replace(/\{prompt\}/g, combinedPrompt).replace(/\{cwd\}/g, expandedDir));
+  return { cliArgs, initialStdin: null, keepStdinOpen: false, parserKind: 'raw' };
+}
+
 function killProcessTree(child: ChildProcess): Promise<void> {
   const pid = child.pid;
   if (!pid || pid <= 0) return Promise.resolve();
@@ -380,7 +618,9 @@ export function launchWindowsCLITask(opts: {
   prompt: string;
   systemInstructions: string;
   permissionMode: AITaskPermissionMode;
+  reasoningEffort?: 'default' | 'low' | 'medium' | 'high' | 'max';
   resumeSessionId: string | null;
+  imagePaths?: readonly string[];
   customProfile: CustomCLIAgentProfile | null;
   onEvent: (event: AIStreamEvent) => void;
   onExit: (exitCode: number, stderr: string) => void;
@@ -389,71 +629,31 @@ export function launchWindowsCLITask(opts: {
     ? path.join(os.homedir(), opts.workingDirectory.slice(1))
     : opts.workingDirectory;
 
-  const fullPrompt = opts.systemInstructions.trim()
-    ? `${opts.systemInstructions.trim()}\n\n${opts.prompt}`
-    : opts.prompt;
+  const invocation = buildWindowsCLITaskInvocation({
+    agentId: opts.agent.id,
+    wslDistro: opts.agent.wslDistro,
+    modelId: opts.modelId,
+    workingDirectory: expandedDir,
+    prompt: opts.prompt,
+    systemInstructions: opts.systemInstructions,
+    permissionMode: opts.permissionMode,
+    reasoningEffort: opts.reasoningEffort,
+    resumeSessionId: opts.resumeSessionId,
+    imagePaths: opts.imagePaths,
+    customProfile: opts.customProfile,
+  });
 
-  let cliArgs: string[] = [];
-  let initialStdin: string | null = null;
-  let keepStdinOpen = false;
-  let parser: (line: string) => AIStreamEvent[];
-
-  if (opts.agent.id === 'agent:claude-code') {
-    cliArgs = [
-      '-p',
-      '--input-format',
-      'stream-json',
-      '--output-format',
-      'stream-json',
-      '--include-partial-messages',
-      '--verbose',
-    ];
-    if (opts.modelId && opts.modelId !== 'default') cliArgs.push('--model', opts.modelId);
-    const perm =
-      opts.permissionMode === 'interactive'
-        ? 'default'
-        : opts.permissionMode === 'auto_edit'
-          ? 'acceptEdits'
-          : 'bypassPermissions';
-    cliArgs.push('--permission-mode', perm);
-    if (opts.permissionMode === 'interactive' || opts.permissionMode === 'auto_edit') {
-      cliArgs.push('--permission-prompt-tool', 'stdio');
-    }
-    if (opts.resumeSessionId) cliArgs.push('--resume', opts.resumeSessionId);
-    initialStdin = buildClaudeUserMessageFrame(fullPrompt);
-    keepStdinOpen = true;
-    parser = createClaudeCodeSessionParser();
-  } else if (opts.agent.id === 'agent:codex') {
-    const cwdForCodex = opts.agent.wslDistro ? translateToWSLPath(expandedDir) : expandedDir;
-    if (opts.resumeSessionId) {
-      cliArgs = ['exec', 'resume', opts.resumeSessionId, '--json'];
-    } else {
-      cliArgs = ['exec', '--json', '-C', cwdForCodex];
-    }
-    if (opts.permissionMode === 'interactive') cliArgs.push('--sandbox', 'read-only');
-    else if (opts.permissionMode === 'auto_edit') cliArgs.push('--sandbox', 'workspace-write');
-    else cliArgs.push('--full-auto');
-    if (opts.modelId && opts.modelId !== 'default') cliArgs.push('-m', opts.modelId);
-    cliArgs.push('--', fullPrompt);
-    parser = parseCodexJSONLLine;
-  } else if (opts.agent.id === 'agent:gemini') {
-    cliArgs = [];
-    if (opts.modelId && opts.modelId !== 'default') cliArgs.push('-m', opts.modelId);
-    if (opts.permissionMode === 'auto_edit' || opts.permissionMode === 'autonomous_in_worktree') {
-      cliArgs.push('--yolo');
-    }
-    cliArgs.push('-p', fullPrompt);
-    parser = (line) => [{ type: 'assistant_delta', text: `${line}\n` }];
-  } else if (opts.agent.id === 'agent:grok') {
-    cliArgs = [];
-    if (opts.modelId && opts.modelId !== 'default') cliArgs.push('-m', opts.modelId);
-    cliArgs.push('-p', fullPrompt);
-    parser = (line) => [{ type: 'assistant_delta', text: `${line}\n` }];
-  } else {
-    const template = opts.customProfile?.headlessTemplateArgs ?? ['-p', '{prompt}'];
-    cliArgs = template.map((arg) => arg.replace(/\{prompt\}/g, fullPrompt).replace(/\{cwd\}/g, expandedDir));
-    parser = (line) => [{ type: 'assistant_delta', text: `${line}\n` }];
-  }
+  const cliArgs = invocation.cliArgs;
+  const initialStdin = invocation.initialStdin;
+  const keepStdinOpen = invocation.keepStdinOpen;
+  const parser: (line: string) => AIStreamEvent[] =
+    invocation.parserKind === 'claude'
+      ? createClaudeCodeSessionParser()
+      : invocation.parserKind === 'codex'
+        ? parseCodexJSONLLine
+        : invocation.parserKind === 'gemini'
+          ? parseGeminiStreamLine
+          : (line) => [{ type: 'assistant_delta', text: `${line}\n` }];
 
   let spawnCmd: string;
   let spawnArgs: string[];

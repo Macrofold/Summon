@@ -50,6 +50,7 @@ struct AIAgentModelPickerView: View {
 
     @State private var isPresented: Bool = false
     @State private var searchQuery: String = ""
+    @State private var customModelDraft: String = ""
     @State private var activeFilter: AIAgentPickerFilter = .all
     @State private var isHoveringTrigger: Bool = false
     @FocusState private var isSearchFocused: Bool
@@ -315,6 +316,45 @@ struct AIAgentModelPickerView: View {
             .frame(maxHeight: 356)
 
             Divider().opacity(0.45)
+
+            // 2.5 Custom Model ID entry for the currently selected provider (any snapshot, OpenRouter slug, or local model)
+            if canonicalSelectedProvider != "apple:foundation" {
+                let activeProviderTitle = formatAIProviderDisplayName(
+                    providerId: canonicalSelectedProvider,
+                    modelId: "default",
+                    registry: store.aiAgentRegistry
+                )
+                HStack(spacing: 6) {
+                    TextField("Custom model ID for \(activeProviderTitle)…", text: $customModelDraft)
+                        .textFieldStyle(.plain)
+                        .font(LumenFontRegistry.monoFont(size: 11, weight: .regular))
+                        .foregroundStyle(theme.textPrimary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(theme.inputBackground))
+                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(theme.border, lineWidth: 0.8))
+                        .onSubmit {
+                            let trimmed = customModelDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                            guard !trimmed.isEmpty else { return }
+                            onSelect(canonicalSelectedProvider, trimmed)
+                            customModelDraft = ""
+                            isPresented = false
+                        }
+                    Button("Use") {
+                        let trimmed = customModelDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !trimmed.isEmpty else { return }
+                        onSelect(canonicalSelectedProvider, trimmed)
+                        customModelDraft = ""
+                        isPresented = false
+                    }
+                    .buttonStyle(SummonSecondaryButtonStyle(compact: true))
+                    .disabled(customModelDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+
+                Divider().opacity(0.45)
+            }
 
             // 3. Footer: Direct link to Settings → AI & Agents + Refresh
             HStack(spacing: 8) {

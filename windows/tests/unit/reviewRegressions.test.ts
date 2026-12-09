@@ -482,14 +482,14 @@ describe('Review regression guards (Windows)', () => {
     expect(secondCard.darkBackgroundColorHex).toBeNull();
     expect(secondCard.darkForegroundColorHex).toBeNull();
 
-    // Snippet refuses blank title update
+    // Snippet (like all 10 card types) allows clearing title to optional blank
     const blankRes = ctrl.applyMutation({
       type: 'updateCard',
       cardId: secondCard.id,
       patch: { title: '   ' },
     });
-    expect(blankRes.ok).toBe(false);
-    expect(ctrl.getCard(secondCard.id)?.title).toBe('Prompt B');
+    expect(blankRes.ok).toBe(true);
+    expect(ctrl.getCard(secondCard.id)?.title).toBe('');
 
     // ClipboardService preserves CardReference.options across internal copy/paste
     let clipboardText = '';

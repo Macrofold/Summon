@@ -142,12 +142,11 @@ struct AITaskResultWindowView: View {
         let linkableCards = store.activeProfileCardsSorted.filter { candidate in
             candidate.id != card.id
                 && CardBehaviorRegistry.descriptor(for: candidate.cardType).isProseReferenceTarget
-                && !candidate.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
         let matchedCards: [AtReferenceSuggestion] = linkableCards
-            .filter { lower.isEmpty || $0.title.lowercased().contains(lower) }
+            .filter { lower.isEmpty || $0.displayTitle.lowercased().contains(lower) }
             .prefix(6)
-            .map { .card(id: $0.id, title: $0.title, cardType: $0.cardType) }
+            .map { .card(id: $0.id, title: $0.displayTitle, cardType: $0.cardType) }
         let matchedFiles: [AtReferenceSuggestion] = matchingWorkspaceFiles.map { .file($0) }
         return matchedCards + matchedFiles
     }
@@ -404,14 +403,33 @@ struct AITaskResultWindowView: View {
                             AIGitDiffSheetView(
                                 snapshot: diffSnap,
                                 isRefreshing: isRefreshingDiff,
+                                isAgentBusy: isBusy,
                                 onRefresh: { refreshGitDiff() },
                                 onCopyDiff: { text, toast in
                                     NSPasteboard.general.clearContents()
                                     NSPasteboard.general.setString(text, forType: .string)
                                     store.showToast(toast)
                                 },
-                                onSendReviewNote: { filePath, note in
-                                    sendGitReviewNote(filePath: filePath, note: note)
+                                onSendReviewNote: { filePath, lineNum, note in
+                                    sendGitReviewNote(filePath: filePath, lineNumber: lineNum, note: note)
+                                },
+                                onDraftCommitOrPR: {
+                                    draftCommitOrPRFromDiff(diffSnap)
+                                },
+                                onDiscardFile: { file in
+                                    Task {
+                                        let ok = await AIGitDiffReviewService.discardFileChanges(
+                                            relativePath: file.path,
+                                            isUntracked: file.isUntracked,
+                                            in: diffSnap.directory
+                                        )
+                                        if ok {
+                                            store.showToast("Reverted \(file.fileName)")
+                                            refreshGitDiff()
+                                        } else {
+                                            store.showToast("Could not revert \(file.fileName)")
+                                        }
+                                    }
                                 },
                                 onDismiss: {
                                     showGitDiffPopover = false
@@ -459,23 +477,26 @@ struct AITaskResultWindowView: View {
                         .font(.system(size: 11.5, weight: .medium))
                 }
                 .controlSize(.small)
-            } else if card.cardType == .aiTask && !payload.promptSegments.isEmpty {
-                Button {
-                    store.activateCard(cardId: card.id, forceNewAITaskRun: true)
-                } label: {
-                    Label("Run Again", systemImage: "arrow.clockwise")
-                        .font(.system(size: 11.5, weight: .medium))
+            } else {
+                if card.cardType == .aiTask && !payload.promptSegments.isEmpty {
+                    Button {
+                        store.activateCard(cardId: card.id, forceNewAITaskRun: true)
+                    } label: {
+                        Label("Run Again", systemImage: "arrow.clockwise")
+                            .font(.system(size: 11.5, weight: .medium))
+                    }
+                    .controlSize(.small)
                 }
-                .controlSize(.small)
-            } else if !runState.messages.isEmpty {
-                Button {
-                    store.aiTaskManager.resetSession(for: card.id, workingDirectory: activeWorkingDir)
-                } label: {
-                    Label("New Chat", systemImage: "square.and.pencil")
-                        .font(.system(size: 11.5, weight: .medium))
+                if !runState.messages.isEmpty {
+                    Button {
+                        store.aiTaskManager.resetSession(for: card.id, workingDirectory: activeWorkingDir)
+                    } label: {
+                        Label("New Chat", systemImage: "square.and.pencil")
+                            .font(.system(size: 11.5, weight: .medium))
+                    }
+                    .controlSize(.small)
+                    .summonTooltip("Start fresh session", subtitle: "Clears history & context window")
                 }
-                .controlSize(.small)
-                .summonTooltip("Start fresh session", subtitle: "Clears history & context window")
             }
 
             Button {
@@ -558,14 +579,21 @@ struct AITaskResultWindowView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     if let err = runState.errorMessage {
-                        HStack(alignment: .top, spacing: 8) {
+                        HStack(alignment: .center, spacing: 8) {
                             Image(systemName: "xmark.octagon.fill")
                                 .foregroundStyle(.red)
-                                .padding(.top, 1)
                             Text(err)
                                 .font(.system(size: 12.5))
                                 .foregroundStyle(.red)
                                 .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            if runState.status != .running && runState.status != .needsInput && runState.messages.contains(where: { $0.role == "user" }) {
+                                Button("Retry") {
+                                    let dirOverride = store.localCardOverrides[card.id]?.terminalDirectoryOverride
+                                    store.aiTaskManager.retryLastTurn(card: card, workingDirectoryOverride: dirOverride)
+                                }
+                                .buttonStyle(SummonSecondaryButtonStyle(compact: true))
+                            }
                         }
                         .padding(10)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -601,6 +629,9 @@ struct AITaskResultWindowView: View {
                                     return nil
                                     #endif
                                 }(),
+                                onSaveAsSnippet: { answerText in
+                                    saveAnswerAsSnippetCard(answerText)
+                                },
                                 onSaveAsScratchpad: { answerText in
                                     saveAnswerAsScratchpadCard(answerText)
                                 },
@@ -1259,25 +1290,43 @@ struct AITaskResultWindowView: View {
 
             Spacer(minLength: 4)
 
-            // 4. Compact Working Folder Picker Pill
+            // 3.5 Live Composer Token Estimate Pill (when user has draft or attached context)
+            let draftTokenEstimate = estimatedComposerTokens
+            if draftTokenEstimate > 0 {
+                Text("~\(draftTokenEstimate) tok")
+                    .font(LumenFontRegistry.monoFont(size: 10, weight: .medium))
+                    .foregroundStyle(draftTokenEstimate > 12_000 ? .orange : theme.textTertiary)
+                    .padding(.horizontal, 6.5)
+                    .padding(.vertical, 3.5)
+                    .background(Capsule().fill(theme.subtleFill.opacity(0.75)))
+                    .summonTooltip("Estimated prompt size", subtitle: "Includes your message, @Card context, and clipboard snippet")
+            }
+
+            // 4. Compact Working Folder Picker Pill (locked while an isolated Git worktree is active)
+            let isWorktreeLocked = (runState.worktree != nil)
             Button {
                 pickWorkingDirectory()
             } label: {
                 HStack(spacing: 4) {
-                    Image(systemName: "folder")
+                    Image(systemName: isWorktreeLocked ? "arrow.triangle.branch" : "folder")
                         .font(.system(size: 10, weight: .medium))
                     Text(URL(fileURLWithPath: activeWorkingDir).lastPathComponent)
                         .font(.system(size: 10.5, weight: .medium))
                         .lineLimit(1)
                 }
-                .foregroundStyle(theme.textSecondary)
+                .foregroundStyle(isWorktreeLocked ? theme.textTertiary : theme.textSecondary)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 4)
                 .background(Capsule().fill(theme.subtleFill))
             }
             .buttonStyle(.plain)
-            .disabled(isBusy)
-            .summonTooltip("Working folder: \(TerminalPathNormalizer.normalizeForStorage(activeWorkingDir))", subtitle: "Click to change folder")
+            .disabled(isBusy || isWorktreeLocked)
+            .summonTooltip(
+                isWorktreeLocked
+                    ? "Isolated worktree: \(runState.worktree?.branchName ?? "active")"
+                    : "Working folder: \(TerminalPathNormalizer.normalizeForStorage(activeWorkingDir))",
+                subtitle: isWorktreeLocked ? "Clean up the worktree to switch folders" : "Click to change folder"
+            )
         }
     }
 
@@ -1328,8 +1377,32 @@ struct AITaskResultWindowView: View {
         #endif
     }
 
-    private func sendGitReviewNote(filePath: String?, note: String) {
-        let prefix = filePath.map { "Review note on `\($0)`:\n" } ?? "Review note on workspace changes:\n"
+    private var estimatedComposerTokens: Int {
+        var total = TokenEstimator.estimate(replyDraft).estimatedTokens
+        if let clip = pendingClipboardText {
+            total += TokenEstimator.estimate(clip).estimatedTokens
+        }
+        for chip in pendingAttachedCards {
+            if let c = store.card(by: chip.id) {
+                total += max(12, TokenEstimator.estimate(c.title).estimatedTokens + TokenEstimator.estimate(c.segments.map {
+                    if case .text(let t) = $0 { return t }
+                    return ""
+                }.joined()).estimatedTokens)
+            }
+        }
+        return total
+    }
+
+    private func sendGitReviewNote(filePath: String?, lineNumber: Int?, note: String) {
+        let prefix: String = {
+            if let filePath, let lineNumber {
+                return "Review note on `\(filePath):\(lineNumber)`:\n"
+            }
+            if let filePath {
+                return "Review note on `\(filePath)`:\n"
+            }
+            return "Review note on workspace changes:\n"
+        }()
         let fullMessage = "\(prefix)\(note)"
         let attachments: [String] = {
             guard let filePath else { return [] }
@@ -1343,6 +1416,58 @@ struct AITaskResultWindowView: View {
             attachedFilePaths: attachments,
             workingDirectoryOverride: dirOverride
         )
+    }
+
+    private func draftCommitOrPRFromDiff(_ diff: AIGitDiffSnapshot) {
+        let fileList = diff.files.prefix(25).map { "\($0.statusCode) \($0.path) (+\($0.additions) -\($0.deletions))" }.joined(separator: "\n")
+        let boundedDiff = String(diff.rawDiff.prefix(28_000))
+        let expanded = """
+        Write a crisp conventional commit message (subject + concise bulleted body) and a short PR summary based on these current workspace changes on branch `\(diff.branchName ?? "HEAD")`:
+
+        ### Changed Files
+        \(fileList)
+
+        ### Diff
+        ```diff
+        \(boundedDiff)
+        ```
+        """
+        let dirOverride = store.localCardOverrides[card.id]?.terminalDirectoryOverride
+        store.aiTaskManager.sendFollowUp(
+            card: card,
+            text: "Draft commit message & PR summary for \(diff.files.count) changed \(diff.files.count == 1 ? "file" : "files")",
+            attachedFilePaths: [],
+            workingDirectoryOverride: dirOverride,
+            expandedSlashPrompt: expanded
+        )
+    }
+
+    private func saveAnswerAsSnippetCard(_ markdown: String) {
+        let trimmed = markdown.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let preferred = store.preferredNewCardColor(for: .snippet)
+        let draft = CanvasStore.NewCardCreationDraft(
+            cardType: .snippet,
+            title: AIOutputCanvasActions.suggestedCardTitle(from: trimmed, fallback: "AI Snippet"),
+            cardDescription: "Saved from \(card.title.isEmpty ? "AI Chat" : card.title)",
+            backgroundColorHex: preferred.backgroundHex,
+            foregroundColorHex: preferred.foregroundHex,
+            darkBackgroundColorHex: preferred.darkBackgroundHex,
+            darkForegroundColorHex: preferred.darkForegroundHex,
+            colorPresetId: preferred.colorPresetId,
+            segments: [.text(trimmed)],
+            terminalDirectory: "",
+            terminalCommand: "",
+            showMiniTerminalOnCard: false,
+            browserURL: "https://google.com",
+            typePayload: nil
+        )
+        switch store.tryCreateConfiguredCard(draft: draft) {
+        case .success(let created):
+            store.showToast("Saved Snippet “\(created.title)”")
+        case .failure:
+            break
+        }
     }
 
     #if DIRECT_DISTRIBUTION
@@ -1451,6 +1576,26 @@ struct AITaskResultWindowView: View {
         if item.name == "clear" || item.name == "cost" {
             replyDraft = "/\(item.name)"
             submitFollowUp()
+        } else if item.name == "clipboard" {
+            replyDraft = ""
+            attachClipboardContext()
+        } else if item.name == "diff" {
+            #if DIRECT_DISTRIBUTION
+            if let snap = gitDiffSnapshot, snap.hasChanges {
+                let summary = snap.files.prefix(20).map { "\($0.statusCode) \($0.path) (+\($0.additions) -\($0.deletions))" }.joined(separator: "\n")
+                pendingClipboardText = String("### Git Diff (\(snap.branchName ?? "HEAD"))\n\(summary)\n\n```diff\n\(snap.rawDiff.prefix(30_000))\n```".prefix(40_000))
+                replyDraft = ""
+                isComposerFocused = true
+                store.showToast("Attached workspace git diff (\(snap.files.count) files)")
+            } else {
+                replyDraft = ""
+                refreshGitDiff()
+                store.showToast("No uncommitted Git changes found in \(URL(fileURLWithPath: activeWorkingDir).lastPathComponent)")
+            }
+            #else
+            replyDraft = ""
+            store.showToast("Git diff inspection requires Summon Direct")
+            #endif
         } else {
             replyDraft = "/\(item.name) "
             isComposerFocused = true
@@ -1494,9 +1639,11 @@ struct AITaskResultWindowView: View {
         panel.allowsMultipleSelection = false
         panel.level = .floating
         if NativePanelPresenter.runModal(panel, store: store) == .OK, let url = panel.url {
+            store.setLocalTerminalDirectoryOverride(cardId: card.id, directory: nil)
             store.updateCardAIOptions(cardId: card.id, workingDirectory: url.path)
-            store.aiTaskManager.refreshGitBranch(for: card.id, directory: url.path)
+            store.aiTaskManager.updateEffectiveWorkingDirectory(for: card.id, directory: url.path)
             refreshWorkspaceDiscovery()
+            refreshGitDiff()
         }
     }
 
@@ -1565,15 +1712,16 @@ struct AITaskResultWindowView: View {
         let attachedClipboard = pendingClipboardText
         guard !text.isEmpty || !attachments.isEmpty || !attachedCards.isEmpty || attachedClipboard != nil else { return }
 
-        // If user invoked a discovered local `.md` slash command/skill on a non-Claude provider (e.g. Codex/Gemini/BYOK),
-        // expand its prompt body cleanly while keeping `/command` native for Claude Code.
+        // Expand built-in Summon slash prompts (`/checklist`, `/summarize`, `/snippet`) on ALL providers,
+        // and expand discovered local `.md` slash commands/skills on non-Claude providers while keeping `/command` native for Claude Code.
         var expandedPrompt: String? = nil
         let canonicalProvider = canonicalizeAIProviderId(payload.providerId)
-        if text.hasPrefix("/") && canonicalProvider != "agent:claude-code" {
+        if text.hasPrefix("/") {
             let parts = text.dropFirst().split(separator: " ", maxSplits: 1).map(String.init)
             if let cmdName = parts.first?.lowercased(),
                let matched = discoveredSlashCommands.first(where: { $0.name.lowercased() == cmdName }),
-               let body = matched.promptBody, !body.isEmpty {
+               let body = matched.promptBody, !body.isEmpty,
+               (matched.source == .builtIn || canonicalProvider != "agent:claude-code") {
                 let extraArgs = parts.count > 1 ? parts[1].trimmingCharacters(in: .whitespacesAndNewlines) : ""
                 expandedPrompt = extraArgs.isEmpty ? body : "\(body)\n\nUser input:\n\(extraArgs)"
             }

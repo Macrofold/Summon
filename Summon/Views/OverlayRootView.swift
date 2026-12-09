@@ -955,9 +955,7 @@ private struct OverlayTopChromeLayer: View {
                 }
 
                 if let toast = store.copiedToast {
-                    let willAutoPaste = AutoPasteService.isSupportedInBuild
-                        && store.settings.autoPasteEnabled
-                        && AutoPasteService.hasAccessibilityPermission
+                    let willAutoPaste = AutoPasteService.isAutoPasteActive(settingEnabled: store.settings.autoPasteEnabled)
                     let displayMessage = toast.customMessage
                         ?? "\(willAutoPaste ? "Pasting" : "Copied") “\(UnicodeDisplayLimiter.truncate(toast.cardTitle, maxGraphemes: 32))”"
                     HStack(spacing: 7) {

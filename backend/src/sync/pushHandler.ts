@@ -558,6 +558,7 @@ interface CardMergeShape {
   dark_background_color_hex: string | null;
   dark_foreground_color_hex: string | null;
   color_preset_id: string | null;
+  appearance_json: Record<string, unknown> | null;
   frame: StoredRect;
   z_index: number;
   is_dedicated_visible: boolean;
@@ -585,7 +586,8 @@ const CARD_FIELD_EXTRACTORS: Record<string, (c: CardMergeShape) => unknown> = {
     foreground_color_hex: c.foreground_color_hex,
     dark_background_color_hex: c.dark_background_color_hex,
     dark_foreground_color_hex: c.dark_foreground_color_hex,
-    color_preset_id: c.color_preset_id
+    color_preset_id: c.color_preset_id,
+    appearance_json: c.appearance_json
   }),
   frame: (c) => ({
     frame: c.frame,
@@ -630,6 +632,7 @@ const CARD_FIELD_APPLIERS: Record<
     if (s.dark_background_color_hex !== undefined) t.dark_background_color_hex = s.dark_background_color_hex;
     if (s.dark_foreground_color_hex !== undefined) t.dark_foreground_color_hex = s.dark_foreground_color_hex;
     if (s.color_preset_id !== undefined) t.color_preset_id = s.color_preset_id;
+    if (s.appearance_json !== undefined) t.appearance_json = s.appearance_json;
   },
   frame: (t, s) => {
     if (s.frame !== undefined) t.frame = s.frame;
@@ -751,6 +754,12 @@ function parseIncomingCardPatch(
         : typeof p.colorPresetId === 'string'
           ? p.colorPresetId
           : fallback?.color_preset_id ?? null,
+    appearance_json:
+      p.appearance === null
+        ? null
+        : p.appearance && typeof p.appearance === 'object' && !Array.isArray(p.appearance)
+          ? (p.appearance as Record<string, unknown>)
+          : fallback?.appearance_json ?? null,
     is_dedicated_visible:
       typeof p.isDedicatedVisible === 'boolean'
         ? p.isDedicatedVisible
@@ -913,7 +922,7 @@ async function applyCardMutation(
          background_color_hex, foreground_color_hex, color_preset_id,
          is_dedicated_visible, has_been_displayed, frame, z_index,
          presets, type_payload, extra_fields, server_rev, field_timestamps, deleted_at, deleted_by_device_id, created_at, updated_at,
-         dark_background_color_hex, dark_foreground_color_hex
+         dark_background_color_hex, dark_foreground_color_hex, appearance_json
        )
        VALUES (
          $1, $2, $3, $4, $5, $6, $7,
@@ -923,7 +932,7 @@ async function applyCardMutation(
          $18, $19, $20,
          $21, $22, $23, $24,
          $25, $26, $27, 1, $28, NULL, NULL, $29, $30,
-         $31, $32
+         $31, $32, $33
        )`,
       [
         cardId,
@@ -957,7 +966,8 @@ async function applyCardMutation(
         createdAtIso,
         now.toISOString(),
         incoming.dark_background_color_hex,
-        incoming.dark_foreground_color_hex
+        incoming.dark_foreground_color_hex,
+        incoming.appearance_json
       ]
     );
 
@@ -1001,6 +1011,7 @@ async function applyCardMutation(
       dark_background_color_hex: existing.dark_background_color_hex ?? null,
       dark_foreground_color_hex: existing.dark_foreground_color_hex ?? null,
       color_preset_id: existing.color_preset_id,
+      appearance_json: existing.appearance_json ?? null,
       frame: existing.frame,
       z_index: existing.z_index,
       is_dedicated_visible: existing.is_dedicated_visible,
@@ -1124,7 +1135,8 @@ async function applyCardMutation(
          updated_at = $28,
          workspace_id = $29,
          dark_background_color_hex = $30,
-         dark_foreground_color_hex = $31
+         dark_foreground_color_hex = $31,
+         appearance_json = $32
      WHERE id = $1 AND owner_user_id = $2`,
     [
       cardId,
@@ -1157,7 +1169,8 @@ async function applyCardMutation(
       now.toISOString(),
       targetWorkspaceId,
       m.dark_background_color_hex,
-      m.dark_foreground_color_hex
+      m.dark_foreground_color_hex,
+      m.appearance_json
     ]
   );
 
@@ -1348,6 +1361,12 @@ async function applyZoneMutation(
       : typeof p.colorPresetId === 'string'
         ? p.colorPresetId
         : existing?.color_preset_id ?? null;
+  const incomingAppearanceJson: Record<string, unknown> | null =
+    p.appearance === null
+      ? null
+      : p.appearance && typeof p.appearance === 'object' && !Array.isArray(p.appearance)
+        ? (p.appearance as Record<string, unknown>)
+        : existing?.appearance_json ?? null;
   const incomingExpanded = readRect(p.expandedFrame, existing?.expanded_frame ?? defaultRect(420, 320));
   const incomingCollapsed = readRect(p.collapsedFrame, existing?.collapsed_frame ?? defaultRect(112, 112));
   const incomingMinimized = typeof p.isMinimized === 'boolean' ? p.isMinimized : existing?.is_minimized ?? false;
@@ -1392,9 +1411,9 @@ async function applyZoneMutation(
          id, workspace_id, owner_user_id, title, zone_description, tint, surface_style,
          background_color_hex, foreground_color_hex, dark_background_color_hex, dark_foreground_color_hex, color_preset_id,
          expanded_frame, collapsed_frame, is_minimized, minimized_card_ids, z_index, extra_fields,
-         server_rev, field_timestamps, deleted_at, deleted_by_device_id, created_at, updated_at
+         server_rev, field_timestamps, deleted_at, deleted_by_device_id, created_at, updated_at, appearance_json
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, 1, $19, NULL, NULL, $20, $21)`,
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, 1, $19, NULL, NULL, $20, $21, $22)`,
       [
         zoneId,
         workspaceId,
@@ -1416,7 +1435,8 @@ async function applyZoneMutation(
         incomingExtraFields,
         packedMeta,
         createdAtIso,
-        now.toISOString()
+        now.toISOString(),
+        incomingAppearanceJson
       ]
     );
     const seq = Math.max(revivedWsSeq, await logSyncChange(tx, ctx.userId, 'zone', zoneId, 1, now));
@@ -1444,6 +1464,7 @@ async function applyZoneMutation(
       dark_background_color_hex: existing.dark_background_color_hex ?? null,
       dark_foreground_color_hex: existing.dark_foreground_color_hex ?? null,
       color_preset_id: existing.color_preset_id ?? null,
+      appearance_json: existing.appearance_json ?? null,
       expanded_frame: existing.expanded_frame,
       collapsed_frame: existing.collapsed_frame,
       is_minimized: existing.is_minimized,
@@ -1467,6 +1488,7 @@ async function applyZoneMutation(
       dark_background_color_hex: incomingDarkBgHex,
       dark_foreground_color_hex: incomingDarkFgHex,
       color_preset_id: incomingColorPresetId,
+      appearance_json: incomingAppearanceJson,
       expanded_frame: incomingExpanded,
       collapsed_frame: incomingCollapsed,
       is_minimized: incomingMinimized,
@@ -1483,7 +1505,8 @@ async function applyZoneMutation(
         fg: z.foreground_color_hex,
         darkBg: z.dark_background_color_hex,
         darkFg: z.dark_foreground_color_hex,
-        presetId: z.color_preset_id
+        presetId: z.color_preset_id,
+        appearance: z.appearance_json
       }),
       frame: (z) => ({ expanded: z.expanded_frame, collapsed: z.collapsed_frame, zIndex: z.z_index }),
       minimized: (z) => ({ isMinimized: z.is_minimized, minimizedCardIds: z.minimized_card_ids })
@@ -1505,6 +1528,7 @@ async function applyZoneMutation(
         if (s.dark_background_color_hex !== undefined) t.dark_background_color_hex = s.dark_background_color_hex;
         if (s.dark_foreground_color_hex !== undefined) t.dark_foreground_color_hex = s.dark_foreground_color_hex;
         if (s.color_preset_id !== undefined) t.color_preset_id = s.color_preset_id;
+        if (s.appearance_json !== undefined) t.appearance_json = s.appearance_json;
       },
       frame: (t, s) => {
         if (s.expanded_frame !== undefined) t.expanded_frame = s.expanded_frame;
@@ -1545,7 +1569,8 @@ async function applyZoneMutation(
          field_timestamps = $19,
          deleted_at = NULL,
          deleted_by_device_id = NULL,
-         updated_at = $20
+         updated_at = $20,
+         appearance_json = $21
      WHERE id = $1 AND owner_user_id = $2`,
     [
       zoneId,
@@ -1567,7 +1592,8 @@ async function applyZoneMutation(
       incomingExtraFields,
       outcome.nextServerRev,
       packedMeta,
-      now.toISOString()
+      now.toISOString(),
+      outcome.mergedRecord.appearance_json
     ]
   );
 

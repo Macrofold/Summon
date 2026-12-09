@@ -36,6 +36,7 @@ import {
   createDefaultLocalDeviceSettings,
   createDefaultProfileThemeSettings,
   createFirstLaunchSnapshot,
+  decodeElementAppearanceConfig,
   decodeLocalDeviceSettings,
   decodePortableSettings,
   decodeProfile,
@@ -115,6 +116,7 @@ CREATE TABLE IF NOT EXISTS zones (
   dark_background_color_hex  TEXT,
   dark_foreground_color_hex  TEXT,
   color_preset_id            TEXT,
+  appearance_json            TEXT,
   expanded_frame_json        TEXT NOT NULL,
   collapsed_frame_json       TEXT NOT NULL,
   is_minimized               INTEGER NOT NULL DEFAULT 0,
@@ -152,6 +154,7 @@ CREATE TABLE IF NOT EXISTS cards (
   dark_background_color_hex   TEXT,
   dark_foreground_color_hex   TEXT,
   color_preset_id             TEXT,
+  appearance_json             TEXT,
   is_dedicated_visible        INTEGER NOT NULL DEFAULT 1,
   has_been_displayed          INTEGER NOT NULL DEFAULT 1,
   frame_json                  TEXT NOT NULL,
@@ -442,6 +445,7 @@ export class SummonSqliteStore {
         dark_background_color_hex  TEXT,
         dark_foreground_color_hex  TEXT,
         color_preset_id            TEXT,
+        appearance_json            TEXT,
         expanded_frame_json        TEXT NOT NULL,
         collapsed_frame_json       TEXT NOT NULL,
         is_minimized               INTEGER NOT NULL DEFAULT 0,
@@ -479,6 +483,7 @@ export class SummonSqliteStore {
     ensureCol('zones', 'dark_background_color_hex', 'TEXT');
     ensureCol('zones', 'dark_foreground_color_hex', 'TEXT');
     ensureCol('zones', 'color_preset_id', 'TEXT');
+    ensureCol('zones', 'appearance_json', 'TEXT');
     ensureCol('zones', 'extra_fields_json', "TEXT NOT NULL DEFAULT '{}'");
     ensureCol('zones', 'is_minimized', 'INTEGER NOT NULL DEFAULT 0');
     ensureCol('zones', 'minimized_card_ids_json', "TEXT NOT NULL DEFAULT '[]'");
@@ -486,6 +491,7 @@ export class SummonSqliteStore {
     ensureCol('cards', 'type_payload_json', "TEXT NOT NULL DEFAULT '{}'");
     ensureCol('cards', 'dark_background_color_hex', 'TEXT');
     ensureCol('cards', 'dark_foreground_color_hex', 'TEXT');
+    ensureCol('cards', 'appearance_json', 'TEXT');
     ensureCol('local_device_state', 'hold_to_peek_enabled', 'INTEGER NOT NULL DEFAULT 1');
     ensureCol('local_device_state', 'hold_to_peek_ms', 'INTEGER NOT NULL DEFAULT 550');
     ensureCol('local_device_state', 'peek_shortcuts_by_os_json', "TEXT NOT NULL DEFAULT '{}'");
@@ -618,9 +624,10 @@ export class SummonSqliteStore {
         INSERT INTO zones (
           id, profile_id, title, zone_description, tint, surface_style,
           background_color_hex, foreground_color_hex, dark_background_color_hex, dark_foreground_color_hex, color_preset_id,
+          appearance_json,
           expanded_frame_json, collapsed_frame_json,
           is_minimized, minimized_card_ids_json, z_index, server_rev, field_timestamps_json, extra_fields_json, created_at_ms, updated_at_ms
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '{}', ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '{}', ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           profile_id = excluded.profile_id,
           title = excluded.title,
@@ -632,6 +639,7 @@ export class SummonSqliteStore {
           dark_background_color_hex = excluded.dark_background_color_hex,
           dark_foreground_color_hex = excluded.dark_foreground_color_hex,
           color_preset_id = excluded.color_preset_id,
+          appearance_json = excluded.appearance_json,
           expanded_frame_json = excluded.expanded_frame_json,
           collapsed_frame_json = excluded.collapsed_frame_json,
           is_minimized = excluded.is_minimized,
@@ -656,6 +664,7 @@ export class SummonSqliteStore {
           z.darkBackgroundColorHex ?? null,
           z.darkForegroundColorHex ?? null,
           z.colorPresetId ?? null,
+          z.appearance ? JSON.stringify(z.appearance) : null,
           JSON.stringify(z.expandedFrame),
           JSON.stringify(z.collapsedFrame),
           z.isMinimized ? 1 : 0,
@@ -674,9 +683,10 @@ export class SummonSqliteStore {
           terminal_directory, terminal_command, terminal_shell, show_mini_terminal,
           browser_url, browser_expanded_frame_json, presets_json, type_payload_json,
           background_color_hex, foreground_color_hex, dark_background_color_hex, dark_foreground_color_hex, color_preset_id,
+          appearance_json,
           is_dedicated_visible, has_been_displayed, frame_json, z_index,
           sync_mode, server_rev, field_timestamps_json, extra_fields_json, created_at_ms, updated_at_ms
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced', 0, '{}', ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced', 0, '{}', ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           profile_id = excluded.profile_id,
           card_type = excluded.card_type,
@@ -700,6 +710,7 @@ export class SummonSqliteStore {
           dark_background_color_hex = excluded.dark_background_color_hex,
           dark_foreground_color_hex = excluded.dark_foreground_color_hex,
           color_preset_id = excluded.color_preset_id,
+          appearance_json = excluded.appearance_json,
           is_dedicated_visible = excluded.is_dedicated_visible,
           has_been_displayed = excluded.has_been_displayed,
           frame_json = excluded.frame_json,
@@ -734,6 +745,7 @@ export class SummonSqliteStore {
           c.darkBackgroundColorHex ?? null,
           c.darkForegroundColorHex ?? null,
           c.colorPresetId ?? null,
+          c.appearance ? JSON.stringify(c.appearance) : null,
           c.isDedicatedVisible ? 1 : 0,
           c.hasBeenDisplayedOnCanvas ? 1 : 0,
           JSON.stringify(c.frame),
@@ -997,9 +1009,10 @@ export class SummonSqliteStore {
       INSERT INTO zones (
         id, profile_id, title, zone_description, tint, surface_style,
         background_color_hex, foreground_color_hex, dark_background_color_hex, dark_foreground_color_hex, color_preset_id,
+        appearance_json,
         expanded_frame_json, collapsed_frame_json,
         is_minimized, minimized_card_ids_json, z_index, server_rev, field_timestamps_json, extra_fields_json, created_at_ms, updated_at_ms
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         profile_id = excluded.profile_id,
         title = excluded.title,
@@ -1011,6 +1024,7 @@ export class SummonSqliteStore {
         dark_background_color_hex = excluded.dark_background_color_hex,
         dark_foreground_color_hex = excluded.dark_foreground_color_hex,
         color_preset_id = excluded.color_preset_id,
+        appearance_json = excluded.appearance_json,
         expanded_frame_json = excluded.expanded_frame_json,
         collapsed_frame_json = excluded.collapsed_frame_json,
         is_minimized = excluded.is_minimized,
@@ -1032,6 +1046,7 @@ export class SummonSqliteStore {
       zone.darkBackgroundColorHex ?? null,
       zone.darkForegroundColorHex ?? null,
       zone.colorPresetId ?? null,
+      zone.appearance ? JSON.stringify(zone.appearance) : null,
       JSON.stringify(zone.expandedFrame),
       JSON.stringify(zone.collapsedFrame),
       zone.isMinimized ? 1 : 0,
@@ -1117,9 +1132,10 @@ export class SummonSqliteStore {
         terminal_directory, terminal_command, terminal_shell, show_mini_terminal,
         browser_url, browser_expanded_frame_json, presets_json, type_payload_json,
         background_color_hex, foreground_color_hex, dark_background_color_hex, dark_foreground_color_hex, color_preset_id,
+        appearance_json,
         is_dedicated_visible, has_been_displayed, frame_json, z_index,
         sync_mode, server_rev, field_timestamps_json, extra_fields_json, created_at_ms, updated_at_ms
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced', ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced', ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         profile_id = excluded.profile_id,
         card_type = excluded.card_type,
@@ -1143,6 +1159,7 @@ export class SummonSqliteStore {
         dark_background_color_hex = excluded.dark_background_color_hex,
         dark_foreground_color_hex = excluded.dark_foreground_color_hex,
         color_preset_id = excluded.color_preset_id,
+        appearance_json = excluded.appearance_json,
         is_dedicated_visible = excluded.is_dedicated_visible,
         has_been_displayed = excluded.has_been_displayed,
         frame_json = excluded.frame_json,
@@ -1176,6 +1193,7 @@ export class SummonSqliteStore {
       cardToPersist.darkBackgroundColorHex ?? null,
       cardToPersist.darkForegroundColorHex ?? null,
       cardToPersist.colorPresetId ?? null,
+      cardToPersist.appearance ? JSON.stringify(cardToPersist.appearance) : null,
       cardToPersist.isDedicatedVisible ? 1 : 0,
       cardToPersist.hasBeenDisplayedOnCanvas ? 1 : 0,
       JSON.stringify(cardToPersist.frame),
@@ -1233,6 +1251,7 @@ export class SummonSqliteStore {
       darkBackgroundColorHex: r.dark_background_color_hex ? String(r.dark_background_color_hex) : null,
       darkForegroundColorHex: r.dark_foreground_color_hex ? String(r.dark_foreground_color_hex) : null,
       colorPresetId: r.color_preset_id ? String(r.color_preset_id) : null,
+      appearance: r.appearance_json ? decodeElementAppearanceConfig(this.safeJsonParse(r.appearance_json, null)) : null,
       isDedicatedVisible: Number(r.is_dedicated_visible) !== 0,
       hasBeenDisplayedOnCanvas: Number(r.has_been_displayed) !== 0,
       frame,
@@ -1306,6 +1325,36 @@ export class SummonSqliteStore {
           }
         } catch {
           // Ignore malformed settings JSON
+        }
+      }
+      const cardRows = this.db.prepare('SELECT id, appearance_json FROM cards WHERE appearance_json IS NOT NULL;').all() as Array<{
+        id?: string;
+        appearance_json?: string | null;
+      }>;
+      for (const cRow of cardRows) {
+        if (!cRow.id || !cRow.appearance_json) continue;
+        const parsedApp = decodeElementAppearanceConfig(this.safeJsonParse(cRow.appearance_json, null));
+        if (parsedApp && parsedApp.source === 'theme' && parsedApp.themeId === theme.id) {
+          this.stmt('UPDATE cards SET appearance_json = ?, updated_at_ms = ? WHERE id = ?;').run(
+            JSON.stringify({ source: 'theme', themeId: fallbackBase }),
+            Date.now(),
+            cRow.id
+          );
+        }
+      }
+      const zoneRows = this.db.prepare('SELECT id, appearance_json FROM zones WHERE appearance_json IS NOT NULL;').all() as Array<{
+        id?: string;
+        appearance_json?: string | null;
+      }>;
+      for (const zRow of zoneRows) {
+        if (!zRow.id || !zRow.appearance_json) continue;
+        const parsedApp = decodeElementAppearanceConfig(this.safeJsonParse(zRow.appearance_json, null));
+        if (parsedApp && parsedApp.source === 'theme' && parsedApp.themeId === theme.id) {
+          this.stmt('UPDATE zones SET appearance_json = ?, updated_at_ms = ? WHERE id = ?;').run(
+            JSON.stringify({ source: 'theme', themeId: fallbackBase }),
+            Date.now(),
+            zRow.id
+          );
         }
       }
       return;
@@ -1483,6 +1532,7 @@ export class SummonSqliteStore {
         darkBackgroundColorHex: typeof r.dark_background_color_hex === 'string' ? r.dark_background_color_hex : null,
         darkForegroundColorHex: typeof r.dark_foreground_color_hex === 'string' ? r.dark_foreground_color_hex : null,
         colorPresetId: typeof r.color_preset_id === 'string' ? r.color_preset_id : null,
+        appearance: r.appearance_json ? decodeElementAppearanceConfig(this.safeJsonParse(r.appearance_json, null)) : null,
         expandedFrame: this.safeJsonParse(r.expanded_frame_json, { x: 40, y: 40, width: 420, height: 300 }),
         collapsedFrame: this.safeJsonParse(r.collapsed_frame_json, { x: 40, y: 40, width: 220, height: 44 }),
         isMinimized: Number(r.is_minimized ?? 0) !== 0,
@@ -1830,9 +1880,10 @@ export class SummonSqliteStore {
         INSERT INTO zones (
           id, profile_id, title, zone_description, tint, surface_style,
           background_color_hex, foreground_color_hex, dark_background_color_hex, dark_foreground_color_hex, color_preset_id,
+          appearance_json,
           expanded_frame_json, collapsed_frame_json,
           is_minimized, minimized_card_ids_json, z_index, server_rev, field_timestamps_json, extra_fields_json, created_at_ms, updated_at_ms
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '{}', ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '{}', ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           profile_id = excluded.profile_id,
           title = excluded.title,
@@ -1844,6 +1895,7 @@ export class SummonSqliteStore {
           dark_background_color_hex = excluded.dark_background_color_hex,
           dark_foreground_color_hex = excluded.dark_foreground_color_hex,
           color_preset_id = excluded.color_preset_id,
+          appearance_json = excluded.appearance_json,
           expanded_frame_json = excluded.expanded_frame_json,
           collapsed_frame_json = excluded.collapsed_frame_json,
           is_minimized = excluded.is_minimized,
@@ -1863,6 +1915,7 @@ export class SummonSqliteStore {
       zone.darkBackgroundColorHex ?? null,
       zone.darkForegroundColorHex ?? null,
       zone.colorPresetId ?? null,
+      zone.appearance ? JSON.stringify(zone.appearance) : null,
       JSON.stringify(zone.expandedFrame),
       JSON.stringify(zone.collapsedFrame),
       zone.isMinimized ? 1 : 0,
@@ -1887,9 +1940,10 @@ export class SummonSqliteStore {
           terminal_directory, terminal_command, terminal_shell, show_mini_terminal,
           browser_url, browser_expanded_frame_json, presets_json, type_payload_json,
           background_color_hex, foreground_color_hex, dark_background_color_hex, dark_foreground_color_hex, color_preset_id,
+          appearance_json,
           is_dedicated_visible, has_been_displayed, frame_json, z_index,
           sync_mode, server_rev, field_timestamps_json, extra_fields_json, created_at_ms, updated_at_ms
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced', 0, '{}', ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced', 0, '{}', ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           profile_id = excluded.profile_id,
           card_type = excluded.card_type,
@@ -1913,6 +1967,7 @@ export class SummonSqliteStore {
           dark_background_color_hex = excluded.dark_background_color_hex,
           dark_foreground_color_hex = excluded.dark_foreground_color_hex,
           color_preset_id = excluded.color_preset_id,
+          appearance_json = excluded.appearance_json,
           is_dedicated_visible = excluded.is_dedicated_visible,
           has_been_displayed = excluded.has_been_displayed,
           frame_json = excluded.frame_json,
@@ -1943,6 +1998,7 @@ export class SummonSqliteStore {
       card.darkBackgroundColorHex ?? null,
       card.darkForegroundColorHex ?? null,
       card.colorPresetId ?? null,
+      card.appearance ? JSON.stringify(card.appearance) : null,
       card.isDedicatedVisible ? 1 : 0,
       card.hasBeenDisplayedOnCanvas ? 1 : 0,
       JSON.stringify(card.frame),

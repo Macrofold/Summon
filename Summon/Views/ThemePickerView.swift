@@ -119,137 +119,28 @@ struct ThemePreviewCardView: View {
         let innerRadius = max(3, appTheme.traits.cardCornerRadius * 0.42)
         let displayedMaterial = (isSelected ? activeMaterialOverride : nil) ?? appTheme.traits.materialStyle
         let isCustomized = isSelected && activeMaterialOverride != nil
+        let bgFill = isSelected
+            ? resolved.iconAccent.opacity(0.08)
+            : (isHovering ? Color.primary.opacity(0.04) : Color.primary.opacity(0.015))
+        let borderColor = isSelected
+            ? resolved.iconAccent
+            : (isHovering ? resolved.iconAccent.opacity(0.50) : Color.primary.opacity(0.12))
 
         Button(action: onSelect) {
             VStack(alignment: .leading, spacing: compact ? 5 : 8) {
-                ZStack(alignment: .topLeading) {
-                    RoundedRectangle(cornerRadius: cardRadius - 2, style: .continuous)
-                        .fill(ColorPalette.color(fromHex: resolved.palette.backdropOpaqueHex))
-
-                    HStack(spacing: 5) {
-                        VStack(spacing: 4) {
-                            miniCardTile(
-                                bgHex: appTheme.cardPresets.first?.backgroundHex ?? resolved.palette.panelSurfaceHex,
-                                fgHex: appTheme.cardPresets.first?.foregroundHex ?? resolved.palette.textPrimaryHex,
-                                accent: resolved.accent,
-                                radius: innerRadius
-                            )
-                            miniCardTile(
-                                bgHex: appTheme.cardPresets.dropFirst().first?.backgroundHex ?? resolved.palette.subtleFillHex,
-                                fgHex: appTheme.cardPresets.dropFirst().first?.foregroundHex ?? resolved.palette.textPrimaryHex,
-                                accent: nil,
-                                radius: innerRadius
-                            )
-                        }
-                        .frame(maxWidth: .infinity)
-
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack(spacing: 3) {
-                                RoundedRectangle(cornerRadius: 2)
-                                    .fill(resolved.accent)
-                                    .frame(width: 14, height: 4)
-                                Spacer()
-                                Circle()
-                                    .fill(resolved.textSecondary.opacity(0.6))
-                                    .frame(width: 4, height: 4)
-                            }
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 3)
-                            .background(resolved.panelHeader)
-
-                            VStack(alignment: .leading, spacing: 3) {
-                                RoundedRectangle(cornerRadius: 1.5)
-                                    .fill(resolved.textPrimary.opacity(0.85))
-                                    .frame(height: 3.5)
-                                RoundedRectangle(cornerRadius: 1.5)
-                                    .fill(resolved.textSecondary.opacity(0.55))
-                                    .frame(width: 24, height: 2.5)
-                                RoundedRectangle(cornerRadius: 1.5)
-                                    .fill(resolved.textPrimary.opacity(0.65))
-                                    .frame(width: 30, height: 3)
-                            }
-                            .padding(.horizontal, 4)
-                            .padding(.bottom, 4)
-                            Spacer(minLength: 0)
-                        }
-                        .frame(width: compact ? 42 : 52)
-                        .background(resolved.panelSurface)
-                        .clipShape(RoundedRectangle(cornerRadius: innerRadius, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: innerRadius, style: .continuous)
-                                .strokeBorder(resolved.border, lineWidth: 0.75)
-                        )
-                    }
-                    .padding(6)
-                }
-                .frame(height: compact ? 52 : 66)
-                .overlay(
-                    RoundedRectangle(cornerRadius: cardRadius - 2, style: .continuous)
-                        .strokeBorder(resolved.border, lineWidth: 0.8)
+                previewThumbnail(resolved: resolved, cardRadius: cardRadius, innerRadius: innerRadius)
+                metadataFooter(
+                    resolved: resolved,
+                    altPalette: altPalette,
+                    displayedMaterial: displayedMaterial,
+                    isCustomized: isCustomized
                 )
-
-                VStack(alignment: .leading, spacing: 3.5) {
-                    HStack(spacing: 5) {
-                        Text(appTheme.name)
-                            .font(LumenFontRegistry.displayFont(size: compact ? 12 : 13, traits: appTheme.traits))
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-
-                        Spacer(minLength: 2)
-
-                        HStack(spacing: 3) {
-                            Circle()
-                                .fill(resolved.iconAccent)
-                                .frame(width: 7, height: 7)
-                            Circle()
-                                .fill(ColorPalette.color(fromHex: altPalette.panelSurfaceHex))
-                                .frame(width: 7, height: 7)
-                                .overlay(Circle().strokeBorder(Color.primary.opacity(0.25), lineWidth: 0.5))
-                        }
-
-                        if isSelected {
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .foregroundStyle(resolved.iconAccent)
-                        }
-                    }
-
-                    // Always synced with what's actually active on the selected card (never contradicts Surface Effect!)
-                    HStack(spacing: 4) {
-                        Image(systemName: displayedMaterial.symbolName)
-                            .font(.system(size: 8.5, weight: .semibold))
-                        Text(isCustomized ? "\(displayedMaterial.displayName) · Custom" : displayedMaterial.displayName)
-                            .font(LumenFontRegistry.monoFont(size: 9, weight: .medium))
-                            .lineLimit(1)
-                    }
-                    .foregroundStyle(resolved.iconAccent)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 1.5)
-                    .background(
-                        RoundedRectangle(cornerRadius: LumenTokens.radiusChip, style: .continuous)
-                            .fill(resolved.iconAccent.opacity(0.11))
-                    )
-
-                    if !compact {
-                        Text(appTheme.tagline)
-                            .font(LumenFontRegistry.uiFont(size: 10.5))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(2)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
             }
             .padding(compact ? 8 : 10)
-            .background(
-                RoundedRectangle(cornerRadius: cardRadius, style: .continuous)
-                    .fill(isSelected ? resolved.iconAccent.opacity(0.08) : (isHovering ? Color.primary.opacity(0.04) : Color.primary.opacity(0.015)))
-            )
+            .background(RoundedRectangle(cornerRadius: cardRadius, style: .continuous).fill(bgFill))
             .overlay(
                 RoundedRectangle(cornerRadius: cardRadius, style: .continuous)
-                    .strokeBorder(
-                        isSelected ? resolved.iconAccent : (isHovering ? resolved.iconAccent.opacity(0.50) : Color.primary.opacity(0.12)),
-                        lineWidth: isSelected ? 1.8 : 1
-                    )
+                    .strokeBorder(borderColor, lineWidth: isSelected ? 1.8 : 1)
             )
         }
         .buttonStyle(.plain)
@@ -261,15 +152,159 @@ struct ThemePreviewCardView: View {
             subtitle: isCustomized
                 ? "\(appTheme.tagline). Customized with \(displayedMaterial.displayName.lowercased()) — click again to restore \(appTheme.traits.materialStyle.displayName.lowercased())."
                 : appTheme.detailedDescription,
-            tags: {
-                guard isCustomized else { return appTheme.tags }
-                var list = appTheme.tags
-                if !list.isEmpty { list[0] = displayedMaterial.displayName }
-                return list
-            }()
+            tags: tooltipTags(isCustomized: isCustomized, displayedMaterial: displayedMaterial)
         )
         .accessibilityLabel("\(appTheme.name) theme. \(appTheme.detailedDescription)")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private func tooltipTags(isCustomized: Bool, displayedMaterial: ThemeMaterialStyle) -> [String] {
+        guard isCustomized else { return appTheme.tags }
+        var list = appTheme.tags
+        if !list.isEmpty { list[0] = displayedMaterial.displayName }
+        return list
+    }
+
+    private func previewThumbnail(resolved: ResolvedTheme, cardRadius: CGFloat, innerRadius: CGFloat) -> some View {
+        let isDark = previewScheme == .dark
+        let secondPreset = appTheme.cardPresets.dropFirst().first
+        let secondBgHex = secondPreset?.backgroundHex(isDark: isDark) ?? resolved.palette.subtleFillHex
+        let secondFgHex = secondPreset?.foregroundHex(isDark: isDark) ?? resolved.palette.textPrimaryHex
+
+        return ZStack(alignment: .topLeading) {
+            RoundedRectangle(cornerRadius: cardRadius - 2, style: .continuous)
+                .fill(ColorPalette.color(fromHex: resolved.palette.backdropOpaqueHex))
+
+            HStack(spacing: 5) {
+                VStack(spacing: 4) {
+                    miniCardTile(
+                        bgHex: resolved.palette.panelSurfaceHex,
+                        fgHex: resolved.palette.textPrimaryHex,
+                        accent: resolved.iconAccent,
+                        radius: innerRadius
+                    )
+                    miniCardTile(
+                        bgHex: secondBgHex,
+                        fgHex: secondFgHex,
+                        accent: nil,
+                        radius: innerRadius
+                    )
+                }
+                .frame(maxWidth: .infinity)
+
+                previewMiniPanel(resolved: resolved, innerRadius: innerRadius)
+            }
+            .padding(6)
+        }
+        .frame(height: compact ? 52 : 66)
+        .overlay(
+            RoundedRectangle(cornerRadius: cardRadius - 2, style: .continuous)
+                .strokeBorder(resolved.border, lineWidth: 0.8)
+        )
+    }
+
+    private func previewMiniPanel(resolved: ResolvedTheme, innerRadius: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 3) {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(resolved.accent)
+                    .frame(width: 14, height: 4)
+                Spacer()
+                Circle()
+                    .fill(resolved.textSecondary.opacity(0.6))
+                    .frame(width: 4, height: 4)
+            }
+            .padding(.horizontal, 4)
+            .padding(.vertical, 3)
+            .background(resolved.panelHeader)
+
+            VStack(alignment: .leading, spacing: 3) {
+                RoundedRectangle(cornerRadius: 1.5)
+                    .fill(resolved.textPrimary.opacity(0.85))
+                    .frame(height: 3.5)
+                RoundedRectangle(cornerRadius: 1.5)
+                    .fill(resolved.textSecondary.opacity(0.55))
+                    .frame(width: 24, height: 2.5)
+                RoundedRectangle(cornerRadius: 1.5)
+                    .fill(resolved.textPrimary.opacity(0.65))
+                    .frame(width: 30, height: 3)
+            }
+            .padding(.horizontal, 4)
+            .padding(.bottom, 4)
+            Spacer(minLength: 0)
+        }
+        .frame(width: compact ? 42 : 52)
+        .background(resolved.panelSurface)
+        .clipShape(RoundedRectangle(cornerRadius: innerRadius, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: innerRadius, style: .continuous)
+                .strokeBorder(resolved.border, lineWidth: 0.75)
+        )
+    }
+
+    private func metadataFooter(
+        resolved: ResolvedTheme,
+        altPalette: ThemeModePalette,
+        displayedMaterial: ThemeMaterialStyle,
+        isCustomized: Bool
+    ) -> some View {
+        let showFrameBadge = !isCustomized && appTheme.traits.cardFrameStyle != .standard
+        let badgeLabel: String = isCustomized
+            ? "\(displayedMaterial.displayName) · Custom"
+            : (showFrameBadge ? appTheme.traits.cardFrameStyle.displayName : displayedMaterial.displayName)
+        let badgeSymbol = showFrameBadge
+            ? appTheme.traits.cardFrameStyle.symbolName
+            : displayedMaterial.symbolName
+
+        return VStack(alignment: .leading, spacing: 3.5) {
+            HStack(spacing: 5) {
+                Text(appTheme.name)
+                    .font(LumenFontRegistry.displayFont(size: compact ? 12 : 13, traits: appTheme.traits))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+
+                Spacer(minLength: 2)
+
+                HStack(spacing: 3) {
+                    Circle()
+                        .fill(resolved.iconAccent)
+                        .frame(width: 7, height: 7)
+                    Circle()
+                        .fill(ColorPalette.color(fromHex: altPalette.panelSurfaceHex))
+                        .frame(width: 7, height: 7)
+                        .overlay(Circle().strokeBorder(Color.primary.opacity(0.25), lineWidth: 0.5))
+                }
+
+                if isSelected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(resolved.iconAccent)
+                }
+            }
+
+            HStack(spacing: 4) {
+                Image(systemName: badgeSymbol)
+                    .font(.system(size: 8.5, weight: .semibold))
+                Text(badgeLabel)
+                    .font(LumenFontRegistry.monoFont(size: 9, weight: .medium))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(resolved.iconAccent)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1.5)
+            .background(
+                RoundedRectangle(cornerRadius: LumenTokens.radiusChip, style: .continuous)
+                    .fill(resolved.iconAccent.opacity(0.11))
+            )
+
+            if !compact {
+                Text(appTheme.tagline)
+                    .font(LumenFontRegistry.uiFont(size: 10.5))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
     @ViewBuilder

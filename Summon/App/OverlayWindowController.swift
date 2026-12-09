@@ -247,7 +247,6 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
     private var stateMachine = OverlayPeekStateMachine()
     private var holdTimerTask: Task<Void, Never>?
     private var lastShownAt: ContinuousClock.Instant?
-    private var hasPromptedAccessibilityThisSession = false
 
     /// Called when the user invokes Settings from inside the overlay or menu.
     var onOpenSettings: (() -> Void)?
@@ -261,7 +260,7 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
         // Bind context-guarded copy confirmation dismissal (§12.2, A41)
         store.onCopyConfirmedShouldDismiss = { [weak self] originatingToken, originatingProfileId, skipAutoPaste in
             guard let self else { return }
-            let shouldAutoPaste = !skipAutoPaste && AutoPasteService.isSupportedInBuild && self.store.settings.autoPasteEnabled
+            let shouldAutoPaste = !skipAutoPaste && AutoPasteService.isAutoPasteActive(settingEnabled: self.store.settings.autoPasteEnabled)
             self.dismissOverlayIfMatching(
                 invocationToken: originatingToken,
                 profileId: originatingProfileId,
@@ -325,9 +324,9 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
             if self.isOverlayShown {
                 self.hideOverlay(
                     restorePreviousApp: true,
-                    autoPasteAfterRestore: AutoPasteService.isSupportedInBuild
+                    autoPasteAfterRestore: AutoPasteService.canAutoPasteNow
                 )
-            } else if AutoPasteService.isSupportedInBuild {
+            } else if AutoPasteService.canAutoPasteNow {
                 let fallback = NSWorkspace.shared.frontmostApplication
                 let effectiveTarget = (fallback?.bundleIdentifier != Bundle.main.bundleIdentifier) ? fallback : targetApp
                 AutoPasteService.pasteIntoPreviousApp(effectiveTarget)
@@ -670,13 +669,8 @@ final class OverlayWindowController: NSObject, NSWindowDelegate {
         let finalizeRestoreAndPaste: @MainActor @Sendable () -> Void = { [weak self] in
             guard let self else { return }
             self.restoreFocusIfPermitted(to: appToRestore)
-            if autoPasteAfterRestore {
-                if AutoPasteService.hasAccessibilityPermission {
-                    AutoPasteService.pasteIntoPreviousApp(appToRestore)
-                } else if !self.hasPromptedAccessibilityThisSession {
-                    self.hasPromptedAccessibilityThisSession = true
-                    AutoPasteService.requestAccessibilityPermission(openSystemSettings: false)
-                }
+            if autoPasteAfterRestore && AutoPasteService.canAutoPasteNow {
+                AutoPasteService.pasteIntoPreviousApp(appToRestore)
             }
         }
 

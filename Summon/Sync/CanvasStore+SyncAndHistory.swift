@@ -287,7 +287,8 @@ extension CanvasStore {
             || prev.foregroundColorHex != next.foregroundColorHex
             || prev.darkBackgroundColorHex != next.darkBackgroundColorHex
             || prev.darkForegroundColorHex != next.darkForegroundColorHex
-            || prev.colorPresetId != next.colorPresetId {
+            || prev.colorPresetId != next.colorPresetId
+            || prev.appearance != next.appearance {
             changed.append(.appearance)
         }
         if prev.frame != next.frame
@@ -1786,6 +1787,26 @@ extension CanvasStore {
                 if settings.themeId == themeDelta.theme.id {
                     settings.themeId = fallbackBaseId
                     dirtyPortableSettingsFlag = true
+                }
+                for cid in Array(cardsById.keys) {
+                    if var card = cardsById[cid],
+                       card.appearance?.source == .theme,
+                       card.appearance?.themeId == themeDelta.theme.id {
+                        card.appearance = .theme(fallbackBaseId)
+                        card.updatedAt = Date()
+                        cardsById[cid] = card
+                        dirtyCardIds.insert(cid)
+                    }
+                }
+                for zid in Array(zonesById.keys) {
+                    if var zone = zonesById[zid],
+                       zone.appearance?.source == .theme,
+                       zone.appearance?.themeId == themeDelta.theme.id {
+                        zone.appearance = .theme(fallbackBaseId)
+                        zone.updatedAt = Date()
+                        zonesById[zid] = zone
+                        dirtyZoneIds.insert(zid)
+                    }
                 }
                 didMutatePortable = true
             } else {

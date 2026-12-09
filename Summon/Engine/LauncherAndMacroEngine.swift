@@ -548,7 +548,7 @@ public final class MacroExecutionEngine {
                 case .success(let raw):
                     let final = store.isPlaceholdersDisabled(for: card) ? raw : render(raw)
                     _ = store.clipboard.publishPlainText(final)
-                    if isLastStep && AutoPasteService.isSupportedInBuild && store.settings.autoPasteEnabled {
+                    if isLastStep && AutoPasteService.isAutoPasteActive(settingEnabled: store.settings.autoPasteEnabled) {
                         if let dismissAndPaste = store.onDismissAndAutoPaste {
                             dismissAndPaste()
                         } else {

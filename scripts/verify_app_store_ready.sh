@@ -15,7 +15,7 @@ echo "[1/6] Regenerating Xcode project via xcodegen & verifying doc links..."
 xcodegen generate
 python3 "$ROOT_DIR/scripts/check_docs_links.py"
 
-echo "[2/6] Running full Release (-O) test suite & WCAG AA 27-theme audit..."
+echo "[2/6] Running full Release (-O) test suite & WCAG AA 43-theme audit..."
 xcodebuild -project Summon.xcodeproj \
   -scheme Summon \
   -configuration Release \

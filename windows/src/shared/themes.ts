@@ -15,19 +15,26 @@ import {
 } from './colorPalette';
 import {
   BackdropBlurStyle,
+  CardFrameStyle,
   CustomTheme,
   DEFAULT_BACKDROP_TINT_DARK,
   DEFAULT_BACKDROP_TINT_LIGHT,
+  SurfaceBorderStyle,
   SurfaceEffectPreference,
+  SurfaceShadowStyle,
   ThemeFontStyle,
   ThemeMaterialStyle,
   ThemeOverrides,
 } from './types';
+import { STUDIO_CRAFT_THEMES } from './studioCraftThemes';
 
-export type ThemeCategory = 'All' | 'Lumen' | 'Editorial' | 'Classics' | 'Nature' | 'Expressive';
+export { STUDIO_CRAFT_THEMES };
+
+export type ThemeCategory = 'All' | 'Lumen' | 'Studio Craft' | 'Editorial' | 'Classics' | 'Nature' | 'Expressive';
 export const THEME_CATEGORIES: readonly ThemeCategory[] = [
   'All',
   'Lumen',
+  'Studio Craft',
   'Editorial',
   'Classics',
   'Nature',
@@ -48,6 +55,9 @@ export interface ThemeStyleTraits {
   controlCornerRadius: number;
   borderWidth: number;
   prefersGlassChrome: boolean;
+  cardFrameStyle?: CardFrameStyle;
+  borderStyle?: SurfaceBorderStyle;
+  shadowStyle?: SurfaceShadowStyle;
 }
 
 export interface ThemeModePalette {
@@ -1443,8 +1453,11 @@ export const CLASSIC_THEMES: readonly AppTheme[] = [
 
 export const ALL_THEMES: readonly AppTheme[] = [
   ...LUMEN_THEMES,
+  ...STUDIO_CRAFT_THEMES,
   ...CLASSIC_THEMES,
 ];
+
+const THEME_BY_ID = new Map<string, AppTheme>(ALL_THEMES.map((t) => [t.id, t]));
 
 export function getThemeById(id: string | null | undefined, customThemes: readonly CustomTheme[] = []): AppTheme {
   if (!id) return THEME_LUMEN;
@@ -1452,7 +1465,7 @@ export function getThemeById(id: string | null | undefined, customThemes: readon
   if (custom) return materializeCustomTheme(custom);
   // Accept legacy alias "monograph" used in golden fixture windows-workspace-v1.summon.json
   if (id === 'monograph') return THEME_ALABASTER_MONOGRAPH;
-  return ALL_THEMES.find((t) => t.id === id) ?? THEME_LUMEN;
+  return THEME_BY_ID.get(id) ?? THEME_LUMEN;
 }
 
 export function getThemesInCategory(category: ThemeCategory): readonly AppTheme[] {
@@ -1469,22 +1482,49 @@ export function applyThemeOverrides(
     materialOverride?: ThemeMaterialStyle;
   }
 ): AppTheme {
+  const cardDef = overrides.cardDefaults;
   const newTraits: ThemeStyleTraits = {
     ...base.traits,
-    titleFont: overrides.titleFontStyle ?? base.traits.titleFont,
-    customTitleFontFamily: overrides.titleFontStyle ? undefined : base.traits.customTitleFontFamily,
-    materialStyle: meta?.materialOverride ?? base.traits.materialStyle,
+    titleFont: cardDef?.titleFontStyle ?? overrides.titleFontStyle ?? base.traits.titleFont,
+    bodyFont: cardDef?.bodyFontStyle ?? base.traits.bodyFont,
+    customTitleFontFamily:
+      cardDef?.titleFontFamily != null
+        ? cardDef.titleFontFamily
+        : cardDef?.titleFontStyle || overrides.titleFontStyle
+          ? undefined
+          : base.traits.customTitleFontFamily,
+    customBodyFontFamily:
+      cardDef?.bodyFontFamily != null
+        ? cardDef.bodyFontFamily
+        : cardDef?.bodyFontStyle
+          ? undefined
+          : base.traits.customBodyFontFamily,
+    materialStyle: cardDef?.materialStyle ?? meta?.materialOverride ?? base.traits.materialStyle,
     cardCornerRadius:
-      typeof overrides.cardCornerRadius === 'number' ? overrides.cardCornerRadius : base.traits.cardCornerRadius,
+      typeof cardDef?.cornerRadius === 'number'
+        ? cardDef.cornerRadius
+        : typeof overrides.cardCornerRadius === 'number'
+          ? overrides.cardCornerRadius
+          : base.traits.cardCornerRadius,
     panelCornerRadius:
       typeof overrides.cardCornerRadius === 'number' ? overrides.cardCornerRadius + 2 : base.traits.panelCornerRadius,
+    borderWidth: typeof cardDef?.borderWidth === 'number' ? cardDef.borderWidth : base.traits.borderWidth,
+    cardFrameStyle: cardDef?.frameStyle ?? base.traits.cardFrameStyle ?? 'standard',
+    borderStyle: cardDef?.borderStyle ?? base.traits.borderStyle ?? 'solid',
+    shadowStyle: cardDef?.shadowStyle ?? base.traits.shadowStyle ?? 'ambient',
   };
 
   const patchPalette = (
     p: ThemeModePalette,
     accentHex: string | null | undefined,
     surfaceHex: string | null | undefined,
-    scrimHex: string | null | undefined
+    scrimHex: string | null | undefined,
+    cardMode?: {
+      backgroundColorHex?: string | null;
+      foregroundColorHex?: string | null;
+      accentColorHex?: string | null;
+      borderColorHex?: string | null;
+    }
   ): ThemeModePalette => {
     const finalAccent = accentHex ? normalizeHex(accentHex) : p.accentHex;
     const finalAccentText = accentHex
@@ -1492,16 +1532,22 @@ export function applyThemeOverrides(
         ? '#111111'
         : '#FFFFFF'
       : p.accentTextHex;
-    const finalSurface = surfaceHex ? normalizeHex(surfaceHex) : p.panelSurfaceHex;
+    const surfaceCandidate = surfaceHex ?? cardMode?.backgroundColorHex;
+    const finalSurface = surfaceCandidate ? normalizeHex(surfaceCandidate) : p.panelSurfaceHex;
     const finalScrim = scrimHex ? normalizeHex(scrimHex) : p.backdropScrimHex;
+    const finalText = cardMode?.foregroundColorHex ? normalizeHex(cardMode.foregroundColorHex) : p.textPrimaryHex;
+    const finalBorder = cardMode?.borderColorHex ? normalizeHex(cardMode.borderColorHex) : p.borderHex;
+    const iconCandidate = cardMode?.accentColorHex ?? accentHex;
     return {
       ...p,
       backdropScrimHex: finalScrim,
       panelSurfaceHex: finalSurface,
       panelHeaderHex: surfaceHex ? finalSurface : p.panelHeaderHex,
+      textPrimaryHex: finalText,
+      borderHex: finalBorder,
       accentHex: finalAccent,
       accentTextHex: finalAccentText,
-      iconAccentHex: accentHex ? finalAccent : p.iconAccentHex,
+      iconAccentHex: iconCandidate ? normalizeHex(iconCandidate) : p.iconAccentHex,
     };
   };
 
@@ -1515,13 +1561,15 @@ export function applyThemeOverrides(
       base.light,
       overrides.lightAccentHex,
       overrides.lightPanelSurfaceHex,
-      overrides.lightBackdropScrimHex
+      overrides.lightBackdropScrimHex,
+      cardDef?.light
     ),
     dark: patchPalette(
       base.dark,
       overrides.darkAccentHex,
       overrides.darkPanelSurfaceHex,
-      overrides.darkBackdropScrimHex
+      overrides.darkBackdropScrimHex,
+      cardDef?.dark
     ),
   };
 }
@@ -1550,6 +1598,23 @@ export function defaultRunningGlowHexForTheme(themeId: string): string {
     case 'quiet-page': return '#B5573A';
     case 'compass': return '#A8831C';
     case 'elemental': return '#FF8A4C';
+    // Studio Craft themes (16 — Desktop Theme Study)
+    case 'prism': return '#C8A9FF';
+    case 'silverline': return '#A2D4CA';
+    case 'fieldnotes': return '#E08A64';
+    case 'workshop': return '#E3B63E';
+    case 'kiln': return '#EDB580';
+    case 'diazo': return '#99D4FF';
+    case 'darkroom': return '#8BCFFF';
+    case 'epaper': return '#A3A3A3';
+    case 'keycap': return '#FFB8D8';
+    case 'deco': return '#F3D595';
+    case 'phosphor': return '#A3E9AE';
+    case 'pocket-arcade': return '#E2E99E';
+    case 'herbarium': return '#B3D89E';
+    case 'patchbay': return '#EDB8E5';
+    case 'sunday-comics': return '#FFA9A0';
+    case 'tidepool': return '#A1F1DE';
     // Classic themes (18)
     case 'studio': return '#34D399';
     case 'braun-swiss': return '#F97316';

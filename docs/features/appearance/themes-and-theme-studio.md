@@ -1,8 +1,8 @@
 # Feature Spec: Dual-Mode Themes, Surface Materiality, Backdrop Blur & Theme Studio
 
 - **Applies To:** macOS (App Store & Direct), Windows (Direct)
-- **Status:** Canonical Specification *(Implemented & automated-verified across macOS and Windows, including the 9 clean Lumen Design System themes listed first, 18 preserved Classic themes directly below, 8 physical surface finishes with GPU cursor-follow sheen on gradient/glass finishes, 11 paired Light/Dark adaptive card color presets, and 13 bundled SIL OFL 1.1 typography families — all 27 themes, Theme Studio, and backdrop blur are unlocked across all tiers including Summon Free; see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
-- **Last Updated:** `2026-12-06`
+- **Status:** Canonical Specification *(Implemented & automated-verified across macOS, Windows, and Cloud Sync backend: 43 dual-mode themes — 9 Lumen Design System, 16 Studio Craft, and 18 Classic — unified 3-state per-element appearance binding (`Workspace Theme` / `Theme` / `Custom`), 13 card frame styles, 8 physical surface materials, per-element Light/Dark knobs including editable frost/blur bars, and separate `Backdrop` / `Cards` / `Zones` editing in Theme Studio — all unlocked across all tiers including Summon Free; see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
+- **Last Updated:** `2026-12-08`
 - **Related Specs:** [Lumen Design System](./lumen-design-system.md), [Accessibility & Performance](../platform/accessibility-and-performance.md), [Card Creation & Type System](../workspace/card-creation-and-type-system.md), [Spatial Canvas & Layout](../workspace/spatial-canvas-and-layout.md), [JSON Import & Export](../storage/json-import-export.md), [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md)
 
 ---
@@ -22,23 +22,34 @@ Because Summon floats over the user's entire workspace dozens of times a day, it
   - Switching Appearance Mode immediately updates the overlay canvas, Master List, Card Editor, Expanded Browser chrome, HUD controls, popovers, and Settings window.
 - **Per-Profile Themes (`ProfileThemeSettings`):** Theme selection and all Theme Studio customizations — active theme ID, surface finish (`surfaceEffect`), backdrop blur style & strength, Light/Dark backdrop tints, running/hover glow color, palette/corner-radius/font overrides, and unsaved edit state — are **scoped strictly to each Profile/Workspace**.
   - Changing a theme or editing Theme Studio settings affects **only that profile**, leaving every other profile untouched.
-  - **Shared `My Themes` Library:** Saved custom themes (`customThemes`) stay shared across all profiles so any profile can apply them. Saving an in-place edit to a custom theme updates any sibling profile cleanly bound to that theme (without overwriting profiles that have unsaved edits), and deleting a custom theme safely reverts every profile referencing it back to its underlying `baseThemeId`.
-  - **Pinned Cards:** Detached pinned cards always render using their own card's owning profile theme (even when another profile is active on the main overlay).
-  - **Theme-Following Uncustomized Cards (`theme_default`):** Newly created cards across all 10 card types start on **`Theme Default` (`theme_default`)** with no static custom color stamped onto them. Changing a profile's theme (or editing its Panel Surface override in Theme Studio) automatically updates **every uncustomized card** in that profile in **both Light and Dark mode**, while cards given explicit custom colors or a named preset stay untouched. Selecting **`Default`** in Edit Card re-links any customized card back to its profile's theme.
+  - **Shared `My Themes` Library & Live Propagation:** Saved custom themes (`customThemes`) stay shared across all profiles and elements so any profile, individual Card, or individual Spatial Zone can apply them. Saving an in-place edit to a saved `My Theme` automatically updates every Workspace, Card, and Spatial Zone bound to that theme (without overwriting profiles that have unsaved edits), and deleting a `My Theme` safely reverts every referencing Workspace, Card, and Spatial Zone back to its underlying `baseThemeId`.
+  - **Pinned Cards:** Detached pinned cards always render using their own resolved card appearance and owning profile theme (even when another profile is active on the main overlay).
+  - **3-State Element Appearance Binding (`Workspace Theme` / `Theme` / `Custom`):** Every **Card** and every **Spatial Zone** binds its appearance through one of three explicit states (`ElementAppearanceConfig`):
+    1. **`Workspace Theme` *(Default for every new/uncustomized Card and Zone)*:** Dynamically follows the owning workspace's active theme (including live edits to that theme). Changing the workspace theme updates every `Workspace Theme`-bound Card and Zone across both Light and Dark modes.
+    2. **`Theme` (`themeId` — built-in or saved `My Theme`):** Points live by ID to a specific theme independently of the workspace theme, allowing a single workspace to mix cards and zones styled with different themes. It is not custom: switching the workspace theme leaves it untouched, while editing and saving that referenced `My Theme` live-updates every Card and Zone pointing to it.
+    3. **`Custom` (`customStyle: ComponentAppearanceSpec`):** Activated automatically the instant any individual appearance knob is modified on a Card or Zone (snapshotting its current resolved Light and Dark appearance first so nothing jumps visually). Custom elements are completely isolated from workspace theme changes and edits to other themes. Users can save any Custom Card or Zone style directly into **`My Themes`** (**Save as Theme…**, binding the element to the new saved theme without altering the workspace theme), or re-select **`Workspace Theme`** / any named **`Theme`** at any time to clear custom overrides and re-bind cleanly.
 
 ---
 
-## 3. Built-In Theme Library (27 Dual-Mode Curated Themes: 9 Lumen First + 18 Classic Below)
+## 3. Built-In Theme Library (43 Dual-Mode Curated Themes: 9 Lumen + 16 Studio Craft + 18 Classic)
 
-Every built-in theme defines **both a complete Light palette and a complete Dark palette** (all 54 palettes verified `≥ 4.5:1` WCAG 2.1 AA body-text contrast), plus its own signature surface material, bundled SIL OFL 1.1 display/body/mono typography, icon accent token (`iconAccentHex`), and corner geometry. All **27 built-in themes** and custom **Theme Studio (`My Themes`)** editing are 100% unlocked in **Summon Free** ([Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md)). In Theme Studio's **Theme Library → All** view, the **9 clean Lumen Design System themes** appear at the top with the **18 Classic themes** directly below them:
+Every built-in theme is a complete **Light and Dark** configuration of all appearance knobs (all 86 palettes verified `≥ 4.5:1` WCAG 2.1 AA body-text contrast), including colors, opacity, surface material, card frame styling, border style/width, corner radius, shadow, and bundled SIL OFL 1.1 display/body/mono typography. All **43 built-in themes** and custom **Theme Studio (`My Themes`)** editing are 100% unlocked in **Summon Free** ([Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md)). In Theme Studio's **Theme Library → All** view, the themes appear in three curated groups:
 
 | Category | Built-In Themes |
 | --- | --- |
 | **Lumen Design System (9 — Top)** | **Lumen** *(Default)*, **Golden Hour**, **Gridline**, **Billboard**, **Gallery**, **Daylight**, **Quiet Page**, **Compass**, **Elemental** |
+| **Studio Craft (16 — Middle)** | **Prism**, **Silverline**, **Fieldnotes**, **Workshop**, **Kiln**, **Diazo**, **Darkroom**, **E-Paper**, **Keycap**, **Deco**, **Phosphor**, **Pocket Arcade**, **Herbarium**, **Patchbay**, **Sunday Comics**, **Tidepool** |
 | **Editorial (Classic)** | **Studio**, **Braun Swiss**, **Kyoto Washi**, **Monograph** |
 | **Classics (Classic)** | **Catppuccin**, **Rosé Pine**, **Nord**, **Tokyo Night**, **Kanagawa**, **Gruvbox**, **Solarized**, **Dracula** |
 | **Nature (Classic)** | **Everforest**, **Ayu Mirage**, **Coastal Mist** |
 | **Expressive (Classic)** | **Monokai Pro**, **Synthwave ’84**, **Amber Terminal** |
+
+### 3.1 Composable Per-Component Appearance Knobs (Light & Dark Independent)
+Every **Theme** (across separate **`Cards`** and **`Zones`** defaults) and every individual **Card** or **Spatial Zone** shares the exact same composable appearance knobs:
+- **Independent Light & Dark Colors & Fill Opacity:** Background color, background fill opacity (`0%–100%`), text/foreground color (with live WCAG 2.1 AA contrast warning), accent color, and border color.
+- **Frost & Editable Blur Bar:** 6 Frost Types (`None`, `Clear Frost`, `Vibrant Glass` / `Liquid Glass`, `Soft Mist`, `Cinema Bokeh`, `Etched Glass`) paired with a continuous `0%–100%` blur strength slider. Cards default to `None` (`0%` crisp opaque — zero GPU blur views allocated); Spatial Zones default to subtle mostly-transparent `Clear Frost` at `12%` blur (`~3.2 px`) and `5–6%` fill opacity. Turning blur on for any Card or Zone renders real live behind-window optical blur (respecting single-pass compositing when full-screen backdrop blur is active, plus OS Reduce Transparency).
+- **Surface, Frame Styling, Border, Shape & Shadow:** 8 physical surface materials, **13 Card Frame Styles** (`Standard`, `Spectral Rim`, `Cut Metal`, `Bound Leaf`, `Bench Ticket`, `Drafting Sheet`, `Photo Mount`, `Keycap Dish`, `Deco Double`, `Stepped Shell`, `Recessed Bay`, `Inked Panel`, `Sea Glass`), **5 Border Styles** (`Solid`, `Dashed`, `Double`, `Accent Rail`, `None`), Border Width (`0–4 px`), Corner Radius (`0–24 px`), and **4 Shadow Styles** (`Ambient`, `Flat`, `Crisp Offset`, `Elevated`).
+- **Typography:** Independent **Title Font** and **Body Font** selectors covering the 4 system font styles (`System Sans`, `System Serif`, `System Rounded`, `System Monospace`) plus all 12 bundled SIL OFL 1.1 typefaces (`Geist`, `Geist Mono`, `Space Grotesk`, `Fraunces`, `Nunito`, `JetBrains Mono`, `Unbounded`, `Syne`, `Instrument Sans`, `Newsreader`, `Crimson Pro`, `Cinzel`), stored with canonical cross-OS font IDs.
 
 ---
 
@@ -117,24 +128,18 @@ Shared identically between **Settings → Themes & Appearance** (`860 × 720` de
   - **`Change Theme`** → enters Browse view.
   - **`Edit Theme`** → enters Edit view.
   - **`Save` / `Save Theme…`** (shown whenever unsaved edits exist).
-- **My Themes Summary Card:** Shows count of user-saved custom themes (`"3 custom saved · 27 built-in"`) with 1-click jump to **My Themes** or **Theme Library**.
+- **My Themes Summary Card:** Shows count of user-saved custom themes (`"3 custom saved · 43 built-in"`) with 1-click jump to **My Themes** or **Theme Library**.
 
-### 7.2 Route 2 — Edit Theme Panel
-Ordered from most frequently tuned to advanced, updating the live overlay instantaneously:
-1. **Sticky Header:** Back button, active theme title + `Custom`/`Modified`/`Saved` indicator, **`Revert`** (discards unsaved changes back to the base theme or saved custom theme), **`•••` menu** (for saved custom themes: `Save as Copy…`, `Rename…`, `Delete Theme`), and primary **`Save` / `Save Theme…`** button.
-2. **Backdrop Blur & Tint:** 6 Blur Style buttons (with icons and instant unified hover tooltips describing each style's optical profile), Blur Strength slider, Light Tint slider, Dark Tint slider.
-3. **Card Surface & Glow:** 8 Preset-Synced Surface Material chips (`Clean Flat` plus `Clear Glass` through `CRT Phosphor`, each surfacing an instant tooltip and cursor-follow sheen note on glass/gradient finishes) and Glow & Highlight swatches + color picker.
-4. **Palette Colors (Independent Light / Dark Tabs):** Per-mode overrides with individual Reset buttons for:
-   - **Accent Color** (buttons, active pills, selection indicators, modal text-input focus borders, and card-editor text selection highlights — native OS chrome outside themed surfaces respects the host OS System Accent Color with no hardcoded app-wide override)
-   - **Panel Surface** (Master List, Card Editor, popovers)
-   - **Backdrop Tint Color** (hue of the full-screen veil)
-5. **Shape & Typography:**
-   - **Corner Radius** slider (`3`–`22` pt, with Reset)
-   - **Title Font** segmented picker (`System`, `Editorial` serif, `Rounded`, `Mono`)
+### 7.2 Route 2 — Edit Theme Panel (`Backdrop` | `Cards` | `Zones`)
+Organized into three target tabs updating the live overlay instantaneously, beneath a shared sticky header (`Back`, active theme title + status badge, **`Revert`**, **`Save As…`** / **`•••`**, and primary **`Save` / `Save Theme…`**):
+1. **`Backdrop` Tab:** 6 Backdrop Blur Styles, Blur Strength slider, independent Light & Dark Backdrop Tint sliders, Surface Material finish, Running Glow swatches + color picker, and Light/Dark Accent, Panel Surface, and Backdrop Tint Color overrides.
+2. **`Cards` Tab:** Live default Card appearance editor (`cardDefaults`) using the shared composable Light/Dark knobs (Frost & Blur Bar, Fill Opacity, Colors, Surface/Frame Styling, Border, Radius, Shadow, Title & Body Fonts) with a 1-click **Reset** button. Applies to every card following this theme while leaving Custom cards untouched.
+3. **`Zones` Tab:** Live default Spatial Zone appearance editor (`zoneDefaults`) using the exact same composable Light/Dark knobs (preserving crisp opaque card defaults separately from subtle mostly-transparent blurred zone defaults) with a 1-click **Reset** button.
 
 ### 7.3 Route 3 — Change Theme Browser (`My Themes` vs. `Theme Library`)
-- Segmented filter switching between **My Themes** (user-created saved themes) and **Theme Library** (all 27 built-in themes filterable by category: `All` — grouped into **Lumen Design System · 9** on top and **Classic Themes · 18** directly below — plus `Lumen`, `Editorial`, `Classics`, `Nature`, `Expressive`), with instant wrapped hover tooltips (title, description, and subtle tags — no fixed bottom preview bar consuming vertical browsing space).
+- Segmented filter switching between **My Themes** (user-created saved themes) and **Theme Library** (all 43 built-in themes filterable by category: `All` — grouped into **Lumen Design System · 9**, **Studio Craft · 16**, and **Classic Themes · 18** — plus `Lumen`, `Studio Craft`, `Editorial`, `Classics`, `Nature`, `Expressive`), with instant wrapped hover tooltips.
 - Selecting any built-in or saved custom theme applies its full configuration cleanly and clears unsaved edit state.
+- **Per-Element Theme Switching:** Both **Edit Card** / **Edit Zone** inspectors and card right-click context menus expose the same grouped theme selector (**Workspace Theme**, **My Themes**, **Lumen**, **Studio Craft**, **Classic**), enabling per-card and per-zone themes inside any workspace.
 
 ### 7.4 Custom Themes Lifecycle ("My Themes")
 - Editing any control while on a **built-in theme** marks `hasUnsavedThemeEdits = true` (`Custom` badge) without mutating the built-in preset. Clicking **Save Theme…** prompts for a name and saves a new `CustomTheme` snapshot (capturing `baseThemeId`, `surfaceEffect`, `backdropBlurStyle`, `backdropBlurIntensity`, `backdropTintLight`, `backdropTintDark`, `runningGlowColorHex`, and `overrides`) into **My Themes**.

@@ -6,10 +6,20 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatWindowsAIProviderName, getAIProviderCapability, unifiedAITaskPayload } from '../../shared/aiHelpers';
-import { subtleBorderCss } from '../../shared/colorPalette';
+import { contrastingInkHex, hexToRgba } from '../../shared/colorPalette';
+import {
+  buildElementSurfaceCss,
+  resolveCardAppearance,
+} from '../../shared/elementAppearance';
 import { BrowserStateEvent } from '../../shared/ipcContract';
-import { resolveCardColorsForTheme } from '../../shared/themes';
-import { CARD_TYPE_META, Card, LauncherPayload, MacroPayload, cardDisplayTitle } from '../../shared/types';
+import {
+  CARD_TYPE_META,
+  Card,
+  LauncherPayload,
+  MacroPayload,
+  cardDisplayTitle,
+  resolveProfileThemeSettings,
+} from '../../shared/types';
 import { IconGlyph } from '../components/IconGlyph';
 import { InstantTooltip, PlatformBrandBadge } from '../components/InstantTooltip';
 import { useCanvasStore } from '../store/useCanvasStore';
@@ -489,6 +499,18 @@ export const PinnedCardWindow: React.FC<PinnedCardWindowProps> = ({ cardId }) =>
   const mutate = useCanvasStore((s) => s.mutate);
   const showToast = useCanvasStore((s) => s.showToast);
   const toast = useCanvasStore((s) => s.bannerToast);
+  const customThemes = useCanvasStore((s) => s.settings.customThemes);
+  const reduceTransparency = useCanvasStore((s) => s.reduceTransparency);
+  const highContrast = useCanvasStore((s) => s.highContrast);
+  const ownerProfileTheme = useCanvasStore((s) => {
+    const ownerCard = s.cardsById[cardId];
+    const ownerProfile =
+      (ownerCard ? s.profiles.find((p) => p.id === ownerCard.profileId) : undefined) ??
+      s.profiles.find((p) => p.id === s.activeProfileId) ??
+      s.profiles[0];
+    return ownerProfile?.themeSettings ?? null;
+  });
+  const portableSettingsFallback = useCanvasStore((s) => (ownerProfileTheme ? null : s.settings));
   const [showControls, setShowControls] = useState(false);
   const [isRenaming, setIsRenaming] = useState(false);
   const [renameDraft, setRenameDraft] = useState('');
@@ -749,13 +771,32 @@ export const PinnedCardWindow: React.FC<PinnedCardWindowProps> = ({ cardId }) =>
     card.cardType === 'ai_chat' || card.cardType === 'ai_task'
       ? ((card.typePayload as { providerId?: string } | null)?.providerId ?? null)
       : null;
-  const resolvedColors = resolveCardColorsForTheme(card, resolvedTheme);
-  const borderCss = subtleBorderCss(resolvedColors.backgroundHex, false);
+  const profileTheme = ownerProfileTheme ?? resolveProfileThemeSettings(null, portableSettingsFallback!);
+  const cardAppearance = resolveCardAppearance(
+    card,
+    resolvedTheme.colorScheme,
+    profileTheme,
+    customThemes,
+    profileTheme.hasUnsavedThemeEdits ? profileTheme : null
+  );
+  const surfaceCss = buildElementSurfaceCss(cardAppearance, {
+    includeShadow: false,
+    reduceTransparency,
+    hasActiveWindowBackdropBlur: false,
+    highContrast,
+  });
+  const resolvedColors = {
+    backgroundHex: cardAppearance.backgroundColorHex,
+    foregroundHex: cardAppearance.foregroundColorHex,
+  };
+  const accentHex = cardAppearance.accentColorHex;
+  const accentInkHex = contrastingInkHex(accentHex);
 
   return (
     <div
       className="dedicated-card"
       style={{
+        ...surfaceCss,
         position: 'relative',
         width: '100vw',
         height: '100vh',
@@ -763,10 +804,17 @@ export const PinnedCardWindow: React.FC<PinnedCardWindowProps> = ({ cardId }) =>
         flexDirection: 'column',
         overflow: 'hidden',
         boxSizing: 'border-box',
-        borderRadius: 'var(--radius-card, 10px)',
-        background: resolvedColors.backgroundHex,
-        color: resolvedColors.foregroundHex,
-        border: `1px solid ${borderCss}`,
+        ...({
+          '--font-title': cardAppearance.titleFontCss,
+          '--font-body': cardAppearance.bodyFontCss,
+          '--radius-card': `${cardAppearance.cornerRadius}px`,
+          '--accent': accentHex,
+          '--accent-text': accentInkHex,
+          '--icon-accent': accentHex,
+          '--card-icon-accent': accentHex,
+          '--card-icon-accent-soft': hexToRgba(accentHex, 0.14),
+          '--card-icon-accent-border': hexToRgba(accentHex, 0.42),
+        } as React.CSSProperties),
       }}
       onPointerEnter={() => setIsWindowHovered(true)}
       onPointerMove={(e) => {

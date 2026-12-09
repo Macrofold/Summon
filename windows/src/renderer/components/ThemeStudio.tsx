@@ -15,6 +15,7 @@ import {
   CLASSIC_THEMES,
   LUMEN_THEMES,
   MATERIAL_STYLE_LABELS,
+  STUDIO_CRAFT_THEMES,
   THEME_CATEGORIES,
   ThemeCategory,
   defaultRunningGlowHexForTheme,
@@ -23,6 +24,10 @@ import {
   getThemesInCategory,
   supportsPointerSheen,
 } from '../../shared/themes';
+import {
+  defaultCardSpecForTheme,
+  defaultZoneSpecForTheme,
+} from '../../shared/elementAppearance';
 import {
   AppearancePreference,
   CustomTheme,
@@ -35,6 +40,10 @@ import {
   newUpperUUID,
   resolveProfileThemeSettings,
 } from '../../shared/types';
+import {
+  AppearanceKnobsEditor,
+  cloneComponentAppearanceSpec,
+} from '../overlay/inspector/ElementAppearanceEditorSection';
 import { useCanvasStore } from '../store/useCanvasStore';
 import { useResolvedTheme } from '../theme/ThemeProvider';
 import { IconGlyph } from './IconGlyph';
@@ -91,6 +100,7 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
   );
   const [category, setCategory] = useState<ThemeCategory>('All');
   const [editScheme, setEditScheme] = useState<'light' | 'dark'>(resolved.colorScheme);
+  const [editTarget, setEditTarget] = useState<'backdrop' | 'cards' | 'zones'>('backdrop');
   const [namePrompt, setNamePrompt] = useState<NamePromptMode | null>(null);
   const [promptInput, setPromptInput] = useState('');
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
@@ -581,6 +591,89 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
             </div>
           )}
 
+          {/* 3-Tab Edit Target Selector: Backdrop | Cards | Zones */}
+          <div style={{ display: 'flex', gap: 5 }}>
+            {(
+              [
+                { id: 'backdrop', label: 'Backdrop' },
+                { id: 'cards', label: 'Cards' },
+                { id: 'zones', label: 'Zones' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                className={`summon-btn${editTarget === tab.id ? ' primary' : ''}`}
+                style={{ flex: 1, fontSize: 11.5, padding: '5px 8px' }}
+                onClick={() => setEditTarget(tab.id)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {editTarget === 'cards' && (
+            <div style={cardBoxStyle}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                <strong style={{ fontSize: 12.5 }}>Default Card Appearance</strong>
+                <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                  Applies to every card following this theme across Light &amp; Dark modes. Cards with custom edits keep their own style.
+                </span>
+              </div>
+              <AppearanceKnobsEditor
+                spec={defaultCardSpecForTheme(
+                  getThemeById(profileTheme.themeId, settings.customThemes),
+                  profileTheme.themeOverrides,
+                  profileTheme.surfaceEffect
+                )}
+                defaultScheme={resolved.colorScheme}
+                isZone={false}
+                onResetDefaults={() => patchOverride({ cardDefaults: null })}
+                onMutateSpec={(mutator) => {
+                  const base = defaultCardSpecForTheme(
+                    getThemeById(profileTheme.themeId, settings.customThemes),
+                    profileTheme.themeOverrides,
+                    profileTheme.surfaceEffect
+                  );
+                  const draft = cloneComponentAppearanceSpec(base);
+                  mutator(draft);
+                  patchOverride({ cardDefaults: draft });
+                }}
+              />
+            </div>
+          )}
+
+          {editTarget === 'zones' && (
+            <div style={cardBoxStyle}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                <strong style={{ fontSize: 12.5 }}>Default Zone Appearance</strong>
+                <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                  Applies to every spatial zone following this theme across Light &amp; Dark modes (including default blur strength &amp; opacity).
+                </span>
+              </div>
+              <AppearanceKnobsEditor
+                spec={defaultZoneSpecForTheme(
+                  getThemeById(profileTheme.themeId, settings.customThemes),
+                  profileTheme.themeOverrides
+                )}
+                defaultScheme={resolved.colorScheme}
+                isZone={true}
+                onResetDefaults={() => patchOverride({ zoneDefaults: null })}
+                onMutateSpec={(mutator) => {
+                  const base = defaultZoneSpecForTheme(
+                    getThemeById(profileTheme.themeId, settings.customThemes),
+                    profileTheme.themeOverrides
+                  );
+                  const draft = cloneComponentAppearanceSpec(base);
+                  mutator(draft);
+                  patchOverride({ zoneDefaults: draft });
+                }}
+              />
+            </div>
+          )}
+
+          {editTarget === 'backdrop' && (
+          <>
           {/* Backdrop Blur & Tint */}
           <div style={cardBoxStyle}>
             <strong style={{ fontSize: 12.5 }}>Backdrop Blur &amp; Tint</strong>
@@ -799,29 +892,31 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
                 </select>
               </label>
             </div>
-
-            {compact && (
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6, paddingTop: 4 }}>
-                <button
-                  type="button"
-                  className="summon-btn"
-                  onClick={() => {
-                    flushPendingThemePatch();
-                    if (activeCustomTheme) {
-                      applyCustomTheme(activeCustomTheme);
-                    } else {
-                      applyBuiltInTheme(resolved.theme.id);
-                    }
-                  }}
-                >
-                  Revert
-                </button>
-                <button type="button" className="summon-btn primary" onClick={triggerSaveFlow}>
-                  {activeCustomTheme ? 'Save' : 'Save Theme…'}
-                </button>
-              </div>
-            )}
           </div>
+          </>
+          )}
+
+          {compact && (
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6, paddingTop: 4 }}>
+              <button
+                type="button"
+                className="summon-btn"
+                onClick={() => {
+                  flushPendingThemePatch();
+                  if (activeCustomTheme) {
+                    applyCustomTheme(activeCustomTheme);
+                  } else {
+                    applyBuiltInTheme(resolved.theme.id);
+                  }
+                }}
+              >
+                Revert
+              </button>
+              <button type="button" className="summon-btn primary" onClick={triggerSaveFlow}>
+                {activeCustomTheme ? 'Save' : 'Save Theme…'}
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -1023,6 +1118,12 @@ export const ThemeStudio: React.FC<ThemeStudioProps> = ({ compact = false, onClo
                           Lumen Design System · {LUMEN_THEMES.length}
                         </span>
                         <div style={gridStyle}>{LUMEN_THEMES.map(renderThemeTile)}</div>
+                      </div>
+                      <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12, display: 'flex', flexDirection: 'column', gap: 7 }}>
+                        <span className="summon-eyebrow">
+                          Studio Craft · {STUDIO_CRAFT_THEMES.length}
+                        </span>
+                        <div style={gridStyle}>{STUDIO_CRAFT_THEMES.map(renderThemeTile)}</div>
                       </div>
                       <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12, display: 'flex', flexDirection: 'column', gap: 7 }}>
                         <span className="summon-eyebrow">

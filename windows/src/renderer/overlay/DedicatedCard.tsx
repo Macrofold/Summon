@@ -5,14 +5,24 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { formatWindowsAIProviderName } from '../../shared/aiHelpers';
-import { contrastingInkHex, hexToRgba, subtleBorderCss } from '../../shared/colorPalette';
+import { PRESET_THEME_DEFAULT, contrastingInkHex, hexToRgba, subtleBorderCss } from '../../shared/colorPalette';
+import {
+  buildElementSurfaceCss,
+  getEffectiveCardBinding,
+  resolveCardAppearance,
+} from '../../shared/elementAppearance';
 import {
   DRAG_THRESHOLD,
   adaptedCardFrame,
   clampedSnappedOrigin,
 } from '../../shared/geometryAdapter';
 import { parsePlaceholders } from '../../shared/placeholderEngine';
-import { getIconAccentHex, resolveCardColorsForTheme, usesThemeDefaultSurface } from '../../shared/themes';
+import {
+  CLASSIC_THEMES,
+  LUMEN_THEMES,
+  STUDIO_CRAFT_THEMES,
+  supportsPointerSheen,
+} from '../../shared/themes';
 import {
   AIChatPayload,
   AITaskPayload,
@@ -23,6 +33,7 @@ import {
   MacroPayload,
   StoredRect,
   cardDisplayTitle,
+  resolveProfileThemeSettings,
   truncateGraphemes,
 } from '../../shared/types';
 import { IconGlyph } from '../components/IconGlyph';
@@ -44,6 +55,17 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
   const usableSize = useCanvasStore((s) => s.usableSize);
   const isOverlayVisible = useCanvasStore((s) => s.isOverlayVisible);
   const highContrast = useCanvasStore((s) => s.highContrast);
+  const reduceTransparency = useCanvasStore((s) => s.reduceTransparency);
+  const customThemes = useCanvasStore((s) => s.settings.customThemes);
+  const ownerProfileTheme = useCanvasStore((s) => {
+    const ownerCard = s.cardsById[cardId];
+    const ownerProfile =
+      (ownerCard ? s.profiles.find((p) => p.id === ownerCard.profileId) : undefined) ??
+      s.profiles.find((p) => p.id === s.activeProfileId) ??
+      s.profiles[0];
+    return ownerProfile?.themeSettings ?? null;
+  });
+  const portableSettingsFallback = useCanvasStore((s) => (ownerProfileTheme ? null : s.settings));
   const isHighlighted = useCanvasStore((s) => s.highlightedCardId === cardId);
   const termState = useCanvasStore((s) => s.terminalStatesByCardId[cardId]);
   const browserState = useCanvasStore((s) => s.browserStatesByCardId[cardId]);
@@ -434,19 +456,39 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
   };
 
   const displayTitle = card.title.trim();
-  const resolvedColors = resolveCardColorsForTheme(card, resolvedTheme);
-  const isDefaultSurface = usesThemeDefaultSurface(card);
-  const iconAccentColor = isDefaultSurface
-    ? getIconAccentHex(resolvedTheme.palette)
-    : resolvedColors.foregroundHex;
+  const profileTheme = ownerProfileTheme ?? resolveProfileThemeSettings(null, portableSettingsFallback!);
+  const cardBinding = getEffectiveCardBinding(card);
+  const cardAppearance = resolveCardAppearance(
+    card,
+    resolvedTheme.colorScheme,
+    profileTheme,
+    customThemes,
+    profileTheme.hasUnsavedThemeEdits ? profileTheme : null
+  );
+  const hasActiveWindowBackdropBlur =
+    profileTheme.backdropBlurStyle !== 'none' && profileTheme.backdropBlurIntensity >= 0.01;
+  const surfaceCss = buildElementSurfaceCss(cardAppearance, {
+    isFocused: isFocusedSurface,
+    isHovered: isCardHovering,
+    includeShadow: true,
+    reduceTransparency,
+    hasActiveWindowBackdropBlur,
+    highContrast,
+  });
+  const resolvedColors = {
+    backgroundHex: cardAppearance.backgroundColorHex,
+    foregroundHex: cardAppearance.foregroundColorHex,
+  };
+  const isDefaultSurface = cardBinding.source === 'workspace';
+  const iconAccentColor = cardAppearance.accentColorHex;
   const iconAccentInkColor = contrastingInkHex(iconAccentColor);
   const borderCss = isDefaultSurface
-    ? (highContrast ? resolvedTheme.palette.strongBorderHex : resolvedTheme.palette.borderHex)
-    : subtleBorderCss(resolvedColors.backgroundHex, highContrast);
+    ? (highContrast ? resolvedTheme.palette.strongBorderHex : cardAppearance.borderColorHex)
+    : subtleBorderCss(cardAppearance.backgroundColorHex, highContrast);
   const wellBg = isDefaultSurface
     ? resolvedTheme.palette.subtleFillHex
-    : resolvedTheme.isDark
-      ? 'rgba(255, 255, 255, 0.06)'
+    : cardAppearance.isBackgroundDark
+      ? 'rgba(255, 255, 255, 0.07)'
       : 'rgba(14, 15, 18, 0.045)';
   const aiProviderId =
     card.cardType === 'ai_task' || card.cardType === 'ai_chat'
@@ -582,26 +624,35 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
       ref={cardElRef}
       className={`dedicated-card${isFocusedSurface ? ' focused' : ''}${isHighlighted ? ' highlighted' : ''}${isLiveRunning ? ' running-glow' : ''}`}
       style={{
+        ...surfaceCss,
         transform: `translate3d(${activeFrame.x}px, ${activeFrame.y}px, 0)`,
         width: activeFrame.width,
         height: activeFrame.height,
         zIndex: Math.max(0, card.zIndex),
         pointerEvents: 'auto',
-        background: resolvedColors.backgroundHex,
-        color: resolvedColors.foregroundHex,
-        border: `1px solid ${isFocusedSurface ? 'var(--icon-accent, var(--accent))' : borderCss}`,
+        border: isFocusedSurface ? `1.5px solid ${iconAccentColor}` : surfaceCss.border,
         cursor: useLumenStructuredFace || showCompactHeaderTitle ? 'default' : 'pointer',
-        ...(isDefaultSurface
-          ? {}
-          : ({
-              '--card-icon-accent': iconAccentColor,
-              '--card-icon-accent-soft': hexToRgba(iconAccentColor, 0.14),
-              '--card-icon-accent-border': hexToRgba(iconAccentColor, 0.42),
-              '--card-tag-bg': wellBg,
-              '--card-tag-border': borderCss,
-              '--card-tag-fg': resolvedColors.foregroundHex,
-            } as React.CSSProperties)),
+        ...({
+          '--font-title': cardAppearance.titleFontCss,
+          '--font-body': cardAppearance.bodyFontCss,
+          '--radius-card': `${cardAppearance.cornerRadius}px`,
+          '--card-icon-accent': iconAccentColor,
+          '--card-icon-accent-soft': hexToRgba(iconAccentColor, 0.14),
+          '--card-icon-accent-border': hexToRgba(iconAccentColor, 0.42),
+          ...(isDefaultSurface
+            ? {}
+            : {
+                '--accent': iconAccentColor,
+                '--accent-text': iconAccentInkColor,
+                '--icon-accent': iconAccentColor,
+                '--card-tag-bg': wellBg,
+                '--card-tag-border': borderCss,
+                '--card-tag-fg': cardAppearance.foregroundColorHex,
+              }),
+        } as React.CSSProperties),
       }}
+      data-material-style={cardAppearance.materialStyle}
+      data-pointer-sheen={supportsPointerSheen(cardAppearance.materialStyle) && !reduceTransparency ? 'true' : undefined}
       onPointerDownCapture={() => {
         focusSurface({ kind: 'card', cardId: card.id });
         const topZ = useCanvasStore.getState().topZByProfile[card.profileId];
@@ -618,8 +669,8 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
         e.stopPropagation();
         focusSurface({ kind: 'card', cardId: card.id });
         setContextMenu({
-          x: Math.min(e.clientX, window.innerWidth - 156),
-          y: Math.min(e.clientY, window.innerHeight - 116),
+          x: Math.min(e.clientX, window.innerWidth - 206),
+          y: Math.min(e.clientY, window.innerHeight - 196),
         });
       }}
       onMouseEnter={() => {
@@ -1543,7 +1594,7 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
               left: contextMenu.x,
               top: contextMenu.y,
               zIndex: 985,
-              width: 148,
+              width: 196,
               padding: 5,
               display: 'flex',
               flexDirection: 'column',
@@ -1577,6 +1628,87 @@ export const DedicatedCard: React.FC<DedicatedCardProps> = React.memo(({ cardId 
               <IconGlyph lucideName="SlidersHorizontal" size={12} />
               Edit Card
             </button>
+            <div style={{ borderTop: '1px solid var(--border)', margin: '2px 4px', paddingTop: 4, display: 'flex', flexDirection: 'column', gap: 3 }}>
+              <span style={{ fontSize: 10, fontWeight: 600, color: 'var(--text-tertiary)', padding: '0 4px' }}>
+                CARD THEME
+              </span>
+              <select
+                className="summon-input"
+                aria-label="Card appearance theme"
+                value={
+                  cardBinding.source === 'workspace'
+                    ? '__workspace__'
+                    : cardBinding.source === 'theme'
+                      ? (cardBinding.themeId ?? '__workspace__')
+                      : '__custom__'
+                }
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setContextMenu(null);
+                  if (val === '__workspace__') {
+                    void mutate({
+                      type: 'updateCard',
+                      cardId: card.id,
+                      patch: {
+                        appearance: { source: 'workspace' },
+                        backgroundColorHex: PRESET_THEME_DEFAULT.backgroundHex,
+                        foregroundColorHex: PRESET_THEME_DEFAULT.foregroundHex,
+                        darkBackgroundColorHex: null,
+                        darkForegroundColorHex: null,
+                        colorPresetId: PRESET_THEME_DEFAULT.id,
+                      },
+                    });
+                  } else if (val !== '__custom__') {
+                    void mutate({
+                      type: 'updateCard',
+                      cardId: card.id,
+                      patch: {
+                        appearance: { source: 'theme', themeId: val },
+                        backgroundColorHex: PRESET_THEME_DEFAULT.backgroundHex,
+                        foregroundColorHex: PRESET_THEME_DEFAULT.foregroundHex,
+                        darkBackgroundColorHex: null,
+                        darkForegroundColorHex: null,
+                        colorPresetId: PRESET_THEME_DEFAULT.id,
+                      },
+                    });
+                  }
+                }}
+                style={{ padding: '3px 6px', fontSize: 11.5 }}
+              >
+                <option value="__workspace__">Workspace Theme</option>
+                {cardBinding.source === 'custom' && <option value="__custom__">Custom Appearance</option>}
+                {customThemes.length > 0 && (
+                  <optgroup label="My Themes">
+                    {customThemes.map((ct) => (
+                      <option key={ct.id} value={ct.id}>
+                        {ct.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                <optgroup label="Lumen">
+                  {LUMEN_THEMES.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="Studio Craft">
+                  {STUDIO_CRAFT_THEMES.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="Classic">
+                  {CLASSIC_THEMES.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </optgroup>
+              </select>
+            </div>
             <button
               type="button"
               className="summon-btn"

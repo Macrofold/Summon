@@ -1,31 +1,36 @@
 // First-class Spatial Zone Inspector built from the shared `InspectorShell`,
-// `ElementIdentitySection`, `CollapsibleSection`, and `ElementColorAppearanceSection` hierarchy.
+// `ElementIdentitySection`, `CollapsibleSection`, and `ElementAppearanceEditorSection` hierarchy.
 
 import React, { useEffect, useState } from 'react';
-import { hexToRgba } from '../../../shared/colorPalette';
-import { resolveZoneColorsForTheme, zoneHasCustomSurfaceColors } from '../../../shared/themes';
-import { SpatialZone, SpatialZoneSurfaceStyle, SpatialZoneTint } from '../../../shared/types';
+import { PRESET_THEME_DEFAULT } from '../../../shared/colorPalette';
+import {
+  buildElementSurfaceCss,
+  getEffectiveZoneBinding,
+  resolveZoneAppearance,
+} from '../../../shared/elementAppearance';
+import { SpatialZone, SpatialZoneTint, resolveProfileThemeSettings } from '../../../shared/types';
 import { IconGlyph } from '../../components/IconGlyph';
 import { useCanvasStore } from '../../store/useCanvasStore';
 import { useResolvedTheme } from '../../theme/ThemeProvider';
 import {
-  CollapsibleSection,
-  ElementColorAppearanceSection,
-  ElementIdentitySection,
-} from './InspectorSections';
+  AppearanceKnobsEditor,
+  ElementAppearanceSourceBar,
+  buildMutatedCustomAppearance,
+} from './ElementAppearanceEditorSection';
+import { CollapsibleSection, ElementIdentitySection } from './InspectorSections';
 import { InspectorShell } from './InspectorShell';
 
 const EMPTY_MEMBER_IDS: string[] = [];
 
-const ZONE_TINT_OPTIONS: Array<{ id: SpatialZoneTint; label: string; rgb: string }> = [
-  { id: 'neutral', label: 'Neutral', rgb: '148, 163, 184' },
-  { id: 'slate', label: 'Slate', rgb: '100, 116, 139' },
-  { id: 'blue', label: 'Blue', rgb: '59, 130, 246' },
-  { id: 'teal', label: 'Teal', rgb: '20, 184, 166' },
-  { id: 'green', label: 'Green', rgb: '34, 197, 94' },
-  { id: 'amber', label: 'Amber', rgb: '245, 158, 11' },
-  { id: 'rose', label: 'Rose', rgb: '244, 63, 94' },
-  { id: 'violet', label: 'Violet', rgb: '139, 92, 246' },
+const ZONE_TINT_OPTIONS: Array<{ id: SpatialZoneTint; label: string; rgb: string; hex: string }> = [
+  { id: 'neutral', label: 'Neutral', rgb: '148, 163, 184', hex: '#94A3B8' },
+  { id: 'slate', label: 'Slate', rgb: '100, 116, 139', hex: '#64748B' },
+  { id: 'blue', label: 'Blue', rgb: '59, 130, 246', hex: '#3B82F6' },
+  { id: 'teal', label: 'Teal', rgb: '20, 184, 166', hex: '#14B8A6' },
+  { id: 'green', label: 'Green', rgb: '34, 197, 94', hex: '#22C55E' },
+  { id: 'amber', label: 'Amber', rgb: '245, 158, 11', hex: '#F59E0B' },
+  { id: 'rose', label: 'Rose', rgb: '244, 63, 94', hex: '#F43F5E' },
+  { id: 'violet', label: 'Violet', rgb: '139, 92, 246', hex: '#8B5CF6' },
 ];
 
 export const ZoneInspectorContent: React.FC<{ zoneId: string }> = ({ zoneId }) => {
@@ -35,9 +40,14 @@ export const ZoneInspectorContent: React.FC<{ zoneId: string }> = ({ zoneId }) =
       ? (s.zonesById[zoneId]?.minimizedCardIds ?? EMPTY_MEMBER_IDS)
       : (s.zoneMemberCardIdsByZoneId[zoneId] ?? EMPTY_MEMBER_IDS)
   );
+  const settings = useCanvasStore((s) => s.settings);
+  const profiles = useCanvasStore((s) => s.profiles);
+  const activeProfileId = useCanvasStore((s) => s.activeProfileId);
+  const reduceTransparency = useCanvasStore((s) => s.reduceTransparency);
   const mutate = useCanvasStore((s) => s.mutate);
   const toggleZoneMinimized = useCanvasStore((s) => s.toggleZoneMinimized);
   const closeInspector = useCanvasStore((s) => s.closeInspector);
+  const showToast = useCanvasStore((s) => s.showToast);
   const resolvedTheme = useResolvedTheme();
 
   const [titleInput, setTitleInput] = useState(zone?.title ?? '');
@@ -54,10 +64,23 @@ export const ZoneInspectorContent: React.FC<{ zoneId: string }> = ({ zoneId }) =
 
   if (!zone) return null;
 
-  const surfaceStyle: SpatialZoneSurfaceStyle = zone.surfaceStyle ?? 'frosted_blur';
-  const hasCustomColor = zoneHasCustomSurfaceColors(zone);
-  const resolvedColors = resolveZoneColorsForTheme(zone, resolvedTheme);
-  const tintMeta = ZONE_TINT_OPTIONS.find((t) => t.id === zone.tint) ?? ZONE_TINT_OPTIONS[0];
+  const ownerProfile =
+    profiles.find((p) => p.id === zone.profileId) ??
+    profiles.find((p) => p.id === activeProfileId) ??
+    profiles[0];
+  const profileTheme = resolveProfileThemeSettings(ownerProfile, settings);
+  const zoneBinding = getEffectiveZoneBinding(zone);
+  const resolvedZone = resolveZoneAppearance(
+    zone,
+    resolvedTheme.colorScheme,
+    profileTheme,
+    settings.customThemes,
+    profileTheme.hasUnsavedThemeEdits ? profileTheme : null
+  );
+  const zonePreviewCss = buildElementSurfaceCss(resolvedZone, {
+    reduceTransparency,
+    includeShadow: true,
+  });
 
   const updateZone = (patch: Partial<SpatialZone>) => {
     void mutate({
@@ -77,18 +100,6 @@ export const ZoneInspectorContent: React.FC<{ zoneId: string }> = ({ zoneId }) =
       closeInspector();
     }
   };
-
-  const previewBg =
-    surfaceStyle === 'frosted_blur'
-      ? hasCustomColor
-        ? hexToRgba(resolvedColors.backgroundHex, resolvedTheme.isDark ? 0.22 : 0.24)
-        : `linear-gradient(180deg, rgba(255,255,255,${resolvedTheme.isDark ? 0.04 : 0.12}) 0%, transparent 45%), ${hexToRgba(
-            resolvedTheme.palette.panelSurfaceHex,
-            resolvedTheme.isDark ? 0.08 : 0.10
-          )}`
-      : hasCustomColor
-        ? resolvedColors.backgroundHex
-        : resolvedTheme.palette.panelSurfaceHex;
 
   return (
     <InspectorShell
@@ -120,75 +131,42 @@ export const ZoneInspectorContent: React.FC<{ zoneId: string }> = ({ zoneId }) =
         multilineDescription
       />
 
-      {/* 2. Surface Style, Accent Tint & Custom Light/Dark Colors */}
+      {/* 2. Unified Appearance, Theme Binding, Editable Blur Bar & Light/Dark Knobs */}
       <CollapsibleSection
         title="Appearance"
         iconName="Palette"
         expanded={appearanceExpanded}
         onToggle={() => setAppearanceExpanded((v) => !v)}
       >
-        {/* Surface Style + Live Preview */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
-              Surface Style
-            </span>
-            <div style={{ display: 'flex', gap: 5 }}>
-              {([
-                { id: 'frosted_blur', label: 'Frosted Blur' },
-                { id: 'clean_flat', label: 'Clean Flat' },
-              ] as const).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  className={`summon-btn${surfaceStyle === opt.id ? ' primary' : ''}`}
-                  style={{ padding: '4px 10px', fontSize: 12 }}
-                  onClick={() => updateZone({ surfaceStyle: opt.id })}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-            <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-              {surfaceStyle === 'frosted_blur'
-                ? 'Frosted translucent backdrop (default)'
-                : 'Crisp matte surface matching Lumen cards'}
-            </span>
-          </div>
-
-          {/* Live Zone Preview Tile */}
+        {/* Live Zone Preview Tile over Gradient Backdrop */}
+        <div
+          style={{
+            borderRadius: 10,
+            padding: 8,
+            background: resolvedTheme.isDark
+              ? 'linear-gradient(135deg, #1E293B, #312E81)'
+              : 'linear-gradient(135deg, #DBEAFE, #E0E7FF)',
+            display: 'flex',
+          }}
+        >
           <div
             style={{
-              width: 116,
-              height: 58,
-              borderRadius: 10,
-              padding: 4,
-              flexShrink: 0,
-              background: resolvedTheme.isDark
-                ? 'linear-gradient(135deg, #1E293B, #312E81)'
-                : 'linear-gradient(135deg, #DBEAFE, #E0E7FF)',
+              ...zonePreviewCss,
+              flex: 1,
+              padding: '8px 10px',
+              minHeight: 54,
               display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              gap: 3,
+              overflow: 'hidden',
             }}
           >
-            <div
-              style={{
-                flex: 1,
-                borderRadius: 7,
-                padding: '6px 8px',
-                background: previewBg,
-                backdropFilter: surfaceStyle === 'frosted_blur' ? 'blur(3px) saturate(1.04)' : 'none',
-                border: `1px solid rgba(${tintMeta.rgb}, 0.45)`,
-                color: hasCustomColor ? resolvedColors.foregroundHex : 'var(--text-primary)',
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'flex-start',
-                gap: 2,
-                overflow: 'hidden',
-              }}
-            >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
               <span
                 style={{
-                  fontSize: 10,
+                  fontFamily: resolvedZone.titleFontCss,
+                  fontSize: 12,
                   fontWeight: 700,
                   whiteSpace: 'nowrap',
                   overflow: 'hidden',
@@ -197,33 +175,99 @@ export const ZoneInspectorContent: React.FC<{ zoneId: string }> = ({ zoneId }) =
               >
                 {zone.title || 'Zone'}
               </span>
-              <span style={{ fontSize: 9, opacity: 0.72 }}>
-                {memberIds.length} {memberIds.length === 1 ? 'card' : 'cards'}
+              <span style={{ fontSize: 10, opacity: 0.78 }}>
+                {resolvedZone.hasLiveBlur
+                  ? `Blur ${Math.round(resolvedZone.blurIntensity * 100)}%`
+                  : 'Flat'}
               </span>
             </div>
+            <span style={{ fontFamily: resolvedZone.bodyFontCss, fontSize: 10.5, opacity: 0.76 }}>
+              {memberIds.length} {memberIds.length === 1 ? 'card' : 'cards'} · {resolvedZone.effectiveThemeName}
+            </span>
           </div>
         </div>
 
-        {/* Accent Tint Chips */}
+        {/* 3-State Binding Source Bar (Workspace Theme / Theme / Custom + Save as Theme) */}
+        <ElementAppearanceSourceBar
+          binding={zoneBinding}
+          resolved={resolvedZone}
+          profileTheme={profileTheme}
+          customThemes={settings.customThemes}
+          isZone={true}
+          onSelectWorkspaceTheme={() =>
+            updateZone({
+              appearance: { source: 'workspace' },
+              tint: 'neutral',
+              surfaceStyle: 'frosted_blur',
+              backgroundColorHex: null,
+              foregroundColorHex: null,
+              darkBackgroundColorHex: null,
+              darkForegroundColorHex: null,
+              colorPresetId: PRESET_THEME_DEFAULT.id,
+            })
+          }
+          onSelectThemeId={(themeId) =>
+            updateZone({
+              appearance: { source: 'theme', themeId },
+              tint: 'neutral',
+              surfaceStyle: 'frosted_blur',
+              backgroundColorHex: null,
+              foregroundColorHex: null,
+              darkBackgroundColorHex: null,
+              darkForegroundColorHex: null,
+              colorPresetId: PRESET_THEME_DEFAULT.id,
+            })
+          }
+          onSaveAsCustomTheme={(customTheme) => {
+            void mutate({ type: 'saveCustomTheme', theme: customTheme, applyToActiveProfile: false });
+            updateZone({
+              appearance: { source: 'theme', themeId: customTheme.id },
+              tint: 'neutral',
+              backgroundColorHex: null,
+              foregroundColorHex: null,
+              darkBackgroundColorHex: null,
+              darkForegroundColorHex: null,
+              colorPresetId: PRESET_THEME_DEFAULT.id,
+            });
+            showToast(`Saved “${customTheme.name}” to My Themes.`, 'info');
+          }}
+        />
+
+        {/* Quick Accent Tint Chips */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-          <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
-            Accent Tint
+          <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)' }}>
+            Quick Accent Tint
           </span>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
             {ZONE_TINT_OPTIONS.map((t) => {
               const selected = zone.tint === t.id;
               return (
                 <button
                   key={t.id}
                   type="button"
-                  onClick={() => updateZone({ tint: t.id })}
+                  onClick={() => {
+                    const next = buildMutatedCustomAppearance(resolvedZone, (draft) => {
+                      if (!draft.light) draft.light = {};
+                      if (!draft.dark) draft.dark = {};
+                      draft.light.accentColorHex = t.hex;
+                      draft.dark.accentColorHex = t.hex;
+                      draft.light.borderColorHex = t.hex;
+                      draft.dark.borderColorHex = t.hex;
+                    });
+                    updateZone({
+                      tint: t.id,
+                      appearance: next.appearance,
+                      surfaceStyle: next.legacyZoneSurfaceStyle,
+                      ...next.legacyColors,
+                    });
+                  }}
                   style={{
                     display: 'inline-flex',
                     alignItems: 'center',
-                    gap: 6,
-                    padding: '4px 9px',
+                    gap: 5,
+                    padding: '3px 8px',
                     borderRadius: 7,
-                    fontSize: 11.5,
+                    fontSize: 11,
                     fontWeight: 500,
                     background: selected ? `rgba(${t.rgb}, 0.18)` : 'var(--bg-subtle)',
                     border: selected ? '1.5px solid var(--accent)' : '1px solid var(--border)',
@@ -233,8 +277,8 @@ export const ZoneInspectorContent: React.FC<{ zoneId: string }> = ({ zoneId }) =
                 >
                   <span
                     style={{
-                      width: 9,
-                      height: 9,
+                      width: 8,
+                      height: 8,
                       borderRadius: '50%',
                       background: `rgb(${t.rgb})`,
                       flexShrink: 0,
@@ -247,13 +291,19 @@ export const ZoneInspectorContent: React.FC<{ zoneId: string }> = ({ zoneId }) =
           </div>
         </div>
 
-        {/* Shared Light/Dark Presets & Custom Surface Colors */}
-        <ElementColorAppearanceSection
-          colorPresetId={zone.colorPresetId}
-          resolvedColors={resolvedColors}
-          resolvedTheme={resolvedTheme}
-          clearCustomColorsOnThemeDefault
-          onPatchColors={(patch) => updateZone(patch)}
+        {/* Full Light & Dark Appearance Knobs with Always-Visible Editable Blur Bar */}
+        <AppearanceKnobsEditor
+          spec={resolvedZone.fullSpec}
+          defaultScheme={resolvedTheme.colorScheme}
+          isZone={true}
+          onMutateSpec={(mutator) => {
+            const next = buildMutatedCustomAppearance(resolvedZone, mutator);
+            updateZone({
+              appearance: next.appearance,
+              surfaceStyle: next.legacyZoneSurfaceStyle,
+              ...next.legacyColors,
+            });
+          }}
         />
       </CollapsibleSection>
 

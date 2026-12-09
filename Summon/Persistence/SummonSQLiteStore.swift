@@ -145,6 +145,7 @@ public final class SummonSQLiteStore {
                 dark_background_color_hex  TEXT,
                 dark_foreground_color_hex  TEXT,
                 color_preset_id            TEXT,
+                appearance_json            TEXT,
                 expanded_frame_json        TEXT NOT NULL,
                 collapsed_frame_json       TEXT NOT NULL,
                 is_minimized               INTEGER NOT NULL DEFAULT 0,
@@ -182,6 +183,7 @@ public final class SummonSQLiteStore {
                 dark_background_color_hex   TEXT,
                 dark_foreground_color_hex   TEXT,
                 color_preset_id             TEXT,
+                appearance_json             TEXT,
                 is_dedicated_visible        INTEGER NOT NULL DEFAULT 1,
                 has_been_displayed          INTEGER NOT NULL DEFAULT 1,
                 frame_json                  TEXT NOT NULL,
@@ -345,6 +347,7 @@ public final class SummonSQLiteStore {
                 dark_background_color_hex  TEXT,
                 dark_foreground_color_hex  TEXT,
                 color_preset_id            TEXT,
+                appearance_json            TEXT,
                 expanded_frame_json        TEXT NOT NULL,
                 collapsed_frame_json       TEXT NOT NULL,
                 is_minimized               INTEGER NOT NULL DEFAULT 0,
@@ -385,6 +388,7 @@ public final class SummonSQLiteStore {
         try ensureColumn("zones", "dark_background_color_hex", "TEXT")
         try ensureColumn("zones", "dark_foreground_color_hex", "TEXT")
         try ensureColumn("zones", "color_preset_id", "TEXT")
+        try ensureColumn("zones", "appearance_json", "TEXT")
         try ensureColumn("zones", "extra_fields_json", "TEXT NOT NULL DEFAULT '{}'")
         try ensureColumn("zones", "is_minimized", "INTEGER NOT NULL DEFAULT 0")
         try ensureColumn("zones", "minimized_card_ids_json", "TEXT NOT NULL DEFAULT '[]'")
@@ -392,6 +396,7 @@ public final class SummonSQLiteStore {
         try ensureColumn("cards", "type_payload_json", "TEXT NOT NULL DEFAULT '{}'")
         try ensureColumn("cards", "dark_background_color_hex", "TEXT")
         try ensureColumn("cards", "dark_foreground_color_hex", "TEXT")
+        try ensureColumn("cards", "appearance_json", "TEXT")
         try ensureColumn("local_device_state", "hold_to_peek_enabled", "INTEGER NOT NULL DEFAULT 1")
         try ensureColumn("local_device_state", "hold_to_peek_ms", "INTEGER NOT NULL DEFAULT 550")
         try ensureColumn("local_device_state", "peek_shortcuts_by_os_json", "TEXT NOT NULL DEFAULT '{}'")
@@ -471,7 +476,7 @@ public final class SummonSQLiteStore {
             SELECT id, profile_id, title, tint, expanded_frame_json, collapsed_frame_json,
                    is_minimized, minimized_card_ids_json, z_index, server_rev, field_timestamps_json, created_at_ms, updated_at_ms,
                    zone_description, surface_style, background_color_hex, foreground_color_hex,
-                   dark_background_color_hex, dark_foreground_color_hex, color_preset_id
+                   dark_background_color_hex, dark_foreground_color_hex, color_preset_id, appearance_json
             FROM zones
             ORDER BY z_index ASC, created_at_ms ASC;
             """) { stmt in
@@ -503,6 +508,7 @@ public final class SummonSQLiteStore {
             let darkBgHex = SQLiteDatabase.columnString(stmt, index: 17)
             let darkFgHex = SQLiteDatabase.columnString(stmt, index: 18)
             let colorPresetId = SQLiteDatabase.columnString(stmt, index: 19)
+            let appearance = SQLiteDatabase.columnString(stmt, index: 20).flatMap { try? decodeJSON(ElementAppearanceConfig.self, from: $0) }
 
             zoneSyncMeta[id] = SyncEntityMeta(syncEnabled: true, serverRev: serverRev, fieldTimestampsMs: fieldTs)
 
@@ -518,6 +524,7 @@ public final class SummonSQLiteStore {
                 darkBackgroundColorHex: darkBgHex,
                 darkForegroundColorHex: darkFgHex,
                 colorPresetId: colorPresetId,
+                appearance: appearance,
                 expandedFrame: expandedFrame,
                 collapsedFrame: collapsedFrame,
                 isMinimized: isMinimized,
@@ -537,7 +544,7 @@ public final class SummonSQLiteStore {
                    background_color_hex, foreground_color_hex, color_preset_id,
                    is_dedicated_visible, has_been_displayed, frame_json, z_index,
                    sync_mode, server_rev, field_timestamps_json, created_at_ms, updated_at_ms,
-                   dark_background_color_hex, dark_foreground_color_hex
+                   dark_background_color_hex, dark_foreground_color_hex, appearance_json
             FROM cards;
             """) { stmt in
             let id = UUID(uuidString: SQLiteDatabase.columnString(stmt, index: 0) ?? "") ?? UUID()
@@ -586,6 +593,7 @@ public final class SummonSQLiteStore {
             let updatedMs = SQLiteDatabase.columnInt64(stmt, index: 29) ?? createdMs
             let darkBgHex = SQLiteDatabase.columnString(stmt, index: 30)
             let darkFgHex = SQLiteDatabase.columnString(stmt, index: 31)
+            let appearance = SQLiteDatabase.columnString(stmt, index: 32).flatMap { try? decodeJSON(ElementAppearanceConfig.self, from: $0) }
 
             cardSyncMeta[id] = SyncEntityMeta(
                 syncEnabled: syncModeStr != CardSyncMode.localOnly.rawValue,
@@ -615,6 +623,7 @@ public final class SummonSQLiteStore {
                 darkBackgroundColorHex: darkBgHex,
                 darkForegroundColorHex: darkFgHex,
                 colorPresetId: colorPreset,
+                appearance: appearance,
                 isDedicatedVisible: isDedicated,
                 hasBeenDisplayedOnCanvas: hasDisplayed,
                 frame: frame,
@@ -1402,13 +1411,15 @@ public final class SummonSQLiteStore {
     }
 
     private func upsertZone(_ zone: SpatialZone, meta: SyncEntityMeta) throws {
+        let appearanceJSON: SQLiteValue = try zone.appearance.map { .text(try encodeJSONString($0)) } ?? .null
         try db.execute("""
             INSERT INTO zones (
                 id, profile_id, title, zone_description, tint, surface_style,
                 background_color_hex, foreground_color_hex, dark_background_color_hex, dark_foreground_color_hex, color_preset_id,
+                appearance_json,
                 expanded_frame_json, collapsed_frame_json,
                 is_minimized, minimized_card_ids_json, z_index, server_rev, field_timestamps_json, created_at_ms, updated_at_ms
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 profile_id = excluded.profile_id,
                 title = excluded.title,
@@ -1420,6 +1431,7 @@ public final class SummonSQLiteStore {
                 dark_background_color_hex = excluded.dark_background_color_hex,
                 dark_foreground_color_hex = excluded.dark_foreground_color_hex,
                 color_preset_id = excluded.color_preset_id,
+                appearance_json = excluded.appearance_json,
                 expanded_frame_json = excluded.expanded_frame_json,
                 collapsed_frame_json = excluded.collapsed_frame_json,
                 is_minimized = excluded.is_minimized,
@@ -1440,6 +1452,7 @@ public final class SummonSQLiteStore {
             zone.darkBackgroundColorHex.map(SQLiteValue.text) ?? .null,
             zone.darkForegroundColorHex.map(SQLiteValue.text) ?? .null,
             zone.colorPresetId.map(SQLiteValue.text) ?? .null,
+            appearanceJSON,
             .text(try encodeJSONString(zone.expandedFrame)),
             .text(try encodeJSONString(zone.collapsedFrame)),
             .integer(zone.isMinimized ? 1 : 0),
@@ -1454,6 +1467,7 @@ public final class SummonSQLiteStore {
 
     private func upsertCard(_ card: Card, meta: SyncEntityMeta) throws {
         let browserFrameJSON: SQLiteValue = try card.browserExpandedFrame.map { .text(try encodeJSONString($0)) } ?? .null
+        let appearanceJSON: SQLiteValue = try card.appearance.map { .text(try encodeJSONString($0)) } ?? .null
         let typePayloadJSON = card.typePayload.encodeToJSONString(using: encoder)
         try db.execute("""
             INSERT INTO cards (
@@ -1464,8 +1478,8 @@ public final class SummonSQLiteStore {
                 background_color_hex, foreground_color_hex, color_preset_id,
                 is_dedicated_visible, has_been_displayed, frame_json, z_index,
                 sync_mode, server_rev, field_timestamps_json, created_at_ms, updated_at_ms,
-                dark_background_color_hex, dark_foreground_color_hex
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                dark_background_color_hex, dark_foreground_color_hex, appearance_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 profile_id = excluded.profile_id,
                 card_type = excluded.card_type,
@@ -1489,6 +1503,7 @@ public final class SummonSQLiteStore {
                 dark_background_color_hex = excluded.dark_background_color_hex,
                 dark_foreground_color_hex = excluded.dark_foreground_color_hex,
                 color_preset_id = excluded.color_preset_id,
+                appearance_json = excluded.appearance_json,
                 is_dedicated_visible = excluded.is_dedicated_visible,
                 has_been_displayed = excluded.has_been_displayed,
                 frame_json = excluded.frame_json,
@@ -1529,7 +1544,8 @@ public final class SummonSQLiteStore {
             .integer(Self.ms(from: card.createdAt)),
             .integer(Self.ms(from: card.updatedAt)),
             card.darkBackgroundColorHex.map(SQLiteValue.text) ?? .null,
-            card.darkForegroundColorHex.map(SQLiteValue.text) ?? .null
+            card.darkForegroundColorHex.map(SQLiteValue.text) ?? .null,
+            appearanceJSON
         ])
     }
 

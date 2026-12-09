@@ -78,67 +78,112 @@ extension CanvasStore {
     }
 
     public func updateZoneTint(zoneId: UUID, tint: SpatialZoneTint) {
-        mutateZone(zoneId, changedFields: ["tint"]) { zone in
-            zone.tint = tint
+        guard zonesById[zoneId] != nil else { return }
+        if tint == .neutral {
+            mutateZone(zoneId, changedFields: ["tint", "appearance"]) { zone in
+                zone.tint = .neutral
+                if var spec = zone.appearance?.customStyle {
+                    let base = resolvedAppTheme(forProfileId: zone.profileId)
+                    spec.light.borderColorHex = base.light.borderHex
+                    spec.dark.borderColorHex = base.dark.borderHex
+                    spec.light.accentColorHex = base.light.iconAccentHex
+                    spec.dark.accentColorHex = base.dark.iconAccentHex
+                    zone.appearance = .custom(spec)
+                }
+            }
+            return
+        }
+        mutateZoneCustomAppearance(zoneId: zoneId) { spec in
+            spec.light.accentColorHex = tint.accentHex
+            spec.dark.accentColorHex = tint.accentHex
+            spec.light.borderColorHex = tint.accentHex
+            spec.dark.borderColorHex = tint.accentHex
+        }
+        if var updated = zonesById[zoneId], updated.tint != tint {
+            updated.tint = tint
+            upsertZone(updated, changedFields: ["tint"])
         }
     }
 
     public func updateZoneSurfaceStyle(zoneId: UUID, style: SpatialZoneSurfaceStyle) {
-        mutateZone(zoneId, changedFields: ["appearance"]) { zone in
-            zone.surfaceStyle = style
+        mutateZoneCustomAppearance(zoneId: zoneId) { spec in
+            switch style {
+            case .frostedBlur:
+                spec.blurStyle = (spec.blurStyle == nil || spec.blurStyle == BackdropBlurStyle.none) ? ElementAppearanceResolver.defaultZoneBlurStyle : spec.blurStyle
+                if (spec.blurIntensity ?? 0) < 0.02 {
+                    spec.blurIntensity = ElementAppearanceResolver.defaultZoneBlurIntensity
+                }
+                spec.materialStyle = .frostedGlass
+                if (spec.light.backgroundOpacity ?? 1.0) > 0.45 {
+                    spec.light.backgroundOpacity = ElementAppearanceResolver.defaultZoneLightOpacity
+                }
+                if (spec.dark.backgroundOpacity ?? 1.0) > 0.45 {
+                    spec.dark.backgroundOpacity = ElementAppearanceResolver.defaultZoneDarkOpacity
+                }
+            case .cleanFlat:
+                spec.blurStyle = BackdropBlurStyle.none
+                spec.blurIntensity = 0.0
+                spec.materialStyle = .cleanFlat
+                if (spec.light.backgroundOpacity ?? 0.06) < 0.40 {
+                    spec.light.backgroundOpacity = 0.62
+                }
+                if (spec.dark.backgroundOpacity ?? 0.05) < 0.40 {
+                    spec.dark.backgroundOpacity = 0.48
+                }
+            }
         }
     }
 
     public func applyZoneColorPreset(zoneId: UUID, preset: CardColorPreset) {
-        mutateZone(zoneId, changedFields: ["appearance"]) { zone in
-            if preset.id == ColorPalette.themeDefault.id {
-                zone.backgroundColorHex = nil
-                zone.foregroundColorHex = nil
-                zone.darkBackgroundColorHex = nil
-                zone.darkForegroundColorHex = nil
-                zone.colorPresetId = ColorPalette.themeDefault.id
-            } else {
-                zone.surfaceColors.applyPreset(preset)
+        if preset.id == ColorPalette.themeDefault.id {
+            setZoneAppearanceSource(zoneId: zoneId, source: .workspace)
+            return
+        }
+        mutateZoneCustomAppearance(zoneId: zoneId) { spec in
+            spec.light.backgroundColorHex = ColorPalette.normalizeHex(preset.backgroundHex)
+            spec.light.foregroundColorHex = ColorPalette.normalizeHex(preset.foregroundHex)
+            spec.dark.backgroundColorHex = ColorPalette.normalizeHex(preset.darkBackgroundHex)
+            spec.dark.foregroundColorHex = ColorPalette.normalizeHex(preset.darkForegroundHex)
+            if (spec.light.backgroundOpacity ?? 0.06) < 0.14 {
+                spec.light.backgroundOpacity = 0.16
+            }
+            if (spec.dark.backgroundOpacity ?? 0.05) < 0.12 {
+                spec.dark.backgroundOpacity = 0.14
             }
         }
     }
 
     public func setZoneBackgroundColor(zoneId: UUID, hex: String) {
-        let themeLightFg = zonesById[zoneId].map { resolvedAppTheme(forProfileId: $0.profileId).light.textPrimaryHex }
-            ?? activeTheme.light.textPrimaryHex
-        mutateZone(zoneId, changedFields: ["appearance"]) { zone in
-            zone.surfaceColors.setLightBackground(hex, defaultLightForegroundHex: themeLightFg)
+        let normalized = ColorPalette.normalizeHex(hex)
+        mutateZoneCustomAppearance(zoneId: zoneId) { spec in
+            spec.light.backgroundColorHex = normalized
+            if (spec.light.backgroundOpacity ?? 0.06) < 0.14 {
+                spec.light.backgroundOpacity = 0.16
+            }
         }
     }
 
     public func setZoneForegroundColor(zoneId: UUID, hex: String) {
-        let themeLightBg = zonesById[zoneId].map { resolvedAppTheme(forProfileId: $0.profileId).light.panelSurfaceHex }
-            ?? activeTheme.light.panelSurfaceHex
-        mutateZone(zoneId, changedFields: ["appearance"]) { zone in
-            zone.surfaceColors.setLightForeground(hex, defaultLightBackgroundHex: themeLightBg)
+        let normalized = ColorPalette.normalizeHex(hex)
+        mutateZoneCustomAppearance(zoneId: zoneId) { spec in
+            spec.light.foregroundColorHex = normalized
         }
     }
 
     public func setZoneDarkBackgroundColor(zoneId: UUID, hex: String) {
-        let zoneTheme = zonesById[zoneId].map { resolvedAppTheme(forProfileId: $0.profileId) } ?? activeTheme
-        mutateZone(zoneId, changedFields: ["appearance"]) { zone in
-            zone.surfaceColors.setDarkBackground(
-                hex,
-                defaultLightBackgroundHex: zoneTheme.light.panelSurfaceHex,
-                defaultLightForegroundHex: zoneTheme.light.textPrimaryHex
-            )
+        let normalized = ColorPalette.normalizeHex(hex)
+        mutateZoneCustomAppearance(zoneId: zoneId) { spec in
+            spec.dark.backgroundColorHex = normalized
+            if (spec.dark.backgroundOpacity ?? 0.05) < 0.12 {
+                spec.dark.backgroundOpacity = 0.14
+            }
         }
     }
 
     public func setZoneDarkForegroundColor(zoneId: UUID, hex: String) {
-        let zoneTheme = zonesById[zoneId].map { resolvedAppTheme(forProfileId: $0.profileId) } ?? activeTheme
-        mutateZone(zoneId, changedFields: ["appearance"]) { zone in
-            zone.surfaceColors.setDarkForeground(
-                hex,
-                defaultLightBackgroundHex: zoneTheme.light.panelSurfaceHex,
-                defaultLightForegroundHex: zoneTheme.light.textPrimaryHex,
-                defaultDarkBackgroundHex: zoneTheme.dark.panelSurfaceHex
-            )
+        let normalized = ColorPalette.normalizeHex(hex)
+        mutateZoneCustomAppearance(zoneId: zoneId) { spec in
+            spec.dark.foregroundColorHex = normalized
         }
     }
 

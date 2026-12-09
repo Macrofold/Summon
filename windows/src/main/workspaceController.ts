@@ -103,7 +103,8 @@ function computeChangedZoneFieldGroups(prev: SpatialZone | undefined, next: Spat
     (prev.foregroundColorHex ?? null) !== (next.foregroundColorHex ?? null) ||
     (prev.darkBackgroundColorHex ?? null) !== (next.darkBackgroundColorHex ?? null) ||
     (prev.darkForegroundColorHex ?? null) !== (next.darkForegroundColorHex ?? null) ||
-    (prev.colorPresetId ?? null) !== (next.colorPresetId ?? null)
+    (prev.colorPresetId ?? null) !== (next.colorPresetId ?? null) ||
+    JSON.stringify(prev.appearance ?? null) !== JSON.stringify(next.appearance ?? null)
   ) {
     changed.push('appearance');
   }
@@ -460,7 +461,7 @@ export class WorkspaceController {
       case 'updateProfileTheme':
         return this.updateProfileTheme(cmd.profileId ?? this.activeProfileId, cmd.patch);
       case 'saveCustomTheme':
-        return this.saveCustomTheme(cmd.theme);
+        return this.saveCustomTheme(cmd.theme, cmd.applyToActiveProfile ?? true);
       case 'renameCustomTheme':
         return this.renameCustomTheme(cmd.themeId, cmd.name);
       case 'duplicateCustomTheme':
@@ -950,6 +951,7 @@ export class WorkspaceController {
       darkBackgroundColorHex: resolvedDarkBg,
       darkForegroundColorHex: resolvedDarkFg,
       colorPresetId: patchColorPresetId,
+      appearance: initialPatch?.appearance ?? null,
       isDedicatedVisible: initialPatch?.isDedicatedVisible ?? true,
       hasBeenDisplayedOnCanvas: initialPatch?.hasBeenDisplayedOnCanvas ?? true,
       frame: initialPatch?.frame ?? frame,
@@ -1432,7 +1434,7 @@ export class WorkspaceController {
     return { ok: true };
   }
 
-  private saveCustomTheme(theme: CustomTheme): WorkspaceMutationResult {
+  private saveCustomTheme(theme: CustomTheme, applyToActiveProfile = true): WorkspaceMutationResult {
     const idx = this.portableSettings.customThemes.findIndex((t) => t.id === theme.id);
     const clean: CustomTheme = {
       ...theme,
@@ -1461,7 +1463,10 @@ export class WorkspaceController {
     const updatedProfiles: Profile[] = [];
     this.profiles = this.profiles.map((p) => {
       const current = resolveProfileThemeSettings(p, this.portableSettings);
-      if (p.id === this.activeProfileId || (current.themeId === clean.id && !current.hasUnsavedThemeEdits)) {
+      if (
+        (applyToActiveProfile && p.id === this.activeProfileId) ||
+        (current.themeId === clean.id && !current.hasUnsavedThemeEdits)
+      ) {
         const nextProfile: Profile = {
           ...p,
           themeSettings: { ...refreshedTheme, themeOverrides: { ...refreshedTheme.themeOverrides } },
@@ -1575,6 +1580,32 @@ export class WorkspaceController {
       return p;
     });
 
+    const now = formatIso8601UtcSeconds();
+    const updatedCards: Card[] = [];
+    for (const card of Object.values(this.cardsById)) {
+      if (card.appearance?.source === 'theme' && card.appearance.themeId === themeId) {
+        const nextCard: Card = {
+          ...card,
+          appearance: { source: 'theme', themeId: fallbackBase },
+          updatedAt: now,
+        };
+        this.cardsById[card.id] = nextCard;
+        updatedCards.push(nextCard);
+      }
+    }
+    const updatedZones: SpatialZone[] = [];
+    for (const zone of Object.values(this.zonesById)) {
+      if (zone.appearance?.source === 'theme' && zone.appearance.themeId === themeId) {
+        const nextZone: SpatialZone = {
+          ...zone,
+          appearance: { source: 'theme', themeId: fallbackBase },
+          updatedAt: now,
+        };
+        this.zonesById[zone.id] = nextZone;
+        updatedZones.push(nextZone);
+      }
+    }
+
     if (this.sqlite) {
       this.sqlite.runInTransaction(() => {
         const rev = this.sqlite!.getCustomThemeServerRev(themeId);
@@ -1592,6 +1623,28 @@ export class WorkspaceController {
             this.sqlite!.getProfileServerRev(p.id)
           );
         }
+        for (const c of updatedCards) {
+          this.sqlite!.upsertCardRow(c);
+          this.enqueueSyncMutation(
+            'card',
+            c.id,
+            'upsert',
+            ['appearance'],
+            c,
+            this.sqlite!.getCardServerRev(c.id)
+          );
+        }
+        for (const z of updatedZones) {
+          this.sqlite!.upsertZoneRow(z);
+          this.enqueueSyncMutation(
+            'zone',
+            z.id,
+            'upsert',
+            ['appearance'],
+            z,
+            this.sqlite!.getZoneServerRev(z.id)
+          );
+        }
       });
     } else {
       this.markDirty({ portable: true });
@@ -1599,6 +1652,12 @@ export class WorkspaceController {
     this.emitDelta({ kind: 'portableSettingsUpdated', settings: this.portableSettings });
     for (const p of updatedProfiles) {
       this.emitDelta({ kind: 'profileUpserted', profile: p });
+    }
+    for (const c of updatedCards) {
+      this.emitDelta({ kind: 'cardUpserted', card: c });
+    }
+    for (const z of updatedZones) {
+      this.emitDelta({ kind: 'zoneUpserted', zone: z });
     }
     return { ok: true };
   }
@@ -2882,7 +2941,8 @@ function detectChangedCardFieldGroups(
     patch.foregroundColorHex !== undefined ||
     patch.darkBackgroundColorHex !== undefined ||
     patch.darkForegroundColorHex !== undefined ||
-    patch.colorPresetId !== undefined
+    patch.colorPresetId !== undefined ||
+    patch.appearance !== undefined
   ) {
     groups.add('appearance');
   }

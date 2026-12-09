@@ -2,10 +2,20 @@
 // `ElementIdentitySection`, `CollapsibleSection`, and `ElementColorAppearanceSection` hierarchy.
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { resolveCardColorsForTheme } from '../../shared/themes';
+import { PRESET_THEME_DEFAULT } from '../../shared/colorPalette';
+import {
+  buildElementSurfaceCss,
+  getEffectiveCardBinding,
+  resolveCardAppearance,
+} from '../../shared/elementAppearance';
 import { ResolvedTerminalConfigResponse } from '../../shared/ipcContract';
 import { AvailableShellInfo, normalizeForStorage } from '../../shared/terminalPathNormalizer';
-import { CARD_TYPE_META, LabelMode, cardDisplayTitle } from '../../shared/types';
+import {
+  CARD_TYPE_META,
+  LabelMode,
+  cardDisplayTitle,
+  resolveProfileThemeSettings,
+} from '../../shared/types';
 import { IconGlyph, SymbolPicker } from '../components/IconGlyph';
 import { CardVersionHistoryList } from '../components/SyncAndHistoryViews';
 import { getSortedBacklinksForCard, useCanvasStore } from '../store/useCanvasStore';
@@ -13,10 +23,14 @@ import { useResolvedTheme } from '../theme/ThemeProvider';
 import { SnippetEditor } from './SnippetEditor';
 import { WorkbenchCardEditorPanel } from './cards/WorkbenchCardEditorPanel';
 import { AICardEditorPanel, TokenMetricsFooter } from './ai/AICardEditorPanel';
+import {
+  AppearanceKnobsEditor,
+  ElementAppearanceSourceBar,
+  buildMutatedCustomAppearance,
+} from './inspector/ElementAppearanceEditorSection';
 import { InspectorShell } from './inspector/InspectorShell';
 import {
   CollapsibleSection,
-  ElementColorAppearanceSection,
   ElementIdentitySection,
 } from './inspector/InspectorSections';
 
@@ -31,6 +45,10 @@ export const CardEditorModal: React.FC = () => {
   );
   const editorBackStack = useCanvasStore((s) => s.editorBackStack);
   const restoreCaretPos = useCanvasStore((s) => s.editorRestoreCaretPos);
+  const settings = useCanvasStore((s) => s.settings);
+  const profiles = useCanvasStore((s) => s.profiles);
+  const activeProfileId = useCanvasStore((s) => s.activeProfileId);
+  const reduceTransparency = useCanvasStore((s) => s.reduceTransparency);
 
   const mutate = useCanvasStore((s) => s.mutate);
   const closeInspector = useCanvasStore((s) => s.closeInspector);
@@ -134,7 +152,23 @@ export const CardEditorModal: React.FC = () => {
 
   if (!editingCardId || !card) return null;
 
-  const resolvedColors = resolveCardColorsForTheme(card, resolvedTheme);
+  const ownerProfile =
+    profiles.find((p) => p.id === card.profileId) ??
+    profiles.find((p) => p.id === activeProfileId) ??
+    profiles[0];
+  const profileTheme = resolveProfileThemeSettings(ownerProfile, settings);
+  const cardBinding = getEffectiveCardBinding(card);
+  const resolvedCardAppearance = resolveCardAppearance(
+    card,
+    resolvedTheme.colorScheme,
+    profileTheme,
+    settings.customThemes,
+    profileTheme.hasUnsavedThemeEdits ? profileTheme : null
+  );
+  const cardPreviewCss = buildElementSurfaceCss(resolvedCardAppearance, {
+    reduceTransparency,
+    includeShadow: true,
+  });
 
   const handleTitleChange = (val: string) => {
     setTitleInput(val);
@@ -585,13 +619,122 @@ export const CardEditorModal: React.FC = () => {
           </div>
         )}
 
-      {/* Visual Label & Colors Section (collapsed by default so editing stays calm & focused) */}
+      {/* Visual Appearance, Theme Binding, Label & Full Light/Dark Knobs */}
       <CollapsibleSection
-        title="Appearance (Label & Colors)"
+        title="Appearance"
         iconName="Palette"
         expanded={appearanceExpanded}
         onToggle={() => setAppearanceExpanded((o) => !o)}
       >
+        {/* Live Card Surface Preview */}
+        <div
+          style={{
+            borderRadius: 10,
+            padding: 8,
+            background: resolvedTheme.isDark
+              ? 'linear-gradient(135deg, #1E293B, #312E81)'
+              : 'linear-gradient(135deg, #DBEAFE, #E0E7FF)',
+            display: 'flex',
+            justifyContent: 'center',
+          }}
+        >
+          <div
+            style={{
+              ...cardPreviewCss,
+              width: '100%',
+              maxWidth: 240,
+              padding: '8px 10px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 3,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 10, opacity: 0.8 }}>
+              <IconGlyph
+                symbolName={CARD_TYPE_META[card.cardType].badgeIconName}
+                fallbackCardType={card.cardType}
+                size={11}
+                style={{ color: resolvedCardAppearance.accentColorHex }}
+              />
+              <span style={{ fontWeight: 700, letterSpacing: '0.05em', textTransform: 'uppercase' }}>
+                {CARD_TYPE_META[card.cardType].displayName}
+              </span>
+            </div>
+            <div
+              style={{
+                fontFamily: resolvedCardAppearance.titleFontCss,
+                fontWeight: 600,
+                fontSize: 13,
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
+              {cardDisplayTitle(card)}
+            </div>
+            <div style={{ fontFamily: resolvedCardAppearance.bodyFontCss, fontSize: 10.5, opacity: 0.72 }}>
+              {resolvedCardAppearance.effectiveThemeName}
+              {resolvedCardAppearance.hasLiveBlur
+                ? ` · Blur ${Math.round(resolvedCardAppearance.blurIntensity * 100)}%`
+                : ''}
+            </div>
+          </div>
+        </div>
+
+        {/* 3-State Binding Source Bar (Workspace Theme / Theme / Custom + Save as Theme) */}
+        <ElementAppearanceSourceBar
+          binding={cardBinding}
+          resolved={resolvedCardAppearance}
+          profileTheme={profileTheme}
+          customThemes={settings.customThemes}
+          isZone={false}
+          onSelectWorkspaceTheme={() =>
+            void mutate({
+              type: 'updateCard',
+              cardId: card.id,
+              patch: {
+                appearance: { source: 'workspace' },
+                backgroundColorHex: PRESET_THEME_DEFAULT.backgroundHex,
+                foregroundColorHex: PRESET_THEME_DEFAULT.foregroundHex,
+                darkBackgroundColorHex: null,
+                darkForegroundColorHex: null,
+                colorPresetId: PRESET_THEME_DEFAULT.id,
+              },
+            })
+          }
+          onSelectThemeId={(themeId) =>
+            void mutate({
+              type: 'updateCard',
+              cardId: card.id,
+              patch: {
+                appearance: { source: 'theme', themeId },
+                backgroundColorHex: PRESET_THEME_DEFAULT.backgroundHex,
+                foregroundColorHex: PRESET_THEME_DEFAULT.foregroundHex,
+                darkBackgroundColorHex: null,
+                darkForegroundColorHex: null,
+                colorPresetId: PRESET_THEME_DEFAULT.id,
+              },
+            })
+          }
+          onSaveAsCustomTheme={(customTheme) => {
+            void mutate({ type: 'saveCustomTheme', theme: customTheme, applyToActiveProfile: false });
+            void mutate({
+              type: 'updateCard',
+              cardId: card.id,
+              patch: {
+                appearance: { source: 'theme', themeId: customTheme.id },
+                backgroundColorHex: PRESET_THEME_DEFAULT.backgroundHex,
+                foregroundColorHex: PRESET_THEME_DEFAULT.foregroundHex,
+                darkBackgroundColorHex: null,
+                darkForegroundColorHex: null,
+                colorPresetId: PRESET_THEME_DEFAULT.id,
+              },
+            });
+            showToast(`Saved “${customTheme.name}” to My Themes.`, 'info');
+          }}
+        />
+
+        {/* Label Mode (Text / Icon / Image) */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
           <div style={{ display: 'flex', gap: 5 }}>
             {(['text', 'icon', 'image'] as LabelMode[]).map((mode) => (
@@ -678,19 +821,21 @@ export const CardEditorModal: React.FC = () => {
           </div>
         )}
 
-        {/* Shared Curated Light/Dark Color Presets & Pickers */}
-        <ElementColorAppearanceSection
-          colorPresetId={card.colorPresetId}
-          resolvedColors={resolvedColors}
-          resolvedTheme={resolvedTheme}
-          onPatchColors={(patch) => {
-            const cardPatch: Partial<typeof card> = {};
-            if (typeof patch.backgroundColorHex === 'string') cardPatch.backgroundColorHex = patch.backgroundColorHex;
-            if (typeof patch.foregroundColorHex === 'string') cardPatch.foregroundColorHex = patch.foregroundColorHex;
-            if (patch.darkBackgroundColorHex !== undefined) cardPatch.darkBackgroundColorHex = patch.darkBackgroundColorHex;
-            if (patch.darkForegroundColorHex !== undefined) cardPatch.darkForegroundColorHex = patch.darkForegroundColorHex;
-            if (patch.colorPresetId !== undefined) cardPatch.colorPresetId = patch.colorPresetId;
-            void mutate({ type: 'updateCard', cardId: card.id, patch: cardPatch });
+        {/* Full Light & Dark Independent Appearance Knobs */}
+        <AppearanceKnobsEditor
+          spec={resolvedCardAppearance.fullSpec}
+          defaultScheme={resolvedTheme.colorScheme}
+          isZone={false}
+          onMutateSpec={(mutator) => {
+            const next = buildMutatedCustomAppearance(resolvedCardAppearance, mutator);
+            void mutate({
+              type: 'updateCard',
+              cardId: card.id,
+              patch: {
+                appearance: next.appearance,
+                ...next.legacyColors,
+              },
+            });
           }}
         />
       </CollapsibleSection>

@@ -108,7 +108,7 @@ When a Snippet card is copied (via clicking the dedicated canvas card, clicking 
    - Summon fades out smoothly (`75 ms` when Auto-Paste is active; `125 ms` for copy-only; `0 ms` under Reduce Motion) and restores focus to the previously active application.
 2. **Auto-Paste Behavior:**
    - **macOS App Store Edition:** Always copy-only (user presses `⌘V` manually).
-   - **macOS Direct Edition:** When **Settings → General → Auto-Paste** is ON and macOS Accessibility permission is granted, dispatches `⌘V` into the restored app. If Accessibility permission is missing, still copies cleanly and displays the amber **Enable Auto-Paste** pill in the overlay HUD.
+   - **macOS Direct Edition:** When **Settings → General → Auto-Paste** is ON and macOS Accessibility permission is granted, dispatches `⌘V` into the restored app. If Accessibility permission is missing, Summon copies cleanly without triggering macOS's Accessibility permission prompt; Accessibility setup is strictly opt-in via the amber **Enable Auto-Paste** pill in the overlay HUD or **Settings → General → Auto-Paste**.
    - **Windows Direct Edition:** When **Settings → General → Auto-Paste** is ON (default), dispatches `Ctrl+V` into the restored window. If the target window is running elevated as Administrator (UIPI restriction), still copies cleanly, restores focus, and shows the non-activating elevated-window fallback toast.
    - **Copy Without Auto-Paste Modifier:** Holding `Option` while clicking a Snippet card on macOS (or `Alt+Click` on Windows) copies the resolved text to the clipboard and dismisses normally **without** dispatching Auto-Paste—useful when preparing a snippet before navigating to a target field.
 

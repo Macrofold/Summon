@@ -221,6 +221,72 @@ export interface SurfaceColorAppearance {
   colorPresetId?: string | null;
 }
 
+export type ElementAppearanceSource = 'workspace' | 'theme' | 'custom';
+
+export type CardFrameStyle =
+  | 'standard'
+  | 'spectralRim'
+  | 'cutMetal'
+  | 'boundLeaf'
+  | 'ticketMark'
+  | 'draftingSheet'
+  | 'photoMount'
+  | 'keycapBevel'
+  | 'decoDouble'
+  | 'steppedShell'
+  | 'recessedBay'
+  | 'inkedHalftone'
+  | 'seaGlass';
+
+export type SurfaceBorderStyle = 'solid' | 'dashed' | 'double' | 'accentRail' | 'none';
+
+export type SurfaceShadowStyle = 'ambient' | 'none' | 'crispOffset' | 'elevated';
+
+export type SurfaceFontFamily =
+  | 'geist'
+  | 'geist-mono'
+  | 'space-grotesk'
+  | 'fraunces'
+  | 'nunito'
+  | 'jetbrains-mono'
+  | 'unbounded'
+  | 'syne'
+  | 'instrument-sans'
+  | 'newsreader'
+  | 'crimson-pro'
+  | 'cinzel';
+
+export interface SurfaceModeAppearance {
+  backgroundColorHex?: string | null;
+  backgroundOpacity?: number | null;
+  foregroundColorHex?: string | null;
+  accentColorHex?: string | null;
+  borderColorHex?: string | null;
+}
+
+export interface ComponentAppearanceSpec {
+  light?: SurfaceModeAppearance;
+  dark?: SurfaceModeAppearance;
+  materialStyle?: ThemeMaterialStyle | null;
+  frameStyle?: CardFrameStyle | null;
+  blurStyle?: BackdropBlurStyle | null;
+  blurIntensity?: number | null;
+  borderStyle?: SurfaceBorderStyle | null;
+  borderWidth?: number | null;
+  cornerRadius?: number | null;
+  shadowStyle?: SurfaceShadowStyle | null;
+  titleFontStyle?: ThemeFontStyle | null;
+  titleFontFamily?: string | null;
+  bodyFontStyle?: ThemeFontStyle | null;
+  bodyFontFamily?: string | null;
+}
+
+export interface ElementAppearanceConfig {
+  source: ElementAppearanceSource;
+  themeId?: string | null;
+  customStyle?: ComponentAppearanceSpec | null;
+}
+
 export interface SpatialZone extends SurfaceColorAppearance {
   id: string;
   profileId: string;
@@ -228,6 +294,7 @@ export interface SpatialZone extends SurfaceColorAppearance {
   zoneDescription?: string;
   tint: SpatialZoneTint;
   surfaceStyle?: SpatialZoneSurfaceStyle;
+  appearance?: ElementAppearanceConfig | null;
   expandedFrame: StoredRect;
   collapsedFrame: StoredRect;
   isMinimized: boolean;
@@ -428,6 +495,7 @@ export interface Card {
   darkBackgroundColorHex?: string | null;
   darkForegroundColorHex?: string | null;
   colorPresetId: string | null;
+  appearance?: ElementAppearanceConfig | null;
 
   isDedicatedVisible: boolean;
   hasBeenDisplayedOnCanvas: boolean;
@@ -517,6 +585,8 @@ export interface ThemeOverrides {
   darkBackdropScrimHex?: string | null;
   cardCornerRadius?: number | null;
   titleFontStyle?: ThemeFontStyle | null;
+  cardDefaults?: ComponentAppearanceSpec | null;
+  zoneDefaults?: ComponentAppearanceSpec | null;
   _unknownFields?: Record<string, unknown>;
 }
 
@@ -943,6 +1013,18 @@ const VALID_SURFACE_EFFECTS = new Set<string>([
 ]);
 const VALID_TEXT_SCALES = new Set<string>(['standard', 'large', 'extraLarge']);
 const VALID_ZONE_TINTS = new Set<string>(['neutral', 'slate', 'blue', 'teal', 'green', 'amber', 'rose', 'violet']);
+const VALID_APPEARANCE_SOURCES = new Set<string>(['workspace', 'theme', 'custom']);
+const VALID_CARD_FRAME_STYLES = new Set<string>([
+  'standard', 'spectralRim', 'cutMetal', 'boundLeaf', 'ticketMark',
+  'draftingSheet', 'photoMount', 'keycapBevel', 'decoDouble',
+  'steppedShell', 'recessedBay', 'inkedHalftone', 'seaGlass',
+]);
+const VALID_BORDER_STYLES = new Set<string>(['solid', 'dashed', 'double', 'accentRail', 'none']);
+const VALID_SHADOW_STYLES = new Set<string>(['ambient', 'none', 'crispOffset', 'elevated']);
+const VALID_MATERIAL_STYLES = new Set<string>([
+  'cleanFlat', 'clearGlass', 'frostedGlass', 'luminousGlass',
+  'tactilePaper', 'industrialMatte', 'prismGlass', 'crtPhosphor',
+]);
 
 const CARD_KNOWN_KEYS = new Set([
   'id', 'profileId', 'cardType', 'title', 'cardDescription', 'segments',
@@ -950,6 +1032,7 @@ const CARD_KNOWN_KEYS = new Set([
   'terminalDirectory', 'terminalCommand', 'terminalShell', 'showMiniTerminalOnCard',
   'browserURL', 'browserExpandedFrame', 'presets', 'typePayload',
   'backgroundColorHex', 'foregroundColorHex', 'darkBackgroundColorHex', 'darkForegroundColorHex', 'colorPresetId',
+  'appearance',
   'isDedicatedVisible', 'hasBeenDisplayedOnCanvas', 'frame', 'zIndex',
   'createdAt', 'updatedAt',
 ]);
@@ -961,12 +1044,14 @@ const PROFILE_KNOWN_KEYS = new Set([
 const ZONE_KNOWN_KEYS = new Set([
   'id', 'profileId', 'title', 'zoneDescription', 'tint', 'surfaceStyle',
   'backgroundColorHex', 'foregroundColorHex', 'darkBackgroundColorHex', 'darkForegroundColorHex', 'colorPresetId',
+  'appearance',
   'expandedFrame', 'collapsedFrame', 'isMinimized', 'minimizedCardIds', 'zIndex', 'createdAt', 'updatedAt',
 ]);
 
 const OVERRIDES_KNOWN_KEYS = new Set([
   'lightAccentHex', 'darkAccentHex', 'lightPanelSurfaceHex', 'darkPanelSurfaceHex',
   'lightBackdropScrimHex', 'darkBackdropScrimHex', 'cardCornerRadius', 'titleFontStyle',
+  'cardDefaults', 'zoneDefaults',
 ]);
 
 const CUSTOM_THEME_KNOWN_KEYS = new Set([
@@ -1140,6 +1225,78 @@ export function createFirstLaunchSnapshot(now: Date = new Date()): {
   };
 }
 
+export function decodeSurfaceModeAppearance(raw: unknown): SurfaceModeAppearance | undefined {
+  if (!isPlainRecord(raw)) return undefined;
+  const out: SurfaceModeAppearance = {};
+  if (typeof raw.backgroundColorHex === 'string') out.backgroundColorHex = raw.backgroundColorHex;
+  if (typeof raw.backgroundOpacity === 'number' && Number.isFinite(raw.backgroundOpacity)) {
+    out.backgroundOpacity = clampNumber(raw.backgroundOpacity, 0, 1);
+  }
+  if (typeof raw.foregroundColorHex === 'string') out.foregroundColorHex = raw.foregroundColorHex;
+  if (typeof raw.accentColorHex === 'string') out.accentColorHex = raw.accentColorHex;
+  if (typeof raw.borderColorHex === 'string') out.borderColorHex = raw.borderColorHex;
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+export function decodeComponentAppearanceSpec(raw: unknown): ComponentAppearanceSpec | null {
+  if (!isPlainRecord(raw)) return null;
+  const out: ComponentAppearanceSpec = {};
+  const light = decodeSurfaceModeAppearance(raw.light);
+  if (light) out.light = light;
+  const dark = decodeSurfaceModeAppearance(raw.dark);
+  if (dark) out.dark = dark;
+  if (typeof raw.materialStyle === 'string' && VALID_MATERIAL_STYLES.has(raw.materialStyle)) {
+    out.materialStyle = raw.materialStyle as ThemeMaterialStyle;
+  }
+  if (typeof raw.frameStyle === 'string' && VALID_CARD_FRAME_STYLES.has(raw.frameStyle)) {
+    out.frameStyle = raw.frameStyle as CardFrameStyle;
+  }
+  if (typeof raw.blurStyle === 'string') {
+    out.blurStyle = normalizeBackdropBlurStyle(raw.blurStyle);
+  }
+  if (typeof raw.blurIntensity === 'number' && Number.isFinite(raw.blurIntensity)) {
+    out.blurIntensity = clampNumber(raw.blurIntensity, 0, 1);
+  }
+  if (typeof raw.borderStyle === 'string' && VALID_BORDER_STYLES.has(raw.borderStyle)) {
+    out.borderStyle = raw.borderStyle as SurfaceBorderStyle;
+  }
+  if (typeof raw.borderWidth === 'number' && Number.isFinite(raw.borderWidth)) {
+    out.borderWidth = clampNumber(raw.borderWidth, 0, 4);
+  }
+  if (typeof raw.cornerRadius === 'number' && Number.isFinite(raw.cornerRadius)) {
+    out.cornerRadius = clampNumber(raw.cornerRadius, 0, 24);
+  }
+  if (typeof raw.shadowStyle === 'string' && VALID_SHADOW_STYLES.has(raw.shadowStyle)) {
+    out.shadowStyle = raw.shadowStyle as SurfaceShadowStyle;
+  }
+  if (typeof raw.titleFontStyle === 'string' && VALID_FONT_STYLES.has(raw.titleFontStyle)) {
+    out.titleFontStyle = raw.titleFontStyle as ThemeFontStyle;
+  }
+  if (typeof raw.titleFontFamily === 'string' && raw.titleFontFamily.trim().length > 0) {
+    out.titleFontFamily = raw.titleFontFamily;
+  }
+  if (typeof raw.bodyFontStyle === 'string' && VALID_FONT_STYLES.has(raw.bodyFontStyle)) {
+    out.bodyFontStyle = raw.bodyFontStyle as ThemeFontStyle;
+  }
+  if (typeof raw.bodyFontFamily === 'string' && raw.bodyFontFamily.trim().length > 0) {
+    out.bodyFontFamily = raw.bodyFontFamily;
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+export function decodeElementAppearanceConfig(raw: unknown): ElementAppearanceConfig | null {
+  if (!isPlainRecord(raw)) return null;
+  if (typeof raw.source !== 'string' || !VALID_APPEARANCE_SOURCES.has(raw.source)) return null;
+  const source = raw.source as ElementAppearanceSource;
+  const themeId = typeof raw.themeId === 'string' && raw.themeId.trim().length > 0 ? raw.themeId : null;
+  const customStyle = decodeComponentAppearanceSpec(raw.customStyle);
+  return {
+    source,
+    ...(themeId ? { themeId } : {}),
+    ...(customStyle ? { customStyle } : {}),
+  };
+}
+
 export function decodeThemeOverrides(raw: unknown): ThemeOverrides {
   if (!isPlainRecord(raw)) return {};
   const result: ThemeOverrides = {};
@@ -1155,6 +1312,10 @@ export function decodeThemeOverrides(raw: unknown): ThemeOverrides {
   if (typeof raw.titleFontStyle === 'string' && VALID_FONT_STYLES.has(raw.titleFontStyle)) {
     result.titleFontStyle = raw.titleFontStyle as ThemeFontStyle;
   }
+  const cardDefaults = decodeComponentAppearanceSpec(raw.cardDefaults);
+  if (cardDefaults) result.cardDefaults = cardDefaults;
+  const zoneDefaults = decodeComponentAppearanceSpec(raw.zoneDefaults);
+  if (zoneDefaults) result.zoneDefaults = zoneDefaults;
   const extras = extractUnknownFields(raw, OVERRIDES_KNOWN_KEYS);
   if (extras) result._unknownFields = extras;
   return result;
@@ -1296,6 +1457,7 @@ export function decodeSpatialZone(raw: unknown): SpatialZone | null {
     darkBackgroundColorHex: typeof raw.darkBackgroundColorHex === 'string' ? raw.darkBackgroundColorHex : null,
     darkForegroundColorHex: typeof raw.darkForegroundColorHex === 'string' ? raw.darkForegroundColorHex : null,
     colorPresetId: typeof raw.colorPresetId === 'string' ? raw.colorPresetId : null,
+    appearance: decodeElementAppearanceConfig(raw.appearance),
     expandedFrame: expanded,
     collapsedFrame: collapsed,
     isMinimized: typeof raw.isMinimized === 'boolean' ? raw.isMinimized : false,
@@ -1385,6 +1547,7 @@ export function decodeCard(raw: unknown): Card | null {
     darkBackgroundColorHex: typeof raw.darkBackgroundColorHex === 'string' ? raw.darkBackgroundColorHex : null,
     darkForegroundColorHex: typeof raw.darkForegroundColorHex === 'string' ? raw.darkForegroundColorHex : null,
     colorPresetId: typeof raw.colorPresetId === 'string' ? raw.colorPresetId : null,
+    appearance: decodeElementAppearanceConfig(raw.appearance),
     isDedicatedVisible: typeof raw.isDedicatedVisible === 'boolean' ? raw.isDedicatedVisible : true,
     hasBeenDisplayedOnCanvas: typeof raw.hasBeenDisplayedOnCanvas === 'boolean' ? raw.hasBeenDisplayedOnCanvas : true,
     frame: decodeStoredRect(raw.frame, { x: 48, y: 48, width: 240, height: 144 }),

@@ -1091,6 +1091,8 @@ public struct SpatialZone: Identifiable, Codable, Equatable, Hashable, Sendable,
     public var darkBackgroundColorHex: String?
     public var darkForegroundColorHex: String?
     public var colorPresetId: String?
+    /// Unified 3-state appearance binding (`workspace`, `theme(id)`, or `custom(spec)`).
+    public var appearance: ElementAppearanceConfig?
     public var expandedFrame: StoredRect
     public var collapsedFrame: StoredRect
     public var isMinimized: Bool
@@ -1111,6 +1113,7 @@ public struct SpatialZone: Identifiable, Codable, Equatable, Hashable, Sendable,
         darkBackgroundColorHex: String? = nil,
         darkForegroundColorHex: String? = nil,
         colorPresetId: String? = nil,
+        appearance: ElementAppearanceConfig? = nil,
         expandedFrame: StoredRect = StoredRect(x: 60, y: 80, width: 420, height: 320),
         collapsedFrame: StoredRect? = nil,
         isMinimized: Bool = false,
@@ -1130,6 +1133,7 @@ public struct SpatialZone: Identifiable, Codable, Equatable, Hashable, Sendable,
         self.darkBackgroundColorHex = darkBackgroundColorHex
         self.darkForegroundColorHex = darkForegroundColorHex
         self.colorPresetId = colorPresetId
+        self.appearance = appearance
         self.expandedFrame = expandedFrame
         self.collapsedFrame = collapsedFrame ?? StoredRect(
             x: expandedFrame.x,
@@ -1157,6 +1161,7 @@ public struct SpatialZone: Identifiable, Codable, Equatable, Hashable, Sendable,
         self.darkBackgroundColorHex = try c.decodeIfPresent(String.self, forKey: .darkBackgroundColorHex)
         self.darkForegroundColorHex = try c.decodeIfPresent(String.self, forKey: .darkForegroundColorHex)
         self.colorPresetId = try c.decodeIfPresent(String.self, forKey: .colorPresetId)
+        self.appearance = try c.decodeIfPresent(ElementAppearanceConfig.self, forKey: .appearance)
         let expanded = try c.decodeIfPresent(StoredRect.self, forKey: .expandedFrame)
             ?? StoredRect(x: 60, y: 80, width: 420, height: 320)
         self.expandedFrame = expanded
@@ -1220,6 +1225,16 @@ public struct SpatialZone: Identifiable, Codable, Equatable, Hashable, Sendable,
                 colorPresetId = newValue.colorPresetId
             }
         }
+    }
+
+    /// Canonical 3-state appearance binding (`workspace`, `theme(id)`, or `custom(spec)`).
+    /// Seamlessly migrates pre-unified zones with custom colors, flat surface style, or accent tint.
+    public var effectiveAppearanceBinding: ElementAppearanceConfig {
+        if let appearance { return appearance }
+        if hasCustomSurfaceColors || surfaceStyle == .cleanFlat || (tint != .neutral && tint != .slate) {
+            return ElementAppearanceConfig(source: .custom, customStyle: nil)
+        }
+        return .workspaceDefault
     }
 }
 

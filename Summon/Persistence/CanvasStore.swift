@@ -557,7 +557,7 @@ public final class CanvasStore {
         self.aiTaskManager.onAutoCopyOrPasteResult = { [weak self] cardTitle, finalMarkdown, safeToAutoPaste in
             guard let self else { return }
             _ = self.clipboard.publishPlainText(finalMarkdown)
-            if safeToAutoPaste && AutoPasteService.isSupportedInBuild && self.settings.autoPasteEnabled {
+            if safeToAutoPaste && AutoPasteService.isAutoPasteActive(settingEnabled: self.settings.autoPasteEnabled) {
                 if let dismissAndPaste = self.onDismissAndAutoPaste {
                     dismissAndPaste()
                 } else {
@@ -2361,7 +2361,7 @@ public final class CanvasStore {
     @discardableResult
     public func createSpatialZone(
         title: String = "New Zone",
-        tint: SpatialZoneTint = .slate,
+        tint: SpatialZoneTint = .neutral,
         focusInlineRename: Bool = false
     ) -> SpatialZone {
         let nextZ = (activeZonesOrdered.map(\.zIndex).max() ?? 0) + 1
@@ -2373,6 +2373,7 @@ public final class CanvasStore {
             profileId: activeProfileId,
             title: title,
             tint: tint,
+            appearance: .workspaceDefault,
             expandedFrame: expanded,
             collapsedFrame: collapsed,
             isMinimized: false,
@@ -2784,6 +2785,7 @@ public final class CanvasStore {
             settings.themeId = ThemeCatalog.theme(id: removed.baseThemeId).id
             dirtyPortableSettingsFlag = true
         }
+        cascadeDeletedCustomThemeFallback(removed: removed)
         markDirtyAndCommitAsync(portable: true, local: false)
     }
 
@@ -3326,47 +3328,48 @@ public final class CanvasStore {
     }
 
     public func applyColorPreset(cardId: UUID, preset: CardColorPreset) {
+        if preset.id == ColorPalette.themeDefault.id {
+            setCardAppearanceSource(cardId: cardId, source: .workspace)
+            return
+        }
+        guard let existing = cardsById[cardId] else { return }
+        var spec = (existing.effectiveAppearanceBinding.source == .custom ? existing.appearance?.customStyle : nil)
+            ?? resolvedCardAppearance(for: existing, colorScheme: .light).fullSpec
+        spec.light.backgroundColorHex = ColorPalette.normalizeHex(preset.backgroundHex)
+        spec.light.foregroundColorHex = ColorPalette.normalizeHex(preset.foregroundHex)
+        spec.dark.backgroundColorHex = ColorPalette.normalizeHex(preset.darkBackgroundHex)
+        spec.dark.foregroundColorHex = ColorPalette.normalizeHex(preset.darkForegroundHex)
         mutateCard(cardId) { card in
-            card.surfaceColors.applyPreset(preset)
+            card.appearance = .custom(spec)
+            syncLegacyCardColors(&card, from: spec, explicitPresetId: preset.id)
         }
     }
 
     public func setCardBackgroundColor(cardId: UUID, hex: String) {
-        let themeLightFg = cardsById[cardId].map { resolvedAppTheme(forProfileId: $0.profileId).light.textPrimaryHex }
-            ?? activeTheme.light.textPrimaryHex
-        mutateCard(cardId) { card in
-            card.surfaceColors.setLightBackground(hex, defaultLightForegroundHex: themeLightFg)
+        let normalized = ColorPalette.normalizeHex(hex)
+        mutateCardCustomAppearance(cardId: cardId) { spec in
+            spec.light.backgroundColorHex = normalized
         }
     }
 
     public func setCardForegroundColor(cardId: UUID, hex: String) {
-        let themeLightBg = cardsById[cardId].map { resolvedAppTheme(forProfileId: $0.profileId).light.panelSurfaceHex }
-            ?? activeTheme.light.panelSurfaceHex
-        mutateCard(cardId) { card in
-            card.surfaceColors.setLightForeground(hex, defaultLightBackgroundHex: themeLightBg)
+        let normalized = ColorPalette.normalizeHex(hex)
+        mutateCardCustomAppearance(cardId: cardId) { spec in
+            spec.light.foregroundColorHex = normalized
         }
     }
 
     public func setCardDarkBackgroundColor(cardId: UUID, hex: String) {
-        let cardTheme = cardsById[cardId].map { resolvedAppTheme(forProfileId: $0.profileId) } ?? activeTheme
-        mutateCard(cardId) { card in
-            card.surfaceColors.setDarkBackground(
-                hex,
-                defaultLightBackgroundHex: cardTheme.light.panelSurfaceHex,
-                defaultLightForegroundHex: cardTheme.light.textPrimaryHex
-            )
+        let normalized = ColorPalette.normalizeHex(hex)
+        mutateCardCustomAppearance(cardId: cardId) { spec in
+            spec.dark.backgroundColorHex = normalized
         }
     }
 
     public func setCardDarkForegroundColor(cardId: UUID, hex: String) {
-        let cardTheme = cardsById[cardId].map { resolvedAppTheme(forProfileId: $0.profileId) } ?? activeTheme
-        mutateCard(cardId) { card in
-            card.surfaceColors.setDarkForeground(
-                hex,
-                defaultLightBackgroundHex: cardTheme.light.panelSurfaceHex,
-                defaultLightForegroundHex: cardTheme.light.textPrimaryHex,
-                defaultDarkBackgroundHex: cardTheme.dark.panelSurfaceHex
-            )
+        let normalized = ColorPalette.normalizeHex(hex)
+        mutateCardCustomAppearance(cardId: cardId) { spec in
+            spec.dark.foregroundColorHex = normalized
         }
     }
 
@@ -3708,9 +3711,7 @@ public final class CanvasStore {
         case .success(let resolvedText):
             if let card = cardsById[cardId],
                (card.cardType == .snippet || card.cardType == .checklist || card.cardType == .scratchpad) {
-                let willAutoPaste = AutoPasteService.isSupportedInBuild
-                    && AutoPasteService.hasAccessibilityPermission
-                    && settings.autoPasteEnabled
+                let willAutoPaste = AutoPasteService.isAutoPasteActive(settingEnabled: settings.autoPasteEnabled)
                     && !skipAutoPaste
                 let primaryLabel = willAutoPaste ? "Paste ↵" : "Copy ↵"
                 runTemplateWithPlaceholders(
@@ -3766,7 +3767,7 @@ public final class CanvasStore {
         )
 
         let dismissCallback = onCopyConfirmedShouldDismiss
-        let willAutoPaste = !skipAutoPaste && AutoPasteService.isSupportedInBuild && settings.autoPasteEnabled
+        let willAutoPaste = !skipAutoPaste && AutoPasteService.isAutoPasteActive(settingEnabled: settings.autoPasteEnabled)
 
         // When triggered directly from a desktop Pinned Card while the overlay is hidden,
         // run Auto-Paste immediately without waiting for an overlay dismiss cycle.

@@ -274,6 +274,9 @@ public struct Card: Identifiable, Codable, Equatable, Hashable, Sendable {
     public var darkBackgroundColorHex: String?
     public var darkForegroundColorHex: String?
     public var colorPresetId: String?
+    /// Unified 3-state appearance binding (`workspace`, `theme(id)`, or `custom(spec)`).
+    /// When `nil` (pre-unified stores), `effectiveAppearanceBinding` migrates legacy color fields cleanly.
+    public var appearance: ElementAppearanceConfig?
 
     public var isDedicatedVisible: Bool
     public var hasBeenDisplayedOnCanvas: Bool
@@ -309,6 +312,7 @@ public struct Card: Identifiable, Codable, Equatable, Hashable, Sendable {
         darkBackgroundColorHex: String? = nil,
         darkForegroundColorHex: String? = nil,
         colorPresetId: String? = ColorPalette.themeDefault.id,
+        appearance: ElementAppearanceConfig? = nil,
         isDedicatedVisible: Bool = true,
         hasBeenDisplayedOnCanvas: Bool = true,
         frame: StoredRect = StoredRect(x: 48, y: 48, width: 240, height: 144),
@@ -339,6 +343,7 @@ public struct Card: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.darkBackgroundColorHex = darkBackgroundColorHex
         self.darkForegroundColorHex = darkForegroundColorHex
         self.colorPresetId = colorPresetId
+        self.appearance = appearance
         self.isDedicatedVisible = isDedicatedVisible
         self.hasBeenDisplayedOnCanvas = hasBeenDisplayedOnCanvas
         self.frame = frame
@@ -354,7 +359,7 @@ public struct Card: Identifiable, Codable, Equatable, Hashable, Sendable {
         case labelMode, showTitleOnCard, symbolName, imageAssetId
         case terminalDirectory, terminalCommand, terminalShell, showMiniTerminalOnCard
         case browserURL, browserExpandedFrame
-        case backgroundColorHex, foregroundColorHex, darkBackgroundColorHex, darkForegroundColorHex, colorPresetId
+        case backgroundColorHex, foregroundColorHex, darkBackgroundColorHex, darkForegroundColorHex, colorPresetId, appearance
         case isDedicatedVisible, hasBeenDisplayedOnCanvas, frame, zIndex
         case presets, typePayload
         case createdAt, updatedAt
@@ -384,6 +389,7 @@ public struct Card: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.darkBackgroundColorHex = try c.decodeIfPresent(String.self, forKey: .darkBackgroundColorHex)
         self.darkForegroundColorHex = try c.decodeIfPresent(String.self, forKey: .darkForegroundColorHex)
         self.colorPresetId = try c.decodeIfPresent(String.self, forKey: .colorPresetId)
+        self.appearance = try c.decodeIfPresent(ElementAppearanceConfig.self, forKey: .appearance)
         self.isDedicatedVisible = try c.decodeIfPresent(Bool.self, forKey: .isDedicatedVisible) ?? true
         self.hasBeenDisplayedOnCanvas = try c.decodeIfPresent(Bool.self, forKey: .hasBeenDisplayedOnCanvas) ?? true
         self.frame = try c.decode(StoredRect.self, forKey: .frame)
@@ -488,6 +494,15 @@ extension Card: CanvasColorCustomizable {
             darkForegroundColorHex = newValue.darkForegroundColorHex
             colorPresetId = newValue.colorPresetId
         }
+    }
+
+    /// Canonical 3-state appearance binding (`workspace`, `theme(id)`, or `custom(spec)`).
+    /// Seamlessly migrates pre-unified cards whose `appearance == nil` using legacy `colorPresetId`.
+    public var effectiveAppearanceBinding: ElementAppearanceConfig {
+        if let appearance { return appearance }
+        return usesThemeDefaultSurface
+            ? .workspaceDefault
+            : ElementAppearanceConfig(source: .custom, customStyle: nil)
     }
 }
 
@@ -835,6 +850,7 @@ public enum BackdropBlurStyle: String, Codable, CaseIterable, Identifiable, Hash
 }
 
 /// Optional live or saved per-theme visual overrides layered cleanly over a base `AppTheme`.
+/// Includes dedicated composable defaults for Cards (`cardDefaults`) and Spatial Zones (`zoneDefaults`).
 public struct ThemeOverrides: Codable, Equatable, Hashable, Sendable {
     public var lightAccentHex: String?
     public var darkAccentHex: String?
@@ -844,6 +860,8 @@ public struct ThemeOverrides: Codable, Equatable, Hashable, Sendable {
     public var darkBackdropScrimHex: String?
     public var cardCornerRadius: Double?
     public var titleFontStyle: ThemeFontStyle?
+    public var cardDefaults: ComponentAppearanceSpec?
+    public var zoneDefaults: ComponentAppearanceSpec?
 
     public init(
         lightAccentHex: String? = nil,
@@ -853,7 +871,9 @@ public struct ThemeOverrides: Codable, Equatable, Hashable, Sendable {
         lightBackdropScrimHex: String? = nil,
         darkBackdropScrimHex: String? = nil,
         cardCornerRadius: Double? = nil,
-        titleFontStyle: ThemeFontStyle? = nil
+        titleFontStyle: ThemeFontStyle? = nil,
+        cardDefaults: ComponentAppearanceSpec? = nil,
+        zoneDefaults: ComponentAppearanceSpec? = nil
     ) {
         self.lightAccentHex = lightAccentHex
         self.darkAccentHex = darkAccentHex
@@ -863,6 +883,8 @@ public struct ThemeOverrides: Codable, Equatable, Hashable, Sendable {
         self.darkBackdropScrimHex = darkBackdropScrimHex
         self.cardCornerRadius = cardCornerRadius
         self.titleFontStyle = titleFontStyle
+        self.cardDefaults = cardDefaults
+        self.zoneDefaults = zoneDefaults
     }
 
     public var isEmpty: Bool {
@@ -873,7 +895,9 @@ public struct ThemeOverrides: Codable, Equatable, Hashable, Sendable {
         lightBackdropScrimHex == nil &&
         darkBackdropScrimHex == nil &&
         cardCornerRadius == nil &&
-        titleFontStyle == nil
+        titleFontStyle == nil &&
+        (cardDefaults?.isEmpty ?? true) &&
+        (zoneDefaults?.isEmpty ?? true)
     }
 }
 

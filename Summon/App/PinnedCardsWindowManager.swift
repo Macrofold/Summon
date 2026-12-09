@@ -731,10 +731,10 @@ private struct PinnedCardContentView: View {
     var body: some View {
         GeometryReader { geo in
             if let card {
-                let resolvedColors = card.resolvedColors(for: theme)
-                let fgColor = ColorPalette.color(fromHex: resolvedColors.foregroundHex)
-                let bgColor = ColorPalette.color(fromHex: resolvedColors.backgroundHex)
-                let cornerRadius = min(theme.traits.cardCornerRadius, min(geo.size.width, geo.size.height) * 0.28)
+                let cardAppearance = store.resolvedCardAppearance(for: card, colorScheme: theme.colorScheme)
+                let fgColor = cardAppearance.foregroundColor
+                let bgColor = cardAppearance.backgroundColor
+                let cornerRadius = min(cardAppearance.cornerRadius, min(geo.size.width, geo.size.height) * 0.28)
                 let isCompact = geo.size.width < 118 || geo.size.height < 78
                 let isHeaderOnlyCard = card.cardType == .snippet || card.cardType == .launcher || card.cardType == .macro
                 let isRunning = store.isCardRunning(card)
@@ -767,7 +767,7 @@ private struct PinnedCardContentView: View {
                                         title: card.title,
                                         placeholder: "Add title…",
                                         foregroundColor: fgColor,
-                                        font: LumenFontRegistry.displayFont(size: 14, traits: theme.traits),
+                                        font: LumenFontRegistry.displayFont(size: 14, traits: cardAppearance.typographyTraits),
                                         alignment: .leading,
                                         lineLimit: 1,
                                         maxFieldWidth: max(80, geo.size.width - 28),
@@ -793,18 +793,19 @@ private struct PinnedCardContentView: View {
                     .frame(width: geo.size.width, height: geo.size.height)
                     // NSPanel provides the native WindowServer drop shadow; disable inner SwiftUI shadow so it never clips!
                     .themedCardSurface(
-                        backgroundHex: resolvedColors.backgroundHex,
+                        backgroundHex: cardAppearance.backgroundColorHex,
                         cornerRadius: cornerRadius,
                         isHovered: isHovering,
                         isDragging: false,
                         isFocused: isPanelFocused,
                         isJustCopied: store.flashedCardId == card.id,
-                        includeShadow: false
+                        includeShadow: false,
+                        appearance: cardAppearance
                     )
 
                     // 2. Unified Top Header Strip: Left Type Badge + Pinned Tag + Hover "Add title" | Spacer | Right Controls
                     let showLumenTypeHeader = !isCompact && geo.size.width >= 158
-                    let effectiveIconColor = cardEffectiveIconAccent(for: card, theme: theme, foregroundColor: fgColor)
+                    let effectiveIconColor = cardAppearance.accentColor
                     HStack(spacing: 4) {
                         HStack(spacing: 5) {
                             CardTypeCornerBadgeView(

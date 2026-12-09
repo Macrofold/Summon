@@ -37,10 +37,19 @@ struct ThemeStudioView: View {
         }
     }
 
+    private enum EditorTargetTab: String, CaseIterable, Identifiable {
+        case backdrop = "Backdrop"
+        case cards = "Cards"
+        case zones = "Zones"
+        var id: String { rawValue }
+    }
+
     @State private var internalRoute: ThemeStudioRoute = .overview
+    @State private var editorTargetTab: EditorTargetTab = .backdrop
     @State private var browserSource: BrowserSourceFilter = .library
     @State private var selectedLibraryCategory: ThemeCategory = .all
     @State private var editingColorSchemeTab: ColorScheme = .light
+    @State private var componentEditingColorMode: ColorScheme? = nil
     @State private var nameSheetMode: NameSheetMode?
     @State private var justSavedBanner: Bool = false
     @State private var hoveredBlurStyle: BackdropBlurStyle? = nil
@@ -545,10 +554,108 @@ struct ThemeStudioView: View {
 
             Divider().opacity(0.65)
 
+            // 3-section Target Switcher: Backdrop | Cards | Zones (each theme defines independent defaults!)
+            Picker("Edit Target", selection: $editorTargetTab) {
+                ForEach(EditorTargetTab.allCases) { tab in
+                    Text(tab.rawValue).tag(tab)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .controlSize(compact ? .small : .regular)
+            .padding(.top, 10)
+            .padding(.bottom, 6)
+
             // Scrollable grouped editor controls (most frequently tuned at top)
             ScrollView {
                 VStack(alignment: .leading, spacing: compact ? 14 : 16) {
-                    // Section 1: Backdrop Blur & Tint
+                    if editorTargetTab == .cards {
+                        themeCardsDefaultsEditor
+                    } else if editorTargetTab == .zones {
+                        themeZonesDefaultsEditor
+                    } else {
+                        backdropEditorSections(profileTheme: profileTheme)
+                    }
+                }
+                .padding(.top, 6)
+                .padding(.bottom, 10)
+                .padding(.trailing, 3)
+            }
+        }
+        .frame(height: compact ? compactScrollablePaneHeight : nil)
+    }
+
+    @ViewBuilder
+    private var themeCardsDefaultsEditor: some View {
+        let previewScheme = componentEditingColorMode ?? resolvedTheme.colorScheme
+        let sampleCard = Card(profileId: store.activeProfileId, cardType: .snippet, title: "Sample Card")
+        let resolvedCard = store.resolvedCardAppearance(for: sampleCard, colorScheme: previewScheme)
+
+        editorSection(
+            title: "Card Defaults",
+            subtitle: compact ? nil : "Configure default Light & Dark colors, frost/blur, frame styling, borders, and fonts for every Workspace-bound card.",
+            trailingHeader: store.activeThemeSettings.themeOverrides.cardDefaults != nil
+                ? AnyView(
+                    Button("Reset Cards") {
+                        store.resetThemeCardDefaults()
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(resolvedTheme.accent)
+                )
+                : nil
+        ) {
+            AppearanceKnobsEditor(
+                resolved: resolvedCard,
+                isZone: false,
+                editingColorMode: $componentEditingColorMode,
+                scale: store.settings.readingTextScale,
+                compact: compact,
+                showColorPresets: false,
+                onMutateSpec: { mutate in
+                    store.updateThemeCardDefaults(mutate)
+                }
+            )
+        }
+    }
+
+    @ViewBuilder
+    private var themeZonesDefaultsEditor: some View {
+        let previewScheme = componentEditingColorMode ?? resolvedTheme.colorScheme
+        let sampleZone = SpatialZone(profileId: store.activeProfileId, title: "Sample Zone")
+        let resolvedZone = store.resolvedZoneAppearance(for: sampleZone, colorScheme: previewScheme)
+
+        editorSection(
+            title: "Spatial Zone Defaults",
+            subtitle: compact ? nil : "Configure default Light & Dark frost/blur bar, opacity, borders, and typography for every Workspace-bound zone.",
+            trailingHeader: store.activeThemeSettings.themeOverrides.zoneDefaults != nil
+                ? AnyView(
+                    Button("Reset Zones") {
+                        store.resetThemeZoneDefaults()
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(resolvedTheme.accent)
+                )
+                : nil
+        ) {
+            AppearanceKnobsEditor(
+                resolved: resolvedZone,
+                isZone: true,
+                editingColorMode: $componentEditingColorMode,
+                scale: store.settings.readingTextScale,
+                compact: compact,
+                showColorPresets: false,
+                onMutateSpec: { mutate in
+                    store.updateThemeZoneDefaults(mutate)
+                }
+            )
+        }
+    }
+
+    @ViewBuilder
+    private func backdropEditorSections(profileTheme: ProfileThemeSettings) -> some View {
+        // Section 1: Backdrop Blur & Tint
                     editorSection(
                         title: "Backdrop Blur & Tint",
                         subtitle: compact ? nil : "Control the optical frosted glass blur and dimming behind Summon."
@@ -893,13 +1000,6 @@ struct ThemeStudioView: View {
                             }
                         }
                     }
-                }
-                .padding(.top, 12)
-                .padding(.bottom, 10)
-                .padding(.trailing, 3)
-            }
-        }
-        .frame(height: compact ? compactScrollablePaneHeight : nil)
     }
 
     // MARK: - 3. Change Theme Browser (My Themes vs Theme Library)
@@ -987,7 +1087,22 @@ struct ThemeStudioView: View {
 
                             Divider().overlay(resolvedTheme.border)
 
-                            // 2. Classic Glass & Tactile Themes (18 themes) directly below
+                            // 2. Studio Craft Themes (16 Desktop Theme Study dual-mode themes)
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack {
+                                    SummonMonoEyebrow(text: "Studio Craft · \(ThemeCatalog.studioCraftThemes.count)")
+                                    Spacer()
+                                }
+                                LazyVGrid(columns: themeColumns, spacing: isWideGallery ? 12 : 10) {
+                                    ForEach(ThemeCatalog.studioCraftThemes) { appTheme in
+                                        libraryThemeTile(appTheme, customOverride: customOverride)
+                                    }
+                                }
+                            }
+
+                            Divider().overlay(resolvedTheme.border)
+
+                            // 3. Classic Glass & Tactile Themes (18 themes) directly below
                             VStack(alignment: .leading, spacing: 8) {
                                 HStack {
                                     SummonMonoEyebrow(text: "Classic Themes · \(ThemeCatalog.classicThemes.count)")

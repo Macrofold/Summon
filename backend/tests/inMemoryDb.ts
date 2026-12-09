@@ -702,6 +702,8 @@ export class InMemoryDbPool implements DbPool {
           dark_background_color_hex: p[9] == null ? null : String(p[9]),
           dark_foreground_color_hex: p[10] == null ? null : String(p[10]),
           color_preset_id: p[11] == null ? null : String(p[11]),
+          appearance_json:
+            p[21] === undefined || p[21] === null ? null : (p[21] as Record<string, unknown>),
           expanded_frame: p[12] as ZoneRow['expanded_frame'],
           collapsed_frame: p[13] as ZoneRow['collapsed_frame'],
           is_minimized: Boolean(p[14]),
@@ -744,6 +746,9 @@ export class InMemoryDbPool implements DbPool {
         z.deleted_at = null;
         z.deleted_by_device_id = null;
         z.updated_at = String(p[19]);
+        if (p.length > 20) {
+          z.appearance_json = p[20] === null ? null : (p[20] as Record<string, unknown>);
+        }
         return [z];
       }
 
@@ -875,6 +880,8 @@ export class InMemoryDbPool implements DbPool {
           dark_background_color_hex: p[30] === undefined || p[30] === null ? null : String(p[30]),
           dark_foreground_color_hex: p[31] === undefined || p[31] === null ? null : String(p[31]),
           color_preset_id: p[19] === null ? null : String(p[19]),
+          appearance_json:
+            p[32] === undefined || p[32] === null ? null : (p[32] as Record<string, unknown>),
           is_dedicated_visible: Boolean(p[20]),
           has_been_displayed: Boolean(p[21]),
           frame: p[22] as CardRow['frame'],
@@ -934,6 +941,9 @@ export class InMemoryDbPool implements DbPool {
         }
         if (p.length > 30) {
           c.dark_foreground_color_hex = p[30] === null ? null : String(p[30]);
+        }
+        if (p.length > 31) {
+          c.appearance_json = p[31] === null ? null : (p[31] as Record<string, unknown>);
         }
         return [c];
       }

@@ -765,7 +765,7 @@ private struct ThemeMaterialRimOverlay: View {
     }
 }
 
-private struct ThemeMaterialTextureLayer: View {
+struct ThemeMaterialTextureLayer: View {
     let materialStyle: ThemeMaterialStyle
     let isDark: Bool
 
@@ -1013,9 +1013,9 @@ struct ContentPanelSurfaceModifier: ViewModifier {
     }
 }
 
-/// Distinct physical card surface respecting the card's own custom background color while
-/// inheriting the active surface materiality (clear glass, frosted glass, smoked glass,
-/// cotton paper grain, machined bevel, prism rim, or CRT micro-scanlines).
+/// Distinct physical card surface driven by `ResolvedElementAppearance` (per-card theme, workspace theme,
+/// or custom knobs: background color & opacity, optional live behind-window frost/blur, surface materiality,
+/// Desktop Theme Study frame styling, custom borders, shadows, and cursor sheen).
 struct ThemedCardSurfaceModifier: ViewModifier {
     let backgroundHex: String
     let cornerRadius: CGFloat
@@ -1024,6 +1024,8 @@ struct ThemedCardSurfaceModifier: ViewModifier {
     let isFocused: Bool
     let isJustCopied: Bool
     var includeShadow: Bool = true
+    var appearance: ResolvedElementAppearance? = nil
+    var enableLiveBackdrop: Bool = true
 
     @Environment(\.resolvedTheme) private var theme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -1033,31 +1035,27 @@ struct ThemedCardSurfaceModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        let bgColor = ColorPalette.color(fromHex: backgroundHex)
-        let isCardDark = ColorPalette.relativeLuminance(ofHex: backgroundHex) < 0.35
-        let material = theme.effectiveMaterialStyle
-        let useTranslucentGlass = !reduceTransparency && material.usesFrostedBackdrop
+        let effectiveBgHex = appearance?.backgroundColorHex ?? backgroundHex
+        let bgColor = ColorPalette.color(fromHex: effectiveBgHex)
+        let isCardDark = ColorPalette.relativeLuminance(ofHex: effectiveBgHex) < 0.35
+        let material = appearance?.materialStyle ?? theme.effectiveMaterialStyle
         let usePointerSheen = material.supportsPointerSheen && !reduceMotion && !reduceTransparency
+        let accentNS = appearance.map { ColorPalette.nsColor(fromHex: $0.accentColorHex) } ?? theme.iconAccentNSColor
+        let shadowStyle = appearance?.shadowStyle ?? .ambient
 
-        // Cards sit over the full-screen BackdropBlurLayer & frosted Spatial Zones. Avoiding per-card
-        // NSVisualEffectView eliminates N separate WindowServer GPU backdrop-blur passes during open/close,
-        // and placing the shadow on the simple RoundedRectangle background enables hardware path shadows
-        // instead of offscreen alpha-rasterizing every card's text/icons/terminals twice per frame!
         let fillOpacity: Double = {
-            guard useTranslucentGlass else { return 1.0 }
+            if reduceTransparency { return 1.0 }
+            if let appearance {
+                return appearance.backgroundOpacity
+            }
+            guard material.usesFrostedBackdrop else { return 1.0 }
             switch material {
             case .clearGlass:
-                return hasActiveWindowBackdropBlur
-                    ? (isCardDark ? 0.56 : 0.62)
-                    : (isCardDark ? 0.68 : 0.72)
+                return hasActiveWindowBackdropBlur ? (isCardDark ? 0.56 : 0.62) : (isCardDark ? 0.68 : 0.72)
             case .frostedGlass:
-                return hasActiveWindowBackdropBlur
-                    ? (isCardDark ? 0.76 : 0.80)
-                    : (isCardDark ? 0.82 : 0.86)
+                return hasActiveWindowBackdropBlur ? (isCardDark ? 0.76 : 0.80) : (isCardDark ? 0.82 : 0.86)
             case .luminousGlass, .prismGlass:
-                return hasActiveWindowBackdropBlur
-                    ? (isCardDark ? 0.84 : 0.88)
-                    : (isCardDark ? 0.86 : 0.90)
+                return hasActiveWindowBackdropBlur ? (isCardDark ? 0.84 : 0.88) : (isCardDark ? 0.86 : 0.90)
             default:
                 return 1.0
             }
@@ -1068,55 +1066,26 @@ struct ThemedCardSurfaceModifier: ViewModifier {
         content
             .background(
                 ZStack {
-                    if !includeShadow {
-                        shape.fill(bgColor.opacity(fillOpacity))
-                    } else if isDragging {
-                        // Single hardware path lift shadow during active drag for 120 Hz smoothness.
-                        shape
-                            .fill(bgColor.opacity(fillOpacity))
-                            .shadow(
-                                color: Color.black.opacity(theme.isDark ? 0.44 : 0.28),
-                                radius: 22,
-                                x: 0,
-                                y: 10
-                            )
-                    } else if isFocused {
-                        // Unmistakable deep dual-layer elevation shadow on the focused card.
-                        shape
-                            .fill(bgColor.opacity(fillOpacity))
-                            .shadow(
-                                color: Color.black.opacity(theme.isDark ? 0.42 : 0.16),
-                                radius: 6,
-                                x: 0,
-                                y: 3
-                            )
-                            .shadow(
-                                color: Color.black.opacity(theme.isDark ? 0.62 : 0.30),
-                                radius: 26,
-                                x: 0,
-                                y: 12
-                            )
-                    } else if material == .cleanFlat {
-                        // Lumen stage elevation: crisp floating shadow at rest, lifted shadow on hover.
-                        shape
-                            .fill(bgColor.opacity(fillOpacity))
-                            .shadow(
-                                color: Color.black.opacity(isHovered ? (theme.isDark ? 0.44 : 0.20) : (theme.isDark ? 0.30 : 0.13)),
-                                radius: isHovered ? 18 : 12,
-                                x: 0,
-                                y: isHovered ? 9 : 5
-                            )
-                    } else {
-                        // Subtle resting elevation on unfocused cards so the focused card pops immediately.
-                        shape
-                            .fill(bgColor.opacity(fillOpacity))
-                            .shadow(
-                                color: Color.black.opacity(isHovered ? (theme.isDark ? 0.30 : 0.16) : (theme.isDark ? 0.18 : 0.08)),
-                                radius: isHovered ? 11 : 4.5,
-                                x: 0,
-                                y: isHovered ? 4.5 : 1.5
-                            )
+                    // Optional live behind-window optical blur mounted ONLY when this card's frost/blur is turned on
+                    // (zero GPU/AppKit overhead for default crisp opaque cards whose blurStyle == .none).
+                    if let appearance, appearance.hasLiveBlur {
+                        ElementOpticalBlurLayer(
+                            style: appearance.blurStyle,
+                            intensity: appearance.blurIntensity,
+                            isDark: appearance.isDark,
+                            cornerRadius: cornerRadius,
+                            enableLiveBackdrop: enableLiveBackdrop
+                        )
                     }
+
+                    cardSurfaceFill(
+                        shape: shape,
+                        bgColor: bgColor,
+                        fillOpacity: fillOpacity,
+                        material: material,
+                        shadowStyle: shadowStyle
+                    )
+
                     ThemeMaterialTextureLayer(materialStyle: material, isDark: isCardDark)
                         .clipShape(shape)
                 }
@@ -1127,13 +1096,85 @@ struct ThemedCardSurfaceModifier: ViewModifier {
                         isEnabled: !isDragging,
                         isDarkSurface: isCardDark,
                         cornerRadius: cornerRadius,
-                        mode: material == .prismGlass ? .prismFoil : .specular,
-                        accentNSColor: theme.iconAccentNSColor
+                        mode: (material == .prismGlass || appearance?.frameStyle == .spectralRim) ? .prismFoil : .specular,
+                        accentNSColor: accentNS
                     )
                     .allowsHitTesting(false)
                 }
             }
-            .overlay(cardBorderOverlay(shape: shape, isCardDark: isCardDark, material: material))
+            .overlay {
+                if let appearance {
+                    ElementFrameOverlay(
+                        appearance: appearance,
+                        cornerRadius: cornerRadius,
+                        increasedContrast: contrast == .increased,
+                        isFocusedZone: false,
+                        isJustCopied: isJustCopied
+                    )
+                } else {
+                    cardBorderOverlay(shape: shape, isCardDark: isCardDark, material: material)
+                }
+            }
+    }
+
+    @ViewBuilder
+    private func cardSurfaceFill(
+        shape: RoundedRectangle,
+        bgColor: Color,
+        fillOpacity: Double,
+        material: ThemeMaterialStyle,
+        shadowStyle: SurfaceShadowStyle
+    ) -> some View {
+        let filled = shape.fill(bgColor.opacity(fillOpacity))
+        if !includeShadow {
+            filled
+        } else if isDragging {
+            // Single hardware path lift shadow during active drag for 120 Hz smoothness.
+            filled.shadow(
+                color: Color.black.opacity(theme.isDark ? 0.44 : 0.28),
+                radius: 22,
+                x: 0,
+                y: 10
+            )
+        } else if shadowStyle == .none && !isFocused {
+            filled
+        } else if shadowStyle == .crispOffset {
+            let offsetColor = appearance?.borderColor.opacity(theme.isDark ? 0.55 : 0.34) ?? Color.black.opacity(0.24)
+            filled
+                .shadow(color: offsetColor, radius: 0, x: isFocused ? 4 : 3, y: isFocused ? 4 : 3)
+                .shadow(
+                    color: Color.black.opacity(isFocused ? (theme.isDark ? 0.42 : 0.16) : 0),
+                    radius: isFocused ? 18 : 0,
+                    x: 0,
+                    y: isFocused ? 8 : 0
+                )
+        } else if isFocused {
+            // Unmistakable deep dual-layer elevation shadow on the focused card.
+            filled
+                .shadow(color: Color.black.opacity(theme.isDark ? 0.42 : 0.16), radius: 6, x: 0, y: 3)
+                .shadow(color: Color.black.opacity(theme.isDark ? 0.62 : 0.30), radius: 26, x: 0, y: 12)
+        } else if shadowStyle == .elevated {
+            filled.shadow(
+                color: Color.black.opacity(isHovered ? (theme.isDark ? 0.52 : 0.24) : (theme.isDark ? 0.38 : 0.17)),
+                radius: isHovered ? 24 : 18,
+                x: 0,
+                y: isHovered ? 12 : 8
+            )
+        } else if material == .cleanFlat {
+            filled.shadow(
+                color: Color.black.opacity(isHovered ? (theme.isDark ? 0.44 : 0.20) : (theme.isDark ? 0.30 : 0.13)),
+                radius: isHovered ? 18 : 12,
+                x: 0,
+                y: isHovered ? 9 : 5
+            )
+        } else {
+            filled.shadow(
+                color: Color.black.opacity(isHovered ? (theme.isDark ? 0.30 : 0.16) : (theme.isDark ? 0.18 : 0.08)),
+                radius: isHovered ? 11 : 4.5,
+                x: 0,
+                y: isHovered ? 4.5 : 1.5
+            )
+        }
     }
 
     @ViewBuilder
@@ -1265,7 +1306,9 @@ extension View {
         isDragging: Bool,
         isFocused: Bool,
         isJustCopied: Bool,
-        includeShadow: Bool = true
+        includeShadow: Bool = true,
+        appearance: ResolvedElementAppearance? = nil,
+        enableLiveBackdrop: Bool = true
     ) -> some View {
         modifier(ThemedCardSurfaceModifier(
             backgroundHex: backgroundHex,
@@ -1274,7 +1317,9 @@ extension View {
             isDragging: isDragging,
             isFocused: isFocused,
             isJustCopied: isJustCopied,
-            includeShadow: includeShadow
+            includeShadow: includeShadow,
+            appearance: appearance,
+            enableLiveBackdrop: enableLiveBackdrop
         ))
     }
 }

@@ -3,14 +3,16 @@ import SwiftUI
 @testable import Summon
 
 final class ThemeCatalogTests: XCTestCase {
-    // Verify we have all 27 unique themes: 9 clean Lumen Design System themes first, followed by 18 Classic themes
+    // Verify we have all 43 unique themes: 9 Lumen Design System themes, 16 Studio Craft themes, and 18 Classic themes
     func testThemeCatalogCompletenessAndUniqueness() {
         let themes = ThemeCatalog.allThemes
-        XCTAssertEqual(themes.count, 27)
+        XCTAssertEqual(themes.count, 43)
         XCTAssertEqual(ThemeCatalog.lumenThemes.count, 9)
+        XCTAssertEqual(ThemeCatalog.studioCraftThemes.count, 16)
         XCTAssertEqual(ThemeCatalog.classicThemes.count, 18)
         XCTAssertEqual(Array(themes.prefix(9)).map(\.id), ThemeCatalog.lumenThemes.map(\.id))
-        XCTAssertEqual(Array(themes.dropFirst(9)).map(\.id), ThemeCatalog.classicThemes.map(\.id))
+        XCTAssertEqual(Array(themes.dropFirst(9).prefix(16)).map(\.id), ThemeCatalog.studioCraftThemes.map(\.id))
+        XCTAssertEqual(Array(themes.dropFirst(25)).map(\.id), ThemeCatalog.classicThemes.map(\.id))
         XCTAssertEqual(ThemeCatalog.defaultThemeId, "lumen")
 
         // Verify Clean Flat default and cursor-follow pointer sheen eligibility on gradient/glass finishes

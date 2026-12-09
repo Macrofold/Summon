@@ -32,7 +32,20 @@ public enum AutoPasteService {
         #endif
     }
 
-    /// Triggers macOS's native Accessibility permission dialog and opens Privacy & Security → Accessibility.
+    /// True ONLY when this build supports Auto-Paste (`SummonDirect`) AND macOS Accessibility
+    /// permission is currently granted. Checking this never triggers an OS permission prompt.
+    public static var canAutoPasteNow: Bool {
+        isSupportedInBuild && hasAccessibilityPermission
+    }
+
+    /// True ONLY when Auto-Paste is supported, turned on in Settings, AND Accessibility permission
+    /// is currently granted. Never prompts for Accessibility.
+    public static func isAutoPasteActive(settingEnabled: Bool) -> Bool {
+        canAutoPasteNow && settingEnabled
+    }
+
+    /// Triggers macOS's native Accessibility permission dialog and optionally opens Privacy & Security → Accessibility.
+    /// Call ONLY from explicit user-initiated setup buttons (Settings, HUD pill, Onboarding) — never implicitly on copy.
     public static func requestAccessibilityPermission(openSystemSettings: Bool = true) {
         #if DIRECT_DISTRIBUTION
         let promptKey = "AXTrustedCheckOptionPrompt" as CFString

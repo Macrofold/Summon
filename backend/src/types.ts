@@ -187,6 +187,7 @@ export interface ZoneRow {
   dark_background_color_hex: string | null;
   dark_foreground_color_hex: string | null;
   color_preset_id: string | null;
+  appearance_json?: Record<string, unknown> | null;
   expanded_frame: StoredRect;
   collapsed_frame: StoredRect;
   is_minimized: boolean;
@@ -224,6 +225,7 @@ export interface CardRow {
   dark_background_color_hex?: string | null;
   dark_foreground_color_hex?: string | null;
   color_preset_id: string | null;
+  appearance_json?: Record<string, unknown> | null;
   is_dedicated_visible: boolean;
   has_been_displayed: boolean;
   frame: StoredRect;

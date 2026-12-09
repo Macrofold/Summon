@@ -681,13 +681,12 @@ struct CardEditorView: View {
 
     @ViewBuilder
     private func appearanceSection(scale: ReadingTextScale) -> some View {
-        let isEditingDark = (editingColorMode ?? (theme.isDark ? .dark : .light)) == .dark
-        let lightColors = card.effectiveLightColors(for: theme)
-        let darkColors = card.effectiveDarkColors(for: theme)
-        let activeBgHex = isEditingDark ? darkColors.backgroundHex : lightColors.backgroundHex
-        let activeFgHex = isEditingDark ? darkColors.foregroundHex : lightColors.foregroundHex
-        let fgColor = ColorPalette.color(fromHex: activeFgHex)
-        let bgColor = ColorPalette.color(fromHex: activeBgHex)
+        let previewScheme = editingColorMode ?? theme.colorScheme
+        let resolvedAppearance = store.resolvedCardAppearance(for: card, colorScheme: previewScheme)
+        let activeBgHex = resolvedAppearance.backgroundColorHex
+        let activeFgHex = resolvedAppearance.foregroundColorHex
+        let fgColor = resolvedAppearance.foregroundColor
+        let bgColor = resolvedAppearance.backgroundColor
 
         SummonDisclosureSection(
             isExpanded: $isAppearanceExpanded,
@@ -695,7 +694,26 @@ struct CardEditorView: View {
             contentPadding: EdgeInsets(top: 0, leading: 12, bottom: 12, trailing: 12)
         ) {
             VStack(alignment: .leading, spacing: 12) {
-                // Visual media selector (Title + optional Icon or Image) + Show Title toggle + live tile preview
+                // 1. Live Appearance Source Bar (Workspace Theme / Specific Theme / Custom + Save as Theme)
+                ElementAppearanceSourceBar(
+                    store: store,
+                    resolved: resolvedAppearance,
+                    elementKindLabel: "Card",
+                    scale: scale,
+                    onSelectWorkspaceTheme: {
+                        store.setCardAppearanceSource(cardId: card.id, source: .workspace)
+                    },
+                    onSelectSpecificTheme: { themeId in
+                        store.setCardAppearanceSource(cardId: card.id, source: .theme, themeId: themeId)
+                    },
+                    onSaveAsCustomTheme: { name in
+                        _ = store.saveElementAppearanceAsCustomTheme(name: name, fromCardId: card.id)
+                    }
+                )
+
+                Divider()
+
+                // 2. Visual media selector (Title + optional Icon or Image) + Show Title toggle + live tile preview
                 HStack(alignment: .center, spacing: 12) {
                     VStack(alignment: .leading, spacing: 8) {
                         VStack(alignment: .leading, spacing: 5) {
@@ -732,8 +750,8 @@ struct CardEditorView: View {
 
                     Spacer()
 
-                    // Live label preview tile (reflects whichever Light/Dark mode is currently selected below)
-                    liveLabelPreview(bgColor: bgColor, fgColor: fgColor, bgHex: activeBgHex)
+                    // Live label preview tile (reflects full resolved theme/frame/font/blur/opacity)
+                    liveLabelPreview(bgColor: bgColor, fgColor: fgColor, appearance: resolvedAppearance)
                 }
 
                 // Mode-specific controls
@@ -745,31 +763,31 @@ struct CardEditorView: View {
 
                 Divider()
 
-                // Shared Light/Dark color presets, theme palette, custom swatches & WCAG contrast check
-                ElementColorAppearanceSection(
-                    appearance: card.surfaceColors,
+                // 3. Unified Light/Dark Frost, Blur Bar, Colors, Surface Material, Frame Styling, Borders & Typography
+                AppearanceKnobsEditor(
+                    resolved: resolvedAppearance,
+                    isZone: false,
                     editingColorMode: $editingColorMode,
                     scale: scale,
-                    onApplyPreset: { preset in
+                    onMutateSpec: { mutate in
+                        store.mutateCardCustomAppearance(cardId: card.id, mutate)
+                    },
+                    onApplyColorPreset: { preset in
                         store.applyColorPreset(cardId: card.id, preset: preset)
-                    },
-                    onSetLightBackground: { hex in
-                        store.setCardBackgroundColor(cardId: card.id, hex: hex)
-                    },
-                    onSetLightForeground: { hex in
-                        store.setCardForegroundColor(cardId: card.id, hex: hex)
-                    },
-                    onSetDarkBackground: { hex in
-                        store.setCardDarkBackgroundColor(cardId: card.id, hex: hex)
-                    },
-                    onSetDarkForeground: { hex in
-                        store.setCardDarkForegroundColor(cardId: card.id, hex: hex)
                     }
                 )
             }
         } label: {
-            Text("Appearance")
-                .font(AppTypography.bodyMedium(scale))
+            HStack(spacing: 6) {
+                Text("Appearance")
+                    .font(AppTypography.bodyMedium(scale))
+                Spacer()
+                Text(resolvedAppearance.source == .workspace
+                     ? "Workspace"
+                     : (resolvedAppearance.source == .theme ? resolvedAppearance.effectiveThemeName : "Custom"))
+                    .font(LumenFontRegistry.monoFont(size: 10, weight: .medium))
+                    .foregroundStyle(theme.textSecondary)
+            }
         }
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -778,78 +796,97 @@ struct CardEditorView: View {
     }
 
     @ViewBuilder
-    private func liveLabelPreview(bgColor: Color, fgColor: Color, bgHex: String) -> some View {
+    private func liveLabelPreview(bgColor: Color, fgColor: Color, appearance: ResolvedElementAppearance) -> some View {
+        let previewRadius = min(appearance.cornerRadius, 14)
         ZStack {
-            switch card.labelMode {
-            case .text:
-                Text(card.displayShortTitle)
-                    .font(.system(size: 12, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
-                    .foregroundStyle(fgColor)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 8)
-            case .icon:
-                if let sym = card.symbolName, SymbolCatalog.isSymbolAvailable(sym) {
-                    if card.showTitleOnCard {
-                        VStack(spacing: 3) {
+            LinearGradient(
+                colors: appearance.isDark
+                    ? [ColorPalette.color(fromHex: "#1E293B"), ColorPalette.color(fromHex: "#312E81")]
+                    : [ColorPalette.color(fromHex: "#DBEAFE"), ColorPalette.color(fromHex: "#E0E7FF")],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            .clipShape(RoundedRectangle(cornerRadius: previewRadius + 2, style: .continuous))
+
+            ZStack {
+                switch card.labelMode {
+                case .text:
+                    Text(card.displayShortTitle)
+                        .font(LumenFontRegistry.displayFont(size: 12, traits: appearance.typographyTraits, weight: .semibold))
+                        .foregroundStyle(fgColor)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 8)
+                case .icon:
+                    if let sym = card.symbolName, SymbolCatalog.isSymbolAvailable(sym) {
+                        if card.showTitleOnCard {
+                            VStack(spacing: 3) {
+                                Image(systemName: sym)
+                                    .font(.system(size: 16, weight: .medium))
+                                    .foregroundStyle(appearance.accentColor)
+                                Text(card.displayShortTitle)
+                                    .font(LumenFontRegistry.displayFont(size: 10.5, traits: appearance.typographyTraits, weight: .semibold))
+                                    .foregroundStyle(fgColor)
+                                    .lineLimit(1)
+                                    .padding(.horizontal, 6)
+                            }
+                        } else {
                             Image(systemName: sym)
-                                .font(.system(size: 16, weight: .medium))
-                                .foregroundStyle(fgColor)
-                            Text(card.displayShortTitle)
-                                .font(.system(size: 10.5, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
-                                .foregroundStyle(fgColor)
-                                .lineLimit(1)
-                                .padding(.horizontal, 6)
+                                .font(.system(size: 26, weight: .regular))
+                                .foregroundStyle(appearance.accentColor)
                         }
                     } else {
-                        Image(systemName: sym)
-                            .font(.system(size: 26, weight: .regular))
+                        Text(card.displayShortTitle)
+                            .font(LumenFontRegistry.displayFont(size: 11, traits: appearance.typographyTraits, weight: .semibold))
                             .foregroundStyle(fgColor)
+                            .lineLimit(1)
+                            .padding(.horizontal, 6)
                     }
-                } else {
-                    Text(card.displayShortTitle)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(fgColor)
-                        .lineLimit(1)
-                        .padding(.horizontal, 6)
-                }
-            case .image:
-                if let assetId = card.imageAssetId,
-                   let img = store.cachedThumbnailOrLoadAsync(for: assetId, maxPixelSize: 128) {
-                    if card.showTitleOnCard {
-                        VStack(spacing: 3) {
+                case .image:
+                    if let assetId = card.imageAssetId,
+                       let img = store.cachedThumbnailOrLoadAsync(for: assetId, maxPixelSize: 128) {
+                        if card.showTitleOnCard {
+                            VStack(spacing: 3) {
+                                Image(nsImage: img)
+                                    .resizable()
+                                    .aspectRatio(contentMode: .fit)
+                                    .frame(maxHeight: 24)
+                                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                                Text(card.displayShortTitle)
+                                    .font(LumenFontRegistry.displayFont(size: 10, traits: appearance.typographyTraits, weight: .semibold))
+                                    .foregroundStyle(fgColor)
+                                    .lineLimit(1)
+                                    .padding(.horizontal, 6)
+                            }
+                        } else {
                             Image(nsImage: img)
                                 .resizable()
                                 .aspectRatio(contentMode: .fit)
-                                .frame(maxHeight: 24)
-                                .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-                            Text(card.displayShortTitle)
-                                .font(.system(size: 10, weight: .semibold, design: theme.traits.titleFont.swiftUIDesign))
-                                .foregroundStyle(fgColor)
-                                .lineLimit(1)
-                                .padding(.horizontal, 6)
+                                .padding(5)
                         }
                     } else {
-                        Image(nsImage: img)
-                            .resizable()
-                            .aspectRatio(contentMode: .fit)
-                            .padding(5)
+                        Text(card.displayShortTitle)
+                            .font(LumenFontRegistry.displayFont(size: 11, traits: appearance.typographyTraits, weight: .semibold))
+                            .foregroundStyle(fgColor)
+                            .lineLimit(1)
+                            .padding(.horizontal, 6)
                     }
-                } else {
-                    Text(card.displayShortTitle)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(fgColor)
-                        .lineLimit(1)
-                        .padding(.horizontal, 6)
                 }
             }
+            .frame(width: 108, height: 52)
+            .themedCardSurface(
+                backgroundHex: appearance.backgroundColorHex,
+                cornerRadius: previewRadius,
+                isHovered: false,
+                isDragging: false,
+                isFocused: false,
+                isJustCopied: false,
+                includeShadow: false,
+                appearance: appearance,
+                enableLiveBackdrop: false
+            )
         }
-        .frame(width: 112, height: 56)
-        .background(bgColor, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(ColorPalette.subtleBorderColor(forBackgroundHex: bgHex, increasedContrast: false), lineWidth: 1)
-        )
+        .frame(width: 116, height: 60)
         .accessibilityLabel("Live visual label preview")
     }
 

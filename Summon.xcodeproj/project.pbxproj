@@ -16,6 +16,7 @@
 		05A28A83D370CE86CD369F69 /* SyncConflictResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 941BA19589A4C3038ED75E9D /* SyncConflictResolver.swift */; };
 		05C5F11BDF35A90C99A6076E /* DirectLLMStreamClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = D38D799A51B1C9F712FA2F08 /* DirectLLMStreamClient.swift */; };
 		062425611C4D5654214E923D /* ThemeStudioView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C34F80CC53ACCF3FC857D6E6 /* ThemeStudioView.swift */; };
+		0705FD462D0D9461AC02ED95 /* CanvasStore+ElementAppearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50AAE15942373EB7E0EFDB42 /* CanvasStore+ElementAppearance.swift */; };
 		0765A6C5873930D3A50EFBCE /* AtMentionPickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 032C7A128B597F2C741E3291 /* AtMentionPickerView.swift */; };
 		07A02A826DA8F6D0F5EA3B87 /* SummonTooltipSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83428FC624CD77FD3B41541E /* SummonTooltipSystem.swift */; };
 		082F56646067EAAFE28B4CA3 /* AuthenticationServices.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 194E58B6FFB27FA2D22B4D4C /* AuthenticationServices.framework */; };
@@ -35,6 +36,7 @@
 		151D21529CE3D8BA8B82AFAA /* ActiveCardRuntimeRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7111F5A31DC48FCC9E89E41B /* ActiveCardRuntimeRegistry.swift */; };
 		16A711304EBEFF7C680BA291 /* SummonDirectUpdateService.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC3DBB561E7DE19A9F37D5AE /* SummonDirectUpdateService.swift */; };
 		17BD31008ECD001F1C2E4A55 /* AIWorkspaceCommandDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 343465E9F52D1477DD2A042E /* AIWorkspaceCommandDiscovery.swift */; };
+		188DE3864047625457C1A9B4 /* ElementSurfaceDecorator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2501F9F1B14F655A41705793 /* ElementSurfaceDecorator.swift */; };
 		1A3DABC6B379DC2AD2B74F18 /* SummonApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21FDE072CEC92F95FC28E027 /* SummonApp.swift */; };
 		1C43DC431A129D7ACD2EDBC8 /* GitWorktreeManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = D09B9A35F9F46024FF2F72A4 /* GitWorktreeManager.swift */; };
 		1C5DA1527F73DE7DA637E7DD /* ZoneSurfaceBackground.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93B397E763234B957F97B4F9 /* ZoneSurfaceBackground.swift */; };
@@ -47,6 +49,7 @@
 		25ADDD333A6F1B3627FCE22B /* CanvasElement.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2AA09EC63D2928B316239C45 /* CanvasElement.swift */; };
 		25FCD5794A28CF8EF408BB4D /* AccountSettingsTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE42BD11CDE1F7BA133513CB /* AccountSettingsTabView.swift */; };
 		269BE216A1D967D5D90D46CB /* CardBehaviorRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = D377426BDDEEA363FDF7683C /* CardBehaviorRegistry.swift */; };
+		2717A2E39E82594775E22E7D /* ElementAppearanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2E62FB47CF71C79AD1A6D12 /* ElementAppearanceTests.swift */; };
 		27296C09289ECE5019E874CB /* EmbeddedTerminalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC8D03716ECA5BE5F280BC91 /* EmbeddedTerminalView.swift */; };
 		279319DBED32E6F641D6818A /* AppTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B5C43FCD8930611B8691A51 /* AppTheme.swift */; };
 		27E4B3AF2F4D61E7E8E6B1F5 /* SearchEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BBBB779269E4DA1E3CDD3DA /* SearchEngineTests.swift */; };
@@ -79,6 +82,7 @@
 		48272D8296828DAA530DD17F /* TokenEstimator.swift in Sources */ = {isa = PBXBuildFile; fileRef = CBF0FC54EDB03B79CC51546E /* TokenEstimator.swift */; };
 		48D8850BE72FCD892A36E32B /* ActiveAIRunsHudPill.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEBC99A45891F931AF0EF680 /* ActiveAIRunsHudPill.swift */; };
 		49DE7FD95FB7D5CEFBD7DD43 /* PerformanceBenchmarkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D34EC88D602D159C59708D7 /* PerformanceBenchmarkTests.swift */; };
+		4BBBD25B45C32F0F965B6507 /* ElementAppearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2AED6B0C226B7B972B7FD1AC /* ElementAppearance.swift */; };
 		4BE3356678E6A41BDE4FA0B9 /* AVFAudio.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 732FA2E1246E17ADC2D98E3F /* AVFAudio.framework */; };
 		4C08F36C32B81348DCF6BF6F /* SummonTooltipSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83428FC624CD77FD3B41541E /* SummonTooltipSystem.swift */; };
 		4C35EC94479AD567D0000BDD /* ServiceManagement.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 287BFFD1F2231E217C34E4A6 /* ServiceManagement.framework */; };
@@ -87,6 +91,7 @@
 		4F37C81873BDF5C725FCDBD4 /* AVFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 29ACE240C49AF7E886D9EE60 /* AVFoundation.framework */; };
 		4F5BD8A5A7959EC73D82C462 /* SymbolCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5462535CD72409AD32E9B33D /* SymbolCatalog.swift */; };
 		4FAC2CE1F0DC5C8D2854A24B /* ZoneEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 748458060FFF9D7372C65839 /* ZoneEditorView.swift */; };
+		5096CEE2F1CFEF0D9F80150A /* ElementSurfaceDecorator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2501F9F1B14F655A41705793 /* ElementSurfaceDecorator.swift */; };
 		514160CF785082CC93287D5A /* SyncCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81F3CFE7D7A1A46BE3F992D7 /* SyncCoordinator.swift */; };
 		548AADD9792F3C6CD0FBCD11 /* LauncherAndMacroEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 287BECFC98892A59FF4E7248 /* LauncherAndMacroEngine.swift */; };
 		54DC0C24C9C9F391B259DACA /* libsqlite3.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = CF30F5E9AD29ACA873255967 /* libsqlite3.tbd */; };
@@ -152,6 +157,8 @@
 		8E6B9FC8C37C99FAE625E8D5 /* ElementInspectorSections.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA15F79DA2836256DC4BC34C /* ElementInspectorSections.swift */; };
 		8EF78D8C1BC8522052DB7306 /* AppStoreScreenshotGeneratorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C487FA095168A2898AE33869 /* AppStoreScreenshotGeneratorTests.swift */; };
 		8F3387E3A760927F45161857 /* ClipboardService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9291D79DAD0A59ECFEA59611 /* ClipboardService.swift */; };
+		900731C500DBB4CF62522DBF /* ElementAppearanceEditorSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D4A0F1B3AA0A305662DC9BC /* ElementAppearanceEditorSection.swift */; };
+		915C9CE8576B1B3E892DE2FC /* ElementAppearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2AED6B0C226B7B972B7FD1AC /* ElementAppearance.swift */; };
 		9162F1941FA1DCBF8E76A374 /* SummonSQLiteStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C280876B93326941227F0B0C /* SummonSQLiteStore.swift */; };
 		92A8D02451E61F5A85C8C664 /* AICardEditorSections.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92EA3EB46E65692146EDEA41 /* AICardEditorSections.swift */; };
 		92C5432CE80DF210F568B4CC /* ReferenceGraph.swift in Sources */ = {isa = PBXBuildFile; fileRef = D390D5004B38C069CC08D904 /* ReferenceGraph.swift */; };
@@ -179,11 +186,15 @@
 		A6C733F71677BACAB1669443 /* SQLiteDatabase.swift in Sources */ = {isa = PBXBuildFile; fileRef = C35FC82E83D9CC4ACE3C3530 /* SQLiteDatabase.swift */; };
 		A8DCDE9197FE96D8C5BC5E05 /* CardEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79FDDE07FC6667207A3E2889 /* CardEditorView.swift */; };
 		AA9B1C590522D8480A031B74 /* InlineMergeTagFillerPopover.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42950716A8798A720A005AAC /* InlineMergeTagFillerPopover.swift */; };
+		AB391A61378B9D761C936886 /* AppTheme+StudioCraft.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC61B0C7ABE717ADAF58B1DC /* AppTheme+StudioCraft.swift */; };
 		ACB03C1591E6049DE8A4D8A9 /* AIGitDiffReviewService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4C78F5BF4407D6A3CD63457 /* AIGitDiffReviewService.swift */; };
+		AD775BDAA817BC6D7B36D969 /* AppTheme+StudioCraft.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC61B0C7ABE717ADAF58B1DC /* AppTheme+StudioCraft.swift */; };
 		ADB871BF81E0E658EE32F444 /* ImageAssetStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5109BB60757B8FA6184240F9 /* ImageAssetStore.swift */; };
 		AF06C92915F5EBF765BBC9E3 /* StatusBarController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52293FFFC863C09B3A3D26DD /* StatusBarController.swift */; };
 		AFF0FB7AAB91834025D38FF9 /* AIQuickChatManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3678B681A18DCB3E582F9CD3 /* AIQuickChatManager.swift */; };
 		B0E0C59DB0AC273C22C84737 /* AITaskSessionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B6E5C6DBC1E9A972604CE63 /* AITaskSessionManager.swift */; };
+		B11BECB4D515BD0922726F6A /* CanvasStore+ElementAppearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50AAE15942373EB7E0EFDB42 /* CanvasStore+ElementAppearance.swift */; };
+		B1604C3EA8A27816707E86F6 /* ElementAppearanceEditorSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D4A0F1B3AA0A305662DC9BC /* ElementAppearanceEditorSection.swift */; };
 		B17D5F31946C098E2F78F695 /* CanvasStore+SyncAndHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7706F2A97822D1ECE5FB88F7 /* CanvasStore+SyncAndHistory.swift */; };
 		B2693C4686734BB2FED146E0 /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 7C9D2B290626CD07A208DFEC /* SwiftUI.framework */; };
 		B3B1D2ECAF389D30F64CF9B1 /* Network.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A0649CD0C859ACB7666D7C7F /* Network.framework */; };
@@ -304,11 +315,13 @@
 		20651257EAAA3BB470294369 /* Summon.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Summon.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		21FDE072CEC92F95FC28E027 /* SummonApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SummonApp.swift; sourceTree = "<group>"; };
 		24C7742F7089060438A0DF8C /* AppKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AppKit.framework; path = System/Library/Frameworks/AppKit.framework; sourceTree = SDKROOT; };
+		2501F9F1B14F655A41705793 /* ElementSurfaceDecorator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ElementSurfaceDecorator.swift; sourceTree = "<group>"; };
 		287BECFC98892A59FF4E7248 /* LauncherAndMacroEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LauncherAndMacroEngine.swift; sourceTree = "<group>"; };
 		287BFFD1F2231E217C34E4A6 /* ServiceManagement.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = ServiceManagement.framework; path = System/Library/Frameworks/ServiceManagement.framework; sourceTree = SDKROOT; };
 		28E2F09C2DCEEB389B159D53 /* GlobalHotKeyManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalHotKeyManager.swift; sourceTree = "<group>"; };
 		29ACE240C49AF7E886D9EE60 /* AVFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVFoundation.framework; path = System/Library/Frameworks/AVFoundation.framework; sourceTree = SDKROOT; };
 		2AA09EC63D2928B316239C45 /* CanvasElement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanvasElement.swift; sourceTree = "<group>"; };
+		2AED6B0C226B7B972B7FD1AC /* ElementAppearance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ElementAppearance.swift; sourceTree = "<group>"; };
 		2B55169A6527C19D97032482 /* CanvasStore+ZonesAndEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CanvasStore+ZonesAndEditor.swift"; sourceTree = "<group>"; };
 		2BBBB779269E4DA1E3CDD3DA /* SearchEngineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchEngineTests.swift; sourceTree = "<group>"; };
 		2C3F4AF6F8F4207EF9C0F733 /* ComposableModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposableModels.swift; sourceTree = "<group>"; };
@@ -328,6 +341,8 @@
 		4B5C43FCD8930611B8691A51 /* AppTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppTheme.swift; sourceTree = "<group>"; };
 		4B97E7AE0668DD042B3A3924 /* StorageLocationResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageLocationResolver.swift; sourceTree = "<group>"; };
 		4D125D59DBFBA3EBF47F7EDE /* OverlayWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverlayWindowController.swift; sourceTree = "<group>"; };
+		4D4A0F1B3AA0A305662DC9BC /* ElementAppearanceEditorSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ElementAppearanceEditorSection.swift; sourceTree = "<group>"; };
+		50AAE15942373EB7E0EFDB42 /* CanvasStore+ElementAppearance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CanvasStore+ElementAppearance.swift"; sourceTree = "<group>"; };
 		5109BB60757B8FA6184240F9 /* ImageAssetStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageAssetStore.swift; sourceTree = "<group>"; };
 		52293FFFC863C09B3A3D26DD /* StatusBarController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusBarController.swift; sourceTree = "<group>"; };
 		5462535CD72409AD32E9B33D /* SymbolCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SymbolCatalog.swift; sourceTree = "<group>"; };
@@ -423,7 +438,9 @@
 		DFA23A08F048715BDE323E88 /* StarterBoardCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StarterBoardCatalog.swift; sourceTree = "<group>"; };
 		E4C78F5BF4407D6A3CD63457 /* AIGitDiffReviewService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIGitDiffReviewService.swift; sourceTree = "<group>"; };
 		E8259475C84266A81C1C7DAB /* ExpandedBrowserCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExpandedBrowserCardView.swift; sourceTree = "<group>"; };
+		EC61B0C7ABE717ADAF58B1DC /* AppTheme+StudioCraft.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppTheme+StudioCraft.swift"; sourceTree = "<group>"; };
 		F2AD1A5D5884019D4CD7BDC5 /* WorkspaceExchangeService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceExchangeService.swift; sourceTree = "<group>"; };
+		F2E62FB47CF71C79AD1A6D12 /* ElementAppearanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ElementAppearanceTests.swift; sourceTree = "<group>"; };
 		F30C05BA219CCC46B5909B79 /* scratchpad-editor.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = "scratchpad-editor.html"; sourceTree = "<group>"; };
 		F5C2DC18AC0F5E75912E1D9E /* SummonTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SummonTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		FC22B4D210716294C0D8349E /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
@@ -505,9 +522,11 @@
 			isa = PBXGroup;
 			children = (
 				4B5C43FCD8930611B8691A51 /* AppTheme.swift */,
+				EC61B0C7ABE717ADAF58B1DC /* AppTheme+StudioCraft.swift */,
 				2AA09EC63D2928B316239C45 /* CanvasElement.swift */,
 				917926E067709A32931784E5 /* ColorPalette.swift */,
 				2C3F4AF6F8F4207EF9C0F733 /* ComposableModels.swift */,
+				2AED6B0C226B7B972B7FD1AC /* ElementAppearance.swift */,
 				BD29C3B94B570994F376957E /* Models.swift */,
 				5462535CD72409AD32E9B33D /* SymbolCatalog.swift */,
 				0663E9318E84E4D9439246DB /* SyncModels.swift */,
@@ -529,6 +548,7 @@
 			isa = PBXGroup;
 			children = (
 				897594022182E535ED116B77 /* CanvasElementEditorShell.swift */,
+				4D4A0F1B3AA0A305662DC9BC /* ElementAppearanceEditorSection.swift */,
 				AA15F79DA2836256DC4BC34C /* ElementInspectorSections.swift */,
 				748458060FFF9D7372C65839 /* ZoneEditorView.swift */,
 			);
@@ -573,6 +593,7 @@
 			isa = PBXGroup;
 			children = (
 				38EFEB4C76464845D53FEA54 /* CanvasStore.swift */,
+				50AAE15942373EB7E0EFDB42 /* CanvasStore+ElementAppearance.swift */,
 				2B55169A6527C19D97032482 /* CanvasStore+ZonesAndEditor.swift */,
 				77E4805D5B91618EFE3F2402 /* CanvasStorePersistence.swift */,
 				5109BB60757B8FA6184240F9 /* ImageAssetStore.swift */,
@@ -654,6 +675,7 @@
 			children = (
 				C487FA095168A2898AE33869 /* AppStoreScreenshotGeneratorTests.swift */,
 				8E8F71428B4B5AC3F81ECE29 /* ComposableFoundationTests.swift */,
+				F2E62FB47CF71C79AD1A6D12 /* ElementAppearanceTests.swift */,
 				B57B21D4A26E90C258ED813B /* GeometryAndLayoutTests.swift */,
 				8D34EC88D602D159C59708D7 /* PerformanceBenchmarkTests.swift */,
 				8A21A014EBB6018DB94A076C /* PersistenceAndSecurityTests.swift */,
@@ -772,6 +794,7 @@
 		F21C976A4C8FE43B85813DBA /* Surfaces */ = {
 			isa = PBXGroup;
 			children = (
+				2501F9F1B14F655A41705793 /* ElementSurfaceDecorator.swift */,
 				83428FC624CD77FD3B41541E /* SummonTooltipSystem.swift */,
 				93B397E763234B957F97B4F9 /* ZoneSurfaceBackground.swift */,
 			);
@@ -919,6 +942,7 @@
 			files = (
 				8EF78D8C1BC8522052DB7306 /* AppStoreScreenshotGeneratorTests.swift in Sources */,
 				62CF9E77C0C757D0D7B51A2F /* ComposableFoundationTests.swift in Sources */,
+				2717A2E39E82594775E22E7D /* ElementAppearanceTests.swift in Sources */,
 				4810A40625346F4CF72B8375 /* GeometryAndLayoutTests.swift in Sources */,
 				49DE7FD95FB7D5CEFBD7DD43 /* PerformanceBenchmarkTests.swift in Sources */,
 				C332B0A997C185F037E91012 /* PersistenceAndSecurityTests.swift in Sources */,
@@ -956,6 +980,7 @@
 				8683C54DD554950B576E248F /* ActiveCardRuntimeRegistry.swift in Sources */,
 				3B9279FFC86BDFE41E8B27A0 /* AdaptiveSurface.swift in Sources */,
 				01EF1065A2E41085F03CA7A1 /* AgentHarnessAdapter.swift in Sources */,
+				AB391A61378B9D761C936886 /* AppTheme+StudioCraft.swift in Sources */,
 				6CD8A5C186C519E1889EE115 /* AppTheme.swift in Sources */,
 				0765A6C5873930D3A50EFBCE /* AtMentionPickerView.swift in Sources */,
 				BBEFE18417A374C566FF1A05 /* AuthSessionManager.swift in Sources */,
@@ -963,6 +988,7 @@
 				0A9E0610E7A1CA6C715C9180 /* BrowserSessionManager.swift in Sources */,
 				8A4E1AC8663BC81B50201EE1 /* CanvasElement.swift in Sources */,
 				2BD9344F03A05207D493004C /* CanvasElementEditorShell.swift in Sources */,
+				0705FD462D0D9461AC02ED95 /* CanvasStore+ElementAppearance.swift in Sources */,
 				B17D5F31946C098E2F78F695 /* CanvasStore+SyncAndHistory.swift in Sources */,
 				475E9D1C564403D994343D99 /* CanvasStore+ZonesAndEditor.swift in Sources */,
 				1469E165642DE91CBA57280B /* CanvasStore.swift in Sources */,
@@ -978,7 +1004,10 @@
 				B634115097768132E4519EC6 /* CrossPlatformAppCatalog.swift in Sources */,
 				6E7B6B89DAD7136BA95BFE0D /* DedicatedCardView.swift in Sources */,
 				2FCDDC94FDB7633BD51498B8 /* DirectLLMStreamClient.swift in Sources */,
+				4BBBD25B45C32F0F965B6507 /* ElementAppearance.swift in Sources */,
+				B1604C3EA8A27816707E86F6 /* ElementAppearanceEditorSection.swift in Sources */,
 				79D884BFEF06C1FD1C1E8364 /* ElementInspectorSections.swift in Sources */,
+				5096CEE2F1CFEF0D9F80150A /* ElementSurfaceDecorator.swift in Sources */,
 				9980D58EBF2751694A215FF7 /* EmbeddedTerminalView.swift in Sources */,
 				75F2E8A8810F276EE3ADB9F7 /* ExpandedBrowserCardView.swift in Sources */,
 				FE907000E24A9B99D443C8E1 /* FileBoardCardBodyView.swift in Sources */,
@@ -1064,6 +1093,7 @@
 				151D21529CE3D8BA8B82AFAA /* ActiveCardRuntimeRegistry.swift in Sources */,
 				72E694973DF793CC134EA58F /* AdaptiveSurface.swift in Sources */,
 				4C95FA62DDEE5D029859CA39 /* AgentHarnessAdapter.swift in Sources */,
+				AD775BDAA817BC6D7B36D969 /* AppTheme+StudioCraft.swift in Sources */,
 				279319DBED32E6F641D6818A /* AppTheme.swift in Sources */,
 				C7FE13CC3432C1B19262F2B7 /* AtMentionPickerView.swift in Sources */,
 				E4E7A2357A47BCA4B0D9138A /* AuthSessionManager.swift in Sources */,
@@ -1071,6 +1101,7 @@
 				805D773EF53F39DB57002783 /* BrowserSessionManager.swift in Sources */,
 				25ADDD333A6F1B3627FCE22B /* CanvasElement.swift in Sources */,
 				401E2F78DD5BD19771C4B4A4 /* CanvasElementEditorShell.swift in Sources */,
+				B11BECB4D515BD0922726F6A /* CanvasStore+ElementAppearance.swift in Sources */,
 				E7F9135EA3506ED7B62112E9 /* CanvasStore+SyncAndHistory.swift in Sources */,
 				8373D9A6857F3DDE4FE72BBD /* CanvasStore+ZonesAndEditor.swift in Sources */,
 				CA13AB3201A0450EFF124626 /* CanvasStore.swift in Sources */,
@@ -1086,7 +1117,10 @@
 				80F1ACA396B29D7E5D6DB394 /* CrossPlatformAppCatalog.swift in Sources */,
 				2BB6EE12125C4F22301482EB /* DedicatedCardView.swift in Sources */,
 				05C5F11BDF35A90C99A6076E /* DirectLLMStreamClient.swift in Sources */,
+				915C9CE8576B1B3E892DE2FC /* ElementAppearance.swift in Sources */,
+				900731C500DBB4CF62522DBF /* ElementAppearanceEditorSection.swift in Sources */,
 				8E6B9FC8C37C99FAE625E8D5 /* ElementInspectorSections.swift in Sources */,
+				188DE3864047625457C1A9B4 /* ElementSurfaceDecorator.swift in Sources */,
 				27296C09289ECE5019E874CB /* EmbeddedTerminalView.swift in Sources */,
 				F4E98D301BEC59EDEA96CACA /* ExpandedBrowserCardView.swift in Sources */,
 				C0DE635095D8A8AA653EAA8B /* FileBoardCardBodyView.swift in Sources */,

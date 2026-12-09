@@ -247,6 +247,7 @@ function applyField(field: CardFieldGroup, src: Card, dst: Card): void {
       dst.darkBackgroundColorHex = src.darkBackgroundColorHex ?? null;
       dst.darkForegroundColorHex = src.darkForegroundColorHex ?? null;
       dst.colorPresetId = src.colorPresetId;
+      dst.appearance = src.appearance ?? null;
       break;
     case 'frame':
       dst.frame = { ...src.frame };
@@ -291,7 +292,8 @@ function fieldDiffers(field: CardFieldGroup, a: Card, b: Card): boolean {
         a.foregroundColorHex !== b.foregroundColorHex ||
         (a.darkBackgroundColorHex ?? null) !== (b.darkBackgroundColorHex ?? null) ||
         (a.darkForegroundColorHex ?? null) !== (b.darkForegroundColorHex ?? null) ||
-        a.colorPresetId !== b.colorPresetId
+        a.colorPresetId !== b.colorPresetId ||
+        JSON.stringify(a.appearance ?? null) !== JSON.stringify(b.appearance ?? null)
       );
     case 'frame':
       return (

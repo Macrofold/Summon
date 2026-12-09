@@ -6,6 +6,7 @@ import AppKit
 public enum ThemeCategory: String, CaseIterable, Identifiable, Sendable {
     case all = "All"
     case lumen = "Lumen"
+    case studioCraft = "Studio Craft"
     case editorial = "Editorial"
     case classics = "Classics"
     case nature = "Nature"
@@ -253,6 +254,9 @@ public struct ThemeStyleTraits: Equatable, Hashable, Sendable {
     public let controlCornerRadius: CGFloat
     public let borderWidth: CGFloat
     public let prefersGlassChrome: Bool
+    public let cardFrameStyle: CardFrameStyle
+    public let borderStyle: SurfaceBorderStyle
+    public let shadowStyle: SurfaceShadowStyle
 
     public init(
         titleFont: ThemeFontStyle = .system,
@@ -266,7 +270,10 @@ public struct ThemeStyleTraits: Equatable, Hashable, Sendable {
         cardCornerRadius: CGFloat = 10,
         controlCornerRadius: CGFloat = 8,
         borderWidth: CGFloat = 1,
-        prefersGlassChrome: Bool = false
+        prefersGlassChrome: Bool = false,
+        cardFrameStyle: CardFrameStyle = .standard,
+        borderStyle: SurfaceBorderStyle = .solid,
+        shadowStyle: SurfaceShadowStyle = .ambient
     ) {
         self.titleFont = titleFont
         self.bodyFont = bodyFont
@@ -280,6 +287,9 @@ public struct ThemeStyleTraits: Equatable, Hashable, Sendable {
         self.controlCornerRadius = controlCornerRadius
         self.borderWidth = borderWidth
         self.prefersGlassChrome = prefersGlassChrome
+        self.cardFrameStyle = cardFrameStyle
+        self.borderStyle = borderStyle
+        self.shadowStyle = shadowStyle
     }
 
     public var swiftUITitleWeight: Font.Weight {
@@ -410,28 +420,66 @@ public struct AppTheme: Identifiable, Equatable, Hashable, Sendable {
         taglineOverride: String? = nil,
         materialOverride: ThemeMaterialStyle? = nil
     ) -> AppTheme {
+        let cardDef = overrides.cardDefaults
+        let resolvedTitleFontStyle = cardDef?.titleFontStyle ?? overrides.titleFontStyle ?? traits.titleFont
+        let resolvedBodyFontStyle = cardDef?.bodyFontStyle ?? traits.bodyFont
+        let resolvedTitleFontName: String? = {
+            if let explicit = cardDef?.titleFontFamily {
+                return SurfaceFontFamily.fromStoredName(explicit)?.macPostScriptName ?? explicit
+            }
+            if cardDef?.titleFontStyle != nil || overrides.titleFontStyle != nil {
+                return nil
+            }
+            return traits.customTitleFontName
+        }()
+        let resolvedBodyFontName: String? = {
+            if let explicit = cardDef?.bodyFontFamily {
+                return SurfaceFontFamily.fromStoredName(explicit)?.macPostScriptName ?? explicit
+            }
+            if cardDef?.bodyFontStyle != nil {
+                return nil
+            }
+            return traits.customBodyFontName
+        }()
+        let resolvedMaterial = cardDef?.materialStyle ?? materialOverride ?? traits.materialStyle
+        let resolvedCardRadius = cardDef?.cornerRadius.map { CGFloat($0) }
+            ?? overrides.cardCornerRadius.map { CGFloat($0) }
+            ?? traits.cardCornerRadius
+
         let newTraits = ThemeStyleTraits(
-            titleFont: overrides.titleFontStyle ?? traits.titleFont,
-            bodyFont: traits.bodyFont,
-            customTitleFontName: overrides.titleFontStyle != nil ? nil : traits.customTitleFontName,
-            customBodyFontName: traits.customBodyFontName,
+            titleFont: resolvedTitleFontStyle,
+            bodyFont: resolvedBodyFontStyle,
+            customTitleFontName: resolvedTitleFontName,
+            customBodyFontName: resolvedBodyFontName,
             titleWeightValue: traits.titleWeightValue,
             titleTracking: traits.titleTracking,
-            materialStyle: materialOverride ?? traits.materialStyle,
+            materialStyle: resolvedMaterial,
             panelCornerRadius: overrides.cardCornerRadius.map { CGFloat($0) + 2 } ?? traits.panelCornerRadius,
-            cardCornerRadius: overrides.cardCornerRadius.map { CGFloat($0) } ?? traits.cardCornerRadius,
+            cardCornerRadius: resolvedCardRadius,
             controlCornerRadius: traits.controlCornerRadius,
-            borderWidth: traits.borderWidth,
-            prefersGlassChrome: (materialOverride ?? traits.materialStyle).usesFrostedBackdrop
+            borderWidth: cardDef?.borderWidth.map { CGFloat($0) } ?? traits.borderWidth,
+            prefersGlassChrome: resolvedMaterial.usesFrostedBackdrop,
+            cardFrameStyle: cardDef?.frameStyle ?? traits.cardFrameStyle,
+            borderStyle: cardDef?.borderStyle ?? traits.borderStyle,
+            shadowStyle: cardDef?.shadowStyle ?? traits.shadowStyle
         )
 
-        func patchedPalette(_ base: ThemeModePalette, accentHex: String?, surfaceHex: String?, scrimHex: String?) -> ThemeModePalette {
+        func patchedPalette(
+            _ base: ThemeModePalette,
+            accentHex: String?,
+            surfaceHex: String?,
+            scrimHex: String?,
+            cardMode: SurfaceModeAppearance?
+        ) -> ThemeModePalette {
             let finalAccent = accentHex.map(ColorPalette.normalizeHex) ?? base.accentHex
             let finalAccentText: String = {
                 guard accentHex != nil else { return base.accentTextHex }
                 return ColorPalette.relativeLuminance(ofHex: finalAccent) > 0.42 ? "#111111" : "#FFFFFF"
             }()
-            let finalSurface = surfaceHex.map(ColorPalette.normalizeHex) ?? base.panelSurfaceHex
+            let finalSurface = (surfaceHex ?? cardMode?.backgroundColorHex).map(ColorPalette.normalizeHex) ?? base.panelSurfaceHex
+            let finalText = cardMode?.foregroundColorHex.map(ColorPalette.normalizeHex) ?? base.textPrimaryHex
+            let finalBorder = cardMode?.borderColorHex.map(ColorPalette.normalizeHex) ?? base.borderHex
+            let finalIconAccent = (cardMode?.accentColorHex ?? accentHex).map(ColorPalette.normalizeHex) ?? base.iconAccentHex
             let finalScrim = scrimHex.map(ColorPalette.normalizeHex) ?? base.backdropScrimHex
             return ThemeModePalette(
                 backdropScrimHex: finalScrim,
@@ -441,14 +489,14 @@ public struct AppTheme: Identifiable, Equatable, Hashable, Sendable {
                 panelHeaderHex: surfaceHex != nil ? finalSurface : base.panelHeaderHex,
                 inputBackgroundHex: base.inputBackgroundHex,
                 subtleFillHex: base.subtleFillHex,
-                borderHex: base.borderHex,
+                borderHex: finalBorder,
                 strongBorderHex: base.strongBorderHex,
-                textPrimaryHex: base.textPrimaryHex,
+                textPrimaryHex: finalText,
                 textSecondaryHex: base.textSecondaryHex,
                 textTertiaryHex: base.textTertiaryHex,
                 accentHex: finalAccent,
                 accentTextHex: finalAccentText,
-                iconAccentHex: accentHex != nil ? finalAccent : base.iconAccentHex,
+                iconAccentHex: finalIconAccent,
                 glassTintHex: base.glassTintHex,
                 gridDotHex: base.gridDotHex,
                 glowHex: base.glowHex,
@@ -466,13 +514,15 @@ public struct AppTheme: Identifiable, Equatable, Hashable, Sendable {
                 light,
                 accentHex: overrides.lightAccentHex,
                 surfaceHex: overrides.lightPanelSurfaceHex,
-                scrimHex: overrides.lightBackdropScrimHex
+                scrimHex: overrides.lightBackdropScrimHex,
+                cardMode: cardDef?.light
             ),
             dark: patchedPalette(
                 dark,
                 accentHex: overrides.darkAccentHex,
                 surfaceHex: overrides.darkPanelSurfaceHex,
-                scrimHex: overrides.darkBackdropScrimHex
+                scrimHex: overrides.darkBackdropScrimHex,
+                cardMode: cardDef?.dark
             ),
             cardPresets: cardPresets
         )
@@ -509,6 +559,23 @@ extension AppTheme {
         case "quiet-page": return "#B5573A"          // Quiet Page terracotta
         case "compass": return "#A8831C"             // Compass brushed brass
         case "elemental": return "#FF8A4C"           // Elemental ember
+        // Studio Craft themes (16 — Desktop Theme Study)
+        case "prism": return "#C8A9FF"               // Prism spectral violet
+        case "silverline": return "#A2D4CA"          // Silverline mineral cyan
+        case "fieldnotes": return "#E08A64"          // Fieldnotes copper ink
+        case "workshop": return "#E3B63E"            // Workshop registration gold
+        case "kiln": return "#EDB580"                // Kiln warm glaze amber
+        case "diazo": return "#99D4FF"               // Diazo blueprint sky
+        case "darkroom": return "#8BCFFF"            // Darkroom contact blue
+        case "epaper": return "#A3A3A3"              // E-Paper archival ink
+        case "keycap": return "#FFB8D8"              // Keycap strawberry rose
+        case "deco": return "#F3D595"                // Deco polished brass
+        case "phosphor": return "#A3E9AE"            // Phosphor mint CRT
+        case "pocket-arcade": return "#E2E99E"       // Pocket Arcade citron LCD
+        case "herbarium": return "#B3D89E"           // Herbarium botanical sage
+        case "patchbay": return "#EDB8E5"            // Patchbay channel lilac
+        case "sunday-comics": return "#FFA9A0"       // Sunday Comics coral ink
+        case "tidepool": return "#A1F1DE"            // Tidepool sea-glass teal
         // Classic themes (18)
         case "studio": return "#34D399"              // Luminous mint-emerald
         case "braun-swiss": return "#F97316"         // Braun signal orange
@@ -640,13 +707,18 @@ extension EnvironmentValues {
     }
 }
 
-// MARK: - Curated Catalog of 27 Dual-Mode Themes (9 Lumen Design System Themes + 18 Classic Themes Below)
+// MARK: - Curated Catalog of 43 Dual-Mode Themes (9 Lumen + 16 Studio Craft + 18 Classic)
 
 public enum ThemeCatalog {
     public static let defaultThemeId = "lumen"
 
+    /// O(1) theme lookup dictionary so rendering 3,000 cards with per-card themes never linearly scans the catalog.
+    public static let themesById: [String: AppTheme] = Dictionary(
+        uniqueKeysWithValues: allThemes.map { ($0.id, $0) }
+    )
+
     public static func theme(id: String?) -> AppTheme {
-        guard let id, let match = allThemes.first(where: { $0.id == id }) else {
+        guard let id, let match = themesById[id] else {
             return lumen
         }
         return match
@@ -669,7 +741,28 @@ public enum ThemeCatalog {
         elemental
     ]
 
-    /// Preserved classic themes kept directly below the Lumen themes.
+    /// Sixteen dual-mode Light & Dark themes from Summon's Desktop Theme Study (`design/desktop-theme-study`),
+    /// each pairing a distinct card frame treatment, typography, and tactile palette.
+    public static let studioCraftThemes: [AppTheme] = [
+        prism,
+        silverline,
+        fieldnotes,
+        workshop,
+        kiln,
+        diazo,
+        darkroom,
+        epaper,
+        keycap,
+        deco,
+        phosphor,
+        pocketArcade,
+        herbarium,
+        patchbay,
+        sundayComics,
+        tidepool
+    ]
+
+    /// Preserved classic themes kept directly below Studio Craft.
     public static let classicThemes: [AppTheme] = [
         // Editorial & Native (4)
         studio,
@@ -695,7 +788,7 @@ public enum ThemeCatalog {
         amberTerminal
     ]
 
-    public static let allThemes: [AppTheme] = lumenThemes + classicThemes
+    public static let allThemes: [AppTheme] = lumenThemes + studioCraftThemes + classicThemes
 
     // MARK: - Lumen Design System Themes (9)
 

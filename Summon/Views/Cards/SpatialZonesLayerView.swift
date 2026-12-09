@@ -79,18 +79,21 @@ private struct SpatialZoneItemView: View {
             browserManager: store.browserManager
         )
 
-        let cornerRadius: CGFloat = zone.isMinimized
-            ? max(6, theme.traits.cardCornerRadius)
-            : max(8, theme.traits.panelCornerRadius)
+        let zoneAppearance = store.resolvedZoneAppearance(for: zone, colorScheme: theme.colorScheme)
+        let cornerRadius: CGFloat = min(
+            zone.isMinimized ? min(zoneAppearance.cornerRadius, 16) : zoneAppearance.cornerRadius,
+            min(frame.width, frame.height) * 0.28
+        )
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         let isFocused = isFocusedSurface
-        let primaryInk = ZoneSurfaceBackground.resolvedForegroundColor(for: zone, theme: theme)
-        let secondaryInk = ZoneSurfaceBackground.resolvedSecondaryColor(for: zone, theme: theme)
+        let primaryInk = ZoneSurfaceBackground.resolvedForegroundColor(for: zoneAppearance)
+        let secondaryInk = ZoneSurfaceBackground.resolvedSecondaryColor(for: zoneAppearance)
 
         ZStack(alignment: .topLeading) {
-            // 1. Unified Spatial Zone Surface (frosted blur by default across all themes, including Lumen!)
+            // 1. Unified Spatial Zone Surface (frosted blur by default, driven by ResolvedElementAppearance)
             ZoneSurfaceBackground(
                 zone: zone,
+                appearance: zoneAppearance,
                 cornerRadius: cornerRadius,
                 isFocused: isFocused
             )
@@ -262,6 +265,17 @@ private struct SpatialZoneItemView: View {
         Button("Edit Zone…") {
             store.openZoneEditor(for: zone.id)
         }
+        ElementThemeContextSubmenu(
+            binding: zone.effectiveAppearanceBinding,
+            activeThemeDisplayName: store.activeThemeDisplayName,
+            customThemes: store.settings.customThemes,
+            onSelectWorkspace: {
+                store.setZoneAppearanceSource(zoneId: zone.id, source: .workspace)
+            },
+            onSelectThemeId: { themeId in
+                store.setZoneAppearanceSource(zoneId: zone.id, source: .theme, themeId: themeId)
+            }
+        )
         Button("Rename Zone") {
             isEditingTitle = true
         }
@@ -293,7 +307,11 @@ private struct SpatialZoneItemView: View {
                 title: zone.title,
                 placeholder: "Zone title",
                 foregroundColor: primaryInk,
-                font: LumenFontRegistry.monoFont(size: 10.5, weight: .semibold),
+                font: LumenFontRegistry.displayFont(
+                    size: 11.5,
+                    traits: store.resolvedZoneAppearance(for: zone, colorScheme: theme.colorScheme).typographyTraits,
+                    weight: .semibold
+                ),
                 alignment: .leading,
                 lineLimit: 1,
                 maxFieldWidth: max(84, frameWidth - 116),

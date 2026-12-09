@@ -45,6 +45,7 @@ import {
   CLASSIC_THEMES,
   DEFAULT_THEME_ID,
   LUMEN_THEMES,
+  STUDIO_CRAFT_THEMES,
   THEME_LUMEN,
   getIconAccentHex,
   resolveCardColorsForTheme,
@@ -336,12 +337,14 @@ describe('Shared Domain Core (Cross-OS Parity)', () => {
     expect(resolved.isUnsupportedOnCurrentOS).toBe(true);
   });
 
-  it('audits WCAG 2.1 AA (>= 4.5:1) contrast across ALL 27 dual-mode themes (9 Lumen first + 18 Classic below, 54 palettes) and 10 card presets', () => {
+  it('audits WCAG 2.1 AA (>= 4.5:1) contrast across ALL 43 dual-mode themes (9 Lumen + 16 Studio Craft + 18 Classic, 86 palettes) and 10 card presets', () => {
     expect(LUMEN_THEMES).toHaveLength(9);
+    expect(STUDIO_CRAFT_THEMES).toHaveLength(16);
     expect(CLASSIC_THEMES).toHaveLength(18);
-    expect(ALL_THEMES).toHaveLength(27);
+    expect(ALL_THEMES).toHaveLength(43);
     expect(ALL_THEMES.slice(0, 9).map((t) => t.id)).toEqual(LUMEN_THEMES.map((t) => t.id));
-    expect(ALL_THEMES.slice(9).map((t) => t.id)).toEqual(CLASSIC_THEMES.map((t) => t.id));
+    expect(ALL_THEMES.slice(9, 25).map((t) => t.id)).toEqual(STUDIO_CRAFT_THEMES.map((t) => t.id));
+    expect(ALL_THEMES.slice(25).map((t) => t.id)).toEqual(CLASSIC_THEMES.map((t) => t.id));
     expect(DEFAULT_THEME_ID).toBe('lumen');
     expect(supportsPointerSheen('cleanFlat')).toBe(false);
     expect(supportsPointerSheen('clearGlass')).toBe(true);

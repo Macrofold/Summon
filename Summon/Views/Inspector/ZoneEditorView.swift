@@ -91,52 +91,61 @@ struct ZoneEditorView: View {
 
     @ViewBuilder
     private func appearanceSection(scale: ReadingTextScale, memberCount: Int) -> some View {
+        let previewScheme = editingColorMode ?? theme.colorScheme
+        let resolvedAppearance = store.resolvedZoneAppearance(for: zone, colorScheme: previewScheme)
+
         SummonDisclosureSection(
             isExpanded: $isAppearanceExpanded,
             headerPadding: EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12),
             contentPadding: EdgeInsets(top: 0, leading: 12, bottom: 12, trailing: 12)
         ) {
             VStack(alignment: .leading, spacing: 12) {
-                // Surface Style (Frosted Blur default vs Clean Flat) + Live Preview
-                HStack(alignment: .center, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Surface Style")
-                            .font(AppTypography.caption(scale))
-                            .foregroundStyle(.secondary)
-
-                        Picker("Surface Style", selection: Binding(
-                            get: { zone.surfaceStyle },
-                            set: { store.updateZoneSurfaceStyle(zoneId: zone.id, style: $0) }
-                        )) {
-                            ForEach(SpatialZoneSurfaceStyle.allCases) { style in
-                                Text(style.displayName).tag(style)
-                            }
+                // 1. Live Appearance Source Bar + Compact Zone Preview
+                HStack(alignment: .top, spacing: 10) {
+                    ElementAppearanceSourceBar(
+                        store: store,
+                        resolved: resolvedAppearance,
+                        elementKindLabel: "Zone",
+                        scale: scale,
+                        onSelectWorkspaceTheme: {
+                            store.setZoneAppearanceSource(zoneId: zone.id, source: .workspace)
+                        },
+                        onSelectSpecificTheme: { themeId in
+                            store.setZoneAppearanceSource(zoneId: zone.id, source: .theme, themeId: themeId)
+                        },
+                        onSaveAsCustomTheme: { name in
+                            _ = store.saveElementAppearanceAsCustomTheme(name: name, fromZoneId: zone.id)
                         }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .frame(width: 224)
+                    )
 
-                        Text(zone.surfaceStyle == .frostedBlur
-                             ? "Frosted translucent backdrop (default)"
-                             : "Crisp matte surface matching Lumen cards")
-                            .font(.system(size: 11))
-                            .foregroundStyle(theme.textSecondary)
-                    }
-
-                    Spacer()
-
-                    liveZonePreview(memberCount: memberCount)
+                    liveZonePreview(memberCount: memberCount, appearance: resolvedAppearance)
                 }
 
                 Divider()
 
-                // Quick Tint Accent chips (border + subtle frosted wash)
+                // 2. Unified Frost & Editable Blur Bar, Fill Opacity, Light/Dark Colors, Frame Styling, Borders & Typography
+                AppearanceKnobsEditor(
+                    resolved: resolvedAppearance,
+                    isZone: true,
+                    editingColorMode: $editingColorMode,
+                    scale: scale,
+                    onMutateSpec: { mutate in
+                        store.mutateZoneCustomAppearance(zoneId: zone.id, mutate)
+                    },
+                    onApplyColorPreset: { preset in
+                        store.applyZoneColorPreset(zoneId: zone.id, preset: preset)
+                    }
+                )
+
+                Divider()
+
+                // 3. Quick Accent Tint chips (convenient 1-click colored zone frame highlight)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Accent Tint")
+                    Text("Quick Accent Tint")
                         .font(AppTypography.caption(scale))
                         .foregroundStyle(.secondary)
 
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
                         ForEach(SpatialZoneTint.allCases, id: \.self) { tint in
                             let isSelected = (zone.tint == tint)
                             let swatchColor = tint == .neutral
@@ -146,18 +155,18 @@ struct ZoneEditorView: View {
                             Button {
                                 store.updateZoneTint(zoneId: zone.id, tint: tint)
                             } label: {
-                                HStack(spacing: 6) {
+                                HStack(spacing: 5) {
                                     Circle()
                                         .fill(swatchColor)
-                                        .frame(width: 9, height: 9)
+                                        .frame(width: 8, height: 8)
                                     Text(tint.displayName)
-                                        .font(.system(size: 11.5, weight: .medium))
+                                        .font(.system(size: 11, weight: .medium))
                                         .foregroundStyle(theme.textPrimary)
                                         .lineLimit(1)
                                     Spacer(minLength: 0)
                                 }
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 6)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 5)
                                 .background(
                                     RoundedRectangle(cornerRadius: 7, style: .continuous)
                                         .fill(isSelected ? swatchColor.opacity(theme.isDark ? 0.22 : 0.14) : theme.subtleFill)
@@ -176,34 +185,18 @@ struct ZoneEditorView: View {
                         }
                     }
                 }
-
-                Divider()
-
-                // Shared Light/Dark Color Presets & Custom Background/Text Swatches
-                ElementColorAppearanceSection(
-                    appearance: zone.surfaceColors,
-                    editingColorMode: $editingColorMode,
-                    scale: scale,
-                    onApplyPreset: { preset in
-                        store.applyZoneColorPreset(zoneId: zone.id, preset: preset)
-                    },
-                    onSetLightBackground: { hex in
-                        store.setZoneBackgroundColor(zoneId: zone.id, hex: hex)
-                    },
-                    onSetLightForeground: { hex in
-                        store.setZoneForegroundColor(zoneId: zone.id, hex: hex)
-                    },
-                    onSetDarkBackground: { hex in
-                        store.setZoneDarkBackgroundColor(zoneId: zone.id, hex: hex)
-                    },
-                    onSetDarkForeground: { hex in
-                        store.setZoneDarkForegroundColor(zoneId: zone.id, hex: hex)
-                    }
-                )
             }
         } label: {
-            Text("Appearance")
-                .font(AppTypography.bodyMedium(scale))
+            HStack(spacing: 6) {
+                Text("Appearance")
+                    .font(AppTypography.bodyMedium(scale))
+                Spacer()
+                Text(resolvedAppearance.source == .workspace
+                     ? "Workspace"
+                     : (resolvedAppearance.source == .theme ? resolvedAppearance.effectiveThemeName : "Custom"))
+                    .font(LumenFontRegistry.monoFont(size: 10, weight: .medium))
+                    .foregroundStyle(theme.textSecondary)
+            }
         }
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -212,14 +205,13 @@ struct ZoneEditorView: View {
     }
 
     @ViewBuilder
-    private func liveZonePreview(memberCount: Int) -> some View {
-        let fgColor = ZoneSurfaceBackground.resolvedForegroundColor(for: zone, theme: theme)
-        let secondaryColor = ZoneSurfaceBackground.resolvedSecondaryColor(for: zone, theme: theme)
+    private func liveZonePreview(memberCount: Int, appearance: ResolvedElementAppearance) -> some View {
+        let fgColor = ZoneSurfaceBackground.resolvedForegroundColor(for: appearance)
+        let secondaryColor = ZoneSurfaceBackground.resolvedSecondaryColor(for: appearance)
 
         ZStack(alignment: .topLeading) {
-            // Subtle wallpaper-like gradient swatch behind preview so frosted blur translucency is immediately visible
             LinearGradient(
-                colors: theme.isDark
+                colors: appearance.isDark
                     ? [ColorPalette.color(fromHex: "#1E293B"), ColorPalette.color(fromHex: "#312E81")]
                     : [ColorPalette.color(fromHex: "#DBEAFE"), ColorPalette.color(fromHex: "#E0E7FF")],
                 startPoint: .topLeading,
@@ -229,7 +221,8 @@ struct ZoneEditorView: View {
 
             ZoneSurfaceBackground(
                 zone: zone,
-                cornerRadius: 9,
+                appearance: appearance,
+                cornerRadius: min(appearance.cornerRadius, 12),
                 isFocused: false,
                 enableLiveBackdrop: false
             )
@@ -237,7 +230,7 @@ struct ZoneEditorView: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(zone.elementDisplayTitle)
-                    .font(LumenFontRegistry.monoFont(size: 9.5, weight: .semibold))
+                    .font(LumenFontRegistry.displayFont(size: 9.5, traits: appearance.typographyTraits, weight: .semibold))
                     .foregroundStyle(fgColor)
                     .lineLimit(1)
                 Text("\(memberCount) \(memberCount == 1 ? "card" : "cards")")
@@ -247,7 +240,7 @@ struct ZoneEditorView: View {
             .padding(.horizontal, 10)
             .padding(.top, 9)
         }
-        .frame(width: 118, height: 60)
+        .frame(width: 110, height: 58)
         .accessibilityLabel("Live zone surface preview")
     }
 

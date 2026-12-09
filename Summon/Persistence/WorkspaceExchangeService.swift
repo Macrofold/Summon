@@ -322,12 +322,19 @@ public enum WorkspaceExchangeService {
                 .filter { $0.profileId == profileId }
                 .sorted(by: Card.compareByTitleAndID)
             scopedAppearance = nil
-            let targetThemeId = targetProfile.themeSettings?.themeId ?? portableSettings.themeId
-            if let activeCustom = portableSettings.customThemes.first(where: { $0.id == targetThemeId }) {
-                scopedCustomThemes = [activeCustom]
-            } else {
-                scopedCustomThemes = []
+            var referencedThemeIds = Set<String>()
+            referencedThemeIds.insert(targetProfile.themeSettings?.themeId ?? portableSettings.themeId)
+            for card in scopedCardsRaw {
+                if card.appearance?.source == .theme, let tid = card.appearance?.themeId {
+                    referencedThemeIds.insert(tid)
+                }
             }
+            for zone in scopedZones {
+                if zone.appearance?.source == .theme, let tid = zone.appearance?.themeId {
+                    referencedThemeIds.insert(tid)
+                }
+            }
+            scopedCustomThemes = portableSettings.customThemes.filter { referencedThemeIds.contains($0.id) }
         }
 
         let sanitizedCards: [Card] = scopedCardsRaw.map { card in

@@ -171,9 +171,22 @@ export function buildExportJson(params: {
       .filter((c) => c.profileId === targetId)
       .sort(compareCardsByTitleAndId);
     scopedAppearance = null;
-    const targetThemeId = target.themeSettings?.themeId ?? params.portableSettings.themeId;
-    const activeCustom = params.portableSettings.customThemes.find((t) => t.id === targetThemeId);
-    scopedCustomThemes = activeCustom ? [activeCustom] : [];
+    const referencedThemeIds = new Set<string>([
+      target.themeSettings?.themeId ?? params.portableSettings.themeId,
+    ]);
+    for (const c of scopedCardsRaw) {
+      if (c.appearance?.source === 'theme' && c.appearance.themeId) {
+        referencedThemeIds.add(c.appearance.themeId);
+      }
+    }
+    for (const z of scopedZones) {
+      if (z.appearance?.source === 'theme' && z.appearance.themeId) {
+        referencedThemeIds.add(z.appearance.themeId);
+      }
+    }
+    scopedCustomThemes = params.portableSettings.customThemes.filter((t) =>
+      referencedThemeIds.has(t.id)
+    );
   }
 
   const sanitizedCards: Card[] = scopedCardsRaw.map((card) =>

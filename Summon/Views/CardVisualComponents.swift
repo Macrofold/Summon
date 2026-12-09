@@ -15,9 +15,9 @@ struct CardVisualBadgeView: View {
     @Environment(\.resolvedTheme) private var theme
 
     var body: some View {
-        let resolved = card.resolvedColors(for: theme)
-        let bg = ColorPalette.color(fromHex: resolved.backgroundHex)
-        let fg = ColorPalette.color(fromHex: resolved.foregroundHex)
+        let appearance = store.resolvedCardAppearance(for: card, colorScheme: theme.colorScheme)
+        let bg = appearance.backgroundColor
+        let fg = appearance.foregroundColor
 
         switch style {
         case .listRow:
@@ -868,12 +868,17 @@ struct CardHeaderOnlyContentView: View {
     @Environment(\.resolvedTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var resolvedCardColors: (backgroundHex: String, foregroundHex: String) {
-        card.resolvedColors(for: theme)
+    private var cardAppearance: ResolvedElementAppearance {
+        store.resolvedCardAppearance(for: card, colorScheme: theme.colorScheme)
     }
 
     private var iconAccentSpec: CardIconAccentSpec {
-        cardEffectiveIconAccentSpec(for: card, theme: theme, resolvedForegroundHex: resolvedCardColors.foregroundHex)
+        let hex = cardAppearance.accentColorHex
+        return CardIconAccentSpec(
+            color: cardAppearance.accentColor,
+            hex: hex,
+            contrastingInk: ColorPalette.contrastingInkColor(forBackgroundHex: hex)
+        )
     }
 
     private var iconAccent: Color {
@@ -886,15 +891,15 @@ struct CardHeaderOnlyContentView: View {
     }
 
     private var wellFill: Color {
-        card.usesThemeDefaultSurface ? theme.subtleFill : fgColor.opacity(theme.isDark ? 0.08 : 0.05)
+        cardAppearance.source == .workspace ? theme.subtleFill : fgColor.opacity(cardAppearance.isBackgroundDark ? 0.09 : 0.05)
     }
 
     private var wellBorder: Color {
-        card.usesThemeDefaultSurface ? theme.border : fgColor.opacity(0.18)
+        cardAppearance.source == .workspace ? theme.border : cardAppearance.borderColor.opacity(0.65)
     }
 
     private var bgColor: Color {
-        ColorPalette.color(fromHex: resolvedCardColors.backgroundHex)
+        cardAppearance.backgroundColor
     }
 
     @MainActor
@@ -970,7 +975,7 @@ struct CardHeaderOnlyContentView: View {
                             title: card.title,
                             placeholder: "Add title…",
                             foregroundColor: fgColor,
-                            font: LumenFontRegistry.displayFont(size: titleSize, traits: theme.traits),
+                            font: LumenFontRegistry.displayFont(size: titleSize, traits: cardAppearance.typographyTraits),
                             alignment: .leading,
                             lineLimit: size.height < 118 ? 1 : 2,
                             maxFieldWidth: max(84, size.width - hPad * 2 - (hasValidSymbol || resolvedImage != nil ? 30 : 0)),
@@ -982,8 +987,8 @@ struct CardHeaderOnlyContentView: View {
                         )
                     } else if hasTitle {
                         Text(card.displayShortTitle)
-                            .font(LumenFontRegistry.displayFont(size: titleSize, traits: theme.traits))
-                            .tracking(theme.traits.titleTracking * titleSize)
+                            .font(LumenFontRegistry.displayFont(size: titleSize, traits: cardAppearance.typographyTraits))
+                            .tracking(cardAppearance.typographyTraits.titleTracking * titleSize)
                             .foregroundStyle(fgColor)
                             .lineLimit(size.height < 118 ? 1 : 2)
                             .truncationMode(.tail)
@@ -1191,14 +1196,14 @@ struct CardHeaderOnlyContentView: View {
                 VStack(alignment: .leading, spacing: 5) {
                     if !preview.excerpt.isEmpty {
                         Text(preview.excerpt)
-                            .font(LumenFontRegistry.bodyFont(size: 11.5 * previewTextScale, traits: theme.traits))
+                            .font(LumenFontRegistry.bodyFont(size: 11.5 * previewTextScale, traits: cardAppearance.typographyTraits))
                             .foregroundStyle(fgColor.opacity(0.84))
                             .lineLimit(textLines)
                             .truncationMode(.tail)
                             .frame(maxWidth: .infinity, alignment: .topLeading)
                     } else {
                         Text("Click to add snippet text…")
-                            .font(LumenFontRegistry.bodyFont(size: 11.5 * previewTextScale, traits: theme.traits))
+                            .font(LumenFontRegistry.bodyFont(size: 11.5 * previewTextScale, traits: cardAppearance.typographyTraits))
                             .foregroundStyle(fgColor.opacity(0.48))
                             .frame(maxWidth: .infinity, alignment: .topLeading)
                     }

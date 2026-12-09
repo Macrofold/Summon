@@ -2141,4 +2141,158 @@ describe('Summon Personal Cloud Sync Backend API', () => {
     expect(pulledZones[0].backgroundColorHex).toBe('#EEF2FF');
     expect(pulledZones[0].darkForegroundColorHex).toBe('#EEF2FF');
   });
+
+  it('persists and merges unified 3-state card.appearance and zone.appearance across push and pull', async () => {
+    const h = createHarness();
+    const now = new Date('2026-12-08T18:00:00Z');
+    h.setNow(now);
+    h.setClaims('tok-app', {
+      sub: 'auth0|unified-app',
+      email: 'unified-app@example.com',
+      emailVerified: true,
+      displayName: 'Unified',
+      authTimeSeconds: Math.floor(now.getTime() / 1000)
+    });
+    const me = await h.request({ method: 'GET', path: '/v1/me', token: 'tok-app' });
+    const userId = String((me.json.user as Record<string, unknown>).id);
+    h.grantCloudSync(userId, 30);
+
+    const wsId = '60000000-0000-4000-8000-000000000001';
+    const cardId = '60000000-0000-4000-8000-000000000002';
+    const zoneId = '60000000-0000-4000-8000-000000000003';
+    const devA = '60000000-0000-4000-8000-0000000000AA';
+    const devB = '60000000-0000-4000-8000-0000000000BB';
+
+    const cardAppearance = {
+      source: 'custom',
+      customStyle: {
+        light: { backgroundColorHex: '#FFF8EB', foregroundColorHex: '#1E1B18', backgroundOpacity: 1 },
+        dark: { backgroundColorHex: '#1A2233', foregroundColorHex: '#F8FAFC', backgroundOpacity: 0.9 },
+        blurStyle: 'softMist',
+        blurIntensity: 0.35,
+        frameStyle: 'decoDouble'
+      }
+    };
+    const zoneAppearance = {
+      source: 'theme',
+      themeId: 'phosphor'
+    };
+
+    const seedRes = await h.request({
+      method: 'POST',
+      path: '/v1/sync/push',
+      token: 'tok-app',
+      deviceId: devA,
+      body: {
+        mutations: [
+          {
+            mutationId: '60000000-0000-4000-8000-000000000101',
+            entityType: 'workspace',
+            entityId: wsId,
+            operation: 'upsert',
+            baseRev: 0,
+            clientTimestamp: now.toISOString(),
+            changedFields: ['name'],
+            payload: { name: 'Craft Board', creationOrder: 0 }
+          },
+          {
+            mutationId: '60000000-0000-4000-8000-000000000102',
+            entityType: 'card',
+            entityId: cardId,
+            operation: 'upsert',
+            baseRev: 0,
+            clientTimestamp: now.toISOString(),
+            changedFields: ['title', 'appearance'],
+            payload: {
+              profileId: wsId,
+              cardType: 'snippet',
+              title: 'Styled Card',
+              segments: [],
+              appearance: cardAppearance
+            }
+          },
+          {
+            mutationId: '60000000-0000-4000-8000-000000000103',
+            entityType: 'zone',
+            entityId: zoneId,
+            operation: 'upsert',
+            baseRev: 0,
+            clientTimestamp: now.toISOString(),
+            changedFields: ['title', 'appearance'],
+            payload: {
+              profileId: wsId,
+              title: 'Phosphor Zone',
+              tint: 'neutral',
+              appearance: zoneAppearance
+            }
+          }
+        ]
+      }
+    });
+    expect(seedRes.status).toBe(200);
+
+    // Concurrent disjoint update: Device A edits card title while Device B rebinds card.appearance to "sunday-comics"
+    const titleEdit = await h.request({
+      method: 'POST',
+      path: '/v1/sync/push',
+      token: 'tok-app',
+      deviceId: devA,
+      body: {
+        mutations: [
+          {
+            mutationId: '60000000-0000-4000-8000-000000000104',
+            entityType: 'card',
+            entityId: cardId,
+            operation: 'upsert',
+            baseRev: 1,
+            clientTimestamp: new Date(now.getTime() + 1000).toISOString(),
+            changedFields: ['title'],
+            payload: { profileId: wsId, title: 'Renamed Styled Card' }
+          }
+        ]
+      }
+    });
+    expect(titleEdit.status).toBe(200);
+
+    const appEdit = await h.request({
+      method: 'POST',
+      path: '/v1/sync/push',
+      token: 'tok-app',
+      deviceId: devB,
+      body: {
+        mutations: [
+          {
+            mutationId: '60000000-0000-4000-8000-000000000105',
+            entityType: 'card',
+            entityId: cardId,
+            operation: 'upsert',
+            baseRev: 1,
+            clientTimestamp: new Date(now.getTime() + 2000).toISOString(),
+            changedFields: ['appearance'],
+            payload: {
+              profileId: wsId,
+              appearance: { source: 'theme', themeId: 'sunday-comics' }
+            }
+          }
+        ]
+      }
+    });
+    expect(appEdit.status).toBe(200);
+
+    const pullRes = await h.request({
+      method: 'GET',
+      path: '/v1/sync/pull',
+      query: { cursor: '0', limit: '50' },
+      token: 'tok-app',
+      deviceId: devA
+    });
+    expect(pullRes.status).toBe(200);
+    const changes = pullRes.json.changes as {
+      cards: Array<Record<string, unknown>>;
+      zones: Array<Record<string, unknown>>;
+    };
+    expect(changes.cards[0].title).toBe('Renamed Styled Card');
+    expect(changes.cards[0].appearance).toEqual({ source: 'theme', themeId: 'sunday-comics' });
+    expect(changes.zones[0].appearance).toEqual(zoneAppearance);
+  });
 });

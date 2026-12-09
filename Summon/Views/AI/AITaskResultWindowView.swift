@@ -1475,6 +1475,10 @@ struct AITaskResultWindowView: View {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         _ = store.clipboard.publishPlainText(trimmed)
+        guard AutoPasteService.canAutoPasteNow else {
+            store.showToast("Copied to clipboard (grant Accessibility in Settings to auto-paste)")
+            return
+        }
         if let dismissAndPaste = store.onDismissAndAutoPaste {
             dismissAndPaste()
         } else {

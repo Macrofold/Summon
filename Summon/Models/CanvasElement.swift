@@ -207,7 +207,10 @@ public extension CanvasElement {
     }
 }
 
-/// Canvas element whose Light/Dark background & foreground surface colors can be customized in the shared Appearance editor.
+/// Canvas element whose Light/Dark appearance binding (Workspace Theme / Specific Theme / Custom)
+/// and surface colors can be customized in the shared Appearance editor.
 public protocol CanvasColorCustomizable: CanvasElement {
     var surfaceColors: SurfaceColorAppearance { get set }
+    var appearance: ElementAppearanceConfig? { get set }
+    var effectiveAppearanceBinding: ElementAppearanceConfig { get }
 }

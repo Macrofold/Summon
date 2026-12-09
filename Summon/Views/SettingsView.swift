@@ -554,7 +554,7 @@ private struct SettingsThemedContent: View {
                         Divider().overlay(resolvedTheme.border)
                         storageMetricRow(
                             label: "Clipboard Behavior",
-                            value: (AutoPasteService.isSupportedInBuild && store.settings.autoPasteEnabled)
+                            value: (AutoPasteService.isSupportedInBuild && store.settings.autoPasteEnabled && hasAccessibilityAccess)
                                 ? "Copies & auto-pastes ⌘V (Direct build)"
                                 : "Writes only on explicit copy"
                         )

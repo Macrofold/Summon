@@ -5,10 +5,12 @@
 // - Holding Alt while dragging moves ONLY the Zone frame without moving member cards.
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { hexToRgba } from '../../../shared/colorPalette';
+import {
+  buildElementSurfaceCss,
+  resolveZoneAppearance,
+} from '../../../shared/elementAppearance';
 import { clampedSnappedOrigin } from '../../../shared/geometryAdapter';
-import { resolveZoneColorsForTheme, zoneHasCustomSurfaceColors } from '../../../shared/themes';
-import { SpatialZone, SpatialZoneTint, StoredRect } from '../../../shared/types';
+import { SpatialZone, StoredRect, resolveProfileThemeSettings } from '../../../shared/types';
 import { IconGlyph } from '../../components/IconGlyph';
 import { InstantTooltip } from '../../components/InstantTooltip';
 import { InlineEditableTitle } from '../../components/OverlayPrimitives';
@@ -17,17 +19,6 @@ import { useResolvedTheme } from '../../theme/ThemeProvider';
 import { EdgeResizeOverlay } from '../EdgeResizeOverlay';
 
 const EMPTY_MEMBER_IDS: string[] = [];
-
-const ZONE_TINT_RGB: Record<SpatialZoneTint, string> = {
-  neutral: '148, 163, 184',
-  slate: '100, 116, 139',
-  blue: '59, 130, 246',
-  teal: '20, 184, 166',
-  green: '34, 197, 94',
-  amber: '245, 158, 11',
-  rose: '244, 63, 94',
-  violet: '139, 92, 246',
-};
 
 const MIN_EXPANDED_ZONE = { width: 180, height: 120 };
 const MIN_COLLAPSED_ZONE = { width: 150, height: 44 };
@@ -116,7 +107,6 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
   }, [baseFrame.x, baseFrame.y, baseFrame.width, baseFrame.height]);
 
   const frame = liveResizeFrame ?? baseFrame;
-  const rgb = ZONE_TINT_RGB[zone.tint] ?? ZONE_TINT_RGB.neutral;
 
   const onHeaderPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
@@ -195,75 +185,43 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
     (s) => s.focusedSurface.kind === 'zone' && s.focusedSurface.zoneId === zone.id
   );
   const reduceTransparency = useCanvasStore((s) => s.reduceTransparency);
+  const highContrast = useCanvasStore((s) => s.highContrast);
+  const customThemes = useCanvasStore((s) => s.settings.customThemes);
+  const ownerProfileTheme = useCanvasStore((s) => {
+    const ownerProfile =
+      s.profiles.find((p) => p.id === zone.profileId) ??
+      s.profiles.find((p) => p.id === s.activeProfileId) ??
+      s.profiles[0];
+    return ownerProfile?.themeSettings ?? null;
+  });
+  const portableSettingsFallback = useCanvasStore((s) => (ownerProfileTheme ? null : s.settings));
   const focusSurface = useCanvasStore((s) => s.focusSurface);
   const resolvedTheme = useResolvedTheme();
 
-  // Frosted blur by default across ALL themes (including Lumen), unless explicitly set to `clean_flat`.
-  const surfaceStyle = zone.surfaceStyle ?? 'frosted_blur';
-  const usesFrostedSurface = surfaceStyle === 'frosted_blur';
-  const useFrostedBlur = usesFrostedSurface && !reduceTransparency;
-  const hasCustomColor = zoneHasCustomSurfaceColors(zone);
-  const resolvedColors = resolveZoneColorsForTheme(zone, resolvedTheme);
-  const baseBgHex = hasCustomColor ? resolvedColors.backgroundHex : resolvedTheme.palette.panelSurfaceHex;
-  const primaryInk = hasCustomColor ? resolvedColors.foregroundHex : 'var(--text-primary)';
-
-  const surfaceOpacity = !usesFrostedSurface
-    ? zone.isMinimized
-      ? 0.96
-      : hasCustomColor
-        ? resolvedTheme.isDark
-          ? 0.78
-          : 0.86
-        : resolvedTheme.isDark
-          ? 0.56
-          : 0.72
-    : reduceTransparency
-      ? 0.94
-      : hasCustomColor
-        ? zone.isMinimized
-          ? resolvedTheme.isDark
-            ? 0.34
-            : 0.38
-          : resolvedTheme.isDark
-            ? 0.14
-            : 0.16
-        : zone.isMinimized
-          ? resolvedTheme.isDark
-            ? 0.18
-            : 0.22
-          : resolvedTheme.isDark
-            ? 0.05
-            : 0.06;
-
-  const tintOverlayOpacity =
-    zone.tint === 'neutral'
-      ? 0
-      : hasCustomColor
-        ? zone.isMinimized
-          ? 0.06
-          : 0.03
-        : zone.isMinimized
-          ? resolvedTheme.isDark
-            ? 0.10
-            : 0.07
-          : resolvedTheme.isDark
-            ? 0.05
-            : 0.035;
-
-  const backgroundLayers: string[] = [];
-  if (useFrostedBlur) {
-    backgroundLayers.push(
-      resolvedTheme.isDark
-        ? 'linear-gradient(180deg, rgba(255,255,255,0.04) 0%, transparent 32%)'
-        : 'linear-gradient(180deg, rgba(255,255,255,0.10) 0%, transparent 32%)'
-    );
-  }
-  if (tintOverlayOpacity > 0) {
-    backgroundLayers.push(
-      `linear-gradient(0deg, rgba(${rgb}, ${tintOverlayOpacity}), rgba(${rgb}, ${tintOverlayOpacity}))`
-    );
-  }
-  backgroundLayers.push(hexToRgba(baseBgHex, surfaceOpacity));
+  const profileTheme = ownerProfileTheme ?? resolveProfileThemeSettings(null, portableSettingsFallback!);
+  const zoneAppearance = resolveZoneAppearance(
+    zone,
+    resolvedTheme.colorScheme,
+    profileTheme,
+    customThemes,
+    profileTheme.hasUnsavedThemeEdits ? profileTheme : null
+  );
+  const hasActiveWindowBackdropBlur =
+    profileTheme.backdropBlurStyle !== 'none' && profileTheme.backdropBlurIntensity >= 0.01;
+  const surfaceCss = buildElementSurfaceCss(zoneAppearance, {
+    isFocusedZone: isZoneFocused,
+    isMinimizedZone: zone.isMinimized,
+    includeShadow: true,
+    reduceTransparency,
+    hasActiveWindowBackdropBlur,
+    highContrast,
+  });
+  const primaryInk = zoneAppearance.foregroundColorHex;
+  const zoneBoxShadow = isZoneFocused
+    ? '0 20px 46px rgba(0,0,0,0.34), 0 4px 12px rgba(0,0,0,0.18)'
+    : aggregateStatus !== 'idle'
+      ? `0 0 0 1.5px ${aggregateStatus === 'needsInput' ? '#f59e0b' : glowHex}`
+      : surfaceCss.boxShadow;
 
   const trimmedDescription = (zone.zoneDescription ?? '').trim();
 
@@ -292,31 +250,16 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
       onPointerUp={onHeaderPointerUp}
       onPointerCancel={onHeaderPointerCancel}
     >
-      {/* Mostly-transparent subtle frosted glass (default across all themes) OR crisp flat surface */}
+      {/* Unified Spatial Zone Surface (default mostly-transparent frosted blur + editable blur bar & full Light/Dark knobs) */}
       <div
         style={{
+          ...surfaceCss,
           position: 'absolute',
           inset: 0,
-          borderRadius: zone.isMinimized ? 'var(--radius-card, 10px)' : 'var(--radius-panel, 12px)',
-          background: backgroundLayers.join(', '),
-          backdropFilter: useFrostedBlur ? 'blur(3px) saturate(1.04)' : 'none',
-          WebkitBackdropFilter: useFrostedBlur ? 'blur(3px) saturate(1.04)' : 'none',
-          border: isZoneFocused
-            ? '1.5px dashed var(--icon-accent, var(--accent))'
-            : zone.tint === 'neutral' && !hasCustomColor
-              ? usesFrostedSurface
-                ? resolvedTheme.isDark
-                  ? '1px solid rgba(255,255,255,0.18)'
-                  : '1px solid rgba(14,15,18,0.12)'
-                : '1px solid var(--border)'
-              : `1px solid rgba(${rgb}, ${resolvedTheme.isDark ? 0.44 : 0.36})`,
-          boxShadow: isZoneFocused
-            ? '0 20px 46px rgba(0,0,0,0.34), 0 4px 12px rgba(0,0,0,0.18)'
-            : aggregateStatus !== 'idle'
-              ? `0 0 0 1.5px ${aggregateStatus === 'needsInput' ? '#f59e0b' : glowHex}`
-              : useFrostedBlur
-                ? '0 6px 20px rgba(0,0,0,0.16), inset 0 1px 0 rgba(255,255,255,0.16)'
-                : '0 4px 14px rgba(14,15,18,0.08)',
+          borderRadius: zone.isMinimized
+            ? Math.max(8, Math.min(zoneAppearance.cornerRadius, 12))
+            : zoneAppearance.cornerRadius,
+          boxShadow: zoneBoxShadow,
           pointerEvents: 'none',
         }}
       />
@@ -341,6 +284,7 @@ const SpatialZoneItem: React.FC<{ zone: SpatialZone }> = React.memo(({ zone }) =
           cursor: 'grab',
           userSelect: 'none',
           color: primaryInk,
+          fontFamily: zoneAppearance.titleFontCss,
         }}
       >
         {aggregateStatus !== 'idle' && (

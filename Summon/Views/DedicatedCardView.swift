@@ -34,11 +34,11 @@ struct DedicatedCardView: View {
         liveFrame?.size ?? displayFrame.size
     }
 
-    private var resolvedCardColors: (backgroundHex: String, foregroundHex: String) {
-        card.resolvedColors(for: theme)
+    private var cardAppearance: ResolvedElementAppearance {
+        store.resolvedCardAppearance(for: card, colorScheme: theme.colorScheme)
     }
-    private var fgColor: Color { ColorPalette.color(fromHex: resolvedCardColors.foregroundHex) }
-    private var bgColor: Color { ColorPalette.color(fromHex: resolvedCardColors.backgroundHex) }
+    private var fgColor: Color { cardAppearance.foregroundColor }
+    private var bgColor: Color { cardAppearance.backgroundColor }
 
     private var allowsBlankTitle: Bool {
         true
@@ -47,7 +47,8 @@ struct DedicatedCardView: View {
     var body: some View {
         let size = activeSize
         let isDragging = dragState.isDragging
-        let cornerRadius = min(theme.traits.cardCornerRadius, min(size.width, size.height) * 0.28)
+        let resolvedAppearance = cardAppearance
+        let cornerRadius = min(resolvedAppearance.cornerRadius, min(size.width, size.height) * 0.28)
         let isCompact = size.width < 118 || size.height < 78
         let showEditControl = (isHovering || isCardFocused) && !isDragging && !isResizing && !isEditingTitle
         let isRunning = store.isCardRunning(card)
@@ -94,173 +95,42 @@ struct DedicatedCardView: View {
                 )
                 .frame(width: size.width, height: size.height)
                 .themedCardSurface(
-                    backgroundHex: resolvedCardColors.backgroundHex,
+                    backgroundHex: resolvedAppearance.backgroundColorHex,
                     cornerRadius: cornerRadius,
                     isHovered: isHovering,
                     isDragging: isDragging,
                     isFocused: isFocused,
-                    isJustCopied: isJustCopied
+                    isJustCopied: isJustCopied,
+                    appearance: resolvedAppearance
                 )
 
                 // 2. Native macOS 8-edge & corner invisible resize perimeter (disabled while dragging for 120 Hz smoothness)
                 if !isDragging {
                     EdgeResizeOverlay(
                         onResizeChanged: { edge, delta in
-                            if !isResizing {
-                                isResizing = true
-                                resizeStartFrame = currentBaseFrame
-                                activeResizeEdge = edge
-                                store.activeDescriptionCardId = nil
-                                store.bringCardToFront(cardId: card.id)
-                                store.activeShiftDragHandler = { shiftHeld in
-                                    if let activeEdge = activeResizeEdge {
-                                        applyResize(edge: activeEdge, delta: lastResizeDelta, shiftHeld: shiftHeld)
-                                    }
-                                }
-                            }
-                            lastResizeDelta = delta
-                            applyResize(edge: edge, delta: delta, shiftHeld: NSEvent.modifierFlags.contains(.shift))
+                            handleResizeChanged(edge: edge, delta: delta, currentBaseFrame: currentBaseFrame)
                         },
                         onResizeEnded: { _ in
-                            if let finalFrame = liveFrame {
-                                store.commitCardFrame(cardId: card.id, frame: finalFrame)
-                            }
-                            isResizing = false
-                            resizeStartFrame = nil
-                            activeResizeEdge = nil
-                            liveFrame = nil
-                            store.activeShiftDragHandler = nil
-                            store.activeSnapPoint = nil
-                            if store.isShiftSnappingActive {
-                                store.isShiftSnappingActive = false
-                            }
+                            handleResizeEnded()
                         }
                     )
                 }
 
                 // 3. Unified Top Header Strip: Left Lumen Type Badge + Status Tags + Hover "Add title" | Spacer | Right Controls
-                // Single HStack guarantees left badges / "Add title" never overlap top-right Pin/Edit/Mini-Terminal buttons.
-                let runtimeBadge = store.runtimeBadgeState(for: card)
-                let showLumenTypeHeader = !isCompact && size.width >= 158
-                let effectiveIconColor = cardEffectiveIconAccent(for: card, theme: theme, foregroundColor: fgColor)
-                HStack(spacing: 4) {
-                    HStack(spacing: 5) {
-                        CardTypeCornerBadgeView(
-                            cardType: card.cardType,
-                            foregroundColor: fgColor,
-                            isRunning: isRunning,
-                            runningGlowHex: runtimeBadge == .needsInput ? "#F59E0B" : store.activeThemeSettings.runningGlowColorHex,
-                            isFocused: isFocused,
-                            compact: isCompact,
-                            showTypeLabel: showLumenTypeHeader,
-                            iconAccentColor: effectiveIconColor,
-                            isAnimationActive: isRunning && store.isOverlayVisible
-                        )
-                        if let aiProviderId = cardAIProviderId {
-                            PlatformBrandLogoView(providerId: aiProviderId, size: isCompact ? 14 : 15)
-                                .opacity(isFocused ? 1.0 : 0.78)
-                        }
-                        if runtimeBadge == .needsInput && !isCompact {
-                            SummonTagPill(text: "Needs input", tintColor: .orange)
-                        } else if runtimeBadge == .finishedUnread && !isCompact {
-                            SummonTagPill(text: "Ready", icon: "checkmark", tintColor: effectiveIconColor)
-                        } else if card.cardType == .scratchpad && card.typePayload.scratchpadPayload?.isLocked == true && !isCompact {
-                            SummonTagPill(text: "Locked")
-                        }
-                        // Hover-only "Add title" chip in top header strip for untitled cards — zero layout jump!
-                        if isHovering && !isDragging && !isResizing && !isEditingTitle && !isCompact
-                            && card.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                            && size.width >= (showMiniTerm ? 270 : 210) {
-                            Button {
-                                isEditingTitle = true
-                            } label: {
-                                HStack(spacing: 3) {
-                                    Image(systemName: "pencil")
-                                        .font(.system(size: 8.5, weight: .semibold))
-                                    Text("Add title")
-                                        .font(LumenFontRegistry.uiFont(size: 10, weight: .medium))
-                                        .lineLimit(1)
-                                }
-                                .foregroundStyle(fgColor.opacity(0.75))
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Capsule().fill(fgColor.opacity(0.08)))
-                                .overlay(Capsule().strokeBorder(fgColor.opacity(0.14), lineWidth: 0.75))
-                            }
-                            .buttonStyle(.plain)
-                            .fixedSize(horizontal: true, vertical: false)
-                            .highPriorityGesture(TapGesture().onEnded { isEditingTitle = true })
-                            .summonTooltip("Add a title to this card")
-                        }
-                    }
-                    .layoutPriority(0)
-
-                    Spacer(minLength: 4)
-
-                    HStack(spacing: 5) {
-                        if showMiniTerm && !isDragging && !isResizing {
-                            miniTerminalHeaderButton(
-                                symbol: "arrow.up.left.and.arrow.down.right",
-                                tooltip: "Pop out terminal",
-                                subtitle: "Open in a movable floating window",
-                                isCompact: isCompact
-                            ) {
-                                store.popOutTerminal(cardId: card.id)
-                            }
-                            miniTerminalHeaderButton(
-                                symbol: "minus",
-                                tooltip: "Hide terminal view",
-                                subtitle: "Keeps the process running in the background",
-                                isCompact: isCompact
-                            ) {
-                                store.hideTerminalView(cardId: card.id)
-                            }
-                            miniTerminalHeaderButton(
-                                symbol: "xmark",
-                                tooltip: "Close & stop terminal",
-                                subtitle: "Stops the shell process to save memory",
-                                isCompact: isCompact,
-                                isDestructive: true
-                            ) {
-                                store.closeAndStopTerminal(cardId: card.id)
-                            }
-                        }
-                        if card.cardType == .browser && !isDragging && !isResizing {
-                            openInSystemBrowserButton(isCompact: isCompact)
-                        }
-                        if showEditControl || ((showMiniTerm || card.cardType == .browser) && !isDragging && !isResizing) {
-                            pinButton(isCompact: isCompact)
-                                .opacity(showEditControl ? 1 : 0)
-                                .allowsHitTesting(showEditControl)
-                            editButton(isCompact: isCompact)
-                                .opacity(showEditControl ? 1 : 0)
-                                .allowsHitTesting(showEditControl)
-                        }
-                    }
-                    .fixedSize(horizontal: true, vertical: false)
-                    .layoutPriority(1)
-                }
-                .frame(minHeight: isCompact ? 20 : 23)
-                .padding(.top, isCompact ? 5 : 8)
-                .padding(.leading, isCompact ? 5 : LumenTokens.spaceCard)
-                .padding(.trailing, isCompact ? 5 : 8)
-                .frame(width: size.width, alignment: .topLeading)
+                cardTopHeaderStrip(
+                    size: size,
+                    isCompact: isCompact,
+                    isRunning: isRunning,
+                    isFocused: isFocused,
+                    isDragging: isDragging,
+                    showMiniTerm: showMiniTerm,
+                    showEditControl: showEditControl,
+                    effectiveIconColor: resolvedAppearance.accentColor
+                )
 
                 // 5. Copied/Pasting confirmation badge
                 if isJustCopied {
-                    HStack(spacing: 5) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 13, weight: .semibold))
-                        Text("Copied")
-                            .font(.system(size: 12, weight: .semibold))
-                    }
-                    .foregroundStyle(theme.accentText)
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 5)
-                    .background(Capsule().fill(theme.accent))
-                    .shadow(color: Color.black.opacity(0.24), radius: 8, y: 2)
-                    .frame(width: size.width, height: size.height, alignment: .center)
-                    .allowsHitTesting(false)
+                    copiedConfirmationBadge(size: size)
                 }
             }
             // Strictly bound size, focus, and hover BEFORE offsetting so hit-testing & focus NEVER leak onto the canvas!
@@ -276,60 +146,7 @@ struct DedicatedCardView: View {
                 }
             }
             .contextMenu {
-                Button {
-                    isEditingTitle = true
-                } label: {
-                    Label(
-                        card.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Add Title" : "Rename",
-                        systemImage: "pencil"
-                    )
-                }
-
-                Button {
-                    store.openEditor(for: card.id, pushCurrentToBackStack: false)
-                } label: {
-                    Label("Edit Card…", systemImage: "slider.horizontal.3")
-                }
-
-                Button {
-                    store.onTogglePinCard?(card.id)
-                } label: {
-                    Label(
-                        store.pinnedCardIds.contains(card.id) ? "Unpin from Desktop" : "Pin to Desktop",
-                        systemImage: store.pinnedCardIds.contains(card.id) ? "pin.slash" : "pin"
-                    )
-                }
-
-                if card.cardType == .terminal {
-                    Divider()
-                    if terminalState == .mini {
-                        Button {
-                            store.popOutTerminal(cardId: card.id)
-                        } label: {
-                            Label("Pop Out Terminal", systemImage: "arrow.up.left.and.arrow.down.right")
-                        }
-                        Button {
-                            store.hideTerminalView(cardId: card.id)
-                        } label: {
-                            Label("Hide Terminal View", systemImage: "minus")
-                        }
-                    }
-                    if isRunning || terminalState != .hidden {
-                        Button {
-                            store.closeAndStopTerminal(cardId: card.id)
-                        } label: {
-                            Label("Close & Stop Terminal", systemImage: "stop.circle")
-                        }
-                    }
-                }
-
-                Divider()
-
-                Button(role: .destructive) {
-                    store.requestDeleteCard(cardId: card.id)
-                } label: {
-                    Label("Delete Card", systemImage: "trash")
-                }
+                cardContextMenuItems(isRunning: isRunning, terminalState: terminalState)
             }
             .focusable(true)
             .focusEffectDisabled()
@@ -378,6 +195,242 @@ struct DedicatedCardView: View {
         }
     }
 
+    private func cardTopHeaderStrip(
+        size: CGSize,
+        isCompact: Bool,
+        isRunning: Bool,
+        isFocused: Bool,
+        isDragging: Bool,
+        showMiniTerm: Bool,
+        showEditControl: Bool,
+        effectiveIconColor: Color
+    ) -> some View {
+        let runtimeBadge = store.runtimeBadgeState(for: card)
+        let showLumenTypeHeader = !isCompact && size.width >= 158
+        let showAddTitleChip = isHovering && !isDragging && !isResizing && !isEditingTitle && !isCompact
+            && card.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && size.width >= (showMiniTerm ? 270 : 210)
+        let runningGlowHex = runtimeBadge == .needsInput ? "#F59E0B" : store.activeThemeSettings.runningGlowColorHex
+
+        return HStack(spacing: 4) {
+            HStack(spacing: 5) {
+                CardTypeCornerBadgeView(
+                    cardType: card.cardType,
+                    foregroundColor: fgColor,
+                    isRunning: isRunning,
+                    runningGlowHex: runningGlowHex,
+                    isFocused: isFocused,
+                    compact: isCompact,
+                    showTypeLabel: showLumenTypeHeader,
+                    iconAccentColor: effectiveIconColor,
+                    isAnimationActive: isRunning && store.isOverlayVisible
+                )
+                if let aiProviderId = cardAIProviderId {
+                    PlatformBrandLogoView(providerId: aiProviderId, size: isCompact ? 14 : 15)
+                        .opacity(isFocused ? 1.0 : 0.78)
+                }
+                if runtimeBadge == .needsInput && !isCompact {
+                    SummonTagPill(text: "Needs input", tintColor: .orange)
+                } else if runtimeBadge == .finishedUnread && !isCompact {
+                    SummonTagPill(text: "Ready", icon: "checkmark", tintColor: effectiveIconColor)
+                } else if card.cardType == .scratchpad && card.typePayload.scratchpadPayload?.isLocked == true && !isCompact {
+                    SummonTagPill(text: "Locked")
+                }
+                if showAddTitleChip {
+                    Button {
+                        isEditingTitle = true
+                    } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: "pencil")
+                                .font(.system(size: 8.5, weight: .semibold))
+                            Text("Add title")
+                                .font(LumenFontRegistry.uiFont(size: 10, weight: .medium))
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(fgColor.opacity(0.75))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(fgColor.opacity(0.08)))
+                        .overlay(Capsule().strokeBorder(fgColor.opacity(0.14), lineWidth: 0.75))
+                    }
+                    .buttonStyle(.plain)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .highPriorityGesture(TapGesture().onEnded { isEditingTitle = true })
+                    .summonTooltip("Add a title to this card")
+                }
+            }
+            .layoutPriority(0)
+
+            Spacer(minLength: 4)
+
+            HStack(spacing: 5) {
+                if showMiniTerm && !isDragging && !isResizing {
+                    miniTerminalHeaderButton(
+                        symbol: "arrow.up.left.and.arrow.down.right",
+                        tooltip: "Pop out terminal",
+                        subtitle: "Open in a movable floating window",
+                        isCompact: isCompact
+                    ) {
+                        store.popOutTerminal(cardId: card.id)
+                    }
+                    miniTerminalHeaderButton(
+                        symbol: "minus",
+                        tooltip: "Hide terminal view",
+                        subtitle: "Keeps the process running in the background",
+                        isCompact: isCompact
+                    ) {
+                        store.hideTerminalView(cardId: card.id)
+                    }
+                    miniTerminalHeaderButton(
+                        symbol: "xmark",
+                        tooltip: "Close & stop terminal",
+                        subtitle: "Stops the shell process to save memory",
+                        isCompact: isCompact,
+                        isDestructive: true
+                    ) {
+                        store.closeAndStopTerminal(cardId: card.id)
+                    }
+                }
+                if card.cardType == .browser && !isDragging && !isResizing {
+                    openInSystemBrowserButton(isCompact: isCompact)
+                }
+                if showEditControl || ((showMiniTerm || card.cardType == .browser) && !isDragging && !isResizing) {
+                    pinButton(isCompact: isCompact)
+                        .opacity(showEditControl ? 1 : 0)
+                        .allowsHitTesting(showEditControl)
+                    editButton(isCompact: isCompact)
+                        .opacity(showEditControl ? 1 : 0)
+                        .allowsHitTesting(showEditControl)
+                }
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            .layoutPriority(1)
+        }
+        .frame(minHeight: isCompact ? 20 : 23)
+        .padding(.top, isCompact ? 5 : 8)
+        .padding(.leading, isCompact ? 5 : LumenTokens.spaceCard)
+        .padding(.trailing, isCompact ? 5 : 8)
+        .frame(width: size.width, alignment: .topLeading)
+    }
+
+    private func copiedConfirmationBadge(size: CGSize) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 13, weight: .semibold))
+            Text("Copied")
+                .font(.system(size: 12, weight: .semibold))
+        }
+        .foregroundStyle(theme.accentText)
+        .padding(.horizontal, 11)
+        .padding(.vertical, 5)
+        .background(Capsule().fill(theme.accent))
+        .shadow(color: Color.black.opacity(0.24), radius: 8, y: 2)
+        .frame(width: size.width, height: size.height, alignment: .center)
+        .allowsHitTesting(false)
+    }
+
+    private func handleResizeChanged(edge: ResizeEdge, delta: CGSize, currentBaseFrame: CGRect) {
+        if !isResizing {
+            isResizing = true
+            resizeStartFrame = currentBaseFrame
+            activeResizeEdge = edge
+            store.activeDescriptionCardId = nil
+            store.bringCardToFront(cardId: card.id)
+            store.activeShiftDragHandler = { shiftHeld in
+                if let activeEdge = activeResizeEdge {
+                    applyResize(edge: activeEdge, delta: lastResizeDelta, shiftHeld: shiftHeld)
+                }
+            }
+        }
+        lastResizeDelta = delta
+        applyResize(edge: edge, delta: delta, shiftHeld: NSEvent.modifierFlags.contains(.shift))
+    }
+
+    private func handleResizeEnded() {
+        if let finalFrame = liveFrame {
+            store.commitCardFrame(cardId: card.id, frame: finalFrame)
+        }
+        isResizing = false
+        resizeStartFrame = nil
+        activeResizeEdge = nil
+        liveFrame = nil
+        store.activeShiftDragHandler = nil
+        store.activeSnapPoint = nil
+        if store.isShiftSnappingActive {
+            store.isShiftSnappingActive = false
+        }
+    }
+
+    @ViewBuilder
+    private func cardContextMenuItems(isRunning: Bool, terminalState: TerminalCardViewState) -> some View {
+        Button {
+            isEditingTitle = true
+        } label: {
+            Label(
+                card.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Add Title" : "Rename",
+                systemImage: "pencil"
+            )
+        }
+
+        Button {
+            store.openEditor(for: card.id, pushCurrentToBackStack: false)
+        } label: {
+            Label("Edit Card…", systemImage: "slider.horizontal.3")
+        }
+
+        ElementThemeContextSubmenu(
+            binding: card.effectiveAppearanceBinding,
+            activeThemeDisplayName: store.activeThemeDisplayName,
+            customThemes: store.settings.customThemes,
+            onSelectWorkspace: {
+                store.setCardAppearanceSource(cardId: card.id, source: .workspace)
+            },
+            onSelectThemeId: { themeId in
+                store.setCardAppearanceSource(cardId: card.id, source: .theme, themeId: themeId)
+            }
+        )
+
+        Button {
+            store.onTogglePinCard?(card.id)
+        } label: {
+            Label(
+                store.pinnedCardIds.contains(card.id) ? "Unpin from Desktop" : "Pin to Desktop",
+                systemImage: store.pinnedCardIds.contains(card.id) ? "pin.slash" : "pin"
+            )
+        }
+
+        if card.cardType == .terminal {
+            Divider()
+            if terminalState == .mini {
+                Button {
+                    store.popOutTerminal(cardId: card.id)
+                } label: {
+                    Label("Pop Out Terminal", systemImage: "arrow.up.left.and.arrow.down.right")
+                }
+                Button {
+                    store.hideTerminalView(cardId: card.id)
+                } label: {
+                    Label("Hide Terminal View", systemImage: "minus")
+                }
+            }
+            if isRunning || terminalState != .hidden {
+                Button {
+                    store.closeAndStopTerminal(cardId: card.id)
+                } label: {
+                    Label("Close & Stop Terminal", systemImage: "stop.circle")
+                }
+            }
+        }
+
+        Divider()
+
+        Button(role: .destructive) {
+            store.requestDeleteCard(cardId: card.id)
+        } label: {
+            Label("Delete Card", systemImage: "trash")
+        }
+    }
+
     @ViewBuilder
     private func cardPrimaryBody(
         size: CGSize,
@@ -413,7 +466,7 @@ struct DedicatedCardView: View {
                         title: card.title,
                         placeholder: "Add title…",
                         foregroundColor: fgColor,
-                        font: LumenFontRegistry.displayFont(size: 14, traits: theme.traits),
+                        font: LumenFontRegistry.displayFont(size: 14, traits: cardAppearance.typographyTraits),
                         alignment: .leading,
                         lineLimit: 1,
                         maxFieldWidth: max(80, size.width - 28),

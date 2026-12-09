@@ -401,6 +401,7 @@ public enum SyncConflictResolver {
             destination.darkBackgroundColorHex = source.darkBackgroundColorHex
             destination.darkForegroundColorHex = source.darkForegroundColorHex
             destination.colorPresetId = source.colorPresetId
+            destination.appearance = source.appearance
         case .frame:
             destination.frame = source.frame
             destination.zIndex = source.zIndex
@@ -436,6 +437,7 @@ public enum SyncConflictResolver {
                 || lhs.darkBackgroundColorHex != rhs.darkBackgroundColorHex
                 || lhs.darkForegroundColorHex != rhs.darkForegroundColorHex
                 || lhs.colorPresetId != rhs.colorPresetId
+                || lhs.appearance != rhs.appearance
         case .frame:
             return lhs.frame != rhs.frame
                 || lhs.zIndex != rhs.zIndex

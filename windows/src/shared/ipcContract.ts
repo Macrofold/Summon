@@ -90,6 +90,7 @@ export type WorkspaceMutation =
           | 'darkBackgroundColorHex'
           | 'darkForegroundColorHex'
           | 'colorPresetId'
+          | 'appearance'
           | 'isDedicatedVisible'
           | 'hasBeenDisplayedOnCanvas'
           | 'frame'
@@ -123,6 +124,7 @@ export type WorkspaceMutation =
           | 'darkBackgroundColorHex'
           | 'darkForegroundColorHex'
           | 'colorPresetId'
+          | 'appearance'
           | 'isDedicatedVisible'
           | 'hasBeenDisplayedOnCanvas'
           | 'frame'
@@ -135,7 +137,7 @@ export type WorkspaceMutation =
   | { type: 'deleteCard'; cardId: string; forceRemoveReferences?: boolean }
   | { type: 'updatePortableSettings'; patch: Partial<PortableSettings> }
   | { type: 'updateProfileTheme'; profileId?: string; patch: Partial<ProfileThemeSettings> }
-  | { type: 'saveCustomTheme'; theme: CustomTheme }
+  | { type: 'saveCustomTheme'; theme: CustomTheme; applyToActiveProfile?: boolean }
   | { type: 'renameCustomTheme'; themeId: string; name: string }
   | { type: 'duplicateCustomTheme'; themeId: string }
   | { type: 'deleteCustomTheme'; themeId: string }

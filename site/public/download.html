@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Download Summon — macOS &amp; Windows</title>
+    <link rel="icon" type="image/svg+xml" href="/assets/brand/favicon.svg" />
+    <link rel="stylesheet" href="/subpage.css" />
+  </head>
+  <body>
+    <header class="sub-nav">
+      <a class="sub-brand" href="/" aria-label="Summon home">
+        <span class="sub-key" aria-hidden="true">
+          <span class="sub-key-foil"></span>
+          <span class="sub-key-face">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+              <path d="M7.5 10.5L12 6L16.5 10.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+              <path d="M5 14V18H19V14" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </span>
+        </span>
+        <span>summon</span>
+      </a>
+      <nav class="sub-links" aria-label="Main navigation">
+        <a href="/">Home</a>
+        <a href="/#pricing">Pricing</a>
+        <a href="https://account.getsummon.app">Account</a>
+        <a href="https://github.com/Macrofold/Summon">GitHub</a>
+      </nav>
+    </header>
+
+    <main class="sub-main sub-main--wide">
+      <span class="sub-eyebrow">Download · Desktop</span>
+      <h1>Get Summon for your desktop.</h1>
+      <p class="sub-lede">
+        Start free with every local card type, AI tool, theme, and Theme Studio included. Press
+        <span class="sub-code">⌃Space</span> on macOS or <span class="sub-code">Ctrl+Space</span> on
+        Windows to summon your workspace above any app.
+      </p>
+
+      <div class="sub-grid">
+        <article class="sub-card sub-card--accent">
+          <span class="sub-badge">macOS 14+ · Apple Silicon &amp; Intel</span>
+          <h2>Summon Direct for macOS</h2>
+          <p>
+            The complete unsandboxed edition with live interactive terminals, Auto-Paste (⌘V),
+            Claude Code / Codex / Gemini / Grok CLI agents, isolated Git worktrees, and optical
+            backdrop blur.
+          </p>
+          <ul>
+            <li>Universal binary (Apple Silicon + Intel)</li>
+            <li>100% local SQLite storage — zero account required</li>
+            <li>Optional Personal Cloud Sync &amp; $29 Pro unlock</li>
+          </ul>
+          <div class="sub-actions">
+            <a class="sub-btn sub-btn--primary" href="https://github.com/Macrofold/Summon/releases">
+              Download for macOS ↗
+            </a>
+            <a class="sub-btn" href="https://account.getsummon.app/billing?checkout=pro_lifetime">
+              Unlock Pro — $29
+            </a>
+          </div>
+        </article>
+
+        <article class="sub-card">
+          <span class="sub-badge">Windows 10 &amp; 11 · x64</span>
+          <h2>Summon Direct for Windows</h2>
+          <p>
+            Built with native ConPTY terminals (PowerShell, WSL2, Git Bash, CMD), Ctrl+V Auto-Paste,
+            embedded persistent browser cards, Lumen themes, and 1:1 portable workspace sync with macOS.
+          </p>
+          <ul>
+            <li>Native PowerShell, WSL2 &amp; Git Bash terminal cards</li>
+            <li>Portable .summon.json export &amp; import with macOS</li>
+            <li>All 27 Lumen &amp; Classic dual-mode themes included</li>
+          </ul>
+          <div class="sub-actions">
+            <a class="sub-btn sub-btn--primary" href="https://github.com/Macrofold/Summon/releases">
+              Download for Windows ↗
+            </a>
+            <a class="sub-btn" href="https://account.getsummon.app">
+              Account Portal
+            </a>
+          </div>
+        </article>
+      </div>
+
+      <section class="sub-well">
+        <span class="sub-eyebrow">Apache 2.0 · Build from Source</span>
+        <h2 style="margin: 0 0 8px; font-size: 18px;">Prefer building locally?</h2>
+        <p style="margin: 0; color: var(--lumen-muted); font-size: 14px;">
+          Summon is open source on GitHub. Build either the macOS Direct or Windows Direct app
+          straight from the repository in a couple of commands:
+        </p>
+        <pre class="sub-pre">git clone https://github.com/Macrofold/Summon.git
+cd Summon
+
+# macOS Direct build
+./scripts/build_direct.sh
+
+# Windows Direct build
+npm --prefix windows install &amp;&amp; npm --prefix windows run build</pre>
+      </section>
+    </main>
+
+    <footer class="sub-footer">
+      <span>© 2026 Macrofold · Summon</span>
+      <nav class="sub-links" aria-label="Footer navigation">
+        <a href="/">Home</a>
+        <a href="/#pricing">Pricing</a>
+        <a href="https://account.getsummon.app">Account</a>
+        <a href="/privacy">Privacy</a>
+        <a href="/terms">Terms</a>
+      </nav>
+    </footer>
+  </body>
+</html>

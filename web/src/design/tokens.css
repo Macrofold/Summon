@@ -1,0 +1,133 @@
+/* Summon Lumen Design System — Canonical Web Tokens
+ * Source of truth: docs/features/appearance/lumen-design-system.md
+ * Supports automatic OS prefers-color-scheme AND explicit [data-theme="light" | "dark"] overrides.
+ */
+
+:root {
+  color-scheme: light dark;
+
+  /* Light Mode (Default) */
+  --lumen-page: #F5F6F8;
+  --lumen-surface: #FFFFFF;
+  --lumen-well: #F5F6F8;
+  --lumen-well-hover: #ECEEF2;
+  --lumen-border: #E1E3E8;
+  --lumen-border-strong: #5B6070;
+  --lumen-ink: #0E0F12;
+  --lumen-muted: #5B6070;
+  --lumen-accent: #0E0F12;
+  --lumen-on-accent: #FFFFFF;
+  --lumen-accent-hover: #242730;
+  --lumen-icon: #4B55C8;
+  --lumen-icon-bg: rgba(75, 85, 200, 0.09);
+  --lumen-icon-border: rgba(75, 85, 200, 0.24);
+  --lumen-focus-ring: rgba(75, 85, 200, 0.42);
+
+  /* Semantic Status Tones */
+  --lumen-success: #047857;
+  --lumen-success-bg: rgba(16, 185, 129, 0.10);
+  --lumen-success-border: rgba(16, 185, 129, 0.24);
+  --lumen-amber: #B45309;
+  --lumen-amber-bg: rgba(217, 119, 6, 0.10);
+  --lumen-amber-border: rgba(217, 119, 6, 0.28);
+  --lumen-danger: #DC2626;
+  --lumen-danger-fill: #DC2626;
+  --lumen-danger-bg: rgba(220, 38, 38, 0.08);
+  --lumen-danger-border: rgba(220, 38, 38, 0.24);
+
+  /* Foil Edge Spectrum (Keycap & Brand Mark Only — Never a Page Wash) */
+  --foil-1: #BFE6EE;
+  --foil-2: #C3C7F0;
+  --foil-3: #F2C9E6;
+  --foil-4: #F5E0B4;
+  --foil-5: #C4ECDA;
+  --foil-6: #BCD0F4;
+
+  /* Elevation */
+  --shadow-card: 0 1px 2px rgba(14, 15, 18, 0.04), 0 4px 12px -4px rgba(14, 15, 18, 0.05);
+  --shadow-auth: 0 14px 36px -12px rgba(14, 15, 18, 0.10), 0 1px 3px rgba(14, 15, 18, 0.05);
+
+  /* Typography */
+  --font-sans: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-brand: 'Space Grotesk', 'Geist', -apple-system, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Radii & Layout */
+  --radius-card: 10px;
+  --radius-control: 8px;
+  --radius-well: 6px;
+  --radius-pill: 999px;
+  --max-width-portal: 860px;
+  --max-width-auth: 408px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --lumen-page: #111318;
+    --lumen-surface: #1C1F26;
+    --lumen-well: #15181F;
+    --lumen-well-hover: #242832;
+    --lumen-border: #2C303A;
+    --lumen-border-strong: #8B93A3;
+    --lumen-ink: #F4F5F7;
+    --lumen-muted: #A7ADBA;
+    --lumen-accent: #F4F5F7;
+    --lumen-on-accent: #111318;
+    --lumen-accent-hover: #E0E3EB;
+    --lumen-icon: #8C93F0;
+    --lumen-icon-bg: rgba(140, 147, 240, 0.14);
+    --lumen-icon-border: rgba(140, 147, 240, 0.30);
+    --lumen-focus-ring: rgba(140, 147, 240, 0.48);
+
+    --lumen-success: #34D399;
+    --lumen-success-bg: rgba(52, 211, 153, 0.12);
+    --lumen-success-border: rgba(52, 211, 153, 0.28);
+    --lumen-amber: #FBBF24;
+    --lumen-amber-bg: rgba(251, 191, 36, 0.12);
+    --lumen-amber-border: rgba(251, 191, 36, 0.30);
+    --lumen-danger: #F87171;
+    --lumen-danger-fill: #B91C1C;
+    --lumen-danger-bg: rgba(248, 113, 113, 0.12);
+    --lumen-danger-border: rgba(248, 113, 113, 0.30);
+
+    --shadow-card: 0 2px 10px -2px rgba(0, 0, 0, 0.34);
+    --shadow-auth: 0 20px 48px -16px rgba(0, 0, 0, 0.52);
+  }
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --lumen-page: #111318;
+  --lumen-surface: #1C1F26;
+  --lumen-well: #15181F;
+  --lumen-well-hover: #242832;
+  --lumen-border: #2C303A;
+  --lumen-border-strong: #8B93A3;
+  --lumen-ink: #F4F5F7;
+  --lumen-muted: #A7ADBA;
+  --lumen-accent: #F4F5F7;
+  --lumen-on-accent: #111318;
+  --lumen-accent-hover: #E0E3EB;
+  --lumen-icon: #8C93F0;
+  --lumen-icon-bg: rgba(140, 147, 240, 0.14);
+  --lumen-icon-border: rgba(140, 147, 240, 0.30);
+  --lumen-focus-ring: rgba(140, 147, 240, 0.48);
+
+  --lumen-success: #34D399;
+  --lumen-success-bg: rgba(52, 211, 153, 0.12);
+  --lumen-success-border: rgba(52, 211, 153, 0.28);
+  --lumen-amber: #FBBF24;
+  --lumen-amber-bg: rgba(251, 191, 36, 0.12);
+  --lumen-amber-border: rgba(251, 191, 36, 0.30);
+  --lumen-danger: #F87171;
+  --lumen-danger-fill: #B91C1C;
+  --lumen-danger-bg: rgba(248, 113, 113, 0.12);
+  --lumen-danger-border: rgba(248, 113, 113, 0.30);
+
+  --shadow-card: 0 2px 10px -2px rgba(0, 0, 0, 0.34);
+  --shadow-auth: 0 20px 48px -16px rgba(0, 0, 0, 0.52);
+}

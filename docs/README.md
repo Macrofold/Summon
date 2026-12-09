@@ -7,6 +7,7 @@ Choose the owner for your question; these indexes are navigation, not required r
 | Need | Start Here |
 | --- | --- |
 | **What Summon does (Product Specs)** | [Feature Specifications](features/README.md) — Authoritative, implementation-independent behavior across macOS (App Store & Direct) and Windows. |
+| **Default Design System (Lumen)** | [Lumen Design System](features/appearance/lumen-design-system.md) — Canonical default visual language, Light/Dark tokens, typography, and component ownership across macOS, Windows, `getsummon.app`, and `account.getsummon.app`. |
 | **MVP & Phased Rollout Plan** | [Product Roadmap & MVP Plan](roadmap/mvp.md) ([index](roadmap/README.md)) — Agreed 3-wave MVP build order, `Summon Free` (`1` workspace / `15` cards) + `$29` Pro + `$3.99/mo` or `$36/yr` Cloud Sync pricing, `type_payload_json` schema choice, and post-MVP deferrals. |
 | **Active TODOs & Next Steps** | [Maintainer Work Index](maintainers/README.md) · [Cross-Cutting TODO](maintainers/TODO.md) — Live task tracking, blockers, verification gates and remaining work. |
 | **Open Questions & Design Readiness** | [Needs Design & Open Decisions](maintainers/needs-design.md) — Rolled-up `OQ-*` / `SYNC-OQ-*` decisions and design dispositions. |

@@ -1,0 +1,726 @@
+/* Summon Lumen Design System — Modular Component Styles (Account Portal) */
+
+/* === Portal Shell & Single-Tier Lumen Header === */
+.lumen-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.lumen-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--lumen-surface);
+  border-bottom: 1px solid var(--lumen-border);
+}
+
+.lumen-header-inner {
+  max-width: var(--max-width-portal);
+  margin: 0 auto;
+  padding: 12px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.lumen-header-nav {
+  max-width: var(--max-width-portal);
+  margin: 0 auto;
+  padding: 0 24px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  border-top: 1px solid var(--lumen-border);
+}
+
+.lumen-nav-tab {
+  appearance: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--lumen-muted);
+  padding: 10px 12px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 120ms ease, border-color 120ms ease;
+}
+
+.lumen-nav-tab:hover {
+  color: var(--lumen-ink);
+}
+
+.lumen-nav-tab.is-active {
+  color: var(--lumen-ink);
+  font-weight: 600;
+  border-bottom-color: var(--lumen-ink);
+}
+
+.lumen-main {
+  flex: 1;
+  max-width: var(--max-width-portal);
+  width: 100%;
+  margin: 0 auto;
+  padding: 28px 24px 56px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.lumen-footer {
+  border-top: 1px solid var(--lumen-border);
+  background: var(--lumen-surface);
+}
+
+.lumen-footer-inner {
+  max-width: var(--max-width-portal);
+  margin: 0 auto;
+  padding: 18px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--lumen-muted);
+}
+
+.lumen-footer-links {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.lumen-footer-links a {
+  color: var(--lumen-muted);
+  text-decoration: none;
+}
+
+.lumen-footer-links a:hover {
+  color: var(--lumen-ink);
+  text-decoration: underline;
+}
+
+/* === Brand Lockup (Official Foil-Key Mark + Space Grotesk 600 Wordmark) === */
+.lumen-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-family: var(--font-brand);
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  color: var(--lumen-ink);
+  text-decoration: none;
+  line-height: 1;
+}
+
+.lumen-brand-key {
+  width: 25px;
+  height: 28px;
+  display: inline-flex;
+  align-items: flex-start;
+  justify-content: center;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.lumen-brand-key-foil {
+  position: absolute;
+  inset: 0;
+  border-radius: 7px;
+  background: conic-gradient(
+    from 200deg at 50% 50%,
+    var(--foil-1),
+    var(--foil-2),
+    var(--foil-3),
+    var(--foil-4),
+    var(--foil-5),
+    var(--foil-6),
+    var(--foil-1)
+  );
+  filter: saturate(0.8);
+}
+
+.lumen-brand-key-face {
+  position: relative;
+  z-index: 1;
+  width: 25px;
+  height: 24.5px;
+  border-radius: 6px;
+  background: var(--lumen-surface);
+  border: 1px solid var(--lumen-border);
+  color: var(--lumen-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lumen-brand-tag {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: var(--radius-well);
+  border: 1px solid var(--lumen-border);
+  background: var(--lumen-well);
+  color: var(--lumen-muted);
+}
+
+/* === Theme Switcher Segmented Control === */
+.lumen-theme-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--lumen-border);
+  background: var(--lumen-well);
+  gap: 2px;
+}
+
+.lumen-theme-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--lumen-muted);
+  width: 26px;
+  height: 24px;
+  border-radius: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.lumen-theme-btn:hover {
+  color: var(--lumen-ink);
+}
+
+.lumen-theme-btn.is-active {
+  background: var(--lumen-surface);
+  color: var(--lumen-ink);
+  box-shadow: 0 1px 2px rgba(14, 15, 18, 0.12);
+}
+
+.lumen-user-email {
+  font-size: 12.5px;
+  color: var(--lumen-muted);
+  max-width: 210px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* === Standalone Auth Shell (/verify, /reset-password, sign-in gate) === */
+.lumen-auth-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 28px 18px;
+  gap: 18px;
+}
+
+.lumen-auth-topbar {
+  width: 100%;
+  max-width: var(--max-width-auth);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.lumen-auth-card {
+  width: 100%;
+  max-width: var(--max-width-auth);
+  background: var(--lumen-surface);
+  border: 1px solid var(--lumen-border);
+  border-radius: var(--radius-card);
+  padding: 28px 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  box-shadow: var(--shadow-auth);
+}
+
+.lumen-auth-footer {
+  max-width: var(--max-width-auth);
+  text-align: center;
+  font-size: 12px;
+  color: var(--lumen-muted);
+  line-height: 1.55;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* === Cards, Wells & Layout Helpers === */
+.lumen-card {
+  background: var(--lumen-surface);
+  border: 1px solid var(--lumen-border);
+  border-radius: var(--radius-card);
+  padding: 22px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  box-shadow: var(--shadow-card);
+}
+
+.lumen-card--featured {
+  border-color: var(--lumen-icon-border);
+  background: linear-gradient(
+    180deg,
+    var(--lumen-icon-bg) 0%,
+    var(--lumen-surface) 38%
+  );
+}
+
+.lumen-card--danger {
+  border-color: var(--lumen-danger-border);
+}
+
+.lumen-well {
+  background: var(--lumen-well);
+  border: 1px solid var(--lumen-border);
+  border-radius: var(--radius-control);
+  padding: 12px 14px;
+}
+
+.lumen-page-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 2px;
+}
+
+.lumen-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--lumen-icon);
+}
+
+.lumen-page-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+}
+
+.lumen-section-title {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.3;
+}
+
+.lumen-muted {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--lumen-muted);
+  line-height: 1.5;
+}
+
+.lumen-mono {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.lumen-row-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.lumen-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.lumen-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.lumen-stack-sm {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.lumen-divider {
+  height: 1px;
+  background: var(--lumen-border);
+  border: none;
+  margin: 2px 0;
+}
+
+/* === Plan Comparison Grid === */
+.lumen-plan-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.lumen-price-figure {
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  color: var(--lumen-ink);
+}
+
+.lumen-price-unit {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--lumen-muted);
+  letter-spacing: 0;
+}
+
+.lumen-feature-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 13px;
+  color: var(--lumen-muted);
+}
+
+.lumen-feature-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.lumen-feature-check {
+  color: var(--lumen-icon);
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+/* === Badges === */
+.lumen-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: var(--radius-well);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  background: var(--lumen-well);
+  color: var(--lumen-ink);
+  border: 1px solid var(--lumen-border);
+  white-space: nowrap;
+}
+
+.lumen-badge--accent {
+  background: var(--lumen-icon-bg);
+  color: var(--lumen-icon);
+  border-color: var(--lumen-icon-border);
+}
+
+.lumen-badge--success {
+  background: var(--lumen-success-bg);
+  color: var(--lumen-success);
+  border-color: var(--lumen-success-border);
+}
+
+.lumen-badge--amber {
+  background: var(--lumen-amber-bg);
+  color: var(--lumen-amber);
+  border-color: var(--lumen-amber-border);
+}
+
+.lumen-badge--danger {
+  background: var(--lumen-danger-bg);
+  color: var(--lumen-danger);
+  border-color: var(--lumen-danger-border);
+}
+
+/* === Alert Banners === */
+.lumen-banner {
+  padding: 12px 15px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--lumen-border);
+  background: var(--lumen-surface);
+  font-size: 13px;
+  color: var(--lumen-ink);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.lumen-banner--amber {
+  background: var(--lumen-amber-bg);
+  border-color: var(--lumen-amber-border);
+}
+
+.lumen-banner--danger {
+  background: var(--lumen-danger-bg);
+  border-color: var(--lumen-danger-border);
+  color: var(--lumen-danger);
+}
+
+.lumen-banner--success {
+  background: var(--lumen-success-bg);
+  border-color: var(--lumen-success-border);
+}
+
+/* === Buttons === */
+.lumen-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--lumen-border);
+  background: var(--lumen-surface);
+  color: var(--lumen-ink);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 120ms ease, border-color 120ms ease, opacity 120ms ease;
+}
+
+.lumen-btn:hover:not(:disabled) {
+  background: var(--lumen-well);
+  border-color: var(--lumen-border-strong);
+}
+
+.lumen-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.lumen-btn--primary {
+  background: var(--lumen-accent);
+  color: var(--lumen-on-accent);
+  border-color: transparent;
+  font-weight: 600;
+}
+
+.lumen-btn--primary:hover:not(:disabled) {
+  background: var(--lumen-accent-hover);
+  border-color: transparent;
+}
+
+.lumen-btn--danger {
+  background: var(--lumen-danger-fill);
+  color: #FFFFFF;
+  border-color: transparent;
+  font-weight: 600;
+}
+
+.lumen-btn--danger:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.lumen-btn--danger-outline {
+  color: var(--lumen-danger);
+  border-color: var(--lumen-danger-border);
+  background: transparent;
+}
+
+.lumen-btn--danger-outline:hover:not(:disabled) {
+  background: var(--lumen-danger-bg);
+  border-color: var(--lumen-danger);
+}
+
+.lumen-btn--sm {
+  height: 31px;
+  padding: 0 11px;
+  font-size: 12.5px;
+}
+
+.lumen-btn--full {
+  width: 100%;
+}
+
+/* === Form Inputs === */
+.lumen-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lumen-field label {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--lumen-ink);
+}
+
+.lumen-input {
+  height: 36px;
+  padding: 0 12px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--lumen-border);
+  background: var(--lumen-well);
+  color: var(--lumen-ink);
+  font-size: 13.5px;
+  width: 100%;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.lumen-input:focus {
+  border-color: var(--lumen-icon);
+  background: var(--lumen-surface);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--lumen-focus-ring);
+}
+
+/* === Avatar, Provider Rows, Device Cards & Progress Meter === */
+.lumen-avatar {
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  background: var(--lumen-well);
+  border: 1px solid var(--lumen-border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--lumen-ink);
+  flex-shrink: 0;
+}
+
+.lumen-icon-well {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-control);
+  background: var(--lumen-well);
+  border: 1px solid var(--lumen-border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--lumen-ink);
+  flex-shrink: 0;
+}
+
+.lumen-provider-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--lumen-border);
+}
+
+.lumen-provider-row:first-child {
+  padding-top: 2px;
+}
+
+.lumen-provider-row:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.lumen-device-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.lumen-device-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--lumen-border);
+  background: var(--lumen-well);
+  flex-wrap: wrap;
+}
+
+.lumen-meter-track {
+  width: 100%;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  background: var(--lumen-well);
+  border: 1px solid var(--lumen-border);
+  overflow: hidden;
+}
+
+.lumen-meter-fill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--lumen-icon);
+  transition: width 220ms ease;
+}
+
+.lumen-stat-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.lumen-stat-cell {
+  padding: 12px 14px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--lumen-border);
+  background: var(--lumen-well);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lumen-stat-value {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+/* === Responsive === */
+@media (max-width: 720px) {
+  .lumen-header-inner,
+  .lumen-header-nav,
+  .lumen-main,
+  .lumen-footer-inner {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .lumen-user-email {
+    display: none;
+  }
+
+  .lumen-plan-grid,
+  .lumen-stat-strip {
+    grid-template-columns: 1fr;
+  }
+
+  .lumen-card {
+    padding: 18px 18px;
+  }
+}

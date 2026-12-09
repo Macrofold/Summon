@@ -1,0 +1,394 @@
+/* Summon Lumen Design System — Shared Subpage Stylesheet (/download, /privacy, /terms, /404)
+ * Shares exact tokens & self-hosted SIL OFL fonts with getsummon.app and account.getsummon.app.
+ */
+
+@font-face {
+  font-family: 'Geist';
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url('/assets/fonts/geist-latin.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Geist Mono';
+  font-style: normal;
+  font-weight: 400 500;
+  font-display: swap;
+  src: url('/assets/fonts/geist-mono-latin.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Space Grotesk';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/assets/fonts/space-grotesk-latin.woff2') format('woff2');
+}
+
+:root {
+  color-scheme: light dark;
+  --lumen-page: #FFFFFF;
+  --lumen-surface: #FFFFFF;
+  --lumen-well: #F5F6F8;
+  --lumen-border: #E1E3E8;
+  --lumen-border-strong: #5B6070;
+  --lumen-ink: #0E0F12;
+  --lumen-muted: #5B6070;
+  --lumen-accent: #0E0F12;
+  --lumen-on-accent: #FFFFFF;
+  --lumen-accent-hover: #242730;
+  --lumen-icon: #4B55C8;
+  --lumen-icon-bg: rgba(75, 85, 200, 0.09);
+  --lumen-icon-border: rgba(75, 85, 200, 0.24);
+  --foil-1: #BFE6EE;
+  --foil-2: #C3C7F0;
+  --foil-3: #F2C9E6;
+  --foil-4: #F5E0B4;
+  --foil-5: #C4ECDA;
+  --foil-6: #BCD0F4;
+  --font-sans: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-brand: 'Space Grotesk', 'Geist', sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --lumen-page: #111318;
+    --lumen-surface: #1C1F26;
+    --lumen-well: #15181F;
+    --lumen-border: #2C303A;
+    --lumen-border-strong: #8B93A3;
+    --lumen-ink: #F4F5F7;
+    --lumen-muted: #A7ADBA;
+    --lumen-accent: #F4F5F7;
+    --lumen-on-accent: #111318;
+    --lumen-accent-hover: #E0E3EB;
+    --lumen-icon: #8C93F0;
+    --lumen-icon-bg: rgba(140, 147, 240, 0.14);
+    --lumen-icon-border: rgba(140, 147, 240, 0.30);
+  }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  min-height: 100vh;
+  background: var(--lumen-page);
+  color: var(--lumen-ink);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+}
+
+a {
+  color: var(--lumen-ink);
+  text-underline-offset: 3px;
+  text-decoration-color: var(--lumen-border-strong);
+}
+
+a:hover {
+  text-decoration-color: var(--lumen-ink);
+}
+
+.sub-nav {
+  max-width: 1040px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 18px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  border-bottom: 1px solid var(--lumen-border);
+}
+
+.sub-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-family: var(--font-brand);
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  color: var(--lumen-ink);
+  text-decoration: none;
+  line-height: 1;
+}
+
+.sub-key {
+  width: 26px;
+  height: 29px;
+  position: relative;
+  display: inline-flex;
+  align-items: flex-start;
+  justify-content: center;
+}
+
+.sub-key-foil {
+  position: absolute;
+  inset: 0;
+  border-radius: 7px;
+  background: conic-gradient(from 200deg at 50% 50%, var(--foil-1), var(--foil-2), var(--foil-3), var(--foil-4), var(--foil-5), var(--foil-6), var(--foil-1));
+  filter: saturate(0.8);
+}
+
+.sub-key-face {
+  position: relative;
+  z-index: 1;
+  width: 26px;
+  height: 25.5px;
+  border-radius: 6px;
+  background: var(--lumen-surface);
+  border: 1px solid var(--lumen-border);
+  color: var(--lumen-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sub-links {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  font-size: 14px;
+  color: var(--lumen-muted);
+  flex-wrap: wrap;
+}
+
+.sub-links a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.sub-links a:hover {
+  color: var(--lumen-ink);
+  text-decoration: underline;
+}
+
+.sub-main {
+  flex: 1;
+  width: 100%;
+  max-width: 780px;
+  margin: 0 auto;
+  padding: 48px 24px 72px;
+}
+
+.sub-main--wide {
+  max-width: 960px;
+}
+
+.sub-eyebrow {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--lumen-icon);
+  margin-bottom: 10px;
+}
+
+.sub-main h1 {
+  margin: 0 0 12px;
+  font-size: clamp(28px, 4vw, 38px);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+
+.sub-lede {
+  margin: 0 0 32px;
+  font-size: 16px;
+  color: var(--lumen-muted);
+  max-width: 620px;
+}
+
+.sub-prose h2 {
+  margin: 32px 0 10px;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.sub-prose p, .sub-prose li {
+  color: var(--lumen-muted);
+}
+
+.sub-prose strong {
+  color: var(--lumen-ink);
+}
+
+.sub-prose ul {
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sub-prose code, .sub-code {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--lumen-well);
+  border: 1px solid var(--lumen-border);
+  color: var(--lumen-ink);
+}
+
+.sub-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  margin-bottom: 24px;
+}
+
+.sub-card {
+  background: var(--lumen-surface);
+  border: 1px solid var(--lumen-border);
+  border-radius: 10px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.sub-card--accent {
+  border-color: var(--lumen-icon-border);
+  background: linear-gradient(180deg, var(--lumen-icon-bg) 0%, var(--lumen-surface) 38%);
+}
+
+.sub-card h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.sub-card p {
+  margin: 0;
+  font-size: 14px;
+  color: var(--lumen-muted);
+}
+
+.sub-card ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13.5px;
+  color: var(--lumen-muted);
+}
+
+.sub-card li::before {
+  content: "✓ ";
+  color: var(--lumen-icon);
+  font-weight: 600;
+}
+
+.sub-badge {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  background: var(--lumen-well);
+  border: 1px solid var(--lumen-border);
+  color: var(--lumen-muted);
+}
+
+.sub-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 18px;
+  border-radius: 8px;
+  border: 1px solid var(--lumen-border);
+  background: var(--lumen-surface);
+  color: var(--lumen-ink);
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.sub-btn:hover {
+  background: var(--lumen-well);
+  border-color: var(--lumen-border-strong);
+  text-decoration: none;
+}
+
+.sub-btn--primary {
+  background: var(--lumen-accent);
+  color: var(--lumen-on-accent);
+  border-color: transparent;
+  font-weight: 600;
+}
+
+.sub-btn--primary:hover {
+  background: var(--lumen-accent-hover);
+  border-color: transparent;
+}
+
+.sub-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: auto;
+  padding-top: 6px;
+}
+
+.sub-well {
+  background: var(--lumen-well);
+  border: 1px solid var(--lumen-border);
+  border-radius: 10px;
+  padding: 20px 22px;
+}
+
+.sub-pre {
+  margin: 12px 0 0;
+  padding: 14px 16px;
+  border-radius: 8px;
+  background: #0E1116;
+  color: #D2D7E4;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.65;
+  overflow-x: auto;
+}
+
+.sub-footer {
+  max-width: 1040px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 24px;
+  border-top: 1px solid var(--lumen-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--lumen-muted);
+}
+
+@media (max-width: 720px) {
+  .sub-grid {
+    grid-template-columns: 1fr;
+  }
+}

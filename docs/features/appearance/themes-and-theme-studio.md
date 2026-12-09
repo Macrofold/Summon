@@ -3,7 +3,7 @@
 - **Applies To:** macOS (App Store & Direct), Windows (Direct)
 - **Status:** Canonical Specification *(Implemented & automated-verified across macOS and Windows, including the 9 clean Lumen Design System themes listed first, 18 preserved Classic themes directly below, 8 physical surface finishes with GPU cursor-follow sheen on gradient/glass finishes, 11 paired Light/Dark adaptive card color presets, and 13 bundled SIL OFL 1.1 typography families — all 27 themes, Theme Studio, and backdrop blur are unlocked across all tiers including Summon Free; see [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md))*
 - **Last Updated:** `2026-12-06`
-- **Related Specs:** [Accessibility & Performance](../platform/accessibility-and-performance.md), [Card Creation & Type System](../workspace/card-creation-and-type-system.md), [Spatial Canvas & Layout](../workspace/spatial-canvas-and-layout.md), [JSON Import & Export](../storage/json-import-export.md), [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md)
+- **Related Specs:** [Lumen Design System](./lumen-design-system.md), [Accessibility & Performance](../platform/accessibility-and-performance.md), [Card Creation & Type System](../workspace/card-creation-and-type-system.md), [Spatial Canvas & Layout](../workspace/spatial-canvas-and-layout.md), [JSON Import & Export](../storage/json-import-export.md), [Open-Core Tiers & Entitlements](../distribution/open-core-tiers-and-entitlements.md)
 
 ---
 

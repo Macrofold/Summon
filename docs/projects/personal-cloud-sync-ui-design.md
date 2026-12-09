@@ -12,16 +12,16 @@
 
 ---
 
-## 1. Visual Design Direction (OpenAI / Anthropic / Exa Aesthetic)
+## 1. Visual Design Direction (Canonical Lumen Design System)
 
-Every new Sync, Account, Version History, and Web Account Portal surface follows one restrained, high-craft visual language inspired by **OpenAI, Anthropic, and Exa**:
+Every Sync, Account, Version History, Web Account Portal (`account.getsummon.app`), and Auth0 Universal Login (`auth.getsummon.app`) surface follows Summon's canonical **[Lumen Design System](../features/appearance/lumen-design-system.md)**:
 
-1. **Calm Neutral Surfaces Over Visual Noise:** Generous padding (`16–24 pt` containers, `12–16 pt` section gaps), crisp `1 px` hairline borders (`opacity 0.08–0.14`), subtle elevation, zero gratuitous gradients or decorative icons, and zero persistent sync spinners on the floating canvas.
-2. **Clear Typographic Hierarchy:** Short declarative headings (`15–20 pt` semibold, tight tracking), high-contrast primary body (`13 pt`, WCAG AA `≥ 4.5:1`), muted secondary descriptions (`11.5–12 pt`), and tabular monospace (`11.5–12 pt`) for timestamps, storage quotas, and Terminal paths/commands.
-3. **One Focal Action Per Surface:** Every modal and section highlights exactly one primary button (neutral ink fill on Web / `theme.accent` or bordered prominent in-app) paired with calm ghost/outline secondary actions and red-tinted destructive actions separated cleanly at the bottom.
-4. **In-App Theme Harmony vs. Web Neutrality:**
-   - **Inside Summon (macOS SwiftUI & Windows React):** Derive **100%** of surfaces, text, borders, corner radii, focus rings, and selections from `ResolvedTheme` + `AdaptiveSurface` so every Sync modal and Version History drawer adapts live across all 27 dual-mode themes (9 Lumen + 18 Classic), Reduce Transparency, Reduce Motion, Increase Contrast, and Reading Text Scale.
-   - **On the Web (`account.getsummon.app` & `auth.getsummon.app`):** Use Summon's dedicated neutral monochrome editorial tokens below (auto-adapting to `prefers-color-scheme: light | dark`).
+1. **Calm Neutral Surfaces Over Visual Noise:** Generous padding (`16–24 px` containers, `12–16 px` section gaps), crisp `1 px` hairline borders (`#E1E3E8` Light / `#2C303A` Dark), subtle elevation, restrained foil-edge brand mark (`⌃` / `␣`), zero gratuitous background washes, and zero persistent sync spinners on the floating canvas.
+2. **Clear Typographic Hierarchy:** Self-hosted `Geist` (`400–600`) for headings and body, `Geist Mono` (`400–500`, tabular numerals) for quotas, timestamps, badges, and terminal paths, and `Space Grotesk` (`600`) strictly for the lowercase `summon` wordmark.
+3. **One Focal Action Per Surface:** Every modal and section highlights one high-contrast monochrome ink primary button (`#0E0F12` / `#F4F5F7`) paired with calm hairline secondary actions, Lumen Indigo (`#4B55C8` / `#8C93F0`) utility accents, and red-tinted destructive actions isolated at the bottom.
+4. **In-App Theme Harmony & Modular Web Design System:**
+   - **Inside Summon (macOS SwiftUI & Windows React):** Derive **100%** of surfaces, text, borders, corner radii, focus rings, and selections from `ResolvedTheme` + `AdaptiveSurface` so every Sync modal and Version History drawer defaults to Lumen while adapting live across all 27 dual-mode themes (9 Lumen + 18 Classic), Reduce Transparency, Reduce Motion, Increase Contrast, and Reading Text Scale.
+   - **On the Web (`account.getsummon.app` & `auth.getsummon.app`):** Consume the modular Lumen design tokens and primitives in `web/src/design/` (`fonts.css`, `tokens.css`, `base.css`, `components.css`, `theme.ts`, `primitives.tsx`) with automatic `prefers-color-scheme` support plus an explicit System / Light / Dark switcher.
 
 ---
 

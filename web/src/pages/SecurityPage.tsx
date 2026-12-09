@@ -1,6 +1,14 @@
 import { useState } from 'react';
 import { portalApi, type AccountProfile } from '../api/client';
 import { isAuthConfigured, isFreshAuthActive, startAuthorize, startFreshReauth } from '../auth/auth0Client';
+import {
+  AlertBanner,
+  Badge,
+  Button,
+  Card,
+  PageHeader,
+  ProviderIcon
+} from '../design/primitives';
 
 interface SecurityPageProps {
   profile: AccountProfile;
@@ -68,40 +76,30 @@ export function SecurityPage({ profile, onProfileChange, onNavigate }: SecurityP
 
   return (
     <>
-      <header className="page-header">
-        <h1 className="page-title">Security &amp; Sign-In Methods</h1>
-        <p className="muted">
-          Manage linked sign-in providers. Adding or removing a method requires fresh authentication
-          within the last 5 minutes.
-        </p>
-      </header>
+      <PageHeader
+        eyebrow="Security"
+        title="Security & Sign-In Methods"
+        description="Manage linked sign-in providers. Adding or removing a method requires fresh authentication within the last 5 minutes."
+      />
 
       {!freshAuth && (
-        <div className="banner banner-amber" role="status">
-          <span>Re-authenticate before linking or unlinking a sign-in method.</span>
-          <button
-            type="button"
-            className="btn btn-sm btn-primary"
-            onClick={() => void startFreshReauth('/security')}
-          >
-            Verify Identity
-          </button>
-        </div>
+        <AlertBanner
+          tone="amber"
+          action={
+            <Button size="sm" variant="primary" onClick={() => void startFreshReauth('/security')}>
+              Verify Identity
+            </Button>
+          }
+        >
+          Re-authenticate before linking or unlinking a sign-in method.
+        </AlertBanner>
       )}
 
-      {notice && (
-        <div className="banner" role="status">
-          <span>{notice}</span>
-        </div>
-      )}
-      {error && (
-        <div className="banner banner-danger" role="alert">
-          <span>{error}</span>
-        </div>
-      )}
+      {notice && <AlertBanner tone="success">{notice}</AlertBanner>}
+      {error && <AlertBanner tone="danger">{error}</AlertBanner>}
 
-      <section className="card" aria-labelledby="providers-heading">
-        <h2 id="providers-heading" className="section-title">
+      <Card labelledBy="providers-heading">
+        <h2 id="providers-heading" className="lumen-section-title">
           Connected Providers
         </h2>
 
@@ -109,29 +107,27 @@ export function SecurityPage({ profile, onProfileChange, onNavigate }: SecurityP
           {PROVIDERS.map((p) => {
             const linked = profile.identities.find((i) => i.provider === p.key);
             return (
-              <div key={p.key} className="provider-row">
-                <div className="stack-sm" style={{ gap: 2 }}>
-                  <div className="row-gap">
-                    <strong>{p.label}</strong>
-                    {linked ? (
-                      <span className="pill pill-success">Connected</span>
-                    ) : (
-                      <span className="pill">Not connected</span>
-                    )}
+              <div key={p.key} className="lumen-provider-row">
+                <div className="lumen-row" style={{ gap: 12, flex: 1, minWidth: 0 }}>
+                  <ProviderIcon provider={p.key} />
+                  <div className="lumen-stack-sm" style={{ gap: 2, minWidth: 0 }}>
+                    <div className="lumen-row" style={{ gap: 8 }}>
+                      <strong>{p.label}</strong>
+                      {linked ? <Badge tone="success">Connected</Badge> : <Badge>Not connected</Badge>}
+                    </div>
+                    <p className="lumen-muted" style={{ fontSize: 12.5 }}>
+                      {linked
+                        ? linked.email || linked.providerSub
+                        : p.key === 'auth0'
+                          ? 'Add a 12–128 character backup passphrase.'
+                          : `Link ${p.label} for 1-click sign-in across macOS, Windows, and Web.`}
+                    </p>
                   </div>
-                  <p className="muted">
-                    {linked
-                      ? linked.email || linked.providerSub
-                      : p.key === 'auth0'
-                        ? 'Add a 12–128 character backup passphrase.'
-                        : `Link ${p.label} for 1-click sign-in across macOS, Windows, and Web.`}
-                  </p>
                 </div>
 
                 {linked ? (
-                  <button
-                    type="button"
-                    className="btn btn-sm"
+                  <Button
+                    size="sm"
                     disabled={isSoleMethod || busyProvider === p.key}
                     title={
                       isSoleMethod
@@ -141,38 +137,32 @@ export function SecurityPage({ profile, onProfileChange, onNavigate }: SecurityP
                     onClick={() => void handleUnlink(linked.provider, linked.providerSub)}
                   >
                     {busyProvider === p.key ? 'Unlinking…' : 'Unlink'}
-                  </button>
+                  </Button>
                 ) : (
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    onClick={() => void handleLink(p.connection)}
-                  >
+                  <Button size="sm" onClick={() => void handleLink(p.connection)}>
                     {p.key === 'auth0' ? 'Add Password' : `Link ${p.label}`}
-                  </button>
+                  </Button>
                 )}
               </div>
             );
           })}
         </div>
-      </section>
+      </Card>
 
-      <section className="card" aria-labelledby="password-heading">
-        <div className="row-between">
-          <div className="stack-sm" style={{ gap: 2 }}>
-            <h2 id="password-heading" className="section-title">
+      <Card labelledBy="password-heading">
+        <div className="lumen-row-between">
+          <div className="lumen-stack-sm" style={{ gap: 2 }}>
+            <h2 id="password-heading" className="lumen-section-title">
               Password Management
             </h2>
-            <p className="muted">
+            <p className="lumen-muted">
               Changing your password immediately signs out all other computers while keeping local
               files untouched.
             </p>
           </div>
-          <button type="button" className="btn" onClick={() => onNavigate('/reset-password')}>
-            Change Password
-          </button>
+          <Button onClick={() => onNavigate('/reset-password')}>Change Password</Button>
         </div>
-      </section>
+      </Card>
     </>
   );
 }

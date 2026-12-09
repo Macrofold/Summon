@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { SummonLogoMark } from '../components/SummonLogoMark';
 import { AUTH0_CONFIG } from '../auth/auth0Client';
+import { AlertBanner, AuthShell, Button } from '../design/primitives';
 
 interface ResetPasswordPageProps {
   onNavigate: (path: string) => void;
@@ -34,64 +34,50 @@ export function ResetPasswordPage({ onNavigate }: ResetPasswordPageProps) {
   }
 
   return (
-    <main className="centered-page">
-      <section className="auth-card" aria-labelledby="reset-heading">
-        <div className="brand-mark">
-          <SummonLogoMark />
-          <span>summon</span>
-        </div>
+    <AuthShell>
+      <div className="lumen-stack-sm">
+        <span className="lumen-eyebrow">Password Recovery</span>
+        <h1 className="lumen-page-title">Reset your password</h1>
+        <p className="lumen-muted">
+          Enter your email address to receive a single-use password reset link (valid for 30
+          minutes). Changing your password signs out all active devices while keeping local
+          workspaces safe.
+        </p>
+      </div>
 
-        <div className="stack-sm">
-          <h1 id="reset-heading" className="page-title">
-            Reset your password
-          </h1>
-          <p className="muted">
-            Enter your email address to receive a single-use password reset link (valid for 30
-            minutes). Changing your password signs out all active devices while keeping local
-            workspaces safe.
-          </p>
+      {submitted ? (
+        <div className="lumen-stack">
+          <AlertBanner tone="success">
+            If an account exists for that email, we&apos;ve sent password reset instructions.
+          </AlertBanner>
+          <Button variant="primary" fullWidth onClick={() => onNavigate('/')}>
+            Return to Account Portal
+          </Button>
         </div>
-
-        {submitted ? (
-          <div className="stack-sm" style={{ gap: 12 }}>
-            <div className="banner" role="status">
-              <span>
-                If an account exists for that email, we&apos;ve sent password reset instructions.
-              </span>
-            </div>
-            <button type="button" className="btn btn-primary" onClick={() => onNavigate('/')}>
-              Return to Account Portal
-            </button>
+      ) : (
+        <form onSubmit={handleSubmit} className="lumen-stack">
+          <div className="lumen-field">
+            <label htmlFor="reset-email">Email address</label>
+            <input
+              id="reset-email"
+              className="lumen-input"
+              type="email"
+              required
+              autoComplete="email"
+              placeholder="you@example.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
           </div>
-        ) : (
-          <form onSubmit={handleSubmit} className="stack-sm" style={{ gap: 14 }}>
-            <div className="field">
-              <label htmlFor="reset-email">Email address</label>
-              <input
-                id="reset-email"
-                className="input"
-                type="email"
-                required
-                autoComplete="email"
-                placeholder="you@example.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-            </div>
 
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={submitting || !email.trim()}
-            >
-              {submitting ? 'Submitting…' : 'Send Reset Instructions'}
-            </button>
-            <button type="button" className="btn" onClick={() => onNavigate('/')}>
-              Back to Overview
-            </button>
-          </form>
-        )}
-      </section>
-    </main>
+          <Button type="submit" variant="primary" fullWidth disabled={submitting || !email.trim()}>
+            {submitting ? 'Submitting…' : 'Send Reset Instructions'}
+          </Button>
+          <Button fullWidth onClick={() => onNavigate('/')}>
+            Back to Overview
+          </Button>
+        </form>
+      )}
+    </AuthShell>
   );
 }

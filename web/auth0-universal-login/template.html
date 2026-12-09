@@ -4,42 +4,64 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
+    <link rel="icon" type="image/svg+xml" href="https://getsummon.app/assets/brand/favicon.svg" />
     <title>Sign in to Summon</title>
     {%- auth0:head -%}
     <style>
       /* Summon Universal Login Custom Template (auth.getsummon.app)
-       * Aligned to Summon's Lumen Design System tokens (Light & Dark) and official foil-key brand mark.
+       * Follows Summon's canonical Lumen Design System (docs/features/appearance/lumen-design-system.md).
        * Displays Continue with Google and Sign in with Apple with equal visual prominence (Guideline 4.8).
        */
+      @font-face {
+        font-family: 'Geist';
+        font-style: normal;
+        font-weight: 400 600;
+        font-display: swap;
+        src: url('https://getsummon.app/assets/fonts/geist-latin.woff2') format('woff2');
+      }
+      @font-face {
+        font-family: 'Space Grotesk';
+        font-style: normal;
+        font-weight: 600;
+        font-display: swap;
+        src: url('https://getsummon.app/assets/fonts/space-grotesk-latin.woff2') format('woff2');
+      }
+
       :root {
-        --bg-page: #F5F6F8;
-        --bg-surface: #FFFFFF;
-        --bg-subtle: #F5F6F8;
-        --border-hairline: #E1E3E8;
-        --border-strong: #5B6070;
-        --text-primary: #0E0F12;
-        --text-secondary: #5B6070;
-        --icon-accent: #4B55C8;
-        --action-primary-bg: #0E0F12;
-        --action-primary-fg: #FFFFFF;
-        --danger: #DC2626;
+        --lumen-page: #F5F6F8;
+        --lumen-surface: #FFFFFF;
+        --lumen-well: #F5F6F8;
+        --lumen-border: #E1E3E8;
+        --lumen-border-strong: #5B6070;
+        --lumen-ink: #0E0F12;
+        --lumen-muted: #5B6070;
+        --lumen-icon: #4B55C8;
+        --lumen-accent: #0E0F12;
+        --lumen-on-accent: #FFFFFF;
+        --lumen-accent-hover: #242730;
+        --lumen-danger: #DC2626;
+        --lumen-focus: rgba(75, 85, 200, 0.42);
+        --shadow-auth: 0 14px 36px -12px rgba(14, 15, 18, 0.10), 0 1px 3px rgba(14, 15, 18, 0.05);
         --font-sans: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
         --font-brand: 'Space Grotesk', 'Geist', -apple-system, sans-serif;
       }
 
       @media (prefers-color-scheme: dark) {
         :root {
-          --bg-page: #111318;
-          --bg-surface: #1C1F26;
-          --bg-subtle: #15181F;
-          --border-hairline: #2C303A;
-          --border-strong: #8B93A3;
-          --text-primary: #F4F5F7;
-          --text-secondary: #A7ADBA;
-          --icon-accent: #8C93F0;
-          --action-primary-bg: #F4F5F7;
-          --action-primary-fg: #111318;
-          --danger: #F87171;
+          --lumen-page: #111318;
+          --lumen-surface: #1C1F26;
+          --lumen-well: #15181F;
+          --lumen-border: #2C303A;
+          --lumen-border-strong: #8B93A3;
+          --lumen-ink: #F4F5F7;
+          --lumen-muted: #A7ADBA;
+          --lumen-icon: #8C93F0;
+          --lumen-accent: #F4F5F7;
+          --lumen-on-accent: #111318;
+          --lumen-accent-hover: #E0E3EB;
+          --lumen-danger: #F87171;
+          --lumen-focus: rgba(140, 147, 240, 0.48);
+          --shadow-auth: 0 20px 48px -16px rgba(0, 0, 0, 0.52);
         }
       }
 
@@ -48,8 +70,8 @@
         margin: 0;
         padding: 0;
         min-height: 100vh;
-        background: var(--bg-page) !important;
-        color: var(--text-primary) !important;
+        background: var(--lumen-page) !important;
+        color: var(--lumen-ink) !important;
         font-family: var(--font-sans) !important;
         -webkit-font-smoothing: antialiased;
       }
@@ -69,10 +91,11 @@
         align-items: center;
         gap: 9px;
         font-family: var(--font-brand);
-        font-size: 18px;
-        font-weight: 700;
+        font-size: 20px;
+        font-weight: 600;
         letter-spacing: -0.03em;
-        color: var(--text-primary);
+        color: var(--lumen-ink);
+        text-decoration: none;
       }
 
       .summon-brand-key {
@@ -90,59 +113,74 @@
         inset: 0;
         border-radius: 7px;
         background: conic-gradient(from 200deg at 50% 50%, #BFE6EE, #C3C7F0, #F2C9E6, #F5E0B4, #C4ECDA, #BCD0F4, #BFE6EE);
-        filter: saturate(0.75);
+        filter: saturate(0.8);
       }
 
       .summon-brand-key-face {
         position: relative;
         z-index: 1;
         width: 26px;
-        height: 26px;
+        height: 25.5px;
         border-radius: 6.5px;
-        background: var(--bg-surface);
-        border: 1px solid var(--border-hairline);
-        color: var(--text-primary);
+        background: var(--lumen-surface);
+        border: 1px solid var(--lumen-border);
+        color: var(--lumen-ink);
         display: inline-flex;
         align-items: center;
         justify-content: center;
         box-sizing: border-box;
       }
 
-      /* Style Auth0's New Universal Login widget container to match Lumen's 396px hairline card */
+      /* Style Auth0's New Universal Login widget container to match Lumen's hairline card */
       .summon-widget-frame {
         width: 100%;
-        max-width: 396px;
+        max-width: 404px;
       }
 
       ._widget,
       .ulp-card,
       main[class*="_widget"] > section {
-        max-width: 396px !important;
-        background: var(--bg-surface) !important;
-        border: 1px solid var(--border-hairline) !important;
+        max-width: 404px !important;
+        background: var(--lumen-surface) !important;
+        border: 1px solid var(--lumen-border) !important;
         border-radius: 10px !important;
-        box-shadow: none !important;
-        color: var(--text-primary) !important;
+        box-shadow: var(--shadow-auth) !important;
+        color: var(--lumen-ink) !important;
+      }
+
+      ._widget h1,
+      ._widget h2,
+      ._widget p,
+      ._widget label,
+      ._widget span,
+      .ulp-card h1,
+      .ulp-card p {
+        color: var(--lumen-ink);
+      }
+
+      ._widget a,
+      .ulp-card a {
+        color: var(--lumen-icon) !important;
       }
 
       /* Equal-height, equal-prominence social buttons (Google & Sign in with Apple) */
-      button[data-provider="google"],
-      button[data-provider="apple"],
+      button[data-provider^="google"],
+      button[data-provider^="apple"],
       .social-btn {
         min-height: 42px !important;
         border-radius: 8px !important;
-        border: 1px solid var(--border-hairline) !important;
-        background: var(--bg-surface) !important;
-        color: var(--text-primary) !important;
+        border: 1px solid var(--lumen-border) !important;
+        background: var(--lumen-surface) !important;
+        color: var(--lumen-ink) !important;
         font-size: 13.5px !important;
         font-weight: 500 !important;
       }
 
-      button[data-provider="google"]:hover,
-      button[data-provider="apple"]:hover,
+      button[data-provider^="google"]:hover,
+      button[data-provider^="apple"]:hover,
       .social-btn:hover {
-        background: var(--bg-subtle) !important;
-        border-color: var(--border-strong) !important;
+        background: var(--lumen-well) !important;
+        border-color: var(--lumen-border-strong) !important;
       }
 
       /* Primary submit button */
@@ -150,45 +188,52 @@
       .ulp-button-primary {
         min-height: 42px !important;
         border-radius: 8px !important;
-        background: var(--action-primary-bg) !important;
-        color: var(--action-primary-fg) !important;
+        background: var(--lumen-accent) !important;
+        color: var(--lumen-on-accent) !important;
         border: none !important;
         font-weight: 600 !important;
+      }
+
+      button[type="submit"]:hover,
+      .ulp-button-primary:hover {
+        background: var(--lumen-accent-hover) !important;
       }
 
       input[type="email"],
       input[type="password"],
       input[type="text"] {
         border-radius: 8px !important;
-        border: 1px solid var(--border-hairline) !important;
-        background: var(--bg-subtle) !important;
-        color: var(--text-primary) !important;
+        border: 1px solid var(--lumen-border) !important;
+        background: var(--lumen-well) !important;
+        color: var(--lumen-ink) !important;
       }
 
       input[type="email"]:focus,
       input[type="password"]:focus,
       input[type="text"]:focus {
-        border-color: var(--icon-accent) !important;
+        border-color: var(--lumen-icon) !important;
+        box-shadow: 0 0 0 3px var(--lumen-focus) !important;
         outline: none !important;
       }
 
       .summon-auth-footer {
-        max-width: 396px;
+        max-width: 404px;
         text-align: center;
         font-size: 12px;
-        color: var(--text-secondary);
-        line-height: 1.5;
+        color: var(--lumen-muted);
+        line-height: 1.6;
       }
 
       .summon-auth-footer a {
-        color: var(--text-primary);
+        color: var(--lumen-ink);
         text-underline-offset: 2px;
+        margin: 0 6px;
       }
     </style>
   </head>
   <body>
     <div class="summon-auth-shell">
-      <div class="summon-wordmark" aria-label="summon">
+      <a class="summon-wordmark" href="https://getsummon.app" aria-label="Summon home">
         <span class="summon-brand-key" aria-hidden="true">
           <span class="summon-brand-key-foil"></span>
           <span class="summon-brand-key-face">
@@ -199,7 +244,7 @@
           </span>
         </span>
         <span>summon</span>
-      </div>
+      </a>
 
       <div class="summon-widget-frame">
         {%- auth0:widget -%}
@@ -209,7 +254,7 @@
         Optional — Summon works 100% locally without an account. Passphrases support 12–128
         characters including spaces.
         <br />
-        <a href="https://getsummon.app/privacy">Privacy Policy</a>
+        <a href="https://getsummon.app">getsummon.app</a>·<a href="https://getsummon.app/privacy">Privacy</a>·<a href="https://getsummon.app/terms">Terms</a>
       </p>
     </div>
   </body>

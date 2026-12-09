@@ -155,7 +155,11 @@ button:disabled {
   max-width: 100%;
   width: fit-content;
   overflow-x: auto;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.role-tabs::-webkit-scrollbar {
+  display: none;
 }
 .role-tabs .sm-tab {
   flex-shrink: 0;
@@ -765,6 +769,61 @@ code {
 }
 .price-card {
   padding: 32px 28px;
+  display: flex;
+  flex-direction: column;
+}
+.price-actions {
+  margin-top: auto;
+  padding-top: 24px;
+  min-height: 98px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 8px;
+}
+.price-cta {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: var(--radius);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  box-sizing: border-box;
+}
+.price-cta-outline {
+  border: 1px solid var(--rule);
+  color: var(--text);
+  background: transparent;
+}
+.price-cta-outline:hover {
+  border-color: var(--text);
+}
+.price-sublink {
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--subtext);
+}
+.price-sublink:hover {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.closing-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.closing-actions .sm-btn,
+.closing-actions .price-cta {
+  width: auto;
+  min-height: 48px;
+  padding: 0 24px;
 }
 .price-card + .price-card {
   border-left: 1px solid var(--rule);
@@ -902,8 +961,12 @@ code {
 }
 .site-footer nav {
   display: flex;
-  gap: 24px;
+  flex-wrap: wrap;
+  gap: 10px 24px;
   margin-left: auto;
+}
+.site-footer nav a {
+  white-space: nowrap;
 }
 .site-footer small {
   font-size: 11px;
@@ -1249,6 +1312,9 @@ code {
   .price-card li {
     font-size: 14px;
   }
+  .price-actions {
+    min-height: 0;
+  }
   .faq-section {
     display: block;
   }
@@ -1283,7 +1349,8 @@ code {
   }
   .site-footer nav {
     margin-left: 0;
-    gap: 22px;
+    gap: 12px 18px;
+    width: 100%;
   }
 }
 @media (prefers-reduced-motion: reduce) {

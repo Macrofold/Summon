@@ -40,16 +40,21 @@ export function initStage(container) {
   const button = container.querySelector('.stage-toggle');
   const status = container.querySelector('.stage-status');
 
-  // ResizeObserver supplies layout's completed measurement before paint. Reading
-  // clientWidth immediately after inserting the cards would force synchronous layout.
+  // ResizeObserver supplies layout's completed measurement; deferring the height
+  // property write into requestAnimationFrame avoids synchronous ResizeObserver loop warnings.
   let previousWidth;
+  let resizeFrame = 0;
   const observer = new ResizeObserver(([entry]) => {
-    const width = entry.contentRect.width;
-    if (width === previousWidth) return;
+    const width = Math.round(entry.contentRect.width);
+    if (width === previousWidth || width <= 0) return;
     previousWidth = width;
     const scale = Math.min(1, width / 1240);
-    container.style.setProperty('--stage-scale', scale);
-    container.style.setProperty('--stage-height', `${Math.round(800 * scale)}px`);
+    if (resizeFrame) cancelAnimationFrame(resizeFrame);
+    resizeFrame = requestAnimationFrame(() => {
+      resizeFrame = 0;
+      container.style.setProperty('--stage-scale', scale);
+      container.style.setProperty('--stage-height', `${Math.round(800 * scale)}px`);
+    });
   });
   observer.observe(container);
 
@@ -195,6 +200,7 @@ export function initStage(container) {
       destroyed = true;
       abort.abort();
       observer.disconnect();
+      if (resizeFrame) cancelAnimationFrame(resizeFrame);
       container.removeEventListener('click', onClick);
       container.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('summon:role', onRole);

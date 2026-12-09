@@ -1,4 +1,4 @@
-import { SummonLogoMark } from '../components/SummonLogoMark';
+import { AuthShell, Badge, Button } from '../design/primitives';
 
 interface VerifyPageProps {
   onNavigate: (path: string) => void;
@@ -6,40 +6,28 @@ interface VerifyPageProps {
 
 export function VerifyPage({ onNavigate }: VerifyPageProps) {
   return (
-    <main className="centered-page">
-      <section className="auth-card" aria-labelledby="verify-heading">
-        <div className="brand-mark">
-          <SummonLogoMark />
-          <span>summon</span>
+    <AuthShell>
+      <div className="lumen-stack-sm">
+        <div style={{ alignSelf: 'flex-start' }}>
+          <Badge tone="success">Email Verified ✓</Badge>
         </div>
+        <h1 className="lumen-page-title">
+          You&apos;re verified — return to Summon
+        </h1>
+        <p className="lumen-muted">
+          Your email address is confirmed. Your Summon account is ready for Personal Cloud Sync
+          across macOS and Windows.
+        </p>
+      </div>
 
-        <div className="stack-sm">
-          <span className="pill pill-success" style={{ alignSelf: 'flex-start' }}>
-            Email Verified
-          </span>
-          <h1 id="verify-heading" className="page-title">
-            Email verified — you can return to Summon now
-          </h1>
-          <p className="muted">
-            Your email address is confirmed. Your Summon account is ready for Personal Cloud Sync
-            across macOS and Windows.
-          </p>
-        </div>
-
-        <div className="stack-sm" style={{ gap: 10 }}>
-          <a href="summon://auth/verified" className="btn btn-primary" style={{ width: '100%' }}>
-            Return to Summon
-          </a>
-          <button
-            type="button"
-            className="btn"
-            style={{ width: '100%' }}
-            onClick={() => onNavigate('/')}
-          >
-            Open Account Dashboard
-          </button>
-        </div>
-      </section>
-    </main>
+      <div className="lumen-stack" style={{ gap: 10 }}>
+        <a href="summon://auth/verified" className="lumen-btn lumen-btn--primary lumen-btn--full">
+          Return to Summon
+        </a>
+        <Button fullWidth onClick={() => onNavigate('/')}>
+          Open Account Dashboard
+        </Button>
+      </div>
+    </AuthShell>
   );
 }

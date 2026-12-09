@@ -5,6 +5,13 @@ import {
   type AccountProfile,
   type BillingSku
 } from '../api/client';
+import {
+  AlertBanner,
+  Badge,
+  Button,
+  Card,
+  PageHeader
+} from '../design/primitives';
 
 interface BillingPageProps {
   profile: AccountProfile;
@@ -98,7 +105,6 @@ export function BillingPage({ profile, search, onProfileChange, onReplaceUrl }: 
     if (autoCheckoutHandledRef.current === search) return;
     autoCheckoutHandledRef.current = search;
 
-    // Strip `?checkout=...` immediately (and keep React search state synced) so Back button never loops.
     onReplaceUrl('/billing');
 
     if (checkoutIntent === 'pro_lifetime' && ent.proUnlockedPermanently) {
@@ -193,7 +199,6 @@ export function BillingPage({ profile, search, onProfileChange, onReplaceUrl }: 
     setBusyAction('receipt');
     setError(null);
     setFallbackReceiptUrl(null);
-    // Pre-open blank tab synchronously within the click gesture so Safari/Chrome popup blockers allow it.
     const popup = window.open('', '_blank');
     if (popup) {
       popup.opener = null;
@@ -217,19 +222,23 @@ export function BillingPage({ profile, search, onProfileChange, onReplaceUrl }: 
 
   return (
     <>
-      <header className="page-header">
-        <h1 className="page-title">Billing &amp; Plan</h1>
-        <p className="muted">
-          Start free with 1 workspace and 15 cards (all local features included). Unlock unlimited
-          local boards once with Summon Pro, or add optional Personal Cloud Sync across Mac and
-          Windows.
-        </p>
-      </header>
+      <PageHeader
+        eyebrow="Plans"
+        title="Billing & Plan"
+        description="Start free with 1 workspace and 15 cards (all local features included). Unlock unlimited local boards once with Summon Pro, or add optional Personal Cloud Sync across Mac and Windows."
+      />
 
       {returnStatus === 'success' && (
-        <section className="card" role="status" aria-live="polite">
-          <div className="stack-sm" style={{ gap: 10 }}>
-            <strong>
+        <Card variant="featured" role="status" ariaLive="polite">
+          <div className="lumen-stack-sm" style={{ gap: 8 }}>
+            <Badge tone="success">
+              {pollingStatus === 'polling'
+                ? 'Confirming purchase…'
+                : pollingStatus === 'pending'
+                  ? 'Payment received'
+                  : 'Purchase confirmed'}
+            </Badge>
+            <h2 className="lumen-section-title">
               {pollingStatus === 'polling'
                 ? 'Confirming your purchase…'
                 : pollingStatus === 'pending'
@@ -237,309 +246,286 @@ export function BillingPage({ profile, search, onProfileChange, onReplaceUrl }: 
                   : returnSku === 'pro_lifetime'
                     ? 'Summon Pro is permanently unlocked!'
                     : 'Summon Cloud Sync is active!'}
-            </strong>
-            <p className="muted">
+            </h2>
+            <p className="lumen-muted">
               {pollingStatus === 'pending'
                 ? 'Your payment went through and your entitlement will finish syncing in a few seconds.'
-                : 'Open Summon on your computer to refresh your account automatically, or download the installer below.'}
+                : 'Open Summon on your computer to refresh your account automatically, or download the latest desktop build.'}
             </p>
-            <div className="row-gap" style={{ flexWrap: 'wrap' }}>
-              <a href="summon://billing/refresh" className="btn btn-primary">
+            <div className="lumen-row">
+              <a href="summon://billing/refresh" className="lumen-btn lumen-btn--primary">
                 Open Summon
               </a>
               <a
-                href="https://getsummon.app/download/mac"
+                href="https://getsummon.app/download"
                 target="_blank"
                 rel="noreferrer"
-                className="btn"
+                className="lumen-btn"
               >
-                Download for Mac (Direct)
-              </a>
-              <a
-                href="https://getsummon.app/download/windows"
-                target="_blank"
-                rel="noreferrer"
-                className="btn"
-              >
-                Download for Windows
+                Download for Mac &amp; Windows
               </a>
               {pollingStatus === 'pending' && (
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={busyAction === 'refresh'}
-                  onClick={() => void refreshProfile()}
-                >
+                <Button disabled={busyAction === 'refresh'} onClick={() => void refreshProfile()}>
                   {busyAction === 'refresh' ? 'Refreshing…' : 'Refresh Status'}
-                </button>
+                </Button>
               )}
             </div>
             {!profile.user.emailVerified && (
-              <div className="banner banner-amber" style={{ marginTop: 4 }}>
-                <span>
-                  Your purchase is linked to <strong>{profile.user.email}</strong>. Verify your
-                  email from your inbox when you&apos;re ready to start Cloud Sync.
-                </span>
-              </div>
+              <AlertBanner tone="amber">
+                Your purchase is linked to <strong>{profile.user.email}</strong>. Verify your email
+                from your inbox when you&apos;re ready to start Cloud Sync.
+              </AlertBanner>
             )}
           </div>
-        </section>
+        </Card>
       )}
 
       {returnStatus === 'canceled' && (
-        <div className="banner" role="status">
-          <span>Checkout was canceled — no charge was made.</span>
-        </div>
+        <AlertBanner>Checkout was canceled — no charge was made.</AlertBanner>
       )}
 
       {alreadyOwnedProBanner && (
-        <section className="card" role="status" aria-live="polite">
-          <div className="stack-sm" style={{ gap: 10 }}>
-            <strong>Summon Pro is already permanently unlocked on {profile.user.email}</strong>
-            <p className="muted">
+        <Card variant="featured" role="status" ariaLive="polite">
+          <div className="lumen-stack-sm" style={{ gap: 8 }}>
+            <h2 className="lumen-section-title">
+              Summon Pro is already permanently unlocked on {profile.user.email}
+            </h2>
+            <p className="lumen-muted">
               No second charge was made. Open Summon to refresh your unlock automatically, or
               download the latest installer below.
             </p>
-            <div className="row-gap" style={{ flexWrap: 'wrap' }}>
-              <a href="summon://billing/refresh" className="btn btn-primary">
+            <div className="lumen-row">
+              <a href="summon://billing/refresh" className="lumen-btn lumen-btn--primary">
                 Open Summon
               </a>
               <a
-                href="https://getsummon.app/download/mac"
+                href="https://getsummon.app/download"
                 target="_blank"
                 rel="noreferrer"
-                className="btn"
+                className="lumen-btn"
               >
-                Download for Mac (Direct)
-              </a>
-              <a
-                href="https://getsummon.app/download/windows"
-                target="_blank"
-                rel="noreferrer"
-                className="btn"
-              >
-                Download for Windows
+                Download for Mac &amp; Windows
               </a>
             </div>
           </div>
-        </section>
+        </Card>
       )}
 
-      {notice && (
-        <div className="banner" role="status">
-          <span>{notice}</span>
-        </div>
-      )}
+      {notice && <AlertBanner>{notice}</AlertBanner>}
+      {error && <AlertBanner tone="danger">{error}</AlertBanner>}
 
-      {error && (
-        <div className="banner banner-danger" role="alert">
-          <span>{error}</span>
-        </div>
-      )}
+      <div className="lumen-plan-grid">
+        {/* Plan 1: Summon Pro ($29 One-Time Permanent Unlock) */}
+        <Card variant={ent.proUnlockedPermanently ? 'featured' : 'default'} labelledBy="pro-plan-heading">
+          <div className="lumen-row-between">
+            <span className="lumen-eyebrow">One-Time Local Unlock</span>
+            {ent.proUnlockedPermanently ? (
+              <Badge tone="success">Unlocked Forever ✓</Badge>
+            ) : ent.hasCloudSync ? (
+              <Badge tone="accent">Included with Sync</Badge>
+            ) : (
+              <Badge>Free Tier</Badge>
+            )}
+          </div>
 
-      {/* Card 1: Summon Pro ($29 One-Time Permanent Unlock) */}
-      <section className="card" aria-labelledby="pro-plan-heading">
-        <div className="row-between">
-          <div className="stack-sm" style={{ gap: 4 }}>
-            <div className="row-gap">
-              <h2 id="pro-plan-heading" className="section-title">
-                Summon Pro
-              </h2>
-              <span className="mono muted">$29 one-time</span>
-              {ent.proUnlockedPermanently ? (
-                <span className="pill pill-success">Unlocked Permanently ✓</span>
-              ) : ent.hasCloudSync ? (
-                <span className="pill">Included with Cloud Sync</span>
-              ) : (
-                <span className="pill">Free Tier (1 workspace · 15 cards)</span>
-              )}
+          <div className="lumen-stack-sm">
+            <h2 id="pro-plan-heading" className="lumen-section-title">
+              Summon Pro
+            </h2>
+            <div className="lumen-price-figure">
+              $29 <span className="lumen-price-unit">/ once</span>
             </div>
-            <p className="muted">
-              Unlimited local workspaces and cards forever, up to 500 local card revisions, and full
-              offline access on Summon Direct (macOS) and Windows — no recurring fee.
+            <p className="lumen-muted">
+              Pay once and own unlimited local workspaces and cards forever across macOS and Windows.
             </p>
           </div>
-        </div>
 
-        <hr className="divider" />
+          <ul className="lumen-feature-list">
+            <li>
+              <span className="lumen-feature-check">✓</span>
+              <span>Unlimited local workspaces and cards forever</span>
+            </li>
+            <li>
+              <span className="lumen-feature-check">✓</span>
+              <span>Up to 500 local card revisions per card</span>
+            </li>
+            <li>
+              <span className="lumen-feature-check">✓</span>
+              <span>100% offline — yours even without Cloud Sync</span>
+            </li>
+          </ul>
 
-        {ent.proUnlockedPermanently ? (
-          <div className="row-between">
-            <p className="muted">
-              Permanently unlocked on this account. Stays active even if you never subscribe to or
-              later cancel Cloud Sync.
-            </p>
-            <div className="row-gap">
-              {fallbackReceiptUrl && (
-                <a
-                  href={fallbackReceiptUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="btn btn-primary"
-                >
-                  Open Stripe Receipt ↗
-                </a>
-              )}
-              <button
-                type="button"
-                className="btn"
-                disabled={busyAction === 'receipt'}
-                onClick={() => void openProReceipt()}
-              >
-                {busyAction === 'receipt' ? 'Opening Receipt…' : 'View Receipt ↗'}
-              </button>
+          <div style={{ flex: 1 }} />
+          <hr className="lumen-divider" />
+
+          {ent.proUnlockedPermanently ? (
+            <div className="lumen-row-between">
+              <span className="lumen-muted" style={{ fontSize: 12.5 }}>
+                Permanently attached to this account.
+              </span>
+              <div className="lumen-row">
+                {fallbackReceiptUrl && (
+                  <a
+                    href={fallbackReceiptUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="lumen-btn lumen-btn--primary lumen-btn--sm"
+                  >
+                    Open Receipt ↗
+                  </a>
+                )}
+                <Button size="sm" disabled={busyAction === 'receipt'} onClick={() => void openProReceipt()}>
+                  {busyAction === 'receipt' ? 'Opening…' : 'View Receipt ↗'}
+                </Button>
+              </div>
             </div>
-          </div>
-        ) : (
-          <div className="row-between">
-            <p className="muted">
-              {ent.hasCloudSync
-                ? 'Unlimited local workspaces are included while Cloud Sync is active — or buy Pro once to keep them permanently if you ever cancel.'
-                : 'Pay once and keep unlimited local workspaces and cards forever.'}
-            </p>
-            <button
-              type="button"
-              className="btn btn-primary"
+          ) : (
+            <Button
+              variant="primary"
+              fullWidth
               disabled={busyAction !== null}
               onClick={() => void launchCheckout('pro_lifetime')}
             >
-              {busyAction === 'pro_lifetime' ? 'Redirecting…' : 'Unlock Summon Pro — $29 One-Time'}
-            </button>
-          </div>
-        )}
-      </section>
+              {busyAction === 'pro_lifetime' ? 'Redirecting…' : 'Unlock Summon Pro — $29 Once'}
+            </Button>
+          )}
+        </Card>
 
-      {/* Card 2: Personal Cloud Sync ($3.99/mo or $36/yr) */}
-      <section className="card" aria-labelledby="sync-plan-heading">
-        <div className="row-between">
-          <div className="stack-sm" style={{ gap: 4 }}>
-            <div className="row-gap" style={{ flexWrap: 'wrap' }}>
-              <h2 id="sync-plan-heading" className="section-title">
-                Personal Cloud Sync
-              </h2>
-              <span className="mono muted">$3.99/mo · $36/yr</span>
+        {/* Plan 2: Personal Cloud Sync ($3.99/mo or $36/yr) */}
+        <Card variant={ent.hasCloudSync ? 'featured' : 'default'} labelledBy="sync-plan-heading">
+          <div className="lumen-row-between">
+            <span className="lumen-eyebrow">Optional Sync</span>
+            <div className="lumen-row" style={{ gap: 6 }}>
               {ent.hasCloudSync && ent.status === 'active' && (
-                <span className="pill pill-success">
-                  Active{ent.billingInterval === 'annual' ? ' (Annual)' : ent.billingInterval === 'monthly' ? ' (Monthly)' : ''}
-                </span>
+                <Badge tone="success">
+                  Active{ent.billingInterval === 'annual' ? ' · Yearly' : ent.billingInterval === 'monthly' ? ' · Monthly' : ''}
+                </Badge>
               )}
               {ent.hasCloudSync && ent.cancelAtPeriodEnd && (
-                <span className="pill pill-amber">
-                  Cancels on {formatDate(ent.currentPeriodEnd)}
-                </span>
+                <Badge tone="amber">Ends {formatDate(ent.currentPeriodEnd)}</Badge>
               )}
-              {ent.status === 'grace_period' && (
-                <span className="pill pill-amber">Payment Issue — Grace Period</span>
-              )}
-              {ent.source === 'apple_iap' && ent.hasCloudSync && (
-                <span className="pill">Mac App Store</span>
-              )}
-              {ent.status === 'lapsed' && (
-                <span className="pill pill-amber">Cloud Sync Lapsed</span>
-              )}
+              {ent.status === 'grace_period' && <Badge tone="amber">Grace Period</Badge>}
+              {ent.source === 'apple_iap' && ent.hasCloudSync && <Badge>Mac App Store</Badge>}
+              {ent.status === 'lapsed' && <Badge tone="amber">Paused</Badge>}
             </div>
-            <p className="muted">
-              Continuous sync across macOS and Windows (2 GB encrypted cloud storage), 90-day Cloud
-              Version History, 200 pinned Named Versions per card, and unlimited local workspaces
-              while active.
+          </div>
+
+          <div className="lumen-stack-sm">
+            <h2 id="sync-plan-heading" className="lumen-section-title">
+              Personal Cloud Sync
+            </h2>
+            <div className="lumen-price-figure">
+              $36 <span className="lumen-price-unit">/ year · or $3.99/mo</span>
+            </div>
+            <p className="lumen-muted">
+              Continuous encrypted sync across macOS and Windows plus cloud revision history.
             </p>
           </div>
-        </div>
 
-        {ent.status === 'grace_period' && (
-          <div className="banner banner-amber" role="alert" style={{ marginTop: 12 }}>
-            <span>
-              Your last renewal payment failed. Cloud Sync stays active during the 7-day grace
-              period until <strong>{formatDate(ent.currentPeriodEnd)}</strong>. Update your payment
-              method to avoid interruption.
-            </span>
-          </div>
-        )}
+          <ul className="lumen-feature-list">
+            <li>
+              <span className="lumen-feature-check">✓</span>
+              <span>Continuous sync across Mac &amp; Windows (2 GB vault)</span>
+            </li>
+            <li>
+              <span className="lumen-feature-check">✓</span>
+              <span>90-day cloud version history &amp; 30-day synced Trash</span>
+            </li>
+            <li>
+              <span className="lumen-feature-check">✓</span>
+              <span>Includes unlimited local workspaces while active</span>
+            </li>
+          </ul>
 
-        {ent.status === 'lapsed' && ent.cloudArchiveUntil && (
-          <div className="banner banner-amber" role="status" style={{ marginTop: 12 }}>
-            <span>
-              Cloud Sync is paused. Your cloud data remains archived and downloadable as{' '}
-              <span className="mono">.summon.json</span> until{' '}
+          {ent.status === 'grace_period' && (
+            <AlertBanner tone="amber" role="alert">
+              Last renewal payment failed. Sync stays active until{' '}
+              <strong>{formatDate(ent.currentPeriodEnd)}</strong> — update your payment method.
+            </AlertBanner>
+          )}
+
+          {ent.status === 'lapsed' && ent.cloudArchiveUntil && (
+            <AlertBanner tone="amber">
+              Sync is paused. Your archive stays downloadable as{' '}
+              <span className="lumen-mono">.summon.json</span> until{' '}
               <strong>{formatDate(ent.cloudArchiveUntil)}</strong>.
-            </span>
-          </div>
-        )}
+            </AlertBanner>
+          )}
 
-        <hr className="divider" />
+          <div style={{ flex: 1 }} />
+          <hr className="lumen-divider" />
 
-        {ent.source === 'apple_iap' && ent.hasCloudSync ? (
-          <div className="row-between">
-            <p className="muted">
-              Billed through Apple App Store Subscriptions
-              {ent.currentPeriodEnd ? ` · renews ${formatDate(ent.currentPeriodEnd)}` : ''}.
-            </p>
-            <a
-              href="https://apps.apple.com/account/subscriptions"
-              target="_blank"
-              rel="noreferrer"
-              className="btn"
-            >
-              Manage in Apple Account ↗
-            </a>
-          </div>
-        ) : ent.source === 'stripe' && ent.hasCloudSync ? (
-          <div className="row-between">
-            <p className="muted">
-              {ent.cancelAtPeriodEnd
-                ? `Access continues through ${formatDate(ent.currentPeriodEnd)}.`
-                : ent.currentPeriodEnd
-                  ? `Next billing date: ${formatDate(ent.currentPeriodEnd)}.`
-                  : 'Update your card, download invoices, or switch between monthly and yearly.'}
-            </p>
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={busyAction === 'portal'}
-              onClick={() => void launchPortal()}
-            >
-              {busyAction === 'portal'
-                ? 'Opening…'
-                : ent.status === 'grace_period'
-                  ? 'Update Payment Method'
-                  : 'Manage Billing & Invoices'}
-            </button>
-          </div>
-        ) : (
-          <div className="row-gap" style={{ flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={busyAction !== null}
-              onClick={() => void launchCheckout('cloud_sync_annual')}
-            >
-              {busyAction === 'cloud_sync_annual'
-                ? 'Redirecting…'
-                : 'Subscribe Yearly — $36/yr (Save 25%)'}
-            </button>
-            <button
-              type="button"
-              className="btn"
-              disabled={busyAction !== null}
-              onClick={() => void launchCheckout('cloud_sync_monthly')}
-            >
-              {busyAction === 'cloud_sync_monthly'
-                ? 'Redirecting…'
-                : 'Subscribe Monthly — $3.99/mo'}
-            </button>
-            {ent.source === 'stripe' && (
-              <button
-                type="button"
-                className="btn"
+          {ent.source === 'apple_iap' && ent.hasCloudSync ? (
+            <div className="lumen-row-between">
+              <span className="lumen-muted" style={{ fontSize: 12.5 }}>
+                Billed via Apple{ent.currentPeriodEnd ? ` · renews ${formatDate(ent.currentPeriodEnd)}` : ''}
+              </span>
+              <a
+                href="https://apps.apple.com/account/subscriptions"
+                target="_blank"
+                rel="noreferrer"
+                className="lumen-btn lumen-btn--sm"
+              >
+                Apple Subscriptions ↗
+              </a>
+            </div>
+          ) : ent.source === 'stripe' && ent.hasCloudSync ? (
+            <div className="lumen-row-between">
+              <span className="lumen-muted" style={{ fontSize: 12.5 }}>
+                {ent.cancelAtPeriodEnd
+                  ? `Access through ${formatDate(ent.currentPeriodEnd)}`
+                  : ent.currentPeriodEnd
+                    ? `Renews ${formatDate(ent.currentPeriodEnd)}`
+                    : 'Manage billing & invoices'}
+              </span>
+              <Button
+                variant="primary"
+                size="sm"
                 disabled={busyAction === 'portal'}
                 onClick={() => void launchPortal()}
               >
-                {busyAction === 'portal' ? 'Opening…' : 'Billing History'}
-              </button>
-            )}
-          </div>
-        )}
-      </section>
+                {busyAction === 'portal'
+                  ? 'Opening…'
+                  : ent.status === 'grace_period'
+                    ? 'Update Card'
+                    : 'Manage Billing'}
+              </Button>
+            </div>
+          ) : (
+            <div className="lumen-stack" style={{ gap: 8 }}>
+              <Button
+                variant="primary"
+                fullWidth
+                disabled={busyAction !== null}
+                onClick={() => void launchCheckout('cloud_sync_annual')}
+              >
+                {busyAction === 'cloud_sync_annual'
+                  ? 'Redirecting…'
+                  : 'Subscribe Yearly — $36/yr (Save 25%)'}
+              </Button>
+              <div className="lumen-row" style={{ gap: 8 }}>
+                <Button
+                  fullWidth
+                  disabled={busyAction !== null}
+                  onClick={() => void launchCheckout('cloud_sync_monthly')}
+                >
+                  {busyAction === 'cloud_sync_monthly'
+                    ? 'Redirecting…'
+                    : 'Monthly — $3.99/mo'}
+                </Button>
+                {ent.source === 'stripe' && (
+                  <Button
+                    disabled={busyAction === 'portal'}
+                    onClick={() => void launchPortal()}
+                  >
+                    {busyAction === 'portal' ? 'Opening…' : 'Invoices'}
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+        </Card>
+      </div>
     </>
   );
 }

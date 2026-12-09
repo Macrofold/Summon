@@ -8,6 +8,14 @@ import {
   logout,
   startAuthorize
 } from './auth/auth0Client';
+import {
+  AlertBanner,
+  AuthShell,
+  Button,
+  Card,
+  PortalLayout,
+  type PortalNavItem
+} from './design/primitives';
 import { BillingPage } from './pages/BillingPage';
 import { DataDangerPage } from './pages/DataDangerPage';
 import { DevicesPage } from './pages/DevicesPage';
@@ -15,15 +23,14 @@ import { OverviewPage } from './pages/OverviewPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { SecurityPage } from './pages/SecurityPage';
 import { VerifyPage } from './pages/VerifyPage';
-import { SummonLogoMark } from './components/SummonLogoMark';
 
-const NAV_ITEMS = [
+const NAV_ITEMS: readonly PortalNavItem[] = [
   { path: '/', label: 'Overview' },
   { path: '/security', label: 'Security' },
   { path: '/devices', label: 'Devices' },
   { path: '/billing', label: 'Billing' },
   { path: '/data', label: 'Data & Danger Zone' }
-] as const;
+];
 
 function checkoutHeading(search: string): { title: string; subtitle: string } | null {
   const sku = new URLSearchParams(search).get('checkout');
@@ -210,152 +217,95 @@ export function App() {
     const checkoutCopy = pathname === '/billing' ? checkoutHeading(search) : null;
     const returnTo = `${pathname}${search}`;
     return (
-      <main className="centered-page">
-        <section className="auth-card">
-          <div className="brand-mark">
-            <SummonLogoMark />
-            <span>summon</span>
-            <span className="brand-badge">Account</span>
-          </div>
-          <div className="stack-sm">
-            <h1 className="page-title">
-              {checkoutCopy ? checkoutCopy.title : 'Sign in to manage your account'}
-            </h1>
-            <p className="muted">
-              {checkoutCopy
-                ? checkoutCopy.subtitle
-                : 'Manage linked sign-in methods, active devices, billing, and portable workspace backups.'}
-            </p>
-          </div>
-          {authError && (
-            <div className="banner banner-danger" role="alert">
-              <span>{authError}</span>
-            </div>
-          )}
-          <button
-            type="button"
-            className="btn btn-primary"
-            style={{ width: '100%' }}
-            onClick={() => void startAuthorize({ returnTo })}
-          >
-            Sign In or Create Account
-          </button>
-        </section>
-      </main>
+      <AuthShell>
+        <div className="lumen-stack-sm">
+          <span className="lumen-eyebrow">Summon Account</span>
+          <h1 className="lumen-page-title">
+            {checkoutCopy ? checkoutCopy.title : 'Sign in to manage your account'}
+          </h1>
+          <p className="lumen-muted">
+            {checkoutCopy
+              ? checkoutCopy.subtitle
+              : 'Manage linked sign-in methods, active devices, billing, and portable workspace backups.'}
+          </p>
+        </div>
+
+        {authError && <AlertBanner tone="danger">{authError}</AlertBanner>}
+
+        <Button
+          variant="primary"
+          fullWidth
+          onClick={() => void startAuthorize({ returnTo })}
+        >
+          Sign In or Create Account
+        </Button>
+      </AuthShell>
     );
   }
 
   return (
-    <div className="portal-shell">
-      <header className="portal-topbar">
-        <div className="portal-topbar-inner">
-          <a
-            href="/"
-            className="brand-mark"
-            onClick={(e) => {
-              e.preventDefault();
-              navigate('/');
-            }}
-          >
-            <SummonLogoMark />
-            <span>summon</span>
-            <span className="brand-badge">Account</span>
-          </a>
+    <PortalLayout
+      navItems={NAV_ITEMS}
+      currentPath={pathname}
+      onNavigate={(p) => navigate(p)}
+      userEmail={profile?.user.email}
+      onSignOut={isAuthConfigured() ? logout : undefined}
+    >
+      {isPreview && (
+        <AlertBanner>
+          <strong>Local Preview Mode:</strong> Set <span className="lumen-mono">VITE_AUTH0_CLIENT_ID</span> and{' '}
+          <span className="lumen-mono">VITE_API_BASE_URL</span> to connect a live environment.
+        </AlertBanner>
+      )}
 
-          <div className="row-gap">
-            {profile && <span className="muted">{profile.user.email}</span>}
-            {isAuthConfigured() && (
-              <button type="button" className="btn btn-sm" onClick={logout}>
-                Sign Out
-              </button>
-            )}
-          </div>
-        </div>
-      </header>
+      {authError && <AlertBanner tone="danger">{authError}</AlertBanner>}
 
-      <nav className="portal-nav" aria-label="Account sections">
-        <div className="portal-nav-inner">
-          {NAV_ITEMS.map((item) => (
-            <button
-              key={item.path}
-              type="button"
-              className={`nav-tab${pathname === item.path ? ' active' : ''}`}
-              aria-current={pathname === item.path ? 'page' : undefined}
-              onClick={() => navigate(item.path)}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-      </nav>
-
-      <main className="portal-main">
-        {isPreview && (
-          <div className="banner" role="status">
-            <span>
-              <strong>Local Preview Mode:</strong> Set{' '}
-              <span className="mono">VITE_AUTH0_CLIENT_ID</span> and{' '}
-              <span className="mono">VITE_API_BASE_URL</span> to connect a live environment.
-            </span>
-          </div>
-        )}
-
-        {authError && (
-          <div className="banner banner-danger" role="alert">
-            <span>{authError}</span>
-          </div>
-        )}
-
-        {loading ? (
-          <section className="card">
-            <p className="muted">Loading account…</p>
-          </section>
-        ) : !profile ? (
-          <section className="card stack-sm" aria-label="Account load error">
-            <h2 className="section-title">Unable to load your account</h2>
-            <p className="muted">
+      {loading ? (
+        <Card>
+          <p className="lumen-muted">Loading account…</p>
+        </Card>
+      ) : !profile ? (
+        <Card>
+          <div className="lumen-stack-sm">
+            <h2 className="lumen-section-title">Unable to load your account</h2>
+            <p className="lumen-muted">
               {authError || 'We could not connect to the Summon account service. Please try again.'}
             </p>
-            <div className="row-gap">
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => {
-                  setLoading(true);
-                  setAuthError(null);
-                  setProfileRefreshTick((t) => t + 1);
-                }}
-              >
-                Retry
-              </button>
-              {isAuthConfigured() && (
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => void startAuthorize({ returnTo: pathname })}
-                >
-                  Sign In Again
-                </button>
-              )}
-            </div>
-          </section>
-        ) : pathname === '/security' ? (
-          <SecurityPage profile={profile} onProfileChange={setProfile} onNavigate={navigate} />
-        ) : pathname === '/devices' ? (
-          <DevicesPage />
-        ) : pathname === '/billing' ? (
-          <BillingPage
-            profile={profile}
-            search={search}
-            onProfileChange={setProfile}
-            onReplaceUrl={replaceUrl}
-          />
-        ) : pathname === '/data' ? (
-          <DataDangerPage profile={profile} />
-        ) : (
-          <OverviewPage profile={profile} onProfileChange={setProfile} onNavigate={navigate} />
-        )}
-      </main>
-    </div>
+          </div>
+          <div className="lumen-row">
+            <Button
+              variant="primary"
+              onClick={() => {
+                setLoading(true);
+                setAuthError(null);
+                setProfileRefreshTick((t) => t + 1);
+              }}
+            >
+              Retry
+            </Button>
+            {isAuthConfigured() && (
+              <Button onClick={() => void startAuthorize({ returnTo: pathname })}>
+                Sign In Again
+              </Button>
+            )}
+          </div>
+        </Card>
+      ) : pathname === '/security' ? (
+        <SecurityPage profile={profile} onProfileChange={setProfile} onNavigate={navigate} />
+      ) : pathname === '/devices' ? (
+        <DevicesPage />
+      ) : pathname === '/billing' ? (
+        <BillingPage
+          profile={profile}
+          search={search}
+          onProfileChange={setProfile}
+          onReplaceUrl={replaceUrl}
+        />
+      ) : pathname === '/data' ? (
+        <DataDangerPage profile={profile} />
+      ) : (
+        <OverviewPage profile={profile} onProfileChange={setProfile} onNavigate={navigate} />
+      )}
+    </PortalLayout>
   );
 }

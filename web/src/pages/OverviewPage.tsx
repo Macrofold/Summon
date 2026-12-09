@@ -5,6 +5,14 @@ import {
   triggerJsonDownload,
   type AccountProfile
 } from '../api/client';
+import {
+  AlertBanner,
+  Badge,
+  Button,
+  Card,
+  PageHeader,
+  ProgressMeter
+} from '../design/primitives';
 
 interface OverviewPageProps {
   profile: AccountProfile;
@@ -104,136 +112,126 @@ export function OverviewPage({ profile, onProfileChange, onNavigate }: OverviewP
 
   return (
     <>
-      <header className="page-header">
-        <h1 className="page-title">Overview</h1>
-        <p className="muted">Your Summon identity, plan status, and cloud storage summary.</p>
-      </header>
+      <PageHeader
+        eyebrow="Account"
+        title="Overview"
+        description="Your Summon identity, plan status, and cloud storage summary."
+      />
 
       {!profile.user.emailVerified && (
-        <div className="banner banner-amber row-between" role="status" style={{ gap: 12, flexWrap: 'wrap' }}>
-          <span>
-            Verify <strong>{profile.user.email}</strong> to enable cross-device Personal Cloud Sync.
-          </span>
-          <div className="row-gap">
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={handleCheckVerification}
-              disabled={checkingVerification}
-            >
-              {checkingVerification ? 'Checking…' : "I've Verified — Refresh"}
-            </button>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={handleResendVerification}
-              disabled={resendingVerification}
-            >
-              {resendingVerification ? 'Sending…' : 'Resend Email'}
-            </button>
-          </div>
-        </div>
+        <AlertBanner
+          tone="amber"
+          action={
+            <div className="lumen-row">
+              <Button size="sm" onClick={handleCheckVerification} disabled={checkingVerification}>
+                {checkingVerification ? 'Checking…' : "I've Verified — Refresh"}
+              </Button>
+              <Button size="sm" onClick={handleResendVerification} disabled={resendingVerification}>
+                {resendingVerification ? 'Sending…' : 'Resend Email'}
+              </Button>
+            </div>
+          }
+        >
+          Verify <strong>{profile.user.email}</strong> to enable cross-device Personal Cloud Sync.
+        </AlertBanner>
       )}
 
-      {notice && (
-        <div className="banner" role="status">
-          <span>{notice}</span>
-        </div>
-      )}
-      {error && (
-        <div className="banner banner-danger" role="alert">
-          <span>{error}</span>
-        </div>
-      )}
+      {notice && <AlertBanner tone="success">{notice}</AlertBanner>}
+      {error && <AlertBanner tone="danger">{error}</AlertBanner>}
 
-      <section className="card" aria-labelledby="identity-heading">
-        <div className="row-between">
-          <div className="row-gap">
-            <div className="avatar" aria-hidden="true">
+      <Card labelledBy="identity-heading">
+        <div className="lumen-row-between">
+          <div className="lumen-row">
+            <div className="lumen-avatar" aria-hidden="true">
               {initials || 'S'}
             </div>
-            <div className="stack-sm" style={{ gap: 2 }}>
-              <h2 id="identity-heading" className="section-title">
+            <div className="lumen-stack-sm" style={{ gap: 2 }}>
+              <h2 id="identity-heading" className="lumen-section-title">
                 {profile.user.displayName || profile.user.email}
               </h2>
-              <p className="muted">{profile.user.email}</p>
+              <p className="lumen-muted">{profile.user.email}</p>
             </div>
           </div>
 
-          <div className="row-gap">
+          <div className="lumen-row">
             {ent.hasCloudSync ? (
-              <span className="pill pill-success">
+              <Badge tone="success">
                 {ent.status === 'grace_period' ? 'Cloud Sync (Grace Period)' : 'Cloud Sync Active'}
-              </span>
+              </Badge>
             ) : ent.proUnlockedPermanently ? (
-              <span className="pill pill-success">Summon Pro</span>
+              <Badge tone="success">Summon Pro</Badge>
             ) : (
-              <span className="pill">
-                {ent.status === 'lapsed' ? 'Sync Lapsed · Free' : 'Summon Free'}
-              </span>
+              <Badge>{ent.status === 'lapsed' ? 'Sync Lapsed · Free' : 'Summon Free'}</Badge>
             )}
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => onNavigate('/billing')}
-            >
+            <Button size="sm" onClick={() => onNavigate('/billing')}>
               Manage Plan
-            </button>
+            </Button>
           </div>
         </div>
 
-        <hr className="divider" />
+        <hr className="lumen-divider" />
 
-        <form onSubmit={handleSaveName} className="row-between" style={{ alignItems: 'flex-end' }}>
-          <div className="field" style={{ flex: '1 1 260px' }}>
+        <form onSubmit={handleSaveName} className="lumen-row-between" style={{ alignItems: 'flex-end' }}>
+          <div className="lumen-field" style={{ flex: '1 1 260px' }}>
             <label htmlFor="display-name-input">Display name</label>
             <input
               id="display-name-input"
-              className="input"
+              className="lumen-input"
               type="text"
               value={displayName}
               maxLength={100}
               onChange={(e) => setDisplayName(e.target.value)}
             />
           </div>
-          <button
+          <Button
             type="submit"
-            className="btn btn-primary"
+            variant="primary"
             disabled={saving || !displayName.trim() || displayName.trim() === profile.user.displayName}
           >
             {saving ? 'Saving…' : 'Save Name'}
-          </button>
+          </Button>
         </form>
-      </section>
+      </Card>
 
-      <section className="card" aria-labelledby="storage-heading">
-        <div className="row-between">
-          <div className="stack-sm" style={{ gap: 2 }}>
-            <h2 id="storage-heading" className="section-title">
+      <Card labelledBy="storage-heading">
+        <div className="lumen-row-between">
+          <div className="lumen-stack-sm" style={{ gap: 2 }}>
+            <h2 id="storage-heading" className="lumen-section-title">
               Cloud Storage
             </h2>
-            <p className="muted">
+            <p className="lumen-muted">
               Synced workspaces, Spatial Zones, cards, deduplicated label images, File Board Managed
               Vault files, and version history.
             </p>
           </div>
-          <span className="mono">
-            {formatBytes(profile.quota.storageBytesUsed)} of{' '}
-            {formatBytes(storageLimit)}
+          <span className="lumen-mono">
+            {formatBytes(profile.quota.storageBytesUsed)} / {formatBytes(storageLimit)}
           </span>
         </div>
 
-        <div className="meter-track" role="progressbar" aria-valuenow={usagePercent} aria-valuemin={0} aria-valuemax={100}>
-          <div className="meter-fill" style={{ width: `${Math.max(usagePercent, 1)}%` }} />
+        <ProgressMeter percent={usagePercent} label="Cloud storage usage" />
+
+        <div className="lumen-stat-strip">
+          <div className="lumen-stat-cell">
+            <span className="lumen-mono lumen-muted">WORKSPACES</span>
+            <span className="lumen-stat-value">{profile.cloudWorkspaceCount}</span>
+          </div>
+          <div className="lumen-stat-cell">
+            <span className="lumen-mono lumen-muted">SYNCED CARDS</span>
+            <span className="lumen-stat-value">{profile.quota.cardCount.toLocaleString()}</span>
+          </div>
+          <div className="lumen-stat-cell">
+            <span className="lumen-mono lumen-muted">STORAGE USED</span>
+            <span className="lumen-stat-value">{usagePercent}%</span>
+          </div>
         </div>
 
-        <div className="row-between">
-          <span className="mono muted">
-            {profile.cloudWorkspaceCount} workspaces · {profile.quota.cardCount.toLocaleString()} cards
+        <div className="lumen-row-between">
+          <span className="lumen-muted" style={{ fontSize: 12.5 }}>
+            Portable <span className="lumen-mono">.summon.json</span> backups open in any Summon desktop app.
           </span>
-          <button
-            type="button"
-            className="btn btn-sm"
+          <Button
+            size="sm"
             onClick={handleQuickExport}
             disabled={exporting || (!ent.isCloudExportAllowed && profile.cloudWorkspaceCount === 0)}
             title={
@@ -243,9 +241,9 @@ export function OverviewPage({ profile, onProfileChange, onNavigate }: OverviewP
             }
           >
             {exporting ? 'Exporting…' : 'Download .summon.json Backup'}
-          </button>
+          </Button>
         </div>
-      </section>
+      </Card>
     </>
   );
 }

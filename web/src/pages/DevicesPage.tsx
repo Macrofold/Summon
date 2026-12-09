@@ -1,5 +1,13 @@
 import { useEffect, useState } from 'react';
 import { portalApi, type SignedInDevice } from '../api/client';
+import {
+  AlertBanner,
+  Badge,
+  Button,
+  Card,
+  PageHeader,
+  PlatformIcon
+} from '../design/primitives';
 
 function formatRelativeTime(iso: string): string {
   const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
@@ -13,6 +21,7 @@ export function DevicesPage() {
   const [devices, setDevices] = useState<SignedInDevice[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [confirmSignOutAll, setConfirmSignOutAll] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -51,6 +60,7 @@ export function DevicesPage() {
 
   async function handleSignOutAll() {
     setBusyId('ALL');
+    setConfirmSignOutAll(false);
     setError(null);
     setNotice(null);
     try {
@@ -66,92 +76,98 @@ export function DevicesPage() {
 
   return (
     <>
-      <header className="page-header">
-        <h1 className="page-title">Signed-In Devices</h1>
-        <p className="muted">
-          Remotely sign out any Mac or Windows computer. Signing out a device stops cloud sync
-          immediately without deleting its local copies.
-        </p>
-      </header>
+      <PageHeader
+        eyebrow="Devices"
+        title="Signed-In Devices"
+        description="Remotely sign out any Mac or Windows computer. Signing out a device stops cloud sync immediately without deleting its local copies."
+      />
 
-      {notice && (
-        <div className="banner" role="status">
-          <span>{notice}</span>
-        </div>
-      )}
-      {error && (
-        <div className="banner banner-danger" role="alert">
-          <span>{error}</span>
-        </div>
-      )}
+      {notice && <AlertBanner tone="success">{notice}</AlertBanner>}
+      {error && <AlertBanner tone="danger">{error}</AlertBanner>}
 
-      <section className="card">
-        <div className="row-between">
-          <h2 className="section-title">Active Computers ({devices.length})</h2>
-          {devices.length > 0 && (
-            <button
-              type="button"
-              className="btn btn-sm btn-danger-outline"
+      <Card labelledBy="devices-heading">
+        <div className="lumen-row-between">
+          <div className="lumen-row" style={{ gap: 8 }}>
+            <h2 id="devices-heading" className="lumen-section-title">
+              Active Computers
+            </h2>
+            <Badge>{devices.length}</Badge>
+          </div>
+          {devices.length > 0 && !confirmSignOutAll && (
+            <Button
+              size="sm"
+              variant="danger-outline"
               disabled={busyId === 'ALL'}
-              onClick={() => void handleSignOutAll()}
+              onClick={() => setConfirmSignOutAll(true)}
             >
-              {busyId === 'ALL' ? 'Signing out…' : 'Sign Out All Other Devices'}
-            </button>
+              Sign Out All Other Devices
+            </Button>
           )}
         </div>
 
+        {confirmSignOutAll && (
+          <AlertBanner
+            tone="amber"
+            action={
+              <div className="lumen-row" style={{ gap: 8 }}>
+                <Button size="sm" onClick={() => setConfirmSignOutAll(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  disabled={busyId === 'ALL'}
+                  onClick={() => void handleSignOutAll()}
+                >
+                  {busyId === 'ALL' ? 'Signing out…' : 'Confirm Sign Out All'}
+                </Button>
+              </div>
+            }
+          >
+            Sign out all {devices.length} connected desktop {devices.length === 1 ? 'computer' : 'computers'}? Local boards remain untouched on each machine.
+          </AlertBanner>
+        )}
+
         {loading ? (
-          <p className="muted">Loading devices…</p>
+          <p className="lumen-muted">Loading devices…</p>
         ) : devices.length === 0 ? (
-          <p className="muted">No desktop computers are currently signed in.</p>
+          <div className="lumen-well">
+            <p className="lumen-muted">No desktop computers are currently signed in.</p>
+          </div>
         ) : (
-          <div style={{ overflowX: 'auto' }}>
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Device</th>
-                  <th>Platform &amp; Edition</th>
-                  <th>Last Synced</th>
-                  <th style={{ textAlign: 'right' }}>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {devices.map((device) => (
-                  <tr key={device.id}>
-                    <td>
-                      <div className="stack-sm" style={{ gap: 2 }}>
-                        <strong>{device.deviceName}</strong>
-                        <span className="mono muted">{device.osVersion}</span>
-                      </div>
-                    </td>
-                    <td>
-                      <div className="stack-sm" style={{ gap: 2 }}>
-                        <span>{device.edition}</span>
-                        <span className="mono muted">v{device.appVersion}</span>
-                      </div>
-                    </td>
-                    <td>
-                      <span className="mono" title={device.lastSyncedAt}>
-                        {formatRelativeTime(device.lastSyncedAt)}
-                      </span>
-                    </td>
-                    <td style={{ textAlign: 'right' }}>
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        disabled={busyId === device.id}
-                        onClick={() => void handleSignOutOne(device.id)}
-                      >
-                        {busyId === device.id ? 'Signing out…' : 'Sign Out'}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="lumen-device-list">
+            {devices.map((device) => (
+              <div key={device.id} className="lumen-device-row">
+                <div className="lumen-row" style={{ gap: 12, flex: '1 1 240px', minWidth: 0 }}>
+                  <PlatformIcon edition={device.edition} osVersion={device.osVersion} />
+                  <div className="lumen-stack-sm" style={{ gap: 2, minWidth: 0 }}>
+                    <div className="lumen-row" style={{ gap: 8 }}>
+                      <strong>{device.deviceName}</strong>
+                      <Badge>{device.edition}</Badge>
+                    </div>
+                    <span className="lumen-mono lumen-muted">
+                      {device.osVersion} · v{device.appVersion}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="lumen-row" style={{ gap: 12 }}>
+                  <span className="lumen-mono lumen-muted" title={device.lastSyncedAt}>
+                    Synced {formatRelativeTime(device.lastSyncedAt)}
+                  </span>
+                  <Button
+                    size="sm"
+                    disabled={busyId === device.id}
+                    onClick={() => void handleSignOutOne(device.id)}
+                  >
+                    {busyId === device.id ? 'Signing out…' : 'Sign Out'}
+                  </Button>
+                </div>
+              </div>
+            ))}
           </div>
         )}
-      </section>
+      </Card>
     </>
   );
 }
